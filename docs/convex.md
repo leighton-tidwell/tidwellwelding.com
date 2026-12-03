@@ -24,3 +24,18 @@ table of its own so nothing that lists the owner's real requests shows an
 unverified attempt as a confirmed one. Rows are pruned 90 days after they
 land, by a bounded sweep on the next write; there is no cron. Nothing in the
 admin console reads this table yet.
+
+## Dropping invoice payment terms (#67)
+
+Invoices stopped storing `terms` in #66, but rows written before that still hold
+it, and Convex refuses to deploy a schema that existing documents don't match.
+So the field leaves in two steps:
+
+1. After the PR adding `convex/migrations.ts` deploys, run the migration once on
+   production: Convex dashboard → Functions → `migrations:dropInvoiceTerms` →
+   Run with no arguments, or `npx convex run --prod migrations:dropInvoiceTerms`.
+   It runs in batches; wait for `dropInvoiceTerms: done` in the logs. Running
+   it again is harmless.
+2. Then merge the PR that removes `terms` from `convex/schema.ts` and deletes
+   the migration. Merged before step 1, its deploy fails with
+   "Schema validation failed … extra field `terms`".
