@@ -1,9 +1,11 @@
 "use client";
 
 import { Button, Icon } from "@/components/ds";
+import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import DownloadPdfButton from "./download-pdf-button";
-import { PageHeader, StatusMark } from "./shell";
+import { formatDay } from "./figures";
+import { PageHeader, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -276,23 +278,35 @@ export default function QuoteDetail({
         back={{ label: "All quotes", onClick: onBack }}
         title={quote.requestId}
         meta={`${quote.job.type} · ${quote.name}`}
-        aside={<StatusMark status={quote.status} />}
+      />
+
+      <TitleBlock
+        label="Request particulars"
+        cells={[
+          { label: "From", value: quote.name },
+          ...(contact
+            ? [{ label: "Contact", value: contact, wide: true }]
+            : []),
+          { label: "Callback", value: quote.slot },
+          {
+            label: "Came in",
+            value: `${formatDay(quote.createdAt)}, ${new Date(
+              quote.createdAt,
+            ).toLocaleTimeString("en-US", {
+              timeZone: SHOP_TIME_ZONE,
+              hour: "numeric",
+              minute: "2-digit",
+            })}`,
+          },
+          { label: "Status", value: <StatusMark status={quote.status} /> },
+        ]}
       />
 
       <div className="adm-split adm-split--editor">
         <div className="adm-split__main">
           <div className="admin-card">
-            <h2 className="admin-card__title">Who asked</h2>
-            <div className="admin-fields">
-              <Field label="Name" value={quote.name} />
-              {contact ? <Field label="Contact" value={contact} /> : null}
-              <Field label="Callback slot" value={quote.slot} />
-              <Field
-                label="Came in"
-                value={new Date(quote.createdAt).toLocaleString("en-US")}
-              />
-            </div>
-            <div className="admin-actions">
+            <h2 className="admin-card__title">Get back to {quote.name}</h2>
+            <div className="admin-actions admin-actions--flush">
               {/* Digits only: a tel: href with the display formatting in it is
               not reliably dialable. */}
               <Button

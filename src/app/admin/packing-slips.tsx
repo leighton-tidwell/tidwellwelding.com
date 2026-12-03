@@ -9,7 +9,13 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import DownloadPdfButton from "./download-pdf-button";
 import NotesField from "./notes-field";
-import { countOf, EmptyState, LoadingState, PageHeader } from "./shell";
+import {
+  countOf,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  TitleBlock,
+} from "./shell";
 
 type SlipLine = {
   key: string;
@@ -262,6 +268,16 @@ export function PackingSlipEditor({
         meta={slip.customerName}
       />
 
+      <TitleBlock
+        label="Packing slip particulars"
+        cells={[
+          { label: "Customer", value: slip.customerName, wide: true },
+          { label: "PO #", value: form.poNumber || "—", mono: true },
+          { label: "Lines", value: countOf(form.lines.length, "line") },
+          { label: "Packages", value: form.packages || "—" },
+        ]}
+      />
+
       {fromInvoice === null ? null : (
         <p className="admin-note admin-origin">
           Invoice{" "}
@@ -387,18 +403,7 @@ export function PackingSlipEditor({
           className="adm-split__side admin-summary"
           aria-label="Packing slip actions"
         >
-          <dl className="admin-fields admin-fields--stack">
-            <div className="admin-field">
-              <dt className="admin-field__label">Customer</dt>
-              <dd className="admin-field__value">{slip.customerName}</dd>
-            </div>
-            <div className="admin-field">
-              <dt className="admin-field__label">Lines</dt>
-              <dd className="admin-field__value">
-                {countOf(form.lines.length, "line")}
-              </dd>
-            </div>
-          </dl>
+          <h2 className="admin-card__title">Paperwork</h2>
           <div className="admin-actions admin-actions--stack">
             <DownloadPdfButton
               generate={download}

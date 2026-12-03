@@ -611,18 +611,51 @@ test.describe("packing slips", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  /** On a phone the sections sit in a drawer behind the menu button. */
+  const openSection = async (page: Page, name: string) => {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+  };
+
+  test("the menu opens the sections and closes again", async ({ page }) => {
+    await signIn(page);
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const customers = page.getByRole("button", {
+      name: "Customers",
+      exact: true,
+    });
+
+    await expect(customers).toBeHidden();
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(customers).toBeVisible();
+
+    // Escape closes it and hands focus back to the menu button.
+    await page.keyboard.press("Escape");
+    await expect(customers).toBeHidden();
+    await expect(menu).toBeFocused();
+
+    // Picking a section goes there and closes the drawer.
+    await menu.click();
+    await customers.click();
+    await expect(
+      page.getByRole("heading", { name: "Customers" }),
+    ).toBeVisible();
+    await expect(customers).toBeHidden();
+  });
+
   test("the editor is usable and the balance stays visible", async ({
     page,
   }) => {
     await signIn(page);
 
     const name = uniqueName("Phone");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await openSection(page, "Customers");
     await page.getByLabel("Name").fill(name);
     await page.getByRole("button", { name: "Save customer" }).click();
     await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await openSection(page, "Invoices");
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -649,9 +682,15 @@ test.describe("on a phone", () => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
     // phone held in a work glove.
-    const button = page.getByRole("button", { name: "Customers" }).first();
-    const box = await button.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(44);
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    expect((await menu.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await menu.click();
+    const section = page.getByRole("button", {
+      name: "Customers",
+      exact: true,
+    });
+    await expect(section).toBeVisible();
+    expect((await section.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 });
 

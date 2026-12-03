@@ -5,11 +5,18 @@ import { useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
-import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
+import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import DownloadPdfButton from "./download-pdf-button";
+import {
+  formatDay,
+  type InvoiceStatus,
+  isOverdue,
+  isSettled,
+  shownStatus,
+} from "./figures";
 import LineItemEditor, { type EditorLine, emptyLine } from "./line-item-editor";
 import { type SectionId, visibleSections } from "./nav";
 import NotesField from "./notes-field";
@@ -20,10 +27,13 @@ import {
   countOf,
   EmptyState,
   LoadingState,
+  Money,
   monogram,
   PageHeader,
+  Stamp,
   StatStrip,
   StatusMark,
+  TitleBlock,
 } from "./shell";
 import { useAdminSession } from "./use-admin-session";
 import "./tokens.css";
@@ -237,24 +247,41 @@ function Console({
 /* ------------------------------------------------------------- invoices --- */
 
 /** The figures over the invoice list. "Outstanding" is what has been sent
- * and not yet paid; drafts have not been billed and void ones never will be. */
+ * and not yet paid; drafts have not been billed and void ones never will be.
+ * "Overdue" is the part of it past its due date, and is the one figure that
+ * takes the accent, because it is the one that needs a phone call. */
 function invoiceStats(
-  invoices: { status: string; totals: { balanceCents: number } }[],
+  invoices: {
+    status: InvoiceStatus;
+    dueAt?: number;
+    totals: { balanceCents: number };
+  }[],
+  now: number,
 ) {
-  const sum = (status: string) =>
+  const sum = (keep: (invoice: (typeof invoices)[number]) => boolean) =>
     invoices
-      .filter((invoice) => invoice.status === status)
+      .filter(keep)
       .reduce((total, invoice) => total + invoice.totals.balanceCents, 0);
-  const count = (status: string) =>
-    invoices.filter((invoice) => invoice.status === status).length;
+  const overdue = sum((invoice) => isOverdue(invoice, now));
   return [
     {
       label: "Outstanding",
-      value: formatMoney(sum("sent")),
-      tone: "accent" as const,
+      value: <Money cents={sum((invoice) => invoice.status === "sent")} />,
     },
-    { label: "In draft", value: formatMoney(sum("draft")) },
-    { label: "Paid invoices", value: count("paid"), tone: "ok" as const },
+    {
+      label: "Overdue",
+      value: <Money cents={overdue} />,
+      tone: overdue > 0 ? ("accent" as const) : undefined,
+    },
+    {
+      label: "In draft",
+      value: <Money cents={sum((invoice) => invoice.status === "draft")} />,
+    },
+    {
+      label: "Paid",
+      value: invoices.filter((invoice) => invoice.status === "paid").length,
+      tone: "ok" as const,
+    },
   ];
 }
 
@@ -280,6 +307,8 @@ function InvoiceList({
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.invoices.create);
   const [customerId, setCustomerId] = useState("");
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
 
   const options = useMemo(
     () => (customers ?? []).map((c) => ({ value: c._id, label: c.name })),
@@ -314,7 +343,7 @@ function InvoiceList({
       />
 
       {invoices !== undefined && invoices.length > 0 ? (
-        <StatStrip stats={invoiceStats(invoices)} />
+        <StatStrip stats={invoiceStats(invoices, now)} />
       ) : null}
 
       <div className="adm-split adm-split--list">
@@ -433,9 +462,9 @@ function InvoiceList({
                         </span>
                       </span>
                       <span className="admin-row__amount">
-                        {formatMoney(invoice.totals.balanceCents)}
+                        <Money cents={invoice.totals.balanceCents} />
                       </span>
-                      <StatusMark status={invoice.status} />
+                      <StatusMark status={shownStatus(invoice, now)} />
                     </button>
                   ))}
                 </div>
@@ -478,6 +507,9 @@ function QuoteList({
         : (quotes ?? []).filter((quote) => quote.status === status),
     [quotes, status],
   );
+  const newCount = (quotes ?? []).filter(
+    (quote) => quote.status === "new",
+  ).length;
 
   return (
     <>
@@ -495,8 +527,8 @@ function QuoteList({
           stats={[
             {
               label: "New",
-              value: quotes.filter((quote) => quote.status === "new").length,
-              tone: "accent",
+              value: newCount,
+              tone: newCount > 0 ? "accent" : undefined,
             },
             {
               label: "Invoiced",
@@ -589,9 +621,14 @@ function QuoteList({
                 </span>
                 <span className="admin-row__amount">
                   {quote.dollarsLow !== undefined &&
-                  quote.dollarsHigh !== undefined
-                    ? `${formatMoney(quote.dollarsLow * 100)}–${formatMoney(quote.dollarsHigh * 100)}`
-                    : "—"}
+                  quote.dollarsHigh !== undefined ? (
+                    <>
+                      <Money cents={quote.dollarsLow * 100} />–
+                      <Money cents={quote.dollarsHigh * 100} />
+                    </>
+                  ) : (
+                    "—"
+                  )}
                 </span>
                 <StatusMark status={quote.status} />
               </button>
@@ -865,6 +902,8 @@ function CustomerDetail({
   onOpenInvoice: (id: Id<"invoices">) => void;
 }) {
   const summary = useQuery(api.customers.summary, { token, id });
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
   const invoices = useQuery(api.invoices.listForCustomer, {
     token,
     customerId: id,
@@ -880,80 +919,74 @@ function CustomerDetail({
         meta={summary.customer.company}
         aside={
           <span className="adm-figure">
-            {formatMoney(summary.billedCents)} billed
+            <Money cents={summary.billedCents} /> billed
           </span>
         }
       />
 
-      <div className="adm-split">
-        <section className="admin-card adm-split__side">
-          <h2 className="admin-card__title">Details</h2>
-          {customerDetails(summary.customer).length === 0 ? (
-            <p className="admin-note">No details saved.</p>
-          ) : (
-            <dl className="admin-fields admin-fields--stack">
-              {customerDetails(summary.customer).map(([label, value]) => (
-                <div className="admin-field" key={label}>
-                  <dt className="admin-field__label">{label}</dt>
-                  <dd className="admin-field__value">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
+      {customerDetails(summary.customer).length === 0 ? (
+        <p className="admin-note">No contact details saved.</p>
+      ) : (
+        <TitleBlock
+          label="Customer details"
+          cells={customerDetails(summary.customer)}
+        />
+      )}
 
-        <div className="adm-split__main">
-          <h2 className="adm-section-title">Invoices</h2>
-          {invoices === undefined ? (
-            <LoadingState />
-          ) : invoices.length === 0 ? (
-            <EmptyState title="Nothing billed to this customer yet" />
-          ) : (
-            <div className="admin-list admin-list--invoices">
-              {invoices.map((invoice) => (
-                <button
-                  key={invoice._id}
-                  type="button"
-                  className="admin-row"
-                  onClick={() => onOpenInvoice(invoice._id)}
-                >
-                  <span className="admin-row__id">{invoice.number}</span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__meta">
-                      Issued{" "}
-                      {new Date(invoice.issuedAt).toLocaleDateString("en-US")}
-                    </span>
+      <div className="adm-stack">
+        <h2 className="adm-section-title">Invoices</h2>
+        {invoices === undefined ? (
+          <LoadingState />
+        ) : invoices.length === 0 ? (
+          <EmptyState title="Nothing billed to this customer yet" />
+        ) : (
+          <div className="admin-list admin-list--invoices">
+            {invoices.map((invoice) => (
+              <button
+                key={invoice._id}
+                type="button"
+                className="admin-row"
+                onClick={() => onOpenInvoice(invoice._id)}
+              >
+                <span className="admin-row__id">{invoice.number}</span>
+                <span className="admin-row__main">
+                  <span className="admin-row__meta">
+                    Issued {formatDay(invoice.issuedAt)}
                   </span>
-                  <span className="admin-row__amount">
-                    {formatMoney(invoice.totals.balanceCents)}
-                  </span>
-                  <StatusMark status={invoice.status} />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+                </span>
+                <span className="admin-row__amount">
+                  <Money cents={invoice.totals.balanceCents} />
+                </span>
+                <StatusMark status={shownStatus(invoice, now)} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );
 }
 
-/** A customer's contact details as label and value pairs, blanks left out. */
+/** A customer's contact details as title-block cells, blanks left out. The
+ * long ones (email, address) get a wide cell. */
 function customerDetails(customer: {
   company?: string;
   contact?: string;
   phone?: string;
   email?: string;
   address?: string;
-}): [string, string][] {
-  const rows: [string, string | undefined][] = [
-    ["Company", customer.company],
-    ["Contact", customer.contact],
-    ["Phone", customer.phone],
-    ["Email", customer.email],
-    ["Address", customer.address],
+}): { label: string; value: string; wide?: boolean }[] {
+  const rows: { label: string; value?: string; wide?: boolean }[] = [
+    { label: "Company", value: customer.company },
+    { label: "Contact", value: customer.contact },
+    { label: "Phone", value: customer.phone },
+    { label: "Email", value: customer.email, wide: true },
+    { label: "Address", value: customer.address, wide: true },
   ];
-  return rows.filter((row): row is [string, string] => Boolean(row[1]));
+  return rows.filter(
+    (row): row is { label: string; value: string; wide?: boolean } =>
+      Boolean(row.value),
+  );
 }
 
 /* --------------------------------------------------------------- editor --- */
@@ -979,6 +1012,8 @@ function InvoiceEditor({
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
   const invoice = useQuery(api.invoices.get, { token, id });
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
   const laborRate = useQuery(api.settings.getLaborRateAdmin, { token });
   const update = useMutation(api.invoices.update);
   const setStatus = useMutation(api.invoices.setStatus);
@@ -1068,6 +1103,8 @@ function InvoiceEditor({
   // Pulled out so the click handler closes over a value TypeScript has already
   // narrowed, rather than re-reading a nullable field.
   const fromQuote = invoice.quote;
+  // Who the paperwork is addressed to, the same rule the PDF prints by.
+  const billTo = invoice.customer.company ?? invoice.customer.name;
 
   return (
     <>
@@ -1075,7 +1112,30 @@ function InvoiceEditor({
         back={{ label: "All invoices", onClick: onBack }}
         title={invoice.number}
         meta={invoice.customer.name}
-        aside={<StatusMark status={invoice.status} />}
+      />
+
+      <TitleBlock
+        label="Invoice particulars"
+        cells={[
+          { label: "Bill to", value: billTo, wide: true },
+          { label: "Issued", value: formatDay(invoice.issuedAt) },
+          {
+            label: "Due",
+            value:
+              invoice.dueAt === undefined
+                ? "On receipt"
+                : formatDay(invoice.dueAt),
+          },
+          { label: "Job / PO", value: invoice.jobPo || "—", mono: true },
+          {
+            label: "Status",
+            value: isSettled(invoice.status) ? (
+              <Stamp status={invoice.status} />
+            ) : (
+              <StatusMark status={shownStatus(invoice, now)} />
+            ),
+          },
+        ]}
       />
 
       <div className="adm-split adm-split--editor">
@@ -1163,7 +1223,7 @@ function InvoiceEditor({
             <div className="admin-total-row">
               <span className="admin-total-row__label">Subtotal</span>
               <span className="admin-total-row__value">
-                {formatMoney(invoice.totals.subtotalCents)}
+                <Money cents={invoice.totals.subtotalCents} />
               </span>
             </div>
             <div className="admin-total-row">
@@ -1171,13 +1231,13 @@ function InvoiceEditor({
                 Tax rate {(invoice.taxRateBasisPoints / 100).toFixed(2)}%
               </span>
               <span className="admin-total-row__value">
-                {formatMoney(invoice.totals.taxCents)}
+                <Money cents={invoice.totals.taxCents} />
               </span>
             </div>
             <div className="admin-total-row admin-total-row--balance">
               <span className="admin-total-row__label">Balance due</span>
               <span className="admin-total-row__value">
-                {formatMoney(invoice.totals.balanceCents)}
+                <Money cents={invoice.totals.balanceCents} />
               </span>
             </div>
           </div>
@@ -1210,7 +1270,7 @@ function InvoiceEditor({
       <div className="admin-sticky-total">
         <span className="admin-sticky-total__label">Balance due</span>
         <span className="admin-sticky-total__value">
-          {formatMoney(invoice.totals.balanceCents)}
+          <Money cents={invoice.totals.balanceCents} />
         </span>
       </div>
     </>

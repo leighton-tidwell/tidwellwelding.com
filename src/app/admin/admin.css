@@ -281,8 +281,9 @@
 
 /* ======================================================== shell ========= */
 
-/* Phone: a top bar with the workspace and sign-out, the sections pinned to the
- * bottom of the screen as a tab bar, the page scrolling between them. */
+/* Phone: a top bar with the menu button, the workspace and sign-out. The
+ * sections live in a drawer that slides in from the left: the same sidebar
+ * as on desktop, so it holds any number of sections. */
 .adm-app {
   min-height: 100dvh;
 }
@@ -293,16 +294,30 @@
   z-index: 30;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--adm-space-3);
+  gap: var(--adm-space-2);
   height: var(--adm-topbar-h);
-  padding: 0 var(--adm-space-2) 0 var(--adm-space-4);
+  padding: 0 var(--adm-space-2);
   background: var(--adm-surface);
   border-bottom: var(--adm-hairline) solid var(--adm-rule);
 }
 
+.adm-menu-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--adm-target);
+  height: var(--adm-target);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
 .adm-ws {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--adm-space-3);
   min-width: 0;
@@ -315,8 +330,8 @@
   width: 32px;
   height: 32px;
   border-radius: var(--adm-radius-control);
-  background: var(--adm-accent);
-  color: var(--adm-on-accent);
+  background: var(--adm-select);
+  color: var(--adm-on-select);
   font-family: var(--adm-mono);
   font-size: var(--adm-text-label);
   font-weight: var(--adm-weight-medium);
@@ -343,84 +358,122 @@
   color: var(--adm-ink-2);
 }
 
+/* The sections, grouped. On a phone this is the drawer. */
 .adm-nav {
   position: fixed;
-  z-index: 30;
-  left: 0;
-  right: 0;
+  z-index: 40;
+  top: var(--adm-topbar-h);
   bottom: 0;
+  left: 0;
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--adm-surface);
-  border-top: var(--adm-hairline) solid var(--adm-rule);
+  align-content: start;
+  gap: var(--adm-space-5);
+  width: min(320px, 86vw);
+  padding: var(--adm-space-5) var(--adm-space-4)
+    calc(var(--adm-space-5) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--adm-rail);
+  border-right: var(--adm-hairline) solid var(--adm-rule);
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition:
+    transform var(--adm-dur-panel) var(--adm-ease-enter),
+    visibility 0s linear var(--adm-dur-panel);
 }
 
-/* On a phone the groups flatten into one row of tabs. */
-.adm-nav__group,
-.adm-nav__list,
-.adm-nav__list li {
-  display: contents;
+.adm-app--menu .adm-nav {
+  visibility: visible;
+  transform: none;
+  transition:
+    transform var(--adm-dur-panel) var(--adm-ease-enter),
+    visibility 0s;
+}
+
+.adm-scrim {
+  position: fixed;
+  /* Under the top bar (z-index 30): the bar is sticky, so the drawer inside
+     it stacks with the bar and a higher scrim would cover the drawer. */
+  z-index: 25;
+  inset: var(--adm-topbar-h) 0 0;
+  padding: 0;
+  background: rgba(10, 10, 9, 0.32);
+  border: 0;
+  cursor: default;
+}
+
+.adm-nav__group {
+  display: grid;
+  gap: var(--adm-space-1);
 }
 
 .adm-nav__list {
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .adm-nav__heading {
-  display: none;
+  margin: 0;
+  padding: 0 var(--adm-space-3);
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
+  color: var(--adm-ink-3);
 }
 
 .adm-nav__item {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
+  gap: var(--adm-space-3);
   width: 100%;
-  height: var(--adm-tabbar-h);
-  padding: 0 var(--adm-space-1);
+  height: var(--adm-target);
+  padding: 0 var(--adm-space-3);
   background: none;
   border: 0;
+  border-radius: var(--adm-radius-control);
   font: inherit;
-  font-size: var(--adm-text-label);
+  font-size: var(--adm-text-body);
   color: var(--adm-ink-2);
   cursor: pointer;
-  transition: color var(--adm-dur-in) var(--adm-ease);
-}
-
-.adm-nav__item .tsws-icon {
-  box-sizing: content-box;
-  padding: 4px 16px;
-  border-radius: var(--adm-radius-pill);
-  transition: background-color var(--adm-dur-in) var(--adm-ease);
+  transition:
+    background-color var(--adm-dur-in) var(--adm-ease),
+    color var(--adm-dur-in) var(--adm-ease);
 }
 
 .adm-nav__label {
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The current section: ink text and a short accent bar at the rail's edge,
+ * like a revision mark in a drawing's margin. */
 .adm-nav__item[aria-current="page"] {
+  background: var(--adm-hover);
   color: var(--adm-ink);
   font-weight: var(--adm-weight-medium);
 }
 
-.adm-nav__item[aria-current="page"] .tsws-icon {
-  background: var(--adm-accent-tint);
-  color: var(--adm-accent-ink);
+.adm-nav__item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--adm-space-4));
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background: var(--adm-accent);
 }
 
 .adm-signout {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  gap: var(--adm-space-2);
+  gap: var(--adm-space-3);
   min-width: var(--adm-target);
   min-height: var(--adm-target);
   padding: 0 var(--adm-space-2);
@@ -442,22 +495,24 @@
   max-width: var(--adm-content-max);
   margin: 0 auto;
   padding: var(--adm-space-5) var(--adm-space-4)
-    calc(var(--adm-tabbar-h) + env(safe-area-inset-bottom) + var(--adm-space-7));
+    calc(env(safe-area-inset-bottom) + var(--adm-space-7));
 }
 
 @media (hover: hover) {
   .adm-nav__item:hover {
+    background: var(--adm-hover);
     color: var(--adm-ink);
   }
 
-  .adm-signout:hover {
+  .adm-signout:hover,
+  .adm-menu-btn:hover {
     color: var(--adm-ink);
     background: var(--adm-hover);
   }
 }
 
-/* Desktop: the top bar becomes a full-height sidebar, the tab bar folds into
- * it as grouped lists, and sign-out drops to its foot. */
+/* Desktop: the top bar becomes a full-height sidebar, the drawer is always
+ * open inside it, and sign-out drops to its foot. */
 @media (min-width: 900px) {
   .adm-app {
     display: grid;
@@ -476,7 +531,6 @@
   .adm-side {
     flex-direction: column;
     align-items: stretch;
-    justify-content: flex-start;
     gap: 0;
     height: 100dvh;
     padding: var(--adm-space-5) var(--adm-space-4);
@@ -485,7 +539,13 @@
     border-right: var(--adm-hairline) solid var(--adm-rule);
   }
 
+  .adm-menu-btn,
+  .adm-scrim {
+    display: none;
+  }
+
   .adm-ws {
+    flex: none;
     padding: 0 var(--adm-space-2) var(--adm-space-6);
   }
 
@@ -502,69 +562,26 @@
     white-space: normal;
   }
 
-  .adm-nav {
+  .adm-nav,
+  .adm-app--menu .adm-nav {
     position: static;
-    display: grid;
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    align-content: start;
-    gap: var(--adm-space-5);
+    width: auto;
     padding: 0;
+    overflow: visible;
     background: none;
     border: 0;
-  }
-
-  .adm-nav__group {
-    display: grid;
-    gap: var(--adm-space-1);
-  }
-
-  .adm-nav__list {
-    display: grid;
-    gap: 2px;
-  }
-
-  .adm-nav__list li {
-    display: list-item;
-  }
-
-  .adm-nav__heading {
-    display: block;
-    margin: 0;
-    padding: 0 var(--adm-space-3);
-    font-size: var(--adm-text-label);
-    color: var(--adm-ink-3);
+    visibility: visible;
+    transform: none;
+    transition: none;
   }
 
   .adm-nav__item {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: var(--adm-space-3);
     height: 40px;
-    padding: 0 var(--adm-space-3);
-    border: var(--adm-hairline) solid transparent;
-    border-radius: var(--adm-radius-control);
-    font-size: var(--adm-text-body);
-  }
-
-  .adm-nav__item .tsws-icon {
-    padding: 0;
-    background: none;
-  }
-
-  .adm-nav__item[aria-current="page"] {
-    background: var(--adm-rail-on);
-    border-color: var(--adm-rule);
-  }
-
-  .adm-nav__item[aria-current="page"] .tsws-icon {
-    background: none;
   }
 
   .adm-signout {
     margin-top: auto;
     justify-content: flex-start;
-    gap: var(--adm-space-3);
     padding: 0 var(--adm-space-3);
     font-size: var(--adm-text-body);
   }
@@ -579,9 +596,10 @@
   }
 }
 
-@media (min-width: 900px) and (hover: hover) {
-  .adm-nav__item:hover {
-    background: var(--adm-hover);
+@media (prefers-reduced-motion: reduce) {
+  .adm-nav,
+  .adm-app--menu .adm-nav {
+    transition: none;
   }
 }
 
@@ -619,12 +637,14 @@
   min-width: 0;
 }
 
-.admin-title {
+/* Page titles are set in Geist Serif, the one serif in the console. */
+.adm .admin-title {
   margin: 0;
+  font-family: var(--adm-serif);
   font-size: var(--adm-text-h3);
-  font-weight: var(--adm-weight-medium);
+  font-weight: var(--adm-weight);
   line-height: var(--adm-leading-tight);
-  letter-spacing: var(--adm-tracking-display);
+  letter-spacing: -0.015em;
   color: var(--adm-ink);
   overflow-wrap: anywhere;
 }
@@ -639,7 +659,7 @@
     margin-bottom: var(--adm-space-6);
   }
 
-  .admin-title {
+  .adm .admin-title {
     font-size: var(--adm-text-h2);
   }
 }
@@ -652,46 +672,78 @@
 }
 
 .adm-figure {
-  font-family: var(--adm-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--adm-text-title);
   color: var(--adm-ink);
 }
 
-/* ---- stat strip: the figures a list opens with ------------------------- */
+/* ---- title block: a record's particulars, and the list figures ---------- */
 
-.adm-stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--adm-space-3);
-  margin: 0 0 var(--adm-space-3);
-}
-
-.adm-stat {
+/* A ruled grid like the title block of a shop drawing. The 1px gap shows the
+ * rule colour behind the cells, so every cell is ruled on every side without
+ * doubled borders. */
+/* Flex rather than grid so the last row's cells stretch to the edge instead of
+ * leaving empty, rule-coloured tracks. */
+.adm-tb {
   display: flex;
-  flex-direction: column-reverse;
-  gap: var(--adm-space-1);
-  min-width: 0;
-  padding: var(--adm-space-4);
-  background: var(--adm-surface);
+  flex-wrap: wrap;
+  gap: var(--adm-hairline);
+  margin: 0 0 var(--adm-space-3);
+  overflow: hidden;
+  background: var(--adm-rule);
   border: var(--adm-hairline) solid var(--adm-rule);
   border-radius: var(--adm-radius-card);
 }
 
-.adm-stat:first-child {
-  grid-column: 1 / -1;
+.adm-tb__cell {
+  display: grid;
+  flex: 1 1 calc(50% - 1px);
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-surface);
 }
 
-.adm-stat__label {
+.adm-tb__cell--wide {
+  flex-basis: 100%;
+}
+
+.adm-tb__label {
   display: flex;
   align-items: center;
   gap: var(--adm-space-2);
+  font-family: var(--adm-mono);
   font-size: var(--adm-text-label);
+  line-height: var(--adm-leading-tight);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
   color: var(--adm-ink-2);
 }
 
-.adm-stat__value {
+.adm-tb__value {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--adm-ink);
+}
+
+.adm-tb__cell--mono .adm-tb__value {
+  font-family: var(--adm-mono);
+  font-feature-settings: "ss09";
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* The figures band over a list: the same grid, bigger numbers. */
+.adm-tb--figures .adm-tb__cell {
+  gap: var(--adm-space-2);
+  padding: var(--adm-space-4);
+}
+
+.adm-tb--figures .adm-tb__value {
   overflow: hidden;
+  overflow-wrap: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -699,48 +751,120 @@
   font-weight: var(--adm-weight-medium);
   line-height: var(--adm-leading-tight);
   letter-spacing: -0.03em;
-  color: var(--adm-ink);
 }
 
-.adm-stat--accent .adm-stat__value {
+.adm-tb__cell--accent .adm-tb__value {
   color: var(--adm-accent-ink);
 }
 
-.adm-stat--ok .adm-stat__label::before {
+.adm-tb__cell--accent .adm-tb__label::before,
+.adm-tb__cell--ok .adm-tb__label::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--adm-ok);
-}
-
-.adm-stat--accent .adm-stat__label::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  width: 7px;
+  height: 7px;
   background: var(--adm-accent);
 }
 
+.adm-tb__cell--ok .adm-tb__label::before {
+  background: var(--adm-ok);
+}
+
 @media (min-width: 640px) {
-  .adm-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--adm-space-5);
+  .adm-tb {
     margin-bottom: var(--adm-space-5);
   }
 
-  .adm-stat {
-    padding: var(--adm-space-5);
+  .adm-tb__cell {
+    flex-basis: 150px;
+    padding: var(--adm-space-3) var(--adm-space-5);
   }
 
-  .adm-stat:first-child {
-    grid-column: auto;
+  .adm-tb__cell--wide {
+    flex-basis: 300px;
+  }
+
+  .adm-tb--figures .adm-tb__cell {
+    padding: var(--adm-space-5);
   }
 }
 
 @media (min-width: 900px) {
-  .adm-stat__value {
+  .adm-tb--figures .adm-tb__value {
     font-size: var(--adm-text-stat-lg);
+  }
+}
+
+/* ---- money: set like a ledger ------------------------------------------ */
+
+.adm-money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adm-money__lead {
+  margin-right: 0.06em;
+  font-weight: var(--adm-weight);
+  color: var(--adm-ink-3);
+}
+
+.adm-money__cents {
+  color: var(--adm-ink-3);
+}
+
+/* In a big figure the cents step down; at body size they keep the size and
+ * only go quiet, so nothing drops under 13px. */
+.adm-tb--figures .adm-money__lead,
+.adm-tb--figures .adm-money__cents,
+.admin-total-row--balance .adm-money__lead,
+.admin-total-row--balance .adm-money__cents {
+  font-size: 0.6em;
+  letter-spacing: 0;
+}
+
+/* Overdue money stays in the accent through its cents: no fading, which
+ * would drop it under 4.5:1. */
+.adm-tb__cell--accent .adm-money__lead,
+.adm-tb__cell--accent .adm-money__cents {
+  color: inherit;
+}
+
+/* ---- stamp: a settled record --------------------------------------------- */
+
+/* Paid and void are the only stamped states. The mark sets in once, with a
+ * short press, when the record reaches that state or the screen opens. */
+.adm-stamp {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  font-weight: var(--adm-weight-medium);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation: adm-stamp-in var(--adm-dur-panel) var(--adm-ease-enter) both;
+}
+
+.adm-stamp--paid {
+  color: var(--adm-ok);
+}
+
+.adm-stamp--void {
+  color: var(--adm-ink-3);
+}
+
+@keyframes adm-stamp-in {
+  from {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -794,6 +918,17 @@
 
   .adm-split--list > .adm-split__side {
     order: 0;
+  }
+}
+
+.adm-stack {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+@media (min-width: 640px) {
+  .adm-stack {
+    gap: var(--adm-space-5);
   }
 }
 
@@ -921,9 +1056,13 @@
   margin-top: var(--adm-space-5);
 }
 
+.admin-actions--stack,
+.admin-actions--flush {
+  margin-top: 0;
+}
+
 .admin-actions--stack {
   display: grid;
-  margin-top: 0;
 }
 
 .admin-actions--stack .tsws-btn,
@@ -1043,8 +1182,8 @@
   align-items: center;
   gap: 6px;
   height: 26px;
-  padding: 0 10px;
-  border-radius: var(--adm-radius-pill);
+  padding: 0 8px;
+  border-radius: 4px;
   font-size: var(--adm-text-label);
   font-weight: var(--adm-weight-medium);
   color: var(--adm-ink-2);
@@ -1072,9 +1211,14 @@
   background: var(--adm-ok-tint);
 }
 
-.adm-status--new {
+.adm-status--new,
+.adm-status--overdue {
   color: var(--adm-accent-ink);
   background: var(--adm-accent-tint);
+}
+
+.adm-status::before {
+  border-radius: 1px;
 }
 
 .adm-status--void {
@@ -1146,13 +1290,14 @@
 
 .admin-row__id {
   font-family: var(--adm-mono);
+  font-feature-settings: "ss09";
   font-size: var(--adm-text-small);
   color: var(--adm-ink);
   white-space: nowrap;
 }
 
 .admin-row__amount {
-  font-family: var(--adm-mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--adm-ink);
   text-align: right;
@@ -1237,7 +1382,10 @@
     display: grid;
     gap: var(--adm-space-3);
     padding: var(--adm-space-3) var(--adm-space-5);
+    font-family: var(--adm-mono);
     font-size: var(--adm-text-label);
+    letter-spacing: var(--adm-tracking-label);
+    text-transform: uppercase;
     color: var(--adm-ink-2);
     background: var(--adm-raised);
     border-bottom: var(--adm-hairline) solid var(--adm-rule);
@@ -1374,7 +1522,7 @@
 
 .admin-line-amount {
   margin-left: auto;
-  font-family: var(--adm-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--adm-ink);
 }
 
@@ -1398,7 +1546,7 @@
 }
 
 .admin-total-row__value {
-  font-family: var(--adm-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--adm-ink);
 }
 
@@ -1426,14 +1574,15 @@
 /* Phone: the balance stays on screen while editing, above the tab bar. */
 .admin-sticky-total {
   position: sticky;
-  bottom: calc(var(--adm-tabbar-h) + env(safe-area-inset-bottom));
+  bottom: 0;
   z-index: 20;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--adm-space-3);
   margin: var(--adm-space-5) calc(-1 * var(--adm-space-4)) 0;
-  padding: var(--adm-space-3) var(--adm-space-4);
+  padding: var(--adm-space-3) var(--adm-space-4)
+    calc(var(--adm-space-3) + env(safe-area-inset-bottom));
   background: var(--adm-surface);
   border-top: var(--adm-hairline) solid var(--adm-rule);
 }
@@ -1494,17 +1643,18 @@
   color: var(--adm-ink);
 }
 
-.admin-gate__title {
+.adm .admin-gate__title {
   margin: 0 0 var(--adm-space-2);
+  font-family: var(--adm-serif);
   font-size: var(--adm-text-h3);
-  font-weight: var(--adm-weight-medium);
+  font-weight: var(--adm-weight);
   line-height: var(--adm-leading-tight);
-  letter-spacing: var(--adm-tracking-display);
+  letter-spacing: -0.015em;
   color: var(--adm-ink);
 }
 
 @media (min-width: 640px) {
-  .admin-gate__title {
+  .adm .admin-gate__title {
     font-size: var(--adm-text-h2);
   }
 }
@@ -1747,5 +1897,9 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-spinner {
     animation-duration: 2400ms;
+  }
+
+  .adm-stamp {
+    animation: none;
   }
 }

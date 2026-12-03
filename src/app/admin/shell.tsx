@@ -1,18 +1,28 @@
 "use client";
 
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon } from "@/components/ds";
+import { splitMoney } from "./figures";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
 
 export { monogram };
 
 /**
- * The console's frame. One nav element serves both layouts: from 900px up it
- * is a sidebar with the sections under group headings, and below that it is
- * a tab bar pinned to the bottom of the screen, under a top bar with the
- * workspace and sign-out. Rendering it once keeps every section a single
- * control for assistive tech and for the e2e suite.
+ * The console's frame. One nav element serves both layouts. From 900px up
+ * it is a sidebar, with the sections under group headings. Below that, the
+ * same sidebar slides in as a drawer from a menu button in the top bar, so
+ * the phone holds as many sections as the desktop does. Rendering it once
+ * keeps every section a single control for assistive tech and for the e2e
+ * suite.
  */
 export function AdminShell({
   workspace,
@@ -33,9 +43,44 @@ export function AdminShell({
   screenKey: string;
   children: ReactNode;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  }, []);
+
+  // While the drawer is open: focus starts on the current section, and
+  // Escape closes it. The page behind is inert (below), so Tab stays inside.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const target =
+      nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
+      nav.current?.querySelector<HTMLElement>("button");
+    target?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen, closeMenu]);
+
   return (
-    <div className="adm adm-app">
+    <div className={menuOpen ? "adm adm-app adm-app--menu" : "adm adm-app"}>
       <header className="adm-side">
+        <button
+          ref={menuButton}
+          type="button"
+          className="adm-menu-btn"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          aria-controls="adm-nav"
+          onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+        >
+          <Icon name={menuOpen ? "x" : "menu"} size={22} strokeWidth={1.75} />
+        </button>
         <div className="adm-ws">
           <span className="adm-ws__mark" aria-hidden="true">
             {monogram(workspace)}
@@ -45,7 +90,7 @@ export function AdminShell({
             <span className="adm-ws__sub">Shop admin</span>
           </span>
         </div>
-        <nav className="adm-nav" aria-label="Sections">
+        <nav className="adm-nav" id="adm-nav" aria-label="Sections" ref={nav}>
           {groupSections(sections).map((group) => (
             <div className="adm-nav__group" key={group.id}>
               <p className="adm-nav__heading" aria-hidden="true">
@@ -60,7 +105,10 @@ export function AdminShell({
                         type="button"
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
-                        onClick={() => onNavigate(section.id)}
+                        onClick={() => {
+                          onNavigate(section.id);
+                          if (menuOpen) closeMenu();
+                        }}
                       >
                         <Icon
                           name={section.icon}
@@ -86,34 +134,98 @@ export function AdminShell({
           <span className="adm-signout__label">Sign out</span>
         </button>
       </header>
-      <main className="adm-main">
+      {menuOpen ? (
+        <button
+          type="button"
+          className="adm-scrim"
+          aria-label="Close menu"
+          tabIndex={-1}
+          onClick={closeMenu}
+        />
+      ) : null}
+      <main className="adm-main" inert={menuOpen}>
         <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
       </main>
     </div>
   );
 }
 
-/** The figures a list opens with: what is owed, what is waiting. Each is a
- * big mono number over a short label; `tone` colours the one that needs
- * attention. */
+/** The figures a list opens with: what is outstanding, what is waiting. They
+ * sit in one ruled band like a drawing's title block. `tone: "accent"` marks
+ * the figure that needs action (overdue money, new requests) with the accent;
+ * `ok` gets a green mark. */
 export function StatStrip({
   stats,
 }: {
   stats: { label: string; value: ReactNode; tone?: "accent" | "ok" }[];
 }) {
   return (
-    <dl className="adm-stats">
+    <dl className="adm-tb adm-tb--figures">
       {stats.map((stat) => (
         <div
           key={stat.label}
-          className={stat.tone ? `adm-stat adm-stat--${stat.tone}` : "adm-stat"}
+          className={
+            stat.tone
+              ? `adm-tb__cell adm-tb__cell--${stat.tone}`
+              : "adm-tb__cell"
+          }
         >
-          <dt className="adm-stat__label">{stat.label}</dt>
-          <dd className="adm-stat__value">{stat.value}</dd>
+          <dt className="adm-tb__label">{stat.label}</dt>
+          <dd className="adm-tb__value">{stat.value}</dd>
         </div>
       ))}
     </dl>
   );
+}
+
+/** A record's particulars, laid out like the title block in the corner of a
+ * shop drawing: a ruled grid of mono labels over values. `wide` cells span
+ * two columns. */
+export function TitleBlock({
+  label,
+  cells,
+}: {
+  label: string;
+  cells: { label: string; value: ReactNode; wide?: boolean; mono?: boolean }[];
+}) {
+  return (
+    <dl className="adm-tb" aria-label={label}>
+      {cells.map((cell) => (
+        <div
+          key={cell.label}
+          className={[
+            "adm-tb__cell",
+            cell.wide ? "adm-tb__cell--wide" : "",
+            cell.mono ? "adm-tb__cell--mono" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <dt className="adm-tb__label">{cell.label}</dt>
+          <dd className="adm-tb__value">{cell.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A money figure, set like a ledger: a light currency mark, the amount in
+ * tabular figures, and smaller cents. It reads aloud as the plain amount. */
+export function Money({ cents }: { cents: number }) {
+  const { lead, whole, fraction } = splitMoney(cents);
+  return (
+    <span className="adm-money">
+      <span className="adm-money__lead">{lead}</span>
+      {whole}
+      <span className="adm-money__cents">{fraction}</span>
+    </span>
+  );
+}
+
+/** The mark a settled record gets: a ruled, stamped word. Only terminal
+ * states (paid, void) are stamped; everything in progress is a StatusMark. */
+export function Stamp({ status }: { status: "paid" | "void" }) {
+  return <span className={`adm-stamp adm-stamp--${status}`}>{status}</span>;
 }
 
 /** Title row for every screen. A back link sits above it on detail screens,
