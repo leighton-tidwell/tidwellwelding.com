@@ -233,7 +233,8 @@ describe("invoices", () => {
     expect(invoice?.status).toBe("draft");
     expect(invoice?.lineItems).toEqual([]);
     expect(invoice?.taxRateBasisPoints).toBe(825); // Granbury combined rate
-    expect(invoice?.terms).toBe("Due upon receipt");
+    // Payment terms are gone; the due date says when to pay.
+    expect(invoice).not.toHaveProperty("terms");
   });
 
   test("a new invoice defaults its due date to the day it was issued", async () => {

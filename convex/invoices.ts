@@ -7,7 +7,6 @@ import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Granbury, TX combined rate (6.25% state + 2% local), in basis points. */
 export const DEFAULT_TAX_BASIS_POINTS = 825;
-export const DEFAULT_TERMS = "Due upon receipt";
 
 const lineItemValidator = v.object({
   qty: v.number(),
@@ -101,10 +100,9 @@ export const create = mutation({
       customerId: args.customerId,
       jobPo: args.jobPo,
       issuedAt,
-      // Terms are due-on-receipt, so today is the useful default. Eric can
+      // Eric bills due-on-receipt, so today is the useful default. He can
       // move it before generating the PDF.
       dueAt: issuedAt,
-      terms: DEFAULT_TERMS,
       lineItems: [],
       discountCents: 0,
       taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
@@ -138,7 +136,6 @@ export const createFromPackingSlip = mutation({
       jobPo: slip.poNumber,
       issuedAt: now,
       dueAt: now,
-      terms: DEFAULT_TERMS,
       lineItems: slip.lineItems.map((line) => ({
         qty: line.qty,
         unit: UNITS.find((u) => u === line.unit.toLowerCase()) ?? "ea",
@@ -165,7 +162,6 @@ export const update = mutation({
     jobPo: v.optional(v.string()),
     issuedAt: v.optional(v.number()),
     dueAt: v.optional(v.number()),
-    terms: v.optional(v.string()),
     lineItems: v.optional(v.array(lineItemValidator)),
     discountCents: v.optional(v.number()),
     taxRateBasisPoints: v.optional(v.number()),
@@ -201,7 +197,6 @@ export const update = mutation({
       "jobPo",
       "issuedAt",
       "dueAt",
-      "terms",
       "lineItems",
       "discountCents",
       "taxRateBasisPoints",
