@@ -646,6 +646,33 @@ test.describe("on a phone", () => {
     expect(scrollWidth).toBeLessThanOrEqual(390);
   });
 
+  test.describe("with a touch screen", () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test("fields are 16px so iOS does not zoom in and leave the page panning sideways", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.getByRole("button", { name: "Customers" }).click();
+      await expect(page.getByLabel("Name")).toBeVisible();
+
+      const sizes = await page
+        .locator("input, select, textarea")
+        .evaluateAll((fields) =>
+          fields.map((field) => ({
+            label:
+              (field as HTMLInputElement).labels?.[0]?.textContent ??
+              field.tagName,
+            px: Number.parseFloat(getComputedStyle(field).fontSize),
+          })),
+        );
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const { label, px } of sizes) {
+        expect(px, `${label} is under 16px`).toBeGreaterThanOrEqual(16);
+      }
+    });
+  });
+
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
@@ -653,6 +680,39 @@ test.describe("on a phone", () => {
     const button = page.getByRole("button", { name: "Customers" }).first();
     const box = await button.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test.describe("on the narrowest phone", () => {
+  // 320px: an iPhone SE, or a small iPhone with Display Zoom on.
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test("the invoice editor fits without scrolling sideways", async ({
+    page,
+  }) => {
+    await signIn(page);
+
+    const name = uniqueName("Narrow");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByLabel("Name").fill(name);
+    await page.getByRole("button", { name: "Save customer" }).click();
+    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByLabel("Customer").selectOption({ label: name });
+    await page.getByRole("button", { name: "Create invoice" }).click();
+    // The longest unit option and the Tax / amount / Remove row are what
+    // pushed this screen wide.
+    const row = page.getByRole("group", { name: "Line item 1" });
+    await row.getByLabel("Unit").selectOption("hr");
+    await row.getByLabel("Rate").fill("1250.00");
+    await row.getByLabel("Qty").fill("12");
+
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 });
 
