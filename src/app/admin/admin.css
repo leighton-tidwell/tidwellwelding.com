@@ -266,6 +266,29 @@
     background 120ms ease;
 }
 
+/* On the narrowest phones (320px) the amount and status leave the name no
+ * room, so the name takes its own line with the rest beneath it. Quote rows
+ * carry a long price range, so they stack on every phone. */
+@media (max-width: 359px) {
+  .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-row__main {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .admin-row--stack {
+    flex-wrap: wrap;
+  }
+
+  .admin-row--stack .admin-row__main {
+    flex-basis: 100%;
+  }
+}
+
 .admin-row:hover,
 .admin-row:focus-visible {
   border-color: var(--border-accent);
@@ -359,6 +382,8 @@
 
 .admin-line-foot {
   display: flex;
+  /* Tax, amount and Remove need ~260px; on a 320px phone Remove drops a line. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
