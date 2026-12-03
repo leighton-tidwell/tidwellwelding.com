@@ -5,10 +5,12 @@ allowBuilds:
   workerd: true
   unrs-resolver: true # native resolver used by eslint-plugin-import
 
-# Security floor for a transitive dep whose parent still pins a vulnerable range.
-# Drop it once `pnpm audit` is clean without it.
+# Security floors for transitive deps the normal resolver won't lift. Both stay
+# in the parent's major. Drop each once `pnpm audit` is clean without it.
 overrides:
-  # @opennextjs/cloudflare 1.20.18 pins glob ^13, and every glob 13 release is
-  # hit by GHSA advisories fixed in 14.0.2 (glob 14 also lifts minimatch to 11).
-  # Opennext only imports glob() and globSync(), which glob 14 keeps.
-  glob: ^14.0.2
+  # convex (1.51.x, the latest) pins ws to exactly 8.21.0; GHSA-37g9-w4hg-h9qr
+  # (memory-exhaustion DoS) is fixed in 8.23.0, a patch-level bump in ws 8.
+  ws: ^8.23.0
+  # The lockfile holds terser 5.46.0 for @node-minify/terser and vite although
+  # both accept 5.51+; GHSA-6jpm-p5cq-9q44 is fixed in 5.51.3.
+  terser: ^5.51.3
