@@ -25,7 +25,6 @@ export const loadForPdf = internalQuery({
         number: invoice.number,
         issuedAt: invoice.issuedAt,
         dueAt: invoice.dueAt,
-        terms: invoice.terms,
         jobPo: invoice.jobPo,
         customer: {
           name: customer.name,

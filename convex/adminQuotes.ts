@@ -2,11 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
 import { estimateSchema } from "./estimate";
-import {
-  DEFAULT_TAX_BASIS_POINTS,
-  DEFAULT_TERMS,
-  nextInvoiceNumber,
-} from "./invoices";
+import { DEFAULT_TAX_BASIS_POINTS, nextInvoiceNumber } from "./invoices";
 import { requireAccess } from "./lib/access";
 import { readLaborRate } from "./settings";
 
@@ -419,7 +415,6 @@ export const createInvoiceFromQuote = mutation({
       jobPo: quote.requestId,
       issuedAt: now,
       dueAt: now,
-      terms: DEFAULT_TERMS,
       lineItems,
       discountCents: 0,
       taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
