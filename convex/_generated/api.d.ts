@@ -24,7 +24,6 @@ import type * as invoicePdfAction from "../invoicePdfAction.js";
 import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as market from "../market.js";
-import type * as migrations from "../migrations.js";
 import type * as noteLines from "../noteLines.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
 import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
@@ -62,7 +61,6 @@ declare const fullApi: ApiFromModules<{
   invoicePdfData: typeof invoicePdfData;
   invoices: typeof invoices;
   market: typeof market;
-  migrations: typeof migrations;
   noteLines: typeof noteLines;
   packingSlipPdf: typeof packingSlipPdf;
   packingSlipPdfAction: typeof packingSlipPdfAction;
