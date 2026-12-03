@@ -4,8 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-      # Pinned so the Monday 10:00 Central Claude routine that rolls these
-      # PRs into one upgrade always runs after they open.
+      # Pinned so the batch lands at a known time. Each PR opened here starts
+      # the "Dependabot PR fixer" Claude routine, which makes it mergeable.
       day: monday
       time: "08:00"
       timezone: America/Chicago
@@ -24,8 +24,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-      # Pinned so the Monday 10:00 Central Claude routine that rolls these
-      # PRs into one upgrade always runs after they open.
+      # Pinned so the batch lands at a known time. Each PR opened here starts
+      # the "Dependabot PR fixer" Claude routine, which makes it mergeable.
       day: monday
       time: "08:00"
       timezone: America/Chicago
