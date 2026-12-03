@@ -22,7 +22,7 @@ const CUSTOMER = {
 const REFERENCE: InvoicePdfInput = {
   number: "TSWS-082626",
   issuedAt: Date.UTC(2026, 7, 26, 17),
-  terms: "Due upon receipt",
+  dueAt: Date.UTC(2026, 8, 25, 17),
   jobPo: "Dual Swing Gate",
   customer: CUSTOMER,
   lineItems: [
@@ -149,7 +149,7 @@ describe("the reference invoice", () => {
       "INVOICE #",
       "DATE",
       "JOB / PO #",
-      "TERMS",
+      "DUE DATE",
     ]) {
       expect(text, `missing label: ${label}`).toContain(label);
     }
@@ -188,6 +188,22 @@ describe("the reference invoice", () => {
       expect(text, `missing: ${label}`).toContain(label);
     }
     expect(text).toContain("Gate hung and aligned");
+  });
+
+  it("prints the due date in the header grid", async () => {
+    const text = await extractText(await renderInvoicePdf(REFERENCE));
+
+    expect(text).toContain("DUE DATE");
+    expect(text).toContain("Sep 25, 2026");
+  });
+
+  it("does not print the payment terms", async () => {
+    // The due date says when to pay; a TERMS line beside it only contradicted
+    // it ("Due upon receipt" next to a date a month out).
+    const text = await extractText(await renderInvoicePdf(REFERENCE));
+
+    expect(text).not.toContain("TERMS");
+    expect(text).not.toContain("Due upon receipt");
   });
 });
 
@@ -290,7 +306,7 @@ describe("long and awkward text", () => {
     expect(await countPages(bytes)).toBe(1);
     const text = await await extractText(bytes);
     expect(text).toContain("INVOICE #");
-    expect(text).toContain("TERMS");
+    expect(text).toContain("DUE DATE");
   });
 
   it("formats the phone and prints the whole email in the contact row", async () => {
