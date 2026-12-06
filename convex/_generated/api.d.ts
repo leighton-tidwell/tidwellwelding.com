@@ -27,7 +27,6 @@ import type * as invoices from "../invoices.js";
 import type * as lib_businesses from "../lib/businesses.js";
 import type * as lib_financials from "../lib/financials.js";
 import type * as market from "../market.js";
-import type * as migrations from "../migrations.js";
 import type * as noteLines from "../noteLines.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
 import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
@@ -68,7 +67,6 @@ declare const fullApi: ApiFromModules<{
   "lib/businesses": typeof lib_businesses;
   "lib/financials": typeof lib_financials;
   market: typeof market;
-  migrations: typeof migrations;
   noteLines: typeof noteLines;
   packingSlipPdf: typeof packingSlipPdf;
   packingSlipPdfAction: typeof packingSlipPdfAction;
