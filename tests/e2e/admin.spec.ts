@@ -410,8 +410,8 @@ test.describe("invoicing, end to end", () => {
     expect(bytes.byteLength).toBeGreaterThan(1000);
 
     // The deployed backend renders what the owner asked for: shop address in
-    // the header, the customer's email and address, JOB / PO # where the due
-    // date used to be.
+    // the header, the customer's email and address, JOB / PO #, and the due
+    // date in place of the payment terms (#65).
     const text = await extractText(new Uint8Array(bytes));
     for (const expected of [
       "4889 Glen Rose Highway, Ste 400",
@@ -421,10 +421,11 @@ test.describe("invoicing, end to end", () => {
       "1200 Test Road, Granbury TX 76048",
       "JOB / PO #",
       "PO-7731",
+      "DUE DATE",
     ]) {
       expect(text, `missing from PDF: ${expected}`).toContain(expected);
     }
-    expect(text).not.toContain("DUE DATE");
+    expect(text).not.toContain("TERMS");
 
     // And it recovers: the button comes back for a second download.
     await expect(button).toBeEnabled({ timeout: 30_000 });

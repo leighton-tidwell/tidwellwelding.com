@@ -210,7 +210,6 @@ export default defineSchema({
     jobPo: v.optional(v.string()),
     issuedAt: v.number(),
     dueAt: v.optional(v.number()),
-    terms: v.string(),
     lineItems: v.array(
       v.object({
         qty: v.number(),

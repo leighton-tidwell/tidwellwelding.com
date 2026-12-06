@@ -42,7 +42,6 @@ export type InvoicePdfInput = {
   number: string;
   issuedAt: number;
   dueAt?: number;
-  terms: string;
   jobPo?: string;
   customer: {
     name: string;
@@ -147,7 +146,8 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["INVOICE #", input.number],
     ["DATE", formatDate(input.issuedAt)],
     ["JOB / PO #", input.jobPo ?? ""],
-    ["TERMS", input.terms],
+    // Blank when unset, like the other cells; the grid keeps four rows a side.
+    ["DUE DATE", input.dueAt === undefined ? "" : formatDate(input.dueAt)],
   ];
 
   // Zeros print as $0.00, never -$0.00 — the paper form lists these rows even
