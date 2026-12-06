@@ -7,7 +7,7 @@
  * print the 30th. Both directions go through the shop's timezone instead.
  */
 
-const SHOP_TIME_ZONE = "America/Chicago";
+export const SHOP_TIME_ZONE = "America/Chicago";
 
 const DATE_PARTS = new Intl.DateTimeFormat("en-CA", {
   timeZone: SHOP_TIME_ZONE,
