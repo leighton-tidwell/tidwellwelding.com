@@ -59,6 +59,18 @@ jobs:
             --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' \
             --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL
 
+      # Access is deny by default, so an admin account with no role is locked out.
+      # The accounts that predate roles carry none; this gives the business's own
+      # address owner and ADMIN_DEVELOPER_EMAIL (a Convex env var) developer. It
+      # runs straight after the push above and before the new Worker goes live,
+      # so the new console never sees a role-less owner. It never changes a role
+      # that is set, so it is a no-op on every later deploy, and it prints counts
+      # only, never addresses.
+      - name: Assign roles to accounts that have none
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex run people:assignMissingRoles
+
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.
       - name: Deploy production Worker
