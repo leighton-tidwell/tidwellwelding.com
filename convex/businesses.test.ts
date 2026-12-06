@@ -69,7 +69,6 @@ async function legacyRows(t: ReturnType<typeof setup>) {
       status: "sent",
       customerId: company,
       issuedAt: now,
-      terms: "Due upon receipt",
       lineItems: [
         {
           qty: 2,
