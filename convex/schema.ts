@@ -155,11 +155,13 @@ export default defineSchema({
   adminUsers: defineTable({
     email: v.string(),
     name: v.optional(v.string()),
-    // Optional only for the one account that predates roles: the operator,
-    // who resolves as owner (convex/lib/access.ts) until people:backfillRoles
-    // writes it. Every account created since carries a role.
+    // Optional because the accounts that predate roles carry none, and Convex
+    // rejects a schema that existing rows don't match. A row with no role gets
+    // no access (convex/lib/access.ts); people:assignMissingRoles fills it in on the
+    // production deploy. Make this required once that has run in production.
+    // Every account created since carries a role.
     role: v.optional(roleValidator),
-    // Missing on that same legacy row; derived from passwordSetAt until then.
+    // Missing on those same legacy rows; derived from passwordSetAt until then.
     status: v.optional(
       v.union(
         v.literal("invited"),

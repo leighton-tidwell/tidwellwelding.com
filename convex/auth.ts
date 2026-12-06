@@ -9,7 +9,7 @@ import {
   type QueryCtx,
   query,
 } from "./_generated/server";
-import { roleValidator } from "./lib/permissions";
+import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 
 // 10 attempts per 15 minutes per email address.
 const loginLimiter = new RateLimiter(components.rateLimiter, {
@@ -353,6 +353,8 @@ export const login = mutation({
 
     const attempt = await derivePasswordHash(password, user.passwordSalt);
     if (!constantTimeEquals(attempt, user.passwordHash)) return deny;
+    // Checked only after the password, so it reveals nothing to a guesser.
+    if (!user.role) return { ok: false, error: NO_ROLE_MESSAGE };
 
     const token = randomHex(32);
     const now = Date.now();

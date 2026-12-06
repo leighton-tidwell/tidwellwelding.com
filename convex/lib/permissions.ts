@@ -94,6 +94,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: PERMISSIONS,
 };
 
+/** How an account with no role is labelled wherever roles are shown. */
+export const NO_ROLE_LABEL = "No role";
+
 export const ROLE_LABELS: Record<Role, string> = {
   employee: "Employee",
   manager: "Manager",
@@ -102,8 +105,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   developer: "Developer",
 };
 
-export function roleRank(role: Role): number {
-  return ROLES.indexOf(role);
+/** Shown when an account exists but nobody has given it a role. */
+export const NO_ROLE_MESSAGE =
+  "This account has no role yet, so it has no admin access. Ask the owner to assign one.";
+
+/** null is an account with no role: it ranks below everyone and holds nothing. */
+export function roleRank(role: Role | null): number {
+  return role === null ? -1 : ROLES.indexOf(role);
 }
 
 /** Never handed out by override, whoever asks. */
@@ -137,7 +145,7 @@ export function effectivePermissions(
 export type Actor = { role: Role; permissions: ReadonlySet<Permission> };
 
 /** Developers can act on anyone; everyone else only on people ranked below. */
-export function outranks(actor: Role, target: Role): boolean {
+export function outranks(actor: Role, target: Role | null): boolean {
   return actor === "developer" || roleRank(actor) > roleRank(target);
 }
 
@@ -164,7 +172,7 @@ export function roleChangeRefusal(
   if (!actor.permissions.has("roles.assign")) {
     return "You cannot assign roles.";
   }
-  if (from !== null && !outranks(actor.role, from)) {
+  if (!outranks(actor.role, from)) {
     return "You can only change the role of someone below you.";
   }
   if (!assignableRoles(actor).includes(to)) {
@@ -180,7 +188,7 @@ export function roleChangeRefusal(
  */
 export function overrideRefusal(
   actor: Actor,
-  targetRole: Role,
+  targetRole: Role | null,
   permission: Permission,
   effect: "grant" | "deny",
 ): string | null {

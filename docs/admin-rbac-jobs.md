@@ -48,7 +48,9 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - HR or the owner can re-send the invite or send a reset at any time. Re-sending burns the older link.
 - Deactivating someone, or changing their role, revokes their sessions immediately.
 - Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at).
-- The existing operator account becomes **Owner** in a migration. Developer is seeded locally and created in prod by hand through the internal mutation.
+- Access is **deny by default**: an account with no role cannot sign in and every admin call refuses it. There is no fallback role.
+- The accounts that predate roles get theirs from `people:assignMissingRoles`, which the production deploy runs straight after `convex deploy` and before the new Worker goes live. The business's own address (`src/lib/business.ts`) becomes **Owner**; the address in `ADMIN_DEVELOPER_EMAIL`, an env var on the Convex deployment, becomes **Developer**. Personal addresses stay out of the repo. Any other account without a role stays locked until an owner assigns one. It never changes a role that is already set, so it is a no-op on later deploys. Developer is seeded locally.
+- `role` stays optional in the schema until that has run in production, because Convex rejects a schema that existing rows don't match. Making it required is a follow-up.
 
 ## Businesses and contacts
 

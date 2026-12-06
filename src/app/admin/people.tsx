@@ -10,6 +10,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import {
   assignableRoles,
   NEVER_GRANTABLE,
+  NO_ROLE_LABEL,
   outranks,
   type Permission,
   ROLE_LABELS,
@@ -97,10 +98,7 @@ export default function People({ token, me }: { token: string; me: Me }) {
             >
               <span className="admin-row__main">
                 <span className="admin-row__title">
-                  {person.name ?? person.email}{" "}
-                  <Badge variant={person.role === "owner" ? "accent" : "idle"}>
-                    {ROLE_LABELS[person.role]}
-                  </Badge>{" "}
+                  {person.name ?? person.email} <RoleBadge role={person.role} />{" "}
                   {person.status !== "active" ? (
                     <Badge
                       variant={
@@ -136,6 +134,15 @@ export default function People({ token, me }: { token: string; me: Me }) {
 }
 
 type Actor = { role: Role; permissions: Set<Permission> };
+
+function RoleBadge({ role }: { role: Role | null }) {
+  if (role === null) return <Badge variant="warn">{NO_ROLE_LABEL}</Badge>;
+  return (
+    <Badge variant={role === "owner" ? "accent" : "idle"}>
+      {ROLE_LABELS[role]}
+    </Badge>
+  );
+}
 
 function supervisorOptions(people: Person[], except?: Id<"adminUsers">) {
   return [
@@ -274,8 +281,9 @@ function PersonPanel({
         {can("roles.assign") && below ? (
           <Select
             label="Role"
+            placeholder={NO_ROLE_LABEL}
             options={roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
-            value={person.role}
+            value={person.role ?? ""}
             onChange={(role) =>
               run(
                 () => setRole({ token, userId: person.id, role: role as Role }),

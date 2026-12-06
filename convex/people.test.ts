@@ -2,6 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { EMAIL } from "../src/lib/business";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
@@ -560,19 +561,133 @@ describe("supervisors and team scope", () => {
   });
 });
 
-describe("backfillRoles", () => {
-  test("the account that predates roles becomes an active owner", async () => {
+describe("accounts without a role", () => {
+  async function stripRole(t: T, id: Id<"adminUsers">) {
+    await t.run(async (ctx) => ctx.db.patch(id, { role: undefined }));
+  }
+
+  test("an account with no role gets no admin access", async () => {
     const t = setup();
-    const legacy = await t.run(async (ctx) =>
-      ctx.db.insert("adminUsers", {
-        email: "operator@example.com",
-        passwordSetAt: 1,
-        createdAt: 1,
-      }),
+    const legacy = await person(t, "owner", "legacy@example.com");
+    await stripRole(t, legacy.id);
+    await refused(t.query(api.people.list, { token: legacy.token }), "no role");
+    await refused(
+      t.query(api.invoices.list, { token: legacy.token }),
+      "no role",
     );
-    expect(await t.mutation(internal.people.backfillRoles, {})).toBe(1);
-    const row = await t.run(async (ctx) => ctx.db.get(legacy));
-    expect(row).toMatchObject({ role: "owner", status: "active" });
-    expect(await t.mutation(internal.people.backfillRoles, {})).toBe(0);
+    expect(await t.query(api.people.me, { token: legacy.token })).toBeNull();
+  });
+
+  test("an account with no role cannot sign in", async () => {
+    const t = setup();
+    const legacy = await person(t, "owner", "legacy@example.com");
+    await stripRole(t, legacy.id);
+    const res = await t.mutation(api.auth.login, {
+      email: "legacy@example.com",
+      password: PASSWORD,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("no role");
+  });
+
+  test("someone with roles.assign can give a role-less account a role", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const legacy = await person(t, "employee", "legacy@example.com");
+    await stripRole(t, legacy.id);
+    await t.mutation(api.people.setRole, {
+      token: owner.token,
+      userId: legacy.id,
+      role: "manager",
+    });
+    const row = await t.run(async (ctx) => ctx.db.get(legacy.id));
+    expect(row?.role).toBe("manager");
+  });
+});
+
+describe("assignMissingRoles", () => {
+  async function legacy(t: T, email: string) {
+    return await t.run(async (ctx) =>
+      ctx.db.insert("adminUsers", { email, passwordSetAt: 1, createdAt: 1 }),
+    );
+  }
+
+  test("the business owner becomes owner and the configured developer becomes developer", async () => {
+    const t = setup();
+    vi.stubEnv("ADMIN_DEVELOPER_EMAIL", "Dev@Example.com");
+    const owner = await legacy(t, EMAIL);
+    const dev = await legacy(t, "dev@example.com");
+    const stranger = await legacy(t, "stranger@example.com");
+
+    expect(await t.mutation(internal.people.assignMissingRoles, {})).toEqual({
+      owner: 1,
+      developer: 1,
+      statusFilled: 3,
+      leftWithoutRole: 1,
+    });
+    const rows = await t.run(async (ctx) =>
+      Promise.all([owner, dev, stranger].map((id) => ctx.db.get(id))),
+    );
+    expect(rows[0]).toMatchObject({ role: "owner", status: "active" });
+    expect(rows[1]).toMatchObject({ role: "developer", status: "active" });
+    expect(rows[2]?.role).toBeUndefined();
+
+    const log = await t.run(async (ctx) =>
+      ctx.db
+        .query("auditLog")
+        .withIndex("by_target", (q) => q.eq("targetId", owner))
+        .collect(),
+    );
+    expect(log.map((r) => r.action)).toContain("user.migrate");
+  });
+
+  test("running it again changes nothing", async () => {
+    const t = setup();
+    vi.stubEnv("ADMIN_DEVELOPER_EMAIL", "dev@example.com");
+    await legacy(t, EMAIL);
+    await legacy(t, "dev@example.com");
+    const stranger = await legacy(t, "stranger@example.com");
+    await t.mutation(internal.people.assignMissingRoles, {});
+    const logged = (await audits(t, stranger)).length;
+    expect(await t.mutation(internal.people.assignMissingRoles, {})).toEqual({
+      owner: 0,
+      developer: 0,
+      statusFilled: 0,
+      leftWithoutRole: 1,
+    });
+    expect(await audits(t, stranger)).toHaveLength(logged);
+  });
+
+  test("it never changes a role that is already set", async () => {
+    const t = setup();
+    vi.stubEnv("ADMIN_DEVELOPER_EMAIL", "hr@example.com");
+    await person(t, "owner");
+    const hr = await person(t, "hr");
+    await t.mutation(internal.people.assignMissingRoles, {});
+    const row = await t.run(async (ctx) => ctx.db.get(hr.id));
+    expect(row?.role).toBe("hr");
+  });
+
+  test("it fails, and writes nothing, when no account would be an owner", async () => {
+    const t = setup();
+    vi.stubEnv("ADMIN_DEVELOPER_EMAIL", "dev@example.com");
+    const dev = await legacy(t, "dev@example.com");
+    await refused(
+      t.mutation(internal.people.assignMissingRoles, {}),
+      "No admin account is an owner",
+    );
+    const row = await t.run(async (ctx) => ctx.db.get(dev));
+    expect(row?.role).toBeUndefined();
+  });
+
+  test("without ADMIN_DEVELOPER_EMAIL nobody becomes a developer", async () => {
+    const t = setup();
+    vi.stubEnv("ADMIN_DEVELOPER_EMAIL", "");
+    await legacy(t, EMAIL);
+    const dev = await legacy(t, "dev@example.com");
+    const result = await t.mutation(internal.people.assignMissingRoles, {});
+    expect(result).toMatchObject({ developer: 0, leftWithoutRole: 1 });
+    const row = await t.run(async (ctx) => ctx.db.get(dev));
+    expect(row?.role).toBeUndefined();
   });
 });

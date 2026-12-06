@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { Resend as ResendSdk } from "resend";
-import { SITE_URL } from "../src/lib/business";
+import { EMAIL, SITE_URL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -455,7 +455,7 @@ export const removeOverride = mutation({
 async function assertCanUndo(
   ctx: MutationCtx,
   actor: Access,
-  targetRole: Role,
+  targetRole: Role | null,
   existing: Doc<"permissionOverrides">,
 ) {
   const refusal = overrideRefusal(
@@ -490,21 +490,57 @@ function overrideSnapshot(o: Doc<"permissionOverrides">) {
 /* ----------------------------------------------------------- migration --- */
 
 /**
- * One-off: the account that predates roles is the operator, so it becomes the
- * owner. Safe to run twice; rows that already have a role are left alone.
- *   npx convex run people:backfillRoles
+ * Gives a role to the bootstrap accounts that have none, and fills in missing
+ * status. If no account would end up an owner, it writes nothing and fails.
+ * The production deploy runs it right after `convex deploy` pushes the code
+ * (.github/workflows/deploy-production.yml), because access is deny by default
+ * and the accounts that predate roles carry none.
+ *
+ * Only two rows ever get a role here: the business's own address
+ * (src/lib/business.ts) becomes owner, and ADMIN_DEVELOPER_EMAIL, an env var
+ * on the Convex deployment, becomes developer. Any other account without a
+ * role is left as it is, with no access, for an owner to assign one. A role
+ * that is already set is never changed, so running it on every deploy is safe.
+ * It returns counts, not addresses, because CI prints the result to a log.
  */
-export const backfillRoles = internalMutation({
+export const assignMissingRoles = internalMutation({
   args: {},
   handler: async (ctx) => {
-    let changed = 0;
-    for (const user of await ctx.db.query("adminUsers").collect()) {
-      if (user.role && user.status) continue;
-      const after = { role: roleOf(user), status: statusOf(user) };
+    const bootstrap = new Map<string, "owner" | "developer">();
+    const developerEmail = process.env.ADMIN_DEVELOPER_EMAIL?.trim();
+    if (developerEmail)
+      bootstrap.set(developerEmail.toLowerCase(), "developer");
+    bootstrap.set(EMAIL.toLowerCase(), "owner");
+    const roleAfter = (u: Doc<"adminUsers">) =>
+      u.role ?? bootstrap.get(u.email.toLowerCase());
+
+    const result = {
+      owner: 0,
+      developer: 0,
+      statusFilled: 0,
+      leftWithoutRole: 0,
+    };
+    const users = await ctx.db.query("adminUsers").collect();
+    // Fail the deploy rather than pass with nobody able to run the console.
+    // Nothing has been written yet, and the Worker step does not run.
+    if (users.length > 0 && !users.some((u) => roleAfter(u) === "owner")) {
+      throw new ConvexError(
+        "No admin account is an owner after assigning roles. Check that the owner's account uses the address in src/lib/business.ts.",
+      );
+    }
+    for (const user of users) {
+      const role = roleAfter(user);
+      const assigned = user.role
+        ? undefined
+        : bootstrap.get(user.email.toLowerCase());
+      if (assigned) result[assigned]++;
+      if (!role) result.leftWithoutRole++;
+      if (!user.status) result.statusFilled++;
+      if (!assigned && user.status) continue;
+      const after = { role, status: user.status ?? statusOf(user) };
       await ctx.db.patch(user._id, after);
       await audit(ctx, null, "user.migrate", user._id, undefined, after);
-      changed++;
     }
-    return changed;
+    return result;
   },
 });

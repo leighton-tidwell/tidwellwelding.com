@@ -5,6 +5,7 @@ import { requireAdmin } from "../auth";
 import {
   type Actor,
   effectivePermissions,
+  NO_ROLE_MESSAGE,
   type Permission,
   type Role,
 } from "./permissions";
@@ -26,27 +27,28 @@ export type Access = Actor & {
 
 type Ctx = Pick<QueryCtx, "db">;
 
-/** The account that predates roles is the operator, so it resolves as owner
- * until people:backfillRoles writes the field. */
-export function roleOf(user: Doc<"adminUsers">): Role {
-  return user.role ?? "owner";
+/** Deny by default: an account with no stored role holds no role at all. */
+export function roleOf(user: Doc<"adminUsers">): Role | null {
+  return user.role ?? null;
 }
 
+/** Rows written before status existed carry none; their password says which. */
 export function statusOf(
   user: Doc<"adminUsers">,
 ): "invited" | "active" | "deactivated" {
   return user.status ?? (user.passwordSetAt ? "active" : "invited");
 }
 
-export async function permissionsFor(
+async function permissionsFor(
   ctx: Ctx,
   user: Doc<"adminUsers">,
+  role: Role,
 ): Promise<Set<Permission>> {
   const overrides = await ctx.db
     .query("permissionOverrides")
     .withIndex("by_user", (q) => q.eq("userId", user._id))
     .collect();
-  return effectivePermissions(roleOf(user), overrides, Date.now());
+  return effectivePermissions(role, overrides, Date.now());
 }
 
 /** What part of the data a permission reaches, read off its name. */
@@ -94,10 +96,12 @@ export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
   if (!user || statusOf(user) !== "active") {
     throw new ConvexError("Not signed in.");
   }
+  const role = roleOf(user);
+  if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
   return {
     user,
-    role: roleOf(user),
-    permissions: await permissionsFor(ctx, user),
+    role,
+    permissions: await permissionsFor(ctx, user, role),
     scope: "all",
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   assignableRoles,
   effectivePermissions,
+  outranks,
   overrideRefusal,
   type Permission,
   ROLE_PERMISSIONS,
@@ -181,6 +182,14 @@ describe("role assignment", () => {
     expect(roleChangeRefusal(actor("hr"), "hr", "employee")).toContain(
       "below you",
     );
+  });
+
+  test("an account with no role ranks below everyone", () => {
+    expect(outranks("employee", null)).toBe(true);
+    expect(roleChangeRefusal(actor("hr"), null, "manager")).toBeNull();
+    expect(
+      overrideRefusal(actor("owner"), null, "time.own", "grant"),
+    ).toBeNull();
   });
 
   test("a developer can change anyone's role, owners included", () => {
