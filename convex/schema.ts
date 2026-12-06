@@ -261,10 +261,6 @@ export default defineSchema({
     jobPo: v.optional(v.string()),
     issuedAt: v.number(),
     dueAt: v.optional(v.number()),
-    // No longer written: the due date says when to pay. Optional rather than
-    // removed because invoices created before #65 still carry it, and Convex
-    // rejects a schema that existing documents don't match.
-    terms: v.optional(v.string()),
     lineItems: v.array(
       v.object({
         qty: v.number(),
