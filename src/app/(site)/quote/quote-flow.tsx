@@ -519,6 +519,10 @@ const css = `
   .qf-li-row { grid-template-columns: 1fr 64px 64px; }
   .qf-slots { grid-template-columns: repeat(2, 1fr); }
 }
+/* Two slots side by side need about 305px; on a 320px phone that overflows. */
+@media (max-width: 359px) {
+  .qf-slots { grid-template-columns: 1fr; }
+}
 @media (max-width: 639px) {
   .qf-grid-2 { grid-template-columns: 1fr; }
 }

@@ -576,6 +576,12 @@
     font-size: var(--text-sm);
     letter-spacing: var(--tracking-wider);
   }
+  /* 32px of side padding leaves a long label too wide for a 320px phone. */
+  @media (max-width: 359px) {
+    .tsws-btn--lg {
+      padding: 0 var(--space-4);
+    }
+  }
   .tsws-btn--block {
     width: 100%;
   }
@@ -1002,6 +1008,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    /* A field sits in grid and flex rows all over the site. Without this its
+       minimum width is its widest content (a select is as wide as its longest
+       option), which pushes the row past a narrow phone screen. */
+    min-width: 0;
   }
   .tsws-field__label {
     font-family: var(--font-body);
@@ -1112,6 +1122,16 @@
   .tsws-control--lg .tsws-control__input {
     height: var(--control-h-lg);
     font-size: var(--text-base);
+  }
+  /* iOS Safari zooms the page in when a field under 16px takes focus, and
+     leaves it zoomed, so the whole page then pans sideways. Any touch screen
+     (an iPad with a keyboard reports a fine primary pointer) gets 16px text in
+     every field; mouse-only users keep the tighter scale. */
+  @media (any-pointer: coarse) {
+    .tsws-control__input,
+    .tsws-control--sm .tsws-control__input {
+      font-size: 16px;
+    }
   }
   /* select */
   .tsws-select {

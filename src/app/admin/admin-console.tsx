@@ -500,7 +500,7 @@ function QuoteList({
               <button
                 key={quote._id}
                 type="button"
-                className="admin-row"
+                className="admin-row admin-row--stack"
                 onClick={() => onOpen(quote._id)}
               >
                 <span className="admin-row__main">
