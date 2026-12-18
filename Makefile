@@ -53,6 +53,10 @@ reset: ## Wipe local data, then start and seed a fresh stack
 seed: ## Load the owner account and sample customers, invoices and a quote
 	node local/seed.mjs
 
+seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
+	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
+	env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT SEED_PREVIEW_NAME=pr-$(PR) node local/seed.mjs
+
 logs: ## Backend, fakes and web-server logs
 	docker compose logs --tail=200
 	@tail -n 200 .logs/next.log .logs/convex-dev.log 2>/dev/null || true
@@ -91,4 +95,4 @@ fail-first: ## Fail if a new unit test also passes against main's code
 
 ci: lint typecheck test fail-first pr-size e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed logs lint fix typecheck test e2e e2e-remote smoke screenshot pr-size fail-first ci
+.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot pr-size fail-first ci

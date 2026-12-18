@@ -18,6 +18,8 @@ Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` d
 
 `make dev` runs the full stack locally in Docker with seed data and fakes for the paid APIs; see `docs/local-stack.md`. A broken `make dev` is a blocking bug.
 
+PR previews are opt-in and never automatic: the `deploy-environment` label builds one, and "Run workflow" on **PR preview** rebuilds it. Pushes don't. Each is seeded and has its own Convex backend. `docs/previews.md` covers how to build one and log in.
+
 ## Rules
 
 - Production deploys only through `.github/workflows/deploy-production.yml`. Never build or deploy prod by hand.
