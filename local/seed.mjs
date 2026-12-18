@@ -16,7 +16,7 @@ import { OWNER } from "./owner.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
 let mutation;
-let owner = OWNER;
+let owner = OWNER; // the account to seed; a preview swaps in its password
 
 if (previewName) {
   if (!/^pr-\d+$/.test(previewName)) {
@@ -79,8 +79,8 @@ try {
   const { ok } = await mutation("auth:login", owner);
   if (!ok) {
     console.error(
-      `seed: ${owner.email} exists but the password does not match. ` +
-        "See docs/previews.md to reset it.",
+      `seed: ${owner.email} exists but can't sign in: the password changed, ` +
+        "or an earlier seed stopped partway. docs/previews.md says how to reset.",
     );
     process.exit(1);
   }

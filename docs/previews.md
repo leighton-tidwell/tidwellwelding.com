@@ -24,7 +24,7 @@ Both values are GitHub Actions secrets, and GitHub never shows a secret again af
 
 ## What's in it
 
-The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally: the owner account, three customers, three invoices (paid, sent and draft) and one quote request. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. Each build's e2e run also adds its own `e2e-*` accounts and test rows.
+The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally: the owner account, three customers, three invoices (paid, sent and draft) and one quote request. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
 
 The preview has no AI or email keys, so chat, the estimator and outgoing email don't work there.
 
@@ -39,4 +39,4 @@ The preview has no AI or email keys, so chat, the estimator and outgoing email d
 
 The preview password is a secret, not the committed local one, because the repo is public. The `?key=` gate covers only the `/admin` page. The preview's Convex URL is in its public JavaScript, so anyone who finds a preview can call `auth:login` directly. With a committed password, any preview would be open to anyone who read the repo.
 
-**Changing the password:** a preview seeded under the old password keeps it, and its next build fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.
+**Changing the password, or a seed that stopped partway:** the owner already exists, so the next build skips seeding, finds the owner can't sign in, and fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.

@@ -4,7 +4,8 @@ name: PR preview
 #   • adding the `deploy-environment` label builds it once;
 #   • "Run workflow" on this workflow (input: PR number) builds or rebuilds it.
 # Pushes to the PR do NOT rebuild it; the PR comment names the commit it shows.
-# Closing or merging the PR tears it down (pr-preview-teardown.yml).
+# Closing or merging the PR, or removing the label, tears it down
+# (pr-preview-teardown.yml).
 # See docs/previews.md.
 on:
   pull_request:
@@ -16,15 +17,16 @@ on:
         required: true
         type: number
 
-# One preview per PR; a newer request cancels an in-flight build for the same PR.
-concurrency:
-  group: pr-preview-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: true
-
 jobs:
   preview:
     # Only the label that deploys; adding any other label builds nothing.
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'deploy-environment'
+    # One build per PR; a newer request cancels an in-flight build. Job-level,
+    # so a skipped run (some other label) never cancels a real build, and named
+    # apart from teardown's group so a rebuild can't cancel a teardown.
+    concurrency:
+      group: pr-preview-build-${{ github.event.pull_request.number || inputs.pr }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -43,10 +45,6 @@ jobs:
           ADMIN_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
           OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
         run: |
-          if [ -z "$ADMIN_KEY" ] || [ -z "$OWNER_PASSWORD" ]; then
-            echo "::error::Set the PREVIEW_ADMIN_KEY and PREVIEW_OWNER_PASSWORD secrets first (docs/previews.md)."
-            exit 1
-          fi
           read -r STATE FORK SHA < <(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --json state,isCrossRepository,headRefOid \
             --jq '"\(.state) \(.isCrossRepository) \(.headRefOid)"')
@@ -59,6 +57,10 @@ jobs:
             echo "::error::PR #$PR_NUMBER comes from a fork; previews build only this repo's branches."
             exit 1
           fi
+          if [ -z "$ADMIN_KEY" ] || [ -z "$OWNER_PASSWORD" ]; then
+            echo "::error::Set the PREVIEW_ADMIN_KEY and PREVIEW_OWNER_PASSWORD secrets first (docs/previews.md)."
+            exit 1
+          fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
       # Teardown on close keys off the label, so a hand-run preview gets it too.
@@ -68,7 +70,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label deploy-environment
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" -f "labels[]=deploy-environment" --silent
 
       - uses: actions/checkout@v7
         with:
@@ -164,4 +166,11 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PREVIEW_DEPLOY_KEY }}
           E2E_CONVEX_FLAGS: --preview-name pr-${{ env.PR_NUMBER }}
           E2E_ADMIN_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
-        run: make e2e-remote URL=${{ steps.upload.outputs.preview_url }}
+          PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
+        # The e2e accounts outlive this run on a public preview, so they get a
+        # fresh password here rather than the committed one.
+        run: |
+          E2E_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          export E2E_ADMIN_PASSWORD
+          make e2e-remote URL="$PREVIEW_URL"
