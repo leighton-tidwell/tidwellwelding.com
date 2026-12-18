@@ -200,7 +200,8 @@ await mutation("quotes:insertQuote", {
 });
 
 console.log(
-  // Never print a preview's password: it comes from a secret.
-  `seed: owner ${owner.email}${previewName ? "" : ` / ${owner.password}`}, ` +
+  // Never print a password, not even the committed local one: the same line
+  // runs in public Actions logs for previews.
+  `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${customers.length} customers, ${invoices.length} invoices, 1 quote`,
 );
