@@ -1,28 +1,78 @@
 name: PR preview
 
-# Opt-in per PR: nothing deploys until someone adds the `deploy-environment`
-# label. Once labeled, every later push to that PR refreshes the preview.
-# (Cloudflare Workers Builds can't gate on labels — it only watches branch
-# pushes — so label-gated previews live here instead.)
+# Previews are opt-in and built only when someone asks. Nothing else builds one:
+#   • adding the `deploy-environment` label builds it once;
+#   • "Run workflow" on this workflow (input: PR number) builds or rebuilds it.
+# Pushes to the PR do NOT rebuild it; the PR comment names the commit it shows.
+# Closing or merging the PR tears it down (pr-preview-teardown.yml).
+# See docs/previews.md.
 on:
   pull_request:
-    types: [labeled, synchronize, reopened]
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to build or rebuild a preview for
+        required: true
+        type: number
 
-# One preview per PR; a new push cancels an in-flight build for the same PR.
+# One preview per PR; a newer request cancels an in-flight build for the same PR.
 concurrency:
-  group: pr-preview-${{ github.event.pull_request.number }}
+  group: pr-preview-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
   preview:
-    if: contains(github.event.pull_request.labels.*.name, 'deploy-environment')
+    # Only the label that deploys; adding any other label builds nothing.
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'deploy-environment'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
+      issues: write # to label a PR whose preview was started by hand
       pull-requests: write # to post the preview URL back on the PR
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
     steps:
+      # A hand-run build names a PR rather than carrying one, so look it up the
+      # same way for both triggers and build the PR's head commit.
+      - name: Resolve the PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMIN_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
+          OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: |
+          if [ -z "$ADMIN_KEY" ] || [ -z "$OWNER_PASSWORD" ]; then
+            echo "::error::Set the PREVIEW_ADMIN_KEY and PREVIEW_OWNER_PASSWORD secrets first (docs/previews.md)."
+            exit 1
+          fi
+          read -r STATE FORK SHA < <(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --json state,isCrossRepository,headRefOid \
+            --jq '"\(.state) \(.isCrossRepository) \(.headRefOid)"')
+          if [ "$STATE" != "OPEN" ]; then
+            echo "::error::PR #$PR_NUMBER is $STATE; previews are for open PRs."
+            exit 1
+          fi
+          # This job holds deploy secrets, so it never runs a fork's code.
+          if [ "$FORK" != "false" ]; then
+            echo "::error::PR #$PR_NUMBER comes from a fork; previews build only this repo's branches."
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      # Teardown on close keys off the label, so a hand-run preview gets it too.
+      # A label added with GITHUB_TOKEN triggers no workflow, so this doesn't
+      # start a second build.
+      - name: Label the PR
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label deploy-environment
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
 
       - uses: pnpm/action-setup@v6
 
@@ -45,30 +95,30 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PREVIEW_DEPLOY_KEY }}
         run: |
           npx convex deploy \
-            --preview-name "pr-${{ github.event.pull_request.number }}" \
+            --preview-name "pr-$PR_NUMBER" \
             --cmd 'pnpm exec opennextjs-cloudflare build' \
             --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL
+
+      # The owner account plus sample customers, invoices and a quote, from the
+      # same script as the local stack. A rebuild finds the owner and skips.
+      - name: Seed the preview backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PREVIEW_DEPLOY_KEY }}
+          SEED_OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+        run: make seed-preview PR="$PR_NUMBER"
 
       # Each preview is its OWN Worker (tidwellwelding-pr-N) so the teardown
       # workflow can delete it outright when the PR closes. The generated
       # config strips the production routes — see scripts/preview-config.mjs.
-      # A throwaway key for this run: gates the preview's /admin and lets the
-      # e2e step below in.
-      - name: Preview admin key
-        id: admin_key
-        run: |
-          KEY=$(openssl rand -hex 12)
-          echo "::add-mask::$KEY"
-          echo "key=$KEY" >> "$GITHUB_OUTPUT"
-
+      # PREVIEW_ADMIN_KEY gates /admin, the same on every preview.
       - name: Deploy preview Worker
         id: upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ADMIN_ACCESS_KEY: ${{ steps.admin_key.outputs.key }}
+          ADMIN_ACCESS_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
         run: |
-          node scripts/preview-config.mjs "${{ github.event.pull_request.number }}"
+          node scripts/preview-config.mjs "$PR_NUMBER"
           pnpm exec wrangler deploy --config wrangler.preview.jsonc 2>&1 | tee upload.log
           URL=$(grep -oE 'https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev' upload.log | head -1)
           echo "preview_url=${URL}" >> "$GITHUB_OUTPUT"
@@ -77,21 +127,25 @@ jobs:
         uses: actions/github-script@v9
         env:
           PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.sha }}
         with:
           script: |
             const url = process.env.PREVIEW_URL;
+            const n = process.env.PR_NUMBER;
+            // Public repo: this comment never carries the admin key or password.
             const body = url
               ? [
-                  `**Preview ready:** ${url}`,
+                  `**Preview ready:** ${url} (built from ${process.env.HEAD_SHA.slice(0, 7)})`,
                   '',
-                  `Worker: \`tidwellwelding-pr-${process.env.PR_NUMBER}\` · Backend: isolated Convex deployment \`pr-${process.env.PR_NUMBER}\` (empty database).`,
+                  `Admin: \`${url}/admin?key=<PREVIEW_ADMIN_KEY>\`, signed in as \`owner@tidwellwelding.test\` with \`PREVIEW_OWNER_PASSWORD\`. Both are in the password manager.`,
+                  `Worker: \`tidwellwelding-pr-${n}\` · Backend: isolated Convex deployment \`pr-${n}\`, seeded with sample customers, invoices and a quote.`,
                   'Production data and email are untouched. Preview hosts are `Disallow: /` in robots.txt.',
-                  'Closing or merging this PR deletes the preview Worker automatically.',
+                  '',
+                  `Pushes do not rebuild this. To rebuild: Actions → PR preview → Run workflow, PR \`${n}\`. Closing or merging this PR deletes the preview Worker.`,
                 ].join('\n')
               : 'Preview version uploaded, but no preview URL was found in the wrangler output.';
             const { owner, repo } = context.repo;
-            const issue_number = Number(process.env.PR_NUMBER);
+            const issue_number = Number(n);
             const marker = '<!-- tsws-preview -->';
             const existing = (
               await github.rest.issues.listComments({ owner, repo, issue_number })
@@ -108,6 +162,6 @@ jobs:
       - name: E2E against the preview
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PREVIEW_DEPLOY_KEY }}
-          E2E_CONVEX_FLAGS: --preview-name pr-${{ github.event.pull_request.number }}
-          E2E_ADMIN_KEY: ${{ steps.admin_key.outputs.key }}
+          E2E_CONVEX_FLAGS: --preview-name pr-${{ env.PR_NUMBER }}
+          E2E_ADMIN_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
         run: make e2e-remote URL=${{ steps.upload.outputs.preview_url }}
