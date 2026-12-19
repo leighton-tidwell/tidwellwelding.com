@@ -40,3 +40,7 @@ The preview has no AI or email keys, so chat, the estimator and outgoing email d
 The preview password is a secret, not the committed local one, because the repo is public. The `?key=` gate covers only the `/admin` page. The preview's Convex URL is in its public JavaScript, so anyone who finds a preview can call `auth:login` directly. With a committed password, any preview would be open to anyone who read the repo.
 
 **Changing the password, or a seed that stopped partway:** the owner already exists, so the next build skips seeding, finds the owner can't sign in, and fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.
+
+## Cloudflare Workers Builds stays off
+
+This workflow is the only thing that builds previews, and `deploy-production.yml` is the only thing that deploys production. Cloudflare's own Git integration (Workers Builds) used to do both on every push: it uploaded a preview of the production Worker for every branch, wired to the production database, and deployed production a second time on every merge. It is disconnected from the `tidwellwelding` Worker. Don't reconnect it.
