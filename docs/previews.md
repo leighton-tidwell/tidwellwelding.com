@@ -24,7 +24,7 @@ Both values are GitHub Actions secrets, and GitHub never shows a secret again af
 
 ## What's in it
 
-The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally: the owner account, three customers, three invoices (paid, sent and draft) and one quote request. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
+The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally. It loads the owner account and the demo data in `local/seed-data.mjs`: customers, invoices, quote requests and packing slips that cover every state the admin console can show. The top of that file lists what's covered. When a feature adds a state, add it to the seed in the same PR. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
 
 The preview has no AI or email keys, so chat, the estimator and outgoing email don't work there.
 

@@ -50,7 +50,7 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	docker compose down -v
 	$(MAKE) up seed
 
-seed: ## Load the owner account and sample customers, invoices and a quote
+seed: ## Load the owner account and demo data covering every admin state
 	node local/seed.mjs
 
 seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
