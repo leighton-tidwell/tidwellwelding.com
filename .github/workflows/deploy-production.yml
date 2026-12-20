@@ -14,16 +14,19 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Never let two production deploys race; queue instead of cancelling, so a
-# half-finished deploy is not abandoned mid-flight.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
+# Two jobs, two concurrency rules, like GitLab's `interruptible`:
+#   verify  a newer push to main cancels an older run's tests;
+#   deploy  never cancelled once it starts, because stopping between the
+#           Convex and Worker steps would leave the backend and the site on
+#           different commits. A deploy that is still waiting is replaced by a
+#           newer one, so pushes deploy in order and the newest one wins.
 jobs:
-  deploy:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # make ci adds the e2e suite and its Docker stack
+    concurrency:
+      group: deploy-production-verify
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -45,6 +48,27 @@ jobs:
       # reach production whenever a commit arrived without a green PR run.
       - name: Verify (make ci)
         run: make ci
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
 
       # Pushes backend functions to the production Convex deployment (chosen by
       # CONVEX_DEPLOY_KEY — note there is no --preview-name here), then runs the
