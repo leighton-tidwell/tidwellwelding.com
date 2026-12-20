@@ -1262,6 +1262,32 @@
   color: var(--adm-ink-3);
 }
 
+/* Jobs. Blue while the work is still being won, ink once it is won or under
+ * way (the normal, busy case), green once it is done or billed, faded when it
+ * went nowhere. None of them needs the accent: a job's state is not a
+ * problem. */
+.adm-status--job-lead,
+.adm-status--job-quoted {
+  color: var(--adm-info);
+  background: var(--adm-info-tint);
+}
+
+.adm-status--job-won,
+.adm-status--job-in_progress {
+  color: var(--adm-ink);
+}
+
+.adm-status--job-complete,
+.adm-status--job-invoiced,
+.adm-status--job-closed {
+  color: var(--adm-ok);
+  background: var(--adm-ok-tint);
+}
+
+.adm-status--job-lost {
+  color: var(--adm-ink-3);
+}
+
 /* A role reads as a drawing label: mono capitals in a ruled box. Only a
  * missing role takes the accent, because only that needs fixing. */
 .adm-role {
@@ -1421,6 +1447,35 @@
   background: var(--adm-sunken);
 }
 
+/* Adding someone to a job's crew: the picker and its button on one line
+ * from 640px, stacked on a phone. */
+.adm-assign {
+  display: grid;
+  gap: var(--adm-space-3);
+  align-items: end;
+  margin-top: var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .adm-assign {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+.adm-assign .admin-gate__error {
+  grid-column: 1 / -1;
+}
+
+.adm-job-quote {
+  margin-top: var(--adm-space-3);
+}
+
+/* A section's own actions sit under its list; the stack's gap already spaces
+ * them. */
+.adm-stack > .admin-actions {
+  margin-top: 0;
+}
+
 .adm-contact-editor .admin-actions {
   margin-top: var(--adm-space-4);
 }
@@ -1495,7 +1550,8 @@
  * header. */
 .admin-list--invoices .admin-row,
 .admin-list--quotes .admin-row,
-.admin-list--slips .admin-row {
+.admin-list--slips .admin-row,
+.admin-list--jobs .admin-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
@@ -1511,13 +1567,20 @@
     "main chev";
 }
 
+.admin-list--jobs .admin-row {
+  grid-template-areas:
+    "id status"
+    "main main";
+}
+
 .admin-row .admin-row__id {
   grid-area: id;
 }
 
 .admin-list--invoices .admin-row__main,
 .admin-list--quotes .admin-row__main,
-.admin-list--slips .admin-row__main {
+.admin-list--slips .admin-row__main,
+.admin-list--jobs .admin-row__main {
   grid-area: main;
 }
 
@@ -1527,7 +1590,8 @@
 }
 
 .admin-list--invoices .adm-status,
-.admin-list--quotes .adm-status {
+.admin-list--quotes .adm-status,
+.admin-list--jobs .adm-status {
   grid-area: status;
   justify-self: end;
 }
@@ -1575,6 +1639,12 @@
   .admin-list--slips .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) auto;
     grid-template-areas: "id main chev";
+    column-gap: var(--adm-space-3);
+  }
+
+  .admin-list--jobs .admin-row {
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+    grid-template-areas: "id main status";
     column-gap: var(--adm-space-3);
   }
 
