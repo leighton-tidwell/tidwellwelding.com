@@ -113,7 +113,11 @@ export const list = query({
   },
 });
 
-async function crewRow(ctx: Ctx, row: Doc<"jobAssignments">) {
+async function crewRow(
+  ctx: Ctx,
+  row: Doc<"jobAssignments">,
+  mover: Access | null,
+) {
   const user = await ctx.db.get(row.userId);
   return {
     _id: row._id,
@@ -126,6 +130,12 @@ async function crewRow(ctx: Ctx, row: Doc<"jobAssignments">) {
     unassignedByName: row.unassignedBy
       ? nameOf(await ctx.db.get(row.unassignedBy))
       : null,
+    // Whether the caller may take this person off, so the page offers it
+    // only where the server would allow it.
+    movable:
+      mover !== null &&
+      row.to === undefined &&
+      (await mayMove(ctx, mover, row.userId)),
   };
 }
 
@@ -160,7 +170,9 @@ export const get = query({
     const crew: CrewRow[] = [];
     const pastCrew: CrewRow[] = [];
     for (const row of assignments) {
-      (row.to === undefined ? crew : pastCrew).push(await crewRow(ctx, row));
+      (row.to === undefined ? crew : pastCrew).push(
+        await crewRow(ctx, row, can.assign ? access : null),
+      );
     }
     pastCrew.sort((a, b) => (b.to ?? 0) - (a.to ?? 0));
 

@@ -432,6 +432,31 @@ describe("assigning crew", () => {
     );
   });
 
+  test("a manager's job page marks only their own people as movable", async () => {
+    const t = setup();
+    const s = await shop(t);
+    for (const who of [s.employee, s.outsider]) {
+      await t.mutation(api.jobs.assign, {
+        token: s.owner.token,
+        jobId: s.managed,
+        userId: who.id,
+      });
+    }
+    const page = await t.query(api.jobs.get, {
+      token: s.manager.token,
+      id: s.managed,
+    });
+    const movable = Object.fromEntries(
+      (page?.crew ?? []).map((c) => [c.name, c.movable]),
+    );
+    expect(movable).toEqual({ "Ella Ruiz": true, "Owen Park": false });
+    const employeeView = await t.query(api.jobs.get, {
+      token: s.employee.token,
+      id: s.managed,
+    });
+    expect(employeeView?.crew.every((c) => !c.movable)).toBe(true);
+  });
+
   test("the people a manager can pick are themselves and their team", async () => {
     const t = setup();
     const s = await shop(t);
