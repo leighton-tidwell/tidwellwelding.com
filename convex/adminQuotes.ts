@@ -4,6 +4,7 @@ import { mutation, type QueryCtx, query } from "./_generated/server";
 import { estimateSchema } from "./estimate";
 import { DEFAULT_TAX_BASIS_POINTS, nextInvoiceNumber } from "./invoices";
 import { requireAccess } from "./lib/access";
+import { ensureBusinessForCustomer } from "./lib/businesses";
 import { readLaborRate } from "./settings";
 
 /**
@@ -303,7 +304,8 @@ export const createCustomerFromQuote = mutation({
   handler: async (ctx, { token, id, linkTo, createAnyway }) => {
     // Saving a request as a customer writes a customer, so it needs both.
     await requireAccess(ctx, token, "quotes.inbox");
-    await requireAccess(ctx, token, "businesses.write");
+    const { user } = await requireAccess(ctx, token, "businesses.write");
+    const userId = user._id;
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
 
@@ -349,6 +351,8 @@ export const createCustomerFromQuote = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    const customer = await ctx.db.get(customerId);
+    if (customer) await ensureBusinessForCustomer(ctx, customer, userId);
     await ctx.db.patch(id, { customerId });
     return { outcome: "created" as const, customerId };
   },
