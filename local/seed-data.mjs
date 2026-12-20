@@ -15,8 +15,13 @@
 //               a customer, turned into an invoice, a name already in the book
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
+//   people      one account per role (local/owner.mjs), an invite still
+//               waiting on its link, a deactivated account, a granted and a
+//               denied permission override, one of them expiring
 //
-// Not covered: uploaded quote files and generated PDFs need real blobs in
+// Not covered: an account with no role, which the console labels "No role",
+// can't be made through any function (createAdminUser always sets one).
+// Uploaded quote files and generated PDFs need real blobs in
 // storage. Quote requests all show as received today, since their created
 // time can't be set. AI chat, contact messages and failed quotes have no admin
 // screen.
@@ -657,3 +662,41 @@ export const PACKING_SLIPS = [
     },
   },
 ];
+
+// People beyond one-per-role (local/owner.mjs). All are made by the owner.
+export const PEOPLE = {
+  // Invited and never set a password, so the link is still live.
+  invited: [
+    {
+      email: "invited@tidwellwelding.test",
+      name: "Rosa Diaz",
+      role: "employee",
+      title: "Fitter",
+      supervisor: "manager@tidwellwelding.test",
+    },
+  ],
+  // Set a password once, then deactivated.
+  deactivated: [
+    {
+      email: "former@tidwellwelding.test",
+      name: "Cody Wren",
+      role: "employee",
+      title: "Helper",
+    },
+  ],
+  overrides: [
+    {
+      user: "employee@tidwellwelding.test",
+      permission: "quotes.inbox",
+      effect: "grant",
+      reason: "Covering the phones while the office is short",
+      expiresInDays: 14,
+    },
+    {
+      user: "manager@tidwellwelding.test",
+      permission: "jobs.assign",
+      effect: "deny",
+      reason: "Assignments go through the owner this month",
+    },
+  ],
+};
