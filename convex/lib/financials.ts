@@ -1,19 +1,16 @@
-import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
 import { computeInvoiceTotals, type InvoiceTotals } from "../invoiceMath";
+import type { Access } from "./access";
 
 /**
- * The one place that decides whether a caller sees invoice money. Every query
- * that returns amounts outside the invoice editor goes through it, so gating
- * on `financials.read` is a change to this function and nothing else.
+ * The one place that decides whether a caller sees invoice money outside the
+ * invoice editor: null without financials.read, the totals otherwise.
  */
-export async function invoiceAmountsFor(
-  _ctx: QueryCtx,
-  _userId: Id<"adminUsers">,
+export function invoiceAmountsFor(
+  access: Pick<Access, "permissions">,
   invoice: Doc<"invoices">,
-): Promise<InvoiceTotals | null> {
-  // TODO(rbac): financials.read. Until PR 1 lands every admin session is the
-  // owner, who sees all money; then return null when the permission is absent.
+): InvoiceTotals | null {
+  if (!access.permissions.has("financials.read")) return null;
   return computeInvoiceTotals({
     lines: invoice.lineItems,
     discountCents: invoice.discountCents,

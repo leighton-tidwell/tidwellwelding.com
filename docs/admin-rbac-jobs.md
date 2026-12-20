@@ -47,8 +47,11 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - Creating a user sends a **set-password link** by email (Resend, already wired). The link lasts 72 hours and is single-use; the existing `setupTokens` table gains a `purpose` (`invite`, `reset`). No emailed temporary passwords: a link is safer and does the same job.
 - HR or the owner can re-send the invite or send a reset at any time. Re-sending burns the older link.
 - Deactivating someone, or changing their role, revokes their sessions immediately.
-- Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at).
-- The existing operator account becomes **Owner** in a migration. Developer is seeded locally and created in prod by hand through the internal mutation.
+- Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at). That includes sending an invite or reset link and setting a password from one; a change made from the CLI or a migration has no actor.
+- There is one gate for admin data, `requireAccess` (and `requireSession` for "who am I"). No session-only check exists alongside it, so nothing can skip the role and status checks.
+- Access is **deny by default**: an account with no role cannot sign in and every admin call refuses it. There is no fallback role.
+- The accounts that predate roles get theirs from `people:assignMissingRoles`, which the production deploy runs straight after `convex deploy` and before the new Worker goes live. The business's own address (`src/lib/business.ts`) becomes **Owner**; the address in `ADMIN_DEVELOPER_EMAIL`, an env var on the Convex deployment, becomes **Developer**. Personal addresses stay out of the repo. Any other account without a role stays locked until an owner assigns one. It never changes a role that is already set, so it is a no-op on later deploys. Developer is seeded locally.
+- `role` stays optional in the schema until that has run in production, because Convex rejects a schema that existing rows don't match. Making it required is a follow-up.
 
 ## Businesses and contacts
 
@@ -63,7 +66,7 @@ How it is built (PR 2):
 - Backfill: `businesses:backfillFromCustomers` is idempotent and paged. A customer with a company becomes that company with its `name` (or `contact`) as primary; one without a company is its own business and contact; one with nobody to reach gets no contact. It only reads customers, so no bill-to changes. Run it once per deployment until `isDone`. Saving or opening a customer also creates its business, so nothing waits on it. Write-through leaves the CONTACT line blank when the primary is the customer's own name on a row that never had a contact, so a backfilled bill-to keeps printing as it did; a real change of primary does reach every PDF generated after it, past invoices included, as editing a customer always has.
 - `contactHistory` rows carry `subjectType` (`business` or `job`), `businessId` (always, so a business page can list its jobs' changes), `jobId` (a string until the `jobs` table exists), `fromContactId`, `toContactId`, `changedBy` (absent for the backfill) and `changedAt`. The first primary is logged as a change from nobody.
 - Contacts are deactivated, never deleted, so history keeps its names. Deleting the whole customer (an existing action) still removes its business, contacts and history with it. The primary can't be deactivated, and an inactive contact can't be made primary.
-- Invoice amounts on the business page go through `invoiceAmountsFor` in `convex/lib/financials.ts`, the one place `financials.read` will gate.
+- Reading a business, its contacts and history needs `businesses.read`; every change needs `businesses.write`. Without `financials.read` the business page gets no invoices and no billed total (`null`, not an empty list), and invoice amounts go through `invoiceAmountsFor` in `convex/lib/financials.ts`, so money is checked in one place. Packing slips appear only with `jobs.read.all`, the slip screen's own gate. Only someone with `businesses.write` can set up a business the backfill has not reached; others see a note instead.
 
 ## Jobs
 

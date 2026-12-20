@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference as fn } from "convex/server";
-import { OWNER } from "./owner.mjs";
+import { OWNER, STAFF } from "./owner.mjs";
 import { CUSTOMERS, INVOICES, PACKING_SLIPS, QUOTES } from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
@@ -75,10 +75,25 @@ if (previewName) {
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.now();
 
-// Owner account, through the real one-time setup link.
-let userId;
+// Accounts, each through the real one-time setup link.
+async function account({ email, name, role, title, supervisorId }) {
+  const userId = await mutation("auth:createAdminUser", {
+    email,
+    name,
+    role,
+    title,
+    supervisorId,
+  });
+  const setupToken = await mutation("auth:issueSetupToken", { userId });
+  await mutation("auth:setPassword", {
+    token: setupToken,
+    password: owner.password,
+  });
+  return userId;
+}
+
 try {
-  userId = await mutation("auth:createAdminUser", { email: owner.email });
+  await account({ email: owner.email, name: "Shop Owner", role: "owner" });
 } catch (err) {
   const text = `${err.data ?? ""} ${err.stderr ?? ""} ${err.message ?? ""}`;
   if (!text.includes("An admin with that email exists")) throw err;
@@ -95,11 +110,14 @@ try {
   console.log(`seed: already seeded; ${owner.email} signs in.`);
   process.exit(0);
 }
-const setupToken = await mutation("auth:issueSetupToken", { userId });
-await mutation("auth:setPassword", {
-  token: setupToken,
-  password: owner.password,
-});
+// One account per other role, so every role's view can be tried.
+const staffIds = {};
+for (const { supervisor, ...person } of STAFF) {
+  staffIds[person.email] = await account({
+    ...person,
+    supervisorId: supervisor ? staffIds[supervisor] : undefined,
+  });
+}
 const { token } = await mutation("auth:login", owner);
 
 await mutation("settings:setLaborRate", { rate: 95 });
@@ -143,6 +161,33 @@ await mutation("businesses:setPrimaryContact", {
   token,
   businessId: bishopId,
   contactId: foremanId,
+});
+
+// The other contact and business states every role can see on Businesses: a
+// buyer who left Brazos (inactive, kept for history) and an archived account.
+const brazosId = await query("businesses:forCustomer", {
+  token,
+  customerId: customerId.brazos,
+});
+const formerBuyerId = await mutation("businesses:addContact", {
+  token,
+  businessId: brazosId,
+  name: "Wade Pruitt",
+  title: "Former buyer",
+  phone: "2545550111",
+});
+await mutation("businesses:setContactActive", {
+  token,
+  id: formerBuyerId,
+  active: false,
+});
+await mutation("businesses:update", {
+  token,
+  id: await query("businesses:forCustomer", {
+    token,
+    customerId: customerId.noInvoices,
+  }),
+  status: "archived",
 });
 
 // Oldest first, so the console's newest-first lists come out in issue order.
@@ -218,6 +263,7 @@ console.log(
   // Never print a password, not even the committed local one: the same line
   // runs in public Actions logs for previews.
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
-    `${CUSTOMERS.length} customers (Bishop with two contacts), ${invoiceCount} invoices, ` +
+    `${STAFF.map((p) => p.role).join(", ")} at <role>@tidwellwelding.test (same password), ` +
+    `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
     `${QUOTES.length} quotes, ${PACKING_SLIPS.length} packing slips`,
 );
