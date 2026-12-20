@@ -134,9 +134,9 @@ function PunchCard({ token }: { token: string }) {
   const switchTo = useMutation(api.timeClock.switchTo);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // The job (or "" for shop time) to clock in to, or to return to from a
-  // break; while working, the open entry is the source of truth.
-  const [target, setTarget] = useState("");
+  // A pick that differs from the default below: the job ("" for shop time)
+  // to clock in to, or to go back to from a break. Cleared after each punch.
+  const [pick, setPick] = useState<string | null>(null);
   useMinuteTick();
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -144,6 +144,7 @@ function PunchCard({ token }: { token: string }) {
     setBusy(true);
     try {
       await fn();
+      setPick(null);
     } catch (err) {
       setError(message(err));
     } finally {
@@ -154,8 +155,13 @@ function PunchCard({ token }: { token: string }) {
   if (day === undefined || jobs === undefined) return <LoadingState />;
   const open = day.open;
   const onBreak = open?.kind === "break";
-  // What the next punch works on: "" is shop time, otherwise a job's id.
-  const workingOn = open?.job?._id ?? "";
+  // What is being worked on: "" is shop time, otherwise a job's id. On a
+  // break, the server says where "Back to work" goes, so a reload or another
+  // device resumes the same way.
+  const workingOn = onBreak
+    ? (day.resume?.job?._id ?? "")
+    : (open?.job?._id ?? "");
+  const target = pick ?? workingOn;
   const workOn = (jobId: string) =>
     jobId
       ? { kind: "job" as const, jobId: jobId as Id<"jobs"> }
@@ -177,10 +183,10 @@ function PunchCard({ token }: { token: string }) {
             : `On shop time since ${clock.format(open.since)}`}
         </p>
       ) : null}
-      {jobs.length > 0 && !onBreak ? (
+      {jobs.length > 0 ? (
         <div className="time-punch__job">
           <Select
-            label={open ? "Switch to" : "Working on"}
+            label={onBreak ? "Back to" : open ? "Switch to" : "Working on"}
             options={[
               { value: "", label: "Shop time" },
               ...jobs.map((j) => ({
@@ -188,11 +194,11 @@ function PunchCard({ token }: { token: string }) {
                 label: `${j.number} · ${j.title}`,
               })),
             ]}
-            value={open ? workingOn : target}
+            value={target}
             disabled={busy}
             onChange={(next) => {
-              if (!open) {
-                setTarget(next);
+              if (!open || onBreak) {
+                setPick(next);
                 return;
               }
               if (next !== workingOn) {
@@ -234,13 +240,11 @@ function PunchCard({ token }: { token: string }) {
               disabled={busy}
               onClick={() =>
                 act(async () => {
-                  if (onBreak) {
-                    await switchTo({ token, ...workOn(target) });
-                    return;
-                  }
-                  // Back from the break returns to what was being worked on.
-                  setTarget(workingOn);
-                  await switchTo({ token, kind: "break" });
+                  await switchTo(
+                    onBreak
+                      ? { token, ...workOn(target) }
+                      : { token, kind: "break" },
+                  );
                 })
               }
             >
@@ -554,8 +558,8 @@ function PersonWeek({
                 {dayTime.format(edit.before.startedAt)} –{" "}
                 {edit.before.endedAt ? clock.format(edit.before.endedAt) : "…"}{" "}
                 → {dayTime.format(edit.after.startedAt)} –{" "}
-                {edit.after.endedAt ? clock.format(edit.after.endedAt) : "…"}:{" "}
-                <em>{edit.reason}</em>
+                {edit.after.endedAt ? clock.format(edit.after.endedAt) : "…"}
+                {edit.moved ? ` · ${edit.moved}` : ""}: <em>{edit.reason}</em>
               </li>
             ))}
           </ul>
@@ -733,6 +737,13 @@ function EditEntry({
   onDone: () => void;
 }) {
   const edit = useMutation(api.timeClock.editEntry);
+  const isBreak = entry.kind === "break";
+  const jobs = useQuery(
+    api.timeClock.jobsOf,
+    isBreak ? "skip" : { token, userId: entry.userId },
+  );
+  // "" is shop time, otherwise a job's id. Breaks stay breaks.
+  const [workedOn, setWorkedOn] = useState<string>(entry.jobId ?? "");
   const [start, setStart] = useState(toLocalInput(entry.startedAt));
   const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
   const [reason, setReason] = useState("");
@@ -746,7 +757,20 @@ function EditEntry({
       return;
     }
     try {
-      await edit({ token, entryId: entry._id, startedAt, endedAt, reason });
+      await edit({
+        token,
+        entryId: entry._id,
+        startedAt,
+        endedAt,
+        reason,
+        ...(isBreak
+          ? {}
+          : {
+              work: workedOn
+                ? { kind: "job" as const, jobId: workedOn as Id<"jobs"> }
+                : { kind: "shop" as const },
+            }),
+      });
       onDone();
     } catch (err) {
       setError(message(err));
@@ -755,6 +779,20 @@ function EditEntry({
 
   return (
     <div className="time-edit">
+      {jobs && jobs.length > 0 ? (
+        <Select
+          label="Worked on"
+          options={[
+            { value: "", label: "Shop time" },
+            ...jobs.map((j) => ({
+              value: j._id,
+              label: `${j.number} · ${j.title}`,
+            })),
+          ]}
+          value={workedOn}
+          onChange={setWorkedOn}
+        />
+      ) : null}
       <div className="admin-grid-2">
         <Input
           label="Start"
@@ -887,7 +925,9 @@ export function JobHours({
       {hours === undefined ? (
         <LoadingState rows={2} />
       ) : hours.people.length === 0 ? (
-        <p className="admin-note admin-card__lede">No time on this job yet.</p>
+        <p className="admin-note admin-card__lede">
+          No hours to show for this job.
+        </p>
       ) : (
         <ul className="time-job-hours">
           {hours.people.map((p) => (

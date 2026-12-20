@@ -85,6 +85,17 @@ describe("visibleSections", () => {
   });
 });
 
+describe("the Time section", () => {
+  const timeShown = (held: Permission[]) =>
+    visibleSections((p) => held.includes(p)).some((s) => s.id === "time");
+
+  it("opens for anyone who punches or reads timesheets, and no one else", () => {
+    expect(timeShown(["time.read.all"])).toBe(true);
+    expect(timeShown(["time.read.team"])).toBe(true);
+    expect(timeShown(["jobs.read.all", "users.read"])).toBe(false);
+  });
+});
+
 describe("groupSections", () => {
   it("drops a heading when none of its sections are visible", () => {
     const sections: Section[] = [

@@ -184,16 +184,97 @@ async function visiblePeople(ctx: Ctx, access: Access) {
   return team;
 }
 
-/** Refuse time on a job unless this person is on its crew right now. */
+/** A job that is closed or went nowhere takes no new time. */
+const TAKES_NO_TIME: ReadonlySet<Doc<"jobs">["status"]> = new Set([
+  "closed",
+  "lost",
+]);
+
+/** Whether this person may start time on this job now: on its crew, and the
+ * job still open for work. */
+async function canPutTimeOn(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  jobId: Id<"jobs">,
+): Promise<boolean> {
+  const job = await ctx.db.get(jobId);
+  if (!job || TAKES_NO_TIME.has(job.status)) return false;
+  const crew = await openAssignments(ctx, jobId);
+  return crew.some((row) => row.userId === userId);
+}
+
+/** Refuse new time on a job unless this person may put time on it now. */
 async function assertOnJob(
   ctx: Ctx,
   userId: Id<"adminUsers">,
   jobId: Id<"jobs">,
 ): Promise<void> {
-  const crew = await openAssignments(ctx, jobId);
-  if (!crew.some((row) => row.userId === userId)) {
+  const job = await ctx.db.get(jobId);
+  if (job && TAKES_NO_TIME.has(job.status)) {
+    refuse("That job is no longer taking time.");
+  }
+  if (!(await canPutTimeOn(ctx, userId, jobId))) {
     refuse("This account is not on that job.");
   }
+}
+
+/** For time recorded after the fact (corrections, the seed): the person has
+ * been on the job's crew at some point, now or before. */
+async function assertHasBeenOnJob(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  jobId: Id<"jobs">,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("jobAssignments")
+    .withIndex("by_job", (q) => q.eq("jobId", jobId))
+    .collect();
+  if (!rows.some((row) => row.userId === userId)) {
+    refuse("That person was not on that job.");
+  }
+}
+
+/**
+ * When someone comes off a job, their running time on it moves to shop time
+ * so no more accrues there. Called by jobs:unassign.
+ */
+export async function moveOffJob(
+  ctx: MutationCtx,
+  userId: Id<"adminUsers">,
+  jobId: Id<"jobs">,
+): Promise<void> {
+  const shift = await openShiftOf(ctx, userId);
+  if (!shift) return;
+  const open = await openEntryOf(ctx, shift._id);
+  if (open?.kind !== "job" || open.jobId !== jobId) return;
+  const now = Date.now();
+  await ctx.db.patch(open._id, { endedAt: now });
+  await ctx.db.insert("timeEntries", {
+    shiftId: shift._id,
+    userId,
+    kind: "shop",
+    startedAt: now,
+  });
+}
+
+/** Where "Back to work" goes from a break: the job worked on before it if it
+ * can still take this person's time, otherwise shop time. Kept on the server
+ * so a reload or another device resumes the same way. */
+async function resumeAfterBreak(ctx: Ctx, shift: Doc<"shifts">) {
+  const entries = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_shift", (q) => q.eq("shiftId", shift._id))
+    .order("desc")
+    .collect();
+  const before = entries.find((e) => e.kind !== "break");
+  if (
+    before?.kind === "job" &&
+    before.jobId &&
+    (await canPutTimeOn(ctx, shift.userId, before.jobId))
+  ) {
+    return { kind: "job" as const, job: await jobLabel(ctx, before.jobId) };
+  }
+  return { kind: "shop" as const, job: null };
 }
 
 /** A job as the time screens name it: number and title, never money. */
@@ -349,6 +430,10 @@ export const myDay = query({
             shiftStartedAt: shift?.startedAt ?? open.startedAt,
           }
         : null,
+      resume:
+        shift && open?.kind === "break"
+          ? await resumeAfterBreak(ctx, shift)
+          : null,
       longOpenShift: shift ? isLongOpenShift(shift, now) : false,
       todayWorkedMinutes: dayTotals.workedMinutes,
       todayBreakMinutes: dayTotals.breakMinutes,
@@ -368,7 +453,7 @@ export const myJobs = query({
       .collect();
     const jobs = [];
     for (const row of rows) {
-      if (row.to !== undefined) continue;
+      if (!(await canPutTimeOn(ctx, user._id, row.jobId))) continue;
       const job = await jobLabel(ctx, row.jobId);
       if (job) jobs.push(job);
     }
@@ -426,16 +511,19 @@ export const week = query({
         at,
         reason,
       })),
-      edits: edits
-        .filter((e) => entryIds.has(e.entryId))
-        .map(({ entryId, reason, before, after, at, editedBy }) => ({
-          entryId,
-          reason,
-          before,
-          after,
-          at,
-          editedBy,
-        })),
+      edits: await Promise.all(
+        edits
+          .filter((e) => entryIds.has(e.entryId))
+          .map(async ({ entryId, reason, before, after, at, editedBy }) => ({
+            entryId,
+            reason,
+            before,
+            after,
+            at,
+            editedBy,
+            moved: await movedLabel(ctx, before, after),
+          })),
+      ),
     };
   },
 });
@@ -592,16 +680,65 @@ export const reopenWeek = mutation({
   },
 });
 
+type WorkSide = Doc<"timeEdits">["before"];
+
+/** "Shop time → J-0039" when a correction moved time between shop time and
+ * a job, or between jobs; undefined when it only changed the times. */
+async function movedLabel(
+  ctx: Ctx,
+  before: WorkSide,
+  after: WorkSide,
+): Promise<string | undefined> {
+  if (!before.kind || !after.kind) return undefined;
+  const name = async (side: WorkSide) =>
+    side.jobId
+      ? ((await ctx.db.get(side.jobId))?.number ?? "a removed job")
+      : "Shop time";
+  return `${await name(before)} → ${await name(after)}`;
+}
+
+/** Every job a person has been on, now or before: where a correction may
+ * move their time. Only for people who correct time. */
+export const jobsOf = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  handler: async (ctx, { token, userId }) => {
+    await requireAccess(ctx, token, "time.edit.all");
+    const rows = await ctx.db
+      .query("jobAssignments")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const seen = new Set<Id<"jobs">>();
+    const jobs: NonNullable<Awaited<ReturnType<typeof jobLabel>>>[] = [];
+    for (const row of rows) {
+      if (seen.has(row.jobId)) continue;
+      seen.add(row.jobId);
+      const job = await jobLabel(ctx, row.jobId);
+      if (job) jobs.push(job);
+    }
+    return jobs.sort((a, b) => a.number.localeCompare(b.number));
+  },
+});
+
 export const editEntry = mutation({
   args: {
     token: v.string(),
     entryId: v.id("timeEntries"),
     startedAt: v.number(),
     endedAt: v.number(),
+    // Moves the entry between shop time and a job. Breaks stay breaks.
+    work: v.optional(
+      v.union(
+        v.object({ kind: v.literal("shop") }),
+        v.object({ kind: v.literal("job"), jobId: v.id("jobs") }),
+      ),
+    ),
     reason: v.string(),
   },
   returns: v.null(),
-  handler: async (ctx, { token, entryId, startedAt, endedAt, reason }) => {
+  handler: async (
+    ctx,
+    { token, entryId, startedAt, endedAt, work, reason },
+  ) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     const why = reason.trim();
     if (!why) refuse("Say why the time is changing (a reason is required).");
@@ -626,15 +763,41 @@ export const editEntry = mutation({
     if (neighbours.some((e) => e._id !== entry._id)) {
       refuse("That would overlap another entry. Edit that one first.");
     }
+    if (work && entry.kind === "break") refuse("A break stays a break.");
+    if (work?.kind === "job") {
+      await assertHasBeenOnJob(ctx, entry.userId, work.jobId);
+    }
+    const nextJob = work
+      ? work.kind === "job"
+        ? work.jobId
+        : undefined
+      : entry.jobId;
+    const moved =
+      work !== undefined &&
+      (work.kind !== entry.kind || nextJob !== entry.jobId);
+    const workOf = (kind: Kind, jobId: Id<"jobs"> | undefined) =>
+      moved && kind !== "break" ? { kind, jobId } : {};
 
-    await ctx.db.patch(entry._id, { startedAt, endedAt });
+    await ctx.db.patch(entry._id, {
+      startedAt,
+      endedAt,
+      ...(work ? { kind: work.kind, jobId: nextJob } : {}),
+    });
     await ctx.db.insert("timeEdits", {
       entryId,
       userId: entry.userId,
       editedBy: access.user._id,
       reason: why,
-      before: { startedAt: entry.startedAt, endedAt: entry.endedAt },
-      after: { startedAt, endedAt },
+      before: {
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt,
+        ...workOf(entry.kind, entry.jobId),
+      },
+      after: {
+        startedAt,
+        endedAt,
+        ...(work ? workOf(work.kind, nextJob) : {}),
+      },
       at: Date.now(),
     });
 
@@ -825,6 +988,9 @@ export const recordShift = internalMutation({
         refuse("Job time names its job, and only job time does.");
       }
     });
+    for (const e of entries) {
+      if (e.jobId) await assertHasBeenOnJob(ctx, userId, e.jobId);
+    }
     const open = lastEntry.endedAt === undefined;
     if (open && (await openShiftOf(ctx, userId))) {
       refuse("Already clocked in.");

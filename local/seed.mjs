@@ -428,6 +428,9 @@ for (const week of PAST_WEEKS) {
       entryId: entry._id,
       startedAt: wall(start, week.correct.day, week.correct.from),
       endedAt: entry.endedAt,
+      ...(week.correct.moveTo
+        ? { work: { kind: "job", jobId: jobByTitle[week.correct.moveTo] } }
+        : {}),
       reason: week.correct.reason,
     });
   }

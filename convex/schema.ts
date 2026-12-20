@@ -468,13 +468,19 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     editedBy: v.id("adminUsers"),
     reason: v.string(),
+    // kind and jobId are set when a correction moved the time between shop
+    // time and a job, or between jobs.
     before: v.object({
       startedAt: v.number(),
       endedAt: v.optional(v.number()),
+      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+      jobId: v.optional(v.id("jobs")),
     }),
     after: v.object({
       startedAt: v.number(),
       endedAt: v.optional(v.number()),
+      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+      jobId: v.optional(v.id("jobs")),
     }),
     at: v.number(),
   })

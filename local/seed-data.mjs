@@ -818,7 +818,11 @@ export const PAST_WEEKS = [
     correct: {
       day: 1,
       from: "06:30",
-      reason: "Started early to load the trailer and forgot to clock in.",
+      // The morning was on the stair job, punched as shop time: the trail
+      // shows the move as well as the earlier start.
+      moveTo: "Mezzanine stair stringers",
+      reason:
+        "Started early to load the trailer for the stair job and forgot to clock in.",
     },
     approve: true,
     reopen: "Eli's Tuesday start was corrected after approval.",

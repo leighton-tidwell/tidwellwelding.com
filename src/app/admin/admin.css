@@ -2254,10 +2254,10 @@
   display: inline-flex;
   align-items: center;
   min-width: 4.5rem;
-  height: 24px;
-  padding: 0 8px;
+  height: var(--adm-space-5);
+  padding: 0 var(--adm-space-2);
   border: var(--adm-hairline) solid var(--adm-rule);
-  border-radius: 4px;
+  border-radius: var(--adm-space-1);
   font-family: var(--adm-mono);
   font-size: var(--adm-text-label);
   color: var(--adm-ink);

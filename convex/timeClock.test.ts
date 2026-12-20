@@ -944,7 +944,11 @@ describe("time on a job", () => {
   async function jobWith(
     t: T,
     crew: Person[],
-    opts: { managerId?: Id<"adminUsers">; number?: string } = {},
+    opts: {
+      managerId?: Id<"adminUsers">;
+      number?: string;
+      status?: "in_progress" | "closed" | "lost";
+    } = {},
   ) {
     return await t.run(async (ctx) => {
       const now = Date.now();
@@ -968,7 +972,7 @@ describe("time on a job", () => {
         number,
         businessId,
         title: "Mezzanine stair stringers",
-        status: "in_progress",
+        status: opts.status ?? "in_progress",
         managerId: opts.managerId,
         createdAt: now,
         updatedAt: now,
@@ -1129,4 +1133,195 @@ describe("time on a job", () => {
     const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
     expect(jobs.map((j) => j._id)).toEqual([mine]);
   });
+
+  test("back from a break resumes the job, whichever device ends the break", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "break",
+    });
+    // Nothing on the client remembers the job: the server says where to go.
+    const onBreak = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(onBreak.resume).toMatchObject({ kind: "job", job: { _id: jobId } });
+  });
+
+  test("taken off the job during a break, the break resumes on shop time", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "break",
+    });
+    await endAssignment(t, eli.id);
+    const day = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(day.resume).toEqual({ kind: "shop", job: null });
+  });
+
+  test("taking someone off a job moves their running time on it to shop time", async () => {
+    const t = setup();
+    const { eli, owner } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    at(WEEK + 10 * HOUR);
+    const row = await t.run(async (ctx) =>
+      ctx.db
+        .query("jobAssignments")
+        .withIndex("by_user", (q) => q.eq("userId", eli.id))
+        .first(),
+    );
+    if (!row) throw new Error("no assignment");
+    await t.mutation(api.jobs.unassign, {
+      token: owner.token,
+      assignmentId: row._id,
+    });
+    const day = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(day.open).toMatchObject({ kind: "shop", job: null });
+    const hours = await t.query(api.timeClock.jobHours, {
+      token: owner.token,
+      jobId,
+    });
+    expect(hours.totalMinutes).toBe(3 * 60);
+  });
+
+  test("a closed or lost job takes no new time and drops off the punch card", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const closed = await jobWith(t, [eli], {
+      number: "J-0001",
+      status: "closed",
+    });
+    const lost = await jobWith(t, [eli], { number: "J-0002", status: "lost" });
+    const open = await jobWith(t, [eli], { number: "J-0003" });
+    for (const jobId of [closed, lost]) {
+      await refused(
+        t.mutation(api.timeClock.clockIn, { token: eli.token, jobId }),
+        "no longer taking time",
+      );
+    }
+    const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
+    expect(jobs.map((j) => j._id)).toEqual([open]);
+  });
+
+  test("HR moves an entry onto the job it was really on, and the trail says so", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const sheet = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const entry = first(sheet.entries);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      entryId: entry._id,
+      startedAt: entry.startedAt,
+      endedAt: entry.endedAt ?? 0,
+      work: { kind: "job", jobId },
+      reason: "Was on the stair job all morning.",
+    });
+    const after = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(after.entries)).toMatchObject({ kind: "job", jobId });
+    expect(first(after.edits)).toMatchObject({
+      before: { kind: "shop" },
+      after: { kind: "job", jobId },
+      moved: "Shop time → J-0001",
+    });
+  });
+
+  test("HR can't put time on a job the person wasn't on at the time", async () => {
+    const t = setup();
+    const { eli, ana, hr } = await crew(t);
+    const theirs = await jobWith(t, [ana]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const sheet = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const entry = first(sheet.entries);
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: entry._id,
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt ?? 0,
+        work: { kind: "job", jobId: theirs },
+        reason: "Wrong job.",
+      }),
+      "was not on that job",
+    );
+  });
+
+  test("seeded job time must name a job the person is on", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    const theirs = await jobWith(t, [ana]);
+    await refused(
+      t.mutation(internal.timeClock.recordShift, {
+        userId: eli.id,
+        entries: [
+          {
+            kind: "job",
+            jobId: theirs,
+            startedAt: WEEK + 7 * HOUR,
+            endedAt: WEEK + 8 * HOUR,
+          },
+        ],
+      }),
+      "was not on that job",
+    );
+  });
+
+  describe("jobs a correction can move time to", () => {
+    test("HR sees every job the person has been on, past crew included", async () => {
+      const t = setup();
+      const { eli, hr } = await crew(t);
+      const past = await jobWith(t, [eli], { number: "J-0001" });
+      await endAssignment(t, eli.id);
+      const now = await jobWith(t, [eli], { number: "J-0002" });
+      const jobs = await t.query(api.timeClock.jobsOf, {
+        token: hr.token,
+        userId: eli.id,
+      });
+      expect(jobs.map((j) => j._id)).toEqual([past, now]);
+    });
+
+    test("a manager, who cannot correct time, gets nothing", async () => {
+      const t = setup();
+      const { eli, manager } = await crew(t);
+      await jobWith(t, [eli]);
+      await refused(
+        t.query(api.timeClock.jobsOf, { token: manager.token, userId: eli.id }),
+        "do not have access",
+      );
+    });
+  });
 });
+
+/** End someone's current assignment, as taking them off a job does. */
+async function endAssignment(t: T, userId: Id<"adminUsers">) {
+  await t.run(async (ctx) => {
+    const row = await ctx.db
+      .query("jobAssignments")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .first();
+    if (row) await ctx.db.patch(row._id, { to: Date.now() });
+  });
+}
