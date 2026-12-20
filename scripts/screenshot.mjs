@@ -4,20 +4,33 @@
 //   make screenshot URL=/quote VIEWPORT=phone
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
 //   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Quotes,/^Q-/"
+//   make screenshot URL=/admin ADMIN=1 AS=hr   signed in as a seeded staff role
 //     SCHEME picks the color scheme; CLICK presses buttons by accessible name,
 //     in order, to reach a view with no URL of its own (/.../ is a regex).
 // Starts `next dev` if nothing is serving WEB_PORT, and stops it afterwards.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium, devices } from "@playwright/test";
-import { OWNER } from "../local/owner.mjs";
+import { OWNER, STAFF } from "../local/owner.mjs";
 
 const base = `http://localhost:${process.env.WEB_PORT}`;
 const route = process.env.URL || "/";
 const phone = process.env.VIEWPORT === "phone";
 // Matches STORAGE_KEY in src/app/admin/use-admin-session.ts.
 const SESSION_KEY = "tsws_admin_session";
-const SESSION_FILE = ".screenshots/.admin-session";
+// AS names a seeded role (local/owner.mjs); every account shares the owner's
+// local password. Each account keeps its own replayed session.
+const as = process.env.AS || "";
+const staff = STAFF.find((p) => p.role === as);
+if (as && !staff) {
+  console.error(`AS=${as}: no seeded account with that role`);
+  process.exit(1);
+}
+const account = {
+  email: staff?.email ?? OWNER.email,
+  password: OWNER.password,
+};
+const SESSION_FILE = `.screenshots/.admin-session${as ? `-${as}` : ""}`;
 const dark = process.env.SCHEME === "dark";
 const clicks = (process.env.CLICK || "").split(",").filter(Boolean);
 const buttonName = (name) =>
@@ -58,9 +71,11 @@ try {
   if (process.env.ADMIN) {
     // Login is rate limited per email, so a batch of shots replays one session
     // token instead of signing in for every picture.
+    // The shell's sign-out button shows for every role; a landing heading
+    // would not (HR has no Invoices screen, an employee no section at all).
+    const shell = () => page.getByRole("button", { name: "Sign out" }).first();
     const signedIn = () =>
-      page
-        .getByRole("heading", { name: "Invoices" })
+      shell()
         .waitFor({ timeout: 15_000 })
         .then(
           () => true,
@@ -83,10 +98,10 @@ try {
         SESSION_KEY,
       );
       await page.reload();
-      await page.getByLabel("Email").fill(OWNER.email);
-      await page.getByLabel("Password").fill(OWNER.password);
+      await page.getByLabel("Email").fill(account.email);
+      await page.getByLabel("Password").fill(account.password);
       await page.getByRole("button", { name: "Sign in" }).click();
-      await page.getByRole("heading", { name: "Invoices" }).waitFor();
+      await shell().waitFor();
       mkdirSync(".screenshots", { recursive: true });
       writeFileSync(
         SESSION_FILE,
@@ -114,7 +129,9 @@ try {
       .replace(/[^a-z0-9]+/gi, "-")
       .replace(/^-|-$/g, "") || "home";
   const who = process.env.ADMIN
-    ? ""
+    ? as
+      ? `-as-${as}`
+      : ""
     : route.startsWith("/admin")
       ? "-signed-out"
       : "";

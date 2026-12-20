@@ -1226,6 +1226,46 @@
   text-decoration: line-through;
 }
 
+/* People. An active account is the normal case and shows no mark; an
+ * invited one is waiting on someone, a deactivated one is struck like void. */
+.adm-status--invited {
+  color: var(--adm-info);
+  background: var(--adm-info-tint);
+}
+
+.adm-status--active,
+.adm-status--grant {
+  color: var(--adm-ok);
+  background: var(--adm-ok-tint);
+}
+
+.adm-status--deactivated {
+  color: var(--adm-ink-3);
+  text-decoration: line-through;
+}
+
+/* A role reads as a drawing label: mono capitals in a ruled box. Only a
+ * missing role takes the accent, because only that needs fixing. */
+.adm-role {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: 4px;
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
+  color: var(--adm-ink-2);
+  white-space: nowrap;
+}
+
+.adm-role--none {
+  color: var(--adm-accent-ink);
+  border-color: currentColor;
+}
+
 /* ======================================================== lists ========= */
 
 /* One plate, rows ruled by hairlines, columns that line up: a ledger. */
@@ -1305,6 +1345,24 @@
 
 .admin-row__chev {
   color: var(--adm-ink-3);
+}
+
+.admin-row__marks {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--adm-space-2);
+}
+
+/* Override rows hold their own Remove button, so the row itself is not a
+ * control. */
+.admin-list--overrides .admin-row {
+  cursor: default;
+}
+
+.admin-list--overrides {
+  margin-bottom: var(--adm-space-4);
 }
 
 .admin-row__avatar {
@@ -1424,6 +1482,10 @@
 @media (hover: hover) {
   .admin-row:hover {
     background: var(--adm-hover);
+  }
+
+  .admin-list--overrides .admin-row:hover {
+    background: none;
   }
 }
 

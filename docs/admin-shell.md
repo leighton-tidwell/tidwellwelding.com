@@ -64,8 +64,11 @@ screen readers and for the e2e suite. The current section has
 
 ## Adding a section
 
-1. In `nav.ts`, set the section's `ready: true`. When roles land, give it a
-   `permission` and pass a `can` function to `visibleSections`.
+1. In `nav.ts`, set the section's `ready: true` and list every permission it
+   needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
+   section only when the viewer holds all of them. Hiding is a convenience:
+   the server checks every call through `requireAccess` regardless. Add the
+   role's expected sections to `nav.test.ts`.
 2. In `admin-console.tsx`, add the screen's views to `View`, map them in
    `SECTION_OF`, and give the section its landing view in `HOME_OF`.
 3. Build the screen from these pieces:
@@ -75,6 +78,11 @@ screen readers and for the e2e suite. The current section has
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry.
+
+The console opens on Invoices when the viewer can see it, otherwise on the
+first section in nav order. An account with no open section gets an empty
+state that describes the account, not the reader: the console's copy names
+the business's state and never says "you".
 
 ## Rules the styles keep
 
