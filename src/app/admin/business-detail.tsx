@@ -10,7 +10,9 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 /**
  * A customer as a business: who to talk to there, who that used to be, and
  * everything billed or shipped to them. Functional styling only; the admin
- * shell redesign restyles it.
+ * shell redesign restyles it. Edit controls show only with businesses.write,
+ * and invoices and slips only when the server sends them; it refuses the
+ * calls regardless.
  */
 export default function BusinessDetail({
   token,
@@ -18,9 +20,11 @@ export default function BusinessDetail({
   onBack,
   onOpenInvoice,
   onOpenSlip,
+  canEdit,
 }: {
   token: string;
   customerId: Id<"customers">;
+  canEdit: boolean;
   onBack: () => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -40,11 +44,21 @@ export default function BusinessDetail({
   );
 
   // A customer the backfill has not reached yet gets its business on open,
-  // and the query above then picks it up.
+  // and the query above then picks it up. Only someone who may write can.
   useEffect(() => {
-    if (businessId === null) void ensure({ token, customerId });
-  }, [businessId, ensure, token, customerId]);
+    if (businessId === null && canEdit) void ensure({ token, customerId });
+  }, [businessId, canEdit, ensure, token, customerId]);
 
+  if (businessId === null && !canEdit)
+    return (
+      <>
+        {back}
+        <p className="admin-empty">
+          This customer has no business page yet. Someone who can edit
+          businesses opens it once to set it up.
+        </p>
+      </>
+    );
   if (!businessId) return <p className="admin-note">Loading…</p>;
   return (
     <>
@@ -52,6 +66,7 @@ export default function BusinessDetail({
       <BusinessPage
         token={token}
         id={businessId}
+        canEdit={canEdit}
         onOpenInvoice={onOpenInvoice}
         onOpenSlip={onOpenSlip}
       />
@@ -62,11 +77,13 @@ export default function BusinessDetail({
 function BusinessPage({
   token,
   id,
+  canEdit,
   onOpenInvoice,
   onOpenSlip,
 }: {
   token: string;
   id: Id<"businesses">;
+  canEdit: boolean;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
@@ -96,8 +113,21 @@ function BusinessPage({
 
       {/* Keyed on updatedAt so a save from elsewhere refills the form instead
           of being overwritten by stale values. */}
-      <DetailsCard key={business.updatedAt} token={token} business={business} />
-      <ContactsCard token={token} business={business} contacts={contacts} />
+      {canEdit ? (
+        <DetailsCard
+          key={business.updatedAt}
+          token={token}
+          business={business}
+        />
+      ) : (
+        <DetailsView business={business} />
+      )}
+      <ContactsCard
+        token={token}
+        business={business}
+        contacts={contacts}
+        canEdit={canEdit}
+      />
 
       <div className="admin-card">
         <h2 className="admin-card__title">Primary contact history</h2>
@@ -124,64 +154,85 @@ function BusinessPage({
         )}
       </div>
 
-      <h2 className="admin-card__title">Invoices</h2>
-      {invoices.length === 0 ? (
-        <p className="admin-empty">Nothing billed to this business yet.</p>
-      ) : (
-        <div className="admin-list">
-          {invoices.map((invoice) => (
-            <button
-              key={invoice._id}
-              type="button"
-              className="admin-row"
-              onClick={() => onOpenInvoice(invoice._id)}
-            >
-              <span className="admin-row__main">
-                <span className="admin-row__title">{invoice.number}</span>
-                <span className="admin-row__meta">
-                  {new Date(invoice.issuedAt).toLocaleDateString("en-US")}
-                </span>
-              </span>
-              {invoice.amounts ? (
-                <span className="admin-row__amount">
-                  {formatMoney(invoice.amounts.balanceCents)}
-                </span>
-              ) : null}
-              <span className={`admin-status admin-status--${invoice.status}`}>
-                {invoice.status}
-              </span>
-            </button>
-          ))}
-        </div>
+      {invoices === null ? null : (
+        <>
+          <h2 className="admin-card__title">Invoices</h2>
+          {invoices.length === 0 ? (
+            <p className="admin-empty">Nothing billed to this business yet.</p>
+          ) : (
+            <div className="admin-list">
+              {invoices.map((invoice) => (
+                <button
+                  key={invoice._id}
+                  type="button"
+                  className="admin-row"
+                  onClick={() => onOpenInvoice(invoice._id)}
+                >
+                  <span className="admin-row__main">
+                    <span className="admin-row__title">{invoice.number}</span>
+                    <span className="admin-row__meta">
+                      {new Date(invoice.issuedAt).toLocaleDateString("en-US")}
+                    </span>
+                  </span>
+                  {invoice.amounts ? (
+                    <span className="admin-row__amount">
+                      {formatMoney(invoice.amounts.balanceCents)}
+                    </span>
+                  ) : null}
+                  <span
+                    className={`admin-status admin-status--${invoice.status}`}
+                  >
+                    {invoice.status}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
-      <h2 className="admin-card__title" style={{ marginTop: 24 }}>
-        Packing slips
-      </h2>
-      {packingSlips.length === 0 ? (
-        <p className="admin-empty">Nothing shipped to this business yet.</p>
-      ) : (
-        <div className="admin-list">
-          {packingSlips.map((slip) => (
-            <button
-              key={slip._id}
-              type="button"
-              className="admin-row"
-              onClick={() => onOpenSlip(slip._id)}
-            >
-              <span className="admin-row__main">
-                <span className="admin-row__title">{slip.number}</span>
-                <span className="admin-row__meta">
-                  {new Date(slip.shippedAt).toLocaleDateString("en-US")}
-                  {slip.invoiced ? " · Invoiced" : ""}
-                </span>
-              </span>
-              <Icon name="chevron-right" />
-            </button>
-          ))}
-        </div>
+      {packingSlips === null ? null : (
+        <>
+          <h2 className="admin-card__title" style={{ marginTop: 24 }}>
+            Packing slips
+          </h2>
+          {packingSlips.length === 0 ? (
+            <p className="admin-empty">Nothing shipped to this business yet.</p>
+          ) : (
+            <div className="admin-list">
+              {packingSlips.map((slip) => (
+                <button
+                  key={slip._id}
+                  type="button"
+                  className="admin-row"
+                  onClick={() => onOpenSlip(slip._id)}
+                >
+                  <span className="admin-row__main">
+                    <span className="admin-row__title">{slip.number}</span>
+                    <span className="admin-row__meta">
+                      {new Date(slip.shippedAt).toLocaleDateString("en-US")}
+                      {slip.invoiced ? " · Invoiced" : ""}
+                    </span>
+                  </span>
+                  <Icon name="chevron-right" />
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </>
+  );
+}
+
+/** The details as text, for someone who may read a business but not edit it. */
+function DetailsView({ business }: { business: Doc<"businesses"> }) {
+  return (
+    <div className="admin-card">
+      <h2 className="admin-card__title">Details</h2>
+      <p className="admin-note">{business.address ?? "No billing address"}</p>
+      {business.notes ? <p className="admin-note">{business.notes}</p> : null}
+    </div>
   );
 }
 
@@ -261,10 +312,12 @@ function ContactsCard({
   token,
   business,
   contacts,
+  canEdit,
 }: {
   token: string;
   business: Doc<"businesses">;
   contacts: Doc<"contacts">[];
+  canEdit: boolean;
 }) {
   const add = useMutation(api.businesses.addContact);
   const [form, setForm] = useState(EMPTY_CONTACT);
@@ -295,6 +348,7 @@ function ContactsCard({
                 token={token}
                 business={business}
                 contact={contact}
+                canEdit={canEdit}
                 onEdit={() => setEditing(contact._id)}
                 onError={setError}
               />
@@ -303,41 +357,50 @@ function ContactsCard({
         </ul>
       )}
 
-      <h3 className="admin-eyebrow" style={{ marginTop: 16 }}>
-        Add a contact
-      </h3>
-      <div className="admin-grid-2">
-        <Input label="Name" value={form.name} onChange={set("name")} required />
-        <Input label="Title" value={form.title} onChange={set("title")} />
-        <Input
-          label="Email"
-          value={form.email}
-          onChange={set("email")}
-          inputMode="email"
-        />
-        <Input
-          label="Phone"
-          value={form.phone}
-          onChange={set("phone")}
-          inputMode="tel"
-        />
-      </div>
-      <div className="admin-actions">
-        <Button
-          variant="secondary"
-          onClick={async () => {
-            setError("");
-            try {
-              await add({ token, businessId: business._id, ...form });
-              setForm(EMPTY_CONTACT);
-            } catch {
-              setError("A contact needs at least a name.");
-            }
-          }}
-        >
-          <Icon name="plus" /> Add contact
-        </Button>
-      </div>
+      {canEdit ? (
+        <>
+          <h3 className="admin-eyebrow" style={{ marginTop: 16 }}>
+            Add a contact
+          </h3>
+          <div className="admin-grid-2">
+            <Input
+              label="Name"
+              value={form.name}
+              onChange={set("name")}
+              required
+            />
+            <Input label="Title" value={form.title} onChange={set("title")} />
+            <Input
+              label="Email"
+              value={form.email}
+              onChange={set("email")}
+              inputMode="email"
+            />
+            <Input
+              label="Phone"
+              value={form.phone}
+              onChange={set("phone")}
+              inputMode="tel"
+            />
+          </div>
+          <div className="admin-actions">
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                setError("");
+                try {
+                  await add({ token, businessId: business._id, ...form });
+                  setForm(EMPTY_CONTACT);
+                } catch {
+                  setError("A contact needs at least a name.");
+                }
+              }}
+            >
+              <Icon name="plus" /> Add contact
+            </Button>
+          </div>
+        </>
+      ) : null}
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
@@ -351,12 +414,14 @@ function ContactRow({
   token,
   business,
   contact,
+  canEdit,
   onEdit,
   onError,
 }: {
   token: string;
   business: Doc<"businesses">;
   contact: Doc<"contacts">;
+  canEdit: boolean;
   onEdit: () => void;
   onError: (message: string) => void;
 }) {
@@ -387,42 +452,50 @@ function ContactRow({
       </span>
       {isPrimary ? <Badge variant="accent">Primary</Badge> : null}
       {!contact.active ? <Badge variant="idle">Inactive</Badge> : null}
-      <Button variant="quiet" size="sm" onClick={onEdit}>
-        Edit
-      </Button>
-      {!isPrimary && contact.active ? (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() =>
-            void run(
-              () =>
-                setPrimary({
-                  token,
-                  businessId: business._id,
-                  contactId: contact._id,
-                }),
-              "Could not change the primary contact.",
-            )
-          }
-        >
-          Make primary
-        </Button>
-      ) : null}
-      {!isPrimary ? (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() =>
-            void run(
-              () =>
-                setActive({ token, id: contact._id, active: !contact.active }),
-              "Could not update that contact.",
-            )
-          }
-        >
-          {contact.active ? "Deactivate" : "Reactivate"}
-        </Button>
+      {canEdit ? (
+        <>
+          <Button variant="quiet" size="sm" onClick={onEdit}>
+            Edit
+          </Button>
+          {!isPrimary && contact.active ? (
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() =>
+                void run(
+                  () =>
+                    setPrimary({
+                      token,
+                      businessId: business._id,
+                      contactId: contact._id,
+                    }),
+                  "Could not change the primary contact.",
+                )
+              }
+            >
+              Make primary
+            </Button>
+          ) : null}
+          {!isPrimary ? (
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() =>
+                void run(
+                  () =>
+                    setActive({
+                      token,
+                      id: contact._id,
+                      active: !contact.active,
+                    }),
+                  "Could not update that contact.",
+                )
+              }
+            >
+              {contact.active ? "Deactivate" : "Reactivate"}
+            </Button>
+          ) : null}
+        </>
       ) : null}
     </li>
   );

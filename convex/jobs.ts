@@ -162,7 +162,8 @@ export const get = query({
       bill: has("financials.write"),
       openQuote: has("quotes.inbox"),
       openSlips: has("jobs.read.all") && has("jobs.write"),
-      openBusiness: has("businesses.read") && has("financials.read"),
+      // The business page leaves its money out for callers without it.
+      openBusiness: has("businesses.read"),
     };
 
     const business = await ctx.db.get(job.businessId);

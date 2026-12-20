@@ -3,9 +3,8 @@ import { computeInvoiceTotals, type InvoiceTotals } from "../invoiceMath";
 import type { Access } from "./access";
 
 /**
- * The one place that decides whether a caller sees invoice money. Every query
- * that returns amounts outside the invoice editor goes through it, so gating
- * on `financials.read` is a change to this function and nothing else.
+ * The one place that decides whether a caller sees invoice money outside the
+ * invoice editor: null without financials.read, the totals otherwise.
  */
 export function invoiceAmountsFor(
   access: Pick<Access, "permissions">,

@@ -23,7 +23,6 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "businesses.write");
-    const userId = user._id;
     const now = Date.now();
     const id = await ctx.db.insert("customers", {
       name: requireText(args.name, "customer name"),
@@ -37,7 +36,7 @@ export const create = mutation({
       updatedAt: now,
     });
     const customer = await ctx.db.get(id);
-    if (customer) await ensureBusinessForCustomer(ctx, customer, userId);
+    if (customer) await ensureBusinessForCustomer(ctx, customer, user._id);
     return id;
   },
 });
@@ -56,7 +55,6 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "businesses.write");
-    const userId = user._id;
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That customer no longer exists");
 
@@ -87,7 +85,7 @@ export const update = mutation({
           email: args.email !== undefined,
           phone: args.phone !== undefined,
         },
-        userId,
+        user._id,
       );
     }
   },

@@ -35,10 +35,11 @@ type View =
 
 /** Top-level sections and the permissions each needs: every one in `needs`,
  * or any one in `needsAny`. Hiding a section is a convenience; the server
- * refuses the data regardless. Customers needs money too because its detail
- * page shows what they were billed, and packing slips need jobs.write because
- * the screen is mostly a creation form. The first section a person holds is
- * where they land: invoices for the owner, jobs for everyone else. */
+ * refuses the data regardless. A customer's page leaves out invoices and
+ * totals for anyone without financials.read, and packing slips need
+ * jobs.write because the screen is mostly a creation form. The first section
+ * a person holds is where they land: invoices for the owner, jobs for
+ * everyone else. */
 const SECTIONS: readonly {
   name: Section;
   label: string;
@@ -60,7 +61,7 @@ const SECTIONS: readonly {
   {
     name: "customers",
     label: "Customers",
-    needs: ["businesses.read", "financials.read"],
+    needs: ["businesses.read"],
   },
   { name: "people", label: "People", needs: ["users.read"] },
 ];
@@ -284,6 +285,7 @@ function Console({
         {view?.name === "customers" && (
           <CustomerList
             token={token}
+            canAdd={me.permissions.includes("businesses.write")}
             onOpen={(id) => setView({ name: "customer", id })}
           />
         )}
@@ -291,6 +293,7 @@ function Console({
           <BusinessDetail
             token={token}
             customerId={view.id}
+            canEdit={me.permissions.includes("businesses.write")}
             onBack={() => setView({ name: "customers" })}
             onOpenInvoice={(id) => setView({ name: "invoice", id })}
             onOpenSlip={(id) => setView({ name: "slip", id })}
@@ -722,9 +725,11 @@ function QuoteInbox({
 
 function CustomerList({
   token,
+  canAdd,
   onOpen,
 }: {
   token: string;
+  canAdd: boolean;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
@@ -751,71 +756,73 @@ function CustomerList({
         </div>
       </div>
 
-      <div className="admin-card">
-        <h2 className="admin-card__title">Add a customer</h2>
-        <div className="admin-grid-2">
-          <Input
-            label="Name"
-            value={form.name}
-            onChange={set("name")}
-            required
-          />
-          <Input
-            label="Company"
-            value={form.company}
-            onChange={set("company")}
-          />
-          <Input
-            label="Contact"
-            value={form.contact}
-            onChange={set("contact")}
-          />
-          <Input
-            label="Phone"
-            value={form.phone}
-            onChange={set("phone")}
-            inputMode="tel"
-          />
-          <Input
-            label="Email"
-            value={form.email}
-            onChange={set("email")}
-            inputMode="email"
-          />
-          <Input
-            label="Address"
-            value={form.address}
-            onChange={set("address")}
-          />
+      {canAdd ? (
+        <div className="admin-card">
+          <h2 className="admin-card__title">Add a customer</h2>
+          <div className="admin-grid-2">
+            <Input
+              label="Name"
+              value={form.name}
+              onChange={set("name")}
+              required
+            />
+            <Input
+              label="Company"
+              value={form.company}
+              onChange={set("company")}
+            />
+            <Input
+              label="Contact"
+              value={form.contact}
+              onChange={set("contact")}
+            />
+            <Input
+              label="Phone"
+              value={form.phone}
+              onChange={set("phone")}
+              inputMode="tel"
+            />
+            <Input
+              label="Email"
+              value={form.email}
+              onChange={set("email")}
+              inputMode="email"
+            />
+            <Input
+              label="Address"
+              value={form.address}
+              onChange={set("address")}
+            />
+          </div>
+          <div className="admin-actions">
+            <Button
+              onClick={async () => {
+                setError("");
+                try {
+                  await create({ token, ...form });
+                  setForm({
+                    name: "",
+                    company: "",
+                    contact: "",
+                    phone: "",
+                    email: "",
+                    address: "",
+                  });
+                } catch {
+                  setError("A customer needs at least a name.");
+                }
+              }}
+            >
+              <Icon name="plus" /> Save customer
+            </Button>
+          </div>
+          {error ? (
+            <p className="admin-gate__error" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
-        <div className="admin-actions">
-          <Button
-            onClick={async () => {
-              setError("");
-              try {
-                await create({ token, ...form });
-                setForm({
-                  name: "",
-                  company: "",
-                  contact: "",
-                  phone: "",
-                  email: "",
-                  address: "",
-                });
-              } catch {
-                setError("A customer needs at least a name.");
-              }
-            }}
-          >
-            <Icon name="plus" /> Save customer
-          </Button>
-        </div>
-        {error ? (
-          <p className="admin-gate__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
+      ) : null}
 
       {customers === undefined ? (
         <p className="admin-note">Loading…</p>

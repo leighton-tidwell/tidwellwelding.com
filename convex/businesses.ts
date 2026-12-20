@@ -5,9 +5,10 @@ import {
   internalMutation,
   type MutationCtx,
   mutation,
+  type QueryCtx,
   query,
 } from "./_generated/server";
-import { requireAccess } from "./lib/access";
+import { type Access, requireAccess } from "./lib/access";
 import {
   businessForCustomer,
   ensureBusinessForCustomer,
@@ -19,9 +20,9 @@ import {
 import { invoiceAmountsFor } from "./lib/financials";
 
 /**
- * Businesses and the people at them. Every function here still checks the
- * single admin session; each carries the permission PR 1's requireAccess will
- * check instead.
+ * Businesses and the people at them. Reading needs businesses.read and every
+ * change needs businesses.write. Money on the business page goes through
+ * invoiceAmountsFor, so nobody without financials.read gets a dollar figure.
  */
 
 async function loadBusiness(
@@ -64,6 +65,60 @@ async function setPrimary(
     updatedAt: Date.now(),
   });
   await writeThroughToCustomer(ctx, updated);
+}
+
+/**
+ * The business's invoices and what it was billed, or nulls for a caller
+ * without financials.read: hidden, not empty, so no amount, total or invoice
+ * leaves the server for them. Voided invoices are listed but never counted.
+ */
+async function moneyFor(
+  ctx: QueryCtx,
+  access: Access,
+  business: Doc<"businesses">,
+) {
+  if (!access.permissions.has("financials.read")) {
+    return { invoices: null, billedCents: null };
+  }
+  const docs = await ctx.db
+    .query("invoices")
+    .withIndex("by_customer", (q) => q.eq("customerId", business.customerId))
+    .order("desc")
+    .collect();
+  const invoices = [];
+  let billedCents = 0;
+  for (const invoice of docs) {
+    const amounts = invoiceAmountsFor(access, invoice);
+    if (amounts && invoice.status !== "void") billedCents += amounts.totalCents;
+    invoices.push({
+      _id: invoice._id,
+      number: invoice.number,
+      status: invoice.status,
+      issuedAt: invoice.issuedAt,
+      amounts,
+    });
+  }
+  return { invoices, billedCents };
+}
+
+/** Packing slips, for a caller who may open them (the slip screen's gate). */
+async function slipsFor(
+  ctx: QueryCtx,
+  access: Access,
+  business: Doc<"businesses">,
+) {
+  if (!access.permissions.has("jobs.read.all")) return null;
+  const slips = await ctx.db
+    .query("packingSlips")
+    .withIndex("by_customer", (q) => q.eq("customerId", business.customerId))
+    .order("desc")
+    .collect();
+  return slips.map((slip) => ({
+    _id: slip._id,
+    number: slip.number,
+    shippedAt: slip.shippedAt,
+    invoiced: slip.invoiceId !== undefined,
+  }));
 }
 
 export const list = query({
@@ -129,47 +184,12 @@ export const get = query({
       });
     }
 
-    const invoiceDocs = await ctx.db
-      .query("invoices")
-      .withIndex("by_customer", (q) => q.eq("customerId", business.customerId))
-      .order("desc")
-      .collect();
-    const invoices = [];
-    // Null when the caller may not see money. Voided invoices are listed but
-    // never counted, or the total would lie.
-    let billedCents: number | null = 0;
-    for (const invoice of invoiceDocs) {
-      const amounts = invoiceAmountsFor(access, invoice);
-      if (amounts === null) billedCents = null;
-      else if (billedCents !== null && invoice.status !== "void")
-        billedCents += amounts.totalCents;
-      invoices.push({
-        _id: invoice._id,
-        number: invoice.number,
-        status: invoice.status,
-        issuedAt: invoice.issuedAt,
-        amounts,
-      });
-    }
-
-    const slips = await ctx.db
-      .query("packingSlips")
-      .withIndex("by_customer", (q) => q.eq("customerId", business.customerId))
-      .order("desc")
-      .collect();
-
     return {
       business,
       contacts,
       history,
-      invoices,
-      billedCents,
-      packingSlips: slips.map((slip) => ({
-        _id: slip._id,
-        number: slip.number,
-        shippedAt: slip.shippedAt,
-        invoiced: slip.invoiceId !== undefined,
-      })),
+      ...(await moneyFor(ctx, access, business)),
+      packingSlips: await slipsFor(ctx, access, business),
     };
   },
 });
@@ -178,8 +198,8 @@ export const get = query({
 export const ensureForCustomer = mutation({
   args: { token: v.string(), customerId: v.id("customers") },
   handler: async (ctx, args) => {
-    const access = await requireAccess(ctx, args.token, "businesses.write");
-    const userId = access.user._id;
+    const userId = (await requireAccess(ctx, args.token, "businesses.write"))
+      .user._id;
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
     return (await ensureBusinessForCustomer(ctx, customer, userId)).id;
@@ -221,8 +241,8 @@ export const addContact = mutation({
     makePrimary: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const access = await requireAccess(ctx, args.token, "businesses.write");
-    const userId = access.user._id;
+    const userId = (await requireAccess(ctx, args.token, "businesses.write"))
+      .user._id;
     const business = await loadBusiness(ctx, args.businessId);
     const now = Date.now();
     const contactId = await ctx.db.insert("contacts", {
@@ -294,8 +314,8 @@ export const setPrimaryContact = mutation({
     contactId: v.id("contacts"),
   },
   handler: async (ctx, args) => {
-    const access = await requireAccess(ctx, args.token, "businesses.write");
-    const userId = access.user._id;
+    const userId = (await requireAccess(ctx, args.token, "businesses.write"))
+      .user._id;
     const business = await loadBusiness(ctx, args.businessId);
     const contact = await loadContact(ctx, args.contactId);
     if (contact.businessId !== business._id) {

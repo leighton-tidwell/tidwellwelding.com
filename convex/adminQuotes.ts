@@ -306,7 +306,6 @@ export const createCustomerFromQuote = mutation({
     // Saving a request as a customer writes a customer, so it needs both.
     await requireAccess(ctx, token, "quotes.inbox");
     const { user } = await requireAccess(ctx, token, "businesses.write");
-    const userId = user._id;
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
 
@@ -320,7 +319,7 @@ export const createCustomerFromQuote = mutation({
       const chosen = await ctx.db.get(linkTo);
       if (!chosen) throw new Error("That customer no longer exists");
       await ctx.db.patch(id, { customerId: chosen._id });
-      await openLeadJob(ctx, quote, chosen, userId);
+      await openLeadJob(ctx, quote, chosen, user._id);
       return { outcome: "linked" as const, customerId: chosen._id };
     }
 
@@ -355,8 +354,8 @@ export const createCustomerFromQuote = mutation({
     });
     const customer = await ctx.db.get(customerId);
     if (customer) {
-      await ensureBusinessForCustomer(ctx, customer, userId);
-      await openLeadJob(ctx, quote, customer, userId);
+      await ensureBusinessForCustomer(ctx, customer, user._id);
+      await openLeadJob(ctx, quote, customer, user._id);
     }
     await ctx.db.patch(id, { customerId });
     return { outcome: "created" as const, customerId };

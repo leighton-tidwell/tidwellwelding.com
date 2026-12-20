@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { Role } from "./lib/permissions";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -191,9 +192,9 @@ describe("customer backfill", () => {
     const bishop = await businessFor(t, rows.company);
     if (!bishop) throw new Error("no business");
     const page = await t.query(api.businesses.get, { token, id: bishop._id });
-    expect(page?.invoices.map((i) => i.number)).toEqual(["TSWS-010126"]);
-    expect(page?.invoices[0]?.amounts?.totalCents).toBe(19000);
-    expect(page?.packingSlips.map((s) => s.number)).toEqual(["PS-010126"]);
+    expect(page?.invoices?.map((i) => i.number)).toEqual(["TSWS-010126"]);
+    expect(page?.invoices?.[0]?.amounts?.totalCents).toBe(19000);
+    expect(page?.packingSlips?.map((s) => s.number)).toEqual(["PS-010126"]);
     expect(page?.billedCents).toBe(19000);
   });
 });
@@ -397,6 +398,131 @@ describe("primary contact", () => {
     const t = setup();
     await expect(
       t.query(api.businesses.list, { token: "not-a-session" }),
+    ).rejects.toThrow("Not signed in");
+  });
+});
+
+describe("who may see a business", () => {
+  /** A signed-in account of the given role, set up through the real link. */
+  async function person(t: ReturnType<typeof setup>, role: Role) {
+    const email = `${role}@example.com`;
+    const userId = await t.mutation(internal.auth.createAdminUser, {
+      email,
+      role,
+    });
+    const link = await t.mutation(internal.auth.issueSetupToken, { userId });
+    await t.mutation(api.auth.setPassword, { token: link, password: PASSWORD });
+    const result = await t.mutation(api.auth.login, {
+      email,
+      password: PASSWORD,
+    });
+    if (!result.ok || !result.token) throw new Error("login failed in setup");
+    return { userId, token: result.token };
+  }
+
+  async function bishopWithInvoice(t: ReturnType<typeof setup>) {
+    const rows = await legacyRows(t);
+    await backfillAll(t);
+    const bishop = await businessFor(t, rows.company);
+    if (!bishop) throw new Error("no business");
+    return { ...rows, businessId: bishop._id };
+  }
+
+  test("an employee can neither read nor change businesses", async () => {
+    const t = setup();
+    const { businessId, company } = await bishopWithInvoice(t);
+    const { token } = await person(t, "employee");
+
+    await expect(t.query(api.businesses.list, { token })).rejects.toThrow(
+      "access",
+    );
+    await expect(
+      t.query(api.businesses.get, { token, id: businessId }),
+    ).rejects.toThrow("access");
+    await expect(
+      t.query(api.businesses.forCustomer, { token, customerId: company }),
+    ).rejects.toThrow("access");
+    await expect(
+      t.mutation(api.businesses.update, { token, id: businessId, notes: "x" }),
+    ).rejects.toThrow("access");
+    await expect(
+      t.mutation(api.businesses.addContact, {
+        token,
+        businessId,
+        name: "Someone",
+      }),
+    ).rejects.toThrow("access");
+  });
+
+  test("a manager reads businesses and contacts but sees no dollars", async () => {
+    const t = setup();
+    const { businessId } = await bishopWithInvoice(t);
+    const { token } = await person(t, "manager");
+
+    const list = await t.query(api.businesses.list, { token });
+    const page = await t.query(api.businesses.get, { token, id: businessId });
+
+    expect(page?.business.name).toBe("Bishop Fabrication LLC");
+    expect(page?.contacts.map((c) => c.name)).toEqual(["Dale Bishop"]);
+    expect(page?.history).toHaveLength(1);
+    // Hidden, not empty: no invoice, amount or total reaches this caller.
+    expect(page?.invoices).toBeNull();
+    expect(page?.billedCents).toBeNull();
+    for (const response of [list, page]) {
+      // Any money field present must be null: no figure reaches this caller.
+      expect(JSON.stringify(response)).not.toMatch(
+        /"(\w*Cents|amounts)":(?!null)/,
+      );
+    }
+  });
+
+  test("a manager cannot change a business or its contacts", async () => {
+    const t = setup();
+    const { businessId } = await bishopWithInvoice(t);
+    const { token } = await person(t, "manager");
+    const page = await t.query(api.businesses.get, { token, id: businessId });
+    const dale = page?.business.primaryContactId;
+    if (!dale) throw new Error("no primary");
+
+    await expect(
+      t.mutation(api.businesses.update, { token, id: businessId, notes: "x" }),
+    ).rejects.toThrow("access");
+    await expect(
+      t.mutation(api.businesses.updateContact, { token, id: dale, phone: "1" }),
+    ).rejects.toThrow("access");
+    await expect(
+      t.mutation(api.businesses.setContactActive, {
+        token,
+        id: dale,
+        active: false,
+      }),
+    ).rejects.toThrow("access");
+  });
+
+  test("the owner sees invoices and what was billed", async () => {
+    const t = setup();
+    const { businessId } = await bishopWithInvoice(t);
+    const { token } = await person(t, "owner");
+
+    const page = await t.query(api.businesses.get, { token, id: businessId });
+    expect(page?.invoices?.[0]?.amounts?.totalCents).toBe(19000);
+    expect(page?.billedCents).toBe(19000);
+  });
+
+  test("a deactivated account is refused even with a live session", async () => {
+    const t = setup();
+    const { businessId } = await bishopWithInvoice(t);
+    const { userId, token } = await person(t, "owner");
+    // Deactivating revokes sessions; this proves the gate checks status too.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(userId, { status: "deactivated" });
+    });
+
+    await expect(t.query(api.businesses.list, { token })).rejects.toThrow(
+      "Not signed in",
+    );
+    await expect(
+      t.mutation(api.businesses.update, { token, id: businessId, notes: "x" }),
     ).rejects.toThrow("Not signed in");
   });
 });

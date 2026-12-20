@@ -276,6 +276,7 @@ describe("who sees which jobs", () => {
       id: s.managed,
     });
     expect(page?.can.money).toBe(false);
+    expect(page?.can.openBusiness).toBe(true);
   });
 
   test("HR, the owner and the developer see every job; only the money roles see dollars", async () => {
