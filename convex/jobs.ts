@@ -115,6 +115,40 @@ export const list = query({
   },
 });
 
+/** The jobs a person is on today, cut to what the caller may read: the time
+ * clock's job picker, and a manager checking a report. userId defaults to
+ * the caller. */
+export const assignedTo = query({
+  args: { token: v.string(), userId: v.optional(v.id("adminUsers")) },
+  handler: async (ctx, { token, userId }) => {
+    const access = await requireWidest(ctx, token, JOB_READ);
+    const assignments = await ctx.db
+      .query("jobAssignments")
+      .withIndex("by_user", (q) => q.eq("userId", userId ?? access.user._id))
+      .collect();
+    const rows = [];
+    for (const row of assignments) {
+      if (row.to !== undefined) continue;
+      if (!(await inScope(ctx, access, { kind: "job", id: row.jobId }))) {
+        continue;
+      }
+      const job = await ctx.db.get(row.jobId);
+      if (!job) continue;
+      const business = await ctx.db.get(job.businessId);
+      rows.push({
+        _id: job._id,
+        number: job.number,
+        title: job.title,
+        status: job.status,
+        businessName: business?.name ?? "(deleted business)",
+        siteAddress: job.siteAddress ?? null,
+        from: row.from,
+      });
+    }
+    return rows;
+  },
+});
+
 async function crewRow(
   ctx: Ctx,
   row: Doc<"jobAssignments">,

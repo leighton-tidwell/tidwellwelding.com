@@ -87,7 +87,7 @@ How it is built (PR 4):
 - Backfill: `jobs:backfillFromRecords` is idempotent and paged per table (`quotes`, `invoices`, `packingSlips`), and `jobs:backfillAll` runs all three to the end (`npx convex run jobs:backfillAll`). Each record without a `jobId` joins its chain's job, or the chain gets a new one; a request never saved as a customer gets none. It writes only `jobId`, new `jobs` rows, and a business for a customer the businesses backfill hasn't reached; no bill-to changes. Titles come from the request's first line, else the slip's Job/Project, else the invoice's Job/PO, else its number. Status is read off the records: only void invoices → `lost`; all paid → `closed`; any sent → `invoiced`; drafts only → `quoted` with a quote, else `won`; slips only → `complete`; a quote alone → `quoted` or `lead`. It is not wired into the production deploy; run it by hand once after merging.
 - A job has a free-text `scope` (scope of work) that its crew reads on the job page. Drawings and files on a job are not built yet; they need their own upload flow.
 - The backfill takes a chain's business from its first invoice (else slip, else quote). A chain whose members already carry different jobs keeps each as it is; neither happens in the records written so far, since every link copies its customer and job.
-- Hours by person is a placeholder until the time clock (PR 5).
+- Hours by person is a placeholder until the time clock (PR 5). For its job picker, `jobs:assignedTo` lists the jobs a person is on now (the caller by default, or `userId`), cut to the jobs the caller may read: an employee gets their own, a manager their reports', HR and the owner anyone's.
 
 ## Time clock
 

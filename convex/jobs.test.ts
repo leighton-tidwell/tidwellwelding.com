@@ -984,3 +984,77 @@ describe("jobs backfill", () => {
     expect(invoice?.customerId).toBe(rows.customerId);
   });
 });
+
+describe("a person's current jobs (for the time clock)", () => {
+  test("with no userId, the caller's own current jobs only", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const rows = await t.query(api.jobs.assignedTo, {
+      token: s.employee.token,
+    });
+    expect(titles(rows)).toEqual(["Stair stringers"]);
+    expect(rows[0]).toMatchObject({
+      _id: s.crewed,
+      status: "lead",
+      businessName: "Bishop Fabrication LLC",
+    });
+  });
+
+  test("a job someone was taken off drops out", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const page = await t.query(api.jobs.get, {
+      token: s.owner.token,
+      id: s.crewed,
+    });
+    const assignmentId = page?.crew[0]?._id;
+    if (!assignmentId) throw new Error("no crew");
+    await t.mutation(api.jobs.unassign, { token: s.owner.token, assignmentId });
+    expect(
+      await t.query(api.jobs.assignedTo, { token: s.employee.token }),
+    ).toEqual([]);
+  });
+
+  test("a manager can read a report's jobs, not someone outside the team", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const report = await t.query(api.jobs.assignedTo, {
+      token: s.manager.token,
+      userId: s.employee.id,
+    });
+    expect(titles(report)).toEqual(["Stair stringers"]);
+    const outside = await t.query(api.jobs.assignedTo, {
+      token: s.manager.token,
+      userId: s.outsider.id,
+    });
+    expect(outside).toEqual([]);
+  });
+
+  test("an employee asking about someone else sees only jobs they share", async () => {
+    const t = setup();
+    const s = await shop(t);
+    expect(
+      await t.query(api.jobs.assignedTo, {
+        token: s.employee.token,
+        userId: s.outsider.id,
+      }),
+    ).toEqual([]);
+  });
+
+  test("the owner sees anyone's current jobs", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const rows = await t.query(api.jobs.assignedTo, {
+      token: s.owner.token,
+      userId: s.outsider.id,
+    });
+    expect(titles(rows)).toEqual(["Gate hinges"]);
+  });
+
+  test("a caller with no job access is refused", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.employee.id, "jobs.read.assigned", "deny", s.owner.id);
+    await refused(t.query(api.jobs.assignedTo, { token: s.employee.token }));
+  });
+});
