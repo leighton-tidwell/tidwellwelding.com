@@ -641,3 +641,24 @@
 .admin-quote-lines + .admin-card__title {
   margin-top: 18px;
 }
+
+/* --- Jobs ---------------------------------------------------------------- */
+
+/* Job statuses: blue while the work is being won, amber while it is live,
+ * green once it is done or paid, grey when it went nowhere. */
+.admin-status--job-lead,
+.admin-status--job-quoted {
+  color: var(--arc-blue);
+}
+.admin-status--job-won,
+.admin-status--job-in_progress {
+  color: var(--status-warn);
+}
+.admin-status--job-complete,
+.admin-status--job-invoiced,
+.admin-status--job-closed {
+  color: var(--status-ok);
+}
+.admin-status--job-lost {
+  color: var(--steel-300);
+}

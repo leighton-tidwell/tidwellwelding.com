@@ -94,6 +94,13 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: PERMISSIONS,
 };
 
+/** Reading jobs, widest first: the same rule at three scopes. */
+export const JOB_READ: readonly Permission[] = [
+  "jobs.read.all",
+  "jobs.read.team",
+  "jobs.read.assigned",
+];
+
 /** How an account with no role is labelled wherever roles are shown. */
 export const NO_ROLE_LABEL = "No role";
 

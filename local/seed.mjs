@@ -15,7 +15,13 @@ import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference as fn } from "convex/server";
 import { OWNER, STAFF } from "./owner.mjs";
-import { CUSTOMERS, INVOICES, PACKING_SLIPS, QUOTES } from "./seed-data.mjs";
+import {
+  CUSTOMERS,
+  INVOICES,
+  JOBS,
+  PACKING_SLIPS,
+  QUOTES,
+} from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
 let mutation;
@@ -254,6 +260,83 @@ await inBatches(PACKING_SLIPS, async (slip) => {
   }
 });
 
+// Every chain above becomes a job, the way production's records do once the
+// backfill has run. Paged like the production run, in its table order.
+for (const table of ["quotes", "invoices", "packingSlips"]) {
+  let cursor = null;
+  for (;;) {
+    const page = await mutation("jobs:backfillFromRecords", {
+      table,
+      paginationOpts: { numItems: 50, cursor },
+    });
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  }
+}
+
+// Jobs started by hand, one per status, with crews.
+const idOf = (email) => (email === owner.email ? null : staffIds[email]);
+await inBatches(JOBS, async (job) => {
+  const businessId = await query("businesses:forCustomer", {
+    token,
+    customerId: customerId[job.customer],
+  });
+  const id = await mutation("jobs:create", {
+    token,
+    businessId,
+    title: job.title,
+    scope: job.scope,
+    status: job.status,
+    managerId: job.manager ? idOf(job.manager) : undefined,
+    siteAddress: job.siteAddress,
+    po: job.po,
+    startsAt:
+      job.startsInDays === undefined ? undefined : now + job.startsInDays * DAY,
+    dueAt: job.dueInDays === undefined ? undefined : now + job.dueInDays * DAY,
+  });
+  if (job.pinFirstContact) {
+    const page = await query("businesses:get", { token, id: businessId });
+    const first = page.contacts.find((c) => c.name.startsWith("Dale Bishop"));
+    await mutation("jobs:update", { token, id, primaryContactId: first._id });
+  }
+  for (const email of [...(job.pastCrew ?? []), ...(job.crew ?? [])]) {
+    await mutation("jobs:assign", { token, jobId: id, userId: idOf(email) });
+  }
+  if (job.pastCrew?.length) {
+    const page = await query("jobs:get", { token, id });
+    const past = new Set(job.pastCrew.map(idOf));
+    for (const row of page.crew.filter((c) => past.has(c.userId))) {
+      await mutation("jobs:unassign", { token, assignmentId: row._id });
+    }
+  }
+  if (job.slip) {
+    const slipId = await mutation("packingSlips:create", {
+      token,
+      customerId: customerId[job.customer],
+      jobId: id,
+    });
+    await mutation("packingSlips:update", { token, id: slipId, ...job.slip });
+  }
+});
+
+// The employee is also on a backfilled job with an invoice and slips, so their
+// job page shows shipments with the money left out.
+const { jobId: shippedJob } = await query("invoices:get", {
+  token,
+  id: invoiceId.lakesideDock,
+});
+await mutation("jobs:update", {
+  token,
+  id: shippedJob,
+  title: "Dock cleat and rail repair",
+  managerId: staffIds["manager@tidwellwelding.test"],
+});
+await mutation("jobs:assign", {
+  token,
+  jobId: shippedJob,
+  userId: staffIds["employee@tidwellwelding.test"],
+});
+
 // Quotes raised into an invoice and billed slips each add one.
 const invoiceCount =
   INVOICES.length +
@@ -263,7 +346,8 @@ console.log(
   // Never print a password, not even the committed local one: the same line
   // runs in public Actions logs for previews.
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
-    `${STAFF.map((p) => p.role).join(", ")} at <role>@tidwellwelding.test (same password), ` +
+    `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
     `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
-    `${QUOTES.length} quotes, ${PACKING_SLIPS.length} packing slips`,
+    `${QUOTES.length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
+    `${(await query("jobs:list", { token })).length} jobs`,
 );

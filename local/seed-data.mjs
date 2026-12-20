@@ -15,6 +15,11 @@
 //               a customer, turned into an invoice, a name already in the book
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
+//   jobs        every status; with and without a manager, crew, past crew,
+//               a contact pinned or changed, dates and PO; one made from
+//               each quote, invoice and slip chain by the backfill, so they
+//               link to the records above; a crew the manager only partly
+//               leads; something on the job list of every role account
 //
 // Not covered: uploaded quote files and generated PDFs need real blobs in
 // storage. Quote requests all show as received today, since their created
@@ -655,5 +660,70 @@ export const PACKING_SLIPS = [
         },
       ],
     },
+  },
+];
+
+// Jobs started by hand, one per status. `crew` is on the job now; `pastCrew`
+// was on it and came off. People are role accounts from local/owner.mjs.
+// `slip` adds a packing slip from the job page. The backfill turns every
+// quote, invoice and slip chain above into a job of its own on top of these.
+export const JOBS = [
+  {
+    customer: "brazos",
+    title: "Loading chute walk-through",
+    status: "lead",
+    siteAddress: "Brazos Ranch Supply yard, Granbury, TX",
+  },
+  {
+    customer: "lakeside",
+    title: "Boat lift cradle arms",
+    status: "quoted",
+    manager: "manager@tidwellwelding.test",
+    po: "LM-7790",
+  },
+  {
+    customer: "fwConcrete",
+    title: "Boom pipe clamp repair",
+    scope: "Replace the cracked clamp ears on the 5in boom section.",
+    status: "won",
+    manager: "manager@tidwellwelding.test",
+    crew: ["employee@tidwellwelding.test"],
+    startsInDays: 3,
+    dueInDays: 10,
+  },
+  {
+    customer: "bishop",
+    title: "Mezzanine stair stringers",
+    scope:
+      "Two C10 stringers, 14 checker-plate treads, one landing.\nMatch the first mezzanine stair. Prime only; customer paints.",
+    status: "in_progress",
+    manager: "manager@tidwellwelding.test",
+    crew: [
+      "employee@tidwellwelding.test",
+      "manager@tidwellwelding.test",
+      "helper@tidwellwelding.test",
+    ],
+    pastCrew: ["developer@tidwellwelding.test"],
+    siteAddress: "1400 Industrial Blvd, Granbury, TX 76048",
+    po: "BF-2291",
+    startsInDays: -6,
+    dueInDays: 8,
+    // Pinned to Dale for this job while the business's primary is the foreman.
+    pinFirstContact: true,
+    slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
+  },
+  {
+    customer: "tolar",
+    title: "Bleacher handrail repair",
+    status: "complete",
+    pastCrew: ["employee@tidwellwelding.test", "helper@tidwellwelding.test"],
+    siteAddress: "Tolar High School stadium",
+    startsInDays: -20,
+    dueInDays: -12,
+  },
+  {
+    customer: "riverbend",
+    title: "Steeple cross mount",
+    status: "lost",
   },
 ];
