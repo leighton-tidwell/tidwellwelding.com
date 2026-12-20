@@ -120,7 +120,7 @@ function BusinessPage({
           {invoices.length === 0 ? (
             <EmptyState title="Nothing billed to this business yet" />
           ) : (
-            <div className="admin-list admin-list--invoices">
+            <div className="admin-list admin-list--invoices admin-list--inset">
               {invoices.map((invoice) => (
                 <button
                   key={invoice._id}

@@ -1425,8 +1425,9 @@
   margin-top: var(--adm-space-4);
 }
 
-/* A heading inside a card, set like a drawing label. */
-.adm-subhead {
+/* A heading inside a card, set like a drawing label. Scoped under .adm to
+ * outrank the console's heading reset above. */
+.adm .adm-subhead {
   margin: var(--adm-space-5) 0 var(--adm-space-3);
   font-family: var(--adm-mono);
   font-size: var(--adm-text-label);
@@ -1580,6 +1581,12 @@
   .admin-list--invoices .adm-status,
   .admin-list--quotes .adm-status {
     justify-self: start;
+  }
+
+  /* Inside a record's page the column is narrower than a full list, so the
+   * ID and amount columns size to their content and the date keeps room. */
+  .admin-list--invoices.admin-list--inset .admin-row {
+    grid-template-columns: 120px minmax(0, 1fr) auto 96px;
   }
 }
 
