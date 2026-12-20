@@ -7,9 +7,6 @@ name: CI
 # so nothing reaches production on a subset of the checks.
 on:
   pull_request:
-    # edited too: pr-size reads the PR body, so filling in the Explainer has
-    # to re-run the check. A re-run alone replays the old body.
-    types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
