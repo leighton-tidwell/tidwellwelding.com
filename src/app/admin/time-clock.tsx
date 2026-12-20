@@ -42,7 +42,7 @@ const dayTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-export function hoursAndMinutes(minutes: number): string {
+function hoursAndMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
@@ -88,7 +88,7 @@ type PunchLocation = Infer<typeof punchLocationValidator>;
  * Where the device is right now, for a punch. Never throws: a denied prompt,
  * no signal or an old browser becomes a reason, and the punch goes ahead.
  */
-export function currentLocation(): Promise<PunchLocation> {
+function currentLocation(): Promise<PunchLocation> {
   if (typeof navigator === "undefined" || !navigator.geolocation) {
     return Promise.resolve({ ok: false, reason: "Location not supported" });
   }
@@ -153,7 +153,7 @@ function PunchCard({ token }: { token: string }) {
       {day.longOpenShift ? (
         <p className="admin-gate__error" role="alert">
           This shift has been open over 12 hours. Clock out if the day is done;
-          HR can correct the time.
+          HR can set the time it really ended.
         </p>
       ) : null}
 
@@ -248,7 +248,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
     <section aria-label="Timesheets">
       <div className="admin-head time-week">
         <h2 className="admin-card__title">Week of {weekLabel(weekStart)}</h2>
-        <div className="admin-actions" style={{ marginTop: 0 }}>
+        <div className="admin-actions time-week__nav">
           <Button
             variant="secondary"
             size="sm"
@@ -368,7 +368,8 @@ function PersonWeek({
   const [reopenReason, setReopenReason] = useState("");
   const [editing, setEditing] = useState<Id<"timeEntries"> | null>(null);
   const has = (p: Permission) => me.permissions.includes(p);
-  const canEdit = has("time.edit.all");
+  // Nobody corrects their own time; the server refuses it too.
+  const canEdit = has("time.edit.all") && userId !== me.id;
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
@@ -381,6 +382,8 @@ function PersonWeek({
 
   if (week === undefined) return <p className="admin-note">Loading…</p>;
   const locked = week.approval?.status === "approved";
+  // Approving locks the week, so it waits until the week is over.
+  const ended = Date.now() >= nextWeekStart(weekStart);
 
   return (
     <section className="admin-card time-person" aria-label="Week detail">
@@ -407,6 +410,13 @@ function PersonWeek({
                 {dayTime.format(shift.startedAt)} –{" "}
                 {shift.endedAt ? clock.format(shift.endedAt) : "still open"}
               </span>
+              {canEdit && !shift.endedAt && !locked ? (
+                <CloseShift
+                  token={token}
+                  userId={userId}
+                  since={shift.startedAt}
+                />
+              ) : null}
               <span className="time-shift__where">
                 In: <Where location={shift.clockInLocation} />
                 {shift.endedAt ? (
@@ -478,7 +488,7 @@ function PersonWeek({
       ) : null}
 
       <div className="admin-actions">
-        {has("time.approve.team") && userId !== me.id && !locked ? (
+        {has("time.approve.team") && userId !== me.id && ended && !locked ? (
           <Button
             onClick={() => act(() => approve({ token, userId, weekStart }))}
           >
@@ -509,8 +519,23 @@ function PersonWeek({
           </div>
         </div>
       ) : null}
-      {week.approval?.status === "reopened" && week.approval.reopenReason ? (
-        <p className="admin-note">Reopened: {week.approval.reopenReason}</p>
+      {week.approvalHistory.length ? (
+        <div className="time-edits">
+          <p className="admin-eyebrow">Approval history</p>
+          <ul>
+            {week.approvalHistory.map((a) => (
+              <li key={a.at}>
+                {a.status === "approved" ? "Approved" : "Reopened"}{" "}
+                {dayTime.format(a.at)}
+                {a.reason ? (
+                  <>
+                    : <em>{a.reason}</em>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {has("wages.read") ? (
         <PayRates token={token} me={me} userId={userId} />
@@ -558,6 +583,66 @@ function fromLocalInput(value: string): number | null {
     Number(m[3]),
     Number(m[4]),
     Number(m[5]),
+  );
+}
+
+/** HR's control for a shift nobody clocked out of: when it really ended, and why. */
+function CloseShift({
+  token,
+  userId,
+  since,
+}: {
+  token: string;
+  userId: Id<"adminUsers">;
+  since: number;
+}) {
+  const close = useMutation(api.timeClock.closeShift);
+  const [open, setOpen] = useState(false);
+  const [end, setEnd] = useState(() =>
+    toLocalInput(since + 8 * 60 * 60 * 1000),
+  );
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  if (!open) {
+    return (
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Close shift
+      </Button>
+    );
+  }
+  const save = async () => {
+    const endedAt = fromLocalInput(end);
+    if (endedAt === null) return setError("Enter when the shift ended.");
+    try {
+      await close({ token, userId, endedAt, reason });
+      setOpen(false);
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+  return (
+    <div className="time-edit">
+      <Input
+        label="Shift ended"
+        type="datetime-local"
+        value={end}
+        onChange={setEnd}
+      />
+      <Input label="Reason" value={reason} onChange={setReason} />
+      <div className="admin-actions">
+        <Button size="sm" disabled={!reason.trim()} onClick={save}>
+          Close shift
+        </Button>
+        <Button size="sm" variant="quiet" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

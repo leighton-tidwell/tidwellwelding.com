@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
+  type MutationCtx,
   mutation,
   type QueryCtx,
   query,
@@ -103,7 +104,29 @@ async function approvalOf(
     .withIndex("by_user_week", (q) =>
       q.eq("userId", userId).eq("weekStart", weekStart),
     )
-    .unique();
+    .order("desc")
+    .first();
+}
+
+/** Every approval and reopen of a week, oldest first. */
+async function approvalHistoryOf(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  weekStart: number,
+) {
+  return await ctx.db
+    .query("timesheetApprovals")
+    .withIndex("by_user_week", (q) =>
+      q.eq("userId", userId).eq("weekStart", weekStart),
+    )
+    .collect();
+}
+
+/** Time is corrected by someone else, never by the person it belongs to. */
+function refuseOwnTime(access: Access, userId: Id<"adminUsers">): void {
+  if (userId === access.user._id) {
+    refuse("Nobody corrects their own time. Someone else in HR can.");
+  }
 }
 
 async function assertWeekOpen(
@@ -188,7 +211,7 @@ export const clockIn = mutation({
   returns: v.id("shifts"),
   handler: async (ctx, { token, location }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
-    if (await openShiftOf(ctx, user._id)) refuse("You are already clocked in.");
+    if (await openShiftOf(ctx, user._id)) refuse("Already clocked in.");
     const now = Date.now();
     await assertWeekOpen(ctx, user._id, now);
     const shiftId = await ctx.db.insert("shifts", {
@@ -215,7 +238,7 @@ export const switchTo = mutation({
   handler: async (ctx, { token, kind }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
-    if (!shift) refuse("You are not clocked in.");
+    if (!shift) refuse("Not clocked in.");
     const now = Date.now();
     await assertWeekOpen(ctx, user._id, now);
     const open = await openEntryOf(ctx, shift._id);
@@ -237,7 +260,7 @@ export const clockOut = mutation({
   handler: async (ctx, { token, location }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
-    if (!shift) refuse("You are not clocked in.");
+    if (!shift) refuse("Not clocked in.");
     const now = Date.now();
     const open = await openEntryOf(ctx, shift._id);
     if (open) await ctx.db.patch(open._id, { endedAt: now });
@@ -307,7 +330,8 @@ export const week = query({
       .withIndex("by_user", (q) => q.eq("userId", userId).gte("at", weekStart))
       .collect();
     const entryIds = new Set(entries.map((e) => e._id));
-    const approval = await approvalOf(ctx, userId, weekStart);
+    const history = await approvalHistoryOf(ctx, userId, weekStart);
+    const approval = history.at(-1) ?? null;
     const shiftIds = [...new Set(entries.map((e) => e.shiftId))];
     const shifts = [];
     for (const id of shiftIds) {
@@ -329,12 +353,13 @@ export const week = query({
       shifts,
       totals: weekTotals(entries, weekStart, now),
       approval: approval
-        ? {
-            status: approval.status,
-            approvedAt: approval.approvedAt,
-            reopenReason: approval.reopenReason,
-          }
+        ? { status: approval.status, at: approval.at, reason: approval.reason }
         : null,
+      approvalHistory: history.map(({ status, at, reason }) => ({
+        status,
+        at,
+        reason,
+      })),
       edits: edits
         .filter((e) => entryIds.has(e.entryId))
         .map(({ entryId, reason, before, after, at, editedBy }) => ({
@@ -406,6 +431,10 @@ export const approveWeek = mutation({
       (await isInTeam(ctx, access.user._id, userId));
     if (!inReach) refuse();
     const weekStart = shopWeekStart(anyTime);
+    // A week still under way can't be locked: it would stop them punching.
+    if (Date.now() < nextWeekStart(weekStart)) {
+      refuse("A week can be approved once it has ended.");
+    }
     const entries = await entriesTouching(
       ctx,
       userId,
@@ -413,19 +442,17 @@ export const approveWeek = mutation({
       nextWeekStart(weekStart),
     );
     if (entries.some((e) => e.endedAt === undefined)) {
-      refuse(
-        "They are still clocked in. Approve the week once they clock out.",
-      );
+      refuse("A shift in that week is still open. HR closes it first.");
     }
-    const existing = await approvalOf(ctx, userId, weekStart);
-    const row = {
-      status: "approved" as const,
-      approvedBy: access.user._id,
-      approvedAt: Date.now(),
-    };
-    if (existing) await ctx.db.patch(existing._id, row);
-    else
-      await ctx.db.insert("timesheetApprovals", { userId, weekStart, ...row });
+    const current = await approvalOf(ctx, userId, weekStart);
+    if (current?.status === "approved") return null;
+    await ctx.db.insert("timesheetApprovals", {
+      userId,
+      weekStart,
+      status: "approved",
+      by: access.user._id,
+      at: Date.now(),
+    });
     return null;
   },
 });
@@ -440,16 +467,20 @@ export const reopenWeek = mutation({
   returns: v.null(),
   handler: async (ctx, { token, userId, weekStart: anyTime, reason }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
+    refuseOwnTime(access, userId);
     const why = reason.trim();
     if (!why)
       refuse("Say why the week is being reopened (a reason is required).");
-    const approval = await approvalOf(ctx, userId, shopWeekStart(anyTime));
+    const weekStart = shopWeekStart(anyTime);
+    const approval = await approvalOf(ctx, userId, weekStart);
     if (approval?.status !== "approved") refuse("That week is not approved.");
-    await ctx.db.patch(approval._id, {
+    await ctx.db.insert("timesheetApprovals", {
+      userId,
+      weekStart,
       status: "reopened",
-      reopenedBy: access.user._id,
-      reopenedAt: Date.now(),
-      reopenReason: why,
+      by: access.user._id,
+      at: Date.now(),
+      reason: why,
     });
     return null;
   },
@@ -472,8 +503,9 @@ export const editEntry = mutation({
     if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
     const entry = await ctx.db.get(entryId);
     if (!entry) refuse("That entry no longer exists.");
+    refuseOwnTime(access, entry.userId);
     if (entry.endedAt === undefined) {
-      refuse("That entry is still running. Correct it after they clock out.");
+      refuse("That entry is still running. Close the shift instead.");
     }
     // Both the week it was in and the week it moves to must be open.
     for (const t of [entry.startedAt, startedAt, endedAt - 1]) {
@@ -500,15 +532,64 @@ export const editEntry = mutation({
       at: Date.now(),
     });
 
-    // Keep the shift spanning exactly its entries.
-    const siblings = await ctx.db
-      .query("timeEntries")
-      .withIndex("by_shift", (q) => q.eq("shiftId", entry.shiftId))
-      .collect();
-    await ctx.db.patch(entry.shiftId, {
-      startedAt: Math.min(...siblings.map((e) => e.startedAt)),
-      endedAt: Math.max(...siblings.map((e) => e.endedAt ?? 0)),
+    await fitShiftToEntries(ctx, entry.shiftId);
+    return null;
+  },
+});
+
+/** Keep a shift spanning exactly its entries after one of them changes. */
+async function fitShiftToEntries(
+  ctx: MutationCtx,
+  shiftId: Id<"shifts">,
+): Promise<void> {
+  const entries = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_shift", (q) => q.eq("shiftId", shiftId))
+    .collect();
+  await ctx.db.patch(shiftId, {
+    startedAt: Math.min(...entries.map((e) => e.startedAt)),
+    endedAt: Math.max(...entries.map((e) => e.endedAt ?? 0)),
+  });
+}
+
+/**
+ * Close a shift someone forgot to clock out of, at the time they really left.
+ * HR only, with a reason, recorded in the edit trail like any correction. The
+ * shift gets no clock-out location: nobody punched.
+ */
+export const closeShift = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    endedAt: v.number(),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, userId, endedAt, reason }) => {
+    const access = await requireAccess(ctx, token, "time.edit.all");
+    refuseOwnTime(access, userId);
+    const why = reason.trim();
+    if (!why)
+      refuse("Say why the shift is being closed (a reason is required).");
+    const shift = await openShiftOf(ctx, userId);
+    if (!shift) refuse("They are not clocked in.");
+    const entry = await openEntryOf(ctx, shift._id);
+    if (!entry) refuse("That shift has no running entry.");
+    if (endedAt <= entry.startedAt)
+      refuse("An entry has to end after it starts.");
+    if (endedAt > Date.now()) refuse("A shift cannot end in the future.");
+    await assertWeekOpen(ctx, userId, endedAt - 1);
+    await ctx.db.patch(entry._id, { endedAt });
+    await ctx.db.insert("timeEdits", {
+      entryId: entry._id,
+      userId,
+      editedBy: access.user._id,
+      reason: why,
+      before: { startedAt: entry.startedAt },
+      after: { startedAt: entry.startedAt, endedAt },
+      at: Date.now(),
     });
+    await fitShiftToEntries(ctx, shift._id);
     return null;
   },
 });
@@ -548,10 +629,14 @@ export const setPayRate = mutation({
       refuse("A pay rate must be a positive amount in whole cents.");
     }
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
+    // Rates change on pay-week boundaries, so no week is paid at two rates:
+    // a date mid-week takes effect from the next Monday.
+    const weekOf = shopWeekStart(effectiveFrom);
+    const from = weekOf === effectiveFrom ? weekOf : nextWeekStart(weekOf);
     await ctx.db.insert("payRates", {
       userId,
       centsPerHour,
-      effectiveFrom,
+      effectiveFrom: from,
       setBy: access.user._id,
       setAt: Date.now(),
     });
@@ -632,7 +717,7 @@ export const recordShift = internalMutation({
     });
     const open = lastEntry.endedAt === undefined;
     if (open && (await openShiftOf(ctx, userId))) {
-      refuse("They are already clocked in.");
+      refuse("Already clocked in.");
     }
     const end = lastEntry.endedAt ?? Number.MAX_SAFE_INTEGER;
     const clash = await entriesTouching(ctx, userId, firstEntry.startedAt, end);

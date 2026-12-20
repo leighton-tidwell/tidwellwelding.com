@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
   csvField,
   isLongOpenShift,
-  LONG_SHIFT_MS,
   nextWeekStart,
   payrollCsv,
   rateOn,
@@ -132,7 +131,6 @@ describe("weekTotals", () => {
 describe("isLongOpenShift", () => {
   test("flags a shift open past 12 hours, never a closed one", () => {
     const start = 1_000_000;
-    expect(LONG_SHIFT_MS).toBe(12 * HOUR);
     expect(isLongOpenShift({ startedAt: start }, start + 12 * HOUR)).toBe(
       false,
     );

@@ -378,12 +378,12 @@ export default defineSchema({
   timesheetApprovals: defineTable({
     userId: v.id("adminUsers"),
     weekStart: v.number(),
+    // Append-only: each approval and reopen is its own row, and the newest
+    // one is the week's status, so no reason or name is ever overwritten.
     status: v.union(v.literal("approved"), v.literal("reopened")),
-    approvedBy: v.id("adminUsers"),
-    approvedAt: v.number(),
-    reopenedBy: v.optional(v.id("adminUsers")),
-    reopenedAt: v.optional(v.number()),
-    reopenReason: v.optional(v.string()),
+    by: v.id("adminUsers"),
+    at: v.number(),
+    reason: v.optional(v.string()),
   }).index("by_user_week", ["userId", "weekStart"]),
 
   // Hourly pay history. The rate in effect at a moment is the latest one whose

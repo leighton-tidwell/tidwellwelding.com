@@ -8,6 +8,8 @@
  * Spec: docs/admin-rbac-jobs.md, "Time clock".
  */
 
+// Self-contained (no src/ import) because local/seed.mjs runs this module
+// directly under Node; src/lib/invoice-dates.ts holds the same zone.
 export const SHOP_TIME_ZONE = "America/Chicago";
 export const OVERTIME_AFTER_MINUTES = 40 * 60;
 export const OVERTIME_MULTIPLIER = 1.5;

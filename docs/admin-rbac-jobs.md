@@ -75,7 +75,8 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - **(decided)** The device's GPS position is saved at clock-in and at clock-out, and only then. A web page can't follow a locked phone through the day, so there is no tracking during a shift. That would take a native app with background location. A denied prompt, a timeout or no signal never blocks a punch: the shift records why the location is missing, and impossible coordinates are refused. Locations are visible to whoever can read that person's time (themselves, their manager up the chain, HR and the owner). Each one links to a map with its accuracy.
 - **(assumed)** A shift still open after 12 hours is flagged for the manager and HR instead of being closed silently.
 - **(assumed)** Weekly timesheets: the manager approves their reports' week; HR can edit any entry. Every edit needs a reason and writes a `timeEdits` row with before and after. An approved week is locked unless HR reopens it.
-- **(assumed)** HR keeps an hourly pay-rate history per person (`payRates`, effective-dated) and exports a weekly CSV with regular and overtime hours for payroll. Wages need `wages.read`.
+- **(decided)** A week can be approved only once it has ended, so approval never locks someone out mid-week. Approvals and reopens are kept as a history, never overwritten. HR closes a shift someone forgot to clock out of (`closeShift`), with a reason that goes in the edit trail. Nobody corrects, closes or reopens their own time.
+- **(assumed)** HR keeps an hourly pay-rate history per person (`payRates`, effective-dated) and exports a weekly CSV with regular and overtime hours for payroll. Wages need `wages.read`. A new rate takes effect from the Monday that starts the next pay week (or that day, if it is a Monday), so no week is paid at two rates. Overtime is paid at 1.5× the week's rate in the CSV.
 
 ## Admin console redesign
 

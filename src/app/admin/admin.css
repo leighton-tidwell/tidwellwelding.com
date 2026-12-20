@@ -742,3 +742,7 @@
   font-size: var(--text-sm);
   color: var(--steel-300);
 }
+
+.time-week__nav {
+  margin-top: 0;
+}
