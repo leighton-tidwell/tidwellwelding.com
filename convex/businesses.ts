@@ -101,7 +101,6 @@ export const get = query({
   args: { token: v.string(), id: v.id("businesses") },
   handler: async (ctx, args) => {
     const access = await requireAccess(ctx, args.token, "businesses.read");
-    const userId = access.user._id;
     const business = await ctx.db.get(args.id);
     if (!business) return null;
 
