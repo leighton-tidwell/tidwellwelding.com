@@ -1,7 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { ensureBusinessForCustomer } from "./businesses";
+import { requireWidest } from "./access";
+import { ensureBusinessForCustomer, optionalText } from "./businesses";
 import { type JobStatus, jobNumber } from "./jobStatus";
+import { JOB_READ } from "./permissions";
 
 /**
  * Writing jobs from the places that start one: the jobs screen, the quote
@@ -12,6 +14,7 @@ import { type JobStatus, jobNumber } from "./jobStatus";
 type NewJob = {
   businessId: Id<"businesses">;
   title: string;
+  scope?: string;
   status: JobStatus;
   managerId?: Id<"adminUsers">;
   primaryContactId?: Id<"contacts">;
@@ -42,12 +45,15 @@ export async function insertJob(ctx: MutationCtx, fields: NewJob) {
   });
 }
 
-/** Refuse to hang a record billed to one customer on another business's job. */
+/** A record started on a job: the job must be one the caller can see, and
+ * it must belong to the business the record bills. */
 export async function assertJobForCustomer(
   ctx: MutationCtx,
+  token: string,
   jobId: Id<"jobs">,
   customerId: Id<"customers">,
 ): Promise<Doc<"jobs">> {
+  await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
   const job = await ctx.db.get(jobId);
   if (!job) throw new Error("That job no longer exists");
   const business = await ctx.db.get(job.businessId);
@@ -92,16 +98,11 @@ export async function openLeadJob(
     title: titleFromQuote(quote),
     status: "lead",
     primaryContactId: business?.primaryContactId,
-    siteAddress: clean(quote.job.location),
+    siteAddress: optionalText(quote.job.location),
     createdBy,
   });
   await ctx.db.patch(quote._id, { jobId });
   return jobId;
-}
-
-function clean(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
 }
 
 const TITLE_MAX = 80;
@@ -198,9 +199,11 @@ export function statusFromChain(chain: Chain): JobStatus {
 export function titleFromChain(chain: Chain): string {
   const quote = chain.quotes[0];
   if (quote) return titleFromQuote(quote);
-  const project = chain.slips.map((s) => clean(s.jobProject)).find(Boolean);
+  const project = chain.slips
+    .map((s) => optionalText(s.jobProject))
+    .find(Boolean);
   if (project) return project;
-  const po = chain.invoices.map((i) => clean(i.jobPo)).find(Boolean);
+  const po = chain.invoices.map((i) => optionalText(i.jobPo)).find(Boolean);
   if (po) return po;
   const invoice = chain.invoices[0];
   if (invoice) return `Invoice ${invoice.number}`;

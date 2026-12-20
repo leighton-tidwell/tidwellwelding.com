@@ -12,6 +12,7 @@ import {
   JOB_STATUSES,
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
+import type { Permission } from "../../../convex/lib/permissions";
 
 /**
  * Jobs: the list of work the signed-in person may see, and the job page that
@@ -38,7 +39,7 @@ export function JobList({
   onOpen,
 }: {
   token: string;
-  permissions: readonly string[];
+  permissions: readonly Permission[];
   onOpen: (id: Id<"jobs">) => void;
 }) {
   const jobs = useQuery(api.jobs.list, { token });
@@ -216,7 +217,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function JobDetail({
   token,
   id,
-  permissions,
   onBack,
   onOpenInvoice,
   onOpenSlip,
@@ -225,7 +225,6 @@ export function JobDetail({
 }: {
   token: string;
   id: Id<"jobs">;
-  permissions: readonly string[];
   onBack: () => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -251,11 +250,7 @@ export function JobDetail({
       </>
     );
 
-  const { job, business, manager, can } = page;
-  const has = (p: string) => permissions.includes(p);
-  // The business page shows money, so it only opens for people who may see it.
-  const canOpenBusiness =
-    business !== null && has("businesses.read") && has("financials.read");
+  const { job, business, manager, quote, can } = page;
 
   return (
     <>
@@ -264,7 +259,7 @@ export function JobDetail({
         <div>
           <p className="admin-eyebrow">
             {job.number} ·{" "}
-            {canOpenBusiness && business ? (
+            {can.openBusiness && business ? (
               <button
                 type="button"
                 className="admin-linkish"
@@ -319,6 +314,15 @@ export function JobDetail({
         </div>
       )}
 
+      <div className="admin-card">
+        <h2 className="admin-card__title">Scope of work</h2>
+        {job.scope ? (
+          <p className="admin-quote-desc">{job.scope}</p>
+        ) : (
+          <p className="admin-note">No scope written down yet.</p>
+        )}
+      </div>
+
       <ContactCard page={page} />
       <CrewCard token={token} page={page} />
 
@@ -329,22 +333,22 @@ export function JobDetail({
         </p>
       </div>
 
-      {page.quote ? (
+      {quote ? (
         <div className="admin-card">
           <h2 className="admin-card__title">Quote request</h2>
           <div className="admin-fields">
-            <Field label="Request">{page.quote.requestId}</Field>
-            <Field label="Type">{page.quote.jobType}</Field>
+            <Field label="Request">{quote.requestId}</Field>
+            <Field label="Type">{quote.jobType}</Field>
           </div>
           <p className="admin-quote-desc" style={{ marginTop: 12 }}>
-            {page.quote.jobDesc}
+            {quote.jobDesc}
           </p>
-          {has("quotes.inbox") && page.quote ? (
+          {can.openQuote ? (
             <div className="admin-actions">
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => page.quote && onOpenQuote(page.quote._id)}
+                onClick={() => onOpenQuote(quote._id)}
               >
                 Open request
               </Button>
@@ -357,7 +361,7 @@ export function JobDetail({
         <InvoicesSection
           token={token}
           page={page}
-          canCreate={has("financials.write")}
+          canCreate={can.bill}
           onOpenInvoice={onOpenInvoice}
         />
       ) : null}
@@ -365,7 +369,7 @@ export function JobDetail({
         token={token}
         page={page}
         canCreate={can.edit}
-        canOpen={has("jobs.read.all") && has("jobs.write")}
+        canOpen={can.openSlips}
         onOpenSlip={onOpenSlip}
       />
 
@@ -686,6 +690,7 @@ function EditJob({
   const update = useMutation(api.jobs.update);
   const [form, setForm] = useState({
     title: job.title,
+    scope: job.scope ?? "",
     status: job.status as string,
     managerId: (job.managerId ?? "") as string,
     primaryContactId: (job.primaryContactId ?? "") as string,
@@ -705,6 +710,7 @@ function EditJob({
         token,
         id: job._id,
         title: form.title,
+        scope: form.scope,
         status: form.status as JobStatus,
         managerId: form.managerId ? (form.managerId as Id<"adminUsers">) : null,
         primaryContactId: form.primaryContactId
@@ -763,6 +769,13 @@ function EditJob({
           onChange={set("siteAddress")}
         />
         <Input label="PO" value={form.po} onChange={set("po")} />
+        <Input
+          label="Scope of work"
+          multiline
+          rows={4}
+          value={form.scope}
+          onChange={set("scope")}
+        />
         <Input
           label="Starts"
           type="date"

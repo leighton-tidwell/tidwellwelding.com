@@ -7,7 +7,7 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { Permission } from "../../../convex/lib/permissions";
+import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
 import DownloadPdfButton from "./download-pdf-button";
@@ -49,7 +49,7 @@ const SECTIONS: readonly {
   {
     name: "jobs",
     label: "Jobs",
-    needsAny: ["jobs.read.all", "jobs.read.team", "jobs.read.assigned"],
+    needsAny: JOB_READ,
   },
   {
     name: "slips",
@@ -252,7 +252,6 @@ function Console({
           <JobDetail
             token={token}
             id={view.id}
-            permissions={me.permissions}
             onBack={() => setView({ name: "jobs" })}
             onOpenInvoice={(id) => setView({ name: "invoice", id })}
             onOpenSlip={(id) => setView({ name: "slip", id })}

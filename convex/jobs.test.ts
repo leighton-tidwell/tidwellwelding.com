@@ -251,7 +251,15 @@ describe("who sees which jobs", () => {
     expect(page?.contact?.phone).toBe("8175550142");
     expect(page?.packingSlips.map((p) => p.number)).toEqual(["PS-010126"]);
     expect(page?.invoices).toBeNull();
-    expect(page?.can).toEqual({ edit: false, assign: false, money: false });
+    expect(page?.can).toEqual({
+      edit: false,
+      assign: false,
+      money: false,
+      bill: false,
+      openQuote: false,
+      openSlips: false,
+      openBusiness: false,
+    });
     expect(JSON.stringify(page)).not.toContain("15000");
   });
 
@@ -291,7 +299,15 @@ describe("who sees which jobs", () => {
       id: s.crewed,
     });
     expect(ownerPage?.invoices?.[0]?.amounts?.totalCents).toBe(30000);
-    expect(ownerPage?.can).toEqual({ edit: true, assign: true, money: true });
+    expect(ownerPage?.can).toEqual({
+      edit: true,
+      assign: true,
+      money: true,
+      bill: true,
+      openQuote: true,
+      openSlips: true,
+      openBusiness: true,
+    });
   });
 
   test("a deactivated account is refused", async () => {
@@ -470,6 +486,24 @@ describe("assigning crew", () => {
     ]);
   });
 
+  test("a manager narrowed to their own jobs cannot move their reports", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.mutation(api.jobs.assign, {
+      token: s.owner.token,
+      jobId: s.managed,
+      userId: s.manager.id,
+    });
+    await override(t, s.manager.id, "jobs.read.team", "deny", s.owner.id);
+    await refused(
+      t.mutation(api.jobs.assign, {
+        token: s.manager.token,
+        jobId: s.managed,
+        userId: s.employee.id,
+      }),
+    );
+  });
+
   test("an employee and HR cannot assign", async () => {
     const t = setup();
     const s = await shop(t);
@@ -536,6 +570,59 @@ describe("creating and editing jobs", () => {
         }),
       );
     }
+  });
+
+  test("a manager granted jobs.write edits only jobs in their scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "jobs.write", "grant", s.owner.id);
+    await t.mutation(api.jobs.update, {
+      token: s.manager.token,
+      id: s.managed,
+      status: "in_progress",
+    });
+    await refused(
+      t.mutation(api.jobs.update, {
+        token: s.manager.token,
+        id: s.elsewhere,
+        status: "complete",
+      }),
+    );
+    await refused(
+      t.mutation(api.packingSlips.create, {
+        token: s.manager.token,
+        customerId: s.biz.customerId,
+        jobId: s.elsewhere,
+      }),
+    );
+  });
+
+  test("an invoice started on a job needs the job in the caller's scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+    await refused(
+      t.mutation(api.invoices.create, {
+        token: s.manager.token,
+        customerId: s.biz.customerId,
+        jobId: s.elsewhere,
+      }),
+    );
+  });
+
+  test("a job carries a scope of work its crew can read", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.mutation(api.jobs.update, {
+      token: s.owner.token,
+      id: s.crewed,
+      scope: "Two stringers, 14 risers, primed.",
+    });
+    const page = await t.query(api.jobs.get, {
+      token: s.employee.token,
+      id: s.crewed,
+    });
+    expect(page?.job.scope).toBe("Two stringers, 14 risers, primed.");
   });
 
   test("a blank title is refused", async () => {
@@ -783,6 +870,9 @@ async function legacyChains(t: T) {
     const pairSlip = await slip("PS-C", pairInvoice);
     // A slip on its own.
     const loneSlip = await slip("PS-LONE");
+    // Paid in full, and called off.
+    await invoice("TSWS-PAID", "paid");
+    await invoice("TSWS-VOID", "void");
     return {
       customerId,
       chainQuote,
@@ -821,7 +911,7 @@ describe("jobs backfill", () => {
     const t = setup();
     const rows = await legacyChains(t);
     // Slips first, the worst order: the chain must still end up as one job.
-    expect(await backfill(t)).toBe(4);
+    expect(await backfill(t)).toBe(6);
 
     const jobOf = await t.run(async (ctx) => {
       const get = async (
@@ -859,7 +949,7 @@ describe("jobs backfill", () => {
     await backfill(t, ["quotes", "invoices", "packingSlips"]);
     expect(await backfill(t)).toBe(0);
     const jobs = await t.run((ctx) => ctx.db.query("jobs").collect());
-    expect(jobs).toHaveLength(4);
+    expect(jobs).toHaveLength(6);
   });
 
   test("each job gets a business, a title and a status read off its records", async () => {
@@ -881,6 +971,8 @@ describe("jobs backfill", () => {
     expect(byTitle["Work for Q-LONE"]?.status).toBe("quoted");
     expect(byTitle["Project PS-C"]?.status).toBe("won");
     expect(byTitle["Project PS-LONE"]?.status).toBe("complete");
+    expect(byTitle["PO TSWS-PAID"]?.status).toBe("closed");
+    expect(byTitle["PO TSWS-VOID"]?.status).toBe("lost");
   });
 
   test("bill-tos are untouched", async () => {

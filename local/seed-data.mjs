@@ -684,6 +684,7 @@ export const JOBS = [
   {
     customer: "fwConcrete",
     title: "Boom pipe clamp repair",
+    scope: "Replace the cracked clamp ears on the 5in boom section.",
     status: "won",
     manager: "manager@tidwellwelding.test",
     crew: ["employee@tidwellwelding.test"],
@@ -693,6 +694,8 @@ export const JOBS = [
   {
     customer: "bishop",
     title: "Mezzanine stair stringers",
+    scope:
+      "Two C10 stringers, 14 checker-plate treads, one landing.\nMatch the first mezzanine stair. Prime only; customer paints.",
     status: "in_progress",
     manager: "manager@tidwellwelding.test",
     crew: [

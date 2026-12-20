@@ -95,7 +95,7 @@ export const create = mutation({
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
     const job = args.jobId
-      ? await assertJobForCustomer(ctx, args.jobId, args.customerId)
+      ? await assertJobForCustomer(ctx, args.token, args.jobId, args.customerId)
       : null;
 
     const issuedAt = args.issuedAt ?? Date.now();

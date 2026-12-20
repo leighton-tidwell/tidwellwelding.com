@@ -158,15 +158,7 @@ export async function requireAccess(
   permission: Permission,
   resource?: Resource,
 ): Promise<Access> {
-  const session = await requireSession(ctx, token);
-  if (!session.permissions.has(permission)) {
-    throw new ConvexError("You do not have access to that.");
-  }
-  const access = { ...session, scope: scopeOf(permission) };
-  if (resource && !(await inScope(ctx, access, resource))) {
-    throw new ConvexError("You do not have access to that.");
-  }
-  return access;
+  return await requireWidest(ctx, token, [permission], resource);
 }
 
 /**
@@ -189,10 +181,3 @@ export async function requireWidest(
   }
   return access;
 }
-
-/** Reading jobs, widest first. */
-export const JOB_READ: readonly Permission[] = [
-  "jobs.read.all",
-  "jobs.read.team",
-  "jobs.read.assigned",
-];

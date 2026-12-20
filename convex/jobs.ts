@@ -14,7 +14,6 @@ import {
   type Access,
   inScope,
   isInTeam,
-  JOB_READ,
   openAssignments,
   requireAccess,
   requireWidest,
@@ -36,6 +35,7 @@ import {
   statusFromChain,
   titleFromChain,
 } from "./lib/jobs";
+import { JOB_READ, type Permission } from "./lib/permissions";
 
 /**
  * Jobs: the unit of work everything else hangs off. Spec: the "Jobs" section
@@ -62,9 +62,11 @@ function onStaff(user: Doc<"adminUsers"> | null): user is Doc<"adminUsers"> {
 }
 
 /** May `access` move `userId` on or off a job? The whole shop for a caller who
- * sees every job; otherwise themselves and the people who report to them. */
+ * sees every job; with team scope, themselves and the people who report to
+ * them; with less, nobody. */
 async function mayMove(ctx: Ctx, access: Access, userId: Id<"adminUsers">) {
   if (access.scope === "all") return true;
+  if (access.scope !== "team") return false;
   if (userId === access.user._id) return true;
   return await isInTeam(ctx, access.user._id, userId);
 }
@@ -150,10 +152,17 @@ export const get = query({
     });
     const job = await ctx.db.get(id);
     if (!job) return null;
+    const has = (p: Permission) => access.permissions.has(p);
     const can = {
-      edit: access.permissions.has("jobs.write"),
-      assign: access.permissions.has("jobs.assign"),
-      money: access.permissions.has("financials.read"),
+      edit: has("jobs.write"),
+      assign: has("jobs.assign"),
+      money: has("financials.read"),
+      // Where the page may link or start records, by the rules of the
+      // screens it would open.
+      bill: has("financials.write"),
+      openQuote: has("quotes.inbox"),
+      openSlips: has("jobs.read.all") && has("jobs.write"),
+      openBusiness: has("businesses.read") && has("financials.read"),
     };
 
     const business = await ctx.db.get(job.businessId);
@@ -343,6 +352,7 @@ async function assertContact(
 
 const detailArgs = {
   title: v.optional(v.string()),
+  scope: v.optional(v.string()),
   status: v.optional(jobStatusValidator),
   siteAddress: v.optional(v.string()),
   po: v.optional(v.string()),
@@ -370,6 +380,7 @@ export const create = mutation({
     return await insertJob(ctx, {
       businessId,
       title: requireText(args.title, "job title"),
+      scope: optionalText(args.scope),
       status: args.status ?? "lead",
       managerId: args.managerId,
       primaryContactId: args.primaryContactId ?? business.primaryContactId,
@@ -394,12 +405,15 @@ export const update = mutation({
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
+    // jobs.write says what; the job must also be one the caller can see.
+    await requireWidest(ctx, token, JOB_READ, { kind: "job", id });
     const job = await ctx.db.get(id);
     if (!job) throw new Error("That job no longer exists");
 
     const patch: Partial<Doc<"jobs">> = {};
     if (args.title !== undefined)
       patch.title = requireText(args.title, "job title");
+    if (args.scope !== undefined) patch.scope = optionalText(args.scope);
     if (args.status !== undefined) patch.status = args.status;
     if (args.siteAddress !== undefined)
       patch.siteAddress = optionalText(args.siteAddress);

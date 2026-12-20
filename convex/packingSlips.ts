@@ -66,7 +66,12 @@ export const create = mutation({
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
     if (!args.jobId) return await insertSlip(ctx, customer);
-    const job = await assertJobForCustomer(ctx, args.jobId, customer._id);
+    const job = await assertJobForCustomer(
+      ctx,
+      args.token,
+      args.jobId,
+      customer._id,
+    );
     return await insertSlip(ctx, customer, {
       jobId: job._id,
       poNumber: job.po,

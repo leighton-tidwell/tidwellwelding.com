@@ -258,6 +258,7 @@ await inBatches(JOBS, async (job) => {
     token,
     businessId,
     title: job.title,
+    scope: job.scope,
     status: job.status,
     managerId: job.manager ? idOf(job.manager) : undefined,
     siteAddress: job.siteAddress,

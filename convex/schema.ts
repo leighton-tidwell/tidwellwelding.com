@@ -307,6 +307,9 @@ export default defineSchema({
     number: v.string(),
     businessId: v.id("businesses"),
     title: v.string(),
+    // What the crew is to do, in the shop's words. Drawings and files join
+    // the job in a later PR.
+    scope: v.optional(v.string()),
     status: jobStatusValidator,
     managerId: v.optional(v.id("adminUsers")),
     // Who to call about this job. Starts as the business's primary; changes
