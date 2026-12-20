@@ -1,0 +1,655 @@
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import {
+  internalMutation,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
+import {
+  type Access,
+  isInTeam,
+  requireAccess,
+  requireSession,
+  statusOf,
+} from "./lib/access";
+import { punchLocationValidator } from "./lib/punchLocation";
+import {
+  payrollCsv as buildPayrollCsv,
+  isLongOpenShift,
+  nextWeekStart,
+  rateOn,
+  shopDayStart,
+  shopWeekStart,
+  weekLabel,
+  weekTotals,
+} from "./lib/timesheet";
+
+/**
+ * The time clock: shifts, the entries inside them, weekly approval, HR edits,
+ * pay rates and the payroll export. Spec: docs/admin-rbac-jobs.md.
+ *
+ * Who may do what, all re-checked here whatever the console shows:
+ * - time.own: punch, and read your own time.
+ * - time.read.team / time.read.all: read reports' or everyone's time.
+ * - time.approve.team: approve a report's week (HR, holding time.edit.all,
+ *   may approve anyone's). Never your own.
+ * - time.edit.all: correct entries and reopen approved weeks, with a reason.
+ * - wages.read / wages.write: pay rates and the payroll CSV.
+ */
+
+type Ctx = Pick<QueryCtx, "db">;
+type Kind = Doc<"timeEntries">["kind"];
+
+const REFUSED = "You do not have access to that.";
+
+function refuse(message = REFUSED): never {
+  throw new ConvexError(message);
+}
+
+async function openShiftOf(ctx: Ctx, userId: Id<"adminUsers">) {
+  return await ctx.db
+    .query("shifts")
+    .withIndex("by_user_open", (q) =>
+      q.eq("userId", userId).eq("endedAt", undefined),
+    )
+    .unique();
+}
+
+async function openEntryOf(ctx: Ctx, shiftId: Id<"shifts">) {
+  const entries = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_shift", (q) => q.eq("shiftId", shiftId))
+    .collect();
+  return entries.find((e) => e.endedAt === undefined) ?? null;
+}
+
+/**
+ * A person's entries that touch [from, to): every one that starts inside it,
+ * plus the one before `from` if it runs on into it. Entries never overlap, so
+ * at most that one crosses the left edge.
+ */
+async function entriesTouching(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  from: number,
+  to: number,
+): Promise<Doc<"timeEntries">[]> {
+  const inside = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_user_start", (q) =>
+      q.eq("userId", userId).gte("startedAt", from).lt("startedAt", to),
+    )
+    .collect();
+  const before = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_user_start", (q) =>
+      q.eq("userId", userId).lt("startedAt", from),
+    )
+    .order("desc")
+    .first();
+  const crosses =
+    before && (before.endedAt === undefined || before.endedAt > from);
+  return crosses ? [before, ...inside] : inside;
+}
+
+async function approvalOf(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  weekStart: number,
+) {
+  return await ctx.db
+    .query("timesheetApprovals")
+    .withIndex("by_user_week", (q) =>
+      q.eq("userId", userId).eq("weekStart", weekStart),
+    )
+    .unique();
+}
+
+async function assertWeekOpen(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  at: number,
+): Promise<void> {
+  const approval = await approvalOf(ctx, userId, shopWeekStart(at));
+  if (approval?.status === "approved") {
+    refuse("That week is approved and locked. HR can reopen it.");
+  }
+}
+
+/** May this caller read this person's time? */
+async function canReadTimeOf(
+  ctx: Ctx,
+  access: Access,
+  userId: Id<"adminUsers">,
+): Promise<boolean> {
+  const has = (p: Parameters<Access["permissions"]["has"]>[0]) =>
+    access.permissions.has(p);
+  if (userId === access.user._id)
+    return has("time.own") || has("time.read.all");
+  if (has("time.read.all")) return true;
+  return (
+    has("time.read.team") && (await isInTeam(ctx, access.user._id, userId))
+  );
+}
+
+async function requireTimeReader(
+  ctx: Ctx,
+  token: string,
+  userId: Id<"adminUsers">,
+): Promise<Access> {
+  const access = await requireSession(ctx, token);
+  if (!(await canReadTimeOf(ctx, access, userId))) refuse();
+  return access;
+}
+
+/** Everyone whose time this caller may read, not counting themself. */
+async function visiblePeople(ctx: Ctx, access: Access) {
+  const people = (await ctx.db.query("adminUsers").collect()).filter(
+    (u) => u._id !== access.user._id && statusOf(u) !== "deactivated",
+  );
+  if (access.permissions.has("time.read.all")) return people;
+  if (!access.permissions.has("time.read.team")) refuse();
+  const team = [];
+  for (const u of people) {
+    if (await isInTeam(ctx, access.user._id, u._id)) team.push(u);
+  }
+  return team;
+}
+
+// --- Punching ---------------------------------------------------------------
+
+type PunchLocation = Doc<"shifts">["clockInLocation"];
+
+/**
+ * The location to store for a punch. Missing or failed GPS never blocks a
+ * punch (nobody loses pay to a dead signal); it is recorded so the manager
+ * sees it. Coordinates that cannot exist are refused outright.
+ */
+function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
+  if (!location) return { ok: false, reason: "No location sent" };
+  if (!location.ok) {
+    return { ok: false, reason: location.reason.slice(0, 200) || "Unknown" };
+  }
+  const { lat, lng, accuracyM } = location;
+  const valid =
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Number.isFinite(accuracyM) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    accuracyM >= 0;
+  if (!valid) refuse("That location is not a real place on the map.");
+  return { ok: true, lat, lng, accuracyM };
+}
+
+export const clockIn = mutation({
+  args: { token: v.string(), location: v.optional(punchLocationValidator) },
+  returns: v.id("shifts"),
+  handler: async (ctx, { token, location }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    if (await openShiftOf(ctx, user._id)) refuse("You are already clocked in.");
+    const now = Date.now();
+    await assertWeekOpen(ctx, user._id, now);
+    const shiftId = await ctx.db.insert("shifts", {
+      userId: user._id,
+      startedAt: now,
+      clockInLocation: punchLocation(location),
+    });
+    await ctx.db.insert("timeEntries", {
+      shiftId,
+      userId: user._id,
+      kind: "shop",
+      startedAt: now,
+    });
+    return shiftId;
+  },
+});
+
+export const switchTo = mutation({
+  args: {
+    token: v.string(),
+    kind: v.union(v.literal("shop"), v.literal("break")),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, kind }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const shift = await openShiftOf(ctx, user._id);
+    if (!shift) refuse("You are not clocked in.");
+    const now = Date.now();
+    await assertWeekOpen(ctx, user._id, now);
+    const open = await openEntryOf(ctx, shift._id);
+    if (open?.kind === kind) return null;
+    if (open) await ctx.db.patch(open._id, { endedAt: now });
+    await ctx.db.insert("timeEntries", {
+      shiftId: shift._id,
+      userId: user._id,
+      kind,
+      startedAt: now,
+    });
+    return null;
+  },
+});
+
+export const clockOut = mutation({
+  args: { token: v.string(), location: v.optional(punchLocationValidator) },
+  returns: v.null(),
+  handler: async (ctx, { token, location }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const shift = await openShiftOf(ctx, user._id);
+    if (!shift) refuse("You are not clocked in.");
+    const now = Date.now();
+    const open = await openEntryOf(ctx, shift._id);
+    if (open) await ctx.db.patch(open._id, { endedAt: now });
+    await ctx.db.patch(shift._id, {
+      endedAt: now,
+      clockOutLocation: punchLocation(location),
+    });
+    return null;
+  },
+});
+
+/** The caller's clock: what is running now, and today's and this week's totals. */
+export const myDay = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const now = Date.now();
+    const shift = await openShiftOf(ctx, user._id);
+    const open = shift ? await openEntryOf(ctx, shift._id) : null;
+    const dayStart = shopDayStart(now);
+    const weekStart = shopWeekStart(now);
+    const today = await entriesTouching(ctx, user._id, dayStart, now + 1);
+    const week = await entriesTouching(ctx, user._id, weekStart, now + 1);
+    // weekTotals clips to a whole week; clip the day by hand.
+    const dayTotals = weekTotals(
+      today.map((e) => ({
+        kind: e.kind,
+        startedAt: Math.max(e.startedAt, dayStart),
+        endedAt: e.endedAt,
+      })),
+      dayStart,
+      now,
+    );
+    return {
+      open: open
+        ? {
+            kind: open.kind as Kind,
+            since: open.startedAt,
+            shiftStartedAt: shift?.startedAt ?? open.startedAt,
+          }
+        : null,
+      longOpenShift: shift ? isLongOpenShift(shift, now) : false,
+      todayWorkedMinutes: dayTotals.workedMinutes,
+      todayBreakMinutes: dayTotals.breakMinutes,
+      weekWorkedMinutes: weekTotals(week, weekStart, now).workedMinutes,
+    };
+  },
+});
+
+// --- Reading timesheets -----------------------------------------------------
+
+/** One person's workweek: entries, totals, approval and the edit trail. */
+export const week = query({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    weekStart: v.number(),
+  },
+  handler: async (ctx, { token, userId, weekStart: anyTime }) => {
+    await requireTimeReader(ctx, token, userId);
+    const now = Date.now();
+    const weekStart = shopWeekStart(anyTime);
+    const weekEnd = nextWeekStart(weekStart);
+    const entries = await entriesTouching(ctx, userId, weekStart, weekEnd);
+    const edits = await ctx.db
+      .query("timeEdits")
+      .withIndex("by_user", (q) => q.eq("userId", userId).gte("at", weekStart))
+      .collect();
+    const entryIds = new Set(entries.map((e) => e._id));
+    const approval = await approvalOf(ctx, userId, weekStart);
+    const shiftIds = [...new Set(entries.map((e) => e.shiftId))];
+    const shifts = [];
+    for (const id of shiftIds) {
+      const shift = await ctx.db.get(id);
+      if (shift) {
+        shifts.push({
+          _id: shift._id,
+          startedAt: shift.startedAt,
+          endedAt: shift.endedAt,
+          clockInLocation: shift.clockInLocation ?? null,
+          clockOutLocation: shift.clockOutLocation ?? null,
+        });
+      }
+    }
+    return {
+      weekStart,
+      weekEnd,
+      entries,
+      shifts,
+      totals: weekTotals(entries, weekStart, now),
+      approval: approval
+        ? {
+            status: approval.status,
+            approvedAt: approval.approvedAt,
+            reopenReason: approval.reopenReason,
+          }
+        : null,
+      edits: edits
+        .filter((e) => entryIds.has(e.entryId))
+        .map(({ entryId, reason, before, after, at, editedBy }) => ({
+          entryId,
+          reason,
+          before,
+          after,
+          at,
+          editedBy,
+        })),
+    };
+  },
+});
+
+/** A row per person the caller may see, for the week holding `weekStart`. */
+export const team = query({
+  args: { token: v.string(), weekStart: v.number() },
+  handler: async (ctx, { token, weekStart: anyTime }) => {
+    const access = await requireSession(ctx, token);
+    const people = await visiblePeople(ctx, access);
+    const now = Date.now();
+    const weekStart = shopWeekStart(anyTime);
+    const weekEnd = nextWeekStart(weekStart);
+    const rows = [];
+    for (const person of people) {
+      const entries = await entriesTouching(
+        ctx,
+        person._id,
+        weekStart,
+        weekEnd,
+      );
+      const shift = await openShiftOf(ctx, person._id);
+      const running = shift ? await openEntryOf(ctx, shift._id) : null;
+      const approval = await approvalOf(ctx, person._id, weekStart);
+      rows.push({
+        userId: person._id,
+        name: person.name ?? person.email,
+        email: person.email,
+        role: person.role ?? null,
+        now:
+          running === null
+            ? ("out" as const)
+            : running.kind === "break"
+              ? ("break" as const)
+              : ("working" as const),
+        longOpenShift: shift ? isLongOpenShift(shift, now) : false,
+        totals: weekTotals(entries, weekStart, now),
+        approval: approval?.status ?? null,
+      });
+    }
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+// --- Approving and correcting -----------------------------------------------
+
+export const approveWeek = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    weekStart: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, userId, weekStart: anyTime }) => {
+    const access = await requireAccess(ctx, token, "time.approve.team");
+    if (userId === access.user._id) refuse("Nobody approves their own week.");
+    const inReach =
+      access.permissions.has("time.edit.all") ||
+      (await isInTeam(ctx, access.user._id, userId));
+    if (!inReach) refuse();
+    const weekStart = shopWeekStart(anyTime);
+    const entries = await entriesTouching(
+      ctx,
+      userId,
+      weekStart,
+      nextWeekStart(weekStart),
+    );
+    if (entries.some((e) => e.endedAt === undefined)) {
+      refuse(
+        "They are still clocked in. Approve the week once they clock out.",
+      );
+    }
+    const existing = await approvalOf(ctx, userId, weekStart);
+    const row = {
+      status: "approved" as const,
+      approvedBy: access.user._id,
+      approvedAt: Date.now(),
+    };
+    if (existing) await ctx.db.patch(existing._id, row);
+    else
+      await ctx.db.insert("timesheetApprovals", { userId, weekStart, ...row });
+    return null;
+  },
+});
+
+export const reopenWeek = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    weekStart: v.number(),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, userId, weekStart: anyTime, reason }) => {
+    const access = await requireAccess(ctx, token, "time.edit.all");
+    const why = reason.trim();
+    if (!why)
+      refuse("Say why the week is being reopened (a reason is required).");
+    const approval = await approvalOf(ctx, userId, shopWeekStart(anyTime));
+    if (approval?.status !== "approved") refuse("That week is not approved.");
+    await ctx.db.patch(approval._id, {
+      status: "reopened",
+      reopenedBy: access.user._id,
+      reopenedAt: Date.now(),
+      reopenReason: why,
+    });
+    return null;
+  },
+});
+
+export const editEntry = mutation({
+  args: {
+    token: v.string(),
+    entryId: v.id("timeEntries"),
+    startedAt: v.number(),
+    endedAt: v.number(),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, entryId, startedAt, endedAt, reason }) => {
+    const access = await requireAccess(ctx, token, "time.edit.all");
+    const why = reason.trim();
+    if (!why) refuse("Say why the time is changing (a reason is required).");
+    if (endedAt <= startedAt) refuse("An entry has to end after it starts.");
+    if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
+    const entry = await ctx.db.get(entryId);
+    if (!entry) refuse("That entry no longer exists.");
+    if (entry.endedAt === undefined) {
+      refuse("That entry is still running. Correct it after they clock out.");
+    }
+    // Both the week it was in and the week it moves to must be open.
+    for (const t of [entry.startedAt, startedAt, endedAt - 1]) {
+      await assertWeekOpen(ctx, entry.userId, t);
+    }
+    const neighbours = await entriesTouching(
+      ctx,
+      entry.userId,
+      startedAt,
+      endedAt,
+    );
+    if (neighbours.some((e) => e._id !== entry._id)) {
+      refuse("That would overlap another entry. Edit that one first.");
+    }
+
+    await ctx.db.patch(entry._id, { startedAt, endedAt });
+    await ctx.db.insert("timeEdits", {
+      entryId,
+      userId: entry.userId,
+      editedBy: access.user._id,
+      reason: why,
+      before: { startedAt: entry.startedAt, endedAt: entry.endedAt },
+      after: { startedAt, endedAt },
+      at: Date.now(),
+    });
+
+    // Keep the shift spanning exactly its entries.
+    const siblings = await ctx.db
+      .query("timeEntries")
+      .withIndex("by_shift", (q) => q.eq("shiftId", entry.shiftId))
+      .collect();
+    await ctx.db.patch(entry.shiftId, {
+      startedAt: Math.min(...siblings.map((e) => e.startedAt)),
+      endedAt: Math.max(...siblings.map((e) => e.endedAt ?? 0)),
+    });
+    return null;
+  },
+});
+
+// --- Pay --------------------------------------------------------------------
+
+export const payRates = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  handler: async (ctx, { token, userId }) => {
+    await requireAccess(ctx, token, "wages.read");
+    const rates = await ctx.db
+      .query("payRates")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rates
+      .map(({ centsPerHour, effectiveFrom, setAt }) => ({
+        centsPerHour,
+        effectiveFrom,
+        setAt,
+      }))
+      .sort((a, b) => b.effectiveFrom - a.effectiveFrom);
+  },
+});
+
+export const setPayRate = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    centsPerHour: v.number(),
+    effectiveFrom: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, userId, centsPerHour, effectiveFrom }) => {
+    const access = await requireAccess(ctx, token, "wages.write");
+    if (userId === access.user._id) refuse("Nobody sets their own pay rate.");
+    if (!Number.isInteger(centsPerHour) || centsPerHour <= 0) {
+      refuse("A pay rate must be a positive amount in whole cents.");
+    }
+    if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
+    await ctx.db.insert("payRates", {
+      userId,
+      centsPerHour,
+      effectiveFrom,
+      setBy: access.user._id,
+      setAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+/** The week's payroll as CSV: everyone with time that week, with their rate. */
+export const payrollCsv = query({
+  args: { token: v.string(), weekStart: v.number() },
+  returns: v.string(),
+  handler: async (ctx, { token, weekStart: anyTime }) => {
+    await requireAccess(ctx, token, "wages.read");
+    const now = Date.now();
+    const weekStart = shopWeekStart(anyTime);
+    const weekEnd = nextWeekStart(weekStart);
+    const rows = [];
+    for (const person of await ctx.db.query("adminUsers").collect()) {
+      const entries = await entriesTouching(
+        ctx,
+        person._id,
+        weekStart,
+        weekEnd,
+      );
+      const totals = weekTotals(entries, weekStart, now);
+      if (totals.workedMinutes === 0) continue;
+      const rates = await ctx.db
+        .query("payRates")
+        .withIndex("by_user", (q) => q.eq("userId", person._id))
+        .collect();
+      rows.push({
+        name: person.name ?? person.email,
+        email: person.email,
+        regularMinutes: totals.regularMinutes,
+        overtimeMinutes: totals.overtimeMinutes,
+        centsPerHour: rateOn(rates, weekStart),
+      });
+    }
+    rows.sort((a, b) => a.name.localeCompare(b.name));
+    return buildPayrollCsv(weekLabel(weekStart), rows);
+  },
+});
+
+// --- Seed -------------------------------------------------------------------
+
+/**
+ * Record a shift with explicit times. Internal only: the local and preview
+ * seed uses it to lay down past weeks, since punching always stamps "now".
+ * Entries must run back to back, at most the last may be open, and nothing
+ * may overlap time the person already has.
+ */
+export const recordShift = internalMutation({
+  args: {
+    userId: v.id("adminUsers"),
+    entries: v.array(
+      v.object({
+        kind: v.union(v.literal("shop"), v.literal("break")),
+        startedAt: v.number(),
+        endedAt: v.optional(v.number()),
+      }),
+    ),
+    clockInLocation: v.optional(punchLocationValidator),
+    clockOutLocation: v.optional(punchLocationValidator),
+  },
+  returns: v.id("shifts"),
+  handler: async (ctx, { userId, entries, ...where }) => {
+    const firstEntry = entries[0];
+    const lastEntry = entries.at(-1);
+    if (!firstEntry || !lastEntry) refuse("A shift needs at least one entry.");
+    entries.forEach((e, i) => {
+      const next = entries[i + 1];
+      if (e.endedAt !== undefined && e.endedAt <= e.startedAt) {
+        refuse("An entry has to end after it starts.");
+      }
+      if (next && e.endedAt !== next.startedAt) {
+        refuse("Entries in a shift run back to back.");
+      }
+    });
+    const open = lastEntry.endedAt === undefined;
+    if (open && (await openShiftOf(ctx, userId))) {
+      refuse("They are already clocked in.");
+    }
+    const end = lastEntry.endedAt ?? Number.MAX_SAFE_INTEGER;
+    const clash = await entriesTouching(ctx, userId, firstEntry.startedAt, end);
+    if (clash.length) refuse("That shift would overlap time already recorded.");
+
+    const shiftId = await ctx.db.insert("shifts", {
+      userId,
+      startedAt: firstEntry.startedAt,
+      endedAt: lastEntry.endedAt,
+      clockInLocation:
+        where.clockInLocation && punchLocation(where.clockInLocation),
+      clockOutLocation:
+        where.clockOutLocation && punchLocation(where.clockOutLocation),
+    });
+    for (const e of entries) {
+      await ctx.db.insert("timeEntries", { shiftId, userId, ...e });
+    }
+    return shiftId;
+  },
+});

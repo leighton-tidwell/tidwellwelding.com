@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { permissionValidator, roleValidator } from "./lib/permissions";
+import { punchLocationValidator } from "./lib/punchLocation";
 
 export default defineSchema({
   quotes: defineTable({
@@ -324,4 +325,74 @@ export default defineSchema({
     .index("by_number", ["number"])
     .index("by_invoice", ["invoiceId"])
     .index("by_createdAt", ["createdAt"]),
+
+  // --- Time clock (convex/timeClock.ts, docs/admin-rbac-jobs.md) -----------
+  // One clock-in to clock-out. endedAt is missing while the shift is open; a
+  // person has at most one open shift.
+  shifts: defineTable({
+    userId: v.id("adminUsers"),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+    // Where the device was at each punch, or why that is unknown. Captured at
+    // the two punches only: a browser cannot follow a locked phone all day.
+    // Optional for shifts recorded by the seed.
+    clockInLocation: v.optional(punchLocationValidator),
+    clockOutLocation: v.optional(punchLocationValidator),
+  })
+    .index("by_user_open", ["userId", "endedAt"])
+    .index("by_user_start", ["userId", "startedAt"]),
+
+  // What the time inside a shift was spent on. Back to back: switching closes
+  // the open entry and opens the next at the same instant. Breaks are unpaid.
+  timeEntries: defineTable({
+    shiftId: v.id("shifts"),
+    userId: v.id("adminUsers"),
+    kind: v.union(v.literal("shop"), v.literal("break")),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_shift", ["shiftId", "startedAt"])
+    .index("by_user_start", ["userId", "startedAt"]),
+
+  // Every correction to an entry, with who, why, and the times before and after.
+  timeEdits: defineTable({
+    entryId: v.id("timeEntries"),
+    userId: v.id("adminUsers"),
+    editedBy: v.id("adminUsers"),
+    reason: v.string(),
+    before: v.object({
+      startedAt: v.number(),
+      endedAt: v.optional(v.number()),
+    }),
+    after: v.object({
+      startedAt: v.number(),
+      endedAt: v.optional(v.number()),
+    }),
+    at: v.number(),
+  })
+    .index("by_user", ["userId", "at"])
+    .index("by_entry", ["entryId"]),
+
+  // One row per person per workweek once it has been approved. An approved
+  // week is locked; HR reopens it to correct it, with a reason.
+  timesheetApprovals: defineTable({
+    userId: v.id("adminUsers"),
+    weekStart: v.number(),
+    status: v.union(v.literal("approved"), v.literal("reopened")),
+    approvedBy: v.id("adminUsers"),
+    approvedAt: v.number(),
+    reopenedBy: v.optional(v.id("adminUsers")),
+    reopenedAt: v.optional(v.number()),
+    reopenReason: v.optional(v.string()),
+  }).index("by_user_week", ["userId", "weekStart"]),
+
+  // Hourly pay history. The rate in effect at a moment is the latest one whose
+  // effectiveFrom has passed. Read with wages.read, written with wages.write.
+  payRates: defineTable({
+    userId: v.id("adminUsers"),
+    centsPerHour: v.number(),
+    effectiveFrom: v.number(),
+    setBy: v.id("adminUsers"),
+    setAt: v.number(),
+  }).index("by_user", ["userId", "effectiveFrom"]),
 });

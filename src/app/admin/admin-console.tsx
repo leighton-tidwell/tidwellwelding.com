@@ -14,6 +14,7 @@ import NotesField from "./notes-field";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import QuoteDetail from "./quote-detail";
+import TimeClock from "./time-clock";
 import { useAdminSession } from "./use-admin-session";
 import "./admin.css";
 
@@ -26,7 +27,8 @@ type View =
   | { name: "invoice"; id: Id<"invoices"> }
   | { name: "slips" }
   | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people" };
+  | { name: "people" }
+  | { name: "time" };
 
 /** Top-level sections and the permission each needs. Hiding a section is a
  * convenience; the server refuses the data regardless. Customers needs money
@@ -46,6 +48,7 @@ const SECTIONS = [
     needs: ["businesses.read", "financials.read"],
   },
   { name: "people", label: "People", needs: ["users.read"] },
+  { name: "time", label: "Time clock", needs: ["time.own"] },
 ] as const;
 
 type Section = (typeof SECTIONS)[number]["name"];
@@ -61,6 +64,7 @@ const SECTION_OF: Record<View["name"], Section> = {
   customers: "customers",
   customer: "customers",
   people: "people",
+  time: "time",
 };
 
 export default function AdminConsole() {
@@ -212,10 +216,12 @@ function Console({
       <main className="admin-main">
         {view === null && (
           <p className="admin-empty">
-            Nothing here for your role yet. Jobs and the time clock are coming.
+            No sections are open to this account yet. The owner can grant
+            access.
           </p>
         )}
         {view?.name === "people" && <People token={token} me={me} />}
+        {view?.name === "time" && <TimeClock token={token} me={me} />}
         {view?.name === "invoices" && (
           <InvoiceList
             token={token}

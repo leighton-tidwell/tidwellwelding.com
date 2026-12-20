@@ -657,3 +657,64 @@ export const PACKING_SLIPS = [
     },
   },
 ];
+
+// --- Time clock -------------------------------------------------------------
+// Every state the time screens show (local/seed.mjs lays these down relative
+// to the current week, Granbury time):
+//   • employee@: an overtime week last week, approved; this week's finished
+//     days; clocked in today. Two weeks ago HR corrected an entry and then
+//     reopened the approved week, both with reasons.
+//   • fitter@: on a break right now.
+//   • helper@: a shift left open over 12 hours (flagged, never auto-closed).
+//   • manager@: their own time last week, not approved (nobody approves
+//     their own week).
+// Pay rates: a raise in employee@'s history, a rate for fitter@ and the
+// manager, and none for helper@, so the payroll CSV shows blank pay.
+export const PAY_RATES = [
+  { email: "employee@tidwellwelding.test", dollars: 22, daysAgo: 120 },
+  { email: "employee@tidwellwelding.test", dollars: 24, daysAgo: 30 },
+  { email: "fitter@tidwellwelding.test", dollars: 28, daysAgo: 90 },
+  { email: "manager@tidwellwelding.test", dollars: 32, daysAgo: 200 },
+];
+
+/** A day's punches as wall-clock times: [kind, "HH:MM", "HH:MM"]. */
+const ordinaryDay = [
+  ["shop", "07:00", "11:30"],
+  ["break", "11:30", "12:00"],
+  ["shop", "12:00", "15:30"],
+];
+const longDay = [
+  ["shop", "06:00", "11:30"],
+  ["break", "11:30", "12:00"],
+  ["shop", "12:00", "16:30"],
+];
+
+// weeksAgo 1 = last week. Days are 0 = Monday … 4 = Friday.
+export const PAST_WEEKS = [
+  {
+    email: "employee@tidwellwelding.test",
+    weeksAgo: 1,
+    days: [0, 1, 2, 3, 4],
+    punches: longDay, // 50 hours: 10 of them overtime
+    approve: true,
+  },
+  {
+    email: "employee@tidwellwelding.test",
+    weeksAgo: 2,
+    days: [0, 1, 2, 3],
+    punches: ordinaryDay,
+    correct: {
+      day: 1,
+      from: "06:30",
+      reason: "Started early to load the trailer and forgot to clock in.",
+    },
+    approve: true,
+    reopen: "Eli's Tuesday start was corrected after approval.",
+  },
+  {
+    email: "manager@tidwellwelding.test",
+    weeksAgo: 1,
+    days: [0, 1, 2, 3, 4],
+    punches: ordinaryDay,
+  },
+];

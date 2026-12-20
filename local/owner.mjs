@@ -33,4 +33,20 @@ export const STAFF = [
     title: "Welder",
     supervisor: "manager@tidwellwelding.test",
   },
+  // Two more on the manager's crew, so the time clock shows someone on break
+  // and a shift left open past 12 hours next to Eli's ordinary day.
+  {
+    email: "fitter@tidwellwelding.test",
+    name: "Diego Salas",
+    role: "employee",
+    title: "Fitter",
+    supervisor: "manager@tidwellwelding.test",
+  },
+  {
+    email: "helper@tidwellwelding.test",
+    name: "Tess Moreno",
+    role: "employee",
+    title: "Shop helper",
+    supervisor: "manager@tidwellwelding.test",
+  },
 ];

@@ -641,3 +641,104 @@
 .admin-quote-lines + .admin-card__title {
   margin-top: 18px;
 }
+
+/* --- Time clock ----------------------------------------------------------- */
+/* Phone-first: the punch buttons fill the width and stack, so a gloved thumb
+ * hits them; from 640px they sit side by side. */
+.time-punch__status {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-style: var(--display-rake);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-black);
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+}
+
+.time-punch__actions {
+  display: grid;
+  gap: 12px;
+}
+
+.time-punch__actions > * {
+  width: 100%;
+  min-height: 56px;
+}
+
+@media (min-width: 640px) {
+  .time-punch__actions {
+    grid-auto-flow: column;
+    justify-content: start;
+  }
+
+  .time-punch__actions > * {
+    width: auto;
+  }
+}
+
+.time-punch__totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 0;
+}
+
+.time-punch__totals dt {
+  font-size: var(--text-2xs);
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+  color: var(--steel-300);
+}
+
+.time-punch__totals dd {
+  margin: 4px 0 0;
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.time-week {
+  margin-top: 28px;
+  align-items: center;
+}
+
+.time-person {
+  margin: 0;
+}
+
+.time-entries,
+.time-edits ul,
+.time-rates ul {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.time-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-edit {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+}
+
+.time-edits,
+.time-rates {
+  margin-top: 20px;
+  font-size: var(--text-sm);
+}
+
+.time-shift__where {
+  font-size: var(--text-sm);
+  color: var(--steel-300);
+}

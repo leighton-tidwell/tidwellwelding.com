@@ -1,0 +1,706 @@
+import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { ConvexError } from "convex/values";
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { Role } from "./lib/permissions";
+import { nextWeekStart, shopWeekStart } from "./lib/timesheet";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "./**/*.js",
+  "!./**/*.test.ts",
+  "!./**/*.d.ts",
+]);
+
+const PASSWORD = "correct horse battery staple";
+const HOUR = 3_600_000;
+const MIN = 60_000;
+// Mon 14 Dec 2026, 00:00 CST.
+const WEEK = Date.parse("2026-12-14T06:00:00Z");
+
+function setup() {
+  const t = convexTest(schema, modules);
+  rateLimiterComponent.register(t);
+  return t;
+}
+type T = ReturnType<typeof setup>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(WEEK + 7 * HOUR);
+});
+afterEach(() => vi.useRealTimers());
+
+const at = (ms: number) => vi.setSystemTime(ms);
+
+type Person = { id: Id<"adminUsers">; email: string; token: string };
+
+/**
+ * Sessions last 12 hours, and these tests walk the clock across days, so a
+ * person signs in again (as they would at the shop) before acting later on.
+ */
+async function signInAgain(t: T, who: Person): Promise<void> {
+  const res = await t.mutation(api.auth.login, {
+    email: who.email,
+    password: PASSWORD,
+  });
+  if (!res.ok || !res.token) throw new Error(`login failed: ${res.error}`);
+  who.token = res.token;
+}
+
+async function person(
+  t: T,
+  role: Role,
+  opts: { email?: string; supervisorId?: Id<"adminUsers"> } = {},
+): Promise<Person> {
+  const email = opts.email ?? `${role}@example.com`;
+  const id = await t.mutation(internal.auth.createAdminUser, {
+    email,
+    role,
+    name: `${role} person`,
+    supervisorId: opts.supervisorId,
+  });
+  const link = await t.mutation(internal.auth.issueSetupToken, { userId: id });
+  await t.mutation(api.auth.setPassword, { token: link, password: PASSWORD });
+  const res = await t.mutation(api.auth.login, { email, password: PASSWORD });
+  if (!res.ok || !res.token) throw new Error(`login failed: ${res.error}`);
+  return { id, email, token: res.token };
+}
+
+/** The one entry a test expects, failing loudly if it is missing. */
+function first<X>(xs: readonly X[]): X {
+  const x = xs[0];
+  if (x === undefined) throw new Error("expected at least one item");
+  return x;
+}
+
+async function refused(p: Promise<unknown>, snippet = "access") {
+  const err = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err, "expected the call to be refused").toBeInstanceOf(ConvexError);
+  expect(String((err as ConvexError<string>).data)).toContain(snippet);
+}
+
+/** A manager, two people reporting to them, someone outside the team, HR and the owner. */
+async function crew(t: T) {
+  const manager = await person(t, "manager");
+  const eli = await person(t, "employee", {
+    email: "eli@example.com",
+    supervisorId: manager.id,
+  });
+  const ana = await person(t, "employee", {
+    email: "ana@example.com",
+    supervisorId: manager.id,
+  });
+  const outsider = await person(t, "employee", { email: "out@example.com" });
+  const hr = await person(t, "hr");
+  const owner = await person(t, "owner");
+  return { manager, eli, ana, outsider, hr, owner };
+}
+
+describe("punching the clock", () => {
+  test("clock in, take a break, back to work, clock out", async () => {
+    const t = setup();
+    const { token } = await person(t, "employee");
+
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token });
+    at(WEEK + 11 * HOUR);
+    await t.mutation(api.timeClock.switchTo, { token, kind: "break" });
+    at(WEEK + 11 * HOUR + 30 * MIN);
+    await t.mutation(api.timeClock.switchTo, { token, kind: "shop" });
+    at(WEEK + 15 * HOUR + 30 * MIN);
+    await t.mutation(api.timeClock.clockOut, { token });
+
+    const day = await t.query(api.timeClock.myDay, { token });
+    expect(day.open).toBeNull();
+    expect(day.todayWorkedMinutes).toBe(480);
+    expect(day.todayBreakMinutes).toBe(30);
+  });
+
+  test("while clocked in, myDay shows what is running and counts up to now", async () => {
+    const t = setup();
+    const { token } = await person(t, "employee");
+    await t.mutation(api.timeClock.clockIn, { token });
+    at(WEEK + 9 * HOUR);
+    const day = await t.query(api.timeClock.myDay, { token });
+    expect(day.open?.kind).toBe("shop");
+    expect(day.todayWorkedMinutes).toBe(120);
+  });
+
+  test("one open shift per person", async () => {
+    const t = setup();
+    const { token } = await person(t, "employee");
+    await t.mutation(api.timeClock.clockIn, { token });
+    await refused(
+      t.mutation(api.timeClock.clockIn, { token }),
+      "already clocked in",
+    );
+  });
+
+  test("switching or clocking out needs an open shift", async () => {
+    const t = setup();
+    const { token } = await person(t, "employee");
+    await refused(
+      t.mutation(api.timeClock.switchTo, { token, kind: "break" }),
+      "not clocked in",
+    );
+    await refused(
+      t.mutation(api.timeClock.clockOut, { token }),
+      "not clocked in",
+    );
+  });
+
+  test("a deactivated account cannot punch", async () => {
+    const t = setup();
+    const { id, token } = await person(t, "employee");
+    await t.run((ctx) => ctx.db.patch(id, { status: "deactivated" }));
+    await refused(
+      t.mutation(api.timeClock.clockIn, { token }),
+      "Not signed in",
+    );
+  });
+
+  test("a deny override on time.own blocks the clock", async () => {
+    const t = setup();
+    const { id, token } = await person(t, "employee");
+    const owner = await person(t, "owner");
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: id,
+      permission: "time.own",
+      effect: "deny",
+      reason: "test",
+    });
+    await refused(t.mutation(api.timeClock.clockIn, { token }));
+  });
+});
+
+describe("who sees whose time", () => {
+  test("an employee sees only their own week", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    await refused(
+      t.query(api.timeClock.week, {
+        token: eli.token,
+        userId: ana.id,
+        weekStart: WEEK,
+      }),
+    );
+  });
+
+  test("a manager sees their reports and nobody else", async () => {
+    const t = setup();
+    const { manager, eli, ana, outsider } = await crew(t);
+    const team = await t.query(api.timeClock.team, {
+      token: manager.token,
+      weekStart: WEEK,
+    });
+    expect(team.map((r) => r.userId).sort()).toEqual([ana.id, eli.id].sort());
+    await refused(
+      t.query(api.timeClock.week, {
+        token: manager.token,
+        userId: outsider.id,
+        weekStart: WEEK,
+      }),
+    );
+  });
+
+  test("HR and the owner see everyone", async () => {
+    const t = setup();
+    const c = await crew(t);
+    for (const who of [c.hr, c.owner]) {
+      const team = await t.query(api.timeClock.team, {
+        token: who.token,
+        weekStart: WEEK,
+      });
+      expect(team.map((r) => r.userId)).toEqual(
+        expect.arrayContaining([c.eli.id, c.ana.id, c.outsider.id]),
+      );
+    }
+  });
+
+  test("an employee cannot list a team", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    await refused(
+      t.query(api.timeClock.team, { token: eli.token, weekStart: WEEK }),
+    );
+  });
+
+  test("a shift open past 12 hours is flagged for the manager", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 7 * HOUR + 12 * HOUR + MIN);
+    await signInAgain(t, manager);
+    await signInAgain(t, eli);
+    const team = await t.query(api.timeClock.team, {
+      token: manager.token,
+      weekStart: WEEK,
+    });
+    expect(team.find((r) => r.userId === eli.id)?.longOpenShift).toBe(true);
+    // Flagged, never closed behind anyone's back.
+    const day = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(day.open).not.toBeNull();
+  });
+});
+
+describe("approving a week", () => {
+  async function workedWeek(t: T, token: string) {
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token });
+    at(WEEK + 15 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token });
+  }
+
+  test("the manager approves a report's week, which locks it", async () => {
+    const t = setup();
+    const { manager, eli, hr } = await crew(t);
+    await workedWeek(t, eli.token);
+    at(nextWeekStart(WEEK) + HOUR);
+    for (const who of [manager, eli, hr]) await signInAgain(t, who);
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const week = await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(week.approval?.status).toBe("approved");
+    // Locked: even HR has to reopen before editing.
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: first(week.entries)._id,
+        startedAt: WEEK + 8 * HOUR,
+        endedAt: WEEK + 15 * HOUR,
+        reason: "came in late",
+      }),
+      "approved",
+    );
+  });
+
+  test("nobody approves their own week, and a manager cannot approve outside the team", async () => {
+    const t = setup();
+    const { manager, outsider } = await crew(t);
+    await refused(
+      t.mutation(api.timeClock.approveWeek, {
+        token: manager.token,
+        userId: manager.id,
+        weekStart: WEEK,
+      }),
+      "own",
+    );
+    await refused(
+      t.mutation(api.timeClock.approveWeek, {
+        token: manager.token,
+        userId: outsider.id,
+        weekStart: WEEK,
+      }),
+    );
+  });
+
+  test("an employee cannot approve", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    await refused(
+      t.mutation(api.timeClock.approveWeek, {
+        token: eli.token,
+        userId: ana.id,
+        weekStart: WEEK,
+      }),
+    );
+  });
+
+  test("HR reopens an approved week with a reason; a manager cannot", async () => {
+    const t = setup();
+    const { manager, eli, hr } = await crew(t);
+    await workedWeek(t, eli.token);
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    await refused(
+      t.mutation(api.timeClock.reopenWeek, {
+        token: manager.token,
+        userId: eli.id,
+        weekStart: WEEK,
+        reason: "fix",
+      }),
+    );
+    await t.mutation(api.timeClock.reopenWeek, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+      reason: "Eli forgot to clock out Friday",
+    });
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(week.approval?.status).toBe("reopened");
+  });
+});
+
+describe("editing time", () => {
+  test("HR edits an entry with a reason, recording before and after", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 15 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const before = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const entryId = first(before.entries)._id;
+
+    at(WEEK + 17 * HOUR);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      entryId,
+      startedAt: WEEK + 7 * HOUR,
+      endedAt: WEEK + 16 * HOUR,
+      reason: "Stayed to unload the truck",
+    });
+
+    const after = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(after.totals.workedMinutes).toBe(540);
+    expect(after.edits).toHaveLength(1);
+    expect(first(after.edits)).toMatchObject({
+      entryId,
+      reason: "Stayed to unload the truck",
+      before: {
+        startedAt: first(before.entries).startedAt,
+        endedAt: first(before.entries).endedAt,
+      },
+      after: { startedAt: WEEK + 7 * HOUR, endedAt: WEEK + 16 * HOUR },
+    });
+  });
+
+  test("an edit without a reason is refused", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: first(week.entries)._id,
+        startedAt: WEEK + 7 * HOUR,
+        endedAt: WEEK + 10 * HOUR,
+        reason: "   ",
+      }),
+      "reason",
+    );
+  });
+
+  test("an edit that ends before it starts is refused", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: first(week.entries)._id,
+        startedAt: WEEK + 10 * HOUR,
+        endedAt: WEEK + 9 * HOUR,
+        reason: "typo",
+      }),
+      "end after",
+    );
+  });
+
+  test("managers and employees cannot edit time", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    for (const who of [manager, eli]) {
+      await refused(
+        t.mutation(api.timeClock.editEntry, {
+          token: who.token,
+          entryId: first(week.entries)._id,
+          startedAt: WEEK + 6 * HOUR,
+          endedAt: WEEK + 9 * HOUR,
+          reason: "padding",
+        }),
+      );
+    }
+  });
+});
+
+describe("pay rates and payroll", () => {
+  test("HR sets rate history; the CSV pays overtime at time and a half", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.setPayRate, {
+      token: hr.token,
+      userId: eli.id,
+      centsPerHour: 2000,
+      effectiveFrom: WEEK - 30 * 24 * HOUR,
+    });
+    for (const d of [0, 1, 2, 3, 4]) {
+      at(WEEK + d * 24 * HOUR + 8 * HOUR);
+      await signInAgain(t, eli);
+      await t.mutation(api.timeClock.clockIn, { token: eli.token });
+      at(WEEK + d * 24 * HOUR + 17 * HOUR);
+      await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    }
+    await signInAgain(t, hr);
+    const csv = await t.query(api.timeClock.payrollCsv, {
+      token: hr.token,
+      weekStart: WEEK + 3 * 24 * HOUR,
+    });
+    const row = csv.split("\r\n").find((l) => l.includes("eli@example.com"));
+    expect(row).toBe(
+      "2026-12-14,employee person,eli@example.com,40.00,5.00,20.00,800.00,150.00,950.00",
+    );
+  });
+
+  test("managers and employees never see wages", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    for (const who of [manager, eli]) {
+      await refused(
+        t.query(api.timeClock.payrollCsv, {
+          token: who.token,
+          weekStart: WEEK,
+        }),
+      );
+      await refused(
+        t.query(api.timeClock.payRates, { token: who.token, userId: eli.id }),
+      );
+      await refused(
+        t.mutation(api.timeClock.setPayRate, {
+          token: who.token,
+          userId: eli.id,
+          centsPerHour: 9999,
+          effectiveFrom: WEEK,
+        }),
+      );
+    }
+  });
+
+  test("a rate must be a positive whole number of cents", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    for (const centsPerHour of [0, -100, 12.5]) {
+      await refused(
+        t.mutation(api.timeClock.setPayRate, {
+          token: hr.token,
+          userId: eli.id,
+          centsPerHour,
+          effectiveFrom: WEEK,
+        }),
+        "rate",
+      );
+    }
+  });
+
+  test("weekStart is normalised to the shop's Monday", async () => {
+    expect(shopWeekStart(WEEK + 3 * 24 * HOUR)).toBe(WEEK);
+  });
+});
+
+describe("recordShift (internal, for the seed)", () => {
+  test("records back-to-back entries and keeps the shift spanning them", async () => {
+    const t = setup();
+    const { id, token } = await person(t, "employee");
+    await t.mutation(internal.timeClock.recordShift, {
+      userId: id,
+      entries: [
+        { kind: "shop", startedAt: WEEK + HOUR, endedAt: WEEK + 3 * HOUR },
+        { kind: "break", startedAt: WEEK + 3 * HOUR, endedAt: WEEK + 4 * HOUR },
+        { kind: "shop", startedAt: WEEK + 4 * HOUR, endedAt: WEEK + 6 * HOUR },
+      ],
+    });
+    const week = await t.query(api.timeClock.week, {
+      token,
+      userId: id,
+      weekStart: WEEK,
+    });
+    expect(week.totals.workedMinutes).toBe(240);
+    expect(week.totals.breakMinutes).toBe(60);
+  });
+
+  test("refuses gaps, overlaps with existing time, and a second open shift", async () => {
+    const t = setup();
+    const { id } = await person(t, "employee");
+    await refused(
+      t.mutation(internal.timeClock.recordShift, {
+        userId: id,
+        entries: [
+          { kind: "shop", startedAt: WEEK, endedAt: WEEK + HOUR },
+          {
+            kind: "shop",
+            startedAt: WEEK + 2 * HOUR,
+            endedAt: WEEK + 3 * HOUR,
+          },
+        ],
+      }),
+      "back to back",
+    );
+    await t.mutation(internal.timeClock.recordShift, {
+      userId: id,
+      entries: [{ kind: "shop", startedAt: WEEK, endedAt: WEEK + 2 * HOUR }],
+    });
+    await refused(
+      t.mutation(internal.timeClock.recordShift, {
+        userId: id,
+        entries: [
+          { kind: "shop", startedAt: WEEK + HOUR, endedAt: WEEK + 3 * HOUR },
+        ],
+      }),
+      "overlap",
+    );
+    await t.mutation(internal.timeClock.recordShift, {
+      userId: id,
+      entries: [{ kind: "shop", startedAt: WEEK + 5 * HOUR }],
+    });
+    await refused(
+      t.mutation(internal.timeClock.recordShift, {
+        userId: id,
+        entries: [{ kind: "shop", startedAt: WEEK + 6 * HOUR }],
+      }),
+      "already clocked in",
+    );
+  });
+});
+
+describe("location at clock in and out", () => {
+  const shop = { lat: 32.4357, lng: -97.7942, accuracyM: 12 };
+
+  test("the device's position is saved on the shift at both ends", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, {
+      token: eli.token,
+      location: { ...shop, ok: true },
+    });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, {
+      token: eli.token,
+      location: { ok: false, reason: "Location permission denied" },
+    });
+    const week = await t.query(api.timeClock.week, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.shifts)).toMatchObject({
+      clockInLocation: {
+        ok: true,
+        lat: shop.lat,
+        lng: shop.lng,
+        accuracyM: 12,
+      },
+      clockOutLocation: { ok: false, reason: "Location permission denied" },
+    });
+  });
+
+  test("a punch with no location still goes through and says so", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.shifts).clockInLocation).toEqual({
+      ok: false,
+      reason: "No location sent",
+    });
+  });
+
+  test("impossible coordinates are refused", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    await refused(
+      t.mutation(api.timeClock.clockIn, {
+        token: eli.token,
+        location: { ok: true, lat: 123, lng: 0, accuracyM: 5 },
+      }),
+      "location",
+    );
+  });
+
+  test("someone outside the team never sees where a person punched", async () => {
+    const t = setup();
+    const { eli, outsider } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, {
+      token: eli.token,
+      location: { ...shop, ok: true },
+    });
+    await refused(
+      t.query(api.timeClock.week, {
+        token: outsider.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      }),
+    );
+  });
+});
+
+test("the team list says who is working, on break, or out", async () => {
+  const t = setup();
+  const { manager, eli, ana } = await crew(t);
+  await t.mutation(api.timeClock.clockIn, { token: eli.token });
+  await t.mutation(api.timeClock.clockIn, { token: ana.token });
+  await t.mutation(api.timeClock.switchTo, { token: ana.token, kind: "break" });
+  let team = await t.query(api.timeClock.team, {
+    token: manager.token,
+    weekStart: WEEK,
+  });
+  const now = (id: string) => team.find((r) => r.userId === id)?.now;
+  expect(now(eli.id)).toBe("working");
+  expect(now(ana.id)).toBe("break");
+  await t.mutation(api.timeClock.clockOut, { token: eli.token });
+  team = await t.query(api.timeClock.team, {
+    token: manager.token,
+    weekStart: WEEK,
+  });
+  expect(now(eli.id)).toBe("out");
+});

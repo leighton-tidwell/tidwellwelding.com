@@ -1,0 +1,708 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ConvexError, type Infer } from "convex/values";
+import { Fragment, useEffect, useState } from "react";
+import { Badge, Button, Icon, Input } from "@/components/ds";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import type { Permission } from "../../../convex/lib/permissions";
+import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
+import {
+  nextWeekStart,
+  SHOP_TIME_ZONE,
+  shopInstant,
+  shopWallTime,
+  shopWeekStart,
+  weekLabel,
+} from "../../../convex/lib/timesheet";
+import type { Me } from "./people";
+
+/**
+ * The time clock: the punch card everyone with time.own sees, and the weekly
+ * timesheets for those who can read others' time. What is shown follows the
+ * viewer's permissions; convex/timeClock.ts checks every call again.
+ */
+
+type Week = FunctionReturnType<typeof api.timeClock.week>;
+type Entry = Week["entries"][number];
+
+const clock = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHOP_TIME_ZONE,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dayTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHOP_TIME_ZONE,
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export function hoursAndMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+
+function message(err: unknown): string {
+  return err instanceof ConvexError
+    ? String(err.data)
+    : "Something went wrong. Try again.";
+}
+
+/** Re-render once a minute so running totals tick without a refetch. */
+function useMinuteTick(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+export default function TimeClock({ token, me }: { token: string; me: Me }) {
+  const has = (p: Permission) => me.permissions.includes(p);
+  return (
+    <>
+      <div className="admin-head">
+        <div>
+          <p className="admin-eyebrow">Time</p>
+          <h1 className="admin-title">Time clock</h1>
+        </div>
+      </div>
+      {has("time.own") ? <PunchCard token={token} /> : null}
+      {has("time.read.team") || has("time.read.all") ? (
+        <Timesheets token={token} me={me} />
+      ) : null}
+    </>
+  );
+}
+
+type PunchLocation = Infer<typeof punchLocationValidator>;
+
+/**
+ * Where the device is right now, for a punch. Never throws: a denied prompt,
+ * no signal or an old browser becomes a reason, and the punch goes ahead.
+ */
+export function currentLocation(): Promise<PunchLocation> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return Promise.resolve({ ok: false, reason: "Location not supported" });
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) =>
+        resolve({
+          ok: true,
+          lat: coords.latitude,
+          lng: coords.longitude,
+          accuracyM: Math.round(coords.accuracy),
+        }),
+      (err) =>
+        resolve({
+          ok: false,
+          reason:
+            err.code === err.PERMISSION_DENIED
+              ? "Location permission denied"
+              : err.code === err.TIMEOUT
+                ? "Location timed out"
+                : "Location unavailable",
+        }),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+    );
+  });
+}
+
+function PunchCard({ token }: { token: string }) {
+  const day = useQuery(api.timeClock.myDay, { token });
+  const clockIn = useMutation(api.timeClock.clockIn);
+  const clockOut = useMutation(api.timeClock.clockOut);
+  const switchTo = useMutation(api.timeClock.switchTo);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useMinuteTick();
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (day === undefined) return <p className="admin-note">Loading…</p>;
+  const open = day.open;
+  const onBreak = open?.kind === "break";
+
+  return (
+    <section className="admin-card time-punch" aria-label="Punch clock">
+      <p className="time-punch__status" aria-live="polite">
+        {open === null
+          ? "Not clocked in"
+          : onBreak
+            ? `On break since ${clock.format(open.since)}`
+            : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
+      </p>
+      {day.longOpenShift ? (
+        <p className="admin-gate__error" role="alert">
+          This shift has been open over 12 hours. Clock out if the day is done;
+          HR can correct the time.
+        </p>
+      ) : null}
+
+      <div className="time-punch__actions">
+        {open === null ? (
+          <Button
+            size="lg"
+            disabled={busy}
+            onClick={() =>
+              act(async () =>
+                clockIn({ token, location: await currentLocation() }),
+              )
+            }
+          >
+            <Icon name="clock" /> Clock in
+          </Button>
+        ) : (
+          <>
+            <Button
+              size="lg"
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                act(() => switchTo({ token, kind: onBreak ? "shop" : "break" }))
+              }
+            >
+              {onBreak ? "Back to work" : "Start break"}
+            </Button>
+            <Button
+              size="lg"
+              disabled={busy}
+              onClick={() =>
+                act(async () =>
+                  clockOut({ token, location: await currentLocation() }),
+                )
+              }
+            >
+              <Icon name="log-out" /> Clock out
+            </Button>
+          </>
+        )}
+      </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <p className="admin-note">
+        The device's location is saved when clocking in and out, and only then.
+      </p>
+
+      <dl className="time-punch__totals">
+        <div>
+          <dt>Today</dt>
+          <dd>{hoursAndMinutes(day.todayWorkedMinutes)}</dd>
+        </div>
+        <div>
+          <dt>Breaks today</dt>
+          <dd>{hoursAndMinutes(day.todayBreakMinutes)}</dd>
+        </div>
+        <div>
+          <dt>This week</dt>
+          <dd>{hoursAndMinutes(day.weekWorkedMinutes)}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function Timesheets({ token, me }: { token: string; me: Me }) {
+  const [weekStart, setWeekStart] = useState(() => shopWeekStart(Date.now()));
+  const [openId, setOpenId] = useState<Id<"adminUsers"> | null>(null);
+  const team = useQuery(api.timeClock.team, { token, weekStart });
+  const canExport = me.permissions.includes("wages.read");
+  const csv = useQuery(
+    api.timeClock.payrollCsv,
+    canExport ? { token, weekStart } : "skip",
+  );
+  const thisWeek = shopWeekStart(Date.now());
+
+  const download = () => {
+    if (!csv) return;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `payroll-${weekLabel(weekStart)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <section aria-label="Timesheets">
+      <div className="admin-head time-week">
+        <h2 className="admin-card__title">Week of {weekLabel(weekStart)}</h2>
+        <div className="admin-actions" style={{ marginTop: 0 }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            ariaLabel="Previous week"
+            onClick={() => {
+              setOpenId(null);
+              setWeekStart(shopWeekStart(weekStart - 1));
+            }}
+          >
+            <Icon name="chevron-left" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            ariaLabel="Next week"
+            disabled={weekStart >= thisWeek}
+            onClick={() => {
+              setOpenId(null);
+              setWeekStart(nextWeekStart(weekStart));
+            }}
+          >
+            <Icon name="chevron-right" />
+          </Button>
+          {canExport ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!csv}
+              onClick={download}
+            >
+              <Icon name="file-text" /> Payroll CSV
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {team === undefined ? (
+        <p className="admin-note">Loading…</p>
+      ) : team.length === 0 ? (
+        <p className="admin-empty">No one reports here yet.</p>
+      ) : (
+        <div className="admin-list">
+          {team.map((row) => (
+            <Fragment key={row.userId}>
+              <button
+                type="button"
+                className="admin-row"
+                aria-expanded={row.userId === openId}
+                onClick={() =>
+                  setOpenId(row.userId === openId ? null : row.userId)
+                }
+              >
+                <span className="admin-row__main">
+                  <span className="admin-row__title">
+                    {row.name}{" "}
+                    {row.longOpenShift ? (
+                      <Badge variant="danger">Open over 12h</Badge>
+                    ) : row.now === "working" ? (
+                      <Badge variant="ok">Clocked in</Badge>
+                    ) : row.now === "break" ? (
+                      <Badge variant="idle">On break</Badge>
+                    ) : null}{" "}
+                    {row.approval === "approved" ? (
+                      <Badge variant="accent">Approved</Badge>
+                    ) : row.approval === "reopened" ? (
+                      <Badge variant="warn">Reopened</Badge>
+                    ) : null}
+                  </span>
+                  <span className="admin-row__meta">
+                    {hoursAndMinutes(row.totals.workedMinutes)} worked
+                    {row.totals.overtimeMinutes
+                      ? ` · ${hoursAndMinutes(row.totals.overtimeMinutes)} overtime`
+                      : ""}
+                    {row.totals.breakMinutes
+                      ? ` · ${hoursAndMinutes(row.totals.breakMinutes)} breaks`
+                      : ""}
+                  </span>
+                </span>
+                <Icon
+                  name={
+                    row.userId === openId ? "chevron-down" : "chevron-right"
+                  }
+                />
+              </button>
+              {row.userId === openId ? (
+                <PersonWeek
+                  key={weekStart}
+                  token={token}
+                  me={me}
+                  userId={row.userId}
+                  weekStart={weekStart}
+                />
+              ) : null}
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PersonWeek({
+  token,
+  me,
+  userId,
+  weekStart,
+}: {
+  token: string;
+  me: Me;
+  userId: Id<"adminUsers">;
+  weekStart: number;
+}) {
+  const week = useQuery(api.timeClock.week, { token, userId, weekStart });
+  const approve = useMutation(api.timeClock.approveWeek);
+  const reopen = useMutation(api.timeClock.reopenWeek);
+  const [error, setError] = useState("");
+  const [reopenReason, setReopenReason] = useState("");
+  const [editing, setEditing] = useState<Id<"timeEntries"> | null>(null);
+  const has = (p: Permission) => me.permissions.includes(p);
+  const canEdit = has("time.edit.all");
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await fn();
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  if (week === undefined) return <p className="admin-note">Loading…</p>;
+  const locked = week.approval?.status === "approved";
+
+  return (
+    <section className="admin-card time-person" aria-label="Week detail">
+      <dl className="time-punch__totals">
+        <div>
+          <dt>Regular</dt>
+          <dd>{hoursAndMinutes(week.totals.regularMinutes)}</dd>
+        </div>
+        <div>
+          <dt>Overtime</dt>
+          <dd>{hoursAndMinutes(week.totals.overtimeMinutes)}</dd>
+        </div>
+        <div>
+          <dt>Breaks</dt>
+          <dd>{hoursAndMinutes(week.totals.breakMinutes)}</dd>
+        </div>
+      </dl>
+
+      {week.shifts.length ? (
+        <ul className="time-entries" aria-label="Shifts">
+          {week.shifts.map((shift) => (
+            <li key={shift._id} className="time-entry">
+              <span>
+                {dayTime.format(shift.startedAt)} –{" "}
+                {shift.endedAt ? clock.format(shift.endedAt) : "still open"}
+              </span>
+              <span className="time-shift__where">
+                In: <Where location={shift.clockInLocation} />
+                {shift.endedAt ? (
+                  <>
+                    {" "}
+                    · Out: <Where location={shift.clockOutLocation} />
+                  </>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {week.entries.length === 0 ? (
+        <p className="admin-note">No time this week.</p>
+      ) : (
+        <ul className="time-entries">
+          {week.entries.map((entry) => (
+            <li key={entry._id}>
+              {editing === entry._id ? (
+                <EditEntry
+                  token={token}
+                  entry={entry}
+                  onDone={() => setEditing(null)}
+                />
+              ) : (
+                <div className="time-entry">
+                  <span>
+                    <Badge
+                      variant={entry.kind === "break" ? "idle" : "default"}
+                    >
+                      {entry.kind === "break" ? "Break" : "Shop"}
+                    </Badge>{" "}
+                    {dayTime.format(entry.startedAt)} –{" "}
+                    {entry.endedAt ? clock.format(entry.endedAt) : "now"}
+                  </span>
+                  {canEdit && !locked && entry.endedAt ? (
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      onClick={() => setEditing(entry._id)}
+                    >
+                      Edit
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {week.edits.length ? (
+        <div className="time-edits">
+          <p className="admin-eyebrow">Corrections</p>
+          <ul>
+            {week.edits.map((edit) => (
+              <li key={`${edit.entryId}-${edit.at}`}>
+                {dayTime.format(edit.before.startedAt)} –{" "}
+                {edit.before.endedAt ? clock.format(edit.before.endedAt) : "…"}{" "}
+                → {dayTime.format(edit.after.startedAt)} –{" "}
+                {edit.after.endedAt ? clock.format(edit.after.endedAt) : "…"}:{" "}
+                <em>{edit.reason}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="admin-actions">
+        {has("time.approve.team") && userId !== me.id && !locked ? (
+          <Button
+            onClick={() => act(() => approve({ token, userId, weekStart }))}
+          >
+            <Icon name="check" /> Approve week
+          </Button>
+        ) : null}
+        {locked ? <Badge variant="accent">Approved and locked</Badge> : null}
+      </div>
+      {locked && canEdit ? (
+        <div className="admin-grid-2">
+          <Input
+            label="Reason to reopen"
+            value={reopenReason}
+            onChange={setReopenReason}
+          />
+          <div className="admin-actions">
+            <Button
+              variant="secondary"
+              disabled={!reopenReason.trim()}
+              onClick={() =>
+                act(() =>
+                  reopen({ token, userId, weekStart, reason: reopenReason }),
+                )
+              }
+            >
+              Reopen week
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {week.approval?.status === "reopened" && week.approval.reopenReason ? (
+        <p className="admin-note">Reopened: {week.approval.reopenReason}</p>
+      ) : null}
+      {has("wages.read") ? (
+        <PayRates token={token} me={me} userId={userId} />
+      ) : null}
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+type ShiftLocation = Week["shifts"][number]["clockInLocation"];
+
+/** A punch's location as a map link, or why it is missing. */
+function Where({ location }: { location: ShiftLocation }) {
+  if (location === null) return <span>not recorded</span>;
+  if (!location.ok) return <Badge variant="warn">{location.reason}</Badge>;
+  const q = `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
+  return (
+    <a
+      href={`https://www.google.com/maps?q=${q}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      Map (±{location.accuracyM} m)
+    </a>
+  );
+}
+
+/** datetime-local speaks wall-clock time with no zone; read it as shop time. */
+function toLocalInput(ms: number): string {
+  const p = shopWallTime(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
+}
+
+function fromLocalInput(value: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!m) return null;
+  return shopInstant(
+    Number(m[1]),
+    Number(m[2]),
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+  );
+}
+
+function EditEntry({
+  token,
+  entry,
+  onDone,
+}: {
+  token: string;
+  entry: Entry;
+  onDone: () => void;
+}) {
+  const edit = useMutation(api.timeClock.editEntry);
+  const [start, setStart] = useState(toLocalInput(entry.startedAt));
+  const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    const startedAt = fromLocalInput(start);
+    const endedAt = fromLocalInput(end);
+    if (startedAt === null || endedAt === null) {
+      setError("Enter both times.");
+      return;
+    }
+    try {
+      await edit({ token, entryId: entry._id, startedAt, endedAt, reason });
+      onDone();
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  return (
+    <div className="time-edit">
+      <div className="admin-grid-2">
+        <Input
+          label="Start"
+          type="datetime-local"
+          value={start}
+          onChange={setStart}
+        />
+        <Input
+          label="End"
+          type="datetime-local"
+          value={end}
+          onChange={setEnd}
+        />
+      </div>
+      <Input
+        label="Reason for the change"
+        value={reason}
+        onChange={setReason}
+      />
+      <div className="admin-actions">
+        <Button size="sm" disabled={!reason.trim()} onClick={save}>
+          Save correction
+        </Button>
+        <Button size="sm" variant="quiet" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const money = (cents: number) =>
+  (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+function PayRates({
+  token,
+  me,
+  userId,
+}: {
+  token: string;
+  me: Me;
+  userId: Id<"adminUsers">;
+}) {
+  const rates = useQuery(api.timeClock.payRates, { token, userId });
+  const setRate = useMutation(api.timeClock.setPayRate);
+  const [dollars, setDollars] = useState("");
+  const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
+  const [error, setError] = useState("");
+  const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
+
+  const save = async () => {
+    setError("");
+    const cents = Math.round(Number(dollars) * 100);
+    const effectiveFrom = fromLocalInput(`${from}T00:00`);
+    if (!Number.isFinite(cents) || effectiveFrom === null) {
+      setError("Enter a rate and a start date.");
+      return;
+    }
+    try {
+      await setRate({ token, userId, centsPerHour: cents, effectiveFrom });
+      setDollars("");
+    } catch (err) {
+      setError(message(err));
+    }
+  };
+
+  return (
+    <div className="time-rates">
+      <p className="admin-eyebrow">Pay rate</p>
+      {rates === undefined ? null : rates.length === 0 ? (
+        <p className="admin-note">No rate on file.</p>
+      ) : (
+        <ul>
+          {rates.map((r) => (
+            <li key={r.effectiveFrom}>
+              {money(r.centsPerHour)}/hr from {weekLabelDay(r.effectiveFrom)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite ? (
+        <div className="admin-grid-2">
+          <Input
+            label="New hourly rate ($)"
+            value={dollars}
+            onChange={setDollars}
+            inputMode="decimal"
+          />
+          <Input label="Starting" type="date" value={from} onChange={setFrom} />
+          <div className="admin-actions">
+            <Button size="sm" disabled={!dollars} onClick={save}>
+              Set rate
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function weekLabelDay(ms: number): string {
+  return toLocalInput(ms).slice(0, 10);
+}

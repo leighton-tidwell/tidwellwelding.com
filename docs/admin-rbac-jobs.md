@@ -71,7 +71,8 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 ## Time clock
 
 - A **shift** is one clock-in to clock-out. Within it, **time entries** say what you worked on: a job you're assigned to, or shop time. Switching jobs closes one entry and opens the next.
-- **(assumed)** Unpaid breaks are entries of kind `break`. No GPS capture for now.
+- **(assumed)** Unpaid breaks are entries of kind `break`.
+- **(decided)** The device's GPS position is saved at clock-in and at clock-out, and only then. A web page can't follow a locked phone through the day, so there is no tracking during a shift. That would take a native app with background location. A denied prompt, a timeout or no signal never blocks a punch: the shift records why the location is missing, and impossible coordinates are refused. Locations are visible to whoever can read that person's time (themselves, their manager up the chain, HR and the owner). Each one links to a map with its accuracy.
 - **(assumed)** A shift still open after 12 hours is flagged for the manager and HR instead of being closed silently.
 - **(assumed)** Weekly timesheets: the manager approves their reports' week; HR can edit any entry. Every edit needs a reason and writes a `timeEdits` row with before and after. An approved week is locked unless HR reopens it.
 - **(assumed)** HR keeps an hourly pay-rate history per person (`payRates`, effective-dated) and exports a weekly CSV with regular and overtime hours for payroll. Wages need `wages.read`.
@@ -92,6 +93,6 @@ All of this is built and tried against the per-worktree local stack (`make dev`,
 | 2   | Businesses and contacts | —          | `businesses`, `contacts`, `contactHistory`, customer backfill, business page.                                     |
 | 3   | Admin shell redesign    | —          | Design tokens, responsive nav, restyle of existing screens.                                                       |
 | 4   | Jobs                    | 1, 2       | `jobs`, assignments, links from quotes/invoices/slips, backfill, scoped job queries, job hub.                     |
-| 5   | Time clock              | 1, 4       | Shifts, entries, phone clock screen, edits, approvals, pay rates, CSV export.                                     |
+| 5   | Time clock              | 1, 4       | Shifts, entries, GPS at each punch, phone clock screen, edits, approvals, pay rates, CSV export.                  |
 
 1, 2 and 3 run in parallel; each touches `convex/schema.ts` in separate tables, so merges are additive. Splits are allowed to be refactored later.
