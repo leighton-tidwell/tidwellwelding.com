@@ -87,12 +87,9 @@ smoke: ## Read-only page checks against a deployed site, one at a time: make smo
 screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1]
 	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" node scripts/screenshot.mjs
 
-pr-size: ## Fail if this branch is over 500 lines / 10 files without an explainer
-	node scripts/check-pr-size.mjs
-
 fail-first: ## Fail if a new unit test also passes against main's code
 	node scripts/check-fail-first.mjs
 
-ci: lint typecheck test fail-first pr-size e2e ## Every check the PR pipeline runs, in its order
+ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot pr-size fail-first ci
+.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci

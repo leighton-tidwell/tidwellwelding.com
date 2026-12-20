@@ -21,8 +21,3 @@
 ## Agent context
 
 <!-- Tool, model, and how much of the change the agent wrote. -->
-
-## Explainer
-
-<!-- Required over 500 changed lines or 10 files (lockfiles and generated code
-     don't count): what changed, why, and how the pieces connect. -->

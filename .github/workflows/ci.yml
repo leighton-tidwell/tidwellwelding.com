@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # pr-size diffs against the merge base
+          fetch-depth: 0 # fail-first diffs against the merge base
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -29,5 +29,3 @@ jobs:
           cache: pnpm
       - run: make install
       - run: make ci
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}

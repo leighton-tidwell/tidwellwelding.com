@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # make ci's pr-size and fail-first diff against a base
+          fetch-depth: 0 # make ci's fail-first diffs against a base
 
       - uses: pnpm/action-setup@v6
 
