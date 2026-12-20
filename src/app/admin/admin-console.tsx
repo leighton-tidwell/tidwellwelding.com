@@ -7,9 +7,11 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
 import DownloadPdfButton from "./download-pdf-button";
+import { JobDetail, JobList } from "./jobs";
 import LineItemEditor, { type EditorLine, emptyLine } from "./line-item-editor";
 import NotesField from "./notes-field";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
@@ -20,6 +22,8 @@ import { useAdminSession } from "./use-admin-session";
 import "./admin.css";
 
 type View =
+  | { name: "jobs" }
+  | { name: "job"; id: Id<"jobs"> }
   | { name: "invoices" }
   | { name: "quotes" }
   | { name: "quote"; id: Id<"quotes"> }
@@ -31,12 +35,25 @@ type View =
   | { name: "people" }
   | { name: "time" };
 
-/** Top-level sections and the permission each needs. Hiding a section is a
- * convenience; the server refuses the data regardless. A customer's page
- * leaves out invoices and totals for anyone without financials.read, and
- * packing slips need jobs.write because the screen is mostly a creation form. */
-const SECTIONS = [
+/** Top-level sections and the permissions each needs: every one in `needs`,
+ * or any one in `needsAny`. Hiding a section is a convenience; the server
+ * refuses the data regardless. A customer's page leaves out invoices and
+ * totals for anyone without financials.read, and packing slips need
+ * jobs.write because the screen is mostly a creation form. The first section
+ * a person holds is where they land: invoices for the owner, jobs for
+ * everyone else. */
+const SECTIONS: readonly {
+  name: Section;
+  label: string;
+  needs?: readonly Permission[];
+  needsAny?: readonly Permission[];
+}[] = [
   { name: "invoices", label: "Invoices", needs: ["financials.read"] },
+  {
+    name: "jobs",
+    label: "Jobs",
+    needsAny: JOB_READ,
+  },
   {
     name: "slips",
     label: "Packing slips",
@@ -50,12 +67,21 @@ const SECTIONS = [
   },
   { name: "people", label: "People", needs: ["users.read"] },
   { name: "time", label: "Time clock", needs: ["time.own"] },
-] as const;
+];
 
-type Section = (typeof SECTIONS)[number]["name"];
+type Section =
+  | "jobs"
+  | "invoices"
+  | "slips"
+  | "quotes"
+  | "customers"
+  | "people"
+  | "time";
 
 /** Which section a view belongs to, for highlighting its nav button. */
 const SECTION_OF: Record<View["name"], Section> = {
+  jobs: "jobs",
+  job: "jobs",
   invoices: "invoices",
   invoice: "invoices",
   slips: "slips",
@@ -171,8 +197,11 @@ function Console({
   }, [me, onSignOut]);
 
   if (!me) return <div className="admin-shell" />;
-  const sections = SECTIONS.filter((s) =>
-    s.needs.every((p) => me.permissions.includes(p)),
+  const holds = (p: Permission) => me.permissions.includes(p);
+  const sections = SECTIONS.filter(
+    (s) =>
+      (s.needs ?? []).every(holds) &&
+      (s.needsAny === undefined || s.needsAny.some(holds)),
   );
   const first = sections[0];
   const view: View | null = picked ?? (first ? listView(first.name) : null);
@@ -216,10 +245,25 @@ function Console({
 
       <main className="admin-main">
         {view === null && (
-          <p className="admin-empty">
-            No sections are open to this account yet. The owner can grant
-            access.
-          </p>
+          <p className="admin-empty">Nothing here for this role yet.</p>
+        )}
+        {view?.name === "jobs" && (
+          <JobList
+            token={token}
+            permissions={me.permissions}
+            onOpen={(id) => setView({ name: "job", id })}
+          />
+        )}
+        {view?.name === "job" && (
+          <JobDetail
+            token={token}
+            id={view.id}
+            onBack={() => setView({ name: "jobs" })}
+            onOpenInvoice={(id) => setView({ name: "invoice", id })}
+            onOpenSlip={(id) => setView({ name: "slip", id })}
+            onOpenQuote={(id) => setView({ name: "quote", id })}
+            onOpenCustomer={(id) => setView({ name: "customer", id })}
+          />
         )}
         {view?.name === "people" && <People token={token} me={me} />}
         {view?.name === "time" && <TimeClock token={token} me={me} />}

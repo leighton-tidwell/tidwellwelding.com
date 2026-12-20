@@ -6,7 +6,8 @@ export const OWNER = {
 };
 
 // One account per other role, all with the owner's password (LOCAL only).
-// The employee reports to the manager, so team scoping has a tree to walk.
+// The employee reports to the manager, so team scoping has a tree to walk;
+// the helper reports to nobody.
 export const STAFF = [
   {
     email: "developer@tidwellwelding.test",
@@ -33,6 +34,14 @@ export const STAFF = [
     title: "Welder",
     supervisor: "manager@tidwellwelding.test",
   },
+  // A second employee who reports to nobody, so a manager's team has an
+  // outside: the manager sees them on a shared job but cannot move them.
+  {
+    email: "helper@tidwellwelding.test",
+    name: "Sam Ortega",
+    role: "employee",
+    title: "Fitter",
+  },
   // Two more on the manager's crew, so the time clock shows someone on break
   // and a shift left open past 12 hours next to Eli's ordinary day.
   {
@@ -43,7 +52,7 @@ export const STAFF = [
     supervisor: "manager@tidwellwelding.test",
   },
   {
-    email: "helper@tidwellwelding.test",
+    email: "trainee@tidwellwelding.test",
     name: "Tess Moreno",
     role: "employee",
     title: "Shop helper",

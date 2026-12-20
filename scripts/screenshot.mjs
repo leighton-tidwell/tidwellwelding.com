@@ -3,8 +3,9 @@
 //   make screenshot URL=/quote            desktop
 //   make screenshot URL=/quote VIEWPORT=phone
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
-//   make screenshot URL=/admin ADMIN=hr@tidwellwelding.test
-//                                         as another seeded account
+//   make screenshot URL=/admin ADMIN=1 AS=employee
+//                                         signed in as a seeded role account
+//                                         (local/owner.mjs), same password
 //   make screenshot URL=/admin ADMIN=1 CLICK="Customers|Dale Bishop"
 //                                         then click each text, in order, for
 //                                         screens with no URL of their own
@@ -12,17 +13,11 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { chromium, devices } from "@playwright/test";
-import { OWNER } from "../local/owner.mjs";
+import { OWNER, STAFF } from "../local/owner.mjs";
 
 const base = `http://localhost:${process.env.WEB_PORT}`;
 const route = process.env.URL || "/";
 const phone = process.env.VIEWPORT === "phone";
-// ADMIN=1 is the owner; any other value is a seeded account's email. They all
-// share the owner's local password (local/owner.mjs).
-const adminEmail =
-  process.env.ADMIN && process.env.ADMIN !== "1"
-    ? process.env.ADMIN
-    : OWNER.email;
 
 const serving = () =>
   fetch(base).then(
@@ -53,12 +48,19 @@ try {
   const page = await browser.newPage(
     phone ? devices["iPhone 13"] : devices["Desktop Chrome"],
   );
+  const as = process.env.AS || "owner";
+  const email =
+    as === "owner"
+      ? OWNER.email
+      : STAFF.find((p) => p.email.split("@")[0] === as)?.email;
+  if (!email) throw new Error(`AS=${as}: no seeded account by that name`);
   if (process.env.ADMIN) {
     await page.goto(`${base}/admin`);
-    await page.getByLabel("Email").fill(adminEmail);
+    await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(OWNER.password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    // Wherever this account lands, the console shows its section nav.
+    await page.getByRole("navigation", { name: "Sections" }).waitFor();
   }
   await page.goto(`${base}${route}`, { waitUntil: "networkidle" });
   const clicks = (process.env.CLICK || "").split("|").filter(Boolean);
@@ -70,8 +72,7 @@ try {
   }
   mkdirSync(".screenshots", { recursive: true });
   const slug =
-    [route, process.env.ADMIN && adminEmail.split("@")[0], ...clicks]
-      .filter(Boolean)
+    [route, ...(process.env.AS ? [as] : []), ...clicks]
       .join("-")
       .replace(/[^a-z0-9]+/gi, "-")
       .replace(/^-|-$/g, "") || "home";
