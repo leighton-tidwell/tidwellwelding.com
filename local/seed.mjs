@@ -1,20 +1,76 @@
 #!/usr/bin/env node
-// Seeds the LOCAL Convex backend with a named owner account and realistic
-// customers, invoices and quotes. Goes through the real functions, so the data
-// is shaped exactly like production's. Refuses any backend that isn't local.
+// Seeds a Convex backend with a named owner account and the demo data in
+// local/seed-data.mjs, which covers every state the admin console shows.
+// Goes through the real functions, so the data is shaped exactly like
+// production's. Two targets, and nothing else:
+//
+//   • the LOCAL backend (`make seed`), with the committed local password;
+//   • a PR preview backend (`make seed-preview PR=N`), only through a
+//     `preview:` deploy key and only a deployment named `pr-N`, with the
+//     password from SEED_OWNER_PASSWORD. It can never reach production.
+//
+// Safe to run again: an existing owner means the backend is already seeded.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference as fn } from "convex/server";
 import { OWNER, STAFF } from "./owner.mjs";
+import { CUSTOMERS, INVOICES, PACKING_SLIPS, QUOTES } from "./seed-data.mjs";
 
-const url = process.env.CONVEX_SELF_HOSTED_URL ?? "";
-if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
-  console.error(`seed: refusing non-local backend "${url}"`);
-  process.exit(1);
+const previewName = process.env.SEED_PREVIEW_NAME;
+let mutation;
+let query;
+let owner = OWNER; // the account to seed; a preview swaps in its password
+
+if (previewName) {
+  if (!/^pr-\d+$/.test(previewName)) {
+    console.error(`seed: refusing preview name "${previewName}" (want pr-N)`);
+    process.exit(1);
+  }
+  // A preview deploy key can only reach preview deployments, so this is the
+  // guard that keeps production out of reach.
+  if (!process.env.CONVEX_DEPLOY_KEY?.startsWith("preview:")) {
+    console.error("seed: refusing remote seed without a preview deploy key");
+    process.exit(1);
+  }
+  const password = process.env.SEED_OWNER_PASSWORD;
+  if (!password) {
+    console.error("seed: SEED_OWNER_PASSWORD is required for a preview");
+    process.exit(1);
+  }
+  owner = { email: OWNER.email, password };
+  mutation = async (name, args) => {
+    const running = promisify(execFile)(
+      "pnpm",
+      [
+        "exec",
+        "convex",
+        "run",
+        "--preview-name",
+        previewName,
+        name,
+        JSON.stringify(args),
+      ],
+      { encoding: "utf8" },
+    );
+    running.child.stdin?.end(); // nothing to read, so it can never wait on input
+    const { stdout: out } = await running;
+    // Piped, `convex run` prints only the return value to stdout, as
+    // indented JSON, and nothing at all for null.
+    return out.trim() ? JSON.parse(out) : null;
+  };
+  query = mutation; // `convex run` runs either kind
+} else {
+  const url = process.env.CONVEX_SELF_HOSTED_URL ?? "";
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
+    console.error(`seed: refusing non-local backend "${url}"`);
+    process.exit(1);
+  }
+  const convex = new ConvexHttpClient(url);
+  convex.setAdminAuth(process.env.CONVEX_SELF_HOSTED_ADMIN_KEY);
+  mutation = (name, args) => convex.mutation(fn(name), args);
+  query = (name, args) => convex.query(fn(name), args);
 }
-
-const convex = new ConvexHttpClient(url);
-convex.setAdminAuth(process.env.CONVEX_SELF_HOSTED_ADMIN_KEY);
-const mutation = (name, args) => convex.mutation(fn(name), args);
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.now();
@@ -31,17 +87,30 @@ async function account({ email, name, role, title, supervisorId }) {
   const setupToken = await mutation("auth:issueSetupToken", { userId });
   await mutation("auth:setPassword", {
     token: setupToken,
-    password: OWNER.password,
+    password: owner.password,
   });
   return userId;
 }
 
 try {
-  await account({ email: OWNER.email, name: "Shop Owner", role: "owner" });
-} catch {
-  console.log("seed: already seeded. `make reset` gives a fresh stack.");
+  await account({ email: owner.email, name: "Shop Owner", role: "owner" });
+} catch (err) {
+  const text = `${err.data ?? ""} ${err.stderr ?? ""} ${err.message ?? ""}`;
+  if (!text.includes("An admin with that email exists")) throw err;
+  // Already seeded. Still prove the owner can sign in, so a rotated preview
+  // password fails here rather than in front of whoever opens the preview.
+  const { ok } = await mutation("auth:login", owner);
+  if (!ok) {
+    console.error(
+      `seed: ${owner.email} exists but can't sign in: the password changed, ` +
+        "or an earlier seed stopped partway. docs/previews.md says how to reset.",
+    );
+    process.exit(1);
+  }
+  console.log(`seed: already seeded; ${owner.email} signs in.`);
   process.exit(0);
 }
+// One account per other role, so every role's view can be tried.
 const staffIds = {};
 for (const { supervisor, ...person } of STAFF) {
   staffIds[person.email] = await account({
@@ -49,115 +118,105 @@ for (const { supervisor, ...person } of STAFF) {
     supervisorId: supervisor ? staffIds[supervisor] : undefined,
   });
 }
-const { token } = await mutation("auth:login", OWNER);
+const { token } = await mutation("auth:login", owner);
 
 await mutation("settings:setLaborRate", { rate: 95 });
 
-const customers = [
-  {
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
-    phone: "8175550142",
-    email: "dale@bishopfab.test",
-    address: "1400 Industrial Blvd, Granbury, TX 76048",
-  },
-  {
-    name: "Rosa Martinez",
-    company: "Brazos Ranch Supply",
-    phone: "2545550187",
-    address: "88 FM 4, Stephenville, TX 76401",
-  },
-  { name: "Tom Keller", phone: "8175550110", notes: "Pays on pickup." },
-];
-const customerIds = [];
-for (const c of customers) {
-  customerIds.push(await mutation("customers:create", { token, ...c }));
+// Runs each over items, a few at a time. Each preview call is a `convex run`
+// process, so one after another would take minutes. A batch always settles
+// before an error is thrown, so no call is left writing as the script exits.
+async function inBatches(items, each, size = 6) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    const settled = await Promise.allSettled(
+      items.slice(i, i + size).map(each),
+    );
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
+    out.push(...settled.map((r) => r.value));
+  }
+  return out;
 }
 
-const invoices = [
-  {
-    customer: 0,
-    daysAgo: 30,
-    status: "paid",
-    jobPo: "PO-2231",
-    lineItems: [
-      {
-        qty: 6,
-        unit: "hr",
-        description: "Excavator bucket ear repair",
-        rateCents: 9500,
-        taxable: false,
-      },
-      {
-        qty: 1,
-        unit: "lot",
-        description: "Consumables",
-        rateCents: 4800,
-        taxable: true,
-      },
-    ],
-  },
-  {
-    customer: 1,
-    daysAgo: 9,
-    status: "sent",
-    lineItems: [
-      {
-        qty: 40,
-        unit: "ft",
-        description: "2in sch 40 pipe gate frame",
-        rateCents: 1200,
-        taxable: true,
-      },
-      {
-        qty: 8,
-        unit: "hr",
-        description: "Fabricate and hang ranch gate",
-        rateCents: 9500,
-        taxable: false,
-      },
-    ],
-  },
-  {
-    customer: 2,
-    daysAgo: 1,
-    status: "draft",
-    lineItems: [
-      {
-        qty: 2,
-        unit: "hr",
-        description: "Trailer hitch reinforcement",
-        rateCents: 9500,
-        taxable: false,
-      },
-    ],
-  },
-];
-for (const inv of invoices) {
-  const id = await mutation("invoices:create", {
-    token,
-    customerId: customerIds[inv.customer],
-    issuedAt: now - inv.daysAgo * DAY,
-    jobPo: inv.jobPo,
-  });
-  await mutation("invoices:update", { token, id, lineItems: inv.lineItems });
-  await mutation("invoices:setStatus", { token, id, status: inv.status });
-}
-
-await mutation("quotes:insertQuote", {
-  requestId: "Q-0001-001",
-  name: "Jesse Ward",
-  phone: "8175550199",
-  job: {
-    type: "Heavy equipment repair",
-    desc: "Cracked bucket ear on a 320 excavator, about 8 in along the pin boss.",
-    location: "Tolar, TX",
-  },
-  slot: "Tomorrow 9:00 AM",
+const customerId = {};
+await inBatches(CUSTOMERS, async ({ key, ...c }) => {
+  customerId[key] = await mutation("customers:create", { token, ...c });
 });
 
+// Oldest first, so the console's newest-first lists come out in issue order.
+const invoicesOldestFirst = [...INVOICES].sort((a, b) => b.daysAgo - a.daysAgo);
+const invoiceId = {};
+await inBatches(invoicesOldestFirst, async (inv) => {
+  const issuedAt = now - inv.daysAgo * DAY;
+  const id = await mutation("invoices:create", {
+    token,
+    customerId: customerId[inv.customer],
+    issuedAt,
+    jobPo: inv.jobPo,
+  });
+  await mutation("invoices:update", {
+    token,
+    id,
+    lineItems: inv.lineItems,
+    dueAt: issuedAt + (inv.dueInDays ?? 0) * DAY,
+    discountCents: inv.discountCents,
+    taxRateBasisPoints: inv.taxRateBasisPoints,
+    notes: inv.notes,
+  });
+  const paymentsCents =
+    inv.paidCents ??
+    (inv.status === "paid"
+      ? (await query("invoices:get", { token, id })).totals.totalCents
+      : 0);
+  if (paymentsCents) {
+    await mutation("invoices:update", { token, id, paymentsCents });
+  }
+  if (inv.status !== "draft") {
+    await mutation("invoices:setStatus", { token, id, status: inv.status });
+  }
+  if (inv.key) invoiceId[inv.key] = id;
+});
+
+await inBatches(QUOTES, async ({ followUp, ...quote }) => {
+  const { id } = await mutation("quotes:insertQuote", quote);
+  if (!followUp) return;
+  await mutation("adminQuotes:createCustomerFromQuote", { token, id });
+  if (followUp === "invoice") {
+    await mutation("adminQuotes:createInvoiceFromQuote", { token, id });
+  }
+});
+
+await inBatches(PACKING_SLIPS, async (slip) => {
+  if (slip.fromInvoice) {
+    await mutation("packingSlips:createFromInvoice", {
+      token,
+      invoiceId: invoiceId[slip.fromInvoice],
+    });
+    return;
+  }
+  const id = await mutation("packingSlips:create", {
+    token,
+    customerId: customerId[slip.customer],
+  });
+  await mutation("packingSlips:update", { token, id, ...slip.fields });
+  if (slip.bill) {
+    await mutation("invoices:createFromPackingSlip", {
+      token,
+      packingSlipId: id,
+    });
+  }
+});
+
+// Quotes raised into an invoice and billed slips each add one.
+const invoiceCount =
+  INVOICES.length +
+  QUOTES.filter((q) => q.followUp === "invoice").length +
+  PACKING_SLIPS.filter((s) => s.bill).length;
 console.log(
-  `seed: owner ${OWNER.email} / ${OWNER.password}, ` +
+  // Never print a password, not even the committed local one: the same line
+  // runs in public Actions logs for previews.
+  `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${STAFF.map((p) => p.role).join(", ")} at <role>@tidwellwelding.test (same password), ` +
-    `${customers.length} customers, ${invoices.length} invoices, 1 quote`,
+    `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
+    `${QUOTES.length} quotes, ${PACKING_SLIPS.length} packing slips`,
 );

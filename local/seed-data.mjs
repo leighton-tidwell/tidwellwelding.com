@@ -1,0 +1,659 @@
+// Demo data for `make seed` and PR previews. The aim is coverage: every state
+// and variation the admin console can show, so nobody has to make data by
+// hand to see a screen. Add to it when a feature adds a state.
+//
+// Covered:
+//   customers   full details, name only, contact person, long notes, no
+//               invoices, many invoices, a name a new quote collides with
+//   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
+//               due date passed), paid, overpaid (credit), void; discount, no tax,
+//               every unit, taxable mix, notes, job/PO, two on one day,
+//               raised from a quote, billed from a packing slip, six months
+//               of paid history
+//   quotes      new with no estimate, high / medium / low confidence, every
+//               job field, a competitor's price, legacy photo names, saved as
+//               a customer, turned into an invoice, a name already in the book
+//   slips       standalone, from an invoice, billed into an invoice, every
+//               shipping field, notes
+//
+// Not covered: uploaded quote files and generated PDFs need real blobs in
+// storage. Quote requests all show as received today, since their created
+// time can't be set. AI chat, contact messages and failed quotes have no admin
+// screen.
+
+const hr = (qty, description, rateCents = 9500) => ({
+  qty,
+  unit: "hr",
+  description,
+  rateCents,
+  taxable: false,
+});
+const part = (qty, unit, description, rateCents) => ({
+  qty,
+  unit,
+  description,
+  rateCents,
+  taxable: true,
+});
+
+export const CUSTOMERS = [
+  {
+    key: "bishop",
+    name: "Dale Bishop",
+    company: "Bishop Fabrication LLC",
+    contact: "Dale Bishop, owner",
+    phone: "8175550142",
+    email: "dale@bishopfab.test",
+    address: "1400 Industrial Blvd, Granbury, TX 76048",
+    notes: "Net 30. Sends a PO number with every job.",
+  },
+  {
+    key: "brazos",
+    name: "Rosa Martinez",
+    company: "Brazos Ranch Supply",
+    phone: "2545550187",
+    email: "rosa@brazosranch.test",
+    address: "88 FM 4, Stephenville, TX 76401",
+  },
+  {
+    key: "keller",
+    name: "Tom Keller",
+    phone: "8175550110",
+    notes: "Pays on pickup.",
+  },
+  // Name only: every optional field empty.
+  { key: "nameOnly", name: "Walk-in customer" },
+  {
+    key: "lakeside",
+    name: "Lakeside Marina",
+    company: "Lakeside Marina & Boat Storage",
+    contact: "Gina Holt, yard manager",
+    phone: "8175550163",
+    email: "office@lakesidemarina.test",
+    address: "5100 Lakeshore Dr, Granbury, TX 76049",
+  },
+  {
+    key: "fwConcrete",
+    name: "Marcus Lee",
+    company: "Fort Worth Concrete Pumping",
+    phone: "8175550171",
+    email: "dispatch@fwconcrete.test",
+    address: "2900 Hemphill St, Fort Worth, TX 76110",
+    notes:
+      "Fleet account: boom trucks and line pumps. Call dispatch before any on-site job; the yard gate closes at 4 PM and the code changes monthly.",
+  },
+  {
+    key: "acuff",
+    name: "Hank Acuff",
+    company: "Acuff Cattle Co.",
+    phone: "2545550120",
+    address: "County Rd 312, Dublin, TX 76446",
+  },
+  {
+    key: "chen",
+    name: "Linda Chen",
+    email: "linda.chen@example.test",
+    phone: "6825550134",
+    address: "712 Pearl St, Granbury, TX 76048",
+  },
+  {
+    key: "tolar",
+    name: "Tolar ISD",
+    company: "Tolar Independent School District",
+    contact: "Ray Dunn, maintenance director",
+    phone: "2545550101",
+    email: "maintenance@tolarisd.test",
+    address: "100 Rattler Way, Tolar, TX 76476",
+    notes: "Needs a W-9 on file and a PO before work starts.",
+  },
+  {
+    key: "riverbend",
+    name: "Riverbend Church",
+    phone: "8175550155",
+    address: "400 River Rd, Granbury, TX 76048",
+  },
+  {
+    key: "patel",
+    name: "Sam Patel",
+    company: "Patel Trailers",
+    phone: "8175550188",
+    email: "sam@pateltrailers.test",
+    address: "6600 E Hwy 377, Granbury, TX 76049",
+  },
+  {
+    key: "ortiz",
+    name: "Javier Ortiz",
+    phone: "6825550177",
+    notes: "Spanish preferred. Text, don't call.",
+  },
+  // No invoices at all: the customer page's empty state.
+  {
+    key: "noInvoices",
+    name: "Beth Carrow",
+    phone: "8175550129",
+    email: "beth.carrow@example.test",
+  },
+  {
+    key: "hood",
+    name: "Hood County Precinct 2",
+    company: "Hood County Road & Bridge, Pct. 2",
+    contact: "Earl Watts, foreman",
+    phone: "8175550102",
+    address: "1501 Fall Creek Hwy, Granbury, TX 76049",
+  },
+];
+
+// daysAgo sets the issue date. dueInDays moves the due date off the issue
+// date (due on receipt is the default). A paid invoice is paid in full unless
+// paidCents says otherwise; paidCents also records a partial payment. key
+// names an invoice a packing slip is made from.
+export const INVOICES = [
+  // Draft with no lines yet: the editor's empty state.
+  { customer: "nameOnly", daysAgo: 0, status: "draft", lineItems: [] },
+  // A second invoice the same day, so the number gets a -2.
+  {
+    customer: "keller",
+    daysAgo: 0,
+    status: "draft",
+    lineItems: [hr(2, "Trailer hitch reinforcement")],
+  },
+  {
+    customer: "patel",
+    daysAgo: 2,
+    status: "draft",
+    jobPo: "PT-0419",
+    notes: "Rates pending Sam's approval.",
+    lineItems: [
+      part(4, "ea", "Gooseneck coupler plate, 1/2in A36", 18500),
+      part(120, "lb", "Steel, misc. shapes", 95),
+      hr(6, "Fit and weld coupler plates"),
+    ],
+  },
+  // Sent, unpaid, due on receipt.
+  {
+    customer: "brazos",
+    daysAgo: 9,
+    status: "sent",
+    lineItems: [
+      part(40, "ft", "2in sch 40 pipe gate frame", 1200),
+      hr(8, "Fabricate and hang ranch gate"),
+    ],
+  },
+  // Sent, net 30, part-paid.
+  {
+    customer: "bishop",
+    daysAgo: 12,
+    dueInDays: 30,
+    status: "sent",
+    jobPo: "PO-2287",
+    paidCents: 50000,
+    lineItems: [
+      hr(14, "Structural mezzanine stair, fit and weld"),
+      part(1, "lot", "Steel, stringers and treads", 128000),
+      part(1, "lot", "Consumables", 6500),
+    ],
+  },
+  // Sent, and its due date has passed.
+  {
+    customer: "fwConcrete",
+    daysAgo: 47,
+    dueInDays: 15,
+    status: "sent",
+    jobPo: "FW-1102",
+    notes: "Second notice sent.",
+    lineItems: [
+      hr(5, "Boom pipe clamp repair, on site", 11500),
+      part(2, "ea", "Clamp ear, cut and drilled", 4200),
+      part(1, "lot", "Mileage, Fort Worth", 7500),
+    ],
+  },
+  // A discount and no sales tax (a tax-exempt school district).
+  {
+    customer: "tolar",
+    daysAgo: 20,
+    dueInDays: 30,
+    status: "sent",
+    jobPo: "TISD-26-0088",
+    discountCents: 15000,
+    taxRateBasisPoints: 0,
+    notes: "Tax exempt. Exemption certificate on file.",
+    lineItems: [
+      hr(10, "Bleacher frame weld repair"),
+      part(6, "ea", "Replacement bleacher brackets", 3800),
+    ],
+  },
+  // Paid in full.
+  {
+    customer: "bishop",
+    daysAgo: 30,
+    status: "paid",
+    jobPo: "PO-2231",
+    lineItems: [
+      hr(6, "Excavator bucket ear repair"),
+      part(1, "lot", "Consumables", 4800),
+    ],
+  },
+  // Paid more than owed, so the balance shows as a credit.
+  {
+    customer: "acuff",
+    daysAgo: 35,
+    status: "paid",
+    paidCents: 160000,
+    lineItems: [
+      hr(8, "Squeeze chute rebuild"),
+      part(30, "ft", "2in square tube", 950),
+    ],
+  },
+  // Void.
+  {
+    customer: "chen",
+    daysAgo: 25,
+    status: "void",
+    notes: "Customer cancelled before work started.",
+    lineItems: [part(1, "ea", "Custom fire pit ring, 42in", 65000)],
+  },
+  // Every unit on one invoice, taxable and not.
+  {
+    key: "lakesideDock",
+    customer: "lakeside",
+    daysAgo: 5,
+    status: "sent",
+    lineItems: [
+      hr(3, "Dock cleat and rail repair"),
+      part(12, "ea", "Stainless cleats, 8in", 2400),
+      part(24, "ft", "1-1/2in aluminum rail", 1650),
+      part(18, "lb", "Aluminum filler and plate", 400),
+      part(1, "lot", "Haul-off and cleanup", 6000),
+    ],
+  },
+  // Long descriptions, to see the wrap in the editor and the PDF.
+  {
+    customer: "hood",
+    daysAgo: 15,
+    status: "sent",
+    jobPo: "HC2-5531",
+    lineItems: [
+      hr(
+        9,
+        "Motor grader moldboard: gouge and rebuild cracked mounting brackets, hardface wear edge, and straighten the bent end bit",
+      ),
+      part(
+        1,
+        "lot",
+        "Hardfacing wire, plate and consumables for the moldboard rebuild",
+        21500,
+      ),
+    ],
+  },
+];
+
+// Six months of paid history, so lists and customer pages have volume.
+const HISTORY_JOBS = [
+  {
+    customer: "bishop",
+    job: "Trailer deck crossmember replacement",
+    hours: 7,
+    qty: 1,
+    rateCents: 38000,
+  },
+  {
+    customer: "fwConcrete",
+    job: "Outrigger pad weld repair",
+    hours: 4,
+    qty: 2,
+    rateCents: 12000,
+  },
+  {
+    customer: "acuff",
+    job: "Hay ring repair, three rings",
+    hours: 5,
+    qty: 3,
+    rateCents: 9000,
+  },
+  {
+    customer: "lakeside",
+    job: "Boat lift cradle repair",
+    hours: 6,
+    qty: 1,
+    rateCents: 21000,
+  },
+  {
+    customer: "riverbend",
+    job: "Handrail for front steps",
+    hours: 8,
+    qty: 1,
+    rateCents: 46000,
+  },
+  {
+    customer: "patel",
+    job: "Trailer fender brackets",
+    hours: 3,
+    qty: 6,
+    rateCents: 2800,
+  },
+  {
+    customer: "ortiz",
+    job: "Gate latch and hinge repair",
+    hours: 2,
+    qty: 2,
+    rateCents: 1500,
+  },
+  {
+    customer: "keller",
+    job: "Lawn mower deck patch",
+    hours: 1.5,
+    qty: 1,
+    rateCents: 2500,
+  },
+  {
+    customer: "hood",
+    job: "Culvert grate fabrication",
+    hours: 7,
+    qty: 2,
+    rateCents: 31000,
+  },
+  {
+    customer: "brazos",
+    job: "Pipe fence corner posts",
+    hours: 6,
+    qty: 4,
+    rateCents: 6500,
+  },
+  {
+    customer: "bishop",
+    job: "Forklift fork extension",
+    hours: 4,
+    qty: 2,
+    rateCents: 17500,
+  },
+  {
+    customer: "chen",
+    job: "Garden trellis, powder-coated",
+    hours: 5,
+    qty: 1,
+    rateCents: 34000,
+  },
+  {
+    customer: "tolar",
+    job: "Goal post sleeve repair",
+    hours: 3,
+    qty: 2,
+    rateCents: 4500,
+  },
+  {
+    customer: "fwConcrete",
+    job: "Hopper grate rebuild",
+    hours: 9,
+    qty: 1,
+    rateCents: 52000,
+  },
+  {
+    customer: "acuff",
+    job: "Feed bunk legs",
+    hours: 4,
+    qty: 8,
+    rateCents: 1800,
+  },
+  {
+    customer: "lakeside",
+    job: "Fuel dock ladder",
+    hours: 5,
+    qty: 1,
+    rateCents: 28000,
+  },
+];
+HISTORY_JOBS.forEach(({ customer, job, hours, qty, rateCents }, i) => {
+  INVOICES.push({
+    customer,
+    daysAgo: 40 + i * 9,
+    status: "paid",
+    lineItems: [hr(hours, job), part(qty, "ea", "Material", rateCents)],
+  });
+});
+
+const estimate = (
+  confidence,
+  title,
+  lines,
+  dollarsLow,
+  dollarsHigh,
+  questions = [],
+) => ({
+  title,
+  summary: `${title}. Estimate assumes the part comes to the shop unless noted.`,
+  line_items: lines.map(([task, hours, crew = 1]) => ({ task, crew, hours })),
+  hours_low: lines.reduce((sum, [, hours]) => sum + hours, 0),
+  hours_high: lines.reduce((sum, [, hours]) => sum + hours, 0) * 1.3,
+  dollars_low: dollarsLow,
+  dollars_high: dollarsHigh,
+  confidence,
+  questions,
+});
+
+// followUp: "customer" saves the request as a customer; "invoice" also raises an
+// invoice from it, which marks the quote quoted.
+export const QUOTES = [
+  {
+    requestId: "Q-0001-001",
+    name: "Jesse Ward",
+    phone: "8175550199",
+    job: {
+      type: "Heavy equipment repair",
+      desc: "Cracked bucket ear on a 320 excavator, about 8 in along the pin boss.",
+      location: "Tolar, TX",
+    },
+    slot: "Tomorrow 9:00 AM",
+  },
+  {
+    requestId: "Q-0001-002",
+    name: "Karen Ruiz",
+    company: "Ruiz Landscaping",
+    phone: "8175550144",
+    email: "karen@ruizlandscaping.test",
+    job: {
+      type: "Fabrication (new build)",
+      material: "Carbon steel",
+      desc: "Two 6x12 utility trailer ramps with a spring assist.",
+      dims: "48in x 60in each",
+      thickness: "3/16in",
+      quantity: "2",
+      timeline: "Within 2 weeks",
+      location: "Granbury, TX",
+      compQuote: "$2,400 from another shop",
+      photoNames: ["trailer-rear.jpg", "old-ramp.jpg"],
+    },
+    estimate: estimate(
+      "high",
+      "Two spring-assist trailer ramps",
+      [
+        ["Cut and fit ramp frames", 4],
+        ["Weld and grind", 5],
+        ["Spring assist install", 2],
+      ],
+      1450,
+      1900,
+    ),
+    slot: "Thu 1:00 PM",
+  },
+  {
+    requestId: "Q-0001-003",
+    name: "Derek Simmons",
+    phone: "2545550166",
+    email: "derek.s@example.test",
+    job: {
+      type: "Staircase / handrail / structural",
+      material: "Carbon steel",
+      desc: "Exterior stair stringers rusted through at the base, 9 steps.",
+      timeline: "This month",
+      location: "Stephenville, TX",
+    },
+    estimate: estimate(
+      "medium",
+      "Exterior stair stringer replacement",
+      [
+        ["Remove old stringers", 3],
+        ["Fabricate new stringers", 8, 2],
+        ["Install and paint", 4],
+      ],
+      2800,
+      4200,
+      ["Is the stair bolted to a slab or set in footings?"],
+    ),
+    slot: "Mon 8:00 AM",
+  },
+  {
+    requestId: "Q-0001-004",
+    name: "Pat O'Brien",
+    phone: "6825550111",
+    job: {
+      type: "Emergency",
+      desc: "Hydraulic line bracket snapped on a dump truck, truck is down.",
+      location: "Cresson, TX",
+    },
+    estimate: estimate(
+      "low",
+      "Dump truck hydraulic bracket, on site",
+      [["Diagnose and weld bracket", 3]],
+      400,
+      1100,
+      ["Which truck and model year?", "Can it be moved to the shop?"],
+    ),
+    slot: "ASAP",
+  },
+  {
+    requestId: "Q-0001-005",
+    name: "Alyssa Grant",
+    phone: "8175550193",
+    job: {
+      type: "CNC plasma cutting",
+      material: "Stainless",
+      desc: "House number sign, laser-straight letters, brushed finish.",
+      dims: "36in x 10in",
+      thickness: "14 ga",
+      quantity: "1",
+    },
+    slot: "Any weekday",
+  },
+  // Saved as a customer, nothing invoiced yet.
+  {
+    requestId: "Q-0001-006",
+    name: "Victor Nguyen",
+    company: "Nguyen Auto Body",
+    phone: "8175550138",
+    email: "victor@nguyenauto.test",
+    job: {
+      type: "Mobile / on-site repair",
+      desc: "Paint booth door track broke loose from the header.",
+      location: "Granbury, TX",
+    },
+    estimate: estimate(
+      "medium",
+      "Paint booth door track repair",
+      [["Re-weld track to header", 3]],
+      450,
+      700,
+    ),
+    slot: "Fri 10:00 AM",
+    followUp: "customer",
+  },
+  // Saved and invoiced: the quote shows as quoted, the invoice links back.
+  {
+    requestId: "Q-0001-007",
+    name: "Molly Sanders",
+    phone: "2545550179",
+    email: "molly.sanders@example.test",
+    job: {
+      type: "Pipe welding",
+      material: "Carbon steel",
+      desc: "Water line to the barn, 2in, about 60 ft, two tees.",
+      location: "Bluff Dale, TX",
+    },
+    estimate: estimate(
+      "high",
+      "Barn water line, 2in steel",
+      [
+        ["Cut, bevel and fit pipe", 5],
+        ["Weld joints and tees", 6],
+      ],
+      1100,
+      1450,
+    ),
+    slot: "Wed 9:00 AM",
+    followUp: "invoice",
+  },
+  // The same name as a saved customer: saving it asks link or create.
+  {
+    requestId: "Q-0001-008",
+    name: "Dale Bishop",
+    company: "Bishop Fabrication LLC",
+    phone: "8175550142",
+    job: {
+      type: "Fabrication (new build)",
+      desc: "Second mezzanine stair, same as the first one.",
+    },
+    slot: "Next week",
+  },
+];
+
+export const PACKING_SLIPS = [
+  {
+    // Standalone, every shipping field filled in.
+    customer: "lakeside",
+    fields: {
+      poNumber: "LM-7781",
+      jobProject: "Dock B cleats",
+      shippedVia: "Customer pickup",
+      packages: "1 crate",
+      notes: "Fragile: polished finish, do not stack.",
+      lineItems: [
+        {
+          partNumber: "CL-8SS",
+          description: "Stainless cleat, 8in",
+          qty: 12,
+          unit: "ea",
+        },
+        {
+          partNumber: "",
+          description: "Mounting hardware kit",
+          qty: 12,
+          unit: "set",
+        },
+      ],
+    },
+  },
+  {
+    // Shipped by freight with tracking.
+    customer: "fwConcrete",
+    fields: {
+      shippedVia: "Freight, Central Freight Lines",
+      tracking: "CFL 4471 2290 18",
+      packages: "2 pallets",
+      lineItems: [
+        {
+          partNumber: "HG-24",
+          description: "Hopper grate, rebuilt",
+          qty: 2,
+          unit: "ea",
+        },
+      ],
+    },
+  },
+  // From an invoice: hourly lines stay behind.
+  { fromInvoice: "lakesideDock" },
+  // Billed: an invoice raised from this slip.
+  {
+    customer: "patel",
+    bill: true,
+    fields: {
+      poNumber: "PT-0402",
+      lineItems: [
+        {
+          partNumber: "FB-1",
+          description: "Fender bracket",
+          qty: 8,
+          unit: "ea",
+        },
+      ],
+    },
+  },
+];

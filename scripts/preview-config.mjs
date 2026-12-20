@@ -13,15 +13,21 @@
 //     disallows *.workers.dev regardless).
 //   • WORKER_SELF_REFERENCE is repointed at the preview Worker so it doesn't
 //     call back into production.
-//   • ADMIN_ACCESS_KEY is set to a throwaway value so /admin stays gated here
-//     exactly as it is in production.
+//   • ADMIN_ACCESS_KEY gates /admin here exactly as it does in production. It
+//     comes from the PREVIEW_ADMIN_KEY secret, the same for every preview, so a
+//     person can bookmark it. It is required: no key, no preview.
 
-import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const prNumber = process.argv[2];
 if (!prNumber) {
   console.error("usage: node scripts/preview-config.mjs <pr-number>");
+  process.exit(1);
+}
+
+const adminKey = process.env.ADMIN_ACCESS_KEY;
+if (!adminKey) {
+  console.error("[preview-config] ADMIN_ACCESS_KEY is required");
   process.exit(1);
 }
 
@@ -46,9 +52,7 @@ if (Array.isArray(config.services)) {
 
 config.vars = {
   ...(config.vars ?? {}),
-  // The preview workflow passes its own key so e2e can reach /admin.
-  ADMIN_ACCESS_KEY:
-    process.env.ADMIN_ACCESS_KEY || randomBytes(12).toString("hex"),
+  ADMIN_ACCESS_KEY: adminKey,
 };
 
 writeFileSync("wrangler.preview.jsonc", `${JSON.stringify(config, null, 2)}\n`);
