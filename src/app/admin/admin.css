@@ -1020,6 +1020,10 @@
   color: var(--adm-ink-2);
 }
 
+.admin-note.admin-card__lede {
+  margin-bottom: var(--adm-space-4);
+}
+
 .admin-actions + .admin-note {
   margin-top: var(--adm-space-3);
 }
@@ -1345,6 +1349,14 @@
 
 .admin-row__chev {
   color: var(--adm-ink-3);
+}
+
+/* A permission name is a code, so it takes the mono face, without the
+ * ledger's ID grid placement. */
+.adm-permission {
+  font-family: var(--adm-mono);
+  font-feature-settings: "ss09";
+  font-size: var(--adm-text-small);
 }
 
 .admin-row__marks {

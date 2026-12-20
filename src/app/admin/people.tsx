@@ -246,7 +246,7 @@ function InviteCard({
       <h2 className="admin-card__title" id="invite-person">
         Invite someone
       </h2>
-      <p className="admin-note">
+      <p className="admin-note admin-card__lede">
         They get an email with a link to set their password. It lasts 72 hours.
       </p>
       <div className="admin-grid-2">
@@ -443,7 +443,7 @@ function PersonDetail({
                 {person.overrides.map((o) => (
                   <div key={o.id} className="admin-row">
                     <span className="admin-row__main">
-                      <span className="admin-row__title admin-row__id">
+                      <span className="admin-row__title adm-permission">
                         {o.permission}
                       </span>
                       <span className="admin-row__meta">
@@ -542,7 +542,7 @@ function PersonDetail({
           aria-label="Account actions"
         >
           <h2 className="admin-card__title">Account</h2>
-          <p className="admin-note">{linkNote}</p>
+          <p className="admin-note admin-card__lede">{linkNote}</p>
           {canSendLink || canDeactivate ? (
             <div className="admin-actions admin-actions--stack">
               {canSendLink ? (
@@ -562,7 +562,7 @@ function PersonDetail({
                     )
                   }
                 >
-                  <Icon name="mail" />
+                  <Icon name="mail" />{" "}
                   {person.status === "invited"
                     ? "Re-send invite"
                     : "Send reset"}
