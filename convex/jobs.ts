@@ -36,6 +36,7 @@ import {
   titleFromChain,
 } from "./lib/jobs";
 import { JOB_READ, type Permission } from "./lib/permissions";
+import { moveOffJob } from "./timeClock";
 
 /**
  * Jobs: the unit of work everything else hangs off. Spec: the "Jobs" section
@@ -518,6 +519,8 @@ export const unassign = mutation({
       to: Date.now(),
       unassignedBy: access.user._id,
     });
+    // Off the crew means no more time on the job, including time running now.
+    await moveOffJob(ctx, row.userId, row.jobId);
   },
 });
 

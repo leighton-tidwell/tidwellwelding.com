@@ -14,12 +14,19 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference as fn } from "convex/server";
+import {
+  shopInstant,
+  shopWallTime,
+  shopWeekStart,
+} from "../convex/lib/timesheet.ts";
 import { OWNER, STAFF } from "./owner.mjs";
 import {
   CUSTOMERS,
   INVOICES,
   JOBS,
   PACKING_SLIPS,
+  PAST_WEEKS,
+  PAY_RATES,
   PEOPLE,
   QUOTES,
 } from "./seed-data.mjs";
@@ -304,6 +311,7 @@ for (const table of ["quotes", "invoices", "packingSlips"]) {
 
 // Jobs started by hand, one per status, with crews.
 const idOf = (email) => (email === owner.email ? null : staffIds[email]);
+const jobByTitle = {};
 await inBatches(JOBS, async (job) => {
   const businessId = await query("businesses:forCustomer", {
     token,
@@ -322,6 +330,7 @@ await inBatches(JOBS, async (job) => {
       job.startsInDays === undefined ? undefined : now + job.startsInDays * DAY,
     dueAt: job.dueInDays === undefined ? undefined : now + job.dueInDays * DAY,
   });
+  jobByTitle[job.title] = id;
   if (job.pinFirstContact) {
     const page = await query("businesses:get", { token, id: businessId });
     const first = page.contacts.find((c) => c.name.startsWith("Dale Bishop"));
@@ -365,6 +374,143 @@ await mutation("jobs:assign", {
   userId: staffIds["employee@tidwellwelding.test"],
 });
 
+// --- Time clock: every state the time screens show (see seed-data.mjs). ---
+const signIn = async (email) =>
+  (await mutation("auth:login", { email, password: owner.password })).token;
+const hrToken = await signIn("hr@tidwellwelding.test");
+const managerToken = await signIn("manager@tidwellwelding.test");
+const HOUR = 60 * 60 * 1000;
+
+/** Granbury wall time `HH:MM` on the day `dayOffset` days after `weekStart`. */
+function wall(weekStart, dayOffset, hhmm) {
+  const day = shopWallTime(weekStart + dayOffset * DAY + 12 * HOUR);
+  const [h, m] = hhmm.split(":").map(Number);
+  return shopInstant(day.year, day.month, day.day, h, m);
+}
+const asEntries = (weekStart, day, punches) =>
+  punches.map(([kind, from, to]) => ({
+    kind,
+    startedAt: wall(weekStart, day, from),
+    endedAt: wall(weekStart, day, to),
+  }));
+
+const thisWeek = shopWeekStart(now);
+const weekAgo = (n) => shopWeekStart(thisWeek - (n - 1) * 7 * DAY - 1);
+
+// Punch locations: on site, a denied prompt on one clock-out, and none at all
+// for seed shifts left without them, so each way the screen shows one appears.
+// Demo points in the Granbury area, not anyone's real address.
+const SHOP = { ok: true, lat: 32.4421, lng: -97.7942, accuracyM: 9 };
+const JOBSITE = { ok: true, lat: 32.3768, lng: -97.7302, accuracyM: 24 };
+const DENIED = { ok: false, reason: "Location permission denied" };
+
+for (const week of PAST_WEEKS) {
+  const userId = staffIds[week.email];
+  const start = weekAgo(week.weeksAgo);
+  for (const day of week.days) {
+    await mutation("timeClock:recordShift", {
+      userId,
+      entries: asEntries(start, day, week.punches),
+      clockInLocation: day === 2 ? JOBSITE : SHOP,
+      clockOutLocation: day === 4 ? DENIED : day === 2 ? JOBSITE : SHOP,
+    });
+  }
+  if (week.correct) {
+    const sheet = await query("timeClock:week", {
+      token: hrToken,
+      userId,
+      weekStart: start,
+    });
+    const target = wall(start, week.correct.day, week.punches[0][1]);
+    const entry = sheet.entries.find((e) => e.startedAt === target);
+    await mutation("timeClock:editEntry", {
+      token: hrToken,
+      entryId: entry._id,
+      startedAt: wall(start, week.correct.day, week.correct.from),
+      endedAt: entry.endedAt,
+      ...(week.correct.moveTo
+        ? { work: { kind: "job", jobId: jobByTitle[week.correct.moveTo] } }
+        : {}),
+      reason: week.correct.reason,
+    });
+  }
+  if (week.approve) {
+    await mutation("timeClock:approveWeek", {
+      token: managerToken,
+      userId,
+      weekStart: start,
+    });
+  }
+  if (week.reopen) {
+    await mutation("timeClock:reopenWeek", {
+      token: hrToken,
+      userId,
+      weekStart: start,
+      reason: week.reopen,
+    });
+  }
+}
+
+// This week, up to now. Finished weekdays for Eli, then today's open shifts.
+const today = Math.floor((now - thisWeek) / DAY);
+const eli = staffIds["employee@tidwellwelding.test"];
+// Eli's afternoons this week, and today so far, go on the stair job, so its
+// page shows hours by person and the timesheet shows job time beside shop time.
+const stairJob = jobByTitle["Mezzanine stair stringers"];
+// Each finished weekday, stopping at any that would run into today's shift.
+for (let day = 0; day < Math.min(today, 5); day++) {
+  if (wall(thisWeek, day, "15:30") > now - 2 * HOUR) break;
+  await mutation("timeClock:recordShift", {
+    userId: eli,
+    clockInLocation: SHOP,
+    clockOutLocation: JOBSITE,
+    entries: asEntries(thisWeek, day, [
+      ["shop", "07:00", "11:30"],
+      ["break", "11:30", "12:00"],
+      ["job", "12:00", "15:30"],
+    ]).map((e) => (e.kind === "job" ? { ...e, jobId: stairJob } : e)),
+  });
+}
+// Clocked in two hours ago on the stair job: an ordinary open shift.
+await mutation("timeClock:recordShift", {
+  userId: eli,
+  clockInLocation: JOBSITE,
+  entries: [{ kind: "job", jobId: stairJob, startedAt: now - 2 * HOUR }],
+});
+// helper@ reports to nobody, so the manager sees the stair job's hours
+// without theirs while the owner and HR see both.
+await mutation("timeClock:recordShift", {
+  userId: staffIds["helper@tidwellwelding.test"],
+  clockInLocation: JOBSITE,
+  clockOutLocation: JOBSITE,
+  entries: asEntries(weekAgo(1), 3, [["job", "07:00", "12:00"]]).map((e) => ({
+    ...e,
+    jobId: stairJob,
+  })),
+});
+// On a break that began 30 minutes ago.
+await mutation("timeClock:recordShift", {
+  userId: staffIds["fitter@tidwellwelding.test"],
+  entries: [
+    { kind: "shop", startedAt: now - 3 * HOUR, endedAt: now - HOUR / 2 },
+    { kind: "break", startedAt: now - HOUR / 2 },
+  ],
+});
+// Never clocked out: 13 hours and counting.
+await mutation("timeClock:recordShift", {
+  userId: staffIds["trainee@tidwellwelding.test"],
+  entries: [{ kind: "shop", startedAt: now - 13 * HOUR }],
+});
+
+await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
+  mutation("timeClock:setPayRate", {
+    token: hrToken,
+    userId: staffIds[email],
+    centsPerHour: dollars * 100,
+    effectiveFrom: now - daysAgo * DAY,
+  }),
+);
+
 // Quotes raised into an invoice and billed slips each add one.
 const invoiceCount =
   INVOICES.length +
@@ -377,5 +523,6 @@ console.log(
     `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
     `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
     `${QUOTES.length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
-    `${(await query("jobs:list", { token })).length} jobs`,
+    `${(await query("jobs:list", { token })).length} jobs, ` +
+    `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );
