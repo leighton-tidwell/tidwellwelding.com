@@ -7,8 +7,9 @@ import {
   mutation,
   query,
 } from "./_generated/server";
-import { requireAdmin } from "./auth";
 import { invoiceDateStamp } from "./invoices";
+import { requireAccess } from "./lib/access";
+import { assertJobForCustomer } from "./lib/jobs";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 const lineItemValidator = v.object({
@@ -54,12 +55,29 @@ async function insertSlip(
 }
 
 export const create = mutation({
-  args: { token: v.string(), customerId: v.id("customers") },
+  args: {
+    token: v.string(),
+    customerId: v.id("customers"),
+    /** Started from a job page: the slip joins that job. */
+    jobId: v.optional(v.id("jobs")),
+  },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.token);
+    await requireAccess(ctx, args.token, "jobs.write");
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
-    return await insertSlip(ctx, customer);
+    if (!args.jobId) return await insertSlip(ctx, customer);
+    const job = await assertJobForCustomer(
+      ctx,
+      args.token,
+      args.jobId,
+      customer._id,
+    );
+    return await insertSlip(ctx, customer, {
+      jobId: job._id,
+      poNumber: job.po,
+      jobProject: job.title,
+      ...(job.siteAddress ? { shipToAddress: job.siteAddress } : {}),
+    });
   },
 });
 
@@ -68,13 +86,14 @@ export const create = mutation({
 export const createFromInvoice = mutation({
   args: { token: v.string(), invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.token);
+    await requireAccess(ctx, args.token, "jobs.write");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     const customer = await ctx.db.get(invoice.customerId);
     if (!customer) throw new Error("That invoice's customer no longer exists");
     return await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
+      jobId: invoice.jobId,
       poNumber: invoice.jobPo,
       lineItems: invoice.lineItems
         .filter((line) => line.unit !== "hr")
@@ -104,7 +123,7 @@ export const update = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, { token, id, ...fields }) => {
-    await requireAdmin(ctx, token);
+    await requireAccess(ctx, token, "jobs.write");
     if (!(await ctx.db.get(id)))
       throw new Error("That packing slip no longer exists");
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
@@ -120,7 +139,7 @@ export const update = mutation({
 export const get = query({
   args: { token: v.string(), id: v.id("packingSlips") },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.token);
+    await requireAccess(ctx, args.token, "jobs.read.all");
     const slip = await ctx.db.get(args.id);
     if (!slip) return null;
     const customer = await ctx.db.get(slip.customerId);
@@ -136,7 +155,7 @@ export const get = query({
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.token);
+    await requireAccess(ctx, args.token, "jobs.read.all");
     const slips = await ctx.db
       .query("packingSlips")
       .withIndex("by_createdAt")
@@ -157,7 +176,7 @@ export const list = query({
 export const remove = mutation({
   args: { token: v.string(), id: v.id("packingSlips") },
   handler: async (ctx, args) => {
-    await requireAdmin(ctx, args.token);
+    await requireAccess(ctx, args.token, "jobs.write");
     await ctx.db.delete(args.id);
   },
 });
@@ -166,7 +185,7 @@ export const remove = mutation({
 export const loadForPdf = internalQuery({
   args: { token: v.string(), id: v.id("packingSlips") },
   handler: async (ctx, { token, id }) => {
-    await requireAdmin(ctx, token);
+    await requireAccess(ctx, token, "jobs.read.all");
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
     const customer = await ctx.db.get(slip.customerId);

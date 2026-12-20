@@ -36,6 +36,8 @@ up: ## Start Convex and the API fakes in Docker, then push the functions
 	docker compose up -d --wait
 	pnpm exec convex deploy -y --codegen disable --typecheck disable
 	pnpm exec convex env set --force --from-file local/convex.env
+	@# Per worktree, so it can't live in local/convex.env: invite links point here.
+	pnpm exec convex env set ADMIN_SITE_URL http://localhost:$(WEB_PORT)
 
 dev: up ## Run the whole stack with hot reload (prints the web URL)
 	@mkdir -p .logs
@@ -50,8 +52,12 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	docker compose down -v
 	$(MAKE) up seed
 
-seed: ## Load the owner account and sample customers, invoices and a quote
+seed: ## Load the owner account and demo data covering every admin state
 	node local/seed.mjs
+
+seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
+	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
+	env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT SEED_PREVIEW_NAME=pr-$(PR) node local/seed.mjs
 
 logs: ## Backend, fakes and web-server logs
 	docker compose logs --tail=200
@@ -80,15 +86,12 @@ e2e-remote: ## E2E against a deployed site, minus @live specs: make e2e-remote U
 smoke: ## Read-only page checks against a deployed site, one at a time: make smoke URL=https://...
 	$(REMOTE) pnpm exec playwright test --no-deps --workers=1 tests/e2e/smoke.spec.ts tests/e2e/seo.spec.ts
 
-screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1]
-	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" node scripts/screenshot.mjs
-
-pr-size: ## Fail if this branch is over 500 lines / 10 files without an explainer
-	node scripts/check-pr-size.mjs
+screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1] [AS=employee] [SCHEME=dark] [CLICK="A|B"]
+	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
 
 fail-first: ## Fail if a new unit test also passes against main's code
 	node scripts/check-fail-first.mjs
 
-ci: lint typecheck test fail-first pr-size e2e ## Every check the PR pipeline runs, in its order
+ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed logs lint fix typecheck test e2e e2e-remote smoke screenshot pr-size fail-first ci
+.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci

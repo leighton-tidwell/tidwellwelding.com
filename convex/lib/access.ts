@@ -1,0 +1,182 @@
+import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import {
+  type Actor,
+  effectivePermissions,
+  NO_ROLE_MESSAGE,
+  type Permission,
+  type Role,
+} from "./permissions";
+
+/**
+ * The one gate for admin data. Every admin query and mutation calls
+ * requireAccess before it reads ctx.db; nothing else decides who may see what.
+ */
+
+export type Scope = "own" | "team" | "all";
+
+/** A row a call is about. Time entries join this in a later PR. */
+export type Resource =
+  { kind: "user"; id: Id<"adminUsers"> } | { kind: "job"; id: Id<"jobs"> };
+
+export type Access = Actor & {
+  user: Doc<"adminUsers">;
+  scope: Scope;
+};
+
+type Ctx = Pick<QueryCtx, "db">;
+
+/** Deny by default: an account with no stored role holds no role at all. */
+export function roleOf(user: Doc<"adminUsers">): Role | null {
+  return user.role ?? null;
+}
+
+/** Rows written before status existed carry none; their password says which. */
+export function statusOf(
+  user: Doc<"adminUsers">,
+): "invited" | "active" | "deactivated" {
+  return user.status ?? (user.passwordSetAt ? "active" : "invited");
+}
+
+async function permissionsFor(
+  ctx: Ctx,
+  user: Doc<"adminUsers">,
+  role: Role,
+): Promise<Set<Permission>> {
+  const overrides = await ctx.db
+    .query("permissionOverrides")
+    .withIndex("by_user", (q) => q.eq("userId", user._id))
+    .collect();
+  return effectivePermissions(role, overrides, Date.now());
+}
+
+/** What part of the data a permission reaches, read off its name. */
+export function scopeOf(permission: Permission): Scope {
+  if (permission.endsWith(".team")) return "team";
+  if (permission === "time.own" || permission.endsWith(".assigned")) {
+    return "own";
+  }
+  return "all";
+}
+
+/** True when `id` reports to `managerId`, directly or through others. */
+export async function isInTeam(
+  ctx: Ctx,
+  managerId: Id<"adminUsers">,
+  id: Id<"adminUsers">,
+): Promise<boolean> {
+  const seen = new Set<string>();
+  let current = await ctx.db.get(id);
+  while (current?.supervisorId && !seen.has(current._id)) {
+    if (current.supervisorId === managerId) return true;
+    seen.add(current._id);
+    current = await ctx.db.get(current.supervisorId);
+  }
+  return false;
+}
+
+/** Who is on a job right now: assignments not yet ended. */
+export async function openAssignments(ctx: Ctx, jobId: Id<"jobs">) {
+  const rows = await ctx.db
+    .query("jobAssignments")
+    .withIndex("by_job", (q) => q.eq("jobId", jobId))
+    .collect();
+  return rows.filter((row) => row.to === undefined);
+}
+
+/**
+ * Own: the caller is on the job's crew now. Team: also a job they manage, or
+ * one whose current crew includes anyone who reports to them. Past crew do
+ * not keep a job: taking someone off is how access to it ends.
+ */
+async function jobInScope(
+  ctx: Ctx,
+  access: Access,
+  jobId: Id<"jobs">,
+): Promise<boolean> {
+  const job = await ctx.db.get(jobId);
+  if (!job) return false;
+  const me = access.user._id;
+  const crew = await openAssignments(ctx, jobId);
+  if (crew.some((row) => row.userId === me)) return true;
+  if (access.scope !== "team") return false;
+  if (job.managerId === me) return true;
+  for (const row of crew) {
+    if (await isInTeam(ctx, me, row.userId)) return true;
+  }
+  return false;
+}
+
+/** Whether a resource sits inside the scope `access` was granted with. */
+export async function inScope(
+  ctx: Ctx,
+  access: Access,
+  resource: Resource,
+): Promise<boolean> {
+  if (access.scope === "all") return true;
+  if (resource.kind === "job")
+    return await jobInScope(ctx, access, resource.id);
+  if (resource.id === access.user._id) return true;
+  if (access.scope === "team") {
+    return await isInTeam(ctx, access.user._id, resource.id);
+  }
+  return false;
+}
+
+/** The signed-in user and their effective permissions, whatever they are. */
+export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
+  const session = await ctx.db
+    .query("adminSessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+  if (!session || session.expiresAt <= Date.now()) {
+    throw new ConvexError("Not signed in.");
+  }
+  const user = await ctx.db.get(session.userId);
+  if (!user || statusOf(user) !== "active") {
+    throw new ConvexError("Not signed in.");
+  }
+  const role = roleOf(user);
+  if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
+  return {
+    user,
+    role,
+    permissions: await permissionsFor(ctx, user, role),
+    scope: "all",
+  };
+}
+
+/**
+ * Resolve the session, require one permission, and when a resource is named,
+ * require it to sit inside that permission's scope (own, team or all).
+ */
+export async function requireAccess(
+  ctx: Ctx,
+  token: string,
+  permission: Permission,
+  resource?: Resource,
+): Promise<Access> {
+  return await requireWidest(ctx, token, [permission], resource);
+}
+
+/**
+ * Like requireAccess, for a family of permissions that differ only in scope,
+ * such as jobs.read.all / .team / .assigned. Uses the widest one the caller
+ * holds, so a deny on the wide one narrows them rather than locking them out.
+ */
+export async function requireWidest(
+  ctx: Ctx,
+  token: string,
+  widestFirst: readonly Permission[],
+  resource?: Resource,
+): Promise<Access> {
+  const session = await requireSession(ctx, token);
+  const permission = widestFirst.find((p) => session.permissions.has(p));
+  if (!permission) throw new ConvexError("You do not have access to that.");
+  const access = { ...session, scope: scopeOf(permission) };
+  if (resource && !(await inScope(ctx, access, resource))) {
+    throw new ConvexError("You do not have access to that.");
+  }
+  return access;
+}

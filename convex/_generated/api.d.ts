@@ -10,6 +10,7 @@
 
 import type * as adminQuotes from "../adminQuotes.js";
 import type * as auth from "../auth.js";
+import type * as businesses from "../businesses.js";
 import type * as chat from "../chat.js";
 import type * as customers from "../customers.js";
 import type * as emailTemplates from "../emailTemplates.js";
@@ -23,6 +24,13 @@ import type * as invoicePdf from "../invoicePdf.js";
 import type * as invoicePdfAction from "../invoicePdfAction.js";
 import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
+import type * as jobs from "../jobs.js";
+import type * as lib_access from "../lib/access.js";
+import type * as lib_permissions from "../lib/permissions.js";
+import type * as lib_businesses from "../lib/businesses.js";
+import type * as lib_financials from "../lib/financials.js";
+import type * as lib_jobStatus from "../lib/jobStatus.js";
+import type * as lib_jobs from "../lib/jobs.js";
 import type * as market from "../market.js";
 import type * as noteLines from "../noteLines.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
@@ -30,6 +38,7 @@ import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
 import type * as packingSlips from "../packingSlips.js";
 import type * as pdfLayout from "../pdfLayout.js";
 import type * as pdfText from "../pdfText.js";
+import type * as people from "../people.js";
 import type * as quotes from "../quotes.js";
 import type * as rateLimits from "../rateLimits.js";
 import type * as sessions from "../sessions.js";
@@ -47,6 +56,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   adminQuotes: typeof adminQuotes;
   auth: typeof auth;
+  businesses: typeof businesses;
   chat: typeof chat;
   customers: typeof customers;
   emailTemplates: typeof emailTemplates;
@@ -60,6 +70,13 @@ declare const fullApi: ApiFromModules<{
   invoicePdfAction: typeof invoicePdfAction;
   invoicePdfData: typeof invoicePdfData;
   invoices: typeof invoices;
+  jobs: typeof jobs;
+  "lib/access": typeof lib_access;
+  "lib/permissions": typeof lib_permissions;
+  "lib/businesses": typeof lib_businesses;
+  "lib/financials": typeof lib_financials;
+  "lib/jobStatus": typeof lib_jobStatus;
+  "lib/jobs": typeof lib_jobs;
   market: typeof market;
   noteLines: typeof noteLines;
   packingSlipPdf: typeof packingSlipPdf;
@@ -67,6 +84,7 @@ declare const fullApi: ApiFromModules<{
   packingSlips: typeof packingSlips;
   pdfLayout: typeof pdfLayout;
   pdfText: typeof pdfText;
+  people: typeof people;
   quotes: typeof quotes;
   rateLimits: typeof rateLimits;
   sessions: typeof sessions;

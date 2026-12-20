@@ -12,7 +12,10 @@ import { ADMIN_URL } from "./admin-url";
  * The owner's own account (eric@tidwellwelding.com) is never touched.
  */
 const TEST_EMAIL = `e2e-admin-${Date.now()}@tidwellwelding.test`;
-const TEST_PASSWORD = "e2e-password-not-a-secret";
+// A deployed preview passes its own per-run password: these accounts outlive
+// the run there, and this file is public.
+const TEST_PASSWORD =
+  process.env.E2E_ADMIN_PASSWORD ?? "e2e-password-not-a-secret";
 
 function convexRun(fn: string, args: Record<string, unknown>): string {
   // E2E_CONVEX_FLAGS targets a remote backend, e.g. "--preview-name pr-12".

@@ -1,145 +1,381 @@
 #!/usr/bin/env node
-// Seeds the LOCAL Convex backend with a named owner account and realistic
-// customers, invoices and quotes. Goes through the real functions, so the data
-// is shaped exactly like production's. Refuses any backend that isn't local.
+// Seeds a Convex backend with a named owner account and the demo data in
+// local/seed-data.mjs, which covers every state the admin console shows.
+// Goes through the real functions, so the data is shaped exactly like
+// production's. Two targets, and nothing else:
+//
+//   • the LOCAL backend (`make seed`), with the committed local password;
+//   • a PR preview backend (`make seed-preview PR=N`), only through a
+//     `preview:` deploy key and only a deployment named `pr-N`, with the
+//     password from SEED_OWNER_PASSWORD. It can never reach production.
+//
+// Safe to run again: an existing owner means the backend is already seeded.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference as fn } from "convex/server";
-import { OWNER } from "./owner.mjs";
+import { OWNER, STAFF } from "./owner.mjs";
+import {
+  CUSTOMERS,
+  INVOICES,
+  JOBS,
+  PACKING_SLIPS,
+  PEOPLE,
+  QUOTES,
+} from "./seed-data.mjs";
 
-const url = process.env.CONVEX_SELF_HOSTED_URL ?? "";
-if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
-  console.error(`seed: refusing non-local backend "${url}"`);
-  process.exit(1);
+const previewName = process.env.SEED_PREVIEW_NAME;
+let mutation;
+let query;
+let owner = OWNER; // the account to seed; a preview swaps in its password
+
+if (previewName) {
+  if (!/^pr-\d+$/.test(previewName)) {
+    console.error(`seed: refusing preview name "${previewName}" (want pr-N)`);
+    process.exit(1);
+  }
+  // A preview deploy key can only reach preview deployments, so this is the
+  // guard that keeps production out of reach.
+  if (!process.env.CONVEX_DEPLOY_KEY?.startsWith("preview:")) {
+    console.error("seed: refusing remote seed without a preview deploy key");
+    process.exit(1);
+  }
+  const password = process.env.SEED_OWNER_PASSWORD;
+  if (!password) {
+    console.error("seed: SEED_OWNER_PASSWORD is required for a preview");
+    process.exit(1);
+  }
+  owner = { email: OWNER.email, password };
+  mutation = async (name, args) => {
+    const running = promisify(execFile)(
+      "pnpm",
+      [
+        "exec",
+        "convex",
+        "run",
+        "--preview-name",
+        previewName,
+        name,
+        JSON.stringify(args),
+      ],
+      { encoding: "utf8" },
+    );
+    running.child.stdin?.end(); // nothing to read, so it can never wait on input
+    const { stdout: out } = await running;
+    // Piped, `convex run` prints only the return value to stdout, as
+    // indented JSON, and nothing at all for null.
+    return out.trim() ? JSON.parse(out) : null;
+  };
+  query = mutation; // `convex run` runs either kind
+} else {
+  const url = process.env.CONVEX_SELF_HOSTED_URL ?? "";
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
+    console.error(`seed: refusing non-local backend "${url}"`);
+    process.exit(1);
+  }
+  const convex = new ConvexHttpClient(url);
+  convex.setAdminAuth(process.env.CONVEX_SELF_HOSTED_ADMIN_KEY);
+  mutation = (name, args) => convex.mutation(fn(name), args);
+  query = (name, args) => convex.query(fn(name), args);
 }
-
-const convex = new ConvexHttpClient(url);
-convex.setAdminAuth(process.env.CONVEX_SELF_HOSTED_ADMIN_KEY);
-const mutation = (name, args) => convex.mutation(fn(name), args);
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.now();
 
-// Owner account, through the real one-time setup link.
-let userId;
+// Accounts, each through the real one-time setup link.
+async function account({ email, name, role, title, supervisorId }) {
+  const userId = await mutation("auth:createAdminUser", {
+    email,
+    name,
+    role,
+    title,
+    supervisorId,
+  });
+  const setupToken = await mutation("auth:issueSetupToken", { userId });
+  await mutation("auth:setPassword", {
+    token: setupToken,
+    password: owner.password,
+  });
+  return userId;
+}
+
 try {
-  userId = await mutation("auth:createAdminUser", { email: OWNER.email });
-} catch {
-  console.log("seed: already seeded. `make reset` gives a fresh stack.");
+  await account({ email: owner.email, name: "Shop Owner", role: "owner" });
+} catch (err) {
+  const text = `${err.data ?? ""} ${err.stderr ?? ""} ${err.message ?? ""}`;
+  if (!text.includes("An admin with that email exists")) throw err;
+  // Already seeded. Still prove the owner can sign in, so a rotated preview
+  // password fails here rather than in front of whoever opens the preview.
+  const { ok } = await mutation("auth:login", owner);
+  if (!ok) {
+    console.error(
+      `seed: ${owner.email} exists but can't sign in: the password changed, ` +
+        "or an earlier seed stopped partway. docs/previews.md says how to reset.",
+    );
+    process.exit(1);
+  }
+  console.log(`seed: already seeded; ${owner.email} signs in.`);
   process.exit(0);
 }
-const setupToken = await mutation("auth:issueSetupToken", { userId });
-await mutation("auth:setPassword", {
-  token: setupToken,
-  password: OWNER.password,
-});
-const { token } = await mutation("auth:login", OWNER);
+// One account per other role, so every role's view can be tried.
+const staffIds = {};
+for (const { supervisor, ...person } of STAFF) {
+  staffIds[person.email] = await account({
+    ...person,
+    supervisorId: supervisor ? staffIds[supervisor] : undefined,
+  });
+}
+const { token } = await mutation("auth:login", owner);
+
+// The People screen's other states (local/seed-data.mjs).
+const userId = { ...staffIds };
+for (const { supervisor, ...person } of PEOPLE.invited) {
+  const supervisorId = supervisor ? userId[supervisor] : undefined;
+  userId[person.email] = await mutation("auth:createAdminUser", {
+    ...person,
+    supervisorId,
+  });
+  await mutation("auth:issueSetupToken", { userId: userId[person.email] });
+}
+for (const person of PEOPLE.deactivated) {
+  userId[person.email] = await account(person);
+  await mutation("people:setActive", {
+    token,
+    userId: userId[person.email],
+    active: false,
+  });
+}
+for (const { user, expiresInDays, ...rule } of PEOPLE.overrides) {
+  await mutation("people:setOverride", {
+    token,
+    userId: userId[user],
+    ...rule,
+    expiresAt: expiresInDays ? now + expiresInDays * DAY : undefined,
+  });
+}
 
 await mutation("settings:setLaborRate", { rate: 95 });
 
-const customers = [
-  {
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
-    phone: "8175550142",
-    email: "dale@bishopfab.test",
-    address: "1400 Industrial Blvd, Granbury, TX 76048",
-  },
-  {
-    name: "Rosa Martinez",
-    company: "Brazos Ranch Supply",
-    phone: "2545550187",
-    address: "88 FM 4, Stephenville, TX 76401",
-  },
-  { name: "Tom Keller", phone: "8175550110", notes: "Pays on pickup." },
-];
-const customerIds = [];
-for (const c of customers) {
-  customerIds.push(await mutation("customers:create", { token, ...c }));
+// Runs each over items, a few at a time. Each preview call is a `convex run`
+// process, so one after another would take minutes. A batch always settles
+// before an error is thrown, so no call is left writing as the script exits.
+async function inBatches(items, each, size = 6) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    const settled = await Promise.allSettled(
+      items.slice(i, i + size).map(each),
+    );
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
+    out.push(...settled.map((r) => r.value));
+  }
+  return out;
 }
 
-const invoices = [
-  {
-    customer: 0,
-    daysAgo: 30,
-    status: "paid",
-    jobPo: "PO-2231",
-    lineItems: [
-      {
-        qty: 6,
-        unit: "hr",
-        description: "Excavator bucket ear repair",
-        rateCents: 9500,
-        taxable: false,
-      },
-      {
-        qty: 1,
-        unit: "lot",
-        description: "Consumables",
-        rateCents: 4800,
-        taxable: true,
-      },
-    ],
-  },
-  {
-    customer: 1,
-    daysAgo: 9,
-    status: "sent",
-    lineItems: [
-      {
-        qty: 40,
-        unit: "ft",
-        description: "2in sch 40 pipe gate frame",
-        rateCents: 1200,
-        taxable: true,
-      },
-      {
-        qty: 8,
-        unit: "hr",
-        description: "Fabricate and hang ranch gate",
-        rateCents: 9500,
-        taxable: false,
-      },
-    ],
-  },
-  {
-    customer: 2,
-    daysAgo: 1,
-    status: "draft",
-    lineItems: [
-      {
-        qty: 2,
-        unit: "hr",
-        description: "Trailer hitch reinforcement",
-        rateCents: 9500,
-        taxable: false,
-      },
-    ],
-  },
-];
-for (const inv of invoices) {
-  const id = await mutation("invoices:create", {
-    token,
-    customerId: customerIds[inv.customer],
-    issuedAt: now - inv.daysAgo * DAY,
-    jobPo: inv.jobPo,
-  });
-  await mutation("invoices:update", { token, id, lineItems: inv.lineItems });
-  await mutation("invoices:setStatus", { token, id, status: inv.status });
-}
-
-await mutation("quotes:insertQuote", {
-  requestId: "Q-0001-001",
-  name: "Jesse Ward",
-  phone: "8175550199",
-  job: {
-    type: "Heavy equipment repair",
-    desc: "Cracked bucket ear on a 320 excavator, about 8 in along the pin boss.",
-    location: "Tolar, TX",
-  },
-  slot: "Tomorrow 9:00 AM",
+const customerId = {};
+await inBatches(CUSTOMERS, async ({ key, ...c }) => {
+  customerId[key] = await mutation("customers:create", { token, ...c });
 });
 
+// Bishop Fabrication has two people on file, and its point of contact moved
+// from Dale to the shop foreman, so the business page has history to show.
+const bishopId = await query("businesses:forCustomer", {
+  token,
+  customerId: customerId.bishop,
+});
+const foremanId = await mutation("businesses:addContact", {
+  token,
+  businessId: bishopId,
+  name: "Marcus Reed",
+  title: "Shop foreman",
+  phone: "8175550177",
+  email: "marcus@bishopfab.test",
+});
+await mutation("businesses:setPrimaryContact", {
+  token,
+  businessId: bishopId,
+  contactId: foremanId,
+});
+
+// The other contact and business states every role can see on Businesses: a
+// buyer who left Brazos (inactive, kept for history) and an archived account.
+const brazosId = await query("businesses:forCustomer", {
+  token,
+  customerId: customerId.brazos,
+});
+const formerBuyerId = await mutation("businesses:addContact", {
+  token,
+  businessId: brazosId,
+  name: "Wade Pruitt",
+  title: "Former buyer",
+  phone: "2545550111",
+});
+await mutation("businesses:setContactActive", {
+  token,
+  id: formerBuyerId,
+  active: false,
+});
+await mutation("businesses:update", {
+  token,
+  id: await query("businesses:forCustomer", {
+    token,
+    customerId: customerId.noInvoices,
+  }),
+  status: "archived",
+});
+
+// Oldest first, so the console's newest-first lists come out in issue order.
+const invoicesOldestFirst = [...INVOICES].sort((a, b) => b.daysAgo - a.daysAgo);
+const invoiceId = {};
+await inBatches(invoicesOldestFirst, async (inv) => {
+  const issuedAt = now - inv.daysAgo * DAY;
+  const id = await mutation("invoices:create", {
+    token,
+    customerId: customerId[inv.customer],
+    issuedAt,
+    jobPo: inv.jobPo,
+  });
+  await mutation("invoices:update", {
+    token,
+    id,
+    lineItems: inv.lineItems,
+    dueAt: issuedAt + (inv.dueInDays ?? 0) * DAY,
+    discountCents: inv.discountCents,
+    taxRateBasisPoints: inv.taxRateBasisPoints,
+    notes: inv.notes,
+  });
+  const paymentsCents =
+    inv.paidCents ??
+    (inv.status === "paid"
+      ? (await query("invoices:get", { token, id })).totals.totalCents
+      : 0);
+  if (paymentsCents) {
+    await mutation("invoices:update", { token, id, paymentsCents });
+  }
+  if (inv.status !== "draft") {
+    await mutation("invoices:setStatus", { token, id, status: inv.status });
+  }
+  if (inv.key) invoiceId[inv.key] = id;
+});
+
+await inBatches(QUOTES, async ({ followUp, ...quote }) => {
+  const { id } = await mutation("quotes:insertQuote", quote);
+  if (!followUp) return;
+  await mutation("adminQuotes:createCustomerFromQuote", { token, id });
+  if (followUp === "invoice") {
+    await mutation("adminQuotes:createInvoiceFromQuote", { token, id });
+  }
+});
+
+await inBatches(PACKING_SLIPS, async (slip) => {
+  if (slip.fromInvoice) {
+    await mutation("packingSlips:createFromInvoice", {
+      token,
+      invoiceId: invoiceId[slip.fromInvoice],
+    });
+    return;
+  }
+  const id = await mutation("packingSlips:create", {
+    token,
+    customerId: customerId[slip.customer],
+  });
+  await mutation("packingSlips:update", { token, id, ...slip.fields });
+  if (slip.bill) {
+    await mutation("invoices:createFromPackingSlip", {
+      token,
+      packingSlipId: id,
+    });
+  }
+});
+
+// Every chain above becomes a job, the way production's records do once the
+// backfill has run. Paged like the production run, in its table order.
+for (const table of ["quotes", "invoices", "packingSlips"]) {
+  let cursor = null;
+  for (;;) {
+    const page = await mutation("jobs:backfillFromRecords", {
+      table,
+      paginationOpts: { numItems: 50, cursor },
+    });
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  }
+}
+
+// Jobs started by hand, one per status, with crews.
+const idOf = (email) => (email === owner.email ? null : staffIds[email]);
+await inBatches(JOBS, async (job) => {
+  const businessId = await query("businesses:forCustomer", {
+    token,
+    customerId: customerId[job.customer],
+  });
+  const id = await mutation("jobs:create", {
+    token,
+    businessId,
+    title: job.title,
+    scope: job.scope,
+    status: job.status,
+    managerId: job.manager ? idOf(job.manager) : undefined,
+    siteAddress: job.siteAddress,
+    po: job.po,
+    startsAt:
+      job.startsInDays === undefined ? undefined : now + job.startsInDays * DAY,
+    dueAt: job.dueInDays === undefined ? undefined : now + job.dueInDays * DAY,
+  });
+  if (job.pinFirstContact) {
+    const page = await query("businesses:get", { token, id: businessId });
+    const first = page.contacts.find((c) => c.name.startsWith("Dale Bishop"));
+    await mutation("jobs:update", { token, id, primaryContactId: first._id });
+  }
+  for (const email of [...(job.pastCrew ?? []), ...(job.crew ?? [])]) {
+    await mutation("jobs:assign", { token, jobId: id, userId: idOf(email) });
+  }
+  if (job.pastCrew?.length) {
+    const page = await query("jobs:get", { token, id });
+    const past = new Set(job.pastCrew.map(idOf));
+    for (const row of page.crew.filter((c) => past.has(c.userId))) {
+      await mutation("jobs:unassign", { token, assignmentId: row._id });
+    }
+  }
+  if (job.slip) {
+    const slipId = await mutation("packingSlips:create", {
+      token,
+      customerId: customerId[job.customer],
+      jobId: id,
+    });
+    await mutation("packingSlips:update", { token, id: slipId, ...job.slip });
+  }
+});
+
+// The employee is also on a backfilled job with an invoice and slips, so their
+// job page shows shipments with the money left out.
+const { jobId: shippedJob } = await query("invoices:get", {
+  token,
+  id: invoiceId.lakesideDock,
+});
+await mutation("jobs:update", {
+  token,
+  id: shippedJob,
+  title: "Dock cleat and rail repair",
+  managerId: staffIds["manager@tidwellwelding.test"],
+});
+await mutation("jobs:assign", {
+  token,
+  jobId: shippedJob,
+  userId: staffIds["employee@tidwellwelding.test"],
+});
+
+// Quotes raised into an invoice and billed slips each add one.
+const invoiceCount =
+  INVOICES.length +
+  QUOTES.filter((q) => q.followUp === "invoice").length +
+  PACKING_SLIPS.filter((s) => s.bill).length;
 console.log(
-  `seed: owner ${OWNER.email} / ${OWNER.password}, ` +
-    `${customers.length} customers, ${invoices.length} invoices, 1 quote`,
+  // Never print a password, not even the committed local one: the same line
+  // runs in public Actions logs for previews.
+  `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
+    `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
+    `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
+    `${QUOTES.length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
+    `${(await query("jobs:list", { token })).length} jobs`,
 );

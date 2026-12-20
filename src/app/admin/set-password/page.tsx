@@ -3,8 +3,11 @@ import type { FunctionReturnType } from "convex/server";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ds";
+import { NAME } from "@/lib/business";
 import { api } from "../../../../convex/_generated/api";
+import { monogram } from "../monogram";
 import SetPasswordForm from "./set-password-form";
+import "../tokens.css";
 import "../admin.css";
 
 export const metadata: Metadata = {
@@ -15,10 +18,10 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /**
- * Landing page for the one-time setup link emailed to the owner. The token in
- * the URL is single-use: setPassword burns it, and a user who already has a
- * password is refused even with a pristine token. A replacement link can only
- * be minted from the Convex CLI (auth:issuePasswordReset).
+ * Landing page for the one-time invite or reset link. The token in the URL is
+ * single-use: setPassword burns it, and a user who already has a password is
+ * refused even with a pristine token. A replacement link is sent from the
+ * People screen, or minted from the Convex CLI (auth:issuePasswordReset).
  *
  * The token is checked here, on the server, so a spent link renders as spent in
  * the first HTML the browser receives. Checking it in the client meant the form
@@ -41,8 +44,14 @@ function Gate({
   action: { href: string; label: string };
 }) {
   return (
-    <div className="admin-gate">
+    <div className="adm admin-gate">
       <div className="admin-gate__plate">
+        <p className="admin-gate__ws">
+          <span className="adm-ws__mark" aria-hidden="true">
+            {monogram(NAME)}
+          </span>
+          {NAME}
+        </p>
         <h1 className="admin-gate__title">{title}</h1>
         <p className="admin-gate__sub">{children}</p>
         <Button href={action.href} block>
@@ -115,7 +124,7 @@ export default async function SetPasswordPage({
   if (result.state === "expired") {
     return (
       <Gate title="This link has expired" action={SIGN_IN}>
-        Setup links are good for 48 hours. This one timed out before it was
+        Setup links are good for 72 hours. This one timed out before it was
         used, so it needs replacing — ask for a fresh link.
       </Gate>
     );

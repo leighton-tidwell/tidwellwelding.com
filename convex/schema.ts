@@ -1,5 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { jobStatusValidator } from "./lib/jobStatus";
+import { permissionValidator, roleValidator } from "./lib/permissions";
 
 export default defineSchema({
   quotes: defineTable({
@@ -40,11 +42,15 @@ export default defineSchema({
     // Set when the operator saves this request as a customer. Optional because
     // every row written before the quotes inbox could link the two has none.
     customerId: v.optional(v.id("customers")),
+    // The job this request opened. Optional: a request nobody has saved to a
+    // business yet is still a lead in the inbox, not a job.
+    jobId: v.optional(v.id("jobs")),
     createdAt: v.number(),
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status", "createdAt"])
-    .index("by_requestId", ["requestId"]),
+    .index("by_requestId", ["requestId"])
+    .index("by_job", ["jobId"]),
 
   /**
    * Submissions that did not persist as quotes: verification refused, a cap
@@ -148,27 +154,79 @@ export default defineSchema({
   }).index("by_sessionId", ["sessionId", "createdAt"]),
 
   // --- Admin console -------------------------------------------------------
-  // One operator account, created server-side. There is deliberately no public
-  // registration path anywhere in the API.
+  // Staff accounts. There is deliberately no public registration path: people
+  // are invited by someone holding users.invite (convex/people.ts), and the
+  // first owner or developer is created by hand through auth:createAdminUser.
   adminUsers: defineTable({
     email: v.string(),
+    name: v.optional(v.string()),
+    // Optional because the accounts that predate roles carry none, and Convex
+    // rejects a schema that existing rows don't match. A row with no role gets
+    // no access (convex/lib/access.ts); people:assignMissingRoles fills it in on the
+    // production deploy. Make this required once that has run in production.
+    // Every account created since carries a role.
+    role: v.optional(roleValidator),
+    // Missing on those same legacy rows; derived from passwordSetAt until then.
+    status: v.optional(
+      v.union(
+        v.literal("invited"),
+        v.literal("active"),
+        v.literal("deactivated"),
+      ),
+    ),
+    supervisorId: v.optional(v.id("adminUsers")),
+    phone: v.optional(v.string()),
+    title: v.optional(v.string()),
+    hiredAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
     // Set the first time a password is chosen. Its presence permanently blocks
     // the public set-password route, even if a token were somehow replayed.
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
-  }).index("by_email", ["email"]),
+  })
+    .index("by_email", ["email"])
+    .index("by_supervisor", ["supervisorId"]),
 
   // One-time set-password links. Only the hash is stored, so reading the table
-  // does not yield a usable link. Burned by stamping usedAt.
+  // does not yield a usable link. Burned by stamping usedAt; issuing a new one
+  // burns every older one for the same user.
   setupTokens: defineTable({
     tokenHash: v.string(),
     userId: v.id("adminUsers"),
+    // Optional: links minted before invites and resets were told apart.
+    purpose: v.optional(v.union(v.literal("invite"), v.literal("reset"))),
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
     createdAt: v.number(),
-  }).index("by_tokenHash", ["tokenHash"]),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"]),
+
+  // Per-user exceptions on top of a role: one grant or deny of one permission.
+  // Deny wins. Rules are in convex/lib/permissions.ts.
+  permissionOverrides: defineTable({
+    userId: v.id("adminUsers"),
+    permission: permissionValidator,
+    effect: v.union(v.literal("grant"), v.literal("deny")),
+    reason: v.string(),
+    grantedBy: v.id("adminUsers"),
+    expiresAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_user", ["userId"]),
+
+  // Every change to a person, role, override or supervisor. Append-only.
+  auditLog: defineTable({
+    // Missing for changes made by a migration or the CLI.
+    actorId: v.optional(v.id("adminUsers")),
+    action: v.string(),
+    targetId: v.optional(v.id("adminUsers")),
+    before: v.optional(v.any()),
+    after: v.optional(v.any()),
+    at: v.number(),
+  })
+    .index("by_target", ["targetId", "at"])
+    .index("by_at", ["at"]),
 
   adminSessions: defineTable({
     token: v.string(),
@@ -192,6 +250,98 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_name", ["name"]),
 
+  // A business is who Eric works for; contacts are the people there. Each
+  // business wraps exactly one `customers` row, which stays the bill-to record
+  // invoices and packing slips point at, so no existing reference moves. Edits
+  // made here are written through to that row (see convex/lib/businesses.ts).
+  businesses: defineTable({
+    name: v.string(),
+    address: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    status: v.union(v.literal("active"), v.literal("archived")),
+    customerId: v.id("customers"),
+    // Optional: a customer saved with no contact, email or phone has nobody
+    // to make primary yet.
+    primaryContactId: v.optional(v.id("contacts")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_name", ["name"])
+    .index("by_customer", ["customerId"]),
+
+  contacts: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    title: v.optional(v.string()),
+    email: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    // Deactivated, never deleted, so contact history keeps its names.
+    active: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_business", ["businessId", "createdAt"]),
+
+  // Every change of a primary contact, for a business or (from PR 4) a job.
+  // businessId is set for both, so a business page can show its jobs' changes
+  // too. jobId is set only on a job's rows.
+  contactHistory: defineTable({
+    subjectType: v.union(v.literal("business"), v.literal("job")),
+    businessId: v.id("businesses"),
+    jobId: v.optional(v.id("jobs")),
+    fromContactId: v.optional(v.id("contacts")),
+    toContactId: v.optional(v.id("contacts")),
+    // Absent for the backfill, which no person ran.
+    changedBy: v.optional(v.id("adminUsers")),
+    changedAt: v.number(),
+  })
+    .index("by_business", ["businessId", "changedAt"])
+    .index("by_job", ["jobId", "changedAt"]),
+
+  // The unit of work. Quotes, invoices, packing slips, crew and (from the
+  // time clock) hours hang off a job, and every job belongs to a business.
+  // Who may see one is decided in convex/lib/access.ts.
+  jobs: defineTable({
+    // J-0001 is `seq` 1. The number is what people say; seq keeps ordering
+    // and the next number right past J-9999.
+    seq: v.number(),
+    number: v.string(),
+    businessId: v.id("businesses"),
+    title: v.string(),
+    // What the crew is to do, in the shop's words. Drawings and files join
+    // the job in a later PR.
+    scope: v.optional(v.string()),
+    status: jobStatusValidator,
+    managerId: v.optional(v.id("adminUsers")),
+    // Who to call about this job. Starts as the business's primary; changes
+    // are logged in contactHistory.
+    primaryContactId: v.optional(v.id("contacts")),
+    siteAddress: v.optional(v.string()),
+    po: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+    dueAt: v.optional(v.number()),
+    // Absent for jobs the backfill made from older records.
+    createdBy: v.optional(v.id("adminUsers")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_seq", ["seq"])
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_manager", ["managerId"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // Who is or was on a job. Taking someone off stamps `to` rather than
+  // deleting the row, so past crews stay visible and hours keep a home.
+  jobAssignments: defineTable({
+    jobId: v.id("jobs"),
+    userId: v.id("adminUsers"),
+    assignedBy: v.id("adminUsers"),
+    from: v.number(),
+    to: v.optional(v.number()),
+    unassignedBy: v.optional(v.id("adminUsers")),
+  })
+    .index("by_job", ["jobId", "from"])
+    .index("by_user", ["userId", "from"]),
+
   // Money is integer cents throughout. Totals are always recomputed from the
   // line items server-side; a client-supplied total is never trusted.
   invoices: defineTable({
@@ -207,6 +357,8 @@ export default defineSchema({
     // Optional: an invoice started from the Invoices tab has no quote behind
     // it, and neither does any invoice written before this link existed.
     quoteId: v.optional(v.id("quotes")),
+    // Optional: invoices written before jobs carry none until the backfill.
+    jobId: v.optional(v.id("jobs")),
     jobPo: v.optional(v.string()),
     issuedAt: v.number(),
     dueAt: v.optional(v.number()),
@@ -239,6 +391,7 @@ export default defineSchema({
     .index("by_status", ["status", "createdAt"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_quote", ["quoteId"])
+    .index("by_job", ["jobId"])
     .index("by_createdAt", ["createdAt"]),
 
   // Goes in the box with a delivery: what shipped, no prices.
@@ -247,6 +400,8 @@ export default defineSchema({
     customerId: v.id("customers"),
     // The invoice for this shipment, whichever of the two came first.
     invoiceId: v.optional(v.id("invoices")),
+    // Optional for the same reason as on invoices.
+    jobId: v.optional(v.id("jobs")),
     shipToName: v.string(),
     shipToAddress: v.optional(v.string()),
     shippedAt: v.number(),
@@ -270,5 +425,7 @@ export default defineSchema({
   })
     .index("by_number", ["number"])
     .index("by_invoice", ["invoiceId"])
+    .index("by_job", ["jobId"])
+    .index("by_customer", ["customerId", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 });
