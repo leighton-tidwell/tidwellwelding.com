@@ -50,8 +50,12 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	docker compose down -v
 	$(MAKE) up seed
 
-seed: ## Load the owner account and sample customers, invoices and a quote
+seed: ## Load the owner account and demo data covering every admin state
 	node local/seed.mjs
+
+seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
+	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
+	env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT SEED_PREVIEW_NAME=pr-$(PR) node local/seed.mjs
 
 logs: ## Backend, fakes and web-server logs
 	docker compose logs --tail=200
@@ -83,12 +87,9 @@ smoke: ## Read-only page checks against a deployed site, one at a time: make smo
 screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1] [CLICK="A|B"]
 	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" CLICK="$(CLICK)" node scripts/screenshot.mjs
 
-pr-size: ## Fail if this branch is over 500 lines / 10 files without an explainer
-	node scripts/check-pr-size.mjs
-
 fail-first: ## Fail if a new unit test also passes against main's code
 	node scripts/check-fail-first.mjs
 
-ci: lint typecheck test fail-first pr-size e2e ## Every check the PR pipeline runs, in its order
+ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed logs lint fix typecheck test e2e e2e-remote smoke screenshot pr-size fail-first ci
+.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci

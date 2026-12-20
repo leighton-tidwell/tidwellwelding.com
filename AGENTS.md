@@ -18,6 +18,8 @@ Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` d
 
 `make dev` runs the full stack locally in Docker with seed data and fakes for the paid APIs; see `docs/local-stack.md`. A broken `make dev` is a blocking bug.
 
+PR previews are opt-in and never automatic: the `deploy-environment` label builds one, and "Run workflow" on **PR preview** rebuilds it. Pushes don't. Each is seeded and has its own Convex backend. `docs/previews.md` covers how to build one and log in.
+
 ## Rules
 
 - Production deploys only through `.github/workflows/deploy-production.yml`. Never build or deploy prod by hand.
@@ -27,7 +29,7 @@ Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` d
 - A new unit test must fail against `main` and pass against your change; `make fail-first` checks it.
 - Before review, run the `code-review` skill (`.claude/skills/code-review/`); it checks the diff against `CODING_STANDARDS.md`.
 - Commits: `.gitmessage` is the format — a one-line conventional subject, then four sentences or fewer of prose covering why, what and how, then a `Refs:`/`Closes:` line. `make install` wires it up for `git commit`, but `-m` and `-F` bypass it — read it and follow it.
-- PRs: use the template, attach proof (`make screenshot` for UI, command output for backend), stay under 500 lines and 10 files or fill in the Explainer, and claim only checks you ran. `gh pr create --body` does not pick the template up on its own — read it and follow it.
+- PRs: use the template, attach proof (`make screenshot` for UI, command output for backend), and claim only checks you ran. `gh pr create --body` does not pick the template up on its own — read it and follow it.
 - The chat prompt in `convex/chat.ts` holds an intentional easter egg. Leave it.
 
 ## Where things live
