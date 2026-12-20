@@ -1,7 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { requireAdmin } from "../auth";
 import {
   type Actor,
   effectivePermissions,
@@ -91,8 +90,14 @@ async function inScope(
 
 /** The signed-in user and their effective permissions, whatever they are. */
 export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
-  const userId = await requireAdmin(ctx, token);
-  const user = await ctx.db.get(userId);
+  const session = await ctx.db
+    .query("adminSessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+  if (!session || session.expiresAt <= Date.now()) {
+    throw new ConvexError("Not signed in.");
+  }
+  const user = await ctx.db.get(session.userId);
   if (!user || statusOf(user) !== "active") {
     throw new ConvexError("Not signed in.");
   }

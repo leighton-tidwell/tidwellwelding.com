@@ -6,9 +6,9 @@ import {
   internalMutation,
   type MutationCtx,
   mutation,
-  type QueryCtx,
   query,
 } from "./_generated/server";
+import { writeAudit } from "./lib/audit";
 import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 
 // 10 attempts per 15 minutes per email address.
@@ -66,11 +66,10 @@ export const createAdminUser = internalMutation({
       ...profile,
       createdAt: Date.now(),
     });
-    await ctx.db.insert("auditLog", {
+    await writeAudit(ctx, {
       action: "user.create",
       targetId: userId,
       after: { email, role, ...profile },
-      at: Date.now(),
     });
     return userId;
   },
@@ -153,7 +152,9 @@ export const issueSetupToken = internalMutation({
         "That account already has a password. Use issuePasswordReset.",
       );
     }
-    return await mintSetupToken(ctx, userId, "invite");
+    const token = await mintSetupToken(ctx, userId, "invite");
+    await writeAudit(ctx, { action: "user.invite.send", targetId: userId });
+    return token;
   },
 });
 
@@ -286,6 +287,14 @@ export const setPassword = mutation({
       status: "active",
     });
     await ctx.db.patch(row._id, { usedAt: now });
+    // The person holding the link is the one acting, so they are the actor.
+    await writeAudit(ctx, {
+      actorId: row.userId,
+      action: "user.password.set",
+      targetId: row.userId,
+      before: { status: user.status },
+      after: { purpose: row.purpose, status: "active" },
+    });
     return null;
   },
 });
@@ -369,24 +378,6 @@ export const login = mutation({
   },
 });
 
-/**
- * Gate for every admin-only function in other modules. Not a Convex function
- * itself — call it at the top of a handler with the caller's session token.
- */
-export async function requireAdmin(
-  ctx: { db: { query: QueryCtx["db"]["query"] } },
-  token: string,
-): Promise<Id<"adminUsers">> {
-  const session = await ctx.db
-    .query("adminSessions")
-    .withIndex("by_token", (q) => q.eq("token", token))
-    .unique();
-  if (!session || session.expiresAt <= Date.now()) {
-    throw new ConvexError("Not signed in.");
-  }
-  return session.userId;
-}
-
 /** Sign out by destroying the session row. */
 export const logout = mutation({
   args: { token: v.string() },
@@ -413,6 +404,8 @@ export const issuePasswordReset = internalMutation({
     const user = await ctx.db.get(userId);
     if (!user) throw new ConvexError("No such admin user.");
     await clearCredentials(ctx, userId);
-    return await mintSetupToken(ctx, userId, "reset");
+    const token = await mintSetupToken(ctx, userId, "reset");
+    await writeAudit(ctx, { action: "user.reset.send", targetId: userId });
+    return token;
   },
 });

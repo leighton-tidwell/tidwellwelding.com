@@ -3,7 +3,8 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import { requireAdmin } from "./auth";
+import * as auth from "./auth";
+import { requireSession } from "./lib/access";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -572,7 +573,7 @@ describe("login", () => {
   });
 });
 
-describe("requireAdmin and logout", () => {
+describe("requireSession and logout", () => {
   async function loggedIn(t: ReturnType<typeof setup>) {
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,
@@ -592,23 +593,31 @@ describe("requireAdmin and logout", () => {
     return { userId, token: res.token as string };
   }
 
-  test("requireAdmin returns the userId for a live session", async () => {
+  test("auth exports no gate that only checks for a session", () => {
+    // A bare session check ignores role and status, so any signed-in account
+    // would pass it. Every admin function goes through lib/access instead.
+    expect(Object.keys(auth)).not.toContain("requireAdmin");
+  });
+
+  test("requireSession returns the account for a live session", async () => {
     const t = setup();
     const { userId, token } = await loggedIn(t);
-    const got = await t.run(async (ctx) => requireAdmin(ctx, token));
+    const got = await t.run(async (ctx) =>
+      String((await requireSession(ctx, token)).user._id),
+    );
     expect(got).toBe(userId);
   });
 
-  test("requireAdmin rejects an unknown token", async () => {
+  test("requireSession rejects an unknown token", async () => {
     const t = setup();
     await loggedIn(t);
     await expectThrows(
-      t.run(async (ctx) => requireAdmin(ctx, "a".repeat(64))),
+      t.run(async (ctx) => requireSession(ctx, "a".repeat(64))),
       "Not signed in",
     );
   });
 
-  test("requireAdmin rejects an expired session", async () => {
+  test("requireSession rejects an expired session", async () => {
     const t = setup();
     const { token } = await loggedIn(t);
     await t.run(async (ctx) => {
@@ -616,7 +625,7 @@ describe("requireAdmin and logout", () => {
       await ctx.db.patch(s._id, { expiresAt: Date.now() - 1 });
     });
     await expectThrows(
-      t.run(async (ctx) => requireAdmin(ctx, token)),
+      t.run(async (ctx) => requireSession(ctx, token)),
       "Not signed in",
     );
   });
@@ -630,7 +639,7 @@ describe("requireAdmin and logout", () => {
     );
     expect(sessions).toHaveLength(0);
     await expectThrows(
-      t.run(async (ctx) => requireAdmin(ctx, token)),
+      t.run(async (ctx) => requireSession(ctx, token)),
       "Not signed in",
     );
   });
@@ -674,7 +683,7 @@ describe("issuePasswordReset (the only escape hatch)", () => {
     expect(sessions).toHaveLength(0);
     for (const tok of [a.token as string, b.token as string]) {
       await expectThrows(
-        t.run(async (ctx) => requireAdmin(ctx, tok)),
+        t.run(async (ctx) => requireSession(ctx, tok)),
         "Not signed in",
       );
     }
@@ -862,5 +871,55 @@ describe("failed login attempts are actually counted", () => {
       t.mutation(api.auth.login, { email: EMAIL, password: GOOD_PASSWORD }),
       "Too many",
     );
+  });
+});
+
+describe("audit log for links and passwords", () => {
+  const audits = (t: ReturnType<typeof setup>) =>
+    t.run(async (ctx) => ctx.db.query("auditLog").collect());
+
+  test("a setup link from the CLI is audited with no actor", async () => {
+    const t = setup();
+    const userId = await t.mutation(internal.auth.createAdminUser, {
+      email: EMAIL,
+    });
+    await t.mutation(internal.auth.issueSetupToken, { userId });
+    const row = (await audits(t)).find((a) => a.action === "user.invite.send");
+    expect(row).toMatchObject({ targetId: userId });
+    expect(row?.actorId).toBeUndefined();
+  });
+
+  test("setting a password from a link is audited as that person, with the link's purpose", async () => {
+    const t = setup();
+    const userId = await t.mutation(internal.auth.createAdminUser, {
+      email: EMAIL,
+    });
+    const link = await t.mutation(internal.auth.issueSetupToken, { userId });
+    await t.mutation(api.auth.setPassword, {
+      token: link,
+      password: GOOD_PASSWORD,
+    });
+    const row = (await audits(t)).find((a) => a.action === "user.password.set");
+    expect(row).toMatchObject({
+      actorId: userId,
+      targetId: userId,
+      after: { purpose: "invite", status: "active" },
+    });
+  });
+
+  test("a reset from the CLI is audited with no actor", async () => {
+    const t = setup();
+    const userId = await t.mutation(internal.auth.createAdminUser, {
+      email: EMAIL,
+    });
+    const link = await t.mutation(internal.auth.issueSetupToken, { userId });
+    await t.mutation(api.auth.setPassword, {
+      token: link,
+      password: GOOD_PASSWORD,
+    });
+    await t.mutation(internal.auth.issuePasswordReset, { userId });
+    const row = (await audits(t)).find((a) => a.action === "user.reset.send");
+    expect(row).toMatchObject({ targetId: userId });
+    expect(row?.actorId).toBeUndefined();
   });
 });

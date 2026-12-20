@@ -26,6 +26,7 @@ import {
   roleOf,
   statusOf,
 } from "./lib/access";
+import { writeAudit } from "./lib/audit";
 import {
   outranks,
   overrideRefusal,
@@ -51,13 +52,12 @@ async function audit(
   before?: unknown,
   after?: unknown,
 ) {
-  await ctx.db.insert("auditLog", {
+  await writeAudit(ctx, {
     actorId: actor?.user._id,
     action,
     targetId,
     before,
     after,
-    at: Date.now(),
   });
 }
 
