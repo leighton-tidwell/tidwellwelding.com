@@ -1248,6 +1248,20 @@
   text-decoration: line-through;
 }
 
+/* Businesses. An active business and an active contact are the normal case.
+ * The primary contact is who to call, so it reads as settled, not urgent; an
+ * archived business or an inactive contact steps back like a deactivated
+ * account. */
+.adm-status--primary {
+  color: var(--adm-ok);
+  background: var(--adm-ok-tint);
+}
+
+.adm-status--archived,
+.adm-status--inactive {
+  color: var(--adm-ink-3);
+}
+
 /* A role reads as a drawing label: mono capitals in a ruled box. Only a
  * missing role takes the accent, because only that needs fixing. */
 .adm-role {
@@ -1377,6 +1391,84 @@
   margin-bottom: var(--adm-space-4);
 }
 
+/* Contact rows hold their own buttons too. On a phone the buttons drop below
+ * the name, so the row never squeezes the name into a sliver. */
+.admin-list--contacts {
+  margin: 0 0 var(--adm-space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.admin-list--contacts .admin-row {
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+.admin-list--contacts .admin-row__main {
+  flex: 1 1 12rem;
+}
+
+.admin-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-1);
+  margin-left: auto;
+}
+
+.admin-row--editing {
+  display: block;
+  padding: var(--adm-space-4);
+  background: var(--adm-sunken);
+}
+
+.adm-contact-editor .admin-actions {
+  margin-top: var(--adm-space-4);
+}
+
+/* A heading inside a card, set like a drawing label. */
+.adm-subhead {
+  margin: var(--adm-space-5) 0 var(--adm-space-3);
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  font-weight: var(--adm-weight);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
+  color: var(--adm-ink-3);
+}
+
+/* Primary contact history: a revision block, newest first, each change on
+ * one ruled line. */
+.adm-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.adm-history__item {
+  display: grid;
+  gap: 2px;
+  padding: var(--adm-space-3) 0;
+  border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.adm-history__change {
+  color: var(--adm-ink);
+}
+
+.adm-history__meta {
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+@media (min-width: 640px) {
+  .adm-history__item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--adm-space-4);
+  }
+}
+
 .admin-row__avatar {
   display: inline-grid;
   place-items: center;
@@ -1496,7 +1588,8 @@
     background: var(--adm-hover);
   }
 
-  .admin-list--overrides .admin-row:hover {
+  .admin-list--overrides .admin-row:hover,
+  .admin-list--contacts .admin-row:hover {
     background: none;
   }
 }

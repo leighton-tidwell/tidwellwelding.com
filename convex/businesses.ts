@@ -95,6 +95,7 @@ async function moneyFor(
       number: invoice.number,
       status: invoice.status,
       issuedAt: invoice.issuedAt,
+      dueAt: invoice.dueAt,
       amounts,
     });
   }

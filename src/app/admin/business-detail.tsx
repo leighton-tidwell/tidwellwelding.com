@@ -2,15 +2,23 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
-import { Badge, Button, Icon, Input } from "@/components/ds";
-import { formatMoney } from "@/lib/invoice-format";
+import { Button, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatDay, shownStatus } from "./figures";
+import { monogram } from "./monogram";
+import {
+  EmptyState,
+  LoadingState,
+  Money,
+  PageHeader,
+  StatusMark,
+  TitleBlock,
+} from "./shell";
 
 /**
  * A customer as a business: who to talk to there, who that used to be, and
- * everything billed or shipped to them. Functional styling only; the admin
- * shell redesign restyles it. Edit controls show only with businesses.write,
+ * everything billed or shipped to them. Edit controls show only with businesses.write,
  * and invoices and slips only when the server sends them; it refuses the
  * calls regardless.
  */
@@ -35,13 +43,7 @@ export default function BusinessDetail({
   });
   const ensure = useMutation(api.businesses.ensureForCustomer);
 
-  const back = (
-    <div className="admin-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-      <Button variant="quiet" size="sm" onClick={onBack}>
-        <Icon name="arrow-left" /> All customers
-      </Button>
-    </div>
-  );
+  const back = { label: "All customers", onClick: onBack };
 
   // A customer the backfill has not reached yet gets its business on open,
   // and the query above then picks it up. Only someone who may write can.
@@ -52,25 +54,22 @@ export default function BusinessDetail({
   if (businessId === null && !canEdit)
     return (
       <>
-        {back}
-        <p className="admin-empty">
-          This customer has no business page yet. Someone who can edit
-          businesses opens it once to set it up.
-        </p>
+        <PageHeader back={back} title="Customer" />
+        <EmptyState title="This customer has no business page yet">
+          Someone who can edit businesses opens it once to set it up.
+        </EmptyState>
       </>
     );
-  if (!businessId) return <p className="admin-note">Loading…</p>;
+  if (!businessId) return <LoadingState rows={4} />;
   return (
-    <>
-      {back}
-      <BusinessPage
-        token={token}
-        id={businessId}
-        canEdit={canEdit}
-        onOpenInvoice={onOpenInvoice}
-        onOpenSlip={onOpenSlip}
-      />
-    </>
+    <BusinessPage
+      token={token}
+      id={businessId}
+      canEdit={canEdit}
+      back={back}
+      onOpenInvoice={onOpenInvoice}
+      onOpenSlip={onOpenSlip}
+    />
   );
 }
 
@@ -78,50 +77,34 @@ function BusinessPage({
   token,
   id,
   canEdit,
+  back,
   onOpenInvoice,
   onOpenSlip,
 }: {
   token: string;
   id: Id<"businesses">;
   canEdit: boolean;
+  back: { label: string; onClick: () => void };
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
   const page = useQuery(api.businesses.get, { token, id });
-  if (page === undefined) return <p className="admin-note">Loading…</p>;
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+  if (page === undefined) return <LoadingState rows={4} />;
   if (page === null)
-    return <p className="admin-empty">That business no longer exists.</p>;
+    return (
+      <>
+        <PageHeader back={back} title="Customer" />
+        <EmptyState title="That business no longer exists" />
+      </>
+    );
 
   const { business, contacts, history, invoices, billedCents, packingSlips } =
     page;
-  return (
-    <>
-      <div className="admin-head">
-        <div>
-          <p className="admin-eyebrow">Business</p>
-          <h1 className="admin-title">{business.name}</h1>
-        </div>
-        <span className="admin-actions" style={{ marginTop: 0 }}>
-          {business.status === "archived" ? (
-            <Badge variant="idle">Archived</Badge>
-          ) : null}
-          {billedCents !== null ? (
-            <Badge>{formatMoney(billedCents)} billed</Badge>
-          ) : null}
-        </span>
-      </div>
-
-      {/* Keyed on updatedAt so a save from elsewhere refills the form instead
-          of being overwritten by stale values. */}
-      {canEdit ? (
-        <DetailsCard
-          key={business.updatedAt}
-          token={token}
-          business={business}
-        />
-      ) : (
-        <DetailsView business={business} />
-      )}
+  const primary = contacts.find((c) => c._id === business.primaryContactId);
+  const main = (
+    <div className="adm-split__main">
       <ContactsCard
         token={token}
         business={business}
@@ -129,38 +112,15 @@ function BusinessPage({
         canEdit={canEdit}
       />
 
-      <div className="admin-card">
-        <h2 className="admin-card__title">Primary contact history</h2>
-        {history.length === 0 ? (
-          <p className="admin-note">No changes yet.</p>
-        ) : (
-          <ul className="admin-list">
-            {history.map((row) => (
-              <li key={row._id} className="admin-row">
-                <span className="admin-row__main">
-                  <span className="admin-row__title">
-                    {row.from ? `${row.from} → ` : "Set to "}
-                    {row.to ?? "nobody"}
-                  </span>
-                  <span className="admin-row__meta">
-                    {new Date(row.changedAt).toLocaleDateString("en-US")}
-                    {" · "}
-                    {row.changedBy ?? "Imported"}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
       {invoices === null ? null : (
-        <>
-          <h2 className="admin-card__title">Invoices</h2>
+        <section className="adm-stack" aria-labelledby="business-invoices">
+          <h2 className="adm-section-title" id="business-invoices">
+            Invoices
+          </h2>
           {invoices.length === 0 ? (
-            <p className="admin-empty">Nothing billed to this business yet.</p>
+            <EmptyState title="Nothing billed to this business yet" />
           ) : (
-            <div className="admin-list">
+            <div className="admin-list admin-list--invoices">
               {invoices.map((invoice) => (
                 <button
                   key={invoice._id}
@@ -168,38 +128,34 @@ function BusinessPage({
                   className="admin-row"
                   onClick={() => onOpenInvoice(invoice._id)}
                 >
+                  <span className="admin-row__id">{invoice.number}</span>
                   <span className="admin-row__main">
-                    <span className="admin-row__title">{invoice.number}</span>
                     <span className="admin-row__meta">
-                      {new Date(invoice.issuedAt).toLocaleDateString("en-US")}
+                      Issued {formatDay(invoice.issuedAt)}
                     </span>
                   </span>
-                  {invoice.amounts ? (
-                    <span className="admin-row__amount">
-                      {formatMoney(invoice.amounts.balanceCents)}
-                    </span>
-                  ) : null}
-                  <span
-                    className={`admin-status admin-status--${invoice.status}`}
-                  >
-                    {invoice.status}
+                  <span className="admin-row__amount">
+                    {invoice.amounts ? (
+                      <Money cents={invoice.amounts.balanceCents} />
+                    ) : null}
                   </span>
+                  <StatusMark status={shownStatus(invoice, now)} />
                 </button>
               ))}
             </div>
           )}
-        </>
+        </section>
       )}
 
       {packingSlips === null ? null : (
-        <>
-          <h2 className="admin-card__title" style={{ marginTop: 24 }}>
+        <section className="adm-stack" aria-labelledby="business-slips">
+          <h2 className="adm-section-title" id="business-slips">
             Packing slips
           </h2>
           {packingSlips.length === 0 ? (
-            <p className="admin-empty">Nothing shipped to this business yet.</p>
+            <EmptyState title="Nothing shipped to this business yet" />
           ) : (
-            <div className="admin-list">
+            <div className="admin-list admin-list--slips">
               {packingSlips.map((slip) => (
                 <button
                   key={slip._id}
@@ -207,32 +163,100 @@ function BusinessPage({
                   className="admin-row"
                   onClick={() => onOpenSlip(slip._id)}
                 >
+                  <span className="admin-row__id">{slip.number}</span>
                   <span className="admin-row__main">
-                    <span className="admin-row__title">{slip.number}</span>
                     <span className="admin-row__meta">
-                      {new Date(slip.shippedAt).toLocaleDateString("en-US")}
+                      Shipped {formatDay(slip.shippedAt)}
                       {slip.invoiced ? " · Invoiced" : ""}
                     </span>
                   </span>
-                  <Icon name="chevron-right" />
+                  <Icon name="chevron-right" className="admin-row__chev" />
                 </button>
               ))}
             </div>
           )}
-        </>
+        </section>
+      )}
+
+      <section className="admin-card" aria-labelledby="business-history">
+        <h2 className="admin-card__title" id="business-history">
+          Primary contact history
+        </h2>
+        {history.length === 0 ? (
+          <p className="admin-note">No changes yet.</p>
+        ) : (
+          <ol className="adm-history">
+            {history.map((row) => (
+              <li key={row._id} className="adm-history__item">
+                <span className="adm-history__change">
+                  {row.from ? `${row.from} → ` : "Set to "}
+                  {row.to ?? "nobody"}
+                </span>
+                <span className="adm-history__meta">
+                  {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+
+  return (
+    <>
+      <PageHeader
+        back={back}
+        title={business.name}
+        meta={
+          primary ? `Primary contact: ${primary.name}` : "No primary contact"
+        }
+        aside={
+          billedCents !== null ? (
+            <span className="adm-figure">
+              <Money cents={billedCents} /> billed
+            </span>
+          ) : null
+        }
+      />
+      <TitleBlock
+        label="Business particulars"
+        cells={[
+          {
+            label: "Status",
+            value: <StatusMark status={business.status} />,
+          },
+          { label: "Phone", value: primary?.phone || "None" },
+          { label: "Email", value: primary?.email || "None", wide: true },
+          {
+            label: "Billing address",
+            value: business.address || "None",
+            wide: true,
+          },
+          {
+            label: "Active contacts",
+            value: contacts.filter((c) => c.active).length,
+          },
+          ...(business.notes
+            ? [{ label: "Notes", value: business.notes, wide: true }]
+            : []),
+        ]}
+      />
+      {/* Keyed on updatedAt so a save from elsewhere refills the form instead
+          of being overwritten by stale values. */}
+      {canEdit ? (
+        <div className="adm-split">
+          {main}
+          <DetailsCard
+            key={business.updatedAt}
+            token={token}
+            business={business}
+          />
+        </div>
+      ) : (
+        <div className="adm-stack">{main}</div>
       )}
     </>
-  );
-}
-
-/** The details as text, for someone who may read a business but not edit it. */
-function DetailsView({ business }: { business: Doc<"businesses"> }) {
-  return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Details</h2>
-      <p className="admin-note">{business.address ?? "No billing address"}</p>
-      {business.notes ? <p className="admin-note">{business.notes}</p> : null}
-    </div>
   );
 }
 
@@ -254,20 +278,25 @@ function DetailsCard({
     setForm((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Details</h2>
-      <div className="admin-grid-2">
+    <aside
+      className="adm-split__side admin-card"
+      aria-labelledby="business-details"
+    >
+      <h2 className="admin-card__title" id="business-details">
+        Details
+      </h2>
+      <div className="admin-fields">
         <Input label="Name" value={form.name} onChange={set("name")} required />
         <Input
           label="Billing address"
           value={form.address}
           onChange={set("address")}
         />
+        <Input label="Notes" value={form.notes} onChange={set("notes")} />
       </div>
-      <Input label="Notes" value={form.notes} onChange={set("notes")} />
-      <div className="admin-actions">
+      <div className="admin-actions admin-actions--stack">
         <Button
-          variant="secondary"
+          block
           onClick={async () => {
             setError("");
             try {
@@ -280,7 +309,8 @@ function DetailsCard({
           Save details
         </Button>
         <Button
-          variant="quiet"
+          variant="secondary"
+          block
           onClick={async () => {
             setError("");
             try {
@@ -302,7 +332,7 @@ function DetailsCard({
           {error}
         </p>
       ) : null}
-    </div>
+    </aside>
   );
 }
 
@@ -327,15 +357,17 @@ function ContactsCard({
     setForm((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Contacts</h2>
+    <section className="admin-card" aria-labelledby="business-contacts">
+      <h2 className="admin-card__title" id="business-contacts">
+        Contacts
+      </h2>
       {contacts.length === 0 ? (
-        <p className="admin-note">Nobody on file yet.</p>
+        <p className="admin-note admin-card__lede">Nobody on file yet.</p>
       ) : (
-        <ul className="admin-list">
+        <ul className="admin-list admin-list--contacts">
           {contacts.map((contact) =>
             editing === contact._id ? (
-              <li key={contact._id}>
+              <li key={contact._id} className="admin-row admin-row--editing">
                 <ContactEditor
                   token={token}
                   contact={contact}
@@ -359,9 +391,7 @@ function ContactsCard({
 
       {canEdit ? (
         <>
-          <h3 className="admin-eyebrow" style={{ marginTop: 16 }}>
-            Add a contact
-          </h3>
+          <h3 className="adm-subhead">Add a contact</h3>
           <div className="admin-grid-2">
             <Input
               label="Name"
@@ -406,7 +436,7 @@ function ContactsCard({
           {error}
         </p>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -439,7 +469,10 @@ function ContactRow({
   };
 
   return (
-    <li className="admin-row" style={{ cursor: "default" }}>
+    <li className="admin-row">
+      <span className="admin-row__avatar" aria-hidden="true">
+        {monogram(contact.name)}
+      </span>
       <span className="admin-row__main">
         <span className="admin-row__title">
           {contact.name}
@@ -450,10 +483,12 @@ function ContactRow({
             "No email or phone"}
         </span>
       </span>
-      {isPrimary ? <Badge variant="accent">Primary</Badge> : null}
-      {!contact.active ? <Badge variant="idle">Inactive</Badge> : null}
+      <span className="admin-row__marks">
+        {isPrimary ? <StatusMark status="primary" /> : null}
+        {!contact.active ? <StatusMark status="inactive" /> : null}
+      </span>
       {canEdit ? (
-        <>
+        <span className="admin-row__actions">
           <Button variant="quiet" size="sm" onClick={onEdit}>
             Edit
           </Button>
@@ -495,7 +530,7 @@ function ContactRow({
               {contact.active ? "Deactivate" : "Reactivate"}
             </Button>
           ) : null}
-        </>
+        </span>
       ) : null}
     </li>
   );
@@ -522,7 +557,7 @@ function ContactEditor({
     setForm((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <div className="admin-card">
+    <div className="adm-contact-editor">
       <div className="admin-grid-2">
         <Input label="Name" value={form.name} onChange={set("name")} required />
         <Input label="Title" value={form.title} onChange={set("title")} />
