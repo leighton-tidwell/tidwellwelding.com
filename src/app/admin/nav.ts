@@ -94,16 +94,17 @@ export const SECTIONS: readonly Section[] = [
     // The screen is mostly a creation form, so reading alone isn't enough.
     needs: ["jobs.read.all", "jobs.write"],
   },
-  // Folds into Businesses once that screen ships (docs/admin-rbac-jobs.md,
-  // PR 2); retire this slot then rather than showing both.
+  // Each customer opens its business page (docs/admin-rbac-jobs.md, PR 2).
+  // Retire this slot when the Businesses list replaces it, not alongside.
   {
     id: "customers",
     label: "Customers",
     icon: "book-user",
     group: "contacts",
     ready: true,
-    // The detail page shows what each customer was billed.
-    needs: ["businesses.read", "financials.read"],
+    // The business page leaves out invoices and totals without
+    // financials.read, so reading businesses is enough.
+    needs: ["businesses.read"],
   },
   {
     id: "people",

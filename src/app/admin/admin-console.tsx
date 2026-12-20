@@ -9,6 +9,7 @@ import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
+import BusinessDetail from "./business-detail";
 import DownloadPdfButton from "./download-pdf-button";
 import {
   formatDay,
@@ -252,15 +253,18 @@ function Console({
       {view?.name === "customers" && (
         <CustomerList
           token={token}
+          canAdd={me.permissions.includes("businesses.write")}
           onOpen={(id) => setView({ name: "customer", id })}
         />
       )}
       {view?.name === "customer" && (
-        <CustomerDetail
+        <BusinessDetail
           token={token}
-          id={view.id}
+          customerId={view.id}
+          canEdit={me.permissions.includes("businesses.write")}
           onBack={() => setView({ name: "customers" })}
           onOpenInvoice={(id) => setView({ name: "invoice", id })}
+          onOpenSlip={(id) => setView({ name: "slip", id })}
         />
       )}
       {view?.name === "invoice" && (
@@ -795,9 +799,11 @@ function QuoteInbox({
 
 function CustomerList({
   token,
+  canAdd,
   onOpen,
 }: {
   token: string;
+  canAdd: boolean;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
@@ -826,84 +832,88 @@ function CustomerList({
         }
       />
 
-      <div className="adm-split adm-split--list">
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-customer"
-        >
-          <h2 className="admin-card__title" id="new-customer">
-            Add a customer
-          </h2>
-          <div className="admin-grid-2">
-            <Input
-              label="Name"
-              value={form.name}
-              onChange={set("name")}
-              required
-            />
-            <Input
-              label="Company"
-              value={form.company}
-              onChange={set("company")}
-            />
-            <Input
-              label="Contact"
-              value={form.contact}
-              onChange={set("contact")}
-            />
-            <Input
-              label="Phone"
-              value={form.phone}
-              onChange={set("phone")}
-              inputMode="tel"
-            />
-            <Input
-              label="Email"
-              value={form.email}
-              onChange={set("email")}
-              inputMode="email"
-            />
-            <Input
-              label="Address"
-              value={form.address}
-              onChange={set("address")}
-            />
-          </div>
-          <div className="admin-actions">
-            <Button
-              onClick={async () => {
-                setError("");
-                try {
-                  await create({ token, ...form });
-                  setForm({
-                    name: "",
-                    company: "",
-                    contact: "",
-                    phone: "",
-                    email: "",
-                    address: "",
-                  });
-                } catch {
-                  setError("A customer needs at least a name.");
-                }
-              }}
-            >
-              <Icon name="plus" /> Save customer
-            </Button>
-          </div>
-          {error ? (
-            <p className="admin-gate__error" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </section>
+      <div className={canAdd ? "adm-split adm-split--list" : "adm-stack"}>
+        {canAdd ? (
+          <section
+            className="admin-card adm-split__side"
+            aria-labelledby="new-customer"
+          >
+            <h2 className="admin-card__title" id="new-customer">
+              Add a customer
+            </h2>
+            <div className="admin-grid-2">
+              <Input
+                label="Name"
+                value={form.name}
+                onChange={set("name")}
+                required
+              />
+              <Input
+                label="Company"
+                value={form.company}
+                onChange={set("company")}
+              />
+              <Input
+                label="Contact"
+                value={form.contact}
+                onChange={set("contact")}
+              />
+              <Input
+                label="Phone"
+                value={form.phone}
+                onChange={set("phone")}
+                inputMode="tel"
+              />
+              <Input
+                label="Email"
+                value={form.email}
+                onChange={set("email")}
+                inputMode="email"
+              />
+              <Input
+                label="Address"
+                value={form.address}
+                onChange={set("address")}
+              />
+            </div>
+            <div className="admin-actions">
+              <Button
+                onClick={async () => {
+                  setError("");
+                  try {
+                    await create({ token, ...form });
+                    setForm({
+                      name: "",
+                      company: "",
+                      contact: "",
+                      phone: "",
+                      email: "",
+                      address: "",
+                    });
+                  } catch {
+                    setError("A customer needs at least a name.");
+                  }
+                }}
+              >
+                <Icon name="plus" /> Save customer
+              </Button>
+            </div>
+            {error ? (
+              <p className="admin-gate__error" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <div className="adm-split__main">
           {customers === undefined ? (
             <LoadingState />
           ) : customers.length === 0 ? (
             <EmptyState title="No customers saved yet">
-              Add one with the form, or save one straight from a quote request.
+              {canAdd
+                ? "Add one with the form, or save one straight from a quote request."
+                : "Customers appear here once someone with edit access adds them."}
             </EmptyState>
           ) : (
             <div className="admin-list">
@@ -933,105 +943,6 @@ function CustomerList({
         </div>
       </div>
     </>
-  );
-}
-
-function CustomerDetail({
-  token,
-  id,
-  onBack,
-  onOpenInvoice,
-}: {
-  token: string;
-  id: Id<"customers">;
-  onBack: () => void;
-  onOpenInvoice: (id: Id<"invoices">) => void;
-}) {
-  const summary = useQuery(api.customers.summary, { token, id });
-  // Read once per mount: "overdue" only has to be right to the day.
-  const [now] = useState(() => Date.now());
-  const invoices = useQuery(api.invoices.listForCustomer, {
-    token,
-    customerId: id,
-  });
-
-  if (summary === undefined) return <LoadingState rows={4} />;
-
-  return (
-    <>
-      <PageHeader
-        back={{ label: "All customers", onClick: onBack }}
-        title={summary.customer.name}
-        meta={summary.customer.company}
-        aside={
-          <span className="adm-figure">
-            <Money cents={summary.billedCents} /> billed
-          </span>
-        }
-      />
-
-      {customerDetails(summary.customer).length === 0 ? (
-        <p className="admin-note">No contact details saved.</p>
-      ) : (
-        <TitleBlock
-          label="Customer details"
-          cells={customerDetails(summary.customer)}
-        />
-      )}
-
-      <div className="adm-stack">
-        <h2 className="adm-section-title">Invoices</h2>
-        {invoices === undefined ? (
-          <LoadingState />
-        ) : invoices.length === 0 ? (
-          <EmptyState title="Nothing billed to this customer yet" />
-        ) : (
-          <div className="admin-list admin-list--invoices">
-            {invoices.map((invoice) => (
-              <button
-                key={invoice._id}
-                type="button"
-                className="admin-row"
-                onClick={() => onOpenInvoice(invoice._id)}
-              >
-                <span className="admin-row__id">{invoice.number}</span>
-                <span className="admin-row__main">
-                  <span className="admin-row__meta">
-                    Issued {formatDay(invoice.issuedAt)}
-                  </span>
-                </span>
-                <span className="admin-row__amount">
-                  <Money cents={invoice.totals.balanceCents} />
-                </span>
-                <StatusMark status={shownStatus(invoice, now)} />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
-/** A customer's contact details as title-block cells, blanks left out. The
- * long ones (email, address) get a wide cell. */
-function customerDetails(customer: {
-  company?: string;
-  contact?: string;
-  phone?: string;
-  email?: string;
-  address?: string;
-}): { label: string; value: string; wide?: boolean }[] {
-  const rows: { label: string; value?: string; wide?: boolean }[] = [
-    { label: "Company", value: customer.company },
-    { label: "Contact", value: customer.contact },
-    { label: "Phone", value: customer.phone },
-    { label: "Email", value: customer.email, wide: true },
-    { label: "Address", value: customer.address, wide: true },
-  ];
-  return rows.filter(
-    (row): row is { label: string; value: string; wide?: boolean } =>
-      Boolean(row.value),
   );
 }
 

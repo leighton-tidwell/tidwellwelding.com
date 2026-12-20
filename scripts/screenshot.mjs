@@ -3,10 +3,11 @@
 //   make screenshot URL=/quote            desktop
 //   make screenshot URL=/quote VIEWPORT=phone
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
-//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Quotes,/^Q-/"
+//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Dale Bishop/"
 //   make screenshot URL=/admin ADMIN=1 AS=hr   signed in as a seeded staff role
-//     SCHEME picks the color scheme; CLICK presses buttons by accessible name,
-//     in order, to reach a view with no URL of its own (/.../ is a regex).
+//     SCHEME picks the color scheme. CLICK clicks each step in order, to reach
+//     a view with no URL of its own: a button with that accessible name, else
+//     that exact text. /.../ matches a button's name as a regex.
 // Starts `next dev` if nothing is serving WEB_PORT, and stops it afterwards.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -32,11 +33,13 @@ const account = {
 };
 const SESSION_FILE = `.screenshots/.admin-session${as ? `-${as}` : ""}`;
 const dark = process.env.SCHEME === "dark";
-const clicks = (process.env.CLICK || "").split(",").filter(Boolean);
-const buttonName = (name) =>
-  name.startsWith("/") && name.endsWith("/")
-    ? new RegExp(name.slice(1, -1))
-    : name;
+const clicks = (process.env.CLICK || "").split("|").filter(Boolean);
+const target = (page, step) =>
+  step.startsWith("/") && step.endsWith("/")
+    ? page.getByRole("button", { name: new RegExp(step.slice(1, -1)) })
+    : page
+        .getByRole("button", { name: step, exact: true })
+        .or(page.getByText(step, { exact: true }));
 
 const serving = () =>
   fetch(base).then(
@@ -113,14 +116,13 @@ try {
     }
   }
   await page.goto(`${base}${route}`, { waitUntil: "networkidle" });
-  for (const name of clicks) {
-    await page
-      .getByRole("button", { name: buttonName(name), exact: true })
-      .first()
-      .click();
-    await page.waitForLoadState("networkidle");
-    // Convex answers over a websocket, which networkidle does not see.
-    await page.waitForTimeout(800);
+  for (const step of clicks) {
+    await target(page, step).first().click();
+    // Convex data arrives over a websocket, which networkidle can't see; the
+    // admin screens say "Loading…" until it lands.
+    await page.getByText("Loading…").first().waitFor({ state: "hidden" });
+    // Let the shell's screen-enter transition finish before the capture.
+    await page.waitForTimeout(300);
   }
   mkdirSync(".screenshots", { recursive: true });
   const slug =

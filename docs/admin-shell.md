@@ -101,7 +101,7 @@ the business's state and never says "you".
 
 ## Screenshots
 
-`make screenshot` takes `SCHEME=dark` and `CLICK="Quotes,/Jesse Ward/"`
+`make screenshot` takes `SCHEME=dark` and `CLICK="Quotes|/Jesse Ward/"`
 (buttons to press, in order, by accessible name; `/.../` is a regex) to reach
 a console view that has no URL of its own. It reuses one signed-in session, so
 a batch of shots does not trip the login rate limit.

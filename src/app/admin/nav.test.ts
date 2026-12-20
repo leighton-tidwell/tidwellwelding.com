@@ -53,8 +53,12 @@ describe("visibleSections", () => {
     ]);
   });
 
-  it("gives HR only People, with no money screens", () => {
-    expect(labelsFor("hr")).toEqual(["People"]);
+  it("gives HR customers and People, with no money screens", () => {
+    expect(labelsFor("hr")).toEqual(["Customers", "People"]);
+  });
+
+  it("gives a manager customers, whose pages leave money out", () => {
+    expect(labelsFor("manager")).toEqual(["Customers"]);
   });
 
   it("gives an employee no section until jobs and time ship", () => {
