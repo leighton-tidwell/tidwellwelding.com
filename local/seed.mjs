@@ -27,6 +27,7 @@ import {
   PACKING_SLIPS,
   PAST_WEEKS,
   PAY_RATES,
+  PEOPLE,
   QUOTES,
 } from "./seed-data.mjs";
 
@@ -132,6 +133,33 @@ for (const { supervisor, ...person } of STAFF) {
   });
 }
 const { token } = await mutation("auth:login", owner);
+
+// The People screen's other states (local/seed-data.mjs).
+const userId = { ...staffIds };
+for (const { supervisor, ...person } of PEOPLE.invited) {
+  const supervisorId = supervisor ? userId[supervisor] : undefined;
+  userId[person.email] = await mutation("auth:createAdminUser", {
+    ...person,
+    supervisorId,
+  });
+  await mutation("auth:issueSetupToken", { userId: userId[person.email] });
+}
+for (const person of PEOPLE.deactivated) {
+  userId[person.email] = await account(person);
+  await mutation("people:setActive", {
+    token,
+    userId: userId[person.email],
+    active: false,
+  });
+}
+for (const { user, expiresInDays, ...rule } of PEOPLE.overrides) {
+  await mutation("people:setOverride", {
+    token,
+    userId: userId[user],
+    ...rule,
+    expiresAt: expiresInDays ? now + expiresInDays * DAY : undefined,
+  });
+}
 
 await mutation("settings:setLaborRate", { rate: 95 });
 

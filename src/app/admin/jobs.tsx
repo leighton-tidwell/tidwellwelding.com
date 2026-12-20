@@ -4,7 +4,6 @@ import { useMutation, useQuery } from "convex/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
-import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -13,6 +12,18 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
+import { formatDay, shownStatus } from "./figures";
+import { monogram } from "./monogram";
+import {
+  countOf,
+  EmptyState,
+  LoadingState,
+  Money,
+  PageHeader,
+  StatStrip,
+  StatusMark,
+  TitleBlock,
+} from "./shell";
 import { JobHours } from "./time-clock";
 
 /**
@@ -22,11 +33,11 @@ import { JobHours } from "./time-clock";
  * as null and are simply not drawn.
  */
 
-const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-US");
-
-function JobStatusPill({ status }: { status: JobStatus }) {
+/** A job's status as a mark, with its label rather than the stored value
+ * (in_progress reads "In progress"). */
+function JobStatusMark({ status }: { status: JobStatus }) {
   return (
-    <span className={`admin-status admin-status--job-${status}`}>
+    <span className={`adm-status adm-status--job-${status}`}>
       {JOB_STATUS_LABELS[status]}
     </span>
   );
@@ -57,75 +68,99 @@ export function JobList({
     (j) => status === "" || j.status === status,
   );
 
+  const live = (counts.won ?? 0) + (counts.in_progress ?? 0);
+  const open = (counts.lead ?? 0) + (counts.quoted ?? 0);
+  const list =
+    jobs === undefined ? (
+      <LoadingState />
+    ) : jobs.length === 0 ? (
+      <EmptyState title="No jobs yet">
+        {canCreate
+          ? "Start one with the form, or save a quote request to a customer."
+          : "Jobs this account is put on show up here."}
+      </EmptyState>
+    ) : (
+      <>
+        {/* biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the flex row. */}
+        <div
+          className="admin-filters"
+          role="group"
+          aria-label="Filter by status"
+        >
+          <button
+            type="button"
+            className={`admin-filter${status === "" ? " admin-filter--on" : ""}`}
+            aria-pressed={status === ""}
+            onClick={() => setStatus("")}
+          >
+            All <span className="admin-filter__count">{jobs.length}</span>
+          </button>
+          {JOB_STATUSES.filter((s) => counts[s]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={`admin-filter${status === s ? " admin-filter--on" : ""}`}
+              aria-pressed={status === s}
+              onClick={() => setStatus(s)}
+            >
+              {JOB_STATUS_LABELS[s]}{" "}
+              <span className="admin-filter__count">{counts[s]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="admin-list admin-list--jobs">
+          {shown.map((job) => (
+            <button
+              key={job._id}
+              type="button"
+              className="admin-row"
+              onClick={() => onOpen(job._id)}
+            >
+              <span className="admin-row__id">{job.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{job.title}</span>
+                <span className="admin-row__meta">
+                  {job.businessName}
+                  {job.crew.length > 0
+                    ? ` · ${job.crew.join(", ")}`
+                    : " · No crew"}
+                </span>
+              </span>
+              <JobStatusMark status={job.status} />
+            </button>
+          ))}
+        </div>
+      </>
+    );
+
   return (
     <>
-      <div className="admin-head">
-        <div>
-          <h1 className="admin-title">Jobs</h1>
+      <PageHeader
+        title="Jobs"
+        meta={
+          jobs === undefined || jobs.length === 0
+            ? canCreate
+              ? "Every job the shop is on."
+              : "The jobs this account can see."
+            : countOf(jobs.length, "job")
+        }
+      />
+      {jobs !== undefined && jobs.length > 0 ? (
+        <StatStrip
+          stats={[
+            { label: "Won or under way", value: live },
+            { label: "Leads and quoted", value: open },
+            { label: "All jobs", value: jobs.length },
+          ]}
+        />
+      ) : null}
+      {canCreate ? (
+        <div className="adm-split adm-split--list">
+          <NewJob token={token} onCreated={onOpen} />
+          <div className="adm-split__main">{list}</div>
         </div>
-      </div>
-
-      {canCreate ? <NewJob token={token} onCreated={onOpen} /> : null}
-
-      {jobs === undefined ? (
-        <p className="admin-note">Loading…</p>
-      ) : jobs.length === 0 ? (
-        <p className="admin-empty">
-          {canCreate
-            ? "No jobs yet. Start one above, or save a quote request to a customer."
-            : "No jobs assigned yet."}
-        </p>
       ) : (
-        <>
-          {/* biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the flex row. */}
-          <div
-            className="admin-filters"
-            role="group"
-            aria-label="Filter by status"
-          >
-            <button
-              type="button"
-              className={`admin-filter${status === "" ? " admin-filter--on" : ""}`}
-              aria-pressed={status === ""}
-              onClick={() => setStatus("")}
-            >
-              All <span className="admin-filter__count">{jobs.length}</span>
-            </button>
-            {JOB_STATUSES.filter((s) => counts[s]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                className={`admin-filter${status === s ? " admin-filter--on" : ""}`}
-                aria-pressed={status === s}
-                onClick={() => setStatus(s)}
-              >
-                {JOB_STATUS_LABELS[s]}{" "}
-                <span className="admin-filter__count">{counts[s]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="admin-list">
-            {shown.map((job) => (
-              <button
-                key={job._id}
-                type="button"
-                className="admin-row"
-                onClick={() => onOpen(job._id)}
-              >
-                <span className="admin-row__main">
-                  <span className="admin-row__title">{job.title}</span>
-                  <span className="admin-row__meta">
-                    {job.number} · {job.businessName}
-                    {job.crew.length > 0
-                      ? ` · ${job.crew.join(", ")}`
-                      : " · No crew"}
-                  </span>
-                </span>
-                <JobStatusPill status={job.status} />
-              </button>
-            ))}
-          </div>
-        </>
+        list
       )}
     </>
   );
@@ -165,14 +200,17 @@ function NewJob({
 
   return (
     <form
-      className="admin-card"
+      className="admin-card adm-split__side"
+      aria-labelledby="new-job"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <h2 className="admin-card__title">New job</h2>
-      <div className="admin-grid-2">
+      <h2 className="admin-card__title" id="new-job">
+        Start a job
+      </h2>
+      <div className="admin-fields">
         <Select
           label="Business"
           placeholder="Pick a business"
@@ -187,7 +225,7 @@ function NewJob({
       <div className="admin-actions">
         <Button
           type="submit"
-          size="sm"
+          block
           disabled={!businessId || title.trim() === "" || busy}
         >
           <Icon name="plus" /> Start job
@@ -235,171 +273,176 @@ export function JobDetail({
   const page = useQuery(api.jobs.get, { token, id });
   const [editing, setEditing] = useState(false);
 
-  const back = (
-    <div className="admin-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-      <Button variant="quiet" size="sm" onClick={onBack}>
-        <Icon name="arrow-left" /> All jobs
-      </Button>
-    </div>
-  );
-  if (page === undefined) return <p className="admin-note">Loading…</p>;
+  const back = { label: "All jobs", onClick: onBack };
+  if (page === undefined) return <LoadingState rows={4} />;
   if (page === null)
     return (
       <>
-        {back}
-        <p className="admin-empty">That job no longer exists.</p>
+        <PageHeader back={back} title="Job" />
+        <EmptyState title="That job no longer exists" />
       </>
     );
 
   const { job, business, manager, quote, can } = page;
+  const businessName =
+    can.openBusiness && business ? (
+      <button
+        type="button"
+        className="admin-linkish"
+        onClick={() => onOpenCustomer(business.customerId)}
+      >
+        {business.name}
+      </button>
+    ) : (
+      (business?.name ?? "(deleted business)")
+    );
 
   return (
     <>
-      {back}
-      <div className="admin-head">
-        <div>
-          <p className="admin-eyebrow">
-            {job.number} ·{" "}
-            {can.openBusiness && business ? (
-              <button
-                type="button"
-                className="admin-linkish"
-                onClick={() => onOpenCustomer(business.customerId)}
-              >
-                {business.name}
-              </button>
-            ) : (
-              (business?.name ?? "(deleted business)")
-            )}
-          </p>
-          <h1 className="admin-title">{job.title}</h1>
-        </div>
-        <span className="admin-actions" style={{ marginTop: 0 }}>
-          <JobStatusPill status={job.status} />
-        </span>
-      </div>
-
-      {editing && page.contacts ? (
-        <EditJob
-          key={job.updatedAt}
-          token={token}
-          job={job}
-          contacts={page.contacts}
-          onDone={() => setEditing(false)}
-        />
-      ) : (
-        <div className="admin-card">
-          <h2 className="admin-card__title">Job</h2>
-          <div className="admin-fields">
-            <Field label="Manager">{manager?.name ?? "Not set"}</Field>
-            <Field label="Site">{job.siteAddress ?? "Not set"}</Field>
-            <Field label="PO">{job.po ?? "None"}</Field>
-            <Field label="Dates">
-              {job.startsAt
-                ? `Starts ${dateOf(job.startsAt)}`
-                : "No start date"}
-              {job.dueAt ? ` · Due ${dateOf(job.dueAt)}` : ""}
-            </Field>
-          </div>
-          {can.edit ? (
-            <div className="admin-actions">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setEditing(true)}
-              >
-                Edit job
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      )}
-
-      <div className="admin-card">
-        <h2 className="admin-card__title">Scope of work</h2>
-        {job.scope ? (
-          <p className="admin-quote-desc">{job.scope}</p>
-        ) : (
-          <p className="admin-note">No scope written down yet.</p>
-        )}
-      </div>
-
-      <ContactCard page={page} />
-      <CrewCard token={token} page={page} />
-
-      <JobHours token={token} jobId={page.job._id} />
-
-      {quote ? (
-        <div className="admin-card">
-          <h2 className="admin-card__title">Quote request</h2>
-          <div className="admin-fields">
-            <Field label="Request">{quote.requestId}</Field>
-            <Field label="Type">{quote.jobType}</Field>
-          </div>
-          <p className="admin-quote-desc" style={{ marginTop: 12 }}>
-            {quote.jobDesc}
-          </p>
-          {can.openQuote ? (
-            <div className="admin-actions">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onOpenQuote(quote._id)}
-              >
-                Open request
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {page.invoices !== null ? (
-        <InvoicesSection
-          token={token}
-          page={page}
-          canCreate={can.bill}
-          onOpenInvoice={onOpenInvoice}
-        />
-      ) : null}
-      <SlipsSection
-        token={token}
-        page={page}
-        canCreate={can.edit}
-        canOpen={can.openSlips}
-        onOpenSlip={onOpenSlip}
+      <PageHeader
+        back={back}
+        title={job.title}
+        meta={businessName}
+        aside={<JobStatusMark status={job.status} />}
+      />
+      <TitleBlock
+        label="Job particulars"
+        cells={[
+          { label: "Job", value: job.number, mono: true },
+          { label: "Manager", value: manager?.name ?? "Not set" },
+          {
+            label: "Starts",
+            value: job.startsAt ? formatDay(job.startsAt) : "Not set",
+          },
+          {
+            label: "Due",
+            value: job.dueAt ? formatDay(job.dueAt) : "Not set",
+          },
+          { label: "PO", value: job.po ?? "None", mono: Boolean(job.po) },
+          { label: "Site", value: job.siteAddress ?? "Not set", wide: true },
+        ]}
       />
 
-      {page.contactHistory.length > 0 ? (
-        <div className="admin-card">
-          <h2 className="admin-card__title">Contact history</h2>
-          <ul className="admin-list">
-            {page.contactHistory.map((row) => (
-              <li key={row._id} className="admin-row">
-                <span className="admin-row__main">
-                  <span className="admin-row__title">
-                    {row.from ? `${row.from} → ` : "Set to "}
-                    {row.to ?? "nobody"}
-                  </span>
-                  <span className="admin-row__meta">
-                    {dateOf(row.changedAt)} · {row.changedBy ?? "Imported"}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
+      {/* The contact comes first in the markup so a phone shows who to call
+          before the scope and crew; from 1100px the grid puts it beside. */}
+      <div className="adm-split">
+        <ContactCard
+          token={token}
+          page={page}
+          canEdit={can.edit && !editing}
+          onEdit={() => setEditing(true)}
+        />
+        <div className="adm-split__main">
+          {editing && page.contacts ? (
+            <EditJob
+              key={job.updatedAt}
+              token={token}
+              job={job}
+              contacts={page.contacts}
+              onDone={() => setEditing(false)}
+            />
+          ) : null}
+
+          <section className="admin-card" aria-labelledby="job-scope">
+            <h2 className="admin-card__title" id="job-scope">
+              Scope of work
+            </h2>
+            {job.scope ? (
+              <p className="admin-quote-desc">{job.scope}</p>
+            ) : (
+              <p className="admin-note">No scope written down yet.</p>
+            )}
+          </section>
+
+          <CrewCard token={token} page={page} />
+
+          {page.invoices !== null ? (
+            <InvoicesSection
+              token={token}
+              page={page}
+              canCreate={can.bill}
+              onOpenInvoice={onOpenInvoice}
+            />
+          ) : null}
+          <SlipsSection
+            token={token}
+            page={page}
+            canCreate={can.edit}
+            canOpen={can.openSlips}
+            onOpenSlip={onOpenSlip}
+          />
+
+          {quote ? (
+            <section className="admin-card" aria-labelledby="job-quote">
+              <h2 className="admin-card__title" id="job-quote">
+                Quote request
+              </h2>
+              <div className="admin-fields">
+                <Field label="Request">{quote.requestId}</Field>
+                <Field label="Type">{quote.jobType}</Field>
+              </div>
+              <p className="admin-quote-desc adm-job-quote">{quote.jobDesc}</p>
+              {can.openQuote ? (
+                <div className="admin-actions">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onOpenQuote(quote._id)}
+                  >
+                    Open request
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {page.contactHistory.length > 0 ? (
+            <section className="admin-card" aria-labelledby="job-history">
+              <h2 className="admin-card__title" id="job-history">
+                Contact history
+              </h2>
+              <ol className="adm-history">
+                {page.contactHistory.map((row) => (
+                  <li key={row._id} className="adm-history__item">
+                    <span className="adm-history__change">
+                      {row.from ? `${row.from} → ` : "Set to "}
+                      {row.to ?? "nobody"}
+                    </span>
+                    <span className="adm-history__meta">
+                      {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </>
   );
 }
 
-function ContactCard({ page }: { page: Page }) {
+/** The side panel: who to call on site, the job's hours, and its edit
+ * button. */
+function ContactCard({
+  token,
+  page,
+  canEdit,
+  onEdit,
+}: {
+  token: string;
+  page: Page;
+  canEdit: boolean;
+  onEdit: () => void;
+}) {
   const c = page.contact;
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Site contact</h2>
+    <aside className="adm-split__side admin-card" aria-labelledby="job-contact">
+      <h2 className="admin-card__title" id="job-contact">
+        Site contact
+      </h2>
       {c ? (
-        <div className="admin-fields">
+        <div className="admin-fields admin-fields--stack">
           <Field label="Name">
             {c.name}
             {c.title ? ` · ${c.title}` : ""}
@@ -420,7 +463,15 @@ function ContactCard({ page }: { page: Page }) {
       ) : (
         <p className="admin-note">No contact pinned to this job.</p>
       )}
-    </div>
+      <JobHours token={token} jobId={page.job._id} />
+      {canEdit ? (
+        <div className="admin-actions admin-actions--stack">
+          <Button variant="secondary" block onClick={onEdit}>
+            Edit job
+          </Button>
+        </div>
+      ) : null}
+    </aside>
   );
 }
 
@@ -428,19 +479,24 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
   const { crew, pastCrew, can } = page;
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Crew</h2>
+    <section className="admin-card" aria-labelledby="job-crew">
+      <h2 className="admin-card__title" id="job-crew">
+        Crew
+      </h2>
       {crew.length === 0 ? (
         <p className="admin-note">Nobody is on this job.</p>
       ) : (
-        <ul className="admin-list">
+        <ul className="admin-list admin-list--contacts">
           {crew.map((row) => (
             <li key={row._id} className="admin-row">
+              <span className="admin-row__avatar" aria-hidden="true">
+                {monogram(row.name)}
+              </span>
               <span className="admin-row__main">
                 <span className="admin-row__title">{row.name}</span>
                 <span className="admin-row__meta">
                   {row.title ? `${row.title} · ` : ""}On since{" "}
-                  {dateOf(row.from)}
+                  {formatDay(row.from)}
                   {row.assignedByName ? ` · by ${row.assignedByName}` : ""}
                 </span>
               </span>
@@ -462,24 +518,20 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
       {can.assign ? <AssignCrew token={token} jobId={page.job._id} /> : null}
       {pastCrew.length > 0 ? (
         <>
-          <h3 className="admin-card__title" style={{ marginTop: 18 }}>
-            Past crew
-          </h3>
-          <ul className="admin-list">
+          <h3 className="adm-subhead">Past crew</h3>
+          <ol className="adm-history">
             {pastCrew.map((row) => (
-              <li key={row._id} className="admin-row">
-                <span className="admin-row__main">
-                  <span className="admin-row__title">{row.name}</span>
-                  <span className="admin-row__meta">
-                    {dateOf(row.from)} to {row.to ? dateOf(row.to) : "now"}
-                  </span>
+              <li key={row._id} className="adm-history__item">
+                <span className="adm-history__change">{row.name}</span>
+                <span className="adm-history__meta">
+                  {formatDay(row.from)} to {row.to ? formatDay(row.to) : "now"}
                 </span>
               </li>
             ))}
-          </ul>
+          </ol>
         </>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -491,8 +543,7 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
   if (!people || people.length === 0) return null;
   return (
     <form
-      className="admin-grid-2"
-      style={{ marginTop: 12, alignItems: "end" }}
+      className="adm-assign"
       onSubmit={(event) => {
         event.preventDefault();
         if (!userId) return;
@@ -514,11 +565,9 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
         value={userId}
         onChange={setUserId}
       />
-      <div className="admin-actions" style={{ marginTop: 0 }}>
-        <Button type="submit" size="sm" disabled={!userId}>
-          <Icon name="plus" /> Assign
-        </Button>
-      </div>
+      <Button type="submit" variant="secondary" disabled={!userId}>
+        <Icon name="plus" /> Assign
+      </Button>
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
@@ -542,13 +591,17 @@ function InvoicesSection({
   const create = useMutation(api.invoices.create);
   const invoices = page.invoices ?? [];
   const business = page.business;
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Invoices</h2>
+    <section className="adm-stack" aria-labelledby="job-invoices">
+      <h2 className="adm-section-title" id="job-invoices">
+        Invoices
+      </h2>
       {invoices.length === 0 ? (
-        <p className="admin-note">Nothing billed on this job yet.</p>
+        <EmptyState title="Nothing billed on this job yet" />
       ) : (
-        <div className="admin-list">
+        <div className="admin-list admin-list--invoices admin-list--inset">
           {invoices.map((invoice) => (
             <button
               key={invoice._id}
@@ -556,20 +609,18 @@ function InvoicesSection({
               className="admin-row"
               onClick={() => onOpenInvoice(invoice._id)}
             >
+              <span className="admin-row__id">{invoice.number}</span>
               <span className="admin-row__main">
-                <span className="admin-row__title">{invoice.number}</span>
                 <span className="admin-row__meta">
-                  {dateOf(invoice.issuedAt)}
+                  Issued {formatDay(invoice.issuedAt)}
                 </span>
               </span>
-              {invoice.amounts ? (
-                <span className="admin-row__amount">
-                  {formatMoney(invoice.amounts.totalCents)}
-                </span>
-              ) : null}
-              <span className={`admin-status admin-status--${invoice.status}`}>
-                {invoice.status}
+              <span className="admin-row__amount">
+                {invoice.amounts ? (
+                  <Money cents={invoice.amounts.totalCents} />
+                ) : null}
               </span>
+              <StatusMark status={shownStatus(invoice, now)} />
             </button>
           ))}
         </div>
@@ -591,7 +642,7 @@ function InvoicesSection({
           </Button>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -613,23 +664,27 @@ function SlipsSection({
   const slips = page.packingSlips;
   const row = (slip: (typeof slips)[number]) => (
     <>
+      <span className="admin-row__id">{slip.number}</span>
       <span className="admin-row__main">
-        <span className="admin-row__title">{slip.number}</span>
         <span className="admin-row__meta">
-          Shipped {dateOf(slip.shippedAt)}
+          Shipped {formatDay(slip.shippedAt)}
           {slip.shippedVia ? ` · ${slip.shippedVia}` : ""}
         </span>
       </span>
-      {canOpen ? <Icon name="chevron-right" /> : null}
+      {canOpen ? (
+        <Icon name="chevron-right" className="admin-row__chev" />
+      ) : null}
     </>
   );
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Packing slips</h2>
+    <section className="adm-stack" aria-labelledby="job-slips">
+      <h2 className="adm-section-title" id="job-slips">
+        Packing slips
+      </h2>
       {slips.length === 0 ? (
-        <p className="admin-note">Nothing shipped on this job yet.</p>
+        <EmptyState title="Nothing shipped on this job yet" />
       ) : (
-        <div className="admin-list">
+        <div className="admin-list admin-list--slips">
           {slips.map((slip) =>
             canOpen ? (
               <button
@@ -665,7 +720,7 @@ function SlipsSection({
           </Button>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -726,12 +781,15 @@ function EditJob({
   return (
     <form
       className="admin-card"
+      aria-labelledby="job-edit"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <h2 className="admin-card__title">Edit job</h2>
+      <h2 className="admin-card__title" id="job-edit">
+        Edit job
+      </h2>
       <div className="admin-grid-2">
         <Input label="Title" value={form.title} onChange={set("title")} />
         <Select
@@ -786,10 +844,8 @@ function EditJob({
         />
       </div>
       <div className="admin-actions">
-        <Button type="submit" size="sm">
-          Save
-        </Button>
-        <Button variant="quiet" size="sm" onClick={onDone}>
+        <Button type="submit">Save job</Button>
+        <Button variant="quiet" onClick={onDone}>
           Cancel
         </Button>
       </div>

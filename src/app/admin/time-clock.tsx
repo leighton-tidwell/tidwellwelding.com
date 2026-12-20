@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError, type Infer } from "convex/values";
 import { Fragment, useEffect, useState } from "react";
-import { Badge, Button, Icon, Input, Select } from "@/components/ds";
+import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
@@ -17,7 +17,9 @@ import {
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
+import { monogram } from "./monogram";
 import type { Me } from "./people";
+import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 
 /**
  * The time clock: the punch card everyone with time.own sees, and the weekly
@@ -64,16 +66,24 @@ function useMinuteTick(): number {
   return now;
 }
 
+/** A time state in the shell's status-mark style. Tones are styled in
+ * admin.css: working and approved read as settled, a break as neutral, a
+ * reopened week as waiting on someone, a 12-hour shift as needing action. */
+type MarkTone = "working" | "break" | "long" | "approved" | "reopened" | "gps";
+function TimeMark({ tone, children }: { tone: MarkTone; children: string }) {
+  return (
+    <span className={`adm-status adm-status--time-${tone}`}>{children}</span>
+  );
+}
+
 export default function TimeClock({ token, me }: { token: string; me: Me }) {
   const has = (p: Permission) => me.permissions.includes(p);
   return (
     <>
-      <div className="admin-head">
-        <div>
-          <p className="admin-eyebrow">Time</p>
-          <h1 className="admin-title">Time clock</h1>
-        </div>
-      </div>
+      <PageHeader
+        title="Time clock"
+        meta="Hours are kept in shop time. GPS is saved at clock-in and clock-out only."
+      />
       {has("time.own") ? <PunchCard token={token} /> : null}
       {has("time.read.team") || has("time.read.all") ? (
         <Timesheets token={token} me={me} />
@@ -141,9 +151,7 @@ function PunchCard({ token }: { token: string }) {
     }
   };
 
-  if (day === undefined || jobs === undefined) {
-    return <p className="admin-note">Loading…</p>;
-  }
+  if (day === undefined || jobs === undefined) return <LoadingState />;
   const open = day.open;
   const onBreak = open?.kind === "break";
   // What the next punch works on: "" is shop time, otherwise a job's id.
@@ -257,24 +265,20 @@ function PunchCard({ token }: { token: string }) {
           {error}
         </p>
       ) : null}
-      <p className="admin-note">
-        The device's location is saved when clocking in and out, and only then.
-      </p>
 
-      <dl className="time-punch__totals">
-        <div>
-          <dt>Today</dt>
-          <dd>{hoursAndMinutes(day.todayWorkedMinutes)}</dd>
-        </div>
-        <div>
-          <dt>Breaks today</dt>
-          <dd>{hoursAndMinutes(day.todayBreakMinutes)}</dd>
-        </div>
-        <div>
-          <dt>This week</dt>
-          <dd>{hoursAndMinutes(day.weekWorkedMinutes)}</dd>
-        </div>
-      </dl>
+      <StatStrip
+        stats={[
+          { label: "Today", value: hoursAndMinutes(day.todayWorkedMinutes) },
+          {
+            label: "Breaks today",
+            value: hoursAndMinutes(day.todayBreakMinutes),
+          },
+          {
+            label: "This week",
+            value: hoursAndMinutes(day.weekWorkedMinutes),
+          },
+        ]}
+      />
     </section>
   );
 }
@@ -302,7 +306,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
 
   return (
     <section aria-label="Timesheets">
-      <div className="admin-head time-week">
+      <div className="time-week">
         <h2 className="admin-card__title">Week of {weekLabel(weekStart)}</h2>
         <div className="admin-actions time-week__nav">
           <Button
@@ -342,9 +346,11 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
       </div>
 
       {team === undefined ? (
-        <p className="admin-note">Loading…</p>
+        <LoadingState />
       ) : team.length === 0 ? (
-        <p className="admin-empty">No one reports here yet.</p>
+        <EmptyState title="No timesheets to show">
+          People appear here once HR sets who reports to whom.
+        </EmptyState>
       ) : (
         <div className="admin-list">
           {team.map((row) => (
@@ -357,22 +363,11 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
                   setOpenId(row.userId === openId ? null : row.userId)
                 }
               >
+                <span className="admin-row__avatar" aria-hidden="true">
+                  {monogram(row.name)}
+                </span>
                 <span className="admin-row__main">
-                  <span className="admin-row__title">
-                    {row.name}{" "}
-                    {row.longOpenShift ? (
-                      <Badge variant="danger">Open over 12h</Badge>
-                    ) : row.now === "working" ? (
-                      <Badge variant="ok">Clocked in</Badge>
-                    ) : row.now === "break" ? (
-                      <Badge variant="idle">On break</Badge>
-                    ) : null}{" "}
-                    {row.approval === "approved" ? (
-                      <Badge variant="accent">Approved</Badge>
-                    ) : row.approval === "reopened" ? (
-                      <Badge variant="warn">Reopened</Badge>
-                    ) : null}
-                  </span>
+                  <span className="admin-row__title">{row.name}</span>
                   <span className="admin-row__meta">
                     {hoursAndMinutes(row.totals.workedMinutes)} worked
                     {row.totals.overtimeMinutes
@@ -383,7 +378,22 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
                       : ""}
                   </span>
                 </span>
+                <span className="admin-row__marks">
+                  {row.longOpenShift ? (
+                    <TimeMark tone="long">Open over 12h</TimeMark>
+                  ) : row.now === "working" ? (
+                    <TimeMark tone="working">Clocked in</TimeMark>
+                  ) : row.now === "break" ? (
+                    <TimeMark tone="break">On break</TimeMark>
+                  ) : null}
+                  {row.approval === "approved" ? (
+                    <TimeMark tone="approved">Approved</TimeMark>
+                  ) : row.approval === "reopened" ? (
+                    <TimeMark tone="reopened">Reopened</TimeMark>
+                  ) : null}
+                </span>
                 <Icon
+                  className="admin-row__chev"
                   name={
                     row.userId === openId ? "chevron-down" : "chevron-right"
                   }
@@ -436,27 +446,27 @@ function PersonWeek({
     }
   };
 
-  if (week === undefined) return <p className="admin-note">Loading…</p>;
+  if (week === undefined) return <LoadingState />;
   const locked = week.approval?.status === "approved";
   // Approving locks the week, so it waits until the week is over.
   const ended = Date.now() >= nextWeekStart(weekStart);
 
   return (
     <section className="admin-card time-person" aria-label="Week detail">
-      <dl className="time-punch__totals">
-        <div>
-          <dt>Regular</dt>
-          <dd>{hoursAndMinutes(week.totals.regularMinutes)}</dd>
-        </div>
-        <div>
-          <dt>Overtime</dt>
-          <dd>{hoursAndMinutes(week.totals.overtimeMinutes)}</dd>
-        </div>
-        <div>
-          <dt>Breaks</dt>
-          <dd>{hoursAndMinutes(week.totals.breakMinutes)}</dd>
-        </div>
-      </dl>
+      <StatStrip
+        stats={[
+          {
+            label: "Regular",
+            value: hoursAndMinutes(week.totals.regularMinutes),
+          },
+          {
+            label: "Overtime",
+            value: hoursAndMinutes(week.totals.overtimeMinutes),
+            tone: week.totals.overtimeMinutes ? "accent" : undefined,
+          },
+          { label: "Breaks", value: hoursAndMinutes(week.totals.breakMinutes) },
+        ]}
+      />
 
       {week.shifts.length ? (
         <ul className="time-entries" aria-label="Shifts">
@@ -501,23 +511,23 @@ function PersonWeek({
                 />
               ) : (
                 <div className="time-entry">
-                  <span>
-                    <Badge
-                      variant={entry.kind === "break" ? "idle" : "default"}
-                    >
-                      {entry.kind === "break"
-                        ? "Break"
-                        : entry.job
-                          ? entry.job.number
-                          : "Shop"}
-                    </Badge>{" "}
+                  <span
+                    className={`time-entry__kind time-entry__kind--${entry.kind}`}
+                  >
+                    {entry.kind === "break"
+                      ? "Break"
+                      : entry.job
+                        ? entry.job.number
+                        : "Shop"}
+                  </span>
+                  <span className="time-entry__what">
                     {entry.job ? (
-                      <span className="time-entry__job">
-                        {entry.job.title}{" "}
-                      </span>
+                      <span className="time-entry__job">{entry.job.title}</span>
                     ) : null}
-                    {dayTime.format(entry.startedAt)} –{" "}
-                    {entry.endedAt ? clock.format(entry.endedAt) : "now"}
+                    <span className="time-entry__when">
+                      {dayTime.format(entry.startedAt)} –{" "}
+                      {entry.endedAt ? clock.format(entry.endedAt) : "now"}
+                    </span>
                   </span>
                   {canEdit && !locked && entry.endedAt ? (
                     <Button
@@ -537,7 +547,7 @@ function PersonWeek({
 
       {week.edits.length ? (
         <div className="time-edits">
-          <p className="admin-eyebrow">Corrections</p>
+          <h3 className="adm-subhead">Corrections</h3>
           <ul>
             {week.edits.map((edit) => (
               <li key={`${edit.entryId}-${edit.at}`}>
@@ -560,7 +570,9 @@ function PersonWeek({
             <Icon name="check" /> Approve week
           </Button>
         ) : null}
-        {locked ? <Badge variant="accent">Approved and locked</Badge> : null}
+        {locked ? (
+          <TimeMark tone="approved">Approved and locked</TimeMark>
+        ) : null}
       </div>
       {locked && canEdit ? (
         <div className="admin-grid-2">
@@ -586,7 +598,7 @@ function PersonWeek({
       ) : null}
       {week.approvalHistory.length ? (
         <div className="time-edits">
-          <p className="admin-eyebrow">Approval history</p>
+          <h3 className="adm-subhead">Approval history</h3>
           <ul>
             {week.approvalHistory.map((a) => (
               <li key={a.at}>
@@ -619,7 +631,7 @@ type ShiftLocation = Week["shifts"][number]["clockInLocation"];
 /** A punch's location as a map link, or why it is missing. */
 function Where({ location }: { location: ShiftLocation }) {
   if (location === null) return <span>not recorded</span>;
-  if (!location.ok) return <Badge variant="warn">{location.reason}</Badge>;
+  if (!location.ok) return <TimeMark tone="gps">{location.reason}</TimeMark>;
   const q = `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
   return (
     <a
@@ -816,7 +828,7 @@ function PayRates({
 
   return (
     <div className="time-rates">
-      <p className="admin-eyebrow">Pay rate</p>
+      <h3 className="adm-subhead">Pay rate</h3>
       {rates === undefined ? null : rates.length === 0 ? (
         <p className="admin-note">No rate on file.</p>
       ) : (
@@ -858,8 +870,8 @@ function weekLabelDay(ms: number): string {
 }
 
 /**
- * A job's hours by person, for the job page. Only people whose time the
- * viewer may read are listed or counted; the server decides who that is.
+ * A job's hours by person, for the job page's side panel. Only people whose
+ * time the viewer may read are listed or counted; the server decides who.
  */
 export function JobHours({
   token,
@@ -870,12 +882,12 @@ export function JobHours({
 }) {
   const hours = useQuery(api.timeClock.jobHours, { token, jobId });
   return (
-    <div className="admin-card">
-      <h2 className="admin-card__title">Hours</h2>
+    <>
+      <h3 className="adm-subhead">Hours</h3>
       {hours === undefined ? (
-        <p className="admin-note">Loading…</p>
+        <LoadingState rows={2} />
       ) : hours.people.length === 0 ? (
-        <p className="admin-note">No time on this job yet.</p>
+        <p className="admin-note admin-card__lede">No time on this job yet.</p>
       ) : (
         <ul className="time-job-hours">
           {hours.people.map((p) => (
@@ -890,6 +902,6 @@ export function JobHours({
           </li>
         </ul>
       )}
-    </div>
+    </>
   );
 }
