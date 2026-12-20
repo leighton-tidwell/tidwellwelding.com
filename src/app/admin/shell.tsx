@@ -35,7 +35,8 @@ export function AdminShell({
 }: {
   workspace: string;
   sections: readonly Section[];
-  current: SectionId;
+  /** The lit section; none when no section is open to the viewer. */
+  current: SectionId | undefined;
   onNavigate: (id: SectionId) => void;
   onSignOut: () => void;
   /** Changes whenever the screen does, so a failed screen recovers on

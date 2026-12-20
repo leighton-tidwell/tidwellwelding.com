@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
+import {
+  type Permission,
+  ROLE_PERMISSIONS,
+  type Role,
+} from "../../../convex/lib/permissions";
 import { groupSections, type Section, visibleSections } from "./nav";
+
+const labelsFor = (role: Role) => {
+  const held = new Set<Permission>(ROLE_PERMISSIONS[role]);
+  return visibleSections((p) => held.has(p)).map((s) => s.label);
+};
 
 describe("visibleSections", () => {
   it("never shows a reserved section, even to someone allowed everything", () => {
@@ -8,16 +18,15 @@ describe("visibleSections", () => {
     expect(labels).not.toContain("Time");
   });
 
-  it("hides a built section whose permission the user lacks", () => {
+  it("shows a section only when every permission it needs is held", () => {
     const sections: Section[] = [
-      { id: "jobs", label: "Jobs", icon: "wrench", group: "work", ready: true },
       {
-        id: "time",
-        label: "Time",
-        icon: "clock",
-        group: "team",
+        id: "slips",
+        label: "Packing slips",
+        icon: "truck",
+        group: "billing",
         ready: true,
-        permission: "time.approve",
+        needs: ["jobs.read.all", "jobs.write"],
       },
       {
         id: "people",
@@ -25,22 +34,53 @@ describe("visibleSections", () => {
         icon: "users",
         group: "team",
         ready: true,
-        permission: "people.manage",
+        needs: ["users.read"],
       },
     ];
-    const can = (permission: string) => permission === "time.approve";
-    expect(visibleSections(can, sections).map((s) => s.label)).toEqual([
-      "Jobs",
-      "Time",
+    const held = new Set<Permission>(["jobs.read.all", "users.read"]);
+    expect(
+      visibleSections((p) => held.has(p), sections).map((s) => s.label),
+    ).toEqual(["People"]);
+  });
+
+  it("gives the owner every built section", () => {
+    expect(labelsFor("owner")).toEqual([
+      "Quotes",
+      "Invoices",
+      "Packing slips",
+      "Customers",
+      "People",
     ]);
+  });
+
+  it("gives HR only People, with no money screens", () => {
+    expect(labelsFor("hr")).toEqual(["People"]);
+  });
+
+  it("gives an employee no section until jobs and time ship", () => {
+    expect(labelsFor("employee")).toEqual([]);
   });
 });
 
 describe("groupSections", () => {
   it("drops a heading when none of its sections are visible", () => {
     const sections: Section[] = [
-      { id: "jobs", label: "Jobs", icon: "wrench", group: "work", ready: true },
-      { id: "time", label: "Time", icon: "clock", group: "team", ready: true },
+      {
+        id: "jobs",
+        label: "Jobs",
+        icon: "wrench",
+        group: "work",
+        ready: true,
+        needs: [],
+      },
+      {
+        id: "time",
+        label: "Time",
+        icon: "clock",
+        group: "team",
+        ready: true,
+        needs: [],
+      },
     ];
     expect(groupSections(sections).map((g) => g.label)).toEqual([
       "Work",

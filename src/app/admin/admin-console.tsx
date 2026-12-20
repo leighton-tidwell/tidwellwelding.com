@@ -1,7 +1,7 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
@@ -18,9 +18,15 @@ import {
   shownStatus,
 } from "./figures";
 import LineItemEditor, { type EditorLine, emptyLine } from "./line-item-editor";
-import { type SectionId, visibleSections } from "./nav";
+import {
+  groupSections,
+  type Section,
+  type SectionId,
+  visibleSections,
+} from "./nav";
 import NotesField from "./notes-field";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
+import People from "./people";
 import QuoteDetail from "./quote-detail";
 import {
   AdminShell,
@@ -47,7 +53,8 @@ type View =
   | { name: "customer"; id: Id<"customers"> }
   | { name: "invoice"; id: Id<"invoices"> }
   | { name: "slips" }
-  | { name: "slip"; id: Id<"packingSlips"> };
+  | { name: "slip"; id: Id<"packingSlips"> }
+  | { name: "people" };
 
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
@@ -149,6 +156,7 @@ const SECTION_OF: Record<View["name"], SectionId> = {
   customer: "customers",
   slips: "slips",
   slip: "slips",
+  people: "people",
 };
 
 /** Where each section's nav item lands. A section with no screen yet is never
@@ -158,7 +166,19 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   quotes: { name: "quotes" },
   customers: { name: "customers" },
   slips: { name: "slips" },
+  people: { name: "people" },
 };
+
+/** The screen the console opens on: Invoices when the viewer can see it,
+ * since that is the shop's daily screen, otherwise the first section in nav
+ * order. Null when no section is open to this account. */
+function landingView(sections: Section[]): View | null {
+  const ids = groupSections(sections).flatMap((g) =>
+    g.sections.map((s) => s.id),
+  );
+  const id = ids.includes("invoices") ? "invoices" : ids[0];
+  return id ? (HOME_OF[id] ?? null) : null;
+}
 
 function Console({
   token,
@@ -167,34 +187,60 @@ function Console({
   token: string;
   onSignOut: () => void;
 }) {
-  const [view, setView] = useState<View>({ name: "invoices" });
-  const sections = useMemo(() => visibleSections(), []);
+  const me = useQuery(api.people.me, { token });
+  const [picked, setView] = useState<View | null>(null);
+
+  // The session ended under us (deactivated, role changed, expired).
+  useEffect(() => {
+    if (me === null) onSignOut();
+  }, [me, onSignOut]);
+
+  const sections = useMemo(() => {
+    const held = new Set(me?.permissions ?? []);
+    return visibleSections((p) => held.has(p));
+  }, [me]);
+
+  if (!me) return <div className="adm adm-blank" />;
+  const view = picked ?? landingView(sections);
 
   return (
     <AdminShell
       workspace={NAME}
       sections={sections}
-      current={SECTION_OF[view.name]}
+      current={view ? SECTION_OF[view.name] : undefined}
       onNavigate={(id) => {
         const home = HOME_OF[id];
         if (home) setView(home);
       }}
       onSignOut={onSignOut}
-      screenKey={"id" in view ? `${view.name}:${view.id}` : view.name}
+      screenKey={
+        view === null
+          ? "none"
+          : "id" in view
+            ? `${view.name}:${view.id}`
+            : view.name
+      }
     >
-      {view.name === "invoices" && (
+      {view === null && (
+        <EmptyState title="No sections are open to this account yet">
+          Jobs and the time clock are on the way. An owner or HR can change what
+          this account sees under People.
+        </EmptyState>
+      )}
+      {view?.name === "people" && <People token={token} me={me} />}
+      {view?.name === "invoices" && (
         <InvoiceList
           token={token}
           onOpen={(id) => setView({ name: "invoice", id })}
         />
       )}
-      {view.name === "quotes" && (
+      {view?.name === "quotes" && (
         <QuoteList
           token={token}
           onOpen={(id) => setView({ name: "quote", id })}
         />
       )}
-      {view.name === "quote" && (
+      {view?.name === "quote" && (
         <QuoteInbox
           token={token}
           id={view.id}
@@ -203,13 +249,13 @@ function Console({
           onOpenInvoice={(id) => setView({ name: "invoice", id })}
         />
       )}
-      {view.name === "customers" && (
+      {view?.name === "customers" && (
         <CustomerList
           token={token}
           onOpen={(id) => setView({ name: "customer", id })}
         />
       )}
-      {view.name === "customer" && (
+      {view?.name === "customer" && (
         <CustomerDetail
           token={token}
           id={view.id}
@@ -217,7 +263,7 @@ function Console({
           onOpenInvoice={(id) => setView({ name: "invoice", id })}
         />
       )}
-      {view.name === "invoice" && (
+      {view?.name === "invoice" && (
         <InvoiceEditor
           token={token}
           id={view.id}
@@ -226,13 +272,13 @@ function Console({
           onOpenSlip={(id) => setView({ name: "slip", id })}
         />
       )}
-      {view.name === "slips" && (
+      {view?.name === "slips" && (
         <PackingSlipList
           token={token}
           onOpen={(id) => setView({ name: "slip", id })}
         />
       )}
-      {view.name === "slip" && (
+      {view?.name === "slip" && (
         <PackingSlipEditor
           token={token}
           id={view.id}
