@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Seeds a Convex backend with a named owner account and the demo data in
-// local/seed-data.mjs, which covers every state the admin console shows. Goes through the real functions, so the data is shaped
-// exactly like production's. Two targets, and nothing else:
+// local/seed-data.mjs, which covers every state the admin console shows.
+// Goes through the real functions, so the data is shaped exactly like
+// production's. Two targets, and nothing else:
 //
 //   • the LOCAL backend (`make seed`), with the committed local password;
 //   • a PR preview backend (`make seed-preview PR=N`), only through a
@@ -39,7 +40,7 @@ if (previewName) {
   }
   owner = { email: OWNER.email, password };
   mutation = async (name, args) => {
-    const { stdout: out } = await promisify(execFile)(
+    const running = promisify(execFile)(
       "pnpm",
       [
         "exec",
@@ -52,6 +53,8 @@ if (previewName) {
       ],
       { encoding: "utf8" },
     );
+    running.child.stdin?.end(); // nothing to read, so it can never wait on input
+    const { stdout: out } = await running;
     // Piped, `convex run` prints only the return value to stdout, as
     // indented JSON, and nothing at all for null.
     return out.trim() ? JSON.parse(out) : null;
@@ -101,12 +104,18 @@ const { token } = await mutation("auth:login", owner);
 
 await mutation("settings:setLaborRate", { rate: 95 });
 
-// Runs fn over items, a few at a time. Each preview call is a `convex run`
-// process, so one after another would take minutes.
-async function inBatches(items, fn, size = 6) {
+// Runs each over items, a few at a time. Each preview call is a `convex run`
+// process, so one after another would take minutes. A batch always settles
+// before an error is thrown, so no call is left writing as the script exits.
+async function inBatches(items, each, size = 6) {
   const out = [];
   for (let i = 0; i < items.length; i += size) {
-    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+    const settled = await Promise.allSettled(
+      items.slice(i, i + size).map(each),
+    );
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
+    out.push(...settled.map((r) => r.value));
   }
   return out;
 }
@@ -116,7 +125,10 @@ await inBatches(CUSTOMERS, async ({ key, ...c }) => {
   customerId[key] = await mutation("customers:create", { token, ...c });
 });
 
-const invoiceIds = await inBatches(INVOICES, async (inv) => {
+// Oldest first, so the console's newest-first lists come out in issue order.
+const invoicesOldestFirst = [...INVOICES].sort((a, b) => b.daysAgo - a.daysAgo);
+const invoiceId = {};
+await inBatches(invoicesOldestFirst, async (inv) => {
   const issuedAt = now - inv.daysAgo * DAY;
   const id = await mutation("invoices:create", {
     token,
@@ -133,16 +145,18 @@ const invoiceIds = await inBatches(INVOICES, async (inv) => {
     taxRateBasisPoints: inv.taxRateBasisPoints,
     notes: inv.notes,
   });
-  const paymentsCents = inv.paid
-    ? (await query("invoices:get", { token, id })).totals.totalCents
-    : inv.paidCents;
+  const paymentsCents =
+    inv.paidCents ??
+    (inv.status === "paid"
+      ? (await query("invoices:get", { token, id })).totals.totalCents
+      : 0);
   if (paymentsCents) {
     await mutation("invoices:update", { token, id, paymentsCents });
   }
   if (inv.status !== "draft") {
     await mutation("invoices:setStatus", { token, id, status: inv.status });
   }
-  return id;
+  if (inv.key) invoiceId[inv.key] = id;
 });
 
 await inBatches(QUOTES, async ({ followUp, ...quote }) => {
@@ -156,14 +170,9 @@ await inBatches(QUOTES, async ({ followUp, ...quote }) => {
 
 await inBatches(PACKING_SLIPS, async (slip) => {
   if (slip.fromInvoice) {
-    const index = INVOICES.findIndex(
-      (inv) =>
-        inv.customer === slip.fromInvoice.customer &&
-        inv.daysAgo === slip.fromInvoice.daysAgo,
-    );
     await mutation("packingSlips:createFromInvoice", {
       token,
-      invoiceId: invoiceIds[index],
+      invoiceId: invoiceId[slip.fromInvoice],
     });
     return;
   }
@@ -180,10 +189,15 @@ await inBatches(PACKING_SLIPS, async (slip) => {
   }
 });
 
+// Quotes raised into an invoice and billed slips each add one.
+const invoiceCount =
+  INVOICES.length +
+  QUOTES.filter((q) => q.followUp === "invoice").length +
+  PACKING_SLIPS.filter((s) => s.bill).length;
 console.log(
   // Never print a password, not even the committed local one: the same line
   // runs in public Actions logs for previews.
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
-    `${CUSTOMERS.length} customers, ${INVOICES.length + 2} invoices, ` +
+    `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
     `${QUOTES.length} quotes, ${PACKING_SLIPS.length} packing slips`,
 );

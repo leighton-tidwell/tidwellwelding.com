@@ -6,7 +6,7 @@
 //   customers   full details, name only, contact person, long notes, no
 //               invoices, many invoices, a name a new quote collides with
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               past due), paid, overpaid (credit), void; discount, no tax,
+//               due date passed), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, job/PO, two on one day,
 //               raised from a quote, billed from a packing slip, six months
 //               of paid history
@@ -17,7 +17,8 @@
 //               shipping field, notes
 //
 // Not covered: uploaded quote files and generated PDFs need real blobs in
-// storage, and AI chat, contact messages and failed quotes have no admin
+// storage. Quote requests all show as received today, since their created
+// time can't be set. AI chat, contact messages and failed quotes have no admin
 // screen.
 
 const hr = (qty, description, rateCents = 9500) => ({
@@ -143,8 +144,9 @@ export const CUSTOMERS = [
 ];
 
 // daysAgo sets the issue date. dueInDays moves the due date off the issue
-// date (due on receipt is the default). paid: true records full payment;
-// paidCents records a partial or over-payment.
+// date (due on receipt is the default). A paid invoice is paid in full unless
+// paidCents says otherwise; paidCents also records a partial payment. key
+// names an invoice a packing slip is made from.
 export const INVOICES = [
   // Draft with no lines yet: the editor's empty state.
   { customer: "nameOnly", daysAgo: 0, status: "draft", lineItems: [] },
@@ -191,7 +193,7 @@ export const INVOICES = [
       part(1, "lot", "Consumables", 6500),
     ],
   },
-  // Sent and well past its due date.
+  // Sent, and its due date has passed.
   {
     customer: "fwConcrete",
     daysAgo: 47,
@@ -225,7 +227,6 @@ export const INVOICES = [
     customer: "bishop",
     daysAgo: 30,
     status: "paid",
-    paid: true,
     jobPo: "PO-2231",
     lineItems: [
       hr(6, "Excavator bucket ear repair"),
@@ -253,6 +254,7 @@ export const INVOICES = [
   },
   // Every unit on one invoice, taxable and not.
   {
+    key: "lakesideDock",
     customer: "lakeside",
     daysAgo: 5,
     status: "sent",
@@ -287,29 +289,124 @@ export const INVOICES = [
 
 // Six months of paid history, so lists and customer pages have volume.
 const HISTORY_JOBS = [
-  ["bishop", "Trailer deck crossmember replacement", 7, 1, 38000],
-  ["fwConcrete", "Outrigger pad weld repair", 4, 2, 12000],
-  ["acuff", "Hay ring repair, three rings", 5, 3, 9000],
-  ["lakeside", "Boat lift cradle repair", 6, 1, 21000],
-  ["riverbend", "Handrail for front steps", 8, 1, 46000],
-  ["patel", "Trailer fender brackets", 3, 6, 2800],
-  ["ortiz", "Gate latch and hinge repair", 2, 2, 1500],
-  ["keller", "Lawn mower deck patch", 1.5, 1, 2500],
-  ["hood", "Culvert grate fabrication", 7, 2, 31000],
-  ["brazos", "Pipe fence corner posts", 6, 4, 6500],
-  ["bishop", "Forklift fork extension", 4, 2, 17500],
-  ["chen", "Garden trellis, powder-coated", 5, 1, 34000],
-  ["tolar", "Goal post sleeve repair", 3, 2, 4500],
-  ["fwConcrete", "Hopper grate rebuild", 9, 1, 52000],
-  ["acuff", "Feed bunk legs", 4, 8, 1800],
-  ["lakeside", "Fuel dock ladder", 5, 1, 28000],
+  {
+    customer: "bishop",
+    job: "Trailer deck crossmember replacement",
+    hours: 7,
+    qty: 1,
+    rateCents: 38000,
+  },
+  {
+    customer: "fwConcrete",
+    job: "Outrigger pad weld repair",
+    hours: 4,
+    qty: 2,
+    rateCents: 12000,
+  },
+  {
+    customer: "acuff",
+    job: "Hay ring repair, three rings",
+    hours: 5,
+    qty: 3,
+    rateCents: 9000,
+  },
+  {
+    customer: "lakeside",
+    job: "Boat lift cradle repair",
+    hours: 6,
+    qty: 1,
+    rateCents: 21000,
+  },
+  {
+    customer: "riverbend",
+    job: "Handrail for front steps",
+    hours: 8,
+    qty: 1,
+    rateCents: 46000,
+  },
+  {
+    customer: "patel",
+    job: "Trailer fender brackets",
+    hours: 3,
+    qty: 6,
+    rateCents: 2800,
+  },
+  {
+    customer: "ortiz",
+    job: "Gate latch and hinge repair",
+    hours: 2,
+    qty: 2,
+    rateCents: 1500,
+  },
+  {
+    customer: "keller",
+    job: "Lawn mower deck patch",
+    hours: 1.5,
+    qty: 1,
+    rateCents: 2500,
+  },
+  {
+    customer: "hood",
+    job: "Culvert grate fabrication",
+    hours: 7,
+    qty: 2,
+    rateCents: 31000,
+  },
+  {
+    customer: "brazos",
+    job: "Pipe fence corner posts",
+    hours: 6,
+    qty: 4,
+    rateCents: 6500,
+  },
+  {
+    customer: "bishop",
+    job: "Forklift fork extension",
+    hours: 4,
+    qty: 2,
+    rateCents: 17500,
+  },
+  {
+    customer: "chen",
+    job: "Garden trellis, powder-coated",
+    hours: 5,
+    qty: 1,
+    rateCents: 34000,
+  },
+  {
+    customer: "tolar",
+    job: "Goal post sleeve repair",
+    hours: 3,
+    qty: 2,
+    rateCents: 4500,
+  },
+  {
+    customer: "fwConcrete",
+    job: "Hopper grate rebuild",
+    hours: 9,
+    qty: 1,
+    rateCents: 52000,
+  },
+  {
+    customer: "acuff",
+    job: "Feed bunk legs",
+    hours: 4,
+    qty: 8,
+    rateCents: 1800,
+  },
+  {
+    customer: "lakeside",
+    job: "Fuel dock ladder",
+    hours: 5,
+    qty: 1,
+    rateCents: 28000,
+  },
 ];
-HISTORY_JOBS.forEach(([customer, job, hours, qty, rateCents], i) => {
+HISTORY_JOBS.forEach(({ customer, job, hours, qty, rateCents }, i) => {
   INVOICES.push({
     customer,
     daysAgo: 40 + i * 9,
     status: "paid",
-    paid: true,
     lineItems: [hr(hours, job), part(qty, "ea", "Material", rateCents)],
   });
 });
@@ -542,7 +639,7 @@ export const PACKING_SLIPS = [
     },
   },
   // From an invoice: hourly lines stay behind.
-  { fromInvoice: { customer: "lakeside", daysAgo: 5 } },
+  { fromInvoice: "lakesideDock" },
   // Billed: an invoice raised from this slip.
   {
     customer: "patel",
