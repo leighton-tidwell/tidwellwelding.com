@@ -697,6 +697,41 @@
   color: var(--text-primary);
 }
 
+.time-punch__on {
+  margin: -4px 0 12px;
+  color: var(--steel-300);
+}
+
+.time-punch__job {
+  margin: 0 0 16px;
+  max-width: 28rem;
+}
+
+.time-entry__job {
+  color: var(--text-primary);
+}
+
+.time-job-hours {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.time-job-hours li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-job-hours__total {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-weight: var(--weight-bold);
+}
+
 .time-week {
   margin-top: 28px;
   align-items: center;

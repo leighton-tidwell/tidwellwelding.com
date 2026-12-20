@@ -283,6 +283,7 @@ for (const table of ["quotes", "invoices", "packingSlips"]) {
 
 // Jobs started by hand, one per status, with crews.
 const idOf = (email) => (email === owner.email ? null : staffIds[email]);
+const jobByTitle = {};
 await inBatches(JOBS, async (job) => {
   const businessId = await query("businesses:forCustomer", {
     token,
@@ -301,6 +302,7 @@ await inBatches(JOBS, async (job) => {
       job.startsInDays === undefined ? undefined : now + job.startsInDays * DAY,
     dueAt: job.dueInDays === undefined ? undefined : now + job.dueInDays * DAY,
   });
+  jobByTitle[job.title] = id;
   if (job.pinFirstContact) {
     const page = await query("businesses:get", { token, id: businessId });
     const first = page.contacts.find((c) => c.name.startsWith("Dale Bishop"));
@@ -421,25 +423,39 @@ for (const week of PAST_WEEKS) {
 // This week, up to now. Finished weekdays for Eli, then today's open shifts.
 const today = Math.floor((now - thisWeek) / DAY);
 const eli = staffIds["employee@tidwellwelding.test"];
+// Eli's afternoons this week, and today so far, go on the stair job, so its
+// page shows hours by person and the timesheet shows job time beside shop time.
+const stairJob = jobByTitle["Mezzanine stair stringers"];
 // Each finished weekday, stopping at any that would run into today's shift.
 for (let day = 0; day < Math.min(today, 5); day++) {
   if (wall(thisWeek, day, "15:30") > now - 2 * HOUR) break;
   await mutation("timeClock:recordShift", {
     userId: eli,
     clockInLocation: SHOP,
-    clockOutLocation: SHOP,
+    clockOutLocation: JOBSITE,
     entries: asEntries(thisWeek, day, [
       ["shop", "07:00", "11:30"],
       ["break", "11:30", "12:00"],
-      ["shop", "12:00", "15:30"],
-    ]),
+      ["job", "12:00", "15:30"],
+    ]).map((e) => (e.kind === "job" ? { ...e, jobId: stairJob } : e)),
   });
 }
-// Clocked in two hours ago: an ordinary open shift, well short of the flag.
+// Clocked in two hours ago on the stair job: an ordinary open shift.
 await mutation("timeClock:recordShift", {
   userId: eli,
   clockInLocation: JOBSITE,
-  entries: [{ kind: "shop", startedAt: now - 2 * HOUR }],
+  entries: [{ kind: "job", jobId: stairJob, startedAt: now - 2 * HOUR }],
+});
+// helper@ reports to nobody, so the manager sees the stair job's hours
+// without theirs while the owner and HR see both.
+await mutation("timeClock:recordShift", {
+  userId: staffIds["helper@tidwellwelding.test"],
+  clockInLocation: JOBSITE,
+  clockOutLocation: JOBSITE,
+  entries: asEntries(weekAgo(1), 3, [["job", "07:00", "12:00"]]).map((e) => ({
+    ...e,
+    jobId: stairJob,
+  })),
 });
 // On a break that began 30 minutes ago.
 await mutation("timeClock:recordShift", {

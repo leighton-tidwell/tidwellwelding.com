@@ -13,6 +13,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
+import { JobHours } from "./time-clock";
 
 /**
  * Jobs: the list of work the signed-in person may see, and the job page that
@@ -326,12 +327,7 @@ export function JobDetail({
       <ContactCard page={page} />
       <CrewCard token={token} page={page} />
 
-      <div className="admin-card">
-        <h2 className="admin-card__title">Hours</h2>
-        <p className="admin-note">
-          Hours by person show here once the time clock is running.
-        </p>
-      </div>
+      <JobHours token={token} jobId={page.job._id} />
 
       {quote ? (
         <div className="admin-card">

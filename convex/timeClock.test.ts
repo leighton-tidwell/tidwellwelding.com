@@ -938,3 +938,195 @@ describe("review fixes", () => {
     ).rejects.toThrow(/^(?!.*\byou\b).*not clocked in/i);
   });
 });
+
+describe("time on a job", () => {
+  /** A job with `crew` on it now, made directly so these tests stay about time. */
+  async function jobWith(
+    t: T,
+    crew: Person[],
+    opts: { managerId?: Id<"adminUsers">; number?: string } = {},
+  ) {
+    return await t.run(async (ctx) => {
+      const now = Date.now();
+      const customerId = await ctx.db.insert("customers", {
+        name: "Dale Bishop",
+        company: "Bishop Fabrication LLC",
+        phone: "8175550142",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const businessId = await ctx.db.insert("businesses", {
+        name: "Bishop Fabrication LLC",
+        status: "active",
+        customerId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const number = opts.number ?? "J-0001";
+      const jobId = await ctx.db.insert("jobs", {
+        seq: Number(number.slice(2)),
+        number,
+        businessId,
+        title: "Mezzanine stair stringers",
+        status: "in_progress",
+        managerId: opts.managerId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const p of crew) {
+        await ctx.db.insert("jobAssignments", {
+          jobId,
+          userId: p.id,
+          assignedBy: p.id,
+          from: now,
+        });
+      }
+      return jobId;
+    });
+  }
+
+  test("someone on a job clocks in to it, switches to shop time and back, and it all counts as worked", async () => {
+    const t = setup();
+    const { eli, manager } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    const day = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(day.open).toMatchObject({
+      kind: "job",
+      job: { _id: jobId, number: "J-0001", title: "Mezzanine stair stringers" },
+    });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "shop",
+    });
+    at(WEEK + 10 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "job",
+      jobId,
+    });
+    at(WEEK + 12 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(week.totals.workedMinutes).toBe(5 * 60);
+    expect(week.entries.map((e) => [e.kind, e.job?.number ?? null])).toEqual([
+      ["job", "J-0001"],
+      ["shop", null],
+      ["job", "J-0001"],
+    ]);
+  });
+
+  test("time goes only on a job the person is on now", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    const theirs = await jobWith(t, [ana]);
+    await refused(
+      t.mutation(api.timeClock.clockIn, { token: eli.token, jobId: theirs }),
+      "not on that job",
+    );
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    await refused(
+      t.mutation(api.timeClock.switchTo, {
+        token: eli.token,
+        kind: "job",
+        jobId: theirs,
+      }),
+      "not on that job",
+    );
+    await refused(
+      t.mutation(api.timeClock.switchTo, { token: eli.token, kind: "job" }),
+      "Pick a job",
+    );
+  });
+
+  test("taken off a job, a person can no longer start time on it", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("jobAssignments")
+        .withIndex("by_user", (q) => q.eq("userId", eli.id))
+        .first();
+      if (row) await ctx.db.patch(row._id, { to: Date.now() });
+    });
+    await refused(
+      t.mutation(api.timeClock.clockIn, { token: eli.token, jobId }),
+      "not on that job",
+    );
+  });
+
+  test("a job's hours by person, shown only for people the viewer may see time for", async () => {
+    const t = setup();
+    const { eli, ana, manager, hr, outsider } = await crew(t);
+    const jobId = await jobWith(t, [eli, ana, outsider], {
+      managerId: manager.id,
+    });
+    // One after another: the test clock only runs forward.
+    let clock = WEEK + 7 * HOUR;
+    for (const [who, hours] of [
+      [eli, 3],
+      [ana, 2],
+      [outsider, 4],
+    ] as const) {
+      at(clock);
+      await t.mutation(api.timeClock.clockIn, { token: who.token, jobId });
+      clock += hours * HOUR;
+      at(clock);
+      await t.mutation(api.timeClock.clockOut, { token: who.token });
+    }
+    const byPerson = (rows: { userId: string; minutes: number }[]) =>
+      Object.fromEntries(rows.map((r) => [r.userId, r.minutes]));
+
+    const forHr = await t.query(api.timeClock.jobHours, {
+      token: hr.token,
+      jobId,
+    });
+    expect(forHr.totalMinutes).toBe(9 * 60);
+    expect(byPerson(forHr.people)).toEqual({
+      [eli.id]: 180,
+      [ana.id]: 120,
+      [outsider.id]: 240,
+    });
+
+    // The manager sees their reports' hours; the outsider's are counted in
+    // no total they can see.
+    const forManager = await t.query(api.timeClock.jobHours, {
+      token: manager.token,
+      jobId,
+    });
+    expect(byPerson(forManager.people)).toEqual({
+      [eli.id]: 180,
+      [ana.id]: 120,
+    });
+    expect(forManager.totalMinutes).toBe(300);
+
+    const forEli = await t.query(api.timeClock.jobHours, {
+      token: eli.token,
+      jobId,
+    });
+    expect(byPerson(forEli.people)).toEqual({ [eli.id]: 180 });
+  });
+
+  test("nobody reads hours on a job they can't see", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    const jobId = await jobWith(t, [ana]);
+    await refused(t.query(api.timeClock.jobHours, { token: eli.token, jobId }));
+  });
+
+  test("the punch card lists the jobs a person can put time on", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    const mine = await jobWith(t, [eli], { number: "J-0001" });
+    await jobWith(t, [ana], { number: "J-0002" });
+    const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
+    expect(jobs.map((j) => j._id)).toEqual([mine]);
+  });
+});

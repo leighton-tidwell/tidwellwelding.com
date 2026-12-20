@@ -10,10 +10,13 @@ import {
 import {
   type Access,
   isInTeam,
+  openAssignments,
   requireAccess,
   requireSession,
+  requireWidest,
   statusOf,
 } from "./lib/access";
+import { JOB_READ } from "./lib/permissions";
 import { punchLocationValidator } from "./lib/punchLocation";
 import {
   payrollCsv as buildPayrollCsv,
@@ -31,7 +34,8 @@ import {
  * pay rates and the payroll export. Spec: docs/admin-rbac-jobs.md.
  *
  * Who may do what, all re-checked here whatever the console shows:
- * - time.own: punch, and read your own time.
+ * - time.own: punch, and read your own time. Time goes on a job only while
+ *   the person is on its crew.
  * - time.read.team / time.read.all: read reports' or everyone's time.
  * - time.approve.team: approve a report's week (HR, holding time.edit.all,
  *   may approve anyone's). Never your own.
@@ -180,6 +184,34 @@ async function visiblePeople(ctx: Ctx, access: Access) {
   return team;
 }
 
+/** Refuse time on a job unless this person is on its crew right now. */
+async function assertOnJob(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  jobId: Id<"jobs">,
+): Promise<void> {
+  const crew = await openAssignments(ctx, jobId);
+  if (!crew.some((row) => row.userId === userId)) {
+    refuse("This account is not on that job.");
+  }
+}
+
+/** A job as the time screens name it: number and title, never money. */
+async function jobLabel(ctx: Ctx, jobId: Id<"jobs"> | undefined) {
+  if (!jobId) return null;
+  const job = await ctx.db.get(jobId);
+  return job ? { _id: job._id, number: job.number, title: job.title } : null;
+}
+
+/** Entries with the job each one is on, for the screens that list them. */
+async function withJobs(ctx: Ctx, entries: Doc<"timeEntries">[]) {
+  const out = [];
+  for (const entry of entries) {
+    out.push({ ...entry, job: await jobLabel(ctx, entry.jobId) });
+  }
+  return out;
+}
+
 // --- Punching ---------------------------------------------------------------
 
 type PunchLocation = Doc<"shifts">["clockInLocation"];
@@ -207,11 +239,17 @@ function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
 }
 
 export const clockIn = mutation({
-  args: { token: v.string(), location: v.optional(punchLocationValidator) },
+  args: {
+    token: v.string(),
+    // Start on this job; without one the shift starts on shop time.
+    jobId: v.optional(v.id("jobs")),
+    location: v.optional(punchLocationValidator),
+  },
   returns: v.id("shifts"),
-  handler: async (ctx, { token, location }) => {
+  handler: async (ctx, { token, jobId, location }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     if (await openShiftOf(ctx, user._id)) refuse("Already clocked in.");
+    if (jobId) await assertOnJob(ctx, user._id, jobId);
     const now = Date.now();
     await assertWeekOpen(ctx, user._id, now);
     const shiftId = await ctx.db.insert("shifts", {
@@ -222,7 +260,7 @@ export const clockIn = mutation({
     await ctx.db.insert("timeEntries", {
       shiftId,
       userId: user._id,
-      kind: "shop",
+      ...(jobId ? { kind: "job" as const, jobId } : { kind: "shop" as const }),
       startedAt: now,
     });
     return shiftId;
@@ -232,22 +270,30 @@ export const clockIn = mutation({
 export const switchTo = mutation({
   args: {
     token: v.string(),
-    kind: v.union(v.literal("shop"), v.literal("break")),
+    kind: v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+    // Required for kind "job", ignored otherwise.
+    jobId: v.optional(v.id("jobs")),
   },
   returns: v.null(),
-  handler: async (ctx, { token, kind }) => {
+  handler: async (ctx, { token, kind, jobId }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
     if (!shift) refuse("Not clocked in.");
+    const onJob = kind === "job" ? jobId : undefined;
+    if (kind === "job") {
+      if (!onJob) refuse("Pick a job to put time on.");
+      await assertOnJob(ctx, user._id, onJob);
+    }
     const now = Date.now();
     await assertWeekOpen(ctx, user._id, now);
     const open = await openEntryOf(ctx, shift._id);
-    if (open?.kind === kind) return null;
+    if (open?.kind === kind && open.jobId === onJob) return null;
     if (open) await ctx.db.patch(open._id, { endedAt: now });
     await ctx.db.insert("timeEntries", {
       shiftId: shift._id,
       userId: user._id,
       kind,
+      ...(onJob ? { jobId: onJob } : {}),
       startedAt: now,
     });
     return null;
@@ -298,6 +344,7 @@ export const myDay = query({
       open: open
         ? {
             kind: open.kind as Kind,
+            job: await jobLabel(ctx, open.jobId),
             since: open.startedAt,
             shiftStartedAt: shift?.startedAt ?? open.startedAt,
           }
@@ -307,6 +354,25 @@ export const myDay = query({
       todayBreakMinutes: dayTotals.breakMinutes,
       weekWorkedMinutes: weekTotals(week, weekStart, now).workedMinutes,
     };
+  },
+});
+
+/** The jobs the caller can put time on now: the ones whose crew they're on. */
+export const myJobs = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const rows = await ctx.db
+      .query("jobAssignments")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+    const jobs = [];
+    for (const row of rows) {
+      if (row.to !== undefined) continue;
+      const job = await jobLabel(ctx, row.jobId);
+      if (job) jobs.push(job);
+    }
+    return jobs.sort((a, b) => a.number.localeCompare(b.number));
   },
 });
 
@@ -349,7 +415,7 @@ export const week = query({
     return {
       weekStart,
       weekEnd,
-      entries,
+      entries: await withJobs(ctx, entries),
       shifts,
       totals: weekTotals(entries, weekStart, now),
       approval: approval
@@ -411,6 +477,46 @@ export const team = query({
       });
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/**
+ * Hours worked on a job, by person. The caller must be able to see the job,
+ * and each person's hours appear (and count in the total) only if the caller
+ * may read that person's time.
+ */
+export const jobHours = query({
+  args: { token: v.string(), jobId: v.id("jobs") },
+  handler: async (ctx, { token, jobId }) => {
+    const access = await requireWidest(ctx, token, JOB_READ, {
+      kind: "job",
+      id: jobId,
+    });
+    const now = Date.now();
+    const entries = await ctx.db
+      .query("timeEntries")
+      .withIndex("by_job", (q) => q.eq("jobId", jobId))
+      .collect();
+    const minutes = new Map<Id<"adminUsers">, number>();
+    for (const e of entries) {
+      const ms = (e.endedAt ?? now) - e.startedAt;
+      minutes.set(e.userId, (minutes.get(e.userId) ?? 0) + ms / 60_000);
+    }
+    const people = [];
+    for (const [userId, total] of minutes) {
+      if (!(await canReadTimeOf(ctx, access, userId))) continue;
+      const user = await ctx.db.get(userId);
+      people.push({
+        userId,
+        name: user?.name ?? user?.email ?? "(removed)",
+        minutes: Math.round(total),
+      });
+    }
+    people.sort((a, b) => b.minutes - a.minutes);
+    return {
+      people,
+      totalMinutes: people.reduce((sum, p) => sum + p.minutes, 0),
+    };
   },
 });
 
@@ -693,7 +799,8 @@ export const recordShift = internalMutation({
     userId: v.id("adminUsers"),
     entries: v.array(
       v.object({
-        kind: v.union(v.literal("shop"), v.literal("break")),
+        kind: v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+        jobId: v.optional(v.id("jobs")),
         startedAt: v.number(),
         endedAt: v.optional(v.number()),
       }),
@@ -713,6 +820,9 @@ export const recordShift = internalMutation({
       }
       if (next && e.endedAt !== next.startedAt) {
         refuse("Entries in a shift run back to back.");
+      }
+      if ((e.kind === "job") !== (e.jobId !== undefined)) {
+        refuse("Job time names its job, and only job time does.");
       }
     });
     const open = lastEntry.endedAt === undefined;

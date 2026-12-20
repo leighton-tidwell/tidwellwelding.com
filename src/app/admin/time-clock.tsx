@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError, type Infer } from "convex/values";
 import { Fragment, useEffect, useState } from "react";
-import { Badge, Button, Icon, Input } from "@/components/ds";
+import { Badge, Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
@@ -118,11 +118,15 @@ function currentLocation(): Promise<PunchLocation> {
 
 function PunchCard({ token }: { token: string }) {
   const day = useQuery(api.timeClock.myDay, { token });
+  const jobs = useQuery(api.timeClock.myJobs, { token });
   const clockIn = useMutation(api.timeClock.clockIn);
   const clockOut = useMutation(api.timeClock.clockOut);
   const switchTo = useMutation(api.timeClock.switchTo);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The job (or "" for shop time) to clock in to, or to return to from a
+  // break; while working, the open entry is the source of truth.
+  const [target, setTarget] = useState("");
   useMinuteTick();
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -137,9 +141,17 @@ function PunchCard({ token }: { token: string }) {
     }
   };
 
-  if (day === undefined) return <p className="admin-note">Loading…</p>;
+  if (day === undefined || jobs === undefined) {
+    return <p className="admin-note">Loading…</p>;
+  }
   const open = day.open;
   const onBreak = open?.kind === "break";
+  // What the next punch works on: "" is shop time, otherwise a job's id.
+  const workingOn = open?.job?._id ?? "";
+  const workOn = (jobId: string) =>
+    jobId
+      ? { kind: "job" as const, jobId: jobId as Id<"jobs"> }
+      : { kind: "shop" as const };
 
   return (
     <section className="admin-card time-punch" aria-label="Punch clock">
@@ -150,6 +162,38 @@ function PunchCard({ token }: { token: string }) {
             ? `On break since ${clock.format(open.since)}`
             : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
       </p>
+      {open && !onBreak ? (
+        <p className="time-punch__on">
+          {open.job
+            ? `On ${open.job.number} · ${open.job.title} since ${clock.format(open.since)}`
+            : `On shop time since ${clock.format(open.since)}`}
+        </p>
+      ) : null}
+      {jobs.length > 0 && !onBreak ? (
+        <div className="time-punch__job">
+          <Select
+            label={open ? "Switch to" : "Working on"}
+            options={[
+              { value: "", label: "Shop time" },
+              ...jobs.map((j) => ({
+                value: j._id,
+                label: `${j.number} · ${j.title}`,
+              })),
+            ]}
+            value={open ? workingOn : target}
+            disabled={busy}
+            onChange={(next) => {
+              if (!open) {
+                setTarget(next);
+                return;
+              }
+              if (next !== workingOn) {
+                void act(() => switchTo({ token, ...workOn(next) }));
+              }
+            }}
+          />
+        </div>
+      ) : null}
       {day.longOpenShift ? (
         <p className="admin-gate__error" role="alert">
           This shift has been open over 12 hours. Clock out if the day is done;
@@ -164,7 +208,11 @@ function PunchCard({ token }: { token: string }) {
             disabled={busy}
             onClick={() =>
               act(async () =>
-                clockIn({ token, location: await currentLocation() }),
+                clockIn({
+                  token,
+                  ...(target ? { jobId: target as Id<"jobs"> } : {}),
+                  location: await currentLocation(),
+                }),
               )
             }
           >
@@ -177,7 +225,15 @@ function PunchCard({ token }: { token: string }) {
               variant="secondary"
               disabled={busy}
               onClick={() =>
-                act(() => switchTo({ token, kind: onBreak ? "shop" : "break" }))
+                act(async () => {
+                  if (onBreak) {
+                    await switchTo({ token, ...workOn(target) });
+                    return;
+                  }
+                  // Back from the break returns to what was being worked on.
+                  setTarget(workingOn);
+                  await switchTo({ token, kind: "break" });
+                })
               }
             >
               {onBreak ? "Back to work" : "Start break"}
@@ -449,8 +505,17 @@ function PersonWeek({
                     <Badge
                       variant={entry.kind === "break" ? "idle" : "default"}
                     >
-                      {entry.kind === "break" ? "Break" : "Shop"}
+                      {entry.kind === "break"
+                        ? "Break"
+                        : entry.job
+                          ? entry.job.number
+                          : "Shop"}
                     </Badge>{" "}
+                    {entry.job ? (
+                      <span className="time-entry__job">
+                        {entry.job.title}{" "}
+                      </span>
+                    ) : null}
                     {dayTime.format(entry.startedAt)} –{" "}
                     {entry.endedAt ? clock.format(entry.endedAt) : "now"}
                   </span>
@@ -790,4 +855,41 @@ function PayRates({
 
 function weekLabelDay(ms: number): string {
   return toLocalInput(ms).slice(0, 10);
+}
+
+/**
+ * A job's hours by person, for the job page. Only people whose time the
+ * viewer may read are listed or counted; the server decides who that is.
+ */
+export function JobHours({
+  token,
+  jobId,
+}: {
+  token: string;
+  jobId: Id<"jobs">;
+}) {
+  const hours = useQuery(api.timeClock.jobHours, { token, jobId });
+  return (
+    <div className="admin-card">
+      <h2 className="admin-card__title">Hours</h2>
+      {hours === undefined ? (
+        <p className="admin-note">Loading…</p>
+      ) : hours.people.length === 0 ? (
+        <p className="admin-note">No time on this job yet.</p>
+      ) : (
+        <ul className="time-job-hours">
+          {hours.people.map((p) => (
+            <li key={p.userId}>
+              <span>{p.name}</span>
+              <span>{hoursAndMinutes(p.minutes)}</span>
+            </li>
+          ))}
+          <li className="time-job-hours__total">
+            <span>Total</span>
+            <span>{hoursAndMinutes(hours.totalMinutes)}</span>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
 }

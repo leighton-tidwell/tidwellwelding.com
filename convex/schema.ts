@@ -451,12 +451,16 @@ export default defineSchema({
   timeEntries: defineTable({
     shiftId: v.id("shifts"),
     userId: v.id("adminUsers"),
-    kind: v.union(v.literal("shop"), v.literal("break")),
+    // shop: worked, not on a job. job: worked on jobId. break: unpaid.
+    kind: v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+    // Set only when kind is "job".
+    jobId: v.optional(v.id("jobs")),
     startedAt: v.number(),
     endedAt: v.optional(v.number()),
   })
     .index("by_shift", ["shiftId", "startedAt"])
-    .index("by_user_start", ["userId", "startedAt"]),
+    .index("by_user_start", ["userId", "startedAt"])
+    .index("by_job", ["jobId", "startedAt"]),
 
   // Every correction to an entry, with who, why, and the times before and after.
   timeEdits: defineTable({
