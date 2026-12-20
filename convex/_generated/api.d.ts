@@ -10,6 +10,7 @@
 
 import type * as adminQuotes from "../adminQuotes.js";
 import type * as auth from "../auth.js";
+import type * as businesses from "../businesses.js";
 import type * as chat from "../chat.js";
 import type * as customers from "../customers.js";
 import type * as emailTemplates from "../emailTemplates.js";
@@ -25,6 +26,8 @@ import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_businesses from "../lib/businesses.js";
+import type * as lib_financials from "../lib/financials.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_punchLocation from "../lib/punchLocation.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
@@ -54,6 +57,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   adminQuotes: typeof adminQuotes;
   auth: typeof auth;
+  businesses: typeof businesses;
   chat: typeof chat;
   customers: typeof customers;
   emailTemplates: typeof emailTemplates;
@@ -69,6 +73,8 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   "lib/access": typeof lib_access;
   "lib/audit": typeof lib_audit;
+  "lib/businesses": typeof lib_businesses;
+  "lib/financials": typeof lib_financials;
   "lib/permissions": typeof lib_permissions;
   "lib/punchLocation": typeof lib_punchLocation;
   "lib/timesheet": typeof lib_timesheet;

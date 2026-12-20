@@ -155,6 +155,53 @@ await inBatches(CUSTOMERS, async ({ key, ...c }) => {
   customerId[key] = await mutation("customers:create", { token, ...c });
 });
 
+// Bishop Fabrication has two people on file, and its point of contact moved
+// from Dale to the shop foreman, so the business page has history to show.
+const bishopId = await query("businesses:forCustomer", {
+  token,
+  customerId: customerId.bishop,
+});
+const foremanId = await mutation("businesses:addContact", {
+  token,
+  businessId: bishopId,
+  name: "Marcus Reed",
+  title: "Shop foreman",
+  phone: "8175550177",
+  email: "marcus@bishopfab.test",
+});
+await mutation("businesses:setPrimaryContact", {
+  token,
+  businessId: bishopId,
+  contactId: foremanId,
+});
+
+// The other contact and business states every role can see on Businesses: a
+// buyer who left Brazos (inactive, kept for history) and an archived account.
+const brazosId = await query("businesses:forCustomer", {
+  token,
+  customerId: customerId.brazos,
+});
+const formerBuyerId = await mutation("businesses:addContact", {
+  token,
+  businessId: brazosId,
+  name: "Wade Pruitt",
+  title: "Former buyer",
+  phone: "2545550111",
+});
+await mutation("businesses:setContactActive", {
+  token,
+  id: formerBuyerId,
+  active: false,
+});
+await mutation("businesses:update", {
+  token,
+  id: await query("businesses:forCustomer", {
+    token,
+    customerId: customerId.noInvoices,
+  }),
+  status: "archived",
+});
+
 // Oldest first, so the console's newest-first lists come out in issue order.
 const invoicesOldestFirst = [...INVOICES].sort((a, b) => b.daysAgo - a.daysAgo);
 const invoiceId = {};
@@ -349,7 +396,7 @@ console.log(
   // runs in public Actions logs for previews.
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${[...new Set(STAFF.map((p) => p.role))].join(", ")} at <role>@tidwellwelding.test (same password), ` +
-    `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
+    `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
     `${QUOTES.length} quotes, ${PACKING_SLIPS.length} packing slips, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );

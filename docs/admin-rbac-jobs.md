@@ -60,6 +60,14 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - Each business has a primary contact, and each job can pin its own. Changing either writes a row to `contactHistory` (subject, contact, from, to, changedBy), so you can see that the POC on an ongoing contract changed and when.
 - The business page is Eric's customer view: its contacts, every job, and (with `financials.read`) every quote, invoice and balance.
 
+How it is built (PR 2):
+
+- Each business wraps exactly one `customers` row (`businesses.customerId`). That row stays the bill-to record: invoices and packing slips keep their `customerId` and their PDFs read it unchanged. `convex/lib/businesses.ts` writes edits through in both directions (business name, address, notes and primary contact down to the customer; the Customers screen's edits up to the business), so the two never drift. PR 4 can move references to `businessId` and retire `customers` once jobs exist.
+- Backfill: `businesses:backfillFromCustomers` is idempotent and paged. A customer with a company becomes that company with its `name` (or `contact`) as primary; one without a company is its own business and contact; one with nobody to reach gets no contact. It only reads customers, so no bill-to changes. Run it once per deployment until `isDone`. Saving or opening a customer also creates its business, so nothing waits on it. Write-through leaves the CONTACT line blank when the primary is the customer's own name on a row that never had a contact, so a backfilled bill-to keeps printing as it did; a real change of primary does reach every PDF generated after it, past invoices included, as editing a customer always has.
+- `contactHistory` rows carry `subjectType` (`business` or `job`), `businessId` (always, so a business page can list its jobs' changes), `jobId` (a string until the `jobs` table exists), `fromContactId`, `toContactId`, `changedBy` (absent for the backfill) and `changedAt`. The first primary is logged as a change from nobody.
+- Contacts are deactivated, never deleted, so history keeps its names. Deleting the whole customer (an existing action) still removes its business, contacts and history with it. The primary can't be deactivated, and an inactive contact can't be made primary.
+- Reading a business, its contacts and history needs `businesses.read`; every change needs `businesses.write`. Without `financials.read` the business page gets no invoices and no billed total (`null`, not an empty list), and invoice amounts go through `invoiceAmountsFor` in `convex/lib/financials.ts`, so money is checked in one place. Packing slips appear only with `jobs.read.all`, the slip screen's own gate. Only someone with `businesses.write` can set up a business the backfill has not reached; others see a note instead.
+
 ## Jobs
 
 - `jobs`: number (`J-0001`), business, title, status, manager, primary contact, site address, PO, dates.

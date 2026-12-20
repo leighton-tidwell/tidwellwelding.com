@@ -2,19 +2,13 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { computeInvoiceTotals } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
-
-/** Trim and reject empty required text so a blank name cannot be saved. */
-function requireText(value: string, label: string): string {
-  const trimmed = value.trim();
-  if (trimmed === "") throw new Error(`A ${label} is required`);
-  return trimmed;
-}
-
-function optionalText(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const trimmed = value.trim();
-  return trimmed === "" ? undefined : trimmed;
-}
+import {
+  deleteBusinessForCustomer,
+  ensureBusinessForCustomer,
+  mirrorCustomerEdit,
+  optionalText,
+  requireText,
+} from "./lib/businesses";
 
 export const create = mutation({
   args: {
@@ -28,9 +22,9 @@ export const create = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "businesses.write");
+    const { user } = await requireAccess(ctx, args.token, "businesses.write");
     const now = Date.now();
-    return await ctx.db.insert("customers", {
+    const id = await ctx.db.insert("customers", {
       name: requireText(args.name, "customer name"),
       company: optionalText(args.company),
       contact: optionalText(args.contact),
@@ -41,6 +35,9 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    const customer = await ctx.db.get(id);
+    if (customer) await ensureBusinessForCustomer(ctx, customer, user._id);
+    return id;
   },
 });
 
@@ -57,7 +54,7 @@ export const update = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "businesses.write");
+    const { user } = await requireAccess(ctx, args.token, "businesses.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That customer no longer exists");
 
@@ -76,6 +73,21 @@ export const update = mutation({
       if (args[key] !== undefined) patch[key] = optionalText(args[key]);
     }
     await ctx.db.patch(args.id, patch);
+    const updated = await ctx.db.get(args.id);
+    if (updated) {
+      await mirrorCustomerEdit(
+        ctx,
+        existing,
+        updated,
+        {
+          name: args.name !== undefined,
+          contact: args.contact !== undefined,
+          email: args.email !== undefined,
+          phone: args.phone !== undefined,
+        },
+        user._id,
+      );
+    }
   },
 });
 
@@ -128,6 +140,7 @@ export const remove = mutation({
   args: { token: v.string(), id: v.id("customers") },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "businesses.write");
+    await deleteBusinessForCustomer(ctx, args.id);
     await ctx.db.delete(args.id);
   },
 });
