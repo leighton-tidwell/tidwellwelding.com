@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { jobStatusValidator } from "./lib/jobStatus";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 
 export default defineSchema({
@@ -41,11 +42,15 @@ export default defineSchema({
     // Set when the operator saves this request as a customer. Optional because
     // every row written before the quotes inbox could link the two has none.
     customerId: v.optional(v.id("customers")),
+    // The job this request opened. Optional: a request nobody has saved to a
+    // business yet is still a lead in the inbox, not a job.
+    jobId: v.optional(v.id("jobs")),
     createdAt: v.number(),
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status", "createdAt"])
-    .index("by_requestId", ["requestId"]),
+    .index("by_requestId", ["requestId"])
+    .index("by_job", ["jobId"]),
 
   /**
    * Submissions that did not persist as quotes: verification refused, a cap
@@ -278,17 +283,61 @@ export default defineSchema({
 
   // Every change of a primary contact, for a business or (from PR 4) a job.
   // businessId is set for both, so a business page can show its jobs' changes
-  // too. jobId is a string until the jobs table exists; PR 4 makes it an id.
+  // too. jobId is set only on a job's rows.
   contactHistory: defineTable({
     subjectType: v.union(v.literal("business"), v.literal("job")),
     businessId: v.id("businesses"),
-    jobId: v.optional(v.string()),
+    jobId: v.optional(v.id("jobs")),
     fromContactId: v.optional(v.id("contacts")),
     toContactId: v.optional(v.id("contacts")),
     // Absent for the backfill, which no person ran.
     changedBy: v.optional(v.id("adminUsers")),
     changedAt: v.number(),
-  }).index("by_business", ["businessId", "changedAt"]),
+  })
+    .index("by_business", ["businessId", "changedAt"])
+    .index("by_job", ["jobId", "changedAt"]),
+
+  // The unit of work. Quotes, invoices, packing slips, crew and (from the
+  // time clock) hours hang off a job, and every job belongs to a business.
+  // Who may see one is decided in convex/lib/access.ts.
+  jobs: defineTable({
+    // J-0001 is `seq` 1. The number is what people say; seq keeps ordering
+    // and the next number right past J-9999.
+    seq: v.number(),
+    number: v.string(),
+    businessId: v.id("businesses"),
+    title: v.string(),
+    status: jobStatusValidator,
+    managerId: v.optional(v.id("adminUsers")),
+    // Who to call about this job. Starts as the business's primary; changes
+    // are logged in contactHistory.
+    primaryContactId: v.optional(v.id("contacts")),
+    siteAddress: v.optional(v.string()),
+    po: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+    dueAt: v.optional(v.number()),
+    // Absent for jobs the backfill made from older records.
+    createdBy: v.optional(v.id("adminUsers")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_seq", ["seq"])
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_manager", ["managerId"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // Who is or was on a job. Taking someone off stamps `to` rather than
+  // deleting the row, so past crews stay visible and hours keep a home.
+  jobAssignments: defineTable({
+    jobId: v.id("jobs"),
+    userId: v.id("adminUsers"),
+    assignedBy: v.id("adminUsers"),
+    from: v.number(),
+    to: v.optional(v.number()),
+    unassignedBy: v.optional(v.id("adminUsers")),
+  })
+    .index("by_job", ["jobId", "from"])
+    .index("by_user", ["userId", "from"]),
 
   // Money is integer cents throughout. Totals are always recomputed from the
   // line items server-side; a client-supplied total is never trusted.
@@ -305,6 +354,8 @@ export default defineSchema({
     // Optional: an invoice started from the Invoices tab has no quote behind
     // it, and neither does any invoice written before this link existed.
     quoteId: v.optional(v.id("quotes")),
+    // Optional: invoices written before jobs carry none until the backfill.
+    jobId: v.optional(v.id("jobs")),
     jobPo: v.optional(v.string()),
     issuedAt: v.number(),
     dueAt: v.optional(v.number()),
@@ -337,6 +388,7 @@ export default defineSchema({
     .index("by_status", ["status", "createdAt"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_quote", ["quoteId"])
+    .index("by_job", ["jobId"])
     .index("by_createdAt", ["createdAt"]),
 
   // Goes in the box with a delivery: what shipped, no prices.
@@ -345,6 +397,8 @@ export default defineSchema({
     customerId: v.id("customers"),
     // The invoice for this shipment, whichever of the two came first.
     invoiceId: v.optional(v.id("invoices")),
+    // Optional for the same reason as on invoices.
+    jobId: v.optional(v.id("jobs")),
     shipToName: v.string(),
     shipToAddress: v.optional(v.string()),
     shippedAt: v.number(),
@@ -368,6 +422,7 @@ export default defineSchema({
   })
     .index("by_number", ["number"])
     .index("by_invoice", ["invoiceId"])
+    .index("by_job", ["jobId"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 });

@@ -5,6 +5,7 @@ import { estimateSchema } from "./estimate";
 import { DEFAULT_TAX_BASIS_POINTS, nextInvoiceNumber } from "./invoices";
 import { requireAccess } from "./lib/access";
 import { ensureBusinessForCustomer } from "./lib/businesses";
+import { advanceJob, openLeadJob } from "./lib/jobs";
 import { readLaborRate } from "./settings";
 
 /**
@@ -319,6 +320,7 @@ export const createCustomerFromQuote = mutation({
       const chosen = await ctx.db.get(linkTo);
       if (!chosen) throw new Error("That customer no longer exists");
       await ctx.db.patch(id, { customerId: chosen._id });
+      await openLeadJob(ctx, quote, chosen, userId);
       return { outcome: "linked" as const, customerId: chosen._id };
     }
 
@@ -352,7 +354,10 @@ export const createCustomerFromQuote = mutation({
       updatedAt: now,
     });
     const customer = await ctx.db.get(customerId);
-    if (customer) await ensureBusinessForCustomer(ctx, customer, userId);
+    if (customer) {
+      await ensureBusinessForCustomer(ctx, customer, userId);
+      await openLeadJob(ctx, quote, customer, userId);
+    }
     await ctx.db.patch(id, { customerId });
     return { outcome: "created" as const, customerId };
   },
@@ -416,6 +421,7 @@ export const createInvoiceFromQuote = mutation({
       status: "draft",
       customerId: quote.customerId,
       quoteId: id,
+      jobId: quote.jobId,
       jobPo: quote.requestId,
       issuedAt: now,
       dueAt: now,
@@ -427,6 +433,7 @@ export const createInvoiceFromQuote = mutation({
       updatedAt: now,
     });
     await ctx.db.patch(id, { status: "quoted" });
+    await advanceJob(ctx, quote.jobId, ["lead"], "quoted");
     return invoiceId;
   },
 });

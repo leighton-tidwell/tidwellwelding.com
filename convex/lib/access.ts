@@ -16,8 +16,10 @@ import {
 
 export type Scope = "own" | "team" | "all";
 
-/** A row a call is about. Jobs and time entries join this in later PRs. */
-export type Resource = { kind: "user"; id: Id<"adminUsers"> };
+/** A row a call is about. Time entries join this in a later PR. */
+export type Resource =
+  | { kind: "user"; id: Id<"adminUsers"> }
+  | { kind: "job"; id: Id<"jobs"> };
 
 export type Access = Actor & {
   user: Doc<"adminUsers">;
@@ -75,12 +77,47 @@ export async function isInTeam(
   return false;
 }
 
-async function inScope(
+/** Who is on a job right now: assignments not yet ended. */
+export async function openAssignments(ctx: Ctx, jobId: Id<"jobs">) {
+  const rows = await ctx.db
+    .query("jobAssignments")
+    .withIndex("by_job", (q) => q.eq("jobId", jobId))
+    .collect();
+  return rows.filter((row) => row.to === undefined);
+}
+
+/**
+ * Own: the caller is on the job's crew now. Team: also a job they manage, or
+ * one whose current crew includes anyone who reports to them. Past crew do
+ * not keep a job: taking someone off is how access to it ends.
+ */
+async function jobInScope(
+  ctx: Ctx,
+  access: Access,
+  jobId: Id<"jobs">,
+): Promise<boolean> {
+  const job = await ctx.db.get(jobId);
+  if (!job) return false;
+  const me = access.user._id;
+  const crew = await openAssignments(ctx, jobId);
+  if (crew.some((row) => row.userId === me)) return true;
+  if (access.scope !== "team") return false;
+  if (job.managerId === me) return true;
+  for (const row of crew) {
+    if (await isInTeam(ctx, me, row.userId)) return true;
+  }
+  return false;
+}
+
+/** Whether a resource sits inside the scope `access` was granted with. */
+export async function inScope(
   ctx: Ctx,
   access: Access,
   resource: Resource,
 ): Promise<boolean> {
   if (access.scope === "all") return true;
+  if (resource.kind === "job")
+    return await jobInScope(ctx, access, resource.id);
   if (resource.id === access.user._id) return true;
   if (access.scope === "team") {
     return await isInTeam(ctx, access.user._id, resource.id);
@@ -131,3 +168,31 @@ export async function requireAccess(
   }
   return access;
 }
+
+/**
+ * Like requireAccess, for a family of permissions that differ only in scope,
+ * such as jobs.read.all / .team / .assigned. Uses the widest one the caller
+ * holds, so a deny on the wide one narrows them rather than locking them out.
+ */
+export async function requireWidest(
+  ctx: Ctx,
+  token: string,
+  widestFirst: readonly Permission[],
+  resource?: Resource,
+): Promise<Access> {
+  const session = await requireSession(ctx, token);
+  const permission = widestFirst.find((p) => session.permissions.has(p));
+  if (!permission) throw new ConvexError("You do not have access to that.");
+  const access = { ...session, scope: scopeOf(permission) };
+  if (resource && !(await inScope(ctx, access, resource))) {
+    throw new ConvexError("You do not have access to that.");
+  }
+  return access;
+}
+
+/** Reading jobs, widest first. */
+export const JOB_READ: readonly Permission[] = [
+  "jobs.read.all",
+  "jobs.read.team",
+  "jobs.read.assigned",
+];

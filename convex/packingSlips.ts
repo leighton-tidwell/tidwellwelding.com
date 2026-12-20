@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import { invoiceDateStamp } from "./invoices";
 import { requireAccess } from "./lib/access";
+import { assertJobForCustomer } from "./lib/jobs";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 const lineItemValidator = v.object({
@@ -54,12 +55,24 @@ async function insertSlip(
 }
 
 export const create = mutation({
-  args: { token: v.string(), customerId: v.id("customers") },
+  args: {
+    token: v.string(),
+    customerId: v.id("customers"),
+    /** Started from a job page: the slip joins that job. */
+    jobId: v.optional(v.id("jobs")),
+  },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "jobs.write");
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
-    return await insertSlip(ctx, customer);
+    if (!args.jobId) return await insertSlip(ctx, customer);
+    const job = await assertJobForCustomer(ctx, args.jobId, customer._id);
+    return await insertSlip(ctx, customer, {
+      jobId: job._id,
+      poNumber: job.po,
+      jobProject: job.title,
+      ...(job.siteAddress ? { shipToAddress: job.siteAddress } : {}),
+    });
   },
 });
 
@@ -75,6 +88,7 @@ export const createFromInvoice = mutation({
     if (!customer) throw new Error("That invoice's customer no longer exists");
     return await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
+      jobId: invoice.jobId,
       poNumber: invoice.jobPo,
       lineItems: invoice.lineItems
         .filter((line) => line.unit !== "hr")
