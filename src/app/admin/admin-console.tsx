@@ -18,6 +18,7 @@ import {
   isSettled,
   shownStatus,
 } from "./figures";
+import { JobDetail, JobList } from "./jobs";
 import LineItemEditor, { type EditorLine, emptyLine } from "./line-item-editor";
 import {
   groupSections,
@@ -47,6 +48,8 @@ import "./tokens.css";
 import "./admin.css";
 
 type View =
+  | { name: "jobs" }
+  | { name: "job"; id: Id<"jobs"> }
   | { name: "invoices" }
   | { name: "quotes" }
   | { name: "quote"; id: Id<"quotes"> }
@@ -149,6 +152,8 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
 /** Which nav section a screen belongs to, so detail screens keep their
  * section lit. */
 const SECTION_OF: Record<View["name"], SectionId> = {
+  jobs: "jobs",
+  job: "jobs",
   invoices: "invoices",
   invoice: "invoices",
   quotes: "quotes",
@@ -163,6 +168,7 @@ const SECTION_OF: Record<View["name"], SectionId> = {
 /** Where each section's nav item lands. A section with no screen yet is never
  * visible (see nav.ts), so it needs no entry. */
 const HOME_OF: Partial<Record<SectionId, View>> = {
+  jobs: { name: "jobs" },
   invoices: { name: "invoices" },
   quotes: { name: "quotes" },
   customers: { name: "customers" },
@@ -171,8 +177,8 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
 };
 
 /** The screen the console opens on: Invoices when the viewer can see it,
- * since that is the shop's daily screen, otherwise the first section in nav
- * order. Null when no section is open to this account. */
+ * since that is the owner's daily screen, otherwise the first section in nav
+ * order, which is Jobs for anyone who can read one. Null when no section is open to this account. */
 function landingView(sections: Section[]): View | null {
   const ids = groupSections(sections).flatMap((g) =>
     g.sections.map((s) => s.id),
@@ -224,9 +230,27 @@ function Console({
     >
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
-          Jobs and the time clock are on the way. An owner or HR can change what
-          this account sees under People.
+          The time clock is on the way. An owner or HR can change what this
+          account sees under People.
         </EmptyState>
+      )}
+      {view?.name === "jobs" && (
+        <JobList
+          token={token}
+          permissions={me.permissions}
+          onOpen={(id) => setView({ name: "job", id })}
+        />
+      )}
+      {view?.name === "job" && (
+        <JobDetail
+          token={token}
+          id={view.id}
+          onBack={() => setView({ name: "jobs" })}
+          onOpenInvoice={(id) => setView({ name: "invoice", id })}
+          onOpenSlip={(id) => setView({ name: "slip", id })}
+          onOpenQuote={(id) => setView({ name: "quote", id })}
+          onOpenCustomer={(id) => setView({ name: "customer", id })}
+        />
       )}
       {view?.name === "people" && <People token={token} me={me} />}
       {view?.name === "invoices" && (

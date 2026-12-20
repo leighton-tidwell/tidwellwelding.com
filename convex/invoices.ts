@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { computeInvoiceTotals } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
+import { assertJobForCustomer } from "./lib/jobs";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Granbury, TX combined rate (6.25% state + 2% local), in basis points. */
@@ -85,12 +86,17 @@ export const create = mutation({
     customerId: v.id("customers"),
     issuedAt: v.optional(v.number()),
     jobPo: v.optional(v.string()),
+    /** Started from a job page: the invoice joins that job. */
+    jobId: v.optional(v.id("jobs")),
   },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "financials.write");
 
     const customer = await ctx.db.get(args.customerId);
     if (!customer) throw new Error("That customer no longer exists");
+    const job = args.jobId
+      ? await assertJobForCustomer(ctx, args.token, args.jobId, args.customerId)
+      : null;
 
     const issuedAt = args.issuedAt ?? Date.now();
     const now = Date.now();
@@ -98,7 +104,8 @@ export const create = mutation({
       number: await nextInvoiceNumber(ctx, issuedAt),
       status: "draft",
       customerId: args.customerId,
-      jobPo: args.jobPo,
+      jobId: job?._id,
+      jobPo: args.jobPo ?? job?.po,
       issuedAt,
       // Eric bills due-on-receipt, so today is the useful default. He can
       // move it before generating the PDF.
@@ -133,6 +140,7 @@ export const createFromPackingSlip = mutation({
       number: await nextInvoiceNumber(ctx, now),
       status: "draft",
       customerId: slip.customerId,
+      jobId: slip.jobId,
       jobPo: slip.poNumber,
       issuedAt: now,
       dueAt: now,

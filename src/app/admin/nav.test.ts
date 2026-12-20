@@ -14,7 +14,7 @@ const labelsFor = (role: Role) => {
 describe("visibleSections", () => {
   it("never shows a reserved section, even to someone allowed everything", () => {
     const labels = visibleSections(() => true).map((s) => s.label);
-    expect(labels).not.toContain("Jobs");
+    expect(labels).not.toContain("Today");
     expect(labels).not.toContain("Time");
   });
 
@@ -45,6 +45,7 @@ describe("visibleSections", () => {
 
   it("gives the owner every built section", () => {
     expect(labelsFor("owner")).toEqual([
+      "Jobs",
       "Quotes",
       "Invoices",
       "Packing slips",
@@ -53,16 +54,34 @@ describe("visibleSections", () => {
     ]);
   });
 
-  it("gives HR customers and People, with no money screens", () => {
-    expect(labelsFor("hr")).toEqual(["Customers", "People"]);
+  it("gives HR jobs, customers and People, with no money screens", () => {
+    expect(labelsFor("hr")).toEqual(["Jobs", "Customers", "People"]);
   });
 
-  it("gives a manager customers, whose pages leave money out", () => {
-    expect(labelsFor("manager")).toEqual(["Customers"]);
+  it("gives a manager jobs and customers, whose pages leave money out", () => {
+    expect(labelsFor("manager")).toEqual(["Jobs", "Customers"]);
   });
 
-  it("gives an employee no section until jobs and time ship", () => {
-    expect(labelsFor("employee")).toEqual([]);
+  it("gives an employee only the jobs they are on", () => {
+    expect(labelsFor("employee")).toEqual(["Jobs"]);
+  });
+
+  it("shows a section with needsAny when any one of those is held", () => {
+    const sections: Section[] = [
+      {
+        id: "jobs",
+        label: "Jobs",
+        icon: "wrench",
+        group: "work",
+        ready: true,
+        needs: [],
+        needsAny: ["jobs.read.all", "jobs.read.assigned"],
+      },
+    ];
+    const label = (held: Permission[]) =>
+      visibleSections((p) => held.includes(p), sections).map((s) => s.label);
+    expect(label(["jobs.read.assigned"])).toEqual(["Jobs"]);
+    expect(label(["time.own"])).toEqual([]);
   });
 });
 

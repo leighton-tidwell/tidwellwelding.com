@@ -1,14 +1,14 @@
 import type { IconName } from "@/components/ds/icon";
-import type { Permission } from "../../../convex/lib/permissions";
+import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
 
 /**
  * Every section the console will have, in the order the nav shows them. This
  * is the one list the sidebar and the phone drawer both render from.
  *
  * `ready: false` reserves a slot for a section that is planned but not built
- * yet (docs/admin-rbac-jobs.md); it never renders. Each item names every
- * permission it needs and `visibleSections` shows it only when the viewer
- * holds all of them. Hiding is a convenience: the server refuses the data
+ * yet (docs/admin-rbac-jobs.md); it never renders. `visibleSections` shows an
+ * item only when the viewer holds every permission in `needs` and, if it has
+ * `needsAny`, at least one of those. Hiding is a convenience: the server refuses the data
  * regardless (convex/lib/access.ts).
  */
 export type SectionId =
@@ -42,6 +42,8 @@ export type Section = {
   ready: boolean;
   /** Every permission the section needs; all of them must be held. */
   needs: readonly Permission[];
+  /** Permissions of which the viewer needs at least one. */
+  needsAny?: readonly Permission[];
 };
 
 export const SECTIONS: readonly Section[] = [
@@ -58,8 +60,10 @@ export const SECTIONS: readonly Section[] = [
     label: "Jobs",
     icon: "wrench",
     group: "work",
-    ready: false,
-    needs: ["jobs.read.assigned"],
+    ready: true,
+    // Any one of the three read scopes; the list shows only what it covers.
+    needs: [],
+    needsAny: JOB_READ,
   },
   {
     id: "businesses",
@@ -140,7 +144,10 @@ export function visibleSections(
   sections: readonly Section[] = SECTIONS,
 ): Section[] {
   return sections.filter(
-    (section) => section.ready && section.needs.every(can),
+    (section) =>
+      section.ready &&
+      section.needs.every(can) &&
+      (section.needsAny === undefined || section.needsAny.some(can)),
   );
 }
 

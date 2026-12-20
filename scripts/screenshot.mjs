@@ -19,12 +19,13 @@ const route = process.env.URL || "/";
 const phone = process.env.VIEWPORT === "phone";
 // Matches STORAGE_KEY in src/app/admin/use-admin-session.ts.
 const SESSION_KEY = "tsws_admin_session";
-// AS names a seeded role (local/owner.mjs); every account shares the owner's
-// local password. Each account keeps its own replayed session.
-const as = process.env.AS || "";
-const staff = STAFF.find((p) => p.role === as);
+// AS names a seeded account by the part of its email before the @ (local/
+// owner.mjs): a role such as hr, or helper. Every account shares the owner's
+// local password, and each keeps its own replayed session.
+const as = process.env.AS === "owner" ? "" : process.env.AS || "";
+const staff = STAFF.find((p) => p.email.split("@")[0] === as);
 if (as && !staff) {
-  console.error(`AS=${as}: no seeded account with that role`);
+  console.error(`AS=${as}: no seeded account by that name`);
   process.exit(1);
 }
 const account = {
