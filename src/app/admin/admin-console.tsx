@@ -1244,7 +1244,7 @@ function InvoiceEditor({
             {isQuote ? (
               <Input
                 label="Quote valid until"
-                hint="Prints on the quote. Empty means 7 days from today."
+                hint="Prints on this PDF only. Starts 7 days out; an empty or unfinished date also prints 7 days out."
                 type="date"
                 value={validUntil}
                 onChange={setValidUntil}

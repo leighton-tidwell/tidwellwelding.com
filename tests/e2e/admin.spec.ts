@@ -415,9 +415,10 @@ test.describe("invoicing, end to end", () => {
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
     expect(bytes.byteLength).toBeGreaterThan(1000);
 
-    // The deployed backend renders what the owner asked for: shop address in
-    // the header, the customer's email and address, JOB / PO #, and the due
-    // date in place of the payment terms (#65).
+    // The backend renders what the owner asked for: shop address in the
+    // header, the customer's email and address, JOB / PO #, and a date in
+    // place of the payment terms (#65): VALID UNTIL on this draft, which
+    // prints as a quote, and DUE DATE once it is sent.
     const text = await extractText(new Uint8Array(bytes));
     for (const expected of [
       "4889 Glen Rose Highway, Ste 400",

@@ -29,4 +29,11 @@ describe("how long a quote's price holds", () => {
   it("falls back to seven days when the date is not a real number", () => {
     expect(quoteValidUntil(Number.NaN, now)).toBe(Date.UTC(2026, 11, 28, 18));
   });
+
+  it.each([1e300, -1e300, Number.POSITIVE_INFINITY])(
+    "falls back to seven days when %s is beyond any calendar",
+    (tooFar) => {
+      expect(quoteValidUntil(tooFar, now)).toBe(Date.UTC(2026, 11, 28, 18));
+    },
+  );
 });
