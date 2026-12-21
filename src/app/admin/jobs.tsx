@@ -24,6 +24,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
+import { JobHours } from "./time-clock";
 
 /**
  * Jobs: the list of work the signed-in person may see, and the job page that
@@ -326,6 +327,7 @@ export function JobDetail({
           before the scope and crew; from 1100px the grid puts it beside. */}
       <div className="adm-split">
         <ContactCard
+          token={token}
           page={page}
           canEdit={can.edit && !editing}
           onEdit={() => setEditing(true)}
@@ -420,13 +422,15 @@ export function JobDetail({
   );
 }
 
-/** The side panel: who to call on site, the job's edit button, and where its
- * hours will show once the time clock lands. */
+/** The side panel: who to call on site, the job's hours, and its edit
+ * button. */
 function ContactCard({
+  token,
   page,
   canEdit,
   onEdit,
 }: {
+  token: string;
   page: Page;
   canEdit: boolean;
   onEdit: () => void;
@@ -459,10 +463,7 @@ function ContactCard({
       ) : (
         <p className="admin-note">No contact pinned to this job.</p>
       )}
-      <h3 className="adm-subhead">Hours</h3>
-      <p className="admin-note admin-card__lede">
-        Hours by person show here once the time clock is running.
-      </p>
+      <JobHours token={token} jobId={page.job._id} />
       {canEdit ? (
         <div className="admin-actions admin-actions--stack">
           <Button variant="secondary" block onClick={onEdit}>

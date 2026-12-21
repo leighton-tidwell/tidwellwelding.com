@@ -43,6 +43,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
+import TimeClock from "./time-clock";
 import { useAdminSession } from "./use-admin-session";
 import "./tokens.css";
 import "./admin.css";
@@ -58,7 +59,8 @@ type View =
   | { name: "invoice"; id: Id<"invoices"> }
   | { name: "slips" }
   | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people" };
+  | { name: "people" }
+  | { name: "time" };
 
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
@@ -163,6 +165,7 @@ const SECTION_OF: Record<View["name"], SectionId> = {
   slips: "slips",
   slip: "slips",
   people: "people",
+  time: "time",
 };
 
 /** Where each section's nav item lands. A section with no screen yet is never
@@ -174,6 +177,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   customers: { name: "customers" },
   slips: { name: "slips" },
   people: { name: "people" },
+  time: { name: "time" },
 };
 
 /** The screen the console opens on: Invoices when the viewer can see it,
@@ -230,8 +234,7 @@ function Console({
     >
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
-          The time clock is on the way. An owner or HR can change what this
-          account sees under People.
+          An owner or HR can change what this account sees under People.
         </EmptyState>
       )}
       {view?.name === "jobs" && (
@@ -253,6 +256,7 @@ function Console({
         />
       )}
       {view?.name === "people" && <People token={token} me={me} />}
+      {view?.name === "time" && <TimeClock token={token} me={me} />}
       {view?.name === "invoices" && (
         <InvoiceList
           token={token}

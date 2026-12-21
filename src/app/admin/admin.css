@@ -2149,3 +2149,202 @@
     animation: none;
   }
 }
+
+/* --- Time clock ----------------------------------------------------------- */
+/* Phone-first: the punch card leads, its buttons fill the width and stack so
+ * a gloved thumb hits them, and sit side by side from 640px. */
+.time-punch {
+  display: grid;
+  gap: var(--adm-space-4);
+}
+
+.time-punch__status {
+  margin: 0;
+  font-family: var(--adm-serif);
+  font-size: var(--adm-text-h3);
+  font-weight: var(--adm-weight);
+  line-height: var(--adm-leading-tight);
+  letter-spacing: var(--adm-tracking-display);
+  color: var(--adm-ink);
+}
+
+.time-punch__on {
+  margin: calc(-1 * var(--adm-space-2)) 0 0;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.time-punch__job {
+  max-width: 28rem;
+}
+
+.time-punch__actions {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.time-punch__actions > * {
+  width: 100%;
+  min-height: 56px;
+}
+
+@media (min-width: 640px) {
+  .time-punch__actions {
+    grid-auto-flow: column;
+    justify-content: start;
+  }
+
+  .time-punch__actions > * {
+    width: auto;
+  }
+}
+
+.time-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--adm-space-3);
+  margin: var(--adm-space-6) 0 var(--adm-space-3);
+}
+
+.time-week__nav {
+  margin: 0;
+}
+
+.time-person {
+  display: grid;
+  gap: var(--adm-space-4);
+  margin: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.time-entries,
+.time-edits ul,
+.time-rates ul,
+.time-job-hours {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.time-entry,
+.time-edits li,
+.time-rates li,
+.time-job-hours li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-space-2) var(--adm-space-3);
+  padding: var(--adm-space-3) 0;
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.time-entries > li:first-child > .time-entry,
+.time-entries > .time-entry:first-child {
+  border-top: 0;
+}
+
+/* What the time was on, as a drawing label: a job's number in mono, shop
+ * time plain, a break faded. */
+.time-entry__kind {
+  display: inline-flex;
+  align-items: center;
+  min-width: 4.5rem;
+  height: var(--adm-space-5);
+  padding: 0 var(--adm-space-2);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-space-1);
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  color: var(--adm-ink);
+}
+
+.time-entry__kind--break {
+  border-style: dashed;
+  color: var(--adm-ink-3);
+}
+
+.time-entry__what {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.time-entry__job {
+  color: var(--adm-ink);
+  font-weight: var(--adm-weight-medium);
+}
+
+.time-shift__where {
+  margin-left: auto;
+  color: var(--adm-ink-3);
+}
+
+.time-shift__where a {
+  color: var(--adm-accent-ink);
+}
+
+.time-edit {
+  display: grid;
+  gap: var(--adm-space-3);
+  width: 100%;
+  padding: var(--adm-space-4);
+  border-radius: var(--adm-radius-panel);
+  background: var(--adm-raised);
+}
+
+.time-edits,
+.time-rates {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+.time-job-hours li {
+  justify-content: space-between;
+  color: var(--adm-ink);
+}
+
+/* The total's rule is the one heavier line, over the softer row rules. */
+.time-job-hours li.time-job-hours__total {
+  font-weight: var(--adm-weight-medium);
+  border-top-color: var(--adm-rule);
+}
+
+/* Time states, in the shell's status-mark style. On the clock reads as
+ * settled (green), a break is neutral, a reopened week waits on someone
+ * (blue), and a 12-hour shift needs action, so only it takes the accent. */
+.adm-status--time-working,
+.adm-status--time-approved {
+  color: var(--adm-ok);
+  background: var(--adm-ok-tint);
+}
+
+.adm-status--time-reopened {
+  color: var(--adm-info);
+  background: var(--adm-info-tint);
+}
+
+.adm-status--time-long {
+  color: var(--adm-accent-ink);
+  background: var(--adm-accent-tint);
+}
+
+.adm-status--time-gps {
+  color: var(--adm-ink-3);
+}
+
+/* Time marks are short phrases ("Open over 12h"), so sentence case. */
+.adm-status--time-working,
+.adm-status--time-break,
+.adm-status--time-long,
+.adm-status--time-approved,
+.adm-status--time-reopened,
+.adm-status--time-gps {
+  text-transform: none;
+}

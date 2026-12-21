@@ -15,7 +15,6 @@ describe("visibleSections", () => {
   it("never shows a reserved section, even to someone allowed everything", () => {
     const labels = visibleSections(() => true).map((s) => s.label);
     expect(labels).not.toContain("Today");
-    expect(labels).not.toContain("Time");
   });
 
   it("shows a section only when every permission it needs is held", () => {
@@ -51,19 +50,20 @@ describe("visibleSections", () => {
       "Packing slips",
       "Customers",
       "People",
+      "Time",
     ]);
   });
 
-  it("gives HR jobs, customers and People, with no money screens", () => {
-    expect(labelsFor("hr")).toEqual(["Jobs", "Customers", "People"]);
+  it("gives HR jobs, customers, People and the time clock, with no money screens", () => {
+    expect(labelsFor("hr")).toEqual(["Jobs", "Customers", "People", "Time"]);
   });
 
-  it("gives a manager jobs and customers, whose pages leave money out", () => {
-    expect(labelsFor("manager")).toEqual(["Jobs", "Customers"]);
+  it("gives a manager jobs, customers and the time clock, with money left out", () => {
+    expect(labelsFor("manager")).toEqual(["Jobs", "Customers", "Time"]);
   });
 
-  it("gives an employee only the jobs they are on", () => {
-    expect(labelsFor("employee")).toEqual(["Jobs"]);
+  it("gives an employee the jobs they are on and their own time clock", () => {
+    expect(labelsFor("employee")).toEqual(["Jobs", "Time"]);
   });
 
   it("shows a section with needsAny when any one of those is held", () => {
@@ -82,6 +82,17 @@ describe("visibleSections", () => {
       visibleSections((p) => held.includes(p), sections).map((s) => s.label);
     expect(label(["jobs.read.assigned"])).toEqual(["Jobs"]);
     expect(label(["time.own"])).toEqual([]);
+  });
+});
+
+describe("the Time section", () => {
+  const timeShown = (held: Permission[]) =>
+    visibleSections((p) => held.includes(p)).some((s) => s.id === "time");
+
+  it("opens for anyone who punches or reads timesheets, and no one else", () => {
+    expect(timeShown(["time.read.all"])).toBe(true);
+    expect(timeShown(["time.read.team"])).toBe(true);
+    expect(timeShown(["jobs.read.all", "users.read"])).toBe(false);
   });
 });
 

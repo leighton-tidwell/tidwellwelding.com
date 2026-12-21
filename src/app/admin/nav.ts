@@ -123,8 +123,11 @@ export const SECTIONS: readonly Section[] = [
     label: "Time",
     icon: "clock",
     group: "team",
-    ready: false,
-    needs: ["time.own"],
+    ready: true,
+    needs: [],
+    // The screen shows the punch card to people who punch and timesheets to
+    // people who read them, so either is reason enough to open it.
+    needsAny: ["time.own", "time.read.team", "time.read.all"],
   },
   {
     id: "settings",
