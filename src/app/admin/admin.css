@@ -76,12 +76,14 @@
   display: none;
 }
 
-.adm .tsws-btn:active:not(:disabled) {
+/* :where() keeps these button states light so later width and state rules aren't
+   outranked by them (Biome noDescendingSpecificity). */
+.adm .tsws-btn:where(:active:not(:disabled)) {
   transform: translateY(1px) scale(0.985);
   transition-duration: var(--adm-dur-press);
 }
 
-.adm .tsws-btn:focus-visible {
+.adm .tsws-btn:where(:focus-visible) {
   box-shadow: none;
   outline: 2px solid var(--adm-focus);
   outline-offset: 2px;
@@ -135,7 +137,7 @@
   text-underline-offset: 3px;
 }
 
-.adm .tsws-btn:disabled {
+.adm .tsws-btn:where(:disabled) {
   opacity: 0.45;
 }
 
@@ -1099,7 +1101,7 @@
   border-radius: var(--adm-radius-control);
 }
 
-.admin-gate__error a {
+.adm .admin-gate__error a {
   color: inherit;
 }
 
@@ -2243,8 +2245,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.time-entries > li:first-child > .time-entry,
-.time-entries > .time-entry:first-child {
+.time-entries > .time-entry:first-child,
+.time-entries > li:first-child > .time-entry {
   border-top: 0;
 }
 
@@ -2284,7 +2286,7 @@
   color: var(--adm-ink-3);
 }
 
-.time-shift__where a {
+.adm .time-shift__where a {
   color: var(--adm-accent-ink);
 }
 

@@ -18,8 +18,7 @@ export type Scope = "own" | "team" | "all";
 
 /** A row a call is about. Time entries join this in a later PR. */
 export type Resource =
-  | { kind: "user"; id: Id<"adminUsers"> }
-  | { kind: "job"; id: Id<"jobs"> };
+  { kind: "user"; id: Id<"adminUsers"> } | { kind: "job"; id: Id<"jobs"> };
 
 export type Access = Actor & {
   user: Doc<"adminUsers">;

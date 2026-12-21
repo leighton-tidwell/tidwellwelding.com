@@ -4,3 +4,13 @@ allowBuilds:
   esbuild: true
   workerd: true
   unrs-resolver: true # native resolver used by eslint-plugin-import
+
+# Security floors for transitive deps the normal resolver won't lift. Each stays
+# in the parent's major. Drop each once `pnpm audit` is clean without it.
+overrides:
+  # The lockfile holds terser 5.46.0 for @node-minify/terser and vite although
+  # both accept 5.51+; GHSA-6jpm-p5cq-9q44 is fixed in 5.51.3.
+  terser: ^5.51.3
+  # The lockfile holds vite 8.2.1 for vitest and @vitejs/plugin-react although
+  # both accept later 8.x; GHSA-p4f5-76q4-ffq7 (critical) is fixed in 8.2.5.
+  vite: ^8.2.5
