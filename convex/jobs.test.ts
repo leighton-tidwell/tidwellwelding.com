@@ -1123,11 +1123,9 @@ describe("job dates are held to the shared rules", () => {
       }),
       "Start date is not a date.",
     );
-  });
 
-  test("a job saved before the rules can still be edited, and its dates cleared", async () => {
-    const t = setup();
-    const s = await shop(t);
+    // A job saved before the rules keeps its dates and can still be edited,
+    // and a date can still be cleared.
     const jobId = await t.mutation(api.jobs.create, {
       token: s.owner.token,
       businessId: s.biz.businessId,

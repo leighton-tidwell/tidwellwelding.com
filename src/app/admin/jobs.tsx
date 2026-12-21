@@ -14,7 +14,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
-import DateField from "./date-field";
+import DateField, { useDateGate } from "./date-field";
 import { formatDay, shownStatus } from "./figures";
 import { monogram } from "./monogram";
 import {
@@ -755,7 +755,7 @@ function EditJob({
   });
   const [form, setForm] = useState(initial);
   const [error, setError] = useState("");
-  const [showDateProblems, setShowDateProblems] = useState(false);
+  const dates = useDateGate();
 
   // A date is checked once it is changed. One saved before the rules existed
   // is left alone and not sent, so it cannot block saving the rest of the job.
@@ -782,13 +782,11 @@ function EditJob({
 
   const save = async () => {
     setError("");
-    if (startsProblem || dueProblem) {
-      setShowDateProblems(true);
-      document
-        .getElementById(startsProblem ? "job-starts" : "job-due")
-        ?.focus();
-      return;
-    }
+    const ready = dates.ready([
+      { id: "job-starts", problem: startsProblem },
+      { id: "job-due", problem: dueProblem },
+    ]);
+    if (!ready) return;
     try {
       await update({
         token,
@@ -878,7 +876,7 @@ function EditJob({
           value={form.startsAt}
           onChange={set("startsAt")}
           problem={startsProblem}
-          reveal={showDateProblems}
+          reveal={dates.attempt}
         />
         <DateField
           id="job-due"
@@ -886,7 +884,7 @@ function EditJob({
           value={form.dueAt}
           onChange={set("dueAt")}
           problem={dueProblem}
-          reveal={showDateProblems}
+          reveal={dates.attempt}
         />
       </div>
       <div className="admin-actions">

@@ -18,7 +18,7 @@ import {
   ROLE_LABELS,
   type Role,
 } from "../../../convex/lib/permissions";
-import DateField from "./date-field";
+import DateField, { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import {
   EmptyState,
@@ -335,7 +335,7 @@ function PersonDetail({
   });
   // Read once per mount: "today" only has to be right to the day.
   const [today] = useState(() => dayOf(Date.now()));
-  const [showExpiresProblem, setShowExpiresProblem] = useState(false);
+  const dates = useDateGate();
   // An override that expires has to outlast today; empty means it never does.
   const expiresProblem = dayProblem(rule.expires, {
     notBefore: {
@@ -518,18 +518,17 @@ function PersonDetail({
                     onChange={(expires) => setRule((r) => ({ ...r, expires }))}
                     min={today}
                     problem={expiresProblem}
-                    reveal={showExpiresProblem}
+                    reveal={dates.attempt}
                   />
                 </div>
                 <div className="admin-actions">
                   <Button
                     disabled={!rule.permission}
                     onClick={() => {
-                      if (expiresProblem) {
-                        setShowExpiresProblem(true);
-                        document.getElementById("override-expires")?.focus();
-                        return;
-                      }
+                      const ready = dates.ready([
+                        { id: "override-expires", problem: expiresProblem },
+                      ]);
+                      if (!ready) return;
                       return run(async () => {
                         await setOverride({
                           token,
@@ -547,7 +546,6 @@ function PersonDetail({
                           reason: "",
                           expires: "",
                         });
-                        setShowExpiresProblem(false);
                       }, "Override saved.");
                     }}
                   >

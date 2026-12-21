@@ -676,6 +676,22 @@ describe("invoice dates are held to the shared rules", () => {
     expect((await t.query(api.invoices.get, { token, id }))?.dueAt).toBe(
       issuedAt,
     );
+
+    // An invoice saved before the rules keeps its dates and can still be
+    // edited: the editor sends back the dates it was given with the real edit.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { issuedAt: yearFive, dueAt: yearFive });
+    });
+    await t.mutation(api.invoices.update, {
+      token,
+      id,
+      issuedAt: yearFive,
+      dueAt: yearFive,
+      jobPo: "Gate repair",
+    });
+    expect((await t.query(api.invoices.get, { token, id }))?.jobPo).toBe(
+      "Gate repair",
+    );
   });
 
   test("an invoice cannot be due before the day it is dated", async () => {
@@ -690,25 +706,22 @@ describe("invoice dates are held to the shared rules", () => {
     ).toBe("The due date cannot be before the invoice date.");
     // Due on receipt, the same day, is fine.
     await t.mutation(api.invoices.update, { token, id, dueAt: issuedAt });
-  });
-
-  test("an invoice saved before the rules can still be edited", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const { id } = await invoice(t, token);
-    await t.run(async (ctx) => {
-      await ctx.db.patch(id, { issuedAt: yearFive, dueAt: yearFive });
-    });
-    // The editor sends back the dates it was given along with the real edit.
+    // Moving the invoice date past the due date is the same mistake.
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, {
+          token,
+          id,
+          issuedAt: issuedAt + 30 * day,
+        }),
+      ),
+    ).toBe("The due date cannot be before the invoice date.");
+    // Moving both together is fine.
     await t.mutation(api.invoices.update, {
       token,
       id,
-      issuedAt: yearFive,
-      dueAt: yearFive,
-      jobPo: "Gate repair",
+      issuedAt: issuedAt + 30 * day,
+      dueAt: issuedAt + 60 * day,
     });
-    expect((await t.query(api.invoices.get, { token, id }))?.jobPo).toBe(
-      "Gate repair",
-    );
   });
 });

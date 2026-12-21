@@ -21,7 +21,7 @@ import {
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
-import DateField from "./date-field";
+import DateField, { useDateGate } from "./date-field";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
@@ -680,9 +680,7 @@ function CloseShift({
   );
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
-  const [showProblems, setShowProblems] = useState(false);
-  // Time already worked: the picker stops at the moment the form opened.
-  const [latest] = useState(() => toLocalInput(Date.now()));
+  const dates = useDateGate();
   const endProblem = dayTimeProblem(end);
   if (!open) {
     return (
@@ -693,11 +691,8 @@ function CloseShift({
   }
   const save = async () => {
     const endedAt = fromLocalInput(end);
-    if (endedAt === null) {
-      setShowProblems(true);
-      document.getElementById("shift-ended")?.focus();
-      return;
-    }
+    const ready = dates.ready([{ id: "shift-ended", problem: endProblem }]);
+    if (!ready || endedAt === null) return;
     try {
       await close({ token, userId, endedAt, reason });
       setOpen(false);
@@ -713,9 +708,8 @@ function CloseShift({
         withTime
         value={end}
         onChange={setEnd}
-        max={latest}
         problem={endProblem}
-        reveal={showProblems}
+        reveal={dates.attempt}
       />
       <Input label="Reason" value={reason} onChange={setReason} />
       <div className="admin-actions">
@@ -756,9 +750,7 @@ function EditEntry({
   const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
-  const [showProblems, setShowProblems] = useState(false);
-  // Time already worked: the pickers stop at the moment the form opened.
-  const [latest] = useState(() => toLocalInput(Date.now()));
+  const dates = useDateGate();
   const startProblem = dayTimeProblem(start);
   const endProblem =
     dayTimeProblem(end) ??
@@ -769,13 +761,11 @@ function EditEntry({
   const save = async () => {
     const startedAt = fromLocalInput(start);
     const endedAt = fromLocalInput(end);
-    if (startedAt === null || endedAt === null || endProblem) {
-      setShowProblems(true);
-      document
-        .getElementById(startProblem ? "entry-start" : "entry-end")
-        ?.focus();
-      return;
-    }
+    const ready = dates.ready([
+      { id: "entry-start", problem: startProblem },
+      { id: "entry-end", problem: endProblem },
+    ]);
+    if (!ready || startedAt === null || endedAt === null) return;
     try {
       await edit({
         token,
@@ -820,9 +810,8 @@ function EditEntry({
           withTime
           value={start}
           onChange={setStart}
-          max={latest}
           problem={startProblem}
-          reveal={showProblems}
+          reveal={dates.attempt}
         />
         <DateField
           id="entry-end"
@@ -830,9 +819,8 @@ function EditEntry({
           withTime
           value={end}
           onChange={setEnd}
-          max={latest}
           problem={endProblem}
-          reveal={showProblems}
+          reveal={dates.attempt}
         />
       </div>
       <Input
@@ -874,7 +862,7 @@ function PayRates({
   const [dollars, setDollars] = useState("");
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
   const [error, setError] = useState("");
-  const [showProblems, setShowProblems] = useState(false);
+  const dates = useDateGate();
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
 
@@ -882,11 +870,8 @@ function PayRates({
     setError("");
     const cents = Math.round(Number(dollars) * 100);
     const effectiveFrom = fromLocalInput(`${from}T00:00`);
-    if (fromProblem || effectiveFrom === null) {
-      setShowProblems(true);
-      document.getElementById("rate-starting")?.focus();
-      return;
-    }
+    const ready = dates.ready([{ id: "rate-starting", problem: fromProblem }]);
+    if (!ready || effectiveFrom === null) return;
     if (!Number.isFinite(cents)) {
       setError("Enter a rate and a start date.");
       return;
@@ -927,7 +912,7 @@ function PayRates({
             value={from}
             onChange={setFrom}
             problem={fromProblem}
-            reveal={showProblems}
+            reveal={dates.attempt}
           />
           <div className="admin-actions">
             <Button size="sm" disabled={!dollars} onClick={save}>

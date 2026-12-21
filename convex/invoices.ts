@@ -204,12 +204,17 @@ export const update = mutation({
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
     // A date is checked when it changes. The editor sends back what it was
     // given, and an invoice saved before these rules must still save.
-    const issuedAt =
-      args.issuedAt !== undefined && !sameDay(args.issuedAt, existing.issuedAt)
-        ? requireDate(args.issuedAt, "Invoice date")
-        : existing.issuedAt;
-    if (args.dueAt !== undefined && !sameDay(args.dueAt, existing.dueAt)) {
-      requireDate(args.dueAt, "Due date", {
+    const issuedChanged =
+      args.issuedAt !== undefined && !sameDay(args.issuedAt, existing.issuedAt);
+    const dueChanged =
+      args.dueAt !== undefined && !sameDay(args.dueAt, existing.dueAt);
+    const issuedAt = issuedChanged
+      ? requireDate(args.issuedAt as number, "Invoice date")
+      : existing.issuedAt;
+    // Moving either date can put the due date before the invoice date.
+    const dueAt = args.dueAt ?? existing.dueAt;
+    if ((issuedChanged || dueChanged) && dueAt !== undefined) {
+      requireDate(dueAt, "Due date", {
         notBefore: {
           at: issuedAt,
           message: "The due date cannot be before the invoice date.",

@@ -1,24 +1,63 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Input } from "@/components/ds";
 import { MAX_DAY, MIN_DAY } from "../../../convex/lib/dates";
 
+/**
+ * A browser hands back "" for a date that is half typed ("03/__/2027"), the
+ * same as for an empty box, so an unfinished date would pass as "no date" and
+ * could clear a saved one. The box's own validity is what tells them apart.
+ */
+function isUnfinished(id: string): boolean {
+  const box = document.getElementById(id);
+  return box instanceof HTMLInputElement && box.validity.badInput;
+}
+
+export type DateCheck = {
+  /** The `id` of the DateField. */
+  id: string;
+  /** Why its value cannot be used, from convex/lib/dates.ts, or null. */
+  problem: string | null;
+};
+
+/**
+ * The check a form runs before it saves. `ready` returns false while any of
+ * the given boxes has a problem or a half-typed date, shows every problem and
+ * moves the focus to the first one. Pass `attempt` to each DateField as
+ * `reveal`.
+ */
+export function useDateGate() {
+  const [attempt, setAttempt] = useState(0);
+  const ready = useCallback((boxes: DateCheck[]) => {
+    const first = boxes.find(
+      (box) => box.problem !== null || isUnfinished(box.id),
+    );
+    if (!first) return true;
+    setAttempt((n) => n + 1);
+    document.getElementById(first.id)?.focus();
+    return false;
+  }, []);
+  return { attempt, ready };
+}
+
 export type DateFieldProps = {
+  /** Required, so the form's check can find the box and focus it. */
+  id: string;
   label: ReactNode;
   value: string;
   onChange: (value: string) => void;
   /** Why the value cannot be used, from convex/lib/dates.ts, or null. */
   problem: string | null;
-  /** Show the problem now: the form was submitted with it still there. */
-  reveal?: boolean;
+  /** `attempt` from useDateGate: above 0 once the form was submitted with a
+   * problem, so the problem shows without waiting for the box to be left. */
+  reveal?: number;
   hint?: ReactNode;
   /** A date and a time ("datetime-local") instead of a date alone. */
   withTime?: boolean;
   /** Earliest and latest the picker offers. Defaults to the app's year range. */
   min?: string;
   max?: string;
-  id?: string;
   required?: boolean;
 };
 
@@ -29,32 +68,51 @@ export type DateFieldProps = {
  * box is left (or the form is submitted), then stays current while it is fixed.
  */
 export default function DateField({
+  id,
   label,
   value,
   onChange,
   problem,
-  reveal = false,
+  reveal = 0,
   hint,
   withTime = false,
   min,
   max,
-  id,
   required,
 }: DateFieldProps) {
   const [left, setLeft] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
+
+  // Read again on each failed submit; `reveal` counts them.
+  useEffect(() => {
+    if (reveal > 0) setUnfinished(isUnfinished(id));
+  }, [reveal, id]);
+
+  const shown = unfinished
+    ? withTime
+      ? "Enter a full date and time."
+      : "Enter a full date, like 03/14/2027."
+    : problem;
+
   return (
     <Input
       id={id}
       label={label}
       type={withTime ? "datetime-local" : "date"}
       value={value}
-      onChange={onChange}
-      onBlur={() => setLeft(true)}
+      onChange={(next) => {
+        setUnfinished(isUnfinished(id));
+        onChange(next);
+      }}
+      onBlur={() => {
+        setLeft(true);
+        setUnfinished(isUnfinished(id));
+      }}
       min={min ?? (withTime ? `${MIN_DAY}T00:00` : MIN_DAY)}
       max={max ?? (withTime ? `${MAX_DAY}T23:59` : MAX_DAY)}
       required={required}
       hint={hint}
-      error={(left || reveal) && problem ? problem : undefined}
+      error={(left || reveal > 0) && shown ? shown : undefined}
     />
   );
 }

@@ -127,6 +127,25 @@ describe("a date the server is sent", () => {
     ).toBe("Due date needs a year from 2000 to 2100.");
   });
 
+  // A formatted year has no era, so 2050 BC reads back as "2050".
+  it("refuses a year before year one, however its digits read", () => {
+    const bc2050 = -126_814_334_400_000;
+    expect(new Date(bc2050).getUTCFullYear()).toBe(-2049);
+    expect(refusal(() => requireDate(bc2050, "Due date"))).toBe(
+      "Due date needs a year from 2000 to 2100.",
+    );
+  });
+
+  it("takes the first and last moments of the range, and nothing past them", () => {
+    // Midnight in Granbury is 06:00 UTC in January.
+    const first = Date.UTC(2000, 0, 1, 6);
+    const last = Date.UTC(2101, 0, 1, 6) - 1;
+    expect(requireDate(first, "Due date")).toBe(first);
+    expect(requireDate(last, "Due date")).toBe(last);
+    expect(refusal(() => requireDate(first - 1, "Due date"))).not.toBeNull();
+    expect(refusal(() => requireDate(last + 1, "Due date"))).not.toBeNull();
+  });
+
   it("reaches further back when the rule says so", () => {
     const hired = Date.UTC(1987, 4, 4, 18);
     expect(refusal(() => requireDate(hired, "Hire date"))).not.toBeNull();
@@ -156,11 +175,20 @@ describe("calendar days", () => {
     expect(addDays("2028-02-25", 7)).toBe("2028-03-03");
   });
 
+  it("will not count from a day that does not exist", () => {
+    expect(() => addDays("2027-02-31", 7)).toThrow("not a day");
+  });
+
   it("knows when two instants are the same day", () => {
     const morning = Date.UTC(2026, 11, 21, 14);
     expect(sameDay(morning, Date.UTC(2026, 11, 21, 23))).toBe(true);
     expect(sameDay(morning, Date.UTC(2026, 11, 22, 14))).toBe(false);
     expect(sameDay(morning, undefined)).toBe(false);
     expect(sameDay(Number.NaN, Number.NaN)).toBe(false);
+    // The same month and day in 2050 BC reads "2050-06-01" as well.
+    const bc2050 = -126_814_334_400_000;
+    const ad = dayToInstant(dayOf(bc2050)) as number;
+    expect(dayOf(ad)).toBe(dayOf(bc2050));
+    expect(sameDay(bc2050, ad)).toBe(false);
   });
 });

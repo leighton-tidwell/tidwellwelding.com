@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { addDays, dayOf, dayToInstant } from "./lib/dates";
 import { formatDate } from "./pdfLayout";
 import { extractText } from "./pdfText";
 import schema from "./schema";
@@ -189,7 +190,9 @@ describe("invoice PDF generation", () => {
     await t.action(api.invoicePdfAction.generate, { token, id });
     const defaulted = await storedText();
     expect(defaulted).not.toContain("Mar 14, 2031");
-    expect(defaulted).toContain(formatDate(createdAt + 7 * day));
+    // Seven calendar days in Granbury, which is not always 168 hours.
+    const seventhDay = dayToInstant(addDays(dayOf(createdAt), 7)) as number;
+    expect(defaulted).toContain(formatDate(seventhDay));
 
     // A date that has already passed is refused, and so is one that is not a
     // date. Neither is quietly swapped for the default.

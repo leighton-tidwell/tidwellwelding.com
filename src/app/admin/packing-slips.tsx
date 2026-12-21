@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { dayProblem } from "../../../convex/lib/dates";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
-import DateField from "./date-field";
+import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import NotesField from "./notes-field";
 import {
@@ -190,7 +190,7 @@ export function PackingSlipEditor({
   // Seeded from the server once, then local until saved, like the invoice.
   const [edit, setEdit] = useState<Form | null>(null);
   const [saved, setSaved] = useState(true);
-  const [showDateProblems, setShowDateProblems] = useState(false);
+  const dates = useDateGate();
   const form = edit ?? (slip ? formFrom(slip) : null);
 
   // The ship date is checked once it is changed. One saved before the rules
@@ -202,12 +202,8 @@ export function PackingSlipEditor({
       ? dayProblem(form.shipDate, { required: true })
       : null;
   /** False, with the reason shown on the box, while the date is wrong. */
-  const datesReady = () => {
-    if (shipDateProblem === null) return true;
-    setShowDateProblems(true);
-    document.getElementById("slip-ship-date")?.focus();
-    return false;
-  };
+  const datesReady = () =>
+    dates.ready([{ id: "slip-ship-date", problem: shipDateProblem }]);
 
   const set = (patch: Partial<Form>) => {
     if (!form) return;
@@ -329,7 +325,7 @@ export function PackingSlipEditor({
                 value={form.shipDate}
                 onChange={(value) => set({ shipDate: value })}
                 problem={shipDateProblem}
-                reveal={showDateProblems}
+                reveal={dates.attempt}
               />
               {field("PO #", "poNumber")}
               {field("Job / project #", "jobProject")}

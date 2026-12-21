@@ -89,8 +89,14 @@ export const dayTimeInput = z
     error: YEAR_RANGE,
   });
 
-/** An instant in milliseconds that a calendar can show, in an allowed year. */
+/**
+ * An instant in milliseconds, from the first moment of `minYear` to the last
+ * of MAX_YEAR in Granbury. The bounds are compared as instants because a
+ * formatted year has no era: 2050 BC would read back as "2050".
+ */
 function instantIn(minYear: number) {
+  const earliest = shopInstant(minYear, 1, 1, 0);
+  const tooLate = shopInstant(MAX_YEAR + 1, 1, 1, 0);
   // zod turns NaN and Infinity away itself, so its message is set here too.
   return z
     .number({ error: "is not a date." })
@@ -98,7 +104,7 @@ function instantIn(minYear: number) {
       error: "is not a date.",
       abort: true,
     })
-    .refine((ms) => inYears(shopWallTime(ms).year, minYear), {
+    .refine((ms) => ms >= earliest && ms < tooLate, {
       error: `needs a year from ${minYear} to ${MAX_YEAR}.`,
     });
 }
@@ -132,7 +138,9 @@ export function dayTimeToInstant(value: string): number | null {
 
 /** The calendar day `days` after "YYYY-MM-DD", which must be a real day. */
 export function addDays(day: string, days: number): string {
-  const [year, month, date] = partsOf(day, DAY) ?? [0, 1, 1];
+  const parts = partsOf(day, DAY);
+  if (!parts) throw new Error(`addDays was given "${day}", which is not a day`);
+  const [year, month, date] = parts;
   const moved = new Date(Date.UTC(year, month - 1, date + days));
   return `${moved.getUTCFullYear()}-${two(moved.getUTCMonth() + 1)}-${two(moved.getUTCDate())}`;
 }
@@ -202,5 +210,12 @@ export function requireDate(
 export function sameDay(a: number | undefined, b: number | undefined): boolean {
   const shown = (ms: number | undefined): ms is number =>
     ms !== undefined && Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS;
-  return shown(a) && shown(b) && dayOf(a) === dayOf(b);
+  // Within two days as well: a formatted year has no era, so a day in 2050 BC
+  // would otherwise read the same as that day in 2050.
+  return (
+    shown(a) &&
+    shown(b) &&
+    Math.abs(a - b) < 2 * 24 * 60 * 60 * 1000 &&
+    dayOf(a) === dayOf(b)
+  );
 }

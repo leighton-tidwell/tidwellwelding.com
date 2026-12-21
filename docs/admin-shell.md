@@ -49,9 +49,10 @@ The structure:
   permission override's expiry cannot be in the past, an invoice cannot be
   due before its invoice date, and a job cannot be due before it starts. A
   problem shows under the box once the box is left or the form is
-  submitted, and the first box with a problem takes the focus. A date is
-  checked when it changes, so a record saved before these rules can still
-  be saved.
+  submitted, and the first box with a problem takes the focus
+  (`useDateGate`). A half-typed date counts as a problem, not as an empty
+  box. A date is checked when it changes, so a record saved before these
+  rules can still be saved. A hire date may go back to 1950.
 
 ## Pieces
 

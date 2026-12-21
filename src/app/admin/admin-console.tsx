@@ -15,7 +15,7 @@ import {
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
-import DateField from "./date-field";
+import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
   formatDay,
@@ -1004,7 +1004,7 @@ function InvoiceEditor({
 }) {
   const invoice = useQuery(api.invoices.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const laborRate = useQuery(api.settings.getLaborRateAdmin, { token });
   const update = useMutation(api.invoices.update);
   const setStatus = useMutation(api.invoices.setStatus);
@@ -1016,9 +1016,7 @@ function InvoiceEditor({
   const [jobPoEdit, setJobPoEdit] = useState<string | null>(null);
   const [dueDateEdit, setDueDateEdit] = useState<string | null>(null);
   const [validUntilEdit, setValidUntilEdit] = useState<string | null>(null);
-  // Set when Save or Download was pressed with a date still wrong, so the
-  // boxes say why nothing happened.
-  const [showDateProblems, setShowDateProblems] = useState(false);
+  const dates = useDateGate();
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
 
   // Seeded from the server until Eric types, same as the line items.
@@ -1083,32 +1081,31 @@ function InvoiceEditor({
     [lines, invoice],
   );
 
-  /** False, with the reason shown on the box, while a date is wrong. */
-  const showProblemOn = useCallback((boxId: string | null) => {
-    if (boxId === null) return true;
-    setShowDateProblems(true);
-    document.getElementById(boxId)?.focus();
-    return false;
-  }, []);
-
+  const dueDateCheck = { id: "invoice-due-date", problem: dueDateProblem };
+  const validUntilCheck = {
+    id: "quote-valid-until",
+    problem: validUntilProblem,
+  };
   /** For saving. The quote date is not saved, so it cannot hold a save up. */
-  const dueDateReady = useCallback(
-    () => showProblemOn(dueDateProblem ? "invoice-due-date" : null),
-    [showProblemOn, dueDateProblem],
-  );
-
-  /** For the PDF, which prints both dates. */
-  const datesReady = useCallback(
-    () =>
-      showProblemOn(
-        dueDateProblem
-          ? "invoice-due-date"
-          : validUntilProblem
-            ? "quote-valid-until"
-            : null,
-      ),
-    [showProblemOn, dueDateProblem, validUntilProblem],
-  );
+  const dueDateReady = () => dates.ready([dueDateCheck]);
+  /** For the PDF, which prints both dates. Checked against today as it is
+   * now, since the editor may have been open since yesterday. */
+  const datesReady = () => {
+    setNow(Date.now());
+    const today = dayOf(Date.now());
+    return dates.ready([
+      dueDateCheck,
+      isQuote
+        ? {
+            ...validUntilCheck,
+            problem: dayProblem(validUntil, {
+              required: true,
+              notBefore: { day: today, message: QUOTE_PAST_MESSAGE },
+            }),
+          }
+        : validUntilCheck,
+    ]);
+  };
 
   const save = useCallback(async () => {
     const payload = editorLines
@@ -1242,7 +1239,7 @@ function InvoiceEditor({
                   setSaved(false);
                 }}
                 problem={dueDateProblem}
-                reveal={showDateProblems}
+                reveal={dates.attempt}
               />
             </div>
           </div>
@@ -1322,7 +1319,7 @@ function InvoiceEditor({
                 onChange={setValidUntilEdit}
                 min={dayOf(now)}
                 problem={validUntilProblem}
-                reveal={showDateProblems}
+                reveal={dates.attempt}
                 required
               />
             ) : null}
