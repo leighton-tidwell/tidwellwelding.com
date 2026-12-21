@@ -133,8 +133,9 @@ export async function insertCustomer(
  *
  * An invoice goes to the billing contact when the company has one. Everything
  * else, and an invoice without one, goes to the job's contact, then to the
- * customer's primary. An individual is their own contact, so there is no
- * separate name to print.
+ * customer's primary. Someone marked inactive has left, so they are passed
+ * over. An individual is their own contact, so there is no separate name to
+ * print.
  */
 export async function addressee(
   ctx: Ctx,
@@ -142,11 +143,18 @@ export async function addressee(
   job: Doc<"jobs"> | null,
   purpose: "invoice" | "job",
 ) {
-  const contactId =
-    (purpose === "invoice" ? customer.billingContactId : undefined) ??
-    job?.primaryContactId ??
-    customer.primaryContactId;
-  const contact = contactId ? await ctx.db.get(contactId) : null;
+  let contact: Doc<"contacts"> | null = null;
+  for (const id of [
+    purpose === "invoice" ? customer.billingContactId : undefined,
+    job?.primaryContactId,
+    customer.primaryContactId,
+  ]) {
+    const person = id ? await ctx.db.get(id) : null;
+    if (person?.active) {
+      contact = person;
+      break;
+    }
+  }
   return {
     name: customerName(customer),
     address: customer.address,

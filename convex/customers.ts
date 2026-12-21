@@ -17,6 +17,7 @@ import {
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
 import { amountsFor } from "./lib/financials";
+import { upgradeCustomer } from "./lib/legacyCustomers";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -280,7 +281,8 @@ export const update = mutation({
   },
   handler: async (ctx, { token, id, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
-    await loadCustomer(ctx, id);
+    // An old row keeps its name in another field, so it is moved first.
+    await upgradeCustomer(ctx, await loadCustomer(ctx, id));
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
@@ -303,6 +305,7 @@ export const addContact = mutation({
   returns: v.id("contacts"),
   handler: async (ctx, { token, customerId, makePrimary, ...contact }) => {
     const { user } = await requireAccess(ctx, token, "businesses.write");
+    await upgradeCustomer(ctx, await loadCustomer(ctx, customerId));
     const customer = await loadCustomer(ctx, customerId);
     if (customer.kind === "individual") {
       throw new ConvexError("Only a company has contacts.");

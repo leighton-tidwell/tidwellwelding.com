@@ -204,6 +204,30 @@ describe("contacts at a company", () => {
     }
   });
 
+  test("a job contact who has left is not printed on the quote", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const left = await addPerson(t, token, id, "Priya Shah");
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId: id,
+      title: "Dock rail",
+      primaryContactId: left,
+    });
+    const quoteId = await t.mutation(api.shopQuotes.create, { token, jobId });
+    const printed = async () =>
+      (await t.query(api.shopQuotes.get, { token, id: quoteId }))?.sendTo
+        .contact;
+    expect(await printed()).toBe("Priya Shah");
+    await t.mutation(api.customers.setContactActive, {
+      token,
+      id: left,
+      active: false,
+    });
+    expect(await printed()).toBe("Dana Whitfield");
+  });
+
   test("a contact at one customer cannot be given a role at another", async () => {
     const t = setup();
     const { token } = await person(t, "owner");

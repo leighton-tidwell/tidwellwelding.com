@@ -1,4 +1,4 @@
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
 /**
@@ -100,6 +100,45 @@ export function planCustomer(
 const joined = (notes: (string | undefined)[]) =>
   notes.filter(Boolean).join("\n") || undefined;
 
+/** The old code gave every customer a contact, so a person paying for their own
+ * job had one that was only a copy of them. That does not make them a company. */
+function isOnlyThemself(
+  customer: Doc<"customers">,
+  people: Doc<"contacts">[],
+): boolean {
+  const [copy, other] = people;
+  return (
+    copy !== undefined &&
+    other === undefined &&
+    copy.title === undefined &&
+    [customer.name, customer.contact].includes(copy.name) &&
+    [undefined, customer.email].includes(copy.email) &&
+    [undefined, customer.phone].includes(copy.phone)
+  );
+}
+
+/** Remove that copy and what pointed at it. */
+async function dropSelfContact(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  contactId: Id<"contacts">,
+) {
+  for (const row of await ctx.db.query("contactHistory").collect()) {
+    if (row.toContactId === contactId || row.fromContactId === contactId) {
+      await ctx.db.delete(row._id);
+    }
+  }
+  for (const job of await ctx.db
+    .query("jobs")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect()) {
+    if (job.primaryContactId === contactId) {
+      await ctx.db.patch(job._id, { primaryContactId: undefined });
+    }
+  }
+  await ctx.db.delete(contactId);
+}
+
 /** Merge a customer with its business and give its contact a row. Does nothing
  * to a customer that is already in the new shape. */
 export async function upgradeCustomer(
@@ -119,10 +158,21 @@ export async function upgradeCustomer(
     customer.primaryContactId ?? business?.primaryContactId;
   let hasContacts = customer.primaryContactId !== undefined;
   if (business) {
-    for (const contact of await ctx.db
+    const people = await ctx.db
       .query("contacts")
       .withIndex("by_business", (q) => q.eq("businessId", business._id))
-      .collect()) {
+      .collect();
+    const [first] = people;
+    if (
+      first &&
+      plan.kind === "individual" &&
+      isOnlyThemself(customer, people)
+    ) {
+      await dropSelfContact(ctx, business._id, first._id);
+      people.length = 0;
+      primaryContactId = customer.primaryContactId;
+    }
+    for (const contact of people) {
       hasContacts = true;
       await ctx.db.patch(contact._id, {
         customerId: customer._id,

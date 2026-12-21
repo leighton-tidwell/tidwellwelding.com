@@ -592,6 +592,60 @@ describe("adminQuotes — making the shop quote from a request", () => {
     ).toHaveLength(0);
   });
 
+  test("a request whose job is gone gets a new one when it is quoted", async () => {
+    const t = convexTestWithLimiter();
+    const { token, id } = await readyToQuote(t);
+    await t.run(async (ctx) => {
+      const old = (await ctx.db.get(id))?.jobId;
+      if (old) await ctx.db.delete(old);
+    });
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
+      token,
+      id,
+    });
+    const { quote, request, job } = await t.run(async (ctx) => {
+      const quote = await ctx.db.get(quoteId);
+      return {
+        quote,
+        request: await ctx.db.get(id),
+        job: quote && (await ctx.db.get(quote.jobId)),
+      };
+    });
+    expect(job?.title).toBeTruthy();
+    expect(request?.jobId).toBe(quote?.jobId);
+  });
+
+  test("two people on one office phone are told apart by email", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Serrano Ranch",
+        contact: { name: "Front desk", phone: "8175550142" },
+      },
+    });
+    const marisol = await t.mutation(api.customers.addContact, {
+      token,
+      customerId,
+      name: "M. Serrano",
+      phone: "8175550142",
+      email: "marisol@example.com",
+    });
+    const id = await insertQuote(t, { email: "marisol@example.com" });
+    await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+      token,
+      id,
+      linkTo: customerId,
+    });
+    const job = await t.run(async (ctx) => {
+      const jobId = (await ctx.db.get(id))?.jobId;
+      return jobId ? await ctx.db.get(jobId) : null;
+    });
+    expect(job?.primaryContactId).toBe(marisol);
+  });
+
   test("making a quote twice returns the same one instead of a second", async () => {
     const t = convexTestWithLimiter();
     const { token, id } = await readyToQuote(t, { estimate: ESTIMATE });

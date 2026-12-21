@@ -10,7 +10,7 @@ import { customerName, optionalText } from "./lib/customers";
 import { nextNumber } from "./lib/documentNumbers";
 import { defaultValidUntil } from "./lib/documentStatus";
 import type { JobStatus } from "./lib/jobStatus";
-import { insertJob } from "./lib/jobs";
+import { insertJob, titleFromRequest } from "./lib/jobs";
 import { upgradeCustomer } from "./lib/legacyCustomers";
 
 /**
@@ -87,6 +87,13 @@ async function moveRequests(ctx: MutationCtx, log: Log) {
   return moved;
 }
 
+/** What the old Job / PO box really said: nothing when it was blank or held a
+ * website request's own number, which was never a customer's PO. */
+function boxText(invoice: Doc<"invoices">): string | undefined {
+  const text = optionalText(invoice.jobPo);
+  return text && !/^Q-/.test(text) ? text : undefined;
+}
+
 async function moveJobs(ctx: MutationCtx, log: Log) {
   for (const job of await ctx.db
     .query("jobs")
@@ -103,20 +110,22 @@ async function moveJobs(ctx: MutationCtx, log: Log) {
         .query("invoices")
         .withIndex("by_job", (q) => q.eq("jobId", job._id))
         .collect();
+      let carried = false;
       for (const invoice of invoices) {
-        if (!optionalText(invoice.jobPo) && !invoice.customerPo) {
+        if (!boxText(invoice) && !invoice.customerPo) {
           await ctx.db.patch(invoice._id, { customerPo: po });
+          carried = true;
         }
       }
-      // No invoice to carry it yet, so it is kept where someone will read it.
-      if (invoices.length === 0) {
+      // No invoice took it, so it is kept where someone will read it.
+      if (!carried) {
         await ctx.db.patch(job._id, {
           scope: [job.scope, `Customer PO: ${po}`].filter(Boolean).join("\n"),
         });
       }
       log.did(
         "job PO moved",
-        `${po} to ${invoices.length === 0 ? "the job's scope" : "its invoices"}`,
+        `${po} to ${carried ? "its invoices" : "the job's scope"}`,
       );
     }
     if (job.po !== undefined) await ctx.db.patch(job._id, { po: undefined });
@@ -130,16 +139,15 @@ const JOB_STATUS_FOR: Record<Doc<"invoices">["status"], JobStatus> = {
   void: "lost",
 };
 
-/** The old box took a job name or a PO. A customer's PO has a digit in it, and
- * a website request's own number was never one. */
+/** The old box took a job name or a PO. A customer's PO has a digit in it. */
 async function moveJobPo(ctx: MutationCtx, log: Log, invoice: Doc<"invoices">) {
   if (invoice.jobPo === undefined) return;
-  const text = optionalText(invoice.jobPo);
+  const text = boxText(invoice);
   const patch: Partial<Doc<"invoices">> = { jobPo: undefined };
-  if (!text || /^Q-/.test(text)) {
+  if (!text) {
     log.did(
       "blank or request number dropped",
-      `${invoice.number} "${text ?? ""}"`,
+      `${invoice.number} "${invoice.jobPo.trim()}"`,
     );
   } else if (/\d/.test(text)) {
     patch.customerPo = text;
@@ -179,24 +187,40 @@ async function moveInvoiceFromRequest(
 ) {
   const invoice = (await ctx.db.get(id)) as Doc<"invoices">;
   if (!invoice.quoteId) return;
-  if (invoice.status !== "draft") {
+  const slip = (await ctx.db.query("packingSlips").collect()).find(
+    (row) => row.invoiceId === id,
+  );
+  // Shipped against or paid on, it is an invoice whatever its status says.
+  if (invoice.status !== "draft" || slip || invoice.paymentsCents > 0) {
     await ctx.db.patch(id, { quoteId: undefined });
     log.did("invoice kept, request link dropped", invoice.number);
     return;
   }
-  const slip = (await ctx.db.query("packingSlips").collect()).find(
-    (row) => row.invoiceId === id,
-  );
-  if (!invoice.jobId || slip || invoice.paymentsCents > 0) {
-    throw new Error(`${invoice.number} cannot become a quote as it stands`);
+  const requestId = requests.get(invoice.quoteId);
+  const request = requestId ? await ctx.db.get(requestId) : null;
+  let jobId = invoice.jobId ?? request?.jobId;
+  if (!jobId) {
+    const customer = await ctx.db.get(invoice.customerId);
+    jobId = await insertJob(ctx, {
+      customerId: invoice.customerId,
+      title: request ? titleFromRequest(request) : invoice.number,
+      status: "quoted",
+      primaryContactId: customer?.primaryContactId,
+      createdAt: invoice.issuedAt,
+    });
+    if (request) await ctx.db.patch(request._id, { jobId });
+    log.did(
+      "job made from a website request",
+      `${(await ctx.db.get(jobId))?.number} for ${invoice.number}`,
+    );
   }
   const number = await nextNumber(ctx, "shopQuotes", invoice.issuedAt);
   await ctx.db.insert("shopQuotes", {
     number,
     status: "draft",
     customerId: invoice.customerId,
-    jobId: invoice.jobId,
-    requestId: requests.get(invoice.quoteId),
+    jobId,
+    requestId: request?._id,
     customerPo: invoice.customerPo,
     issuedAt: invoice.issuedAt,
     validUntil: defaultValidUntil(invoice.issuedAt),

@@ -282,13 +282,16 @@ export const get = query({
     }
 
     // What the edit form offers. Only for callers who may edit.
+    // A job the migration has not reached names no customer, and a search for
+    // "no customer" would offer everyone's contacts.
+    const people = job.customerId
+      ? await ctx.db
+          .query("contacts")
+          .withIndex("by_customer", (q) => q.eq("customerId", job.customerId))
+          .collect()
+      : [];
     const contacts = can.edit
-      ? (
-          await ctx.db
-            .query("contacts")
-            .withIndex("by_customer", (q) => q.eq("customerId", job.customerId))
-            .collect()
-        )
+      ? people
           .filter((c) => c.active || c._id === job.primaryContactId)
           .map((c) => ({ _id: c._id, name: c.name }))
       : null;

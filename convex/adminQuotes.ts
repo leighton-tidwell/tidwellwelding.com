@@ -16,6 +16,7 @@ import {
   setPrimaryContact,
 } from "./lib/customers";
 import { insertJob, titleFromRequest } from "./lib/jobs";
+import { upgradeCustomer } from "./lib/legacyCustomers";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { readLaborRate } from "./settings";
@@ -245,18 +246,17 @@ async function contactForRequest(
   const email = request.email?.trim().toLowerCase();
   const phone = digits(request.phone);
   const name = request.name.trim().toLowerCase();
-  const known = (
+  const people = (
     await ctx.db
       .query("contacts")
       .withIndex("by_customer", (q) => q.eq("customerId", customer._id))
       .collect()
-  ).find(
-    (contact) =>
-      contact.active &&
-      ((email && contact.email?.toLowerCase() === email) ||
-        (phone && digits(contact.phone) === phone) ||
-        contact.name.toLowerCase() === name),
-  );
+  ).filter((contact) => contact.active);
+  // Surest first: an office phone is often shared by several people.
+  const known =
+    people.find((c) => email && c.email?.toLowerCase() === email) ??
+    people.find((c) => c.name.toLowerCase() === name) ??
+    people.find((c) => phone && digits(c.phone) === phone);
   if (known) return known._id;
   const contactId = await insertContact(ctx, customer._id, request);
   if (!customer.primaryContactId) {
@@ -290,6 +290,7 @@ async function openLeadJob(
       createdBy,
     }));
   await ctx.db.patch(request._id, { customerId: customer._id, jobId });
+  return jobId;
 }
 
 /**
@@ -341,6 +342,7 @@ export const createCustomerFromQuote = mutation({
     }
 
     if (linkTo !== undefined) {
+      await upgradeCustomer(ctx, await loadCustomer(ctx, linkTo));
       const chosen = await loadCustomer(ctx, linkTo);
       await openLeadJob(ctx, request, chosen, user._id);
       return { outcome: "linked" as const, customerId: chosen._id };
@@ -406,7 +408,7 @@ export const createQuote = mutation({
   args: { token: v.string(), id: v.id("quoteRequests") },
   returns: v.id("shopQuotes"),
   handler: async (ctx, { token, id }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     await requireAccess(ctx, token, "quotes.inbox");
     const request = await ctx.db.get(id);
     if (!request) throw new Error("That quote request no longer exists");
@@ -415,18 +417,20 @@ export const createQuote = mutation({
     const already = await quoteForRequest(ctx, id);
     if (already) return already._id;
 
-    const job = request.jobId ? await ctx.db.get(request.jobId) : null;
-    if (!job?.customerId) {
-      throw new Error("Save this request as a customer first");
-    }
+    const customer = request.customerId
+      ? await ctx.db.get(request.customerId)
+      : null;
+    if (!customer) throw new Error("Save this request as a customer first");
+    // Its job may have been deleted, or never made on an older request.
+    const jobId = await openLeadJob(ctx, request, customer, user._id);
 
     const laborRate = await readLaborRate(ctx);
     // No rate set yet: seed the lines anyway at zero. The descriptions and
     // hours are the part that is tedious to retype; a rate is one field.
     const rateCents = laborRate === null ? 0 : Math.round(laborRate * 100);
     const quoteId = await insertShopQuote(ctx, {
-      customerId: job.customerId,
-      jobId: job._id,
+      customerId: customer._id,
+      jobId,
       requestId: id,
       lineItems: (readEstimate(request.estimate)?.lineItems ?? []).map(
         (line) => ({

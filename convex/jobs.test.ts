@@ -666,6 +666,28 @@ describe("creating and editing jobs", () => {
     });
   });
 
+  test("a job with no customer yet offers nobody else's contacts", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const id = await t.run(async (ctx) => {
+      const stamp = { createdAt: Date.now(), updatedAt: Date.now() };
+      // A contact the migration has not reached has no customer either.
+      await ctx.db.insert("contacts", {
+        name: "Stranger",
+        active: true,
+        ...stamp,
+      });
+      return await ctx.db.insert("jobs", {
+        number: "J-0009",
+        title: "Old job",
+        status: "won",
+        ...stamp,
+      });
+    });
+    const page = await t.query(api.jobs.get, { token: s.owner.token, id });
+    expect(page?.contacts).toEqual([]);
+  });
+
   test("a contact from another customer cannot be pinned to the job", async () => {
     const t = setup();
     const s = await shop(t);
