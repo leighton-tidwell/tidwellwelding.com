@@ -3,16 +3,32 @@
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 
-// Real TikTok embeds on purpose: viewers can like, comment, and follow
-// @__tdaddy__ from the card. The official embed.js renders the interactive
-// player; we lazy-load it so it never touches the LCP path.
+// Real TikTok players on purpose: viewers can play, like, comment, and
+// follow @__tdaddy__ from the card. Each tile is TikTok's own player page in
+// an iframe, mounted lazily so it never touches the LCP path.
+//
+// We frame the player directly instead of loading TikTok's embed.js: that
+// script fetches a second file from a TikTok CDN path that began returning
+// 404, which left all three tiles as bare links. A plain iframe has no loader
+// to break, and it keeps third-party script out of our own page.
 const EMBEDS = [
   { id: "7470163669494566186", title: "Pipeline weld in a tight spot" },
   { id: "7253502143955471658", title: "Heavy wall pipe practice" },
   { id: "7343271323164069166", title: "Back at it on some 12 in" },
 ] as const;
 
-// TikTok's card is a fixed ~325px column with white chrome; the chamfered
+const playerUrl = (id: string) =>
+  `https://www.tiktok.com/player/v1/${id}?description=1&music_info=1`;
+const postUrl = (id: string) =>
+  `https://www.tiktok.com/@__tdaddy__/video/${id}`;
+
+// The least the player needs: its own scripts and cookies, and new tabs for
+// the Like / Comment / Share links. No top-navigation and no forms, so the
+// frame can never move or replace our page.
+const PLAYER_SANDBOX =
+  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation";
+
+// The player is a 9:16 portrait column, at most 325px wide; the chamfered
 // plate frames it instead of cropping it, so every button stays tappable.
 const plateStyle: CSSProperties = {
   background: "#0d0e0f",
@@ -60,25 +76,10 @@ export default function TikTokEmbeds() {
     };
   }, [mounted]);
 
-  useEffect(() => {
-    if (!mounted) return;
-    if (document.querySelector('script[src*="tiktok.com/embed.js"]')) {
-      // Re-running the loader upgrades any blockquotes added after first load.
-      (
-        window as unknown as { tiktokEmbed?: { lib?: { render?: () => void } } }
-      ).tiktokEmbed?.lib?.render?.();
-      return;
-    }
-    const s = document.createElement("script");
-    s.src = "https://www.tiktok.com/embed.js";
-    s.async = true;
-    document.body.appendChild(s);
-  }, [mounted]);
-
   return (
     <div ref={wallRef} className="tt-wall">
-      {/* The card's hard floor is TikTok's 288px minimum: columns must never
-          drop below card + plate padding, or the page scrolls sideways. */}
+      {/* Columns never drop below the player's 288px floor plus plate
+          padding, or the page scrolls sideways. */}
       <style>{`
         .tt-wall{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
         .tt-plate{overflow-x:auto}
@@ -87,34 +88,39 @@ export default function TikTokEmbeds() {
       {EMBEDS.map((e) => (
         <div key={e.id} className="tt-plate" style={plateStyle}>
           {mounted ? (
-            <blockquote
-              className="tiktok-embed"
-              cite={`https://www.tiktok.com/@__tdaddy__/video/${e.id}`}
-              data-video-id={e.id}
-              style={{
-                maxWidth: 325,
-                minWidth: "min(288px, 100%)",
-                width: "100%",
-                margin: 0,
-              }}
-            >
-              <section>
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://www.tiktok.com/@__tdaddy__/video/${e.id}`}
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 12,
-                    letterSpacing: "0.12em",
-                    textTransform: "uppercase",
-                    color: "rgba(255,255,255,.6)",
-                  }}
-                >
-                  {e.title} — watch on TikTok
-                </a>
-              </section>
-            </blockquote>
+            <>
+              <iframe
+                src={playerUrl(e.id)}
+                title={`${e.title} — TikTok video`}
+                sandbox={PLAYER_SANDBOX}
+                allow="encrypted-media; fullscreen; picture-in-picture"
+                referrerPolicy="strict-origin-when-cross-origin"
+                style={{
+                  maxWidth: 325,
+                  minWidth: "min(288px, 100%)",
+                  width: "100%",
+                  aspectRatio: "9 / 16",
+                  border: 0,
+                  display: "block",
+                  background: "#050505",
+                }}
+              />
+              {/* Still reaches the post if TikTok is blocked or slow. */}
+              <a
+                target="_blank"
+                rel="noopener noreferrer"
+                href={postUrl(e.id)}
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  color: "rgba(255,255,255,.6)",
+                }}
+              >
+                {e.title} — watch on TikTok
+              </a>
+            </>
           ) : (
             <div
               aria-hidden="true"

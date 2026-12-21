@@ -64,16 +64,14 @@ test("TikTok row mounts lazily without breaking layout", async ({ page }) => {
   // (or the idle callback) mounts the three tiles.
   await page.locator("h2", { hasText: "watch the" }).scrollIntoViewIfNeeded();
 
-  // The page ships three official TikTok blockquote embeds, mounted lazily
-  // by an IntersectionObserver; TikTok's embed.js then upgrades each
-  // blockquote to an iframe. What the upgraded iframe renders (and whether
-  // TikTok serves content to a headless browser at all) is third-party
-  // behavior we don't own — assert only our contract: three tiles mount
-  // (blockquote, upgraded iframe, or self-hosted <video> fallback), inside
+  // The page ships three TikTok player iframes, mounted lazily by an
+  // IntersectionObserver. What the player renders inside the frame (and
+  // whether TikTok serves content to a headless browser at all) is
+  // third-party behavior we don't own — assert only our contract: three
+  // tiles mount (player iframe, or self-hosted <video> fallback), inside
   // portrait plates we lay out, without breaking the page.
   const TILE_SELECTOR = [
-    "blockquote.tiktok-embed",
-    'iframe[src*="tiktok.com/embed"]',
+    'iframe[src*="tiktok.com/player/"]',
     'video[src*="/media/tiktok-clip-"]',
   ].join(", ");
 
@@ -82,8 +80,6 @@ test("TikTok row mounts lazily without breaking layout", async ({ page }) => {
     .toBeGreaterThanOrEqual(3);
 
   // Each tile sits in one of our three chamfered plates: rendered, portrait.
-  // (Mid-upgrade a hidden blockquote can coexist with its injected iframe,
-  // so count unique plates, not tile elements.)
   const plates = await page.evaluate((selector) => {
     const tiles = document.querySelectorAll(selector);
     const unique = new Set<Element>();
