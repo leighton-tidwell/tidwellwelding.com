@@ -53,7 +53,7 @@ The structure:
   year from 2000 to 2100. On top of that: a quote's valid-until date and a
   permission override's expiry cannot be in the past, an invoice cannot be
   due before its invoice date, and a job cannot be due before it starts. A
-  problem shows under the box, beside its hint, once the box is left or its
+  problem shows under the box, in place of its hint, once the box is left or its
   Save or Download button is pressed, and the first box with a problem
   takes the focus (`useDateGate`). A `<form>` that holds a date box is
   `noValidate`, so the browser's own bubble does not run first. A

@@ -32,22 +32,16 @@ describe("Input", () => {
     expect(input).toHaveAttribute("aria-describedby", hint.id);
   });
 
-  test("the hint stays beside an error and both describe the box", () => {
+  test("error replaces the hint, sets aria-invalid and describedby", () => {
     render(
       <Input label="Phone" hint="10 digits" error="Enter a 10-digit number." />,
     );
-    const hint = screen.getByText("10 digits");
+    const input = screen.getByLabelText("Phone");
     const error = screen.getByText("Enter a 10-digit number.");
     expect(error).toHaveClass("tsws-field__error");
-    expect(screen.getByLabelText("Phone")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
-    // Hint first: it says what to type, the error says what went wrong.
-    expect(screen.getByLabelText("Phone")).toHaveAttribute(
-      "aria-describedby",
-      `${hint.id} ${error.id}`,
-    );
+    expect(screen.queryByText("10 digits")).not.toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", error.id);
   });
 
   test("error is announced as an alert for screen readers", () => {
