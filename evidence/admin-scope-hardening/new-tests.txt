@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /Users/leightontidwell/OpenBot/Agents/agent-a61dc52b-e521-4e7f-8e20-cfb9955d59a4/worktrees/tw-sec-admin
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 43 skipped (46)
+   Start at  22:56:21
+   Duration  697ms (tests 66%, transform 20%, environment 8%, import 5%, worker 1%)
+
