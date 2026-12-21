@@ -16,3 +16,18 @@ export function documentKindFor(
 ): InvoiceDocumentKind {
   return status === "draft" ? "quote" : "invoice";
 }
+
+/** How long a quote's price holds when nobody picks a date. */
+export const QUOTE_VALID_DAYS = 7;
+
+/**
+ * The date a quote prints as VALID UNTIL: the one picked next to the download
+ * button, or a week from now when none was picked.
+ */
+export function quoteValidUntil(
+  requested: number | undefined,
+  now: number,
+): number {
+  if (requested !== undefined && Number.isFinite(requested)) return requested;
+  return now + QUOTE_VALID_DAYS * 24 * 60 * 60 * 1000;
+}

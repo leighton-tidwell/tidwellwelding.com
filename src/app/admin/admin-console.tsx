@@ -8,6 +8,7 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { QUOTE_VALID_DAYS } from "../../../convex/invoiceKind";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
 import DownloadPdfButton from "./download-pdf-button";
@@ -1009,6 +1010,9 @@ function InvoiceEditor({
   const [saved, setSaved] = useState(true);
   const [jobPoEdit, setJobPoEdit] = useState<string | null>(null);
   const [dueDateEdit, setDueDateEdit] = useState<string | null>(null);
+  const [validUntil, setValidUntil] = useState(() =>
+    toDateInputValue(Date.now() + QUOTE_VALID_DAYS * 24 * 60 * 60 * 1000),
+  );
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
 
   // Seeded from the server until Eric types, same as the line items.
@@ -1069,11 +1073,20 @@ function InvoiceEditor({
     setSaved(true);
   }, [editorLines, update, token, id, jobPo, notesEdit, dueDate]);
 
+  // Only a draft prints as a quote, so only a draft asks how long the price
+  // holds. The date goes on that one PDF and is not saved with the invoice.
+  const isQuote = invoice?.status === "draft";
   const download = useCallback(async () => {
     // Save first so the PDF can never disagree with what is on screen.
     await save();
-    return await generatePdf({ token, id });
-  }, [save, generatePdf, token, id]);
+    // A cleared box sends nothing, and the server prints a week from today.
+    const picked = isQuote ? fromDateInputValue(validUntil) : null;
+    return await generatePdf({
+      token,
+      id,
+      ...(picked === null ? {} : { validUntil: picked }),
+    });
+  }, [save, generatePdf, token, id, isQuote, validUntil]);
 
   if (invoice === undefined) return <LoadingState rows={5} />;
   if (invoice === null)
@@ -1228,6 +1241,15 @@ function InvoiceEditor({
           </div>
 
           <div className="admin-actions admin-actions--stack">
+            {isQuote ? (
+              <Input
+                label="Quote valid until"
+                hint="Prints on the quote. Empty means 7 days from today."
+                type="date"
+                value={validUntil}
+                onChange={setValidUntil}
+              />
+            ) : null}
             <DownloadPdfButton
               generate={download}
               filename={`${invoice.number}.pdf`}

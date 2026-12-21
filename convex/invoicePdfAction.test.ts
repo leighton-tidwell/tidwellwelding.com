@@ -2,6 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { formatDate } from "./pdfLayout";
 import { extractText } from "./pdfText";
 import schema from "./schema";
 
@@ -164,19 +165,44 @@ describe("invoice PDF generation", () => {
         return await extractText(new Uint8Array(await blob.arrayBuffer()));
       });
 
-    await t.action(api.invoicePdfAction.generate, { token, id });
+    // The date picked next to the download button is the one printed.
+    await t.action(api.invoicePdfAction.generate, {
+      token,
+      id,
+      validUntil: Date.UTC(2031, 2, 14, 18),
+    });
     const draft = await storedText();
     expect(draft).toContain("QUOTE #");
     expect(draft).toContain("VALID UNTIL");
+    expect(draft).toContain("Mar 14, 2031");
     expect(draft).not.toContain("DUE DATE");
     expect(draft).not.toContain("INVOICE");
 
-    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    // With no date picked, the quote holds for a week from the download.
+    // The clock is read on both sides so a run across midnight cannot fail.
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const before = formatDate(Date.now() + week);
     await t.action(api.invoicePdfAction.generate, { token, id });
+    const after = formatDate(Date.now() + week);
+    const defaulted = await storedText();
+    expect(defaulted).not.toContain("Mar 14, 2031");
+    expect(
+      defaulted?.includes(before) || defaulted?.includes(after),
+      `expected ${before} on the quote`,
+    ).toBe(true);
+
+    // Once sent it is an invoice, and a quote date sent along is ignored.
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    await t.action(api.invoicePdfAction.generate, {
+      token,
+      id,
+      validUntil: Date.UTC(2031, 2, 14, 18),
+    });
     const sent = await storedText();
     expect(sent).toContain("INVOICE #");
     expect(sent).toContain("DUE DATE");
     expect(sent).not.toContain("VALID UNTIL");
+    expect(sent).not.toContain("Mar 14, 2031");
     expect(sent).not.toContain("QUOTE");
   });
 

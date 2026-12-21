@@ -34,8 +34,11 @@ The structure:
 - **Invoice editor.** The form on the left, and a sticky summary panel on
   the right with status, totals and the document's actions. The PDF is
   headed QUOTE with a QUOTE # while the status is Draft, and INVOICE with an
-  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). On a
-  quote the due date prints as VALID UNTIL. Nothing else on the PDF changes.
+  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). A
+  quote prints VALID UNTIL where an invoice prints DUE DATE. That date comes
+  from the "Quote valid until" box above the Download PDF button, which shows
+  only while the status is Draft and starts seven days out; it is printed on
+  that PDF and not saved. Nothing else on the PDF changes.
 
 ## Pieces
 

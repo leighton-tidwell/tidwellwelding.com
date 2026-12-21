@@ -389,6 +389,12 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Rate").fill("175.00");
     await page.getByRole("button", { name: "Save changes" }).click();
 
+    // A draft is a quote, so the summary asks how long the price holds. It
+    // starts a week out; Eric moves it before he downloads.
+    const validUntil = page.getByLabel("Quote valid until");
+    await expect(validUntil).not.toHaveValue("");
+    await validUntil.fill("2031-03-14");
+
     const button = page.getByRole("button", { name: /Download PDF/ });
     const downloadPromise = page.waitForEvent("download", { timeout: 60_000 });
     await button.click();
@@ -422,6 +428,7 @@ test.describe("invoicing, end to end", () => {
       "JOB / PO #",
       "PO-7731",
       "VALID UNTIL",
+      "Mar 14, 2031",
     ]) {
       expect(text, `missing from PDF: ${expected}`).toContain(expected);
     }
@@ -439,6 +446,8 @@ test.describe("invoicing, end to end", () => {
     // Marked as sent, the same record exports as an invoice.
     await page.getByLabel("Status").selectOption("sent");
     await expect(page.getByLabel("Status")).toHaveValue("sent");
+    // An invoice has a due date, not a quote date, so the box is gone.
+    await expect(validUntil).toHaveCount(0);
     const sentPromise = page.waitForEvent("download", { timeout: 60_000 });
     await button.click();
     const sentChunks: Buffer[] = [];
@@ -449,6 +458,7 @@ test.describe("invoicing, end to end", () => {
     );
     expect(sentText).toContain("INVOICE #");
     expect(sentText).toContain("DUE DATE");
+    expect(sentText).not.toContain("Mar 14, 2031");
     expect(sentText).not.toContain("QUOTE");
   });
 

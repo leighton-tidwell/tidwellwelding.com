@@ -3,6 +3,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
+import { quoteValidUntil } from "./invoiceKind";
 import { LOGO_BYTES } from "./invoiceLogo";
 import { renderInvoicePdf } from "./invoicePdf";
 
@@ -15,9 +16,15 @@ import { renderInvoicePdf } from "./invoicePdf";
  * pdfkit dependency needs node:fs, node:stream and node:zlib.
  */
 export const generate = action({
-  args: { token: v.string(), id: v.id("invoices") },
+  args: {
+    token: v.string(),
+    id: v.id("invoices"),
+    // Picked next to the download button while the invoice is a draft. It is
+    // printed, not saved, and ignored once the invoice is no longer a quote.
+    validUntil: v.optional(v.number()),
+  },
   returns: v.string(),
-  handler: async (ctx, { token, id }): Promise<string> => {
+  handler: async (ctx, { token, id, validUntil }): Promise<string> => {
     // requireAccess runs inside the query, so an unauthenticated caller is
     // rejected before any rendering work happens.
     const data = await ctx.runQuery(internal.invoicePdfData.loadForPdf, {
@@ -27,6 +34,9 @@ export const generate = action({
 
     const bytes = await renderInvoicePdf({
       ...data.input,
+      ...(data.input.kind === "quote"
+        ? { validUntil: quoteValidUntil(validUntil, Date.now()) }
+        : {}),
       logoPngBytes: LOGO_BYTES,
     });
 

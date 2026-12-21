@@ -139,15 +139,21 @@ describe("the reference invoice", () => {
 
   it("prints as a quote when asked, heading and number label both", async () => {
     const text = await extractText(
-      await renderInvoicePdf({ ...REFERENCE, kind: "quote" }),
+      await renderInvoicePdf({
+        ...REFERENCE,
+        kind: "quote",
+        validUntil: Date.UTC(2026, 9, 9, 17),
+      }),
     );
 
     expect(text).toContain("QUOTE");
     expect(text).toContain("QUOTE #");
     expect(text).toContain("TSWS-082626");
-    // The date is how long the price holds, not when money is owed.
+    // The date is how long the price holds, picked at download. The invoice's
+    // own due date (Sep 25) is not printed on a quote at all.
     expect(text).toContain("VALID UNTIL");
-    expect(text).toContain("Sep 25, 2026");
+    expect(text).toContain("Oct 9, 2026");
+    expect(text).not.toContain("Sep 25, 2026");
     expect(text).not.toContain("DUE DATE");
     // The word must be gone everywhere, not just from the heading.
     expect(text).not.toContain("INVOICE");
