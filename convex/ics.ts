@@ -18,23 +18,26 @@ const MONTHS: Record<string, number> = {
   Dec: 11,
 };
 
-// Every control character but tab, which RFC 5545 allows in text. Built from
-// char codes so no control character sits in the source.
+// The C0 and C1 control characters, tab aside: RFC 5545 allows a tab in text.
+// Built from char codes so no control character sits in the source.
 const CONTROL_CHARS = new RegExp(
-  `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(10)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`,
+  `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(10)}-${String.fromCharCode(31)}${String.fromCharCode(127)}-${String.fromCharCode(159)}]`,
   "g",
 );
 
-// RFC 5545 text escaping. Every kind of line break becomes the two characters
-// "\n", and any other control character is dropped: the text comes from the
-// public quote form, and a bare carriage return left in would let it start a
-// calendar line of its own.
+// CRLF, bare CR, LF, and the Unicode line breaks NEL, LS and PS.
+const LINE_BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/g;
+
+// RFC 5545 text escaping. A line break becomes the two characters "\n" and
+// any other control character is dropped. The text comes from the public
+// quote form, and some calendar apps end a line at more than CRLF, so a break
+// left in could start a calendar line of its own.
 function esc(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(LINE_BREAKS, "\\n")
     .replace(CONTROL_CHARS, "");
 }
 

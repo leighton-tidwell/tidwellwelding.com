@@ -35,6 +35,14 @@ describe("callback invite", () => {
     );
   });
 
+  test("Unicode line breaks are escaped like any other", () => {
+    const text = invite({
+      desc: "One\u0085STATUS:CANCELLED\u2028Two\u2029Three\u009b",
+    });
+    expect(text).not.toMatch(/[\u0085\u2028\u2029\u009b]/);
+    expect(text).toContain("One\\nSTATUS:CANCELLED\\nTwo\\nThree\\nReference");
+  });
+
   test("control characters are dropped and tabs kept", () => {
     const description = invite({ desc: "Weld\u0000 two\u001b\ttabs\u007f" })
       .split("\r\n")
