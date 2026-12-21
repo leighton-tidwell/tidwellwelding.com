@@ -36,8 +36,20 @@ The structure:
   actions, then "Who this goes to", which shows the name and contact that
   will print and links to the customer's page to change them. Quotes and
   invoices each add only what is theirs: a quote has a "Valid until" box and
-  "Make invoice"; an invoice has a due date, payments and "Make packing
-  slip". Every box whose value prints says so in the hint under it.
+  "Make invoice"; an invoice has a due date and "Make packing slip". The
+  date boxes say in their hint that the date prints. The totals follow what
+  is typed. A line with a price needs a description, and a quantity cannot
+  be negative; the box says so when Save or Download is pressed.
+- **Moving around** (`use-screens.ts`). Each screen is an entry in the
+  browser's history, so Back goes to the last screen and not out to the
+  public site. The new screen's heading takes the focus and names the tab.
+  A reload opens the first section again.
+- **Unsaved edits** (`unsaved-changes.ts`). Forms that change a saved record
+  ask before the nav, Back, Sign out or closing the tab throws edits away.
+  Forms that start a new record do not.
+- **Buttons that save or create** run through `useWork` (`use-work.ts`): a
+  double click does the work once, and a failure shows as text beside the
+  button.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
@@ -53,7 +65,8 @@ The structure:
   half-typed date counts as a problem, not as an empty box. On quotes, invoices,
   jobs and packing slips a date is checked only when it changes, so a
   record saved before these rules can still be saved; the time clock and
-  permission overrides check on every save. An invoice's due date and
+  permission overrides check on every save. The one exception is a quote's
+  valid-until date, which the server checks on every save. An invoice's due date and
   a quote's valid-until date cannot be left empty. The server accepts a hire
   date back to 1950; no form sends one yet.
 
@@ -126,7 +139,7 @@ the business's state and never says "you".
 
 ## Screenshots
 
-`make screenshot` takes `SCHEME=dark` and `CLICK="Quotes|/Jesse Ward/"`
+`make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
 (buttons to press, in order, by accessible name; `/.../` is a regex) to reach
 a console view that has no URL of its own. It reuses one signed-in session, so
 a batch of shots does not trip the login rate limit.

@@ -72,7 +72,7 @@ export function QuoteList({
         <LoadingState />
       ) : rows.length === 0 ? (
         <EmptyState title="No quotes yet">
-          Open a job and press New quote.{" "}
+          Start here if they want a price first. Open a job and press New quote.{" "}
           {onOpenJobs ? (
             <button
               type="button"
@@ -199,6 +199,7 @@ export function QuoteEditor({
       token={token}
       doc={quote}
       noun="quote"
+      personNote="The person is this job's point of contact."
       back={{ label: "All quotes", onClick: onBack }}
       cells={{
         before: [

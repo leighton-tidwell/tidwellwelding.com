@@ -753,7 +753,7 @@ test.describe("jobs", () => {
     await page
       .getByRole("button", { name: new RegExp(`Stair rail.*${company}`) })
       .click();
-    await page.getByRole("button", { name: "New invoice" }).click();
+    await page.getByRole("button", { name: "New blank invoice" }).click();
     const panel = page.getByRole("region", { name: "Who this goes to" });
     await expect(panel).toContainText("Priya Shah", { timeout: 15_000 });
     await expect(panel).not.toContainText("Dana Whitfield");
@@ -807,6 +807,65 @@ test.describe("jobs", () => {
     const text = await downloadedText(page, /^TSWS-Q-/);
     expect(text).toContain("Weld new hinge");
     expect(text).not.toContain("Is the post plumb?");
+  });
+
+  test("Back stays in the console, and unsaved work is never lost silently", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Backtrack"), "Gate latch");
+    // Two clicks in the same instant, before React can disable the button.
+    await page
+      .getByRole("button", { name: "New quote" })
+      .evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      });
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    await expect(heading).toBeFocused();
+    await expect(page).toHaveTitle(/^TSWS-Q-/);
+
+    await priceLineOne(page);
+    // Totals follow the typing, before anything is saved.
+    await expect(page.getByText("$974.25").first()).toBeVisible();
+
+    const asked: string[] = [];
+    let leave = false;
+    page.on("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await (leave ? dialog.accept() : dialog.dismiss());
+    });
+    await page.goBack();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toContain("not saved");
+    await expect(heading).toContainText(/^TSWS-Q-/);
+    await expect(
+      page.getByLabel("Description of work / materials").first(),
+    ).toHaveValue("Guard rail section");
+
+    leave = true;
+    await page.goBack();
+    await expect(heading).toContainText("Gate latch");
+    // The double click made one quote, not two.
+    await expect(page.getByRole("button", { name: /^TSWS-Q-/ })).toHaveCount(1);
+  });
+
+  test("a packing slip refuses a quantity below zero", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Slip"), "Bollards");
+    await page.getByRole("button", { name: "New packing slip" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(/^PS-/, {
+      timeout: 15_000,
+    });
+    const row = page.getByRole("group", { name: /item 1/i });
+    await row.getByLabel("Description").fill("Bollard");
+    await row.getByLabel("Qty").fill("-4");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(row.getByLabel("Qty")).toBeFocused();
+    await expect(row.getByLabel("Qty")).toHaveAttribute("aria-invalid", "true");
   });
 
   test("a half-typed date is refused in the app's own words", async ({

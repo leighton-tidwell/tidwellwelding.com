@@ -79,6 +79,8 @@ export const createFromInvoice = mutation({
       invoiceId: invoice._id,
       jobId: invoice.jobId,
       jobProject: job?.title,
+      // The goods go to the work, which may not be where the bill goes.
+      ...(job?.siteAddress ? { shipToAddress: job.siteAddress } : {}),
       customerPo: invoice.customerPo,
       lineItems: invoice.lineItems
         .filter((line) => line.unit !== "hr")

@@ -37,7 +37,7 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 | Path                 | What                                                       |
 | -------------------- | ---------------------------------------------------------- |
 | `src/app/(site)/`    | Public pages                                               |
-| `src/app/admin/`     | Admin console: invoices, customers, login                  |
+| `src/app/admin/`     | Admin console: jobs, quotes, invoices, customers, time, login |
 | `src/components/ds/` | Design-system components                                   |
 | `src/lib/`           | Shared helpers and business facts                          |
 | `convex/`            | Backend schema and functions, with their tests beside them |

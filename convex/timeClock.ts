@@ -683,7 +683,7 @@ export const reopenWeek = mutation({
 
 type WorkSide = Doc<"timeEdits">["before"];
 
-/** "Shop time → J-0039" when a correction moved time between shop time and
+/** "Shop time → TSWS-J-122126" when a correction moved time between shop time and
  * a job, or between jobs; undefined when it only changed the times. */
 async function movedLabel(
   ctx: Ctx,

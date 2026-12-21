@@ -1,10 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { failureText } from "./failure-text";
 import RequestDetail from "./request-detail";
 import {
   countOf,
@@ -16,6 +15,7 @@ import {
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useWork } from "./use-work";
 
 /** What the website's quote form sends in. The prices the shop gives back are
  * the Quotes screen (shop-quotes.tsx). */
@@ -165,12 +165,16 @@ export function RequestList({
 export function RequestInbox({
   token,
   id,
+  canSaveCustomer,
+  canMakeQuote,
   onBack,
   onOpenCustomer,
   onOpenQuote,
 }: {
   token: string;
   id: Id<"quoteRequests">;
+  canSaveCustomer: boolean;
+  canMakeQuote: boolean;
   onBack: () => void;
   onOpenCustomer: (id: Id<"customers">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
@@ -179,8 +183,7 @@ export function RequestInbox({
   const createCustomer = useMutation(api.adminQuotes.createCustomerFromQuote);
   const createQuote = useMutation(api.adminQuotes.createQuote);
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useWork();
   const [nameConflict, setNameConflict] = useState<{
     customerId: string;
     customerName: string;
@@ -188,49 +191,31 @@ export function RequestInbox({
 
   /** The mutation answers "nameTaken" without writing anything when the name
    * is already in the book; that answer becomes the question on screen. */
-  const saveCustomer = useCallback(
-    async (choice?: { linkTo?: string; createAnyway?: boolean }) => {
-      if (busy) return;
-      setBusy(true);
-      setError("");
-      try {
-        const result = await createCustomer({
-          token,
-          id,
-          ...(choice?.linkTo === undefined
-            ? {}
-            : { linkTo: choice.linkTo as Id<"customers"> }),
-          ...(choice?.createAnyway === true ? { createAnyway: true } : {}),
-        });
-        if (result.outcome === "nameTaken") {
-          setNameConflict({
-            customerId: result.customerId,
-            customerName: result.customerName,
-          });
-        } else {
-          setNameConflict(null);
-        }
-      } catch (err) {
-        setError(failureText(err, "Could not save that customer. Try again."));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [busy, createCustomer, token, id],
-  );
+  const saveCustomer = (choice?: { linkTo?: string; createAnyway?: boolean }) =>
+    run(async () => {
+      const result = await createCustomer({
+        token,
+        id,
+        ...(choice?.linkTo === undefined
+          ? {}
+          : { linkTo: choice.linkTo as Id<"customers"> }),
+        ...(choice?.createAnyway === true ? { createAnyway: true } : {}),
+      });
+      setNameConflict(
+        result.outcome === "nameTaken"
+          ? {
+              customerId: result.customerId,
+              customerName: result.customerName,
+            }
+          : null,
+      );
+    }, "Could not save that customer. Try again.");
 
-  const makeQuote = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      onOpenQuote(await createQuote({ token, id }));
-    } catch (err) {
-      setError(failureText(err, "Could not make a quote from this request."));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, createQuote, token, id, onOpenQuote]);
+  const makeQuote = () =>
+    run(
+      async () => onOpenQuote(await createQuote({ token, id })),
+      "Could not make a quote from this request.",
+    );
 
   if (request === undefined) return <LoadingState rows={4} />;
   if (request === null)
@@ -249,12 +234,14 @@ export function RequestInbox({
         busy,
         error,
         nameConflict,
-        onCreateCustomer: () => void saveCustomer(),
+        onCreateCustomer: canSaveCustomer
+          ? () => void saveCustomer()
+          : undefined,
         onLinkExistingCustomer: () =>
           void saveCustomer({ linkTo: nameConflict?.customerId }),
         onCreateSeparateCustomer: () =>
           void saveCustomer({ createAnyway: true }),
-        onCreateQuote: () => void makeQuote(),
+        onCreateQuote: canMakeQuote ? () => void makeQuote() : undefined,
         onOpenCustomer: (customerId) =>
           onOpenCustomer(customerId as Id<"customers">),
         onOpenQuote: (quoteId) => onOpenQuote(quoteId as Id<"shopQuotes">),

@@ -23,6 +23,7 @@ import {
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useWork } from "./use-work";
 
 const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "draft", label: "Draft" },
@@ -81,6 +82,7 @@ export function InvoiceList({
   const invoices = useQuery(api.invoices.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.invoices.create);
+  const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
@@ -93,7 +95,10 @@ export function InvoiceList({
     [customers],
   );
   const shown = (invoices ?? []).filter(
-    (invoice) => status === "" || invoice.status === status,
+    (invoice) =>
+      status === "" ||
+      invoice.status === status ||
+      invoiceStanding(invoice, now) === status,
   );
 
   return (
@@ -137,18 +142,27 @@ export function InvoiceList({
                 onChange={setCustomerId}
               />
               <Button
-                disabled={!customerId}
-                onClick={async () => {
-                  onOpen(
-                    await create({
-                      token,
-                      for: { customerId: customerId as Id<"customers"> },
-                    }),
-                  );
-                }}
+                disabled={!customerId || busy}
+                onClick={() =>
+                  void run(
+                    async () =>
+                      onOpen(
+                        await create({
+                          token,
+                          for: { customerId: customerId as Id<"customers"> },
+                        }),
+                      ),
+                    "The invoice was not created. Try again.",
+                  )
+                }
               >
                 <Icon name="plus" /> Create invoice
               </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
             </div>
           )}
         </section>
@@ -158,7 +172,8 @@ export function InvoiceList({
             <LoadingState />
           ) : invoices.length === 0 ? (
             <EmptyState title="No invoices yet">
-              Pick a customer above to start the first one.
+              Make one from an accepted quote, or start a blank one here for a
+              customer.
             </EmptyState>
           ) : (
             <>
@@ -173,6 +188,13 @@ export function InvoiceList({
                     count: invoices.filter((i) => i.status === option.value)
                       .length,
                   })),
+                  {
+                    value: "overdue",
+                    label: "Overdue",
+                    count: invoices.filter(
+                      (i) => invoiceStanding(i, now) === "overdue",
+                    ).length,
+                  },
                 ]}
               />
 
@@ -271,6 +293,7 @@ export function InvoiceEditor({
       token={token}
       doc={invoice}
       noun="invoice"
+      personNote='The person is whoever is ticked "Send invoices to this person" there. If nobody is, it is the job&#39;s point of contact.'
       back={{ label: "All invoices", onClick: onBack }}
       cells={{
         before: [

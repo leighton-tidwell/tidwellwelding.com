@@ -29,8 +29,8 @@ import {
   PersonFields,
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
-import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import { focusScreenHeading, useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import {
   countOf,
@@ -43,6 +43,8 @@ import {
   TitleBlock,
 } from "./shell";
 import { JobHours } from "./time-clock";
+import { useUnsavedChanges } from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 /**
  * Jobs: the list of work the signed-in person may see, and the job page that
@@ -205,8 +207,7 @@ function NewJob({
   const [contactId, setContactId] = useState("");
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [title, setTitle] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useWork();
 
   const saved = customerId !== "" && customerId !== NEW;
   const contacts = useQuery(
@@ -244,12 +245,12 @@ function NewJob({
   };
 
   const submit = async () => {
-    if (busy) return;
     const wrong = problem();
-    setError(wrong ?? "");
-    if (wrong) return;
-    setBusy(true);
-    try {
+    if (wrong) {
+      setError(wrong);
+      return;
+    }
+    await run(async () => {
       let customer = customerId as Id<"customers">;
       let pointOfContact: Id<"contacts"> | undefined;
       if (customerId === NEW) {
@@ -278,11 +279,7 @@ function NewJob({
           title,
         }),
       );
-    } catch (err) {
-      setError(failureText(err, "The job was not saved. Try again."));
-    } finally {
-      setBusy(false);
-    }
+    }, "The job was not saved. Try again.");
   };
 
   return (
@@ -467,7 +464,10 @@ export function JobDetail({
               token={token}
               job={job}
               contacts={page.contacts}
-              onDone={() => setEditing(false)}
+              onDone={() => {
+                setEditing(false);
+                focusScreenHeading();
+              }}
             />
           ) : null}
 
@@ -615,6 +615,7 @@ function ContactCard({
 
 function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
+  const { busy, error, run } = useWork();
   const { crew, pastCrew, can } = page;
   return (
     <section className="admin-card" aria-labelledby="job-crew">
@@ -642,8 +643,13 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                 <Button
                   variant="quiet"
                   size="sm"
+                  disabled={busy}
+                  ariaLabel={`Take ${row.name} off this job`}
                   onClick={() =>
-                    void unassign({ token, assignmentId: row._id })
+                    void run(
+                      () => unassign({ token, assignmentId: row._id }),
+                      `${row.name} was not taken off. Try again.`,
+                    )
                   }
                 >
                   Take off
@@ -653,6 +659,7 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
           ))}
         </ul>
       )}
+      <FailureNote text={error} />
       {can.assign ? <AssignCrew token={token} jobId={page.job._id} /> : null}
       {pastCrew.length > 0 ? (
         <>
@@ -677,7 +684,7 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
   const people = useQuery(api.jobs.assignable, { token, jobId });
   const assign = useMutation(api.jobs.assign);
   const [userId, setUserId] = useState("");
-  const [error, setError] = useState("");
+  const { busy, error, run } = useWork();
   if (!people || people.length === 0) return null;
   return (
     <form
@@ -685,12 +692,10 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
       onSubmit={(event) => {
         event.preventDefault();
         if (!userId) return;
-        setError("");
-        assign({ token, jobId, userId: userId as Id<"adminUsers"> })
-          .then(() => setUserId(""))
-          .catch((e: unknown) =>
-            setError(failureText(e, "They were not added. Try again.")),
-          );
+        void run(async () => {
+          await assign({ token, jobId, userId: userId as Id<"adminUsers"> });
+          setUserId("");
+        }, "They were not added. Try again.");
       }}
     >
       <Select
@@ -703,7 +708,7 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
         value={userId}
         onChange={setUserId}
       />
-      <Button type="submit" variant="secondary" disabled={!userId}>
+      <Button type="submit" variant="secondary" disabled={!userId || busy}>
         <Icon name="plus" /> Assign
       </Button>
       {error ? (
@@ -727,6 +732,7 @@ function QuotesSection({
   onOpenQuote: (id: Id<"shopQuotes">) => void;
 }) {
   const create = useMutation(api.shopQuotes.create);
+  const { busy, error, run } = useWork();
   const quotes = page.quotes ?? [];
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
@@ -736,7 +742,9 @@ function QuotesSection({
         Quotes
       </h2>
       {quotes.length === 0 ? (
-        <EmptyState title="Nothing quoted on this job yet" />
+        <EmptyState title="Nothing quoted on this job yet">
+          {canCreate ? "Start here if they want a price first." : null}
+        </EmptyState>
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {quotes.map((quote) => (
@@ -767,12 +775,18 @@ function QuotesSection({
           <Button
             variant="secondary"
             size="sm"
+            disabled={busy}
             onClick={() =>
-              void create({ token, jobId: page.job._id }).then(onOpenQuote)
+              void run(
+                async () =>
+                  onOpenQuote(await create({ token, jobId: page.job._id })),
+                "The quote was not created. Try again.",
+              )
             }
           >
             <Icon name="plus" /> New quote
           </Button>
+          <FailureNote text={error} />
         </div>
       ) : null}
     </section>
@@ -791,7 +805,12 @@ function InvoicesSection({
   onOpenInvoice: (id: Id<"invoices">) => void;
 }) {
   const create = useMutation(api.invoices.create);
+  const { busy, error, run } = useWork();
   const invoices = page.invoices ?? [];
+  // A blank invoice here would mean typing the quoted prices a second time.
+  const quoted =
+    invoices.length === 0 &&
+    (page.quotes ?? []).some((quote) => quote.status !== "declined");
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
   return (
@@ -800,7 +819,13 @@ function InvoicesSection({
         Invoices
       </h2>
       {invoices.length === 0 ? (
-        <EmptyState title="Nothing billed on this job yet" />
+        <EmptyState title="Nothing billed on this job yet">
+          {!canCreate
+            ? null
+            : quoted
+              ? "Already quoted? Open the quote and press Make invoice. The prices and PO copy over."
+              : "Make this from the quote, or start a blank one."}
+        </EmptyState>
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {invoices.map((invoice) => (
@@ -831,15 +856,20 @@ function InvoicesSection({
           <Button
             variant="secondary"
             size="sm"
+            disabled={busy}
             onClick={() =>
-              void create({
-                token,
-                for: { jobId: page.job._id },
-              }).then(onOpenInvoice)
+              void run(
+                async () =>
+                  onOpenInvoice(
+                    await create({ token, for: { jobId: page.job._id } }),
+                  ),
+                "The invoice was not created. Try again.",
+              )
             }
           >
-            <Icon name="plus" /> New invoice
+            <Icon name="plus" /> New blank invoice
           </Button>
+          <FailureNote text={error} />
         </div>
       ) : null}
     </section>
@@ -860,6 +890,7 @@ function SlipsSection({
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
   const create = useMutation(api.packingSlips.create);
+  const { busy, error, run } = useWork();
   const slips = page.packingSlips;
   const row = (slip: (typeof slips)[number]) => (
     <>
@@ -881,7 +912,11 @@ function SlipsSection({
         Packing slips
       </h2>
       {slips.length === 0 ? (
-        <EmptyState title="Nothing shipped on this job yet" />
+        <EmptyState title="Nothing shipped on this job yet">
+          {canCreate && canOpen
+            ? "Make this from the invoice when something ships."
+            : null}
+        </EmptyState>
       ) : (
         <div className="admin-list admin-list--slips">
           {slips.map((slip) =>
@@ -907,19 +942,32 @@ function SlipsSection({
           <Button
             variant="secondary"
             size="sm"
+            disabled={busy}
             onClick={() =>
-              void create({
-                token,
-                for: { jobId: page.job._id },
-              }).then(onOpenSlip)
+              void run(
+                async () =>
+                  onOpenSlip(
+                    await create({ token, for: { jobId: page.job._id } }),
+                  ),
+                "The packing slip was not created. Try again.",
+              )
             }
           >
             <Icon name="plus" /> New packing slip
           </Button>
+          <FailureNote text={error} />
         </div>
       ) : null}
     </section>
   );
+}
+
+function FailureNote({ text }: { text: string }) {
+  return text ? (
+    <p className="admin-gate__error" role="alert">
+      {text}
+    </p>
+  ) : null;
 }
 
 /* ----------------------------------------------------------------- edit --- */
@@ -948,7 +996,9 @@ function EditJob({
     dueAt: job.dueAt ? toDateInputValue(job.dueAt) : "",
   });
   const [form, setForm] = useState(initial);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
 
   // A date is checked once it is changed. One saved before the rules existed
@@ -971,17 +1021,19 @@ function EditJob({
             : {},
         )
       : null;
-  const set = (key: keyof typeof form) => (value: string) =>
+  const set = (key: keyof typeof form) => (value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
+    markEdited();
+  };
 
   const save = async () => {
-    setError("");
     const ready = dates.ready([
       { id: "job-starts", problem: startsProblem },
       { id: "job-due", problem: dueProblem },
     ]);
     if (!ready) return;
-    try {
+    await run(async () => {
+      const finishSave = startSave();
       await update({
         token,
         id: job._id,
@@ -999,10 +1051,9 @@ function EditJob({
           : {}),
         ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
       });
+      finishSave();
       onDone();
-    } catch (e) {
-      setError(failureText(e, "The job was not saved. Try again."));
-    }
+    }, "The job was not saved. Try again.");
   };
 
   return (
@@ -1017,7 +1068,12 @@ function EditJob({
         void save();
       }}
     >
-      <h2 className="admin-card__title" id="job-edit">
+      <h2
+        className="admin-card__title"
+        id="job-edit"
+        ref={heading}
+        tabIndex={-1}
+      >
         Edit job
       </h2>
       <div className="admin-grid-2">
@@ -1077,7 +1133,9 @@ function EditJob({
         />
       </div>
       <div className="admin-actions">
-        <Button type="submit">Save job</Button>
+        <Button type="submit" disabled={busy}>
+          Save job
+        </Button>
         <Button variant="quiet" onClick={onDone}>
           Cancel
         </Button>

@@ -7,13 +7,20 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
-import { failureText } from "./failure-text";
-import LineItemEditor, { type EditorLine, emptyLine } from "./line-item-editor";
+import LineItemEditor, {
+  type EditorLine,
+  emptyLine,
+  isBlankLine,
+  lineProblem,
+} from "./line-item-editor";
 import NotesField from "./notes-field";
 import { Money, PageHeader, TitleBlock } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
 
@@ -27,7 +34,9 @@ export type PricedDocument = {
   customerId: Id<"customers">;
   job: { _id: Id<"jobs">; number: string; title: string } | null;
   sendTo: Recipient;
-  totals: { subtotalCents: number; taxCents: number; balanceCents: number };
+  discountCents: number;
+  /** An invoice's; a quote has none. */
+  paymentsCents?: number;
 };
 
 type Recipient = {
@@ -69,6 +78,7 @@ export default function DocumentEditor({
   aside,
   onOpenJob,
   onOpenCustomer,
+  personNote,
 }: {
   token: string;
   doc: PricedDocument;
@@ -96,6 +106,8 @@ export default function DocumentEditor({
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: { label: string; icon: IconName; run: () => Promise<unknown> }[];
   aside?: ReactNode;
+  /** How the person on "Who this goes to" was chosen. */
+  personNote: string;
   onOpenJob?: (id: Id<"jobs">) => void;
   onOpenCustomer?: (id: Id<"customers">) => void;
 }) {
@@ -107,9 +119,8 @@ export default function DocumentEditor({
   const [poEdit, setPoEdit] = useState<string | null>(null);
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
   const [dateEdit, setDateEdit] = useState<string | null>(null);
-  const [saved, setSaved] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const { busy, error, run } = useWork();
 
   const job = doc.job;
   const customerPo = poEdit ?? doc.customerPo ?? "";
@@ -125,16 +136,34 @@ export default function DocumentEditor({
     [lines, doc.lineItems],
   );
 
-  const ready = () => dates.ready([{ id: date.id, problem }]);
+  // From the lines on screen, by the server's own arithmetic, so the figures
+  // follow the typing and match what a save will store.
+  const totals = useMemo(
+    () =>
+      computeInvoiceTotals({
+        lines: toSavedLines(editorLines),
+        discountCents: doc.discountCents,
+        taxRateBasisPoints: doc.taxRateBasisPoints,
+        paymentsCents: doc.paymentsCents ?? 0,
+      }),
+    [editorLines, doc.discountCents, doc.taxRateBasisPoints, doc.paymentsCents],
+  );
+
+  const ready = () =>
+    dates.ready([
+      { id: date.id, problem },
+      ...editorLines.flatMap((line) => lineProblem(line) ?? []),
+    ]);
 
   const edit =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
       set(value);
-      setSaved(false);
+      markEdited();
     };
 
   const saveForm = useCallback(async () => {
+    const finishSave = startSave();
     const picked = dateChanged ? fromDateInputValue(day) : null;
     await save({
       lineItems: toSavedLines(editorLines),
@@ -144,22 +173,10 @@ export default function DocumentEditor({
       ...(notesEdit === null ? {} : { notes: notesEdit.trim() }),
       ...(picked === null ? {} : { date: picked }),
     });
-    setSaved(true);
-  }, [save, editorLines, customerPo, notesEdit, day, dateChanged]);
+    finishSave();
+  }, [startSave, save, editorLines, customerPo, notesEdit, day, dateChanged]);
 
-  /** Runs one button's work, with its failure shown beside the buttons. */
-  const run = async (work: () => Promise<unknown>) => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await work();
-    } catch (err) {
-      setError(failureText(err, `The ${noun} was not saved. Try again.`));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const notSaved = `The ${noun} was not saved. Try again.`;
 
   return (
     <>
@@ -170,7 +187,7 @@ export default function DocumentEditor({
         cells={[
           ...cells.before,
           { label: "Job #", value: job?.number ?? "—", mono: true },
-          { label: "Customer PO #", value: doc.customerPo || "—" },
+          { label: "Customer PO #", value: customerPo.trim() || "—" },
           ...cells.after,
         ]}
       />
@@ -216,6 +233,7 @@ export default function DocumentEditor({
               lines={editorLines}
               laborRate={laborRate ?? null}
               onChange={edit(setLines)}
+              reveal={dates.attempt}
             />
           </div>
 
@@ -239,17 +257,17 @@ export default function DocumentEditor({
               label="Status"
               options={status.options}
               value={status.value}
-              onChange={(value) => void run(() => status.set(value))}
+              onChange={(value) => void run(() => status.set(value), notSaved)}
             />
             <div className="admin-totals">
-              <TotalRow label="Subtotal" cents={doc.totals.subtotalCents} />
+              <TotalRow label="Subtotal" cents={totals.subtotalCents} />
               <TotalRow
                 label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
-                cents={doc.totals.taxCents}
+                cents={totals.taxCents}
               />
               <TotalRow
                 label={totalLabel}
-                cents={doc.totals.balanceCents}
+                cents={totals.balanceCents}
                 balance
               />
             </div>
@@ -267,9 +285,8 @@ export default function DocumentEditor({
               <Button
                 variant="secondary"
                 onClick={() => {
-                  if (ready()) void run(saveForm);
+                  if (ready()) void run(saveForm, notSaved);
                 }}
-                disabled={saved || busy}
               >
                 {saved ? "Saved" : "Save changes"}
               </Button>
@@ -283,12 +300,15 @@ export default function DocumentEditor({
                     void run(async () => {
                       if (!saved) await saveForm();
                       await action.run();
-                    });
+                    }, notSaved);
                   }}
                 >
                   <Icon name={action.icon} /> {action.label}
                 </Button>
               ))}
+              <span role="status" className="admin-sr-only">
+                {saved && !busy ? "All changes are saved" : null}
+              </span>
               {error ? (
                 <p className="admin-gate__error" role="alert">
                   {error}
@@ -300,6 +320,10 @@ export default function DocumentEditor({
           <SendTo
             noun={noun}
             sendTo={doc.sendTo}
+            personNote={personNote}
+            onFixPerson={
+              job && onOpenJob ? () => onOpenJob(job._id) : undefined
+            }
             onFix={onOpenCustomer && (() => onOpenCustomer(doc.customerId))}
           />
           {aside}
@@ -309,7 +333,7 @@ export default function DocumentEditor({
       <div className="admin-sticky-total">
         <span className="admin-sticky-total__label">{totalLabel}</span>
         <span className="admin-sticky-total__value">
-          <Money cents={doc.totals.balanceCents} />
+          <Money cents={totals.balanceCents} />
         </span>
       </div>
     </>
@@ -328,12 +352,13 @@ function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
   }));
 }
 
-/** The lines worth saving: a row with neither words nor a rate is a blank. */
+/** The lines worth saving. A number that cannot be used counts as 0; the form
+ * refuses to save one (`lineProblem`), so that only shows in the totals. */
 function toSavedLines(lines: EditorLine[]): SavedLine[] {
   return lines
-    .filter((line) => line.description.trim() !== "" || line.rate.trim() !== "")
+    .filter((line) => !isBlankLine(line))
     .map((line) => ({
-      qty: Number(line.qty) || 0,
+      qty: Math.max(Number(line.qty) || 0, 0),
       unit: line.unit,
       description: line.description.trim(),
       rateCents: parseMoneyToCents(line.rate) ?? 0,
@@ -385,10 +410,14 @@ function TotalRow({
 function SendTo({
   noun,
   sendTo,
+  personNote,
   onFix,
+  onFixPerson,
 }: {
   noun: string;
   sendTo: Recipient;
+  personNote: string;
+  onFixPerson?: () => void;
   onFix?: () => void;
 }) {
   const reach = [sendTo.email, sendTo.phone].filter(Boolean).join(" · ");
@@ -405,12 +434,17 @@ function SendTo({
       </p>
       <p className="admin-note">
         {sendTo.address || reach
-          ? `This prints on the ${noun}. It comes from the customer's page.`
+          ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
           : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
       </p>
       {onFix ? (
         <button type="button" className="admin-linkish" onClick={onFix}>
           Change it on the customer&rsquo;s page
+        </button>
+      ) : null}
+      {onFixPerson ? (
+        <button type="button" className="admin-linkish" onClick={onFixPerson}>
+          Change the person on the job
         </button>
       ) : null}
     </section>

@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { Button, Icon } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatDay } from "./figures";
+import { useFocusOnOpen } from "./focus";
 import { PageHeader, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
@@ -46,8 +48,9 @@ export type RequestQuoteLink = {
  * the request is linked to, just without the buttons.
  */
 export type RequestActions = {
-  onCreateCustomer: () => void;
-  onCreateQuote: () => void;
+  /** Left out, like `onCreateQuote`, when this person's role may not. */
+  onCreateCustomer?: () => void;
+  onCreateQuote?: () => void;
   onOpenCustomer: (id: string) => void;
   onOpenQuote: (id: string) => void;
   /** A mutation is in flight; the buttons go quiet so it cannot double-fire. */
@@ -104,6 +107,11 @@ function Field({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** The estimate adds hours up, which can leave 10.799999999999999. */
+function hoursText(hours: number): string {
+  return String(Math.round(hours * 10) / 10);
+}
+
 /** Only the details the customer actually filled in, in the order the form
  * asks for them. Blank optional answers are left out rather than printed as
  * empty rows — a short request should read short, not full of holes. */
@@ -138,15 +146,39 @@ function WorkCard({
 }) {
   const conflict = actions?.nameConflict ?? null;
   const busy = actions?.busy === true;
+  const onCreateCustomer =
+    request.customer === null ? actions?.onCreateCustomer : undefined;
+  const onCreateQuote =
+    request.quote === null ? actions?.onCreateQuote : undefined;
+
+  // Saving the customer removes the button that was pressed, so the focus
+  // would fall back to the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const hadCustomer = useRef(request.customer !== null);
+  useEffect(() => {
+    const has = request.customer !== null;
+    if (has && !hadCustomer.current) heading.current?.focus();
+    hadCustomer.current = has;
+  }, [request.customer]);
 
   return (
     <section
       className="admin-card admin-summary adm-split__side"
       aria-labelledby="turn-into-work"
     >
-      <h2 className="admin-card__title" id="turn-into-work">
+      <h2
+        className="admin-card__title"
+        id="turn-into-work"
+        ref={heading}
+        tabIndex={-1}
+      >
         Turn this into work
       </h2>
+      <p className="admin-sr-only" role="status">
+        {request.customer === null
+          ? ""
+          : `${request.customer.name} is saved as the customer.`}
+      </p>
 
       <div className="admin-fields">
         <div className="admin-field">
@@ -190,47 +222,25 @@ function WorkCard({
       </div>
 
       {conflict !== null ? (
-        <>
-          <p className="admin-note">
-            A customer called {conflict.customerName} is already saved. Same
-            customer, or a different one with the same name?
-          </p>
-          <div className="admin-actions">
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => actions?.onLinkExistingCustomer?.()}
-            >
-              <Icon name="user" /> Same customer, link them
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => actions?.onCreateSeparateCustomer?.()}
-            >
-              <Icon name="plus" /> Different, save a separate one
-            </Button>
-          </div>
-        </>
-      ) : actions !== undefined &&
-        (request.customer === null || request.quote === null) ? (
+        <NameConflict
+          name={conflict.customerName}
+          busy={busy}
+          onSame={() => actions?.onLinkExistingCustomer?.()}
+          onDifferent={() => actions?.onCreateSeparateCustomer?.()}
+        />
+      ) : onCreateCustomer || onCreateQuote ? (
         <div className="admin-actions">
-          {request.customer === null ? (
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={actions.onCreateCustomer}
-            >
+          {onCreateCustomer ? (
+            <Button size="sm" disabled={busy} onClick={onCreateCustomer}>
               <Icon name="user" /> Save as customer
             </Button>
           ) : null}
-          {request.quote === null ? (
+          {onCreateQuote ? (
             <Button
               variant={request.customer === null ? "secondary" : "primary"}
               size="sm"
               disabled={busy || request.customer === null}
-              onClick={actions.onCreateQuote}
+              onClick={onCreateQuote}
             >
               <Icon name="file-text" /> Make quote
             </Button>
@@ -238,7 +248,7 @@ function WorkCard({
         </div>
       ) : null}
 
-      {request.customer === null && conflict === null ? (
+      {request.customer === null && conflict === null && onCreateQuote ? (
         <p className="admin-note">
           A quote needs somebody to send it to, so save the customer first. The
           estimate&rsquo;s tasks and hours come across as hourly lines for you
@@ -255,6 +265,47 @@ function WorkCard({
   );
 }
 
+/** Asked in place of the buttons, so it takes the focus from the one pressed. */
+function NameConflict({
+  name,
+  busy,
+  onSame,
+  onDifferent,
+}: {
+  name: string;
+  busy: boolean;
+  onSame: () => void;
+  onDifferent: () => void;
+}) {
+  const question = useFocusOnOpen<HTMLFieldSetElement>();
+  return (
+    <fieldset
+      className="adm-plain-group adm-focus-start"
+      aria-labelledby="name-conflict"
+      ref={question}
+      tabIndex={-1}
+    >
+      <p className="admin-note" id="name-conflict">
+        A customer called {name} is already saved. Same customer, or a different
+        one with the same name?
+      </p>
+      <div className="admin-actions">
+        <Button size="sm" disabled={busy} onClick={onSame}>
+          <Icon name="user" /> Same customer, link them
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          onClick={onDifferent}
+        >
+          <Icon name="plus" /> Different, save a separate one
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
 export default function RequestDetail({
   request,
   onBack,
@@ -267,8 +318,8 @@ export default function RequestDetail({
   const contact = [request.company, request.phone, request.email]
     .filter(Boolean)
     .join(" · ");
-  // Names the browser listed at submit time that have no stored blob. Quotes
-  // taken before #17 are all of these; a newer row normally has none.
+  // Names the browser listed at submit time that have no stored blob.
+  // Requests taken before #17 are all of these; a newer one normally has none.
   const storedNames = new Set(request.files.map((file) => file.name));
   const unstoredNames = (request.job.photoNames ?? []).filter(
     (name) => !storedNames.has(name),
@@ -364,15 +415,17 @@ export default function RequestDetail({
                   {request.estimate.title}
                 </p>
                 <p className="admin-note">
-                  {request.estimate.hoursLow}–{request.estimate.hoursHigh} hours
-                  · {request.estimate.summary}
+                  {hoursText(request.estimate.hoursLow)}–
+                  {hoursText(request.estimate.hoursHigh)} hours ·{" "}
+                  {request.estimate.summary}
                 </p>
                 <ul className="admin-quote-lines">
                   {request.estimate.lineItems.map((line) => (
                     <li key={line.task}>
                       <span>{line.task}</span>
                       <span className="admin-row__amount">
-                        {line.hours} hr{line.crew > 1 ? ` × ${line.crew}` : ""}
+                        {hoursText(line.hours)} hr
+                        {line.crew > 1 ? ` × ${line.crew}` : ""}
                       </span>
                     </li>
                   ))}
@@ -429,6 +482,7 @@ export default function RequestDetail({
                         generate={fileUrlGetter(file.url)}
                         filename={file.name}
                         label="Download"
+                        what={file.name}
                       />
                     )}
                   </div>

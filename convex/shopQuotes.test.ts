@@ -210,4 +210,65 @@ describe("billing a quote", () => {
     const slip = await t.query(api.packingSlips.get, { token, id: slipId });
     expect(slip).toMatchObject({ customerPo: "PO 4471", jobId });
   });
+
+  test("a packing slip ships to the job site, not to the billing address", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId, customerId } = await quoted(t, token);
+    await t.mutation(api.customers.update, {
+      token,
+      id: customerId,
+      address: "1 Office Park",
+    });
+    const slipFor = async () => {
+      const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
+        token,
+        invoiceId,
+      });
+      return await t.query(api.packingSlips.get, { token, id: slipId });
+    };
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    expect((await slipFor())?.shipToAddress).toBe("1 Office Park");
+    await t.mutation(api.jobs.update, {
+      token,
+      id: jobId,
+      siteAddress: "9 Dock Road",
+    });
+    expect((await slipFor())?.shipToAddress).toBe("9 Dock Road");
+  });
+
+  test("never names a contact from another customer's job", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const otherJob = await t.run(async (ctx) => {
+      const other = await ctx.db.insert("customers", {
+        kind: "company",
+        name: "Someone Else",
+        status: "active",
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      const contact = await ctx.db.insert("contacts", {
+        customerId: other,
+        name: "Their Buyer",
+        active: true,
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      const job = (await ctx.db.query("jobs").first())!;
+      const { _id, _creationTime, ...copy } = job;
+      return await ctx.db.insert("jobs", {
+        ...copy,
+        number: "TSWS-J-010126",
+        customerId: other,
+        primaryContactId: contact,
+      });
+    });
+    await t.run((ctx) => ctx.db.patch(id, { jobId: otherJob }));
+    expect((await get(t, token, id))?.sendTo.contact).toBe("Dana Whitfield");
+  });
 });

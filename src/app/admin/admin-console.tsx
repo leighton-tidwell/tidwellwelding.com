@@ -22,7 +22,9 @@ import { RequestInbox, RequestList } from "./quote-requests";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
+import { mayLeave } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
+import { useScreens } from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -182,7 +184,7 @@ function Console({
   onSignOut: () => void;
 }) {
   const me = useQuery(api.people.me, { token });
-  const [picked, setView] = useState<View | null>(null);
+  const { view: picked, moved, go } = useScreens<View>();
 
   // The session ended under us (deactivated, role changed, expired).
   useEffect(() => {
@@ -198,14 +200,12 @@ function Console({
   const view = picked ?? landingView(sections);
   const can = (permission: Permission) => me.permissions.includes(permission);
 
-  const openJob = (id: Id<"jobs">) => setView({ name: "job", id });
-  const openRequest = (id: Id<"quoteRequests">) =>
-    setView({ name: "request", id });
-  const openQuote = (id: Id<"shopQuotes">) => setView({ name: "quote", id });
-  const openInvoice = (id: Id<"invoices">) => setView({ name: "invoice", id });
-  const openSlip = (id: Id<"packingSlips">) => setView({ name: "slip", id });
-  const openCustomer = (id: Id<"customers">) =>
-    setView({ name: "customer", id });
+  const openJob = (id: Id<"jobs">) => go({ name: "job", id });
+  const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
+  const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
+  const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
+  const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
+  const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
   const readCustomer = can("businesses.read") ? openCustomer : undefined;
@@ -217,9 +217,12 @@ function Console({
       current={view ? SECTION_OF[view.name] : undefined}
       onNavigate={(id) => {
         const home = HOME_OF[id];
-        if (home) setView(home);
+        if (home) go(home);
       }}
-      onSignOut={onSignOut}
+      onSignOut={() => {
+        if (mayLeave()) onSignOut();
+      }}
+      moved={moved}
       screenKey={
         view === null
           ? "none"
@@ -240,7 +243,7 @@ function Console({
         <JobDetail
           token={token}
           id={view.id}
-          onBack={() => setView({ name: "jobs" })}
+          onBack={() => go({ name: "jobs" })}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -257,7 +260,9 @@ function Console({
         <RequestInbox
           token={token}
           id={view.id}
-          onBack={() => setView({ name: "requests" })}
+          canSaveCustomer={can("businesses.write")}
+          canMakeQuote={can("financials.write")}
+          onBack={() => go({ name: "requests" })}
           onOpenCustomer={openCustomer}
           onOpenQuote={openQuote}
         />
@@ -266,14 +271,14 @@ function Console({
         <QuoteList
           token={token}
           onOpen={openQuote}
-          onOpenJobs={readJob ? () => setView({ name: "jobs" }) : undefined}
+          onOpenJobs={readJob ? () => go({ name: "jobs" }) : undefined}
         />
       )}
       {view?.name === "quote" && (
         <QuoteEditor
           token={token}
           id={view.id}
-          onBack={() => setView({ name: "quotes" })}
+          onBack={() => go({ name: "quotes" })}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
           onOpenJob={readJob}
@@ -287,7 +292,7 @@ function Console({
         <InvoiceEditor
           token={token}
           id={view.id}
-          onBack={() => setView({ name: "invoices" })}
+          onBack={() => go({ name: "invoices" })}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
           onOpenJob={readJob}
@@ -306,7 +311,7 @@ function Console({
           token={token}
           id={view.id}
           canEdit={can("businesses.write")}
-          onBack={() => setView({ name: "customers" })}
+          onBack={() => go({ name: "customers" })}
           onOpenJob={openJob}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -320,7 +325,7 @@ function Console({
         <PackingSlipEditor
           token={token}
           id={view.id}
-          onBack={() => setView({ name: "slips" })}
+          onBack={() => go({ name: "slips" })}
           onOpenInvoice={openInvoice}
         />
       )}

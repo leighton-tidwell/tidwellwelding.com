@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -20,8 +20,8 @@ import {
   KindSelect,
   PersonFields,
 } from "./customer-form";
-import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import {
   EmptyState,
@@ -31,6 +31,8 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -116,22 +118,19 @@ function NewCustomer({
 }) {
   const create = useMutation(api.customers.create);
   const [draft, setDraft] = useState(EMPTY_CUSTOMER);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useWork();
 
   const submit = async () => {
-    if (busy) return;
     const problem = customerProblem(draft);
-    setError(problem ?? "");
-    if (problem) return;
-    setBusy(true);
-    try {
-      onCreated(await create({ token, customer: customerArgs(draft) }));
-    } catch (err) {
-      setError(failureText(err, "The customer was not saved. Try again."));
-    } finally {
-      setBusy(false);
+    if (problem) {
+      setError(problem);
+      return;
     }
+    await run(
+      async () =>
+        onCreated(await create({ token, customer: customerArgs(draft) })),
+      "The customer was not saved. Try again.",
+    );
   };
 
   return (
@@ -376,19 +375,7 @@ export function CustomerDetail({
       {canEdit ? (
         <div className="adm-split">
           {main}
-          {/* Keyed on the saved details so a save from elsewhere refills the
-              form instead of being overwritten by stale values. */}
-          <DetailsCard
-            key={JSON.stringify([
-              customer.name,
-              customer.address,
-              customer.email,
-              customer.phone,
-              customer.notes,
-            ])}
-            token={token}
-            customer={customer}
-          />
+          <DetailsCard token={token} customer={customer} />
         </div>
       ) : (
         <div className="adm-stack">{main}</div>
@@ -468,27 +455,59 @@ function DetailsCard({
   customer: Customer;
 }) {
   const update = useMutation(api.customers.update);
-  const [form, setForm] = useState({
+  const stored = {
     name: customer.name,
     address: customer.address ?? "",
     email: customer.email ?? "",
     phone: customer.phone ?? "",
     notes: customer.notes ?? "",
-  });
-  const [error, setError] = useState("");
-  const set = (key: keyof typeof form) => (value: string) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+  // Each box shows the stored value until somebody types in it, so a save from
+  // another screen shows here and is not written over with old text.
+  const [edits, setEdits] = useState<Partial<typeof stored>>({});
+  const form = { ...stored, ...edits };
+  const { busy, error, setError, run } = useWork();
+  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const [said, setSaid] = useState("");
+  const set = (key: keyof typeof stored) => (value: string) => {
+    setEdits((prev) => ({ ...prev, [key]: value }));
+    markEdited();
+  };
   const company = customer.kind === "company";
 
   const save = async () => {
-    const missing = form.name.trim() === "";
-    setError(missing ? "A customer needs a name." : "");
-    if (missing) return;
-    try {
-      await update({ token, id: customer._id, ...form });
-    } catch (err) {
-      setError(failureText(err, "The details were not saved. Try again."));
+    if (form.name.trim() === "") {
+      setError("A customer needs a name.");
+      return;
     }
+    setSaid("");
+    await run(async () => {
+      const finishSave = startSave();
+      await update({ token, id: customer._id, ...edits });
+      finishSave();
+      // Drops only what was sent. A box typed in meanwhile keeps its text.
+      setEdits((now) =>
+        Object.fromEntries(
+          Object.entries(now).filter(
+            ([key, value]) => edits[key as keyof typeof stored] !== value,
+          ),
+        ),
+      );
+      setSaid("Details saved.");
+    }, "The details were not saved. Try again.");
+  };
+
+  const active = customer.status === "active";
+  const changeStatus = async () => {
+    setSaid("");
+    await run(async () => {
+      await update({
+        token,
+        id: customer._id,
+        status: active ? "archived" : "active",
+      });
+      setSaid(active ? "Customer archived." : "Customer restored.");
+    }, "Could not change the status. Try again.");
   };
 
   return (
@@ -546,30 +565,21 @@ function DetailsCard({
         />
       </div>
       <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block>
+        <Button type="submit" block disabled={busy}>
           Save details
         </Button>
         <Button
           variant="secondary"
           block
-          onClick={async () => {
-            setError("");
-            try {
-              await update({
-                token,
-                id: customer._id,
-                status: customer.status === "active" ? "archived" : "active",
-              });
-            } catch (err) {
-              setError(
-                failureText(err, "Could not change the status. Try again."),
-              );
-            }
-          }}
+          disabled={busy}
+          onClick={() => void changeStatus()}
         >
-          {customer.status === "active" ? "Archive" : "Restore"}
+          {active ? "Archive" : "Restore"}
         </Button>
       </div>
+      <p className="admin-note" role="status">
+        {saved ? said : ""}
+      </p>
       <FormError text={error} />
     </form>
   );
@@ -589,23 +599,40 @@ function ContactsCard({
   const add = useMutation(api.customers.addContact);
   const [form, setForm] = useState(EMPTY_PERSON);
   const [editing, setEditing] = useState<Id<"contacts"> | null>(null);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useWork();
+  const [said, setSaid] = useState("");
+  // Where the focus goes when the button it was on is gone.
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const submit = async () => {
-    const missing = form.name.trim() === "";
-    setError(missing ? "Add the contact's name." : "");
-    if (missing) return;
-    try {
+    if (form.name.trim() === "") {
+      setError("Add the contact's name.");
+      return;
+    }
+    setSaid("");
+    await run(async () => {
       await add({ token, customerId: customer._id, ...form });
       setForm(EMPTY_PERSON);
-    } catch (err) {
-      setError(failureText(err, "The contact was not saved. Try again."));
+      setSaid(`${form.name.trim()} added.`);
+    }, "The contact was not saved. Try again.");
+  };
+
+  const change = async (work: () => Promise<unknown>, done: string) => {
+    setSaid("");
+    if (await run(work, "The contact was not changed. Try again.")) {
+      setSaid(done);
+      heading.current?.focus();
     }
   };
 
   return (
     <section className="admin-card" aria-labelledby="customer-contacts">
-      <h2 className="admin-card__title" id="customer-contacts">
+      <h2
+        className="admin-card__title"
+        id="customer-contacts"
+        ref={heading}
+        tabIndex={-1}
+      >
         Contacts
       </h2>
       {contacts.length === 0 ? (
@@ -619,7 +646,10 @@ function ContactsCard({
                   token={token}
                   customer={customer}
                   contact={contact}
-                  onDone={() => setEditing(null)}
+                  onDone={() => {
+                    setEditing(null);
+                    heading.current?.focus();
+                  }}
                 />
               </li>
             ) : (
@@ -630,7 +660,8 @@ function ContactsCard({
                 contact={contact}
                 canEdit={canEdit}
                 onEdit={() => setEditing(contact._id)}
-                onError={setError}
+                busy={busy}
+                onChange={change}
               />
             ),
           )}
@@ -651,12 +682,15 @@ function ContactsCard({
           </h3>
           <PersonFields value={form} onChange={setForm} />
           <div className="admin-actions">
-            <Button type="submit" variant="secondary">
+            <Button type="submit" variant="secondary" disabled={busy}>
               <Icon name="plus" /> Add contact
             </Button>
           </div>
         </form>
       ) : null}
+      <p className="admin-sr-only" role="status">
+        {said}
+      </p>
       <FormError text={error} />
     </section>
   );
@@ -667,28 +701,22 @@ function ContactRow({
   customer,
   contact,
   canEdit,
+  busy,
   onEdit,
-  onError,
+  onChange,
 }: {
   token: string;
   customer: Customer;
   contact: Doc<"contacts">;
   canEdit: boolean;
+  busy: boolean;
   onEdit: () => void;
-  onError: (message: string) => void;
+  /** Runs the change, then announces `done`. */
+  onChange: (work: () => Promise<unknown>, done: string) => Promise<void>;
 }) {
   const setPrimary = useMutation(api.customers.setPrimaryContact);
   const setActive = useMutation(api.customers.setContactActive);
   const isPrimary = customer.primaryContactId === contact._id;
-
-  const run = async (call: () => Promise<unknown>) => {
-    onError("");
-    try {
-      await call();
-    } catch (err) {
-      onError(failureText(err, "The contact was not changed. Try again."));
-    }
-  };
 
   return (
     <li className="admin-row">
@@ -726,13 +754,17 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
+              disabled={busy}
+              ariaLabel={`Make ${contact.name} the primary contact`}
               onClick={() =>
-                void run(() =>
-                  setPrimary({
-                    token,
-                    customerId: customer._id,
-                    contactId: contact._id,
-                  }),
+                void onChange(
+                  () =>
+                    setPrimary({
+                      token,
+                      customerId: customer._id,
+                      contactId: contact._id,
+                    }),
+                  `${contact.name} is the primary contact.`,
                 )
               }
             >
@@ -743,13 +775,17 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
+              disabled={busy}
+              ariaLabel={`${contact.active ? "Deactivate" : "Reactivate"} ${contact.name}`}
               onClick={() =>
-                void run(() =>
-                  setActive({
-                    token,
-                    id: contact._id,
-                    active: !contact.active,
-                  }),
+                void onChange(
+                  () =>
+                    setActive({
+                      token,
+                      id: contact._id,
+                      active: !contact.active,
+                    }),
+                  `${contact.name} is ${contact.active ? "inactive" : "active"}.`,
                 )
               }
             >
@@ -783,13 +819,17 @@ function ContactEditor({
   });
   const wasBilling = customer.billingContactId === contact._id;
   const [billing, setBillingBox] = useState(wasBilling);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
-    const missing = form.name.trim() === "";
-    setError(missing ? "Add the contact's name." : "");
-    if (missing) return;
-    try {
+    if (form.name.trim() === "") {
+      setError("Add the contact's name.");
+      return;
+    }
+    await run(async () => {
+      const finishSave = startSave();
       await update({ token, id: contact._id, ...form });
       if (billing !== wasBilling) {
         await setBilling({
@@ -798,15 +838,16 @@ function ContactEditor({
           contactId: billing ? contact._id : null,
         });
       }
+      finishSave();
       onDone();
-    } catch (err) {
-      setError(failureText(err, "The contact was not saved. Try again."));
-    }
+    }, "The contact was not saved. Try again.");
   };
 
   return (
     <form
-      className="adm-contact-editor"
+      className="adm-contact-editor adm-focus-start"
+      ref={opened}
+      tabIndex={-1}
       aria-label={`Edit ${contact.name}`}
       noValidate
       onSubmit={(event) => {
@@ -814,16 +855,25 @@ function ContactEditor({
         void save();
       }}
     >
-      <PersonFields value={form} onChange={setForm} />
+      <PersonFields
+        value={form}
+        onChange={(person) => {
+          setForm(person);
+          markEdited();
+        }}
+      />
       {contact.active ? (
         <Checkbox
           label="Send invoices to this person"
           checked={billing}
-          onChange={setBillingBox}
+          onChange={(checked) => {
+            setBillingBox(checked);
+            markEdited();
+          }}
         />
       ) : null}
       <div className="admin-actions">
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" disabled={busy}>
           Save contact
         </Button>
         <Button variant="quiet" size="sm" onClick={onDone}>

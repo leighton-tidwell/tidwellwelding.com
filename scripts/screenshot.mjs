@@ -3,7 +3,7 @@
 //   make screenshot URL=/quote            desktop
 //   make screenshot URL=/quote VIEWPORT=phone
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
-//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Dale Bishop/"
+//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Bishop Fabrication/"
 //   make screenshot URL=/admin ADMIN=1 AS=hr   signed in as a seeded staff role
 //     SCHEME picks the color scheme. CLICK clicks each step in order, to reach
 //     a view with no URL of its own: a button with that accessible name, else

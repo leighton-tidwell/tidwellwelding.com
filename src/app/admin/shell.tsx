@@ -2,19 +2,26 @@
 
 import {
   Component,
+  createContext,
   type ErrorInfo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { Button, Icon } from "@/components/ds";
+import { NAME } from "@/lib/business";
 import { splitMoney } from "./figures";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
 
 export { monogram };
+
+/** True once the person has moved between screens. The first screen leaves the
+ * focus where the browser put it; every later one takes it. */
+const MovedContext = createContext(false);
 
 /**
  * The console's frame. One nav element serves both layouts. From 900px up
@@ -30,6 +37,7 @@ export function AdminShell({
   current,
   onNavigate,
   onSignOut,
+  moved,
   screenKey,
   children,
 }: {
@@ -39,6 +47,8 @@ export function AdminShell({
   current: SectionId | undefined;
   onNavigate: (id: SectionId) => void;
   onSignOut: () => void;
+  /** Whether this screen was reached from another one, from useScreens. */
+  moved: boolean;
   /** Changes whenever the screen does, so a failed screen recovers on
    * navigation rather than staying stuck on its error. */
   screenKey: string;
@@ -145,7 +155,9 @@ export function AdminShell({
         />
       ) : null}
       <main className="adm-main" inert={menuOpen}>
-        <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
+        <MovedContext value={moved}>
+          <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
+        </MovedContext>
       </main>
     </div>
   );
@@ -231,7 +243,9 @@ export function Stamp({ status }: { status: "paid" | "void" }) {
 
 /** Title row for every screen. A back link sits above it on detail screens,
  * and context (who the invoice is for, what kind of job) sits below it as a
- * plain meta line rather than as a label stacked on top. */
+ * plain meta line rather than as a label stacked on top. Swapping screens in
+ * place is silent to a screen reader and drops the focus, so the heading takes
+ * the focus and names the browser tab. */
 export function PageHeader({
   title,
   meta,
@@ -243,6 +257,18 @@ export function PageHeader({
   back?: { label: string; onClick: () => void };
   aside?: ReactNode;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useContext(MovedContext);
+
+  useEffect(() => {
+    if (moved) heading.current?.focus();
+  }, [moved]);
+
+  // Every render: the title is markup, so its text is only known once drawn.
+  useEffect(() => {
+    document.title = `${heading.current?.textContent} | ${NAME}`;
+  });
+
   return (
     <div className="adm-head">
       {back ? (
@@ -253,7 +279,9 @@ export function PageHeader({
       ) : null}
       <div className="adm-head__row">
         <div className="adm-head__text">
-          <h1 className="admin-title">{title}</h1>
+          <h1 className="admin-title" ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
           {meta ? <p className="adm-head__meta">{meta}</p> : null}
         </div>
         {aside ? <div className="adm-head__aside">{aside}</div> : null}

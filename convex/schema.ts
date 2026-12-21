@@ -67,7 +67,7 @@ export default defineSchema({
     .index("by_job", ["jobId"]),
 
   /**
-   * Submissions that did not persist as quotes: verification refused, a cap
+   * Submissions that did not persist as requests: verification refused, a cap
    * rejected, the rate limiter, anything. Recorded only when there is a way
    * to reach the person (a 10-digit phone or a valid email), so a lost lead
    * is still callable and the failure rate is measurable.

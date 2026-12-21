@@ -176,10 +176,11 @@ describe("RequestDetail — attachments", () => {
       <RequestDetail request={quote({ files: FILES })} onBack={() => {}} />,
     );
 
-    expect(screen.getAllByRole("button", { name: /download/i })).toHaveLength(
-      2,
-    );
-    expect(screen.getByText(/gate\.jpg/)).toBeInTheDocument();
+    for (const file of FILES) {
+      expect(
+        screen.getByRole("button", { name: `Download ${file.name}` }),
+      ).toBeInTheDocument();
+    }
     expect(screen.getByText(/2\.3 MB/)).toBeInTheDocument();
     expect(screen.getByText(/competitor quote/i)).toBeInTheDocument();
   });
@@ -241,6 +242,23 @@ describe("RequestDetail — turning a request into work", () => {
     await user.click(screen.getByRole("button", { name: /save as customer/i }));
     expect(acts.onCreateCustomer).toHaveBeenCalledTimes(1);
     expect(acts.onCreateQuote).not.toHaveBeenCalled();
+  });
+
+  test("someone whose role may not quote or save customers is offered neither", () => {
+    render(
+      <RequestDetail
+        request={quote()}
+        onBack={() => {}}
+        actions={actions({
+          onCreateCustomer: undefined,
+          onCreateQuote: undefined,
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /make quote/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /save as customer/i }),
+    ).toBeNull();
   });
 
   test("a saved customer unlocks the quote step", async () => {

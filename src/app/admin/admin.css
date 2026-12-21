@@ -651,6 +651,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Takes the focus when the screen changes, for screen readers. It is not a
+ * control, so it shows no ring. */
+/* A fieldset for its meaning only, without the browser's box. */
+.adm-plain-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm :is(.admin-title, .admin-card__title, .adm-focus-start):focus {
+  outline: none;
+}
+
 .adm-head__meta {
   margin: var(--adm-space-1) 0 0;
   color: var(--adm-ink-2);
@@ -1873,6 +1887,13 @@
     calc(var(--adm-space-3) + env(safe-area-inset-bottom));
   background: var(--adm-surface);
   border-top: var(--adm-hairline) solid var(--adm-rule);
+}
+
+/* Keeps a box that takes the focus clear of the bar. */
+@media (max-width: 899.98px) {
+  html:has(.admin-sticky-total) {
+    scroll-padding-bottom: calc(var(--adm-space-3) * 2 + 3rem);
+  }
 }
 
 @media (min-width: 900px) {

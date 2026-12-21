@@ -6,7 +6,7 @@ Status: spec, agreed 2026-11-24. Built in the PRs listed at the end. Anything ma
 
 - People get accounts the way an HR team would issue them: created by someone with the right role, set up through an emailed link, re-sendable on demand.
 - Everyone sees only what their role and assignments allow, and the server enforces it. The UI hides what you can't use, but hiding is never the control.
-- A **job** is the unit of work. Quotes, invoices, packing slips, assignments and hours all hang off a job, and every job belongs to a **customer**.
+- A **job** is the unit of work. Quotes, assignments and hours hang off a job, as do most invoices and packing slips; an invoice or packing slip can also be made for a customer alone. Every job belongs to a **customer**.
 - Employees clock in and out from a phone. HR and the owner can correct time, with every correction audited.
 
 ## Roles
@@ -67,13 +67,13 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 
 One job runs in this order, and each step can also be started by hand:
 
-1. **Quote request** (`quoteRequests`): what a visitor sent from the website, with the AI's rough estimate. "Save as customer" saves the customer and opens a `lead` job. "Make quote" does that too if it has not been done.
+1. **Quote request** (`quoteRequests`): what a visitor sent from the website, with the AI's rough estimate. "Save as customer" saves the customer and opens a `lead` job. "Make quote" needs the customer saved first, and opens the job if the request has none.
 2. **Job** (`jobs`): number, customer, title, status, manager, point of contact, site address, dates and a free-text scope its crew reads. It has no PO: that belongs to each quote and invoice.
 3. **Quote** (`shopQuotes`): always on a job. It keeps its own lines, PO, quote date and valid-until date. One made from a request starts as a draft with the AI's tasks as labour lines at the shop's rate; the dollar range and open questions show beside the form and are never copied onto it.
 4. **Invoice** (`invoices`): made from a quote, a packing slip, a job, or on its own for a customer. Made from a quote, it copies the lines, tax, discount and PO.
-5. **Packing slip** (`packingSlips`): made from an invoice (which passes on its PO), a job, or on its own.
+5. **Packing slip** (`packingSlips`): made from an invoice (which passes on its PO), a job, or on its own. Made from an invoice, it ships to the job's site address when there is one, else to the customer's address.
 
-Records point at their customer, contact and job. Lines, prices, PO and dates are copied, because an invoice may differ from its quote.
+Records point at their customer, contact and job. Lines, prices and PO are copied, because an invoice may differ from its quote. The invoice gets its own dates.
 
 - **Numbers** (`convex/lib/documentNumbers.ts`): a prefix and the Central Time date. `TSWS-J-122126` is a job, `TSWS-Q-122126` a quote, `TSWS-122126` an invoice, `PS-122126` a packing slip. The second one of a day gets `-2`.
 - **Quote status**: `draft`, `sent`, `accepted`, `declined`. A sent quote past its valid-until date reads as "expired". **Invoice status**: `draft`, `sent`, `paid`, `void`; a sent one past its due date reads as "overdue". Both are read off the dates and never stored (`convex/lib/documentStatus.ts`).
@@ -87,7 +87,7 @@ Records point at their customer, contact and job. Lines, prices, PO and dates ar
 ## Time clock
 
 - A **shift** is one clock-in to clock-out. Within it, **time entries** say what was worked on: a job (kind `job`, with its `jobId`) or shop time (`shop`). Switching closes one entry and opens the next. Back from a break returns to the job worked on before it; the server works this out (`myDay.resume`), so a reload or another phone resumes the same way, and the person may pick shop time or another job instead. New time goes on a job only while the person is on its crew and the job is not closed or lost (`timeClock:myJobs` is the punch card's list). Taking someone off a job moves their running time on it to shop time at that moment; time already recorded stays, and a break resumes on shop time. Job time and shop time both count as worked hours.
-- A correction (`timeClock:editEntry`) can also move an entry between shop time and a job, or between jobs, but only to a job the person has been on at some point (`timeClock:jobsOf`); breaks stay breaks. The `timeEdits` row records the move ("Shop time → J-0039") beside the times. Time recorded by the seed is held to the same crew rule.
+- A correction (`timeClock:editEntry`) can also move an entry between shop time and a job, or between jobs, but only to a job the person has been on at some point (`timeClock:jobsOf`); breaks stay breaks. The `timeEdits` row records the move ("Shop time → TSWS-J-122126") beside the times. Time recorded by the seed is held to the same crew rule.
 - **(assumed)** Unpaid breaks are entries of kind `break`.
 - **(decided)** The device's GPS position is saved at clock-in and at clock-out, and only then. A web page can't follow a locked phone through the day, so there is no tracking during a shift. That would take a native app with background location. A denied prompt, a timeout or no signal never blocks a punch: the shift records why the location is missing, and impossible coordinates are refused. Locations are visible to whoever can read that person's time (themselves, their manager up the chain, HR and the owner). Each one links to a map with its accuracy.
 - **(assumed)** A shift still open after 12 hours is flagged for the manager and HR instead of being closed silently.

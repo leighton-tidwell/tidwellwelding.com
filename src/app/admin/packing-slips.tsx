@@ -18,6 +18,8 @@ import {
   PageHeader,
   TitleBlock,
 } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 type SlipLine = {
   key: string;
@@ -26,6 +28,19 @@ type SlipLine = {
   qty: string;
   unit: string;
 };
+
+const qtyId = (line: SlipLine) => `slip-qty-${line.key}`;
+
+/** A row with neither a part number nor words is a blank, and is not saved. */
+const isBlankLine = (line: SlipLine) =>
+  line.partNumber.trim() === "" && line.description.trim() === "";
+
+function qtyProblem(line: SlipLine): string | null {
+  const qty = Number(line.qty);
+  return isBlankLine(line) || (Number.isFinite(qty) && qty >= 0)
+    ? null
+    : "Enter a quantity of zero or more.";
+}
 
 const emptySlipLine = (key: string): SlipLine => ({
   key,
@@ -82,6 +97,7 @@ export function PackingSlipList({
   const slips = useQuery(api.packingSlips.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.packingSlips.create);
+  const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   const options = useMemo(
     () => (customers ?? []).map((c) => ({ value: c._id, label: c.name })),
@@ -119,17 +135,27 @@ export function PackingSlipList({
                 onChange={setCustomerId}
               />
               <Button
-                disabled={!customerId}
-                onClick={async () => {
-                  const id = await create({
-                    token,
-                    for: { customerId: customerId as Id<"customers"> },
-                  });
-                  onOpen(id);
-                }}
+                disabled={!customerId || busy}
+                onClick={() =>
+                  void run(
+                    async () =>
+                      onOpen(
+                        await create({
+                          token,
+                          for: { customerId: customerId as Id<"customers"> },
+                        }),
+                      ),
+                    "The packing slip was not created. Try again.",
+                  )
+                }
               >
                 <Icon name="plus" /> Create packing slip
               </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
             </div>
           )}
         </section>
@@ -139,7 +165,8 @@ export function PackingSlipList({
             <LoadingState />
           ) : slips.length === 0 ? (
             <EmptyState title="No packing slips yet">
-              Start one above, or make one from an invoice.
+              Make this from the invoice when something ships, or start a blank
+              one here.
             </EmptyState>
           ) : (
             <div className="admin-list admin-list--slips">
@@ -189,7 +216,8 @@ export function PackingSlipEditor({
 
   // Seeded from the server once, then local until saved, like the invoice.
   const [edit, setEdit] = useState<Form | null>(null);
-  const [saved, setSaved] = useState(true);
+  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const { busy, error, run } = useWork();
   const dates = useDateGate();
   const form = edit ?? (slip ? formFrom(slip) : null);
 
@@ -201,14 +229,20 @@ export function PackingSlipEditor({
     form && shipDateChanged
       ? dayProblem(form.shipDate, { required: true })
       : null;
-  /** False, with the reason shown on the box, while the date is wrong. */
-  const datesReady = () =>
-    dates.ready([{ id: "slip-ship-date", problem: shipDateProblem }]);
+  /** False, with the reason shown on the box, while something is wrong. */
+  const ready = () =>
+    dates.ready([
+      { id: "slip-ship-date", problem: shipDateProblem },
+      ...(form?.lines ?? []).map((line) => ({
+        id: qtyId(line),
+        problem: qtyProblem(line),
+      })),
+    ]);
 
   const set = (patch: Partial<Form>) => {
     if (!form) return;
     setEdit({ ...form, ...patch });
-    setSaved(false);
+    markEdited();
   };
   const setLine = (index: number, patch: Partial<SlipLine>) =>
     set({
@@ -219,6 +253,7 @@ export function PackingSlipEditor({
 
   const save = useCallback(async () => {
     if (!form) return;
+    const finishSave = startSave();
     const shippedAt = fromDateInputValue(form.shipDate);
     await update({
       token,
@@ -237,10 +272,7 @@ export function PackingSlipEditor({
         ? {}
         : { notes: form.notes.trim() }),
       lineItems: form.lines
-        .filter(
-          (line) =>
-            line.partNumber.trim() !== "" || line.description.trim() !== "",
-        )
+        .filter((line) => !isBlankLine(line))
         .map((line) => ({
           partNumber: line.partNumber.trim(),
           description: line.description.trim(),
@@ -248,8 +280,8 @@ export function PackingSlipEditor({
           unit: line.unit.trim(),
         })),
     });
-    setSaved(true);
-  }, [form, slip, update, token, id, shipDateChanged]);
+    finishSave();
+  }, [startSave, form, slip, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
     await save();
@@ -267,9 +299,15 @@ export function PackingSlipEditor({
     );
 
   const fromInvoice = slip.invoice;
-  const field = (label: string, key: keyof Omit<Form, "lines">) => (
+  const notSaved = "The packing slip was not saved. Try again.";
+  const field = (
+    label: string,
+    key: keyof Omit<Form, "lines">,
+    hint?: string,
+  ) => (
     <Input
       label={label}
+      hint={hint}
       value={form[key]}
       onChange={(value) => set({ [key]: value })}
     />
@@ -295,7 +333,7 @@ export function PackingSlipEditor({
 
       {fromInvoice === null ? null : (
         <p className="admin-note admin-origin">
-          Invoice{" "}
+          For invoice{" "}
           <button
             type="button"
             className="admin-linkish"
@@ -312,7 +350,11 @@ export function PackingSlipEditor({
             <h2 className="admin-card__title">Ship to</h2>
             <div className="admin-grid-2">
               {field("Ship to", "shipToName")}
-              {field("Delivery address", "shipToAddress")}
+              {field(
+                "Delivery address",
+                "shipToAddress",
+                "Where it is going. Check this before you print.",
+              )}
             </div>
           </div>
 
@@ -330,7 +372,7 @@ export function PackingSlipEditor({
               {field("Customer PO #", "customerPo")}
               {field("Job / project #", "jobProject")}
               {field("Shipped via", "shippedVia")}
-              {field("Tracking / BOL #", "tracking")}
+              {field("Tracking or freight bill #", "tracking")}
               {field("Total packages", "packages")}
             </div>
           </div>
@@ -365,13 +407,19 @@ export function PackingSlipEditor({
                     />
                     <Input
                       label="Qty"
+                      id={qtyId(line)}
+                      error={
+                        dates.attempt > 0
+                          ? (qtyProblem(line) ?? undefined)
+                          : undefined
+                      }
                       className="admin-slip-qty"
                       value={line.qty}
                       inputMode="decimal"
                       onChange={(value) => setLine(index, { qty: value })}
                     />
                     <Input
-                      label="UOM"
+                      label="Unit"
                       className="admin-slip-uom"
                       value={line.unit}
                       onChange={(value) => setLine(index, { unit: value })}
@@ -385,7 +433,7 @@ export function PackingSlipEditor({
                       onClick={() =>
                         set({ lines: form.lines.filter((_, i) => i !== index) })
                       }
-                      aria-label={`Remove line ${index + 1}`}
+                      ariaLabel={`Remove line ${index + 1}`}
                     >
                       <Icon name="x" /> Remove
                     </Button>
@@ -423,32 +471,42 @@ export function PackingSlipEditor({
           <h2 className="admin-card__title">Paperwork</h2>
           <div className="admin-actions admin-actions--stack">
             <DownloadPdfButton
-              before={datesReady}
+              before={ready}
               generate={download}
               filename={`${slip.number}.pdf`}
             />
             <Button
               variant="secondary"
               onClick={() => {
-                if (datesReady()) void save();
+                if (ready()) void run(save, notSaved);
               }}
-              disabled={saved}
             >
               {saved ? "Saved" : "Save changes"}
             </Button>
             {fromInvoice === null ? (
               <Button
                 variant="secondary"
-                onClick={async () => {
-                  if (!datesReady()) return;
-                  await save();
-                  onOpenInvoice(
-                    await makeInvoice({ token, packingSlipId: id }),
-                  );
+                disabled={busy}
+                onClick={() => {
+                  if (!ready()) return;
+                  void run(async () => {
+                    await save();
+                    onOpenInvoice(
+                      await makeInvoice({ token, packingSlipId: id }),
+                    );
+                  }, "The invoice was not made. Try again.");
                 }}
               >
                 <Icon name="file-text" /> Make invoice
               </Button>
+            ) : null}
+            <span role="status" className="admin-sr-only">
+              {saved && !busy ? "All changes are saved" : null}
+            </span>
+            {error ? (
+              <p className="admin-gate__error" role="alert">
+                {error}
+              </p>
             ) : null}
           </div>
         </aside>

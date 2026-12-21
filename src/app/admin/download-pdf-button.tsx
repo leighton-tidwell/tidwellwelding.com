@@ -9,6 +9,8 @@ export type DownloadPdfButtonProps = {
   /** Filename the browser should save as, e.g. "TSWS-082626.pdf". */
   filename: string;
   label?: string;
+  /** Read out after the label, to tell several buttons on one screen apart. */
+  what?: string;
   /**
    * Runs first. Return false to stop before any work starts, when the form
    * still has a problem and is already showing it.
@@ -28,6 +30,7 @@ export default function DownloadPdfButton({
   generate,
   filename,
   label = "Download PDF",
+  what,
   before,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -87,6 +90,12 @@ export default function DownloadPdfButton({
         ) : (
           <>
             <Icon name="file-text" /> {label}
+            {what ? (
+              <>
+                {" "}
+                <span className="admin-sr-only">{what}</span>
+              </>
+            ) : null}
           </>
         )}
       </Button>

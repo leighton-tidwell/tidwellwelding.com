@@ -136,8 +136,8 @@ export function PersonFields({
             onChange={set("name")}
           />
           <Input
-            label="Job title"
-            hint="For the shop only."
+            label="Their position"
+            hint="Like plant manager. For the shop only."
             value={value.title}
             onChange={set("title")}
           />
