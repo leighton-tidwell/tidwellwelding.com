@@ -2245,8 +2245,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.time-entries > li:first-child > .time-entry,
-.time-entries > .time-entry:first-child {
+.time-entries > .time-entry:first-child,
+.time-entries > li:first-child > .time-entry {
   border-top: 0;
 }
 
@@ -2286,7 +2286,7 @@
   color: var(--adm-ink-3);
 }
 
-.time-shift__where a {
+.adm .time-shift__where a {
   color: var(--adm-accent-ink);
 }
 
