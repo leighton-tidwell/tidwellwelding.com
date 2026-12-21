@@ -4,3 +4,6 @@ phone touch: true | quote: Job type*=15px, Material=15px, What needs welding or 
 ## after: this branch on the local stack
 desktop touch: false | quote: Job type*=15px, Material=15px, What needs welding or building*=15px, Rough dimensions=15px, Timeline=15px, Where the work sits=15px, Quote you already got (optional)=15px | chat: Ask a question=14px
 phone touch: true | quote: Job type*=16px, Material=16px, What needs welding or building*=16px, Rough dimensions=16px, Timeline=16px, Where the work sits=16px, Quote you already got (optional)=16px | chat: Ask a question=16px
+## notes
+"null=17px" in the two "before" chat lines is a second, unlabeled input inside the chat dialog on production that the local stack does not render. It is already over 16px and this change does not touch it. What it is was not looked into.
+The 320px and 390px overflow audit of main (54 screens) was run before this branch existed and its raw output was not kept, so it is not in this folder.

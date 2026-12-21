@@ -61,7 +61,9 @@ test.describe("on a touch screen", () => {
   // iOS Safari zooms the page in when a field under 16px takes focus and
   // leaves it zoomed, which is what makes a phone page pan sideways even
   // when nothing overflows. Chromium cannot reproduce the zoom itself, so
-  // this pins its cause: the size of every field a visitor can type in.
+  // this pins its cause, the field text size, on the two places that were
+  // under 16px: the first step of the quote form and the chat box. Later
+  // quote steps and the admin forms are not measured here.
   const fieldSizes = (page: import("@playwright/test").Page, scope: string) =>
     page
       .locator(`${scope} :is(input, select, textarea)`)
@@ -82,7 +84,7 @@ test.describe("on a touch screen", () => {
           })),
       );
 
-  test("quote form fields are at least 16px", async ({ page }) => {
+  test("first quote step fields are at least 16px", async ({ page }) => {
     await page.goto("/quote", { waitUntil: "load", timeout: 60_000 });
 
     const sizes = await fieldSizes(page, "main");

@@ -1,5 +1,5 @@
 pnpm exec biome ci --error-on-warnings .
-[0m[34mChecked 215 files in 62[0m[0m[2m[34mms[0m[0m[34m.[0m[0m[34m No fixes applied.[0m
+[0m[34mChecked 215 files in 102[0m[0m[2m[34mms[0m[0m[34m.[0m[0m[34m No fixes applied.[0m
 pnpm exec next typegen
 Generating route types...
 ✓ Types generated successfully
@@ -7,53 +7,53 @@ pnpm exec tsc --noEmit
 pnpm exec tsc -p convex --noEmit
 pnpm exec vitest run
 
- RUN  v5.1.2 <worktree>/tw-touch
+ RUN  v5.1.2 <repo>
 
-(node:59756) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69389) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59758) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69384) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59763) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69386) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59750) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69378) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59759) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69387) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59755) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69380) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59761) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69388) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59757) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69381) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59754) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69383) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59762) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69379) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59753) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69385) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59760) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69376) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59752) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69382) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59764) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69405) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59765) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69404) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59766) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69407) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59767) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69411) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59768) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69410) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59769) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69412) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59770) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69417) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59771) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69414) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59772) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69416) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:59773) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:69419) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 Not implemented: navigation to another Document
 Not implemented: navigation to another Document
@@ -66,32 +66,35 @@ Not implemented: navigation to another Document
 
  Test Files  43 passed (43)
       Tests  718 passed (718)
-   Start at  01:10:14
-   Duration  17.07s (tests 75%, environment 12%, transform 6%, import 5%, setup 2%)
+   Start at  01:54:24
+   Duration  20.54s (tests 68%, environment 18%, import 6%, transform 5%, setup 3%)
+
+    Isolate  43 workers spawned · ~522ms startup each (spawn + environment, per file)
+             at least ~1.21s faster with isolate: false — reuses workers across files instead of one per file
 
 node scripts/check-fail-first.mjs
 fail-first: no new or changed unit tests
 docker compose up -d --wait
- Network tsws-67_default Creating 
- Volume tsws-67_convex-data Creating 
- Volume tsws-67_convex-data Created 
- Network tsws-67_default Created 
- Container tsws-67-fakes-1 Creating 
- Container tsws-67-convex-1 Creating 
- Container tsws-67-fakes-1 Created 
- Container tsws-67-convex-1 Created 
- Container tsws-67-fakes-1 Starting 
- Container tsws-67-convex-1 Starting 
- Container tsws-67-fakes-1 Started 
- Container tsws-67-convex-1 Started 
- Container tsws-67-convex-1 Waiting 
- Container tsws-67-fakes-1 Waiting 
- Container tsws-67-fakes-1 Healthy 
- Container tsws-67-convex-1 Healthy 
+ Network tsws-21_default Creating 
+ Volume tsws-21_convex-data Creating 
+ Volume tsws-21_convex-data Created 
+ Network tsws-21_default Created 
+ Container tsws-21-fakes-1 Creating 
+ Container tsws-21-convex-1 Creating 
+ Container tsws-21-fakes-1 Created 
+ Container tsws-21-convex-1 Created 
+ Container tsws-21-fakes-1 Starting 
+ Container tsws-21-convex-1 Starting 
+ Container tsws-21-fakes-1 Started 
+ Container tsws-21-convex-1 Started 
+ Container tsws-21-fakes-1 Waiting 
+ Container tsws-21-convex-1 Waiting 
+ Container tsws-21-fakes-1 Healthy 
+ Container tsws-21-convex-1 Healthy 
 pnpm exec convex deploy -y --codegen disable --typecheck disable
 ▌ Deploying code to deployment:
-▌ └─ http://127.0.0.1:20671
-- Deploying to http://127.0.0.1:20671...
+▌ └─ http://127.0.0.1:20211
+- Deploying to http://127.0.0.1:20211...
 
 AI agents: read node_modules/convex/docs/what-to-use-when.md before writing more Convex code.
 ✔ No indexes are deleted by this push
@@ -164,11 +167,11 @@ Finalizing push...
 ✔ Installed component resend/emailWorkpool.
 ✔ Installed component resend/emailWorkpool/batchWorker.
 ✔ Installed component resend/rateLimiter.
-✔ Deployed Convex functions to http://127.0.0.1:20671
+✔ Deployed Convex functions to http://127.0.0.1:20211
 AI agents: read node_modules/convex/docs/what-to-use-when.md before writing more Convex code.
 pnpm exec convex env set --force --from-file local/convex.env
 ✔ Successfully set 4 environment variables from local/convex.env (4 new)
-pnpm exec convex env set ADMIN_SITE_URL http://localhost:20670
+pnpm exec convex env set ADMIN_SITE_URL http://localhost:20210
 ✔ Successfully set ADMIN_SITE_URL
 pnpm exec playwright test
 
@@ -179,83 +182,83 @@ npm warn Unknown env config "manage-package-manager-versions". This will stop wo
 npm warn Unknown env config "manage-package-manager-versions". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
 npm warn Unknown env config "manage-package-manager-versions". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
   ✓   1 [admin-setup] › tests/e2e/admin.setup.ts:36:1 › provision an admin account through the real setup link (2.9s)
-  ✓   8 [chromium] › tests/e2e/admin.spec.ts:75:3 › access control › the sign-in screen shows no data before authenticating (667ms)
-  ✓   4 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on / matches exactly (834ms)
-  ✓   6 [chromium] › tests/e2e/icon-alignment.spec.ts:11:1 › icons are vertically centred against their button label (956ms)
-  ✓   9 [chromium] › tests/e2e/admin.spec.ts:90:3 › access control › a wrong password is rejected and does not sign anyone in (375ms)
-  ✓   5 [chromium] › tests/e2e/chat.spec.ts:11:1 › Ask the shop answers the service-area question without dollar figures @live (1.2s)
-  ✓  10 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services matches exactly (453ms)
-  ✓  12 [chromium] › tests/e2e/admin.spec.ts:110:3 › access control › an unknown email fails the same way, revealing nothing (435ms)
-  ✓  14 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/fabrication matches exactly (434ms)
-  ✓  15 [chromium] › tests/e2e/admin.spec.ts:129:3 › the set-password link burns after one use › a spent link is refused in the server HTML, with no form flash (285ms)
-  ✓  13 [chromium] › tests/e2e/work.spec.ts:14:1 › filter chips filter the job cards (732ms)
-  ✓   3 [chromium] › tests/e2e/quote.spec.ts:11:1 › quote happy path: job → contact → estimate → slot → confirmation @live (1.9s)
-  ✓  17 [chromium] › tests/e2e/admin.spec.ts:150:3 › the set-password link burns after one use › a made-up token is refused as unrecognized, not as spent (222ms)
-  ✓  16 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/structural matches exactly (481ms)
-  ✓  19 [chromium] › tests/e2e/admin.spec.ts:171:3 › the set-password link burns after one use › no token at all is refused separately from a bad one (257ms)
+  ✓   8 [chromium] › tests/e2e/admin.spec.ts:75:3 › access control › the sign-in screen shows no data before authenticating (901ms)
+  ✓   5 [chromium] › tests/e2e/icon-alignment.spec.ts:11:1 › icons are vertically centred against their button label (1.2s)
+  ✓   3 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on / matches exactly (1.3s)
+  ✓   9 [chromium] › tests/e2e/admin.spec.ts:90:3 › access control › a wrong password is rejected and does not sign anyone in (484ms)
+  ✓   6 [chromium] › tests/e2e/chat.spec.ts:11:1 › Ask the shop answers the service-area question without dollar figures @live (1.7s)
+  ✓  11 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services matches exactly (456ms)
+  ✓  12 [chromium] › tests/e2e/admin.spec.ts:110:3 › access control › an unknown email fails the same way, revealing nothing (446ms)
+  ✓  14 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/fabrication matches exactly (422ms)
+  ✓   7 [chromium] › tests/e2e/quote.spec.ts:11:1 › quote happy path: job → contact → estimate → slot → confirmation @live (2.3s)
 [WebServer] [browser] Encountered a script tag while rendering React component. Scripts inside React components are never executed when rendering on the client. Consider using template tag instead (https://developer.mozilla.org/en-US/docs/Web/HTML/Element/template). 
-  ✓  18 [chromium] › tests/e2e/work.spec.ts:35:1 › every video on /work has a poster (388ms)
-  ✓   7 [chromium] › tests/e2e/navigation.spec.ts:14:3 › desktop header › header links navigate and the active seam moves (2.3s)
-  ✓  20 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/pipe matches exactly (433ms)
-  ✓  21 [chromium] › tests/e2e/admin.spec.ts:181:3 › the set-password link burns after one use › mismatched confirmations never reach the server (456ms)
-  ✓  11 [chromium] › tests/e2e/smoke.spec.ts:45:3 › / loads clean (1.8s)
-  ✓  22 [chromium] › tests/e2e/work.spec.ts:60:1 › TikTok row mounts lazily without breaking layout (511ms)
-  ✓  24 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/equipment matches exactly (389ms)
-  ✓  27 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/mobile matches exactly (368ms)
-  ✓  28 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/emergency matches exactly (292ms)
-  ✓  23 [chromium] › tests/e2e/navigation.spec.ts:59:3 › desktop header › footer service links land on the dedicated service pages (1.7s)
-  ✓  29 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/cnc-plasma-cutting matches exactly (303ms)
-  ✓  25 [chromium] › tests/e2e/admin.spec.ts:197:3 › invoicing, end to end › build the reference invoice and get the balance right (1.3s)
-  ✓  31 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /work matches exactly (274ms)
-  ✓  33 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /about matches exactly (140ms)
-  ✓  26 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services loads clean (1.8s)
-  ✓  32 [chromium] › tests/e2e/admin.spec.ts:255:3 › invoicing, end to end › job/po and due date default sensibly and survive a reload (929ms)
-  ✓  34 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /contact matches exactly (874ms)
-  ✓  37 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /quote matches exactly (127ms)
-  ✓  30 [chromium] › tests/e2e/navigation.spec.ts:110:3 › desktop header › footer service-area and search links land on real routes (1.5s)
-  ✓  38 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/granbury-tx matches exactly (144ms)
-  ✓  40 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/fort-worth-tx matches exactly (182ms)
-  ✓  36 [chromium] › tests/e2e/admin.spec.ts:305:3 › invoicing, end to end › status chips filter the invoice list (918ms)
-  ✓  41 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/stephenville-tx matches exactly (141ms)
-  ✓  43 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /search matches exactly (131ms)
-  ✓  44 [chromium] › tests/e2e/seo.spec.ts:76:1 › home page LocalBusiness JSON-LD parses with the legal name (195ms)
-  ✓  35 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/fabrication loads clean (1.7s)
-  ✓  39 [chromium] › tests/e2e/navigation.spec.ts:154:3 › desktop header › public chrome contains no link to /admin (910ms)
-  ✓  47 [chromium] › tests/e2e/navigation.spec.ts:166:3 › mobile header (390px) › hamburger opens the sheet and its links navigate (340ms)
-  ✓  42 [chromium] › tests/e2e/admin.spec.ts:366:3 › invoicing, end to end › downloading produces a real PDF and blocks repeat clicks (1.1s)
-  ✓  45 [chromium] › tests/e2e/seo.spec.ts:99:1 › /contact FAQPage JSON-LD matches the rendered FAQ (887ms)
-  ✓  49 [chromium] › tests/e2e/seo.spec.ts:125:1 › sitemap.xml lists exactly the 15 public routes with truthful lastmod (101ms)
-  ✓  48 [chromium] › tests/e2e/admin.spec.ts:434:3 › invoicing, end to end › a customer's invoices and billed total appear on their page (794ms)
-  ✓  46 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/structural loads clean (1.7s)
-  ✓  51 [chromium] › tests/e2e/admin.spec.ts:466:3 › invoicing, end to end › status is the owner's to set by hand (586ms)
-  ✓  53 [chromium] › tests/e2e/admin.spec.ts:488:3 › packing slips › fill one in from its own tab and download the PDF (845ms)
-  ✓  50 [chromium] › tests/e2e/seo.spec.ts:153:1 › every sitemap <loc> is byte-identical to that page's canonical (2.0s)
-  -  55 [chromium] › tests/e2e/seo.spec.ts:179:1 › robots.txt on a preview host disallows everything
-  ✓  56 [chromium] › tests/e2e/seo.spec.ts:188:1 › robots.txt keeps the wildcard and explicit AI-crawler groups, each disallowing /admin (84ms)
-  ✓  57 [chromium] › tests/e2e/seo.spec.ts:239:1 › /search carries a noindex robots meta and a self-canonical (171ms)
-  ✓  52 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/pipe loads clean (1.7s)
-  ✓  58 [chromium] › tests/e2e/seo.spec.ts:254:1 › WebSite JSON-LD (with SearchAction) renders on the home page only (287ms)
-  ✓  54 [chromium] › tests/e2e/admin.spec.ts:542:3 › packing slips › an invoice makes a packing slip with its PO and goods (746ms)
-  ✓  60 [chromium] › tests/e2e/seo.spec.ts:279:1 › every page carries exactly one LocalBusiness block referenced by #business (418ms)
-  ✓  61 [chromium] › tests/e2e/admin.spec.ts:581:3 › packing slips › a packing slip makes an invoice of what shipped (719ms)
-  ✓  62 [chromium] › tests/e2e/seo.spec.ts:304:1 › town and service pages carry a BreadcrumbList whose last item has no `item` (982ms)
-  ✓   2 [chromium] › tests/e2e/reflow.spec.ts:32:1 › no horizontal overflow on any public route at 390px (11.4s)
-  ✓  59 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/equipment loads clean (1.7s)
-  ✓  64 [chromium] › tests/e2e/reflow.spec.ts:85:3 › on a touch screen › quote form fields are at least 16px (227ms)
-  ✓  63 [chromium] › tests/e2e/admin.spec.ts:621:3 › on a phone › the menu opens the sections and closes again (1.2s)
-  ✓  66 [chromium] › tests/e2e/reflow.spec.ts:95:3 › on a touch screen › the chat box is at least 16px (257ms)
+  ✓   2 [chromium] › tests/e2e/navigation.spec.ts:14:3 › desktop header › header links navigate and the active seam moves (2.4s)
+  ✓  15 [chromium] › tests/e2e/admin.spec.ts:129:3 › the set-password link burns after one use › a spent link is refused in the server HTML, with no form flash (401ms)
+  ✓  13 [chromium] › tests/e2e/work.spec.ts:14:1 › filter chips filter the job cards (704ms)
+  ✓  16 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/structural matches exactly (252ms)
+  ✓  20 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/pipe matches exactly (417ms)
+  ✓  18 [chromium] › tests/e2e/admin.spec.ts:150:3 › the set-password link burns after one use › a made-up token is refused as unrecognized, not as spent (464ms)
+  ✓  19 [chromium] › tests/e2e/work.spec.ts:35:1 › every video on /work has a poster (471ms)
+  ✓  21 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/equipment matches exactly (358ms)
+  ✓  22 [chromium] › tests/e2e/admin.spec.ts:171:3 › the set-password link burns after one use › no token at all is refused separately from a bad one (355ms)
+  ✓  10 [chromium] › tests/e2e/smoke.spec.ts:45:3 › / loads clean (2.0s)
+  ✓  23 [chromium] › tests/e2e/work.spec.ts:60:1 › TikTok row mounts lazily without breaking layout (543ms)
+  ✓  24 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/mobile matches exactly (403ms)
+  ✓  25 [chromium] › tests/e2e/admin.spec.ts:181:3 › the set-password link burns after one use › mismatched confirmations never reach the server (487ms)
+  ✓  27 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/emergency matches exactly (212ms)
+  ✓  29 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /services/cnc-plasma-cutting matches exactly (268ms)
+  ✓  30 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /work matches exactly (233ms)
+  ✓  31 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /about matches exactly (195ms)
+  ✓  17 [chromium] › tests/e2e/navigation.spec.ts:59:3 › desktop header › footer service links land on the dedicated service pages (2.2s)
+  ✓  28 [chromium] › tests/e2e/admin.spec.ts:197:3 › invoicing, end to end › build the reference invoice and get the balance right (1.3s)
+  ✓  26 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services loads clean (1.9s)
+  ✓  32 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /contact matches exactly (859ms)
+  ✓  36 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /quote matches exactly (190ms)
+  ✓  37 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/granbury-tx matches exactly (228ms)
+  ✓  34 [chromium] › tests/e2e/admin.spec.ts:255:3 › invoicing, end to end › job/po and due date default sensibly and survive a reload (857ms)
+  ✓  33 [chromium] › tests/e2e/navigation.spec.ts:110:3 › desktop header › footer service-area and search links land on real routes (1.5s)
+  ✓  38 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/fort-worth-tx matches exactly (232ms)
+  ✓  41 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /welder/stephenville-tx matches exactly (214ms)
+  ✓  42 [chromium] › tests/e2e/seo.spec.ts:70:3 › title tag on /search matches exactly (177ms)
+  ✓  43 [chromium] › tests/e2e/seo.spec.ts:76:1 › home page LocalBusiness JSON-LD parses with the legal name (277ms)
+  ✓  39 [chromium] › tests/e2e/admin.spec.ts:305:3 › invoicing, end to end › status chips filter the invoice list (971ms)
+  ✓  35 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/fabrication loads clean (1.8s)
+  ✓  40 [chromium] › tests/e2e/navigation.spec.ts:154:3 › desktop header › public chrome contains no link to /admin (998ms)
+  ✓  47 [chromium] › tests/e2e/navigation.spec.ts:166:3 › mobile header (390px) › hamburger opens the sheet and its links navigate (412ms)
+  ✓  44 [chromium] › tests/e2e/seo.spec.ts:99:1 › /contact FAQPage JSON-LD matches the rendered FAQ (733ms)
+  ✓  48 [chromium] › tests/e2e/seo.spec.ts:125:1 › sitemap.xml lists exactly the 15 public routes with truthful lastmod (59ms)
+  ✓  45 [chromium] › tests/e2e/admin.spec.ts:366:3 › invoicing, end to end › downloading produces a real PDF and blocks repeat clicks (1.1s)
+  ✓  46 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/structural loads clean (1.8s)
+  ✓  50 [chromium] › tests/e2e/admin.spec.ts:434:3 › invoicing, end to end › a customer's invoices and billed total appear on their page (843ms)
+  ✓  52 [chromium] › tests/e2e/admin.spec.ts:466:3 › invoicing, end to end › status is the owner's to set by hand (566ms)
+  ✓  49 [chromium] › tests/e2e/seo.spec.ts:153:1 › every sitemap <loc> is byte-identical to that page's canonical (2.0s)
+  -  54 [chromium] › tests/e2e/seo.spec.ts:179:1 › robots.txt on a preview host disallows everything
+  ✓  55 [chromium] › tests/e2e/seo.spec.ts:188:1 › robots.txt keeps the wildcard and explicit AI-crawler groups, each disallowing /admin (27ms)
+  ✓  56 [chromium] › tests/e2e/seo.spec.ts:239:1 › /search carries a noindex robots meta and a self-canonical (165ms)
+  ✓  57 [chromium] › tests/e2e/seo.spec.ts:254:1 › WebSite JSON-LD (with SearchAction) renders on the home page only (291ms)
+  ✓  53 [chromium] › tests/e2e/admin.spec.ts:488:3 › packing slips › fill one in from its own tab and download the PDF (916ms)
+  ✓  58 [chromium] › tests/e2e/seo.spec.ts:279:1 › every page carries exactly one LocalBusiness block referenced by #business (437ms)
+  ✓  51 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/pipe loads clean (1.7s)
+  ✓  59 [chromium] › tests/e2e/admin.spec.ts:542:3 › packing slips › an invoice makes a packing slip with its PO and goods (687ms)
+  ✓  60 [chromium] › tests/e2e/seo.spec.ts:304:1 › town and service pages carry a BreadcrumbList whose last item has no `item` (1.1s)
+  ✓  62 [chromium] › tests/e2e/admin.spec.ts:581:3 › packing slips › a packing slip makes an invoice of what shipped (674ms)
+  ✓  61 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/equipment loads clean (1.7s)
+  ✓   4 [chromium] › tests/e2e/reflow.spec.ts:32:1 › no horizontal overflow on any public route at 390px (12.3s)
+  ✓  65 [chromium] › tests/e2e/reflow.spec.ts:87:3 › on a touch screen › first quote step fields are at least 16px (168ms)
+  ✓  66 [chromium] › tests/e2e/reflow.spec.ts:97:3 › on a touch screen › the chat box is at least 16px (257ms)
+  ✓  63 [chromium] › tests/e2e/admin.spec.ts:621:3 › on a phone › the menu opens the sections and closes again (1.1s)
+  ✓  64 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/mobile loads clean (1.7s)
   ✓  67 [chromium] › tests/e2e/admin.spec.ts:648:3 › on a phone › the editor is usable and the balance stays visible (1.1s)
-  ✓  65 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/mobile loads clean (1.7s)
-  ✓  68 [chromium] › tests/e2e/admin.spec.ts:682:3 › on a phone › touch targets are big enough to hit (249ms)
-  ✓  70 [chromium] › tests/e2e/admin.spec.ts:699:3 › accessibility › the sign-in screen has no axe violations (274ms)
-  ✓  71 [chromium] › tests/e2e/admin.spec.ts:707:3 › accessibility › the set-password screen has no axe violations (263ms)
-  ✓  72 [chromium] › tests/e2e/admin.spec.ts:715:3 › accessibility › the console and invoice editor have no axe violations (882ms)
-  ✓  69 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/emergency loads clean (1.7s)
-  ✓  73 [chromium] › tests/e2e/admin.spec.ts:750:3 › signing out › returns to the gate and does not survive a reload (316ms)
-  ✓  74 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/cnc-plasma-cutting loads clean (1.7s)
+  ✓  69 [chromium] › tests/e2e/admin.spec.ts:682:3 › on a phone › touch targets are big enough to hit (277ms)
+  ✓  70 [chromium] › tests/e2e/admin.spec.ts:699:3 › accessibility › the sign-in screen has no axe violations (263ms)
+  ✓  71 [chromium] › tests/e2e/admin.spec.ts:707:3 › accessibility › the set-password screen has no axe violations (251ms)
+  ✓  68 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/emergency loads clean (1.7s)
+  ✓  72 [chromium] › tests/e2e/admin.spec.ts:715:3 › accessibility › the console and invoice editor have no axe violations (879ms)
+  ✓  74 [chromium] › tests/e2e/admin.spec.ts:750:3 › signing out › returns to the gate and does not survive a reload (326ms)
+  ✓  73 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /services/cnc-plasma-cutting loads clean (1.7s)
   ✓  75 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /work loads clean (1.7s)
   ✓  76 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /about loads clean (1.7s)
-  ✓  77 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /contact loads clean (2.3s)
+  ✓  77 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /contact loads clean (2.2s)
   ✓  78 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /quote loads clean (1.7s)
   ✓  79 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /welder/granbury-tx loads clean (1.7s)
   ✓  80 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /welder/fort-worth-tx loads clean (1.7s)
@@ -263,5 +266,4 @@ npm warn Unknown env config "manage-package-manager-versions". This will stop wo
   ✓  82 [chromium] › tests/e2e/smoke.spec.ts:45:3 › /search loads clean (1.7s)
 
   1 skipped
-  81 passed (36.8s)
-exit 0
+  81 passed (38.2s)
