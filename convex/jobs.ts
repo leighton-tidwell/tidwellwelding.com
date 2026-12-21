@@ -216,10 +216,15 @@ export const get = query({
     }
     pastCrew.sort((a, b) => (b.to ?? 0) - (a.to ?? 0));
 
-    const requestDoc = await ctx.db
-      .query("quoteRequests")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
-      .first();
+    // The crew gets the scope and the site contact. What the customer wrote
+    // in, and who dealt with them before, stays in the office.
+    const requestDoc =
+      can.openCustomer || can.openRequest
+        ? await ctx.db
+            .query("quoteRequests")
+            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .first()
+        : null;
 
     const quotes = can.money
       ? (
@@ -261,11 +266,13 @@ export const get = query({
       .withIndex("by_job", (q) => q.eq("jobId", id))
       .collect();
 
-    const historyRows = await ctx.db
-      .query("contactHistory")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
-      .order("desc")
-      .collect();
+    const historyRows = can.openCustomer
+      ? await ctx.db
+          .query("contactHistory")
+          .withIndex("by_job", (q) => q.eq("jobId", id))
+          .order("desc")
+          .collect()
+      : [];
     const contactName = async (cid: Id<"contacts"> | undefined) =>
       cid ? ((await ctx.db.get(cid))?.name ?? null) : null;
     const contactHistory = [];
