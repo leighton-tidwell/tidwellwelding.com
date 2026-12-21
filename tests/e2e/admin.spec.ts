@@ -279,9 +279,14 @@ test.describe("invoicing, end to end", () => {
     }).format(new Date());
     await expect(page.getByLabel("Due date")).toHaveValue(today);
 
-    // Eric fills the job reference and can move the due date out.
+    // Eric fills the job reference and can move the due date out. The date is
+    // counted from today because a due date before the invoice date is refused.
+    const [y, m, d] = today.split("-").map(Number) as [number, number, number];
+    const later = new Date(Date.UTC(y, m - 1, d + 30))
+      .toISOString()
+      .slice(0, 10);
     await page.getByLabel("Job / PO #").fill("Dual Swing Gate");
-    await page.getByLabel("Due date").fill("2026-09-30");
+    await page.getByLabel("Due date").fill(later);
 
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Qty").fill("1");
@@ -299,7 +304,7 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByLabel("Job / PO #")).toHaveValue("Dual Swing Gate", {
       timeout: 20_000,
     });
-    await expect(page.getByLabel("Due date")).toHaveValue("2026-09-30");
+    await expect(page.getByLabel("Due date")).toHaveValue(later);
   });
 
   test("status chips filter the invoice list", async ({ page }) => {
