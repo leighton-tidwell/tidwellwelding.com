@@ -9,6 +9,31 @@ const nextConfig: NextConfig = {
     // Assets are pre-optimized at build time; no Cloudflare image resizing.
     unoptimized: true,
   },
+  async headers() {
+    return [
+      {
+        // Low-risk hardening that changes nothing a visitor can see:
+        // - nosniff stops browsers guessing a content type.
+        // - SAMEORIGIN stops other sites framing the admin console (clickjacking).
+        // - The referrer policy keeps full admin URLs (which carry ?key=) out of
+        //   outbound Referer headers.
+        // - Permissions-Policy turns off camera and microphone; geolocation is
+        //   kept for the same-origin admin time clock.
+        // No CSP here: it can break Turnstile and the Convex socket, so it needs
+        // a separate, reviewed change.
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(self)",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;
