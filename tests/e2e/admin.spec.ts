@@ -421,7 +421,7 @@ test.describe("invoicing, end to end", () => {
       "1200 Test Road, Granbury TX 76048",
       "JOB / PO #",
       "PO-7731",
-      "DUE DATE",
+      "VALID UNTIL",
     ]) {
       expect(text, `missing from PDF: ${expected}`).toContain(expected);
     }
@@ -431,6 +431,7 @@ test.describe("invoicing, end to end", () => {
     // the page calls itself a quote.
     expect(text).toContain("QUOTE #");
     expect(text).not.toContain("INVOICE");
+    expect(text).not.toContain("DUE DATE");
 
     // And it recovers: the button comes back for a second download.
     await expect(button).toBeEnabled({ timeout: 30_000 });
@@ -447,6 +448,7 @@ test.describe("invoicing, end to end", () => {
       new Uint8Array(Buffer.concat(sentChunks)),
     );
     expect(sentText).toContain("INVOICE #");
+    expect(sentText).toContain("DUE DATE");
     expect(sentText).not.toContain("QUOTE");
   });
 

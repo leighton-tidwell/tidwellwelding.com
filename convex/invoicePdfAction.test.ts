@@ -167,12 +167,16 @@ describe("invoice PDF generation", () => {
     await t.action(api.invoicePdfAction.generate, { token, id });
     const draft = await storedText();
     expect(draft).toContain("QUOTE #");
+    expect(draft).toContain("VALID UNTIL");
+    expect(draft).not.toContain("DUE DATE");
     expect(draft).not.toContain("INVOICE");
 
     await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
     await t.action(api.invoicePdfAction.generate, { token, id });
     const sent = await storedText();
     expect(sent).toContain("INVOICE #");
+    expect(sent).toContain("DUE DATE");
+    expect(sent).not.toContain("VALID UNTIL");
     expect(sent).not.toContain("QUOTE");
   });
 

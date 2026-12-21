@@ -34,8 +34,8 @@ The structure:
 - **Invoice editor.** The form on the left, and a sticky summary panel on
   the right with status, totals and the document's actions. The PDF is
   headed QUOTE with a QUOTE # while the status is Draft, and INVOICE with an
-  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). Nothing
-  else on the page changes.
+  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). On a
+  quote the due date prints as VALID UNTIL. Nothing else on the PDF changes.
 
 ## Pieces
 

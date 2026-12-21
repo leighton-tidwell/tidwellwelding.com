@@ -20,6 +20,7 @@ const CUSTOMER = {
 
 /** The owner's real invoice: seven lines, balance $9,518.08. */
 const REFERENCE: InvoicePdfInput = {
+  kind: "invoice",
   number: "TSWS-082626",
   issuedAt: Date.UTC(2026, 7, 26, 17),
   dueAt: Date.UTC(2026, 8, 25, 17),
@@ -144,6 +145,10 @@ describe("the reference invoice", () => {
     expect(text).toContain("QUOTE");
     expect(text).toContain("QUOTE #");
     expect(text).toContain("TSWS-082626");
+    // The date is how long the price holds, not when money is owed.
+    expect(text).toContain("VALID UNTIL");
+    expect(text).toContain("Sep 25, 2026");
+    expect(text).not.toContain("DUE DATE");
     // The word must be gone everywhere, not just from the heading.
     expect(text).not.toContain("INVOICE");
     expect(

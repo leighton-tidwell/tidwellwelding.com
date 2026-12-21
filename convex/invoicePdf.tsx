@@ -40,8 +40,11 @@ import {
 export type { InvoiceLine };
 
 export type InvoicePdfInput = {
-  /** Heading and number label. Left out, the page is an invoice. */
-  kind?: InvoiceDocumentKind;
+  /**
+   * Heading, number label and the name of the date under them. Required, so a
+   * new caller cannot print a draft as an invoice by leaving it out.
+   */
+  kind: InvoiceDocumentKind;
   number: string;
   issuedAt: number;
   dueAt?: number;
@@ -135,7 +138,11 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   });
 
   const { customer } = input;
-  const title = input.kind === "quote" ? "QUOTE" : "INVOICE";
+  const isQuote = input.kind === "quote";
+  const title = isQuote ? "QUOTE" : "INVOICE";
+  // The same stored date. Nothing is owed on a quote, so there it says how
+  // long the price holds.
+  const dateLabel = isQuote ? "VALID UNTIL" : "DUE DATE";
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
@@ -151,7 +158,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["DATE", formatDate(input.issuedAt)],
     ["JOB / PO #", input.jobPo ?? ""],
     // Blank when unset, like the other cells; the grid keeps four rows a side.
-    ["DUE DATE", input.dueAt === undefined ? "" : formatDate(input.dueAt)],
+    [dateLabel, input.dueAt === undefined ? "" : formatDate(input.dueAt)],
   ];
 
   // Zeros print as $0.00, never -$0.00 — the paper form lists these rows even
