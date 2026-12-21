@@ -1,0 +1,13 @@
+make-ci.log is the full run (lint, typecheck, unit, browser tests: 79 passed, 1 skipped).
+It ran before the commit, so its fail-first line says "no new or changed unit tests",
+and it counts one unit test that was then removed because it also passed on main.
+After that run, convex/invoiceKind.ts got a narrower parameter type. Re-run on the final commit:
+
+biome ci, tsc --noEmit, tsc -p convex --noEmit: clean
+vitest run:
+
+make fail-first:
+fail-first: ok, 6 new tests fail on main and pass here
+
+Browser tests were not re-run after the type-only change.
+The two PNGs are a sample document rendered by renderInvoicePdf with kind "quote" and "invoice".
