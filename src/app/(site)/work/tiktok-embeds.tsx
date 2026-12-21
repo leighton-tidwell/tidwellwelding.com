@@ -7,7 +7,8 @@ import { TIKTOK_URL } from "@/lib/business";
 // Real TikTok players on purpose: viewers play the clip on the card, and the
 // player's Like, Comment, Share and profile links open the post on TikTok in
 // a new tab. Each tile is TikTok's own player page in an iframe, mounted
-// lazily so it never touches the LCP path.
+// only when the row nears the viewport (or after 4 seconds), so the players
+// are not requested with the first paint.
 //
 // We frame the player directly instead of loading TikTok's embed.js: that
 // script fetches a second file from a TikTok CDN path that began returning
@@ -24,9 +25,11 @@ const playerUrl = (id: string) =>
   `https://www.tiktok.com/player/v1/${id}?description=1&music_info=1&rel=0`;
 const postUrl = (id: string) => `${TIKTOK_URL}/video/${id}`;
 
-// The least the player needs: its own scripts and cookies, and new tabs for
-// the Like / Comment / Share links. No top-navigation and no forms, so the
-// frame can never move or replace our page.
+// What the player gets: scripts, its own tiktok.com origin (allow-same-origin
+// gives a cross-origin frame its own cookies and storage, never ours), new
+// tabs for the Like / Comment / Share links, and allow-presentation for
+// casting. No top-navigation and no forms, so the frame can never move or
+// replace our page. tiktok-embeds.test.tsx pins this exact list.
 const PLAYER_SANDBOX =
   "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation";
 
@@ -90,8 +93,9 @@ export default function TikTokEmbeds() {
 
   return (
     <div ref={wallRef} className="tt-wall">
-      {/* Columns never drop below the player's 288px floor plus plate
-          padding, or the page scrolls sideways. */}
+      {/* A column is at most as wide as the page, so the row never makes the
+          page scroll sideways. On screens narrower than the player's 288px
+          floor plus padding, the plate scrolls inside itself instead. */}
       <style>{`
         .tt-wall{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
         .tt-plate{overflow-x:auto}

@@ -51,11 +51,16 @@ describe("TikTok tiles on /work", () => {
     const frames = [...container.querySelectorAll("iframe")];
     expect(frames).toHaveLength(3);
     for (const frame of frames) {
-      const granted = (frame.getAttribute("sandbox") ?? "").split(" ");
-      expect(granted).toContain("allow-scripts");
-      expect(granted).not.toContain("allow-top-navigation");
-      expect(granted).not.toContain("allow-top-navigation-by-user-activation");
-      expect(granted).not.toContain("allow-forms");
+      // The exact list, so any added permission has to be a deliberate edit
+      // here too. No allow-top-navigation* and no allow-forms.
+      const granted = (frame.getAttribute("sandbox") ?? "").split(" ").sort();
+      expect(granted).toEqual([
+        "allow-popups",
+        "allow-popups-to-escape-sandbox",
+        "allow-presentation",
+        "allow-same-origin",
+        "allow-scripts",
+      ]);
     }
   });
 

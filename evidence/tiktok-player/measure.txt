@@ -4,3 +4,6 @@ phone {"iframes":[],"blockquotes":3,"tiktokScripts":2,"overflowPx":0} controls p
 ## after: this branch on the local stack
 desktop {"iframes":[{"src":"https://www.tiktok.com/player/v1/7470163669494566186?descrip","w":325,"h":578},{"src":"https://www.tiktok.com/player/v1/7253502143955471658?descrip","w":325,"h":578},{"src":"https://www.tiktok.com/player/v1/7343271323164069166?descrip","w":325,"h":578}],"blockquotes":0,"tiktokScripts":0,"overflowPx":0} controls per player frame: [14,14,14]
 phone {"iframes":[{"src":"https://www.tiktok.com/player/v1/7470163669494566186?descrip","w":316,"h":562},{"src":"https://www.tiktok.com/player/v1/7253502143955471658?descrip","w":316,"h":562},{"src":"https://www.tiktok.com/player/v1/7343271323164069166?descrip","w":316,"h":562}],"blockquotes":0,"tiktokScripts":0,"overflowPx":0} controls per player frame: [22,22,22]
+## after-phone.png (retaken after review)
+Viewport screenshot on an emulated iPhone 13, first tile centred, taken 15 s after load. All three players reported 22 controls and their captions; 0px sideways overflow.
+An element-only screenshot of the row comes out black in headless Chromium even when the players have painted, which is why the first phone shot looked empty.
