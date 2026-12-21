@@ -1,0 +1,6 @@
+## before: production site, main (read-only, nothing typed or sent)
+desktop touch: false | quote: Job type*=15px, Material=15px, What needs welding or building*=15px, Rough dimensions=15px, Timeline=15px, Where the work sits=15px, Quote you already got (optional)=15px | chat: null=17px, Ask a question=14px
+phone touch: true | quote: Job type*=15px, Material=15px, What needs welding or building*=15px, Rough dimensions=15px, Timeline=15px, Where the work sits=15px, Quote you already got (optional)=15px | chat: null=17px, Ask a question=14px
+## after: this branch on the local stack
+desktop touch: false | quote: Job type*=15px, Material=15px, What needs welding or building*=15px, Rough dimensions=15px, Timeline=15px, Where the work sits=15px, Quote you already got (optional)=15px | chat: Ask a question=14px
+phone touch: true | quote: Job type*=16px, Material=16px, What needs welding or building*=16px, Rough dimensions=16px, Timeline=16px, Where the work sits=16px, Quote you already got (optional)=16px | chat: Ask a question=16px
