@@ -3,6 +3,7 @@
 import { Button, Icon } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
+import { mailtoHref } from "@/lib/mailto";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatDay } from "./figures";
 import { PageHeader, StatusMark, TitleBlock } from "./shell";
@@ -320,9 +321,10 @@ export default function QuoteDetail({
                 <Button
                   variant="secondary"
                   size="sm"
-                  href={`mailto:${quote.email}?subject=${encodeURIComponent(
+                  href={mailtoHref(
+                    quote.email,
                     `Your quote request ${quote.requestId}`,
-                  )}`}
+                  )}
                 >
                   <Icon name="mail" /> Email back
                 </Button>

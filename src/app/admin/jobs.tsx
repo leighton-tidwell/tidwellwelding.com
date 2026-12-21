@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
+import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -456,7 +457,7 @@ function ContactCard({
           </Field>
           {c.email ? (
             <Field label="Email">
-              <a href={`mailto:${c.email}`}>{c.email}</a>
+              <a href={mailtoHref(c.email)}>{c.email}</a>
             </Field>
           ) : null}
         </div>

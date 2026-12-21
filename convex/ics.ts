@@ -18,13 +18,24 @@ const MONTHS: Record<string, number> = {
   Dec: 11,
 };
 
-// RFC 5545 text escaping.
+// Every control character but tab, which RFC 5545 allows in text. Built from
+// char codes so no control character sits in the source.
+const CONTROL_CHARS = new RegExp(
+  `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(10)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`,
+  "g",
+);
+
+// RFC 5545 text escaping. Every kind of line break becomes the two characters
+// "\n", and any other control character is dropped: the text comes from the
+// public quote form, and a bare carriage return left in would let it start a
+// calendar line of its own.
 function esc(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(CONTROL_CHARS, "");
 }
 
 function two(n: number): string {
