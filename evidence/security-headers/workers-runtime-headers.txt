@@ -1,0 +1,64 @@
+### GET /
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /quote
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /contact
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /admin
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: no-referrer
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /admin/set-password?token=x
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: no-referrer
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /robots.txt
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Strict-Transport-Security: max-age=31536000
+content-security-policy: frame-ancestors 'none'
+permissions-policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+### GET /favicon.ico
+HTTP/1.1 200 OK
+Content-Type: image/vnd.microsoft.icon
+
