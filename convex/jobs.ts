@@ -508,6 +508,9 @@ export const assign = mutation({
 export const unassign = mutation({
   args: { token: v.string(), assignmentId: v.id("jobAssignments") },
   handler: async (ctx, { token, assignmentId }) => {
+    // The gate comes before the read, so a caller who may not assign learns
+    // nothing about which assignment ids exist.
+    await requireAccess(ctx, token, "jobs.assign");
     const row = await ctx.db.get(assignmentId);
     if (!row) throw new Error("That assignment no longer exists");
     const access = await requireAssign(ctx, token, row.jobId);

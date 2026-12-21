@@ -598,6 +598,82 @@ describe("creating and editing jobs", () => {
     );
   });
 
+  test("a manager granted jobs.write changes only the slips of jobs in their scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "jobs.write", "grant", s.owner.id);
+    const slipOn = (jobId: Id<"jobs">) =>
+      t.mutation(api.packingSlips.create, {
+        token: s.owner.token,
+        customerId: s.biz.customerId,
+        jobId,
+      });
+    const mine = await slipOn(s.managed);
+    const theirs = await slipOn(s.elsewhere);
+
+    await t.mutation(api.packingSlips.update, {
+      token: s.manager.token,
+      id: mine,
+      tracking: "1Z999",
+    });
+    await refused(
+      t.mutation(api.packingSlips.update, {
+        token: s.manager.token,
+        id: theirs,
+        tracking: "1Z000",
+      }),
+    );
+    await refused(
+      t.mutation(api.packingSlips.remove, {
+        token: s.manager.token,
+        id: theirs,
+      }),
+    );
+    const kept = await t.query(api.packingSlips.get, {
+      token: s.owner.token,
+      id: theirs,
+    });
+    expect(kept?.tracking).toBeUndefined();
+
+    await t.mutation(api.packingSlips.remove, {
+      token: s.manager.token,
+      id: mine,
+    });
+    expect(
+      await t.query(api.packingSlips.get, { token: s.owner.token, id: mine }),
+    ).toBeNull();
+  });
+
+  test("a slip copied from an invoice needs the invoice's job in the caller's scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "jobs.write", "grant", s.owner.id);
+    const invoiceId = await billJob(t, s.elsewhere, s.biz.customerId);
+    await refused(
+      t.mutation(api.packingSlips.createFromInvoice, {
+        token: s.manager.token,
+        invoiceId,
+      }),
+    );
+  });
+
+  test("someone who may not assign learns nothing about an assignment that is gone", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const assignmentId = await t.mutation(api.jobs.assign, {
+      token: s.owner.token,
+      jobId: s.managed,
+      userId: s.outsider.id,
+    });
+    await t.run((ctx) => ctx.db.delete(assignmentId));
+    await refused(
+      t.mutation(api.jobs.unassign, {
+        token: s.employee.token,
+        assignmentId,
+      }),
+    );
+  });
+
   test("an invoice started on a job needs the job in the caller's scope", async () => {
     const t = setup();
     const s = await shop(t);

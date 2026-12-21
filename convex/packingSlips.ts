@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
@@ -8,8 +8,9 @@ import {
   query,
 } from "./_generated/server";
 import { invoiceDateStamp } from "./invoices";
-import { requireAccess } from "./lib/access";
+import { requireAccess, requireWidest } from "./lib/access";
 import { assertJobForCustomer } from "./lib/jobs";
+import { JOB_READ } from "./lib/permissions";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 const lineItemValidator = v.object({
@@ -18,6 +19,18 @@ const lineItemValidator = v.object({
   qty: v.number(),
   unit: v.string(),
 });
+
+/** A slip on a job is that job's paperwork: writing it needs the job in the
+ * caller's scope, the same as editing the job. A slip on no job needs only
+ * `jobs.write`, as creating one does. */
+async function requireJobInScope(
+  ctx: MutationCtx,
+  token: string,
+  jobId: Id<"jobs"> | undefined,
+) {
+  if (jobId)
+    await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
+}
 
 /** PS-MMDDYY, with -2, -3 for more slips the same day, like invoice numbers. */
 async function nextPackingSlipNumber(
@@ -89,6 +102,7 @@ export const createFromInvoice = mutation({
     await requireAccess(ctx, args.token, "jobs.write");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
+    await requireJobInScope(ctx, args.token, invoice.jobId);
     const customer = await ctx.db.get(invoice.customerId);
     if (!customer) throw new Error("That invoice's customer no longer exists");
     return await insertSlip(ctx, customer, {
@@ -124,8 +138,9 @@ export const update = mutation({
   },
   handler: async (ctx, { token, id, ...fields }) => {
     await requireAccess(ctx, token, "jobs.write");
-    if (!(await ctx.db.get(id)))
-      throw new Error("That packing slip no longer exists");
+    const slip = await ctx.db.get(id);
+    if (!slip) throw new Error("That packing slip no longer exists");
+    await requireJobInScope(ctx, token, slip.jobId);
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
     for (const line of fields.lineItems ?? []) {
       if (!Number.isFinite(line.qty) || line.qty < 0) {
@@ -177,6 +192,9 @@ export const remove = mutation({
   args: { token: v.string(), id: v.id("packingSlips") },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "jobs.write");
+    const slip = await ctx.db.get(args.id);
+    if (!slip) throw new Error("That packing slip no longer exists");
+    await requireJobInScope(ctx, args.token, slip.jobId);
     await ctx.db.delete(args.id);
   },
 });
