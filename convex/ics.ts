@@ -18,7 +18,8 @@ const MONTHS: Record<string, number> = {
   Dec: 11,
 };
 
-// The C0 and C1 control characters, tab aside: RFC 5545 allows a tab in text.
+// The C0 and C1 control characters and DEL, tab aside: RFC 5545 allows a tab
+// in text.
 // Built from char codes so no control character sits in the source.
 const CONTROL_CHARS = new RegExp(
   `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(10)}-${String.fromCharCode(31)}${String.fromCharCode(127)}-${String.fromCharCode(159)}]`,
@@ -30,8 +31,8 @@ const LINE_BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/g;
 
 // RFC 5545 text escaping. A line break becomes the two characters "\n" and
 // any other control character is dropped. The text comes from the public
-// quote form, and some calendar apps end a line at more than CRLF, so a break
-// left in could start a calendar line of its own.
+// quote form, and a lenient calendar parser may treat these as line ends, so
+// a break left in could start a calendar line of its own.
 function esc(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
