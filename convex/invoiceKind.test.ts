@@ -6,7 +6,7 @@ describe("what an invoice's PDF calls itself", () => {
     expect(documentKindFor("draft")).toBe("quote");
   });
 
-  it.each(["sent", "paid", "void"])(
+  it.each(["sent", "paid", "void"] as const)(
     "is an invoice once the status is %s",
     (status) => {
       expect(documentKindFor(status)).toBe("invoice");

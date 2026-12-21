@@ -5,7 +5,8 @@ After that run, convex/invoiceKind.ts got a narrower parameter type. Re-run on t
 
 biome ci, tsc --noEmit, tsc -p convex --noEmit: clean
 vitest run:
-
+ Test Files  44 passed (44)
+      Tests  724 passed (724)
 make fail-first:
 fail-first: ok, 6 new tests fail on main and pass here
 
