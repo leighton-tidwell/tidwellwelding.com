@@ -2,19 +2,30 @@ import type { Doc } from "../_generated/dataModel";
 import { computeInvoiceTotals, type InvoiceTotals } from "../invoiceMath";
 import type { Access } from "./access";
 
+/** What a quote or an invoice comes to. Always worked out from the lines, on
+ * the server. A quote has had nothing paid against it. */
+export function totalsFor(
+  document: Pick<
+    Doc<"invoices">,
+    "lineItems" | "discountCents" | "taxRateBasisPoints"
+  > & { paymentsCents?: number },
+): InvoiceTotals {
+  return computeInvoiceTotals({
+    lines: document.lineItems,
+    discountCents: document.discountCents,
+    taxRateBasisPoints: document.taxRateBasisPoints,
+    paymentsCents: document.paymentsCents ?? 0,
+  });
+}
+
 /**
- * The one place that decides whether a caller sees invoice money outside the
- * invoice editor: null without financials.read, the totals otherwise.
+ * The one place that decides whether a caller sees money outside the quote
+ * and invoice editors: null without financials.read, the totals otherwise.
  */
-export function invoiceAmountsFor(
+export function amountsFor(
   access: Pick<Access, "permissions">,
-  invoice: Doc<"invoices">,
+  document: Parameters<typeof totalsFor>[0],
 ): InvoiceTotals | null {
   if (!access.permissions.has("financials.read")) return null;
-  return computeInvoiceTotals({
-    lines: invoice.lineItems,
-    discountCents: invoice.discountCents,
-    taxRateBasisPoints: invoice.taxRateBasisPoints,
-    paymentsCents: invoice.paymentsCents,
-  });
+  return totalsFor(document);
 }

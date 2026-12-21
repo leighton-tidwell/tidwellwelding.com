@@ -1,0 +1,319 @@
+"use client";
+
+import { useAction, useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
+import {
+  type QuoteStatus,
+  quoteStanding,
+  VALID_UNTIL_MESSAGE,
+} from "../../../convex/lib/documentStatus";
+import DocumentEditor from "./document-editor";
+import { formatDay } from "./figures";
+import {
+  countOf,
+  EmptyState,
+  FilterChips,
+  LoadingState,
+  Money,
+  PageHeader,
+  StatStrip,
+  StatusMark,
+} from "./shell";
+
+const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
+  { value: "draft", label: "Draft" },
+  { value: "sent", label: "Sent" },
+  { value: "accepted", label: "Accepted" },
+  { value: "declined", label: "Declined" },
+];
+
+/** The prices the shop has given out. What the website sends in is the Quote
+ * requests screen. */
+export function QuoteList({
+  token,
+  onOpen,
+  onOpenJobs,
+}: {
+  token: string;
+  onOpen: (id: Id<"shopQuotes">) => void;
+  onOpenJobs?: () => void;
+}) {
+  const quotes = useQuery(api.shopQuotes.list, { token });
+  const [filter, setFilter] = useState("");
+  // Read once per mount: "expired" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+
+  const rows = (quotes ?? []).map((quote) => ({
+    ...quote,
+    standing: quoteStanding(quote, now),
+  }));
+  const count = (standing: string) =>
+    rows.filter((row) => row.standing === standing).length;
+  const waiting = rows
+    .filter((row) => row.standing === "sent")
+    .reduce((total, row) => total + row.totals.balanceCents, 0);
+  const shown = rows.filter((row) => filter === "" || row.standing === filter);
+
+  return (
+    <>
+      <PageHeader
+        title="Quotes"
+        meta={
+          rows.length === 0
+            ? "Every price the shop gives a customer."
+            : countOf(rows.length, "quote")
+        }
+      />
+
+      {quotes === undefined ? (
+        <LoadingState />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No quotes yet">
+          Open a job and press New quote.{" "}
+          {onOpenJobs ? (
+            <button
+              type="button"
+              className="admin-linkish"
+              onClick={onOpenJobs}
+            >
+              Go to jobs
+            </button>
+          ) : null}
+        </EmptyState>
+      ) : (
+        <>
+          <StatStrip
+            stats={[
+              { label: "Waiting on them", value: <Money cents={waiting} /> },
+              {
+                label: "Expired",
+                value: count("expired"),
+                tone: count("expired") > 0 ? "accent" : undefined,
+              },
+              { label: "In draft", value: count("draft") },
+              { label: "Accepted", value: count("accepted"), tone: "ok" },
+            ]}
+          />
+          <FilterChips
+            label="Filter quotes by status"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "", label: "All", count: rows.length },
+              ...STATUS_OPTIONS.map((option) => ({
+                ...option,
+                count: count(option.value),
+              })),
+              { value: "expired", label: "Expired", count: count("expired") },
+            ]}
+          />
+          {shown.length === 0 ? (
+            <EmptyState title="Nothing with that status">
+              <button
+                type="button"
+                className="admin-linkish"
+                onClick={() => setFilter("")}
+              >
+                Show all quotes
+              </button>
+            </EmptyState>
+          ) : (
+            <div className="admin-list admin-list--invoices">
+              <div className="admin-list__head" aria-hidden="true">
+                <span>Quote</span>
+                <span>Customer</span>
+                <span className="admin-list__num">Total</span>
+                <span>Status</span>
+              </div>
+              {shown.map((quote) => (
+                <button
+                  key={quote._id}
+                  type="button"
+                  className="admin-row"
+                  onClick={() => onOpen(quote._id)}
+                >
+                  <span className="admin-row__id">{quote.number}</span>
+                  <span className="admin-row__main">
+                    <span className="admin-row__title">
+                      {quote.customerName}
+                    </span>
+                    <span className="admin-row__meta">
+                      {quote.jobTitle} · valid until{" "}
+                      {formatDay(quote.validUntil)}
+                    </span>
+                  </span>
+                  <span className="admin-row__amount">
+                    <Money cents={quote.totals.balanceCents} />
+                  </span>
+                  <StatusMark status={quote.standing} />
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function QuoteEditor({
+  token,
+  id,
+  onBack,
+  onOpenInvoice,
+  onOpenRequest,
+  onOpenJob,
+  onOpenCustomer,
+}: {
+  token: string;
+  id: Id<"shopQuotes">;
+  onBack: () => void;
+  onOpenInvoice: (id: Id<"invoices">) => void;
+  onOpenRequest: (id: Id<"quoteRequests">) => void;
+  onOpenJob?: (id: Id<"jobs">) => void;
+  onOpenCustomer?: (id: Id<"customers">) => void;
+}) {
+  const quote = useQuery(api.shopQuotes.get, { token, id });
+  const [now] = useState(() => Date.now());
+  const update = useMutation(api.shopQuotes.update);
+  const setStatus = useMutation(api.shopQuotes.setStatus);
+  const generatePdf = useAction(api.invoicePdfAction.generateQuote);
+  const makeInvoice = useMutation(api.invoices.createFromQuote);
+
+  if (quote === undefined) return <LoadingState rows={5} />;
+  if (quote === null)
+    return (
+      <EmptyState title="That quote is gone">
+        <button type="button" className="admin-linkish" onClick={onBack}>
+          Back to quotes
+        </button>
+      </EmptyState>
+    );
+
+  const { request, invoice } = quote;
+  return (
+    <DocumentEditor
+      token={token}
+      doc={quote}
+      noun="quote"
+      back={{ label: "All quotes", onClick: onBack }}
+      cells={{
+        before: [
+          { label: "Quote for", value: quote.sendTo.name, wide: true },
+          { label: "Quote date", value: formatDay(quote.issuedAt) },
+          { label: "Valid until", value: formatDay(quote.validUntil) },
+        ],
+        after: [
+          {
+            label: "Status",
+            value: <StatusMark status={quoteStanding(quote, now)} />,
+          },
+        ],
+      }}
+      origin={
+        request ? (
+          <p className="admin-note admin-origin">
+            From website request{" "}
+            <button
+              type="button"
+              className="admin-linkish"
+              onClick={() => onOpenRequest(request._id)}
+            >
+              {request.requestId}
+            </button>
+          </p>
+        ) : null
+      }
+      date={{
+        id: "quote-valid-until",
+        label: "Valid until",
+        hint: "The last day this price holds. Prints on the quote.",
+        saved: quote.validUntil,
+        check: (day) =>
+          dayProblem(day, {
+            required: true,
+            notBefore: {
+              day: dayOf(quote.issuedAt),
+              message: VALID_UNTIL_MESSAGE,
+            },
+          }),
+      }}
+      status={{
+        value: quote.status,
+        options: STATUS_OPTIONS,
+        set: (status) =>
+          setStatus({ token, id, status: status as QuoteStatus }),
+      }}
+      totalLabel="Quote total"
+      save={({ date, ...patch }) =>
+        update({
+          token,
+          id,
+          ...patch,
+          ...(date === undefined ? {} : { validUntil: date }),
+        })
+      }
+      generate={() => generatePdf({ token, id })}
+      actions={[
+        invoice
+          ? {
+              label: `Open invoice ${invoice.number}`,
+              icon: "receipt",
+              run: async () => onOpenInvoice(invoice._id),
+            }
+          : {
+              label: "Make invoice",
+              icon: "receipt",
+              run: async () =>
+                onOpenInvoice(await makeInvoice({ token, quoteId: id })),
+            },
+      ]}
+      aside={
+        request?.estimate ? (
+          <WebsiteEstimate estimate={request.estimate} />
+        ) : null
+      }
+      onOpenJob={onOpenJob}
+      onOpenCustomer={onOpenCustomer}
+    />
+  );
+}
+
+/** What the website told the customer, and what it could not tell from the
+ * request, beside the price a person is about to put their name to. */
+function WebsiteEstimate({
+  estimate,
+}: {
+  estimate: { dollarsLow: number; dollarsHigh: number; questions: string[] };
+}) {
+  return (
+    <section className="admin-card" aria-labelledby="website-estimate">
+      <h2 className="admin-card__title" id="website-estimate">
+        Website estimate
+      </h2>
+      <p className="admin-sendto">
+        <strong>
+          <Money cents={estimate.dollarsLow * 100} />–
+          <Money cents={estimate.dollarsHigh * 100} />
+        </strong>
+      </p>
+      <p className="admin-note">
+        A rough range from the website, not a price. The lines started from it,
+        so check each one before you send this.
+      </p>
+      {estimate.questions.length > 0 ? (
+        <>
+          <h3 className="adm-subhead">Worth asking</h3>
+          <ul className="admin-quote-lines">
+            {estimate.questions.map((question) => (
+              <li key={question}>{question}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
+}

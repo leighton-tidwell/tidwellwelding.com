@@ -365,3 +365,40 @@ export function countOf(count: number, noun: string): string {
 export function StatusMark({ status }: { status: string }) {
   return <span className={`adm-status adm-status--${status}`}>{status}</span>;
 }
+
+/** The row of filter buttons over a list, each with how many it would show.
+ * Counts come from the whole list, never the filtered one, or a filter would
+ * hide its own way back. The first option, value "", is "All". */
+export function FilterChips({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string; count: number }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the flex row.
+    <div className="admin-filters" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value || "all"}
+          type="button"
+          className={
+            option.value === value
+              ? "admin-filter admin-filter--on"
+              : "admin-filter"
+          }
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+          <span className="admin-filter__count">{option.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

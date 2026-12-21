@@ -1,43 +1,269 @@
-import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import { computeInvoiceTotals } from "./invoiceMath";
-import { requireAccess } from "./lib/access";
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
-  deleteBusinessForCustomer,
-  ensureBusinessForCustomer,
-  mirrorCustomerEdit,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
+import { type Access, requireAccess } from "./lib/access";
+import {
+  customerName,
+  insertContact,
+  insertCustomer,
+  loadCustomer,
   optionalText,
   requireText,
-} from "./lib/businesses";
+  setPrimaryContact as setPrimary,
+} from "./lib/customers";
+import { amountsFor } from "./lib/financials";
+
+/**
+ * Who the shop works for: a company with the people there, or one person.
+ * Reading needs businesses.read and every change needs businesses.write.
+ * Money goes through amountsFor, so nobody without financials.read gets a
+ * dollar figure.
+ */
+
+async function loadContact(
+  ctx: MutationCtx,
+  id: Id<"contacts">,
+): Promise<Doc<"contacts">> {
+  const contact = await ctx.db.get(id);
+  if (!contact) throw new Error("That contact no longer exists");
+  return contact;
+}
+
+/** A contact about to be given a role at a customer. */
+async function loadActiveContact(
+  ctx: MutationCtx,
+  customerId: Id<"customers">,
+  id: Id<"contacts">,
+): Promise<Doc<"contacts">> {
+  const contact = await loadContact(ctx, id);
+  if (contact.customerId !== customerId) {
+    throw new Error("That contact belongs to another customer");
+  }
+  if (!contact.active) {
+    throw new ConvexError("Reactivate that contact first.");
+  }
+  return contact;
+}
+
+/**
+ * The customer's quotes, invoices and what they were billed, or nulls for a
+ * caller without financials.read: hidden, not empty, so no amount, total or
+ * number leaves the server for them. Voided invoices are listed but never
+ * counted.
+ */
+async function moneyFor(
+  ctx: QueryCtx,
+  access: Access,
+  customerId: Id<"customers">,
+) {
+  if (!access.permissions.has("financials.read")) {
+    return { quotes: null, invoices: null, billedCents: null };
+  }
+  const quotes = (
+    await ctx.db
+      .query("shopQuotes")
+      .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+      .order("desc")
+      .collect()
+  ).map((quote) => ({
+    _id: quote._id,
+    number: quote.number,
+    status: quote.status,
+    issuedAt: quote.issuedAt,
+    validUntil: quote.validUntil,
+    amounts: amountsFor(access, quote),
+  }));
+  let billedCents = 0;
+  const invoices = [];
+  for (const invoice of await ctx.db
+    .query("invoices")
+    .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+    .order("desc")
+    .collect()) {
+    const amounts = amountsFor(access, invoice);
+    if (amounts && invoice.status !== "void") billedCents += amounts.totalCents;
+    invoices.push({
+      _id: invoice._id,
+      number: invoice.number,
+      status: invoice.status,
+      issuedAt: invoice.issuedAt,
+      dueAt: invoice.dueAt,
+      amounts,
+    });
+  }
+  return { quotes, invoices, billedCents };
+}
+
+/** Jobs and packing slips, for a caller who may open any of them. */
+async function workFor(
+  ctx: QueryCtx,
+  access: Access,
+  customerId: Id<"customers">,
+) {
+  if (!access.permissions.has("jobs.read.all")) {
+    return { jobs: null, packingSlips: null };
+  }
+  const jobs = await ctx.db
+    .query("jobs")
+    .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+    .order("desc")
+    .collect();
+  const slips = await ctx.db
+    .query("packingSlips")
+    .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+    .order("desc")
+    .collect();
+  return {
+    jobs: jobs.map((job) => ({
+      _id: job._id,
+      number: job.number,
+      title: job.title,
+      status: job.status,
+    })),
+    packingSlips: slips.map((slip) => ({
+      _id: slip._id,
+      number: slip.number,
+      shippedAt: slip.shippedAt,
+      invoiced: slip.invoiceId !== undefined,
+    })),
+  };
+}
+
+export const list = query({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    await requireAccess(ctx, args.token, "businesses.read");
+    const rows = [];
+    for (const customer of await ctx.db.query("customers").collect()) {
+      const primary = customer.primaryContactId
+        ? await ctx.db.get(customer.primaryContactId)
+        : null;
+      rows.push({
+        _id: customer._id,
+        name: customerName(customer),
+        kind: customer.kind ?? "company",
+        status: customer.status ?? "active",
+        primaryContactId: customer.primaryContactId ?? null,
+        contactName: primary?.name ?? null,
+        email: primary?.email ?? customer.email ?? null,
+        phone: primary?.phone ?? customer.phone ?? null,
+        address: customer.address ?? null,
+      });
+    }
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/** The people a new job, quote or invoice can be addressed to. */
+export const activeContacts = query({
+  args: { token: v.string(), customerId: v.id("customers") },
+  handler: async (ctx, { token, customerId }) => {
+    await requireAccess(ctx, token, "businesses.read");
+    const contacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+      .collect();
+    return contacts
+      .filter((contact) => contact.active)
+      .map((contact) => ({
+        _id: contact._id,
+        name: contact.name,
+        title: contact.title ?? null,
+      }));
+  },
+});
+
+/** Everything the customer page shows, in one read. */
+export const get = query({
+  args: { token: v.string(), id: v.id("customers") },
+  handler: async (ctx, args) => {
+    const access = await requireAccess(ctx, args.token, "businesses.read");
+    const customer = await ctx.db.get(args.id);
+    if (!customer) return null;
+
+    const contacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_customer", (q) => q.eq("customerId", customer._id))
+      .collect();
+    const nameOf = (id: Id<"contacts"> | undefined) =>
+      id ? (contacts.find((c) => c._id === id)?.name ?? null) : null;
+
+    const historyRows = await ctx.db
+      .query("contactHistory")
+      .withIndex("by_customer", (q) => q.eq("customerId", customer._id))
+      .order("desc")
+      .collect();
+    const history = [];
+    for (const row of historyRows) {
+      const by = row.changedBy ? await ctx.db.get(row.changedBy) : null;
+      history.push({
+        _id: row._id,
+        subjectType: row.subjectType,
+        changedAt: row.changedAt,
+        from: nameOf(row.fromContactId),
+        to: nameOf(row.toContactId),
+        changedBy: by?.email ?? null,
+      });
+    }
+
+    return {
+      customer: {
+        _id: customer._id,
+        kind: customer.kind ?? "company",
+        name: customerName(customer),
+        address: customer.address,
+        email: customer.email,
+        phone: customer.phone,
+        notes: customer.notes,
+        status: customer.status ?? "active",
+        primaryContactId: customer.primaryContactId,
+        billingContactId: customer.billingContactId,
+      },
+      contacts,
+      history,
+      ...(await moneyFor(ctx, access, customer._id)),
+      ...(await workFor(ctx, access, customer._id)),
+    };
+  },
+});
+
+const contactFields = {
+  name: v.string(),
+  title: v.optional(v.string()),
+  email: v.optional(v.string()),
+  phone: v.optional(v.string()),
+};
 
 export const create = mutation({
   args: {
     token: v.string(),
-    name: v.string(),
-    company: v.optional(v.string()),
-    contact: v.optional(v.string()),
-    email: v.optional(v.string()),
-    phone: v.optional(v.string()),
-    address: v.optional(v.string()),
-    notes: v.optional(v.string()),
+    customer: v.union(
+      v.object({
+        kind: v.literal("company"),
+        name: v.string(),
+        address: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        contact: v.optional(v.object(contactFields)),
+      }),
+      v.object({
+        kind: v.literal("individual"),
+        name: v.string(),
+        address: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        email: v.optional(v.string()),
+        phone: v.optional(v.string()),
+      }),
+    ),
   },
-  handler: async (ctx, args) => {
-    const { user } = await requireAccess(ctx, args.token, "businesses.write");
-    const now = Date.now();
-    const id = await ctx.db.insert("customers", {
-      name: requireText(args.name, "customer name"),
-      company: optionalText(args.company),
-      contact: optionalText(args.contact),
-      email: optionalText(args.email),
-      phone: optionalText(args.phone),
-      address: optionalText(args.address),
-      notes: optionalText(args.notes),
-      createdAt: now,
-      updatedAt: now,
-    });
-    const customer = await ctx.db.get(id);
-    if (customer) await ensureBusinessForCustomer(ctx, customer, user._id);
-    return id;
+  returns: v.id("customers"),
+  handler: async (ctx, { token, customer }) => {
+    const { user } = await requireAccess(ctx, token, "businesses.write");
+    return (await insertCustomer(ctx, customer, user._id))._id;
   },
 });
 
@@ -46,101 +272,124 @@ export const update = mutation({
     token: v.string(),
     id: v.id("customers"),
     name: v.optional(v.string()),
-    company: v.optional(v.string()),
-    contact: v.optional(v.string()),
+    address: v.optional(v.string()),
     email: v.optional(v.string()),
     phone: v.optional(v.string()),
-    address: v.optional(v.string()),
     notes: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
   },
-  handler: async (ctx, args) => {
-    const { user } = await requireAccess(ctx, args.token, "businesses.write");
-    const existing = await ctx.db.get(args.id);
-    if (!existing) throw new Error("That customer no longer exists");
-
+  handler: async (ctx, { token, id, ...fields }) => {
+    await requireAccess(ctx, token, "businesses.write");
+    await loadCustomer(ctx, id);
     // Only fields actually supplied are touched; omitting a field leaves it be.
-    const patch: Record<string, unknown> = { updatedAt: Date.now() };
-    if (args.name !== undefined)
-      patch.name = requireText(args.name, "customer name");
-    for (const key of [
-      "company",
-      "contact",
-      "email",
-      "phone",
-      "address",
-      "notes",
-    ] as const) {
-      if (args[key] !== undefined) patch[key] = optionalText(args[key]);
+    const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
+    if (fields.name !== undefined)
+      patch.name = requireText(fields.name, "name");
+    if (fields.status !== undefined) patch.status = fields.status;
+    for (const key of ["address", "email", "phone", "notes"] as const) {
+      if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
     }
-    await ctx.db.patch(args.id, patch);
-    const updated = await ctx.db.get(args.id);
-    if (updated) {
-      await mirrorCustomerEdit(
-        ctx,
-        existing,
-        updated,
-        {
-          name: args.name !== undefined,
-          contact: args.contact !== undefined,
-          email: args.email !== undefined,
-          phone: args.phone !== undefined,
-        },
-        user._id,
-      );
+    await ctx.db.patch(id, patch);
+  },
+});
+
+export const addContact = mutation({
+  args: {
+    token: v.string(),
+    customerId: v.id("customers"),
+    ...contactFields,
+    makePrimary: v.optional(v.boolean()),
+  },
+  returns: v.id("contacts"),
+  handler: async (ctx, { token, customerId, makePrimary, ...contact }) => {
+    const { user } = await requireAccess(ctx, token, "businesses.write");
+    const customer = await loadCustomer(ctx, customerId);
+    if (customer.kind === "individual") {
+      throw new ConvexError("Only a company has contacts.");
     }
-  },
-});
-
-export const get = query({
-  args: { token: v.string(), id: v.id("customers") },
-  handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "businesses.read");
-    return await ctx.db.get(args.id);
-  },
-});
-
-export const list = query({
-  args: { token: v.string() },
-  handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "businesses.read");
-    return await ctx.db.query("customers").withIndex("by_name").collect();
-  },
-});
-
-/** A customer plus what they have actually been billed. Voided invoices are
- * counted in the list but never in the money, or the total would lie. */
-export const summary = query({
-  args: { token: v.string(), id: v.id("customers") },
-  handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.read");
-    const customer = await ctx.db.get(args.id);
-    if (!customer) throw new Error("That customer no longer exists");
-
-    const invoices = await ctx.db
-      .query("invoices")
-      .withIndex("by_customer", (q) => q.eq("customerId", args.id))
-      .collect();
-
-    let billedCents = 0;
-    for (const invoice of invoices) {
-      if (invoice.status === "void") continue;
-      billedCents += computeInvoiceTotals({
-        lines: invoice.lineItems,
-        discountCents: invoice.discountCents,
-        taxRateBasisPoints: invoice.taxRateBasisPoints,
-        paymentsCents: invoice.paymentsCents,
-      }).totalCents;
+    const contactId = await insertContact(ctx, customerId, contact);
+    // A company with nobody on file takes its first contact as primary.
+    if (makePrimary || customer.primaryContactId === undefined) {
+      await setPrimary(ctx, customer, contactId, user._id);
     }
-
-    return { customer, invoiceCount: invoices.length, billedCents };
+    return contactId;
   },
 });
 
-export const remove = mutation({
-  args: { token: v.string(), id: v.id("customers") },
+export const updateContact = mutation({
+  args: {
+    token: v.string(),
+    id: v.id("contacts"),
+    ...contactFields,
+    name: v.optional(v.string()),
+  },
+  handler: async (ctx, { token, id, ...fields }) => {
+    await requireAccess(ctx, token, "businesses.write");
+    await loadContact(ctx, id);
+    const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
+    if (fields.name !== undefined)
+      patch.name = requireText(fields.name, "contact name");
+    for (const key of ["title", "email", "phone"] as const) {
+      if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
+    }
+    await ctx.db.patch(id, patch);
+  },
+});
+
+export const setContactActive = mutation({
+  args: { token: v.string(), id: v.id("contacts"), active: v.boolean() },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "businesses.write");
-    await deleteBusinessForCustomer(ctx, args.id);
-    await ctx.db.delete(args.id);
+    const contact = await loadContact(ctx, args.id);
+    const customer = contact.customerId
+      ? await ctx.db.get(contact.customerId)
+      : null;
+    if (!args.active && customer?.primaryContactId === contact._id) {
+      throw new ConvexError(
+        "Make someone else primary before deactivating this contact.",
+      );
+    }
+    if (!args.active && customer?.billingContactId === contact._id) {
+      throw new ConvexError(
+        "Send invoices to someone else before deactivating this contact.",
+      );
+    }
+    await ctx.db.patch(args.id, {
+      active: args.active,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+export const setPrimaryContact = mutation({
+  args: {
+    token: v.string(),
+    customerId: v.id("customers"),
+    contactId: v.id("contacts"),
+  },
+  handler: async (ctx, { token, customerId, contactId }) => {
+    const { user } = await requireAccess(ctx, token, "businesses.write");
+    const customer = await loadCustomer(ctx, customerId);
+    const contact = await loadActiveContact(ctx, customerId, contactId);
+    await setPrimary(ctx, customer, contact._id, user._id);
+  },
+});
+
+/** Who the customer's invoices go to. Null sends them to the job's contact
+ * again. */
+export const setBillingContact = mutation({
+  args: {
+    token: v.string(),
+    customerId: v.id("customers"),
+    contactId: v.union(v.id("contacts"), v.null()),
+  },
+  handler: async (ctx, { token, customerId, contactId }) => {
+    await requireAccess(ctx, token, "businesses.write");
+    await loadCustomer(ctx, customerId);
+    if (contactId) await loadActiveContact(ctx, customerId, contactId);
+    await ctx.db.patch(customerId, {
+      billingContactId: contactId ?? undefined,
+      updatedAt: Date.now(),
+    });
   },
 });

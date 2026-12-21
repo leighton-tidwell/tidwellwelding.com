@@ -41,9 +41,11 @@ async function signedIn(t: ReturnType<typeof convexTest>) {
 async function customer(t: ReturnType<typeof convexTest>, token: string) {
   return await t.mutation(api.customers.create, {
     token,
-    name: "Ryerson",
-    company: "Ryerson Inc",
-    address: "4801 Glen Rose Hwy, Granbury TX 76048",
+    customer: {
+      kind: "company",
+      name: "Ryerson Inc",
+      address: "4801 Glen Rose Hwy, Granbury TX 76048",
+    },
   });
 }
 
@@ -53,7 +55,7 @@ describe("packing slips", () => {
     const token = await signedIn(t);
     const id = await t.mutation(api.packingSlips.create, {
       token,
-      customerId: await customer(t, token),
+      for: { customerId: await customer(t, token) },
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
     expect(slip?.number).toMatch(/^PS-\d{6}$/);
@@ -67,11 +69,11 @@ describe("packing slips", () => {
     const customerId = await customer(t, token);
     const first = await t.mutation(api.packingSlips.create, {
       token,
-      customerId,
+      for: { customerId },
     });
     const second = await t.mutation(api.packingSlips.create, {
       token,
-      customerId,
+      for: { customerId },
     });
     const a = await t.query(api.packingSlips.get, { token, id: first });
     const b = await t.query(api.packingSlips.get, { token, id: second });
@@ -83,12 +85,12 @@ describe("packing slips", () => {
     const token = await signedIn(t);
     const invoiceId = await t.mutation(api.invoices.create, {
       token,
-      customerId: await customer(t, token),
-      jobPo: "4701230782",
+      for: { customerId: await customer(t, token) },
     });
     await t.mutation(api.invoices.update, {
       token,
       id: invoiceId,
+      customerPo: "4701230782",
       lineItems: [
         {
           qty: 84,
@@ -112,7 +114,7 @@ describe("packing slips", () => {
       invoiceId,
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
-    expect(slip?.poNumber).toBe("4701230782");
+    expect(slip?.customerPo).toBe("4701230782");
     expect(slip?.invoice?._id).toBe(invoiceId);
     expect(slip?.lineItems).toEqual([
       { partNumber: "", description: "Welded frame", qty: 84, unit: "ea" },
@@ -124,7 +126,7 @@ describe("packing slips", () => {
     const token = await signedIn(t);
     const id = await t.mutation(api.packingSlips.create, {
       token,
-      customerId: await customer(t, token),
+      for: { customerId: await customer(t, token) },
     });
 
     await expect(
@@ -150,7 +152,7 @@ describe("packing slips", () => {
     const token = await signedIn(t);
     const id = await t.mutation(api.packingSlips.create, {
       token,
-      customerId: await customer(t, token),
+      for: { customerId: await customer(t, token) },
     });
     await t.mutation(api.packingSlips.update, {
       token,
@@ -181,12 +183,12 @@ describe("packing slips", () => {
     const token = await signedIn(t);
     const id = await t.mutation(api.packingSlips.create, {
       token,
-      customerId: await customer(t, token),
+      for: { customerId: await customer(t, token) },
     });
     await t.mutation(api.packingSlips.update, {
       token,
       id,
-      poNumber: "4701230782",
+      customerPo: "4701230782",
       lineItems: [
         {
           partNumber: "1512-2914",
@@ -203,7 +205,7 @@ describe("packing slips", () => {
       packingSlipId: id,
     });
     const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
-    expect(invoice?.jobPo).toBe("4701230782");
+    expect(invoice?.customerPo).toBe("4701230782");
     expect(invoice?.lineItems).toEqual([
       {
         qty: 84,
@@ -245,7 +247,7 @@ describe("packing slip dates are held to the shared rules", () => {
     const token = await signedIn(t);
     const id = await t.mutation(api.packingSlips.create, {
       token,
-      customerId: await customer(t, token),
+      for: { customerId: await customer(t, token) },
     });
     const before = (await t.query(api.packingSlips.get, { token, id }))
       ?.shippedAt;

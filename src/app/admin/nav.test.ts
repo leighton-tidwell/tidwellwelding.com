@@ -45,6 +45,7 @@ describe("visibleSections", () => {
   it("gives the owner every built section", () => {
     expect(labelsFor("owner")).toEqual([
       "Jobs",
+      "Quote requests",
       "Quotes",
       "Invoices",
       "Packing slips",

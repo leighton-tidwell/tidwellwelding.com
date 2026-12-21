@@ -82,8 +82,8 @@ export function emailLinesFor(email?: string): string[] {
 
 export const base = StyleSheet.create({
   page: {
-    paddingTop: 40,
-    paddingBottom: 40,
+    paddingTop: 32,
+    paddingBottom: 32,
     paddingHorizontal: 48,
     fontSize: 9,
     fontFamily: "Helvetica",

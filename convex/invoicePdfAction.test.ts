@@ -1,10 +1,8 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
-import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import { addDays, dayOf, dayToInstant } from "./lib/dates";
-import { formatDate } from "./pdfLayout";
+import type { Id } from "./_generated/dataModel";
 import { extractText } from "./pdfText";
 import schema from "./schema";
 
@@ -52,18 +50,17 @@ async function seedReferenceInvoice(
 ) {
   const customerId = await t.mutation(api.customers.create, {
     token,
-    name: "Bishop",
-    phone: "(972) 999-7505",
+    customer: { kind: "individual", name: "Bishop", phone: "(972) 999-7505" },
   });
   const id = await t.mutation(api.invoices.create, {
     token,
-    customerId,
+    for: { customerId },
     issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0),
-    jobPo: "Dual Swing Gate",
   });
   await t.mutation(api.invoices.update, {
     token,
     id,
+    customerPo: "PO 4471",
     lineItems: [
       {
         qty: 1,
@@ -151,70 +148,60 @@ describe("invoice PDF generation", () => {
     expect(check!.byteLength).toBeGreaterThan(1000);
   });
 
-  test("a draft exports as a quote, and as an invoice once it is sent", async () => {
+  test("a quote prints as a quote and an invoice as an invoice, draft or sent", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
-    const id = await seedReferenceInvoice(t, token);
+    const invoiceId = await seedReferenceInvoice(t, token);
+    const customerId = await t.run(
+      async (ctx) => (await ctx.db.get(invoiceId))?.customerId,
+    );
+    if (!customerId) throw new Error("no customer on the reference invoice");
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId,
+      title: "Dual swing gate",
+    });
+    const quoteId = await t.mutation(api.shopQuotes.create, { token, jobId });
+    await t.mutation(api.shopQuotes.update, {
+      token,
+      id: quoteId,
+      validUntil: Date.UTC(2031, 2, 14, 18),
+    });
 
     // Text is read inside t.run because raw bytes cannot cross the
     // convex-test boundary as a return value.
-    const storedText = () =>
+    const storedText = (id: Id<"invoices"> | Id<"shopQuotes">) =>
       t.run(async (ctx) => {
-        const invoice = await ctx.db.get(id);
-        if (!invoice?.pdfStorageId) return null;
-        const blob = await ctx.storage.get(invoice.pdfStorageId);
+        const row = await ctx.db.get(id);
+        if (!row?.pdfStorageId) return null;
+        const blob = await ctx.storage.get(row.pdfStorageId);
         if (!blob) return null;
         return await extractText(new Uint8Array(await blob.arrayBuffer()));
       });
 
-    // The date picked next to the download button is the one printed.
-    await t.action(api.invoicePdfAction.generate, {
-      token,
-      id,
-      validUntil: Date.UTC(2031, 2, 14, 18),
-    });
-    const draft = await storedText();
-    expect(draft).toContain("QUOTE #");
-    expect(draft).toContain("VALID UNTIL");
-    expect(draft).toContain("Mar 14, 2031");
-    expect(draft).not.toContain("DUE DATE");
-    expect(draft).not.toContain("INVOICE");
+    await t.action(api.invoicePdfAction.generateQuote, { token, id: quoteId });
+    const quote = await storedText(quoteId);
+    expect(quote).toContain("QUOTE #");
+    expect(quote).toContain("VALID UNTIL");
+    expect(quote).toContain("Mar 14, 2031");
+    expect(quote).toContain("Dual swing gate");
+    expect(quote).not.toContain("DUE DATE");
+    expect(quote).not.toContain("INVOICE");
 
-    // With no date picked, the quote holds for a week from the Issued date of the invoice
-    // here three days ago, and not from the day of the download.
-    const day = 24 * 60 * 60 * 1000;
-    const issuedAt = Date.now() - 3 * day;
-    await t.run(async (ctx) => {
-      await ctx.db.patch(id, { issuedAt });
-    });
-    await t.action(api.invoicePdfAction.generate, { token, id });
-    const defaulted = await storedText();
-    expect(defaulted).not.toContain("Mar 14, 2031");
-    // Seven calendar days in Granbury, which is not always 168 hours.
-    const seventhDay = dayToInstant(addDays(dayOf(issuedAt), 7)) as number;
-    expect(defaulted).toContain(formatDate(seventhDay));
-
-    // A date that has already passed is refused, and so is one that is not a
-    // date. Neither is quietly swapped for the default.
-    for (const validUntil of [Date.UTC(2020, 0, 6, 18), Number.NaN, 1e300]) {
-      await expect(
-        t.action(api.invoicePdfAction.generate, { token, id, validUntil }),
-      ).rejects.toBeInstanceOf(ConvexError);
+    for (const status of ["draft", "sent"] as const) {
+      await t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoiceId,
+        status,
+      });
+      await t.action(api.invoicePdfAction.generate, { token, id: invoiceId });
+      const invoice = await storedText(invoiceId);
+      expect(invoice).toContain("INVOICE #");
+      expect(invoice).toContain("DUE DATE");
+      expect(invoice).toContain("PO 4471");
+      expect(invoice).not.toContain("VALID UNTIL");
+      expect(invoice).not.toContain("QUOTE");
     }
-
-    // Once sent it is an invoice, and a quote date sent along is ignored.
-    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
-    await t.action(api.invoicePdfAction.generate, {
-      token,
-      id,
-      validUntil: Date.UTC(2031, 2, 14, 18),
-    });
-    const sent = await storedText();
-    expect(sent).toContain("INVOICE #");
-    expect(sent).toContain("DUE DATE");
-    expect(sent).not.toContain("VALID UNTIL");
-    expect(sent).not.toContain("Mar 14, 2031");
-    expect(sent).not.toContain("QUOTE");
   });
 
   test("refuses to generate for a caller without a session", async () => {
@@ -259,9 +246,12 @@ describe("invoice PDF generation", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Empty Job",
+      customer: { kind: "individual", name: "Empty Job" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     const url = await t.action(api.invoicePdfAction.generate, { token, id });
     expect(typeof url).toBe("string");
@@ -272,10 +262,13 @@ describe("invoice PDF generation", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "X",
+      customer: { kind: "individual", name: "X" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
-    await t.mutation(api.invoices.remove, { token, id });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
+    await t.run((ctx) => ctx.db.delete(id));
 
     await expect(
       t.action(api.invoicePdfAction.generate, { token, id }),

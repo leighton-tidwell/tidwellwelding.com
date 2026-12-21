@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ConvexError } from "convex/values";
+import type { FunctionReturnType } from "convex/server";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
@@ -9,13 +9,28 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { dayProblem } from "../../../convex/lib/dates";
 import {
+  invoiceStanding,
+  quoteStanding,
+} from "../../../convex/lib/documentStatus";
+import {
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
+import {
+  CustomerFields,
+  type CustomerKind,
+  customerArgs,
+  customerProblem,
+  EMPTY_CUSTOMER,
+  EMPTY_PERSON,
+  KindSelect,
+  PersonFields,
+} from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
-import { formatDay, shownStatus } from "./figures";
+import { failureText } from "./failure-text";
+import { formatDay } from "./figures";
 import { monogram } from "./monogram";
 import {
   countOf,
@@ -123,7 +138,7 @@ export function JobList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{job.title}</span>
                 <span className="admin-row__meta">
-                  {job.businessName}
+                  {job.customerName}
                   {job.crew.length > 0
                     ? ` · ${job.crew.join(", ")}`
                     : " · No crew"}
@@ -169,6 +184,10 @@ export function JobList({
   );
 }
 
+/** The choice that opens the boxes for somebody not on file yet. */
+const NEW = "new";
+
+/** Starts a job for a customer on file, or saves the customer on the way. */
 function NewJob({
   token,
   onCreated,
@@ -176,26 +195,91 @@ function NewJob({
   token: string;
   onCreated: (id: Id<"jobs">) => void;
 }) {
-  const businesses = useQuery(api.businesses.list, { token });
-  const create = useMutation(api.jobs.create);
-  const [businessId, setBusinessId] = useState("");
+  const customers = useQuery(api.customers.list, { token });
+  const createJob = useMutation(api.jobs.create);
+  const createCustomer = useMutation(api.customers.create);
+  const addContact = useMutation(api.customers.addContact);
+  const [kind, setKind] = useState<CustomerKind>("company");
+  const [customerId, setCustomerId] = useState("");
+  const [draft, setDraft] = useState(EMPTY_CUSTOMER);
+  const [contactId, setContactId] = useState("");
+  const [person, setPerson] = useState(EMPTY_PERSON);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const saved = customerId !== "" && customerId !== NEW;
+  const contacts = useQuery(
+    api.customers.activeContacts,
+    saved && kind === "company"
+      ? { token, customerId: customerId as Id<"customers"> }
+      : "skip",
+  );
+  const primaryContactId = customers?.find(
+    (c) => c._id === customerId,
+  )?.primaryContactId;
+  // Nobody on file is the same as asking for somebody new.
+  const contact =
+    contactId || (contacts?.length === 0 ? NEW : (primaryContactId ?? ""));
+
+  const pickCustomer = (next: string) => {
+    setCustomerId(next);
+    setContactId("");
+    setPerson(EMPTY_PERSON);
+  };
+
+  const problem = () => {
+    if (customerId === "") {
+      return kind === "company" ? "Pick a company." : "Pick a person.";
+    }
+    if (customerId === NEW) {
+      const missing = customerProblem({ ...draft, kind });
+      if (missing) return missing;
+    } else if (kind === "company" && contact === "") {
+      return "Pick a point of contact.";
+    } else if (contact === NEW && person.name.trim() === "") {
+      return "Add the contact's name.";
+    }
+    return title.trim() === "" ? "Give the job a title." : null;
+  };
+
   const submit = async () => {
-    if (!businessId || busy) return;
+    if (busy) return;
+    const wrong = problem();
+    setError(wrong ?? "");
+    if (wrong) return;
     setBusy(true);
-    setError("");
     try {
-      const id = await create({
-        token,
-        businessId: businessId as Id<"businesses">,
-        title,
-      });
-      onCreated(id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The job was not saved.");
+      let customer = customerId as Id<"customers">;
+      let pointOfContact: Id<"contacts"> | undefined;
+      if (customerId === NEW) {
+        customer = await createCustomer({
+          token,
+          customer: customerArgs({ ...draft, kind }),
+        });
+        // Now on file. If the job itself fails, trying again reuses them.
+        pickCustomer(customer);
+        setDraft(EMPTY_CUSTOMER);
+      } else if (contact === NEW) {
+        pointOfContact = await addContact({
+          token,
+          customerId: customer,
+          ...person,
+        });
+        setContactId(pointOfContact);
+      } else if (kind === "company") {
+        pointOfContact = contact as Id<"contacts">;
+      }
+      onCreated(
+        await createJob({
+          token,
+          customerId: customer,
+          primaryContactId: pointOfContact,
+          title,
+        }),
+      );
+    } catch (err) {
+      setError(failureText(err, "The job was not saved. Try again."));
     } finally {
       setBusy(false);
     }
@@ -205,6 +289,7 @@ function NewJob({
     <form
       className="admin-card adm-split__side"
       aria-labelledby="new-job"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -214,23 +299,62 @@ function NewJob({
         Start a job
       </h2>
       <div className="admin-fields">
-        <Select
-          label="Business"
-          placeholder="Pick a business"
-          options={(businesses ?? [])
-            .filter((b) => b.status === "active")
-            .map((b) => ({ value: b._id, label: b.name }))}
-          value={businessId}
-          onChange={setBusinessId}
+        <Input
+          label="Job title"
+          hint="What the work is. The crew sees this."
+          value={title}
+          onChange={setTitle}
+          required
         />
-        <Input label="Title" value={title} onChange={setTitle} />
       </div>
+      <h3 className="adm-subhead">Who is this job for?</h3>
+      <div className="admin-fields">
+        <KindSelect
+          value={kind}
+          onChange={(next) => {
+            setKind(next);
+            pickCustomer("");
+          }}
+        />
+        <Select
+          label={kind === "company" ? "Company" : "Person"}
+          placeholder="Pick one, or add new"
+          options={[
+            {
+              value: NEW,
+              label:
+                kind === "company" ? "Add a new company" : "Add a new person",
+            },
+            ...(customers ?? [])
+              .filter((c) => c.status === "active" && c.kind === kind)
+              .map((c) => ({ value: c._id, label: c.name })),
+          ]}
+          value={customerId}
+          onChange={pickCustomer}
+        />
+        {contacts && contacts.length > 0 ? (
+          <Select
+            label="Point of contact"
+            placeholder="Pick a contact"
+            options={[
+              { value: NEW, label: "Add a new contact" },
+              ...contacts.map((c) => ({
+                value: c._id,
+                label: c.title ? `${c.name} · ${c.title}` : c.name,
+              })),
+            ]}
+            value={contact}
+            onChange={setContactId}
+          />
+        ) : null}
+      </div>
+      {customerId === NEW ? (
+        <CustomerFields value={{ ...draft, kind }} onChange={setDraft} />
+      ) : contact === NEW ? (
+        <PersonFields value={person} onChange={setPerson} />
+      ) : null}
       <div className="admin-actions">
-        <Button
-          type="submit"
-          block
-          disabled={!businessId || title.trim() === "" || busy}
-        >
+        <Button type="submit" block disabled={busy}>
           <Icon name="plus" /> Start job
         </Button>
       </div>
@@ -245,7 +369,7 @@ function NewJob({
 
 /* ----------------------------------------------------------------- page --- */
 
-type Page = NonNullable<ReturnType<typeof useQuery<typeof api.jobs.get>>>;
+type Page = NonNullable<FunctionReturnType<typeof api.jobs.get>>;
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -262,6 +386,7 @@ export function JobDetail({
   onBack,
   onOpenInvoice,
   onOpenSlip,
+  onOpenRequest,
   onOpenQuote,
   onOpenCustomer,
 }: {
@@ -270,7 +395,8 @@ export function JobDetail({
   onBack: () => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
-  onOpenQuote: (id: Id<"quotes">) => void;
+  onOpenRequest: (id: Id<"quoteRequests">) => void;
+  onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
 }) {
   const page = useQuery(api.jobs.get, { token, id });
@@ -286,18 +412,18 @@ export function JobDetail({
       </>
     );
 
-  const { job, business, manager, quote, can } = page;
-  const businessName =
-    can.openBusiness && business ? (
+  const { job, customer, manager, request, can } = page;
+  const customerName =
+    can.openCustomer && customer ? (
       <button
         type="button"
         className="admin-linkish"
-        onClick={() => onOpenCustomer(business.customerId)}
+        onClick={() => onOpenCustomer(customer._id)}
       >
-        {business.name}
+        {customer.name}
       </button>
     ) : (
-      (business?.name ?? "(deleted business)")
+      (customer?.name ?? "(deleted customer)")
     );
 
   return (
@@ -305,13 +431,13 @@ export function JobDetail({
       <PageHeader
         back={back}
         title={job.title}
-        meta={businessName}
+        meta={customerName}
         aside={<JobStatusMark status={job.status} />}
       />
       <TitleBlock
         label="Job particulars"
         cells={[
-          { label: "Job", value: job.number, mono: true },
+          { label: "Job #", value: job.number, mono: true },
           { label: "Manager", value: manager?.name ?? "Not set" },
           {
             label: "Starts",
@@ -321,7 +447,6 @@ export function JobDetail({
             label: "Due",
             value: job.dueAt ? formatDay(job.dueAt) : "Not set",
           },
-          { label: "PO", value: job.po ?? "None", mono: Boolean(job.po) },
           { label: "Site", value: job.siteAddress ?? "Not set", wide: true },
         ]}
       />
@@ -359,6 +484,14 @@ export function JobDetail({
 
           <CrewCard token={token} page={page} />
 
+          {page.quotes !== null ? (
+            <QuotesSection
+              token={token}
+              page={page}
+              canCreate={can.bill}
+              onOpenQuote={onOpenQuote}
+            />
+          ) : null}
           {page.invoices !== null ? (
             <InvoicesSection
               token={token}
@@ -375,22 +508,24 @@ export function JobDetail({
             onOpenSlip={onOpenSlip}
           />
 
-          {quote ? (
-            <section className="admin-card" aria-labelledby="job-quote">
-              <h2 className="admin-card__title" id="job-quote">
-                Quote request
+          {request ? (
+            <section className="admin-card" aria-labelledby="job-request">
+              <h2 className="admin-card__title" id="job-request">
+                Website request
               </h2>
               <div className="admin-fields">
-                <Field label="Request">{quote.requestId}</Field>
-                <Field label="Type">{quote.jobType}</Field>
+                <Field label="Request">{request.requestId}</Field>
+                <Field label="Type">{request.jobType}</Field>
               </div>
-              <p className="admin-quote-desc adm-job-quote">{quote.jobDesc}</p>
-              {can.openQuote ? (
+              <p className="admin-quote-desc adm-job-quote">
+                {request.jobDesc}
+              </p>
+              {can.openRequest ? (
                 <div className="admin-actions">
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => onOpenQuote(quote._id)}
+                    onClick={() => onOpenRequest(request._id)}
                   >
                     Open request
                   </Button>
@@ -442,7 +577,7 @@ function ContactCard({
   return (
     <aside className="adm-split__side admin-card" aria-labelledby="job-contact">
       <h2 className="admin-card__title" id="job-contact">
-        Site contact
+        Point of contact
       </h2>
       {c ? (
         <div className="admin-fields admin-fields--stack">
@@ -464,7 +599,7 @@ function ContactCard({
           ) : null}
         </div>
       ) : (
-        <p className="admin-note">No contact pinned to this job.</p>
+        <p className="admin-note">No contact on file.</p>
       )}
       <JobHours token={token} jobId={page.job._id} />
       {canEdit ? (
@@ -554,7 +689,7 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
         assign({ token, jobId, userId: userId as Id<"adminUsers"> })
           .then(() => setUserId(""))
           .catch((e: unknown) =>
-            setError(e instanceof Error ? e.message : "Not assigned."),
+            setError(failureText(e, "They were not added. Try again.")),
           );
       }}
     >
@@ -580,6 +715,70 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
   );
 }
 
+function QuotesSection({
+  token,
+  page,
+  canCreate,
+  onOpenQuote,
+}: {
+  token: string;
+  page: Page;
+  canCreate: boolean;
+  onOpenQuote: (id: Id<"shopQuotes">) => void;
+}) {
+  const create = useMutation(api.shopQuotes.create);
+  const quotes = page.quotes ?? [];
+  // Read once per mount: "expired" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+  return (
+    <section className="adm-stack" aria-labelledby="job-quotes">
+      <h2 className="adm-section-title" id="job-quotes">
+        Quotes
+      </h2>
+      {quotes.length === 0 ? (
+        <EmptyState title="Nothing quoted on this job yet" />
+      ) : (
+        <div className="admin-list admin-list--invoices admin-list--inset">
+          {quotes.map((quote) => (
+            <button
+              key={quote._id}
+              type="button"
+              className="admin-row"
+              onClick={() => onOpenQuote(quote._id)}
+            >
+              <span className="admin-row__id">{quote.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__meta">
+                  Valid until {formatDay(quote.validUntil)}
+                </span>
+              </span>
+              <span className="admin-row__amount">
+                {quote.amounts ? (
+                  <Money cents={quote.amounts.totalCents} />
+                ) : null}
+              </span>
+              <StatusMark status={quoteStanding(quote, now)} />
+            </button>
+          ))}
+        </div>
+      )}
+      {canCreate ? (
+        <div className="admin-actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void create({ token, jobId: page.job._id }).then(onOpenQuote)
+            }
+          >
+            <Icon name="plus" /> New quote
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function InvoicesSection({
   token,
   page,
@@ -593,7 +792,6 @@ function InvoicesSection({
 }) {
   const create = useMutation(api.invoices.create);
   const invoices = page.invoices ?? [];
-  const business = page.business;
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
   return (
@@ -623,12 +821,12 @@ function InvoicesSection({
                   <Money cents={invoice.amounts.totalCents} />
                 ) : null}
               </span>
-              <StatusMark status={shownStatus(invoice, now)} />
+              <StatusMark status={invoiceStanding(invoice, now)} />
             </button>
           ))}
         </div>
       )}
-      {canCreate && business ? (
+      {canCreate ? (
         <div className="admin-actions">
           <Button
             variant="secondary"
@@ -636,8 +834,7 @@ function InvoicesSection({
             onClick={() =>
               void create({
                 token,
-                customerId: business.customerId,
-                jobId: page.job._id,
+                for: { jobId: page.job._id },
               }).then(onOpenInvoice)
             }
           >
@@ -663,7 +860,6 @@ function SlipsSection({
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
   const create = useMutation(api.packingSlips.create);
-  const business = page.business;
   const slips = page.packingSlips;
   const row = (slip: (typeof slips)[number]) => (
     <>
@@ -706,7 +902,7 @@ function SlipsSection({
           )}
         </div>
       )}
-      {canCreate && canOpen && business ? (
+      {canCreate && canOpen ? (
         <div className="admin-actions">
           <Button
             variant="secondary"
@@ -714,8 +910,7 @@ function SlipsSection({
             onClick={() =>
               void create({
                 token,
-                customerId: business.customerId,
-                jobId: page.job._id,
+                for: { jobId: page.job._id },
               }).then(onOpenSlip)
             }
           >
@@ -749,7 +944,6 @@ function EditJob({
     managerId: (job.managerId ?? "") as string,
     primaryContactId: (job.primaryContactId ?? "") as string,
     siteAddress: job.siteAddress ?? "",
-    po: job.po ?? "",
     startsAt: job.startsAt ? toDateInputValue(job.startsAt) : "",
     dueAt: job.dueAt ? toDateInputValue(job.dueAt) : "",
   });
@@ -799,7 +993,6 @@ function EditJob({
           ? (form.primaryContactId as Id<"contacts">)
           : undefined,
         siteAddress: form.siteAddress,
-        po: form.po,
         // An empty box clears the date; an untouched one is not sent.
         ...(startsChanged
           ? { startsAt: fromDateInputValue(form.startsAt) }
@@ -808,13 +1001,7 @@ function EditJob({
       });
       onDone();
     } catch (e) {
-      setError(
-        e instanceof ConvexError
-          ? String(e.data)
-          : e instanceof Error
-            ? e.message
-            : "The job was not saved.",
-      );
+      setError(failureText(e, "The job was not saved. Try again."));
     }
   };
 
@@ -854,7 +1041,7 @@ function EditJob({
           onChange={set("managerId")}
         />
         <Select
-          label="Site contact"
+          label="Point of contact"
           placeholder="Pick a contact"
           options={contacts.map((c) => ({ value: c._id, label: c.name }))}
           value={form.primaryContactId}
@@ -865,7 +1052,6 @@ function EditJob({
           value={form.siteAddress}
           onChange={set("siteAddress")}
         />
-        <Input label="PO" value={form.po} onChange={set("po")} />
         <Input
           label="Scope of work"
           multiline

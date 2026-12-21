@@ -99,7 +99,7 @@ async function requestIdTaken(
   requestId: string,
 ): Promise<boolean> {
   const existing = await ctx.db
-    .query("quotes")
+    .query("quoteRequests")
     .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
     .first();
   return existing !== null;
@@ -153,10 +153,10 @@ export const insertQuote = internalMutation({
     estimate: v.optional(v.any()),
     slot: v.string(),
   },
-  returns: v.object({ id: v.id("quotes"), requestId: v.string() }),
+  returns: v.object({ id: v.id("quoteRequests"), requestId: v.string() }),
   handler: async (ctx, args) => {
     const requestId = await claimRequestId(ctx, args.requestId);
-    const id = await ctx.db.insert("quotes", {
+    const id = await ctx.db.insert("quoteRequests", {
       ...args,
       requestId,
       status: "new",

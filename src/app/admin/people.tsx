@@ -2,7 +2,6 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
@@ -19,6 +18,7 @@ import {
   type Role,
 } from "../../../convex/lib/permissions";
 import DateField, { useDateGate } from "./date-field";
+import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
 import {
   EmptyState,
@@ -44,12 +44,6 @@ export type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 type Person = FunctionReturnType<typeof api.people.list>[number];
 type Actor = { role: Role; permissions: Set<Permission> };
 
-function message(err: unknown): string {
-  return err instanceof ConvexError
-    ? String(err.data)
-    : "Something went wrong. Try again.";
-}
-
 /** Runs an async call, keeping its error for display. */
 function useRun() {
   const [error, setError] = useState("");
@@ -64,7 +58,7 @@ function useRun() {
       const result = await fn();
       if (done) setNote(typeof done === "string" ? done : done(result));
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
   const feedback = (

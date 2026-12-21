@@ -39,7 +39,7 @@ type Form = {
   shipToName: string;
   shipToAddress: string;
   shipDate: string;
-  poNumber: string;
+  customerPo: string;
   jobProject: string;
   shippedVia: string;
   tracking: string;
@@ -53,7 +53,7 @@ function formFrom(slip: Doc<"packingSlips">): Form {
     shipToName: slip.shipToName,
     shipToAddress: slip.shipToAddress ?? "",
     shipDate: toDateInputValue(slip.shippedAt),
-    poNumber: slip.poNumber ?? "",
+    customerPo: slip.customerPo ?? "",
     jobProject: slip.jobProject ?? "",
     shippedVia: slip.shippedVia ?? "",
     tracking: slip.tracking ?? "",
@@ -123,7 +123,7 @@ export function PackingSlipList({
                 onClick={async () => {
                   const id = await create({
                     token,
-                    customerId: customerId as Id<"customers">,
+                    for: { customerId: customerId as Id<"customers"> },
                   });
                   onOpen(id);
                 }}
@@ -226,7 +226,7 @@ export function PackingSlipEditor({
       shipToName: form.shipToName.trim(),
       shipToAddress: form.shipToAddress.trim(),
       ...(shipDateChanged && shippedAt !== null ? { shippedAt } : {}),
-      poNumber: form.poNumber.trim(),
+      customerPo: form.customerPo.trim(),
       jobProject: form.jobProject.trim(),
       shippedVia: form.shippedVia.trim(),
       tracking: form.tracking.trim(),
@@ -287,7 +287,7 @@ export function PackingSlipEditor({
         label="Packing slip particulars"
         cells={[
           { label: "Customer", value: slip.customerName, wide: true },
-          { label: "PO #", value: form.poNumber || "—", mono: true },
+          { label: "Customer PO #", value: form.customerPo || "—" },
           { label: "Lines", value: countOf(form.lines.length, "line") },
           { label: "Packages", value: form.packages || "—" },
         ]}
@@ -327,7 +327,7 @@ export function PackingSlipEditor({
                 problem={shipDateProblem}
                 reveal={dates.attempt}
               />
-              {field("PO #", "poNumber")}
+              {field("Customer PO #", "customerPo")}
               {field("Job / project #", "jobProject")}
               {field("Shipped via", "shippedVia")}
               {field("Tracking / BOL #", "tracking")}

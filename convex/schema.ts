@@ -1,53 +1,66 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
+import { lineItemValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { punchLocationValidator } from "./lib/punchLocation";
 
-export default defineSchema({
-  quotes: defineTable({
-    requestId: v.string(),
-    name: v.string(),
-    company: v.optional(v.string()),
-    phone: v.string(),
-    email: v.optional(v.string()),
-    job: v.object({
-      type: v.string(),
-      material: v.optional(v.string()),
-      desc: v.string(),
-      dims: v.optional(v.string()),
-      thickness: v.optional(v.string()),
-      quantity: v.optional(v.string()),
-      timeline: v.optional(v.string()),
-      location: v.optional(v.string()),
-      compQuote: v.optional(v.string()),
-      photoNames: v.optional(v.array(v.string())),
-    }),
-    // Uploaded photos (any job) and drawings or CAD files (CNC). Older rows
-    // only have photoNames. kind "competitor" marks the other shop's quote.
-    files: v.optional(
-      v.array(
-        v.object({
-          storageId: v.id("_storage"),
-          name: v.string(),
-          contentType: v.string(),
-          size: v.number(),
-          kind: v.optional(v.literal("competitor")),
-        }),
-      ),
+const quoteRequestFields = {
+  requestId: v.string(),
+  name: v.string(),
+  company: v.optional(v.string()),
+  phone: v.string(),
+  email: v.optional(v.string()),
+  job: v.object({
+    type: v.string(),
+    material: v.optional(v.string()),
+    desc: v.string(),
+    dims: v.optional(v.string()),
+    thickness: v.optional(v.string()),
+    quantity: v.optional(v.string()),
+    timeline: v.optional(v.string()),
+    location: v.optional(v.string()),
+    compQuote: v.optional(v.string()),
+    photoNames: v.optional(v.array(v.string())),
+  }),
+  // Uploaded photos (any job) and drawings or CAD files (CNC). Older rows
+  // only have photoNames. kind "competitor" marks the other shop's quote.
+  files: v.optional(
+    v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+        kind: v.optional(v.literal("competitor")),
+      }),
     ),
-    // AI draft estimate JSON (validated loosely; shape enforced at read time).
-    estimate: v.optional(v.any()),
-    slot: v.string(),
-    status: v.string(),
-    // Set when the operator saves this request as a customer. Optional because
-    // every row written before the quotes inbox could link the two has none.
-    customerId: v.optional(v.id("customers")),
-    // The job this request opened. Optional: a request nobody has saved to a
-    // business yet is still a lead in the inbox, not a job.
-    jobId: v.optional(v.id("jobs")),
-    createdAt: v.number(),
-  })
+  ),
+  // AI draft estimate JSON (validated loosely; shape enforced at read time).
+  estimate: v.optional(v.any()),
+  slot: v.string(),
+  status: v.string(),
+  // Set when the operator saves this request as a customer. Optional because
+  // every row written before the quotes inbox could link the two has none.
+  customerId: v.optional(v.id("customers")),
+  // The job this request opened. Optional: a request nobody has saved to a
+  // business yet is still a lead in the inbox, not a job.
+  jobId: v.optional(v.id("jobs")),
+  createdAt: v.number(),
+};
+
+export default defineSchema({
+  // What a visitor sent through the website's quote form. The shop's own priced
+  // quote is a `shopQuotes` row.
+  quoteRequests: defineTable(quoteRequestFields)
+    .index("by_createdAt", ["createdAt"])
+    .index("by_requestId", ["requestId"])
+    .index("by_job", ["jobId"]),
+
+  // Until the migration has run: requests under their old table name. Nothing
+  // writes here any more. See convex/migrations.ts.
+  quotes: defineTable(quoteRequestFields)
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status", "createdAt"])
     .index("by_requestId", ["requestId"])
@@ -238,40 +251,50 @@ export default defineSchema({
     .index("by_token", ["token"])
     .index("by_user", ["userId"]),
 
-  // Saved customers so Eric never retypes billing details.
+  // Who Eric works for: a company, or one person paying for their own job.
+  // Everything that bills or ships to them points here, so a corrected address
+  // is corrected everywhere at once.
   customers: defineTable({
+    // Absent only on rows the migration has not reached. See migrations.ts.
+    kind: v.optional(v.union(v.literal("company"), v.literal("individual"))),
+    /** The company's name, or the person's. */
     name: v.string(),
-    company: v.optional(v.string()),
-    contact: v.optional(v.string()),
+    address: v.optional(v.string()),
+    /** The person's own, or a company's main line. A person at a company keeps
+     * theirs on their contact. */
     email: v.optional(v.string()),
     phone: v.optional(v.string()),
-    address: v.optional(v.string()),
     notes: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
+    // Only a company has contacts, and one may have none on file yet.
+    primaryContactId: v.optional(v.id("contacts")),
+    /** Who invoices are addressed to, when that is not the job's contact. */
+    billingContactId: v.optional(v.id("contacts")),
+    // Before the migration: the company, with `name` the person there.
+    company: v.optional(v.string()),
+    contact: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_name", ["name"]),
 
-  // A business is who Eric works for; contacts are the people there. Each
-  // business wraps exactly one `customers` row, which stays the bill-to record
-  // invoices and packing slips point at, so no existing reference moves. Edits
-  // made here are written through to that row (see convex/lib/businesses.ts).
+  // Before the migration: a second record per customer. Its fields move onto
+  // `customers` and the row is deleted. Nothing writes here any more.
   businesses: defineTable({
     name: v.string(),
     address: v.optional(v.string()),
     notes: v.optional(v.string()),
     status: v.union(v.literal("active"), v.literal("archived")),
     customerId: v.id("customers"),
-    // Optional: a customer saved with no contact, email or phone has nobody
-    // to make primary yet.
     primaryContactId: v.optional(v.id("contacts")),
     createdAt: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_name", ["name"])
-    .index("by_customer", ["customerId"]),
+  }).index("by_customer", ["customerId"]),
 
+  // The people at a company.
   contacts: defineTable({
-    businessId: v.id("businesses"),
+    // Optional only until the migration has moved every row off businessId.
+    customerId: v.optional(v.id("customers")),
+    businessId: v.optional(v.id("businesses")),
     name: v.string(),
     title: v.optional(v.string()),
     email: v.optional(v.string()),
@@ -280,14 +303,21 @@ export default defineSchema({
     active: v.boolean(),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_business", ["businessId", "createdAt"]),
+  })
+    .index("by_customer", ["customerId", "createdAt"])
+    .index("by_business", ["businessId", "createdAt"]),
 
-  // Every change of a primary contact, for a business or (from PR 4) a job.
-  // businessId is set for both, so a business page can show its jobs' changes
-  // too. jobId is set only on a job's rows.
+  // Every change of who to call, for a customer or a job. customerId is set
+  // for both; jobId only on a job's rows.
   contactHistory: defineTable({
-    subjectType: v.union(v.literal("business"), v.literal("job")),
-    businessId: v.id("businesses"),
+    subjectType: v.union(
+      v.literal("customer"),
+      v.literal("job"),
+      // Before the migration.
+      v.literal("business"),
+    ),
+    customerId: v.optional(v.id("customers")),
+    businessId: v.optional(v.id("businesses")),
     jobId: v.optional(v.id("jobs")),
     fromContactId: v.optional(v.id("contacts")),
     toContactId: v.optional(v.id("contacts")),
@@ -295,37 +325,42 @@ export default defineSchema({
     changedBy: v.optional(v.id("adminUsers")),
     changedAt: v.number(),
   })
+    .index("by_customer", ["customerId", "changedAt"])
     .index("by_business", ["businessId", "changedAt"])
     .index("by_job", ["jobId", "changedAt"]),
 
-  // The unit of work. Quotes, invoices, packing slips, crew and (from the
-  // time clock) hours hang off a job, and every job belongs to a business.
-  // Who may see one is decided in convex/lib/access.ts.
+  // The unit of work. Quotes, invoices, packing slips, crew and hours hang off
+  // a job, and every job belongs to a customer. Who may see one is decided in
+  // convex/lib/access.ts.
   jobs: defineTable({
-    // J-0001 is `seq` 1. The number is what people say; seq keeps ordering
-    // and the next number right past J-9999.
-    seq: v.number(),
+    // TSWS-J-MMDDYY, dated the day the job was opened.
     number: v.string(),
-    businessId: v.id("businesses"),
+    // Optional only until the migration has moved every row off businessId.
+    customerId: v.optional(v.id("customers")),
     title: v.string(),
     // What the crew is to do, in the shop's words. Drawings and files join
     // the job in a later PR.
     scope: v.optional(v.string()),
     status: jobStatusValidator,
     managerId: v.optional(v.id("adminUsers")),
-    // Who to call about this job. Starts as the business's primary; changes
+    // Who to call about this job. Starts as the customer's primary; changes
     // are logged in contactHistory.
     primaryContactId: v.optional(v.id("contacts")),
     siteAddress: v.optional(v.string()),
-    po: v.optional(v.string()),
     startsAt: v.optional(v.number()),
     dueAt: v.optional(v.number()),
-    // Absent for jobs the backfill made from older records.
+    // Absent for jobs the migration made from older records.
     createdBy: v.optional(v.id("adminUsers")),
+    // Before the migration: J-0001 numbering, and a PO that now belongs to
+    // each quote and invoice.
+    seq: v.optional(v.number()),
+    businessId: v.optional(v.id("businesses")),
+    po: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_seq", ["seq"])
+    .index("by_number", ["number"])
+    .index("by_customer", ["customerId", "createdAt"])
     .index("by_business", ["businessId", "createdAt"])
     .index("by_manager", ["managerId"])
     .index("by_createdAt", ["createdAt"]),
@@ -343,8 +378,37 @@ export default defineSchema({
     .index("by_job", ["jobId", "from"])
     .index("by_user", ["userId", "from"]),
 
-  // Money is integer cents throughout. Totals are always recomputed from the
-  // line items server-side; a client-supplied total is never trusted.
+  // A price the shop has offered for a job. Money is integer cents throughout,
+  // and totals are always recomputed from the line items server-side; a
+  // client-supplied total is never trusted.
+  shopQuotes: defineTable({
+    // TSWS-Q-MMDDYY, then -2 for the second that day.
+    number: v.string(),
+    // "Expired" is read off validUntil, never stored.
+    status: quoteStatusValidator,
+    customerId: v.id("customers"),
+    jobId: v.id("jobs"),
+    /** The website request this answers, when there was one. */
+    requestId: v.optional(v.id("quoteRequests")),
+    /** The customer's purchase order number, if they gave one. */
+    customerPo: v.optional(v.string()),
+    issuedAt: v.number(),
+    validUntil: v.number(),
+    lineItems: v.array(lineItemValidator),
+    discountCents: v.number(),
+    taxRateBasisPoints: v.number(),
+    notes: v.optional(v.string()),
+    pdfStorageId: v.optional(v.id("_storage")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_number", ["number"])
+    .index("by_job", ["jobId", "createdAt"])
+    .index("by_customer", ["customerId", "createdAt"])
+    .index("by_request", ["requestId"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // A bill. Same money rules as a quote.
   invoices: defineTable({
     number: v.string(),
     status: v.union(
@@ -354,30 +418,19 @@ export default defineSchema({
       v.literal("void"),
     ),
     customerId: v.id("customers"),
-    // The quote request this invoice was raised from, when it came from one.
-    // Optional: an invoice started from the Invoices tab has no quote behind
-    // it, and neither does any invoice written before this link existed.
-    quoteId: v.optional(v.id("quotes")),
-    // Optional: invoices written before jobs carry none until the backfill.
+    /** The quote this bills, when it was made from one. */
+    shopQuoteId: v.optional(v.id("shopQuotes")),
+    // Optional: an invoice can be raised with no job behind it.
     jobId: v.optional(v.id("jobs")),
+    /** The customer's purchase order number, if they gave one. */
+    customerPo: v.optional(v.string()),
+    // Before the migration: a website request, and a box that held either a PO
+    // or a job description.
+    quoteId: v.optional(v.id("quotes")),
     jobPo: v.optional(v.string()),
     issuedAt: v.number(),
     dueAt: v.optional(v.number()),
-    lineItems: v.array(
-      v.object({
-        qty: v.number(),
-        unit: v.union(
-          v.literal("hr"),
-          v.literal("ea"),
-          v.literal("ft"),
-          v.literal("lb"),
-          v.literal("lot"),
-        ),
-        description: v.string(),
-        rateCents: v.number(),
-        taxable: v.boolean(),
-      }),
-    ),
+    lineItems: v.array(lineItemValidator),
     discountCents: v.number(),
     taxRateBasisPoints: v.number(),
     paymentsCents: v.number(),
@@ -392,6 +445,7 @@ export default defineSchema({
     .index("by_status", ["status", "createdAt"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_quote", ["quoteId"])
+    .index("by_shop_quote", ["shopQuoteId"])
     .index("by_job", ["jobId"])
     .index("by_createdAt", ["createdAt"]),
 
@@ -406,6 +460,9 @@ export default defineSchema({
     shipToName: v.string(),
     shipToAddress: v.optional(v.string()),
     shippedAt: v.number(),
+    /** The customer's purchase order number, if they gave one. */
+    customerPo: v.optional(v.string()),
+    // Before the migration: customerPo under its old name.
     poNumber: v.optional(v.string()),
     jobProject: v.optional(v.string()),
     shippedVia: v.optional(v.string()),

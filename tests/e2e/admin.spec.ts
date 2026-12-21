@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
-test.describe.configure({ timeout: 180_000 });
+test.describe.configure({ timeout: 90_000 });
 
 /**
  * These specs drive the local Convex backend. A disposable owner account and its
@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { extractText } from "../../convex/pdfText";
 import { ADMIN_URL } from "./admin-url";
+import { convexRun } from "./convex-run";
 
 type Credentials = {
   email: string;
@@ -69,6 +70,59 @@ function formAlert(page: Page) {
 /** A unique customer name per run so repeated runs never collide. */
 function uniqueName(prefix: string) {
   return `${prefix} ${Date.now().toString().slice(-7)}`;
+}
+
+/** Fill in the "Add a customer" card for an individual and save it. */
+async function savePerson(
+  page: Page,
+  name: string,
+  details: { Phone?: string; Email?: string; Address?: string } = {},
+) {
+  await page
+    .getByLabel("Company or individual?")
+    .selectOption({ label: "An individual" });
+  await page.getByLabel("Name").fill(name);
+  for (const [label, value] of Object.entries(details)) {
+    await page.getByLabel(label).fill(value);
+  }
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+}
+
+/** A new company, its first contact and a job for them, from one form. */
+async function startCompanyJob(page: Page, company: string, title: string) {
+  await page.getByLabel("Job title").fill(title);
+  await page
+    .getByLabel("Company", { exact: true })
+    .selectOption({ label: "Add a new company" });
+  await page.getByLabel("Company name").fill(company);
+  await page.getByLabel("Contact name").fill("Dana Whitfield");
+  await page.getByLabel("Phone").fill("8175550140");
+  await page.getByRole("button", { name: "Start job" }).click();
+  await expect(page.locator("h1.admin-title")).toContainText(title, {
+    timeout: 15_000,
+  });
+}
+
+const priceLineOne = async (page: Page) => {
+  const row = page.getByRole("group", { name: "Line item 1" });
+  await row.getByLabel("Qty").fill("2");
+  await row
+    .getByLabel("Description of work / materials")
+    .fill("Guard rail section");
+  await row.getByLabel("Rate").fill("450.00");
+};
+
+/** The words on the PDF the button downloads. */
+async function downloadedText(page: Page, filename: RegExp) {
+  const waiting = page.waitForEvent("download", { timeout: 60_000 });
+  await page.getByRole("button", { name: /Download PDF/ }).click();
+  const download = await waiting;
+  expect(download.suggestedFilename()).toMatch(filename);
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream())
+    chunks.push(chunk as Buffer);
+  return extractText(new Uint8Array(Buffer.concat(chunks)));
 }
 
 test.describe("access control", () => {
@@ -202,12 +256,9 @@ test.describe("invoicing, end to end", () => {
     // A customer to bill.
     const name = uniqueName("Bishop");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByLabel("Phone").fill("(972) 999-7505");
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name, { Phone: "(972) 999-7505" });
 
-    // Start an invoice for them.
+    // Start an invoice for them. No job and no quote is fine.
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
@@ -252,16 +303,12 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByText("$725.40")).toBeVisible();
   });
 
-  test("job/po and due date default sensibly and survive a reload", async ({
-    page,
-  }) => {
+  test("customer PO and due date survive a reload", async ({ page }) => {
     await signIn(page);
 
-    const name = uniqueName("JobPo");
+    const name = uniqueName("Terms");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -279,13 +326,13 @@ test.describe("invoicing, end to end", () => {
     }).format(new Date());
     await expect(page.getByLabel("Due date")).toHaveValue(today);
 
-    // Eric fills the job reference and can move the due date out. The date is
+    // Eric fills in the customer's PO and can move the due date out. The date is
     // counted from today because a due date before the invoice date is refused.
     const [y, m, d] = today.split("-").map(Number) as [number, number, number];
     const later = new Date(Date.UTC(y, m - 1, d + 30))
       .toISOString()
       .slice(0, 10);
-    await page.getByLabel("Job / PO #").fill("Dual Swing Gate");
+    await page.getByLabel("Customer PO #").fill("4701230782");
     await page.getByLabel("Due date").fill(later);
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -301,7 +348,7 @@ test.describe("invoicing, end to end", () => {
       timeout: 20_000,
     });
     await page.getByRole("button", { name: /TSWS-/ }).first().click();
-    await expect(page.getByLabel("Job / PO #")).toHaveValue("Dual Swing Gate", {
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("4701230782", {
       timeout: 20_000,
     });
     await expect(page.getByLabel("Due date")).toHaveValue(later);
@@ -313,9 +360,7 @@ test.describe("invoicing, end to end", () => {
     // Two invoices for the same customer, one moved to paid.
     const name = uniqueName("Filter");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -375,18 +420,17 @@ test.describe("invoicing, end to end", () => {
 
     const name = uniqueName("Download");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByLabel("Phone").fill("8175550142");
-    await page.getByLabel("Email").fill("billing@example.com");
-    await page.getByLabel("Address").fill("1200 Test Road, Granbury TX 76048");
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name, {
+      Phone: "8175550142",
+      Email: "billing@example.com",
+      Address: "1200 Test Road, Granbury TX 76048",
+    });
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
-    await page.getByLabel("Job / PO #").fill("PO-7731");
+    await page.getByLabel("Customer PO #").fill("PO-7731");
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Qty").fill("4");
     await row.getByLabel("Unit").selectOption("hr");
@@ -394,38 +438,8 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Rate").fill("175.00");
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    // A draft is a quote, so the summary asks how long the price holds. It
-    // starts a week after the Issued date; Eric moves it before he
-    // downloads.
-    const validUntil = page.getByLabel("Quote valid until");
-    await expect(validUntil).not.toHaveValue("");
-    // A draft is a quote, so the strip up top shows how long the price holds
-    // and has no due date in it.
-    const strip = page.locator('dl[aria-label="Invoice particulars"]');
-    await expect(strip.getByText("Valid until")).toBeVisible();
-    await expect(strip.getByText("Due", { exact: true })).toHaveCount(0);
     const button = page.getByRole("button", { name: /Download PDF/ });
 
-    // A quote cannot expire in the past, and a year typed as "5" is not a
-    // date. Either way the box says so, takes the focus, and nothing downloads.
-    let downloads = 0;
-    page.on("download", () => {
-      downloads += 1;
-    });
-    for (const [typed, said] of [
-      ["2020-01-06", "A quote cannot expire in the past."],
-      ["0005-03-14", "Enter a year from 2000 to 2100."],
-    ] as const) {
-      await validUntil.fill(typed);
-      await button.click();
-      await expect(page.getByText(said)).toBeVisible();
-      await expect(validUntil).toBeFocused();
-      await expect(validUntil).toHaveAttribute("aria-invalid", "true");
-    }
-    expect(downloads).toBe(0);
-
-    await validUntil.fill("2031-03-14");
-    await expect(validUntil).not.toHaveAttribute("aria-invalid", "true");
     const downloadPromise = page.waitForEvent("download", { timeout: 60_000 });
     await button.click();
 
@@ -446,9 +460,8 @@ test.describe("invoicing, end to end", () => {
     expect(bytes.byteLength).toBeGreaterThan(1000);
 
     // The backend renders what the owner asked for: shop address in the
-    // header, the customer's email and address, JOB / PO #, and a date in
-    // place of the payment terms (#65): VALID UNTIL on this draft, which
-    // prints as a quote, and DUE DATE once it is sent.
+    // header, the customer's email and address, their PO, and a due date in
+    // place of the payment terms (#65). A draft invoice is still an invoice.
     const text = await extractText(new Uint8Array(bytes));
     for (const expected of [
       "4889 Glen Rose Highway, Ste 400",
@@ -456,41 +469,19 @@ test.describe("invoicing, end to end", () => {
       "billing@example.com",
       "ADDRESS",
       "1200 Test Road, Granbury TX 76048",
-      "JOB / PO #",
+      "CUSTOMER PO #",
       "PO-7731",
-      "VALID UNTIL",
-      "Mar 14, 2031",
+      "INVOICE #",
+      "DUE DATE",
     ]) {
       expect(text, `missing from PDF: ${expected}`).toContain(expected);
     }
     expect(text).not.toContain("TERMS");
 
-    // A new invoice is a draft, so the customer has not been sent it yet and
-    // the page calls itself a quote.
-    expect(text).toContain("QUOTE #");
-    expect(text).not.toContain("INVOICE");
-    expect(text).not.toContain("DUE DATE");
+    expect(text).not.toContain("QUOTE");
 
     // And it recovers: the button comes back for a second download.
     await expect(button).toBeEnabled({ timeout: 30_000 });
-
-    // Marked as sent, the same record exports as an invoice.
-    await page.getByLabel("Status").selectOption("sent");
-    await expect(page.getByLabel("Status")).toHaveValue("sent");
-    // An invoice has a due date, not a quote date, so the box is gone.
-    await expect(validUntil).toHaveCount(0);
-    const sentPromise = page.waitForEvent("download", { timeout: 60_000 });
-    await button.click();
-    const sentChunks: Buffer[] = [];
-    for await (const chunk of await (await sentPromise).createReadStream())
-      sentChunks.push(chunk as Buffer);
-    const sentText = await extractText(
-      new Uint8Array(Buffer.concat(sentChunks)),
-    );
-    expect(sentText).toContain("INVOICE #");
-    expect(sentText).toContain("DUE DATE");
-    expect(sentText).not.toContain("Mar 14, 2031");
-    expect(sentText).not.toContain("QUOTE");
   });
 
   test("a customer's invoices and billed total appear on their page", async ({
@@ -500,9 +491,7 @@ test.describe("invoicing, end to end", () => {
 
     const name = uniqueName("Ledger");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -530,9 +519,7 @@ test.describe("invoicing, end to end", () => {
 
     const name = uniqueName("Status");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -554,10 +541,9 @@ test.describe("packing slips", () => {
 
     const name = uniqueName("Ryerson");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByLabel("Address").fill("1200 Test Road, Granbury TX 76048");
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name, {
+      Address: "1200 Test Road, Granbury TX 76048",
+    });
 
     await page.getByRole("button", { name: "Packing slips" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -569,7 +555,7 @@ test.describe("packing slips", () => {
     // Ship-to starts as the customer and can be changed.
     await expect(page.getByLabel("Ship to", { exact: true })).toHaveValue(name);
     await page.getByLabel("Ship to", { exact: true }).fill("Voltagrid");
-    await page.getByLabel("PO #").fill("4701230782");
+    await page.getByLabel("Customer PO #").fill("4701230782");
     await page.getByLabel("Shipped via").fill("Truck");
     await page.getByLabel("Total packages").fill("15");
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -608,14 +594,12 @@ test.describe("packing slips", () => {
 
     const name = uniqueName("SlipFromInvoice");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
-    await page.getByLabel("Job / PO #").fill("PO-5521");
+    await page.getByLabel("Customer PO #").fill("PO-5521");
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Qty").fill("12");
     await row
@@ -628,7 +612,7 @@ test.describe("packing slips", () => {
       timeout: 15_000,
     });
     await expect(page.getByText(/Invoice TSWS-/)).toBeVisible();
-    await expect(page.getByLabel("PO #")).toHaveValue("PO-5521");
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-5521");
     const slipRow = page.getByRole("group", { name: "Line item 1" });
     await expect(slipRow.getByLabel("Description")).toHaveValue(
       "Gate hinge brackets",
@@ -645,14 +629,12 @@ test.describe("packing slips", () => {
 
     const name = uniqueName("InvoiceFromSlip");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Packing slips" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create packing slip" }).click();
-    await page.getByLabel("PO #").fill("PO-8812");
+    await page.getByLabel("Customer PO #").fill("PO-8812");
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Part / stock #").fill("1512-2914");
     await row.getByLabel("Description").fill("skid frame");
@@ -662,7 +644,7 @@ test.describe("packing slips", () => {
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,
     });
-    await expect(page.getByLabel("Job / PO #")).toHaveValue("PO-8812");
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-8812");
     const invoiceRow = page.getByRole("group", { name: "Line item 1" });
     await expect(
       invoiceRow.getByLabel("Description of work / materials"),
@@ -672,6 +654,161 @@ test.describe("packing slips", () => {
 });
 
 test.describe("jobs", () => {
+  test("a job goes from quote to invoice to packing slip", async ({ page }) => {
+    await signIn(page);
+    const company = uniqueName("Kroger");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, company, "Dock rail");
+    await expect(page.getByText(/^TSWS-J-\d{6}/).first()).toBeVisible();
+
+    // The quote. It cannot expire before it is dated, and a year typed as "5"
+    // is not a date: the box says so, takes the focus, and nothing downloads.
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    await priceLineOne(page);
+    const validUntil = page.getByLabel("Valid until");
+    await expect(validUntil).not.toHaveValue("");
+    let downloads = 0;
+    page.on("download", () => {
+      downloads += 1;
+    });
+    for (const [typed, said] of [
+      ["2020-01-06", "A quote cannot expire before its quote date."],
+      ["0005-03-14", "Enter a year from 2000 to 2100."],
+    ] as const) {
+      await validUntil.fill(typed);
+      await page.getByRole("button", { name: /Download PDF/ }).click();
+      await expect(page.getByText(said)).toBeVisible();
+      await expect(validUntil).toBeFocused();
+      await expect(validUntil).toHaveAttribute("aria-invalid", "true");
+    }
+    expect(downloads).toBe(0);
+    await validUntil.fill("2031-03-14");
+    const quoteText = await downloadedText(page, /^TSWS-Q-\d{6}(-\d+)?\.pdf$/);
+    for (const expected of [
+      "QUOTE #",
+      "VALID UNTIL",
+      "Mar 14, 2031",
+      company,
+      "Dana Whitfield",
+      "Dock rail",
+      "$974.25",
+    ]) {
+      expect(quoteText, `missing from quote: ${expected}`).toContain(expected);
+    }
+    expect(quoteText).not.toContain("INVOICE");
+    expect(quoteText).not.toContain("DUE DATE");
+
+    // The PO arrives with the customer's yes, and the bill takes it along.
+    await page.getByLabel("Customer PO #").fill("PO-4471");
+    await page.getByRole("button", { name: "Make invoice" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
+      timeout: 15_000,
+    });
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-4471");
+    const invoiceText = await downloadedText(page, /^TSWS-\d{6}(-\d+)?\.pdf$/);
+    for (const expected of [
+      "INVOICE #",
+      "DUE DATE",
+      "PO-4471",
+      "Guard rail section",
+      "$974.25",
+    ]) {
+      expect(invoiceText, `missing: ${expected}`).toContain(expected);
+    }
+    expect(invoiceText).not.toContain("VALID UNTIL");
+
+    await page.getByRole("button", { name: "Make packing slip" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(/^PS-\d{6}/, {
+      timeout: 15_000,
+    });
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-4471");
+  });
+
+  test("invoices go to the billing contact, and the editor says who that is", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const company = uniqueName("Billing");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, company, "Stair rail");
+
+    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("button", { name: new RegExp(company) }).click();
+    await page.getByLabel("Contact name").fill("Priya Shah");
+    await page.getByRole("button", { name: "Add contact" }).click();
+    await page.getByRole("button", { name: "Edit Priya Shah" }).click();
+    // The label, as a person would: the drawn box covers the real one.
+    await page.getByText("Send invoices to this person").click();
+    await expect(page.getByLabel("Send invoices to this person")).toBeChecked();
+    await page.getByRole("button", { name: "Save contact" }).click();
+    await expect(page.getByLabel("Send invoices to this person")).toHaveCount(
+      0,
+    );
+
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await page
+      .getByRole("button", { name: new RegExp(`Stair rail.*${company}`) })
+      .click();
+    await page.getByRole("button", { name: "New invoice" }).click();
+    const panel = page.getByRole("region", { name: "Who this goes to" });
+    await expect(panel).toContainText("Priya Shah", { timeout: 15_000 });
+    await expect(panel).not.toContainText("Dana Whitfield");
+  });
+
+  test("a website request becomes a customer and a priced quote", async ({
+    page,
+  }) => {
+    const name = uniqueName("Website");
+    convexRun("quotes:insertQuote", {
+      name,
+      phone: "8175550177",
+      job: {
+        type: "Fabrication",
+        desc: "Weld a new hinge on a ranch gate",
+      },
+      estimate: {
+        title: "Gate hinge",
+        summary: "Cut off the old hinge and weld a new one.",
+        line_items: [{ task: "Weld new hinge", crew: 2, hours: 1.5 }],
+        hours_low: 3,
+        hours_high: 4,
+        dollars_low: 300,
+        dollars_high: 500,
+        confidence: "high",
+        questions: ["Is the post plumb?"],
+      },
+      slot: "Morning",
+    });
+
+    await signIn(page);
+    await page.getByRole("button", { name: "Quote requests" }).click();
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    const makeQuote = page.getByRole("button", { name: "Make quote" });
+    await expect(makeQuote).toBeDisabled({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Save as customer" }).click();
+    await makeQuote.click();
+
+    // Two people for an hour and a half is three hours of labor. The website's
+    // own range sits beside the form, and stays off the customer's PDF.
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    const line = page.getByRole("group", { name: "Line item 1" });
+    await expect(line.getByLabel("Qty")).toHaveValue("3");
+    await expect(
+      line.getByLabel("Description of work / materials"),
+    ).toHaveValue("Weld new hinge");
+    await expect(page.getByText("Is the post plumb?")).toBeVisible();
+    const text = await downloadedText(page, /^TSWS-Q-/);
+    expect(text).toContain("Weld new hinge");
+    expect(text).not.toContain("Is the post plumb?");
+  });
+
   test("a half-typed date is refused in the app's own words", async ({
     page,
   }) => {
@@ -679,13 +816,16 @@ test.describe("jobs", () => {
 
     const name = uniqueName("JobDates");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Jobs" }).click();
-    await page.getByLabel("Business").selectOption({ label: name });
-    await page.getByLabel("Title").fill("Handrail");
+    await page.getByLabel("Job title").fill("Handrail");
+    await page
+      .getByLabel("Company or individual?")
+      .selectOption({ label: "An individual" });
+    await page
+      .getByLabel("Person", { exact: true })
+      .selectOption({ label: name });
     await page.getByRole("button", { name: "Start job" }).click();
     await page.getByRole("button", { name: "Edit job" }).click();
 
@@ -747,9 +887,7 @@ test.describe("on a phone", () => {
 
     const name = uniqueName("Phone");
     await openSection(page, "Customers");
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await openSection(page, "Invoices");
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -772,6 +910,32 @@ test.describe("on a phone", () => {
       () => document.documentElement.scrollWidth,
     );
     expect(scrollWidth).toBeLessThanOrEqual(390);
+  });
+
+  test("a job, its quote and its invoice all work at arm's length", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const company = uniqueName("Truck");
+    const fitsAcross = async () =>
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(390);
+
+    await openSection(page, "Jobs");
+    await fitsAcross();
+    await startCompanyJob(page, company, "Trailer hitch");
+    await fitsAcross();
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.getByLabel("Valid until")).toBeVisible({
+      timeout: 15_000,
+    });
+    await priceLineOne(page);
+    await fitsAcross();
+    await page.getByRole("button", { name: "Make invoice" }).click();
+    await expect(page.getByLabel("Due date")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".admin-sticky-total")).toContainText("$974.25");
+    await fitsAcross();
   });
 
   test("touch targets are big enough to hit", async ({ page }) => {
@@ -819,9 +983,7 @@ test.describe("accessibility", () => {
 
     const name = uniqueName("Axe");
     await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Save customer" }).click();
-    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+    await savePerson(page, name);
 
     await page.getByRole("button", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });

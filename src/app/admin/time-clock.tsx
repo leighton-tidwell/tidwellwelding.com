@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ConvexError, type Infer } from "convex/values";
+import type { Infer } from "convex/values";
 import { Fragment, useEffect, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
@@ -22,6 +22,7 @@ import {
   weekLabel,
 } from "../../../convex/lib/timesheet";
 import DateField, { useDateGate } from "./date-field";
+import { failureText } from "./failure-text";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
@@ -53,12 +54,6 @@ function hoursAndMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
-}
-
-function message(err: unknown): string {
-  return err instanceof ConvexError
-    ? String(err.data)
-    : "Something went wrong. Try again.";
 }
 
 /** Re-render once a minute so running totals tick without a refetch. */
@@ -151,7 +146,7 @@ function PunchCard({ token }: { token: string }) {
       await fn();
       setPick(null);
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     } finally {
       setBusy(false);
     }
@@ -451,7 +446,7 @@ function PersonWeek({
     try {
       await fn();
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 
@@ -697,7 +692,7 @@ function CloseShift({
       await close({ token, userId, endedAt, reason });
       setOpen(false);
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
   return (
@@ -783,7 +778,7 @@ function EditEntry({
       });
       onDone();
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 
@@ -880,7 +875,7 @@ function PayRates({
       await setRate({ token, userId, centsPerHour: cents, effectiveFrom });
       setDollars("");
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 

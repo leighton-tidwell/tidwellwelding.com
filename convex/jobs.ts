@@ -1,10 +1,6 @@
-import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  internalAction,
-  internalMutation,
   type MutationCtx,
   mutation,
   type QueryCtx,
@@ -21,21 +17,15 @@ import {
   statusOf,
 } from "./lib/access";
 import {
-  ensureBusinessForCustomer,
+  customerName,
+  loadCustomer,
   optionalText,
   requireText,
-} from "./lib/businesses";
+} from "./lib/customers";
 import { dayOf, requireDate, sameDay } from "./lib/dates";
-import { invoiceAmountsFor } from "./lib/financials";
+import { amountsFor } from "./lib/financials";
 import { jobStatusValidator } from "./lib/jobStatus";
-import {
-  type ChainStart,
-  collectChain,
-  customerOfChain,
-  insertJob,
-  statusFromChain,
-  titleFromChain,
-} from "./lib/jobs";
+import { insertJob } from "./lib/jobs";
 import { JOB_READ, type Permission } from "./lib/permissions";
 import { moveOffJob } from "./timeClock";
 
@@ -51,6 +41,12 @@ import { moveOffJob } from "./timeClock";
  */
 
 type Ctx = Pick<QueryCtx, "db">;
+
+/** Every job has a customer once the migration has run. Until then a job from
+ * before it is still listed, without a name. */
+async function customerOf(ctx: Ctx, job: Doc<"jobs">) {
+  return job.customerId ? await ctx.db.get(job.customerId) : null;
+}
 
 const nameOf = (user: Doc<"adminUsers"> | null) =>
   user ? (user.name ?? user.email) : null;
@@ -93,7 +89,6 @@ export const list = query({
     const rows = [];
     for (const job of jobs) {
       if (!(await inScope(ctx, access, { kind: "job", id: job._id }))) continue;
-      const business = await ctx.db.get(job.businessId);
       const manager = job.managerId ? await ctx.db.get(job.managerId) : null;
       const crew = [];
       for (const row of await openAssignments(ctx, job._id)) {
@@ -104,7 +99,7 @@ export const list = query({
         number: job.number,
         title: job.title,
         status: job.status,
-        businessName: business?.name ?? "(deleted business)",
+        customerName: customerName(await customerOf(ctx, job)),
         managerName: nameOf(manager),
         crew,
         siteAddress: job.siteAddress ?? null,
@@ -136,13 +131,12 @@ export const assignedTo = query({
       }
       const job = await ctx.db.get(row.jobId);
       if (!job) continue;
-      const business = await ctx.db.get(job.businessId);
       rows.push({
         _id: job._id,
         number: job.number,
         title: job.title,
         status: job.status,
-        businessName: business?.name ?? "(deleted business)",
+        customerName: customerName(await customerOf(ctx, job)),
         siteAddress: job.siteAddress ?? null,
         from: row.from,
       });
@@ -196,13 +190,13 @@ export const get = query({
       // Where the page may link or start records, by the rules of the
       // screens it would open.
       bill: has("financials.write"),
-      openQuote: has("quotes.inbox"),
+      openRequest: has("quotes.inbox"),
       openSlips: has("jobs.read.all") && has("jobs.write"),
-      // The business page leaves its money out for callers without it.
-      openBusiness: has("businesses.read"),
+      // The customer page leaves its money out for callers without it.
+      openCustomer: has("businesses.read"),
     };
 
-    const business = await ctx.db.get(job.businessId);
+    const customer = await customerOf(ctx, job);
     const manager = job.managerId ? await ctx.db.get(job.managerId) : null;
     const contactDoc = job.primaryContactId
       ? await ctx.db.get(job.primaryContactId)
@@ -222,10 +216,28 @@ export const get = query({
     }
     pastCrew.sort((a, b) => (b.to ?? 0) - (a.to ?? 0));
 
-    const quoteDoc = await ctx.db
-      .query("quotes")
+    const requestDoc = await ctx.db
+      .query("quoteRequests")
       .withIndex("by_job", (q) => q.eq("jobId", id))
       .first();
+
+    const quotes = can.money
+      ? (
+          await ctx.db
+            .query("shopQuotes")
+            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .collect()
+        )
+          .sort((a, b) => b.issuedAt - a.issuedAt)
+          .map((quote) => ({
+            _id: quote._id,
+            number: quote.number,
+            status: quote.status,
+            issuedAt: quote.issuedAt,
+            validUntil: quote.validUntil,
+            amounts: amountsFor(access, quote),
+          }))
+      : null;
 
     const invoiceDocs = await ctx.db
       .query("invoices")
@@ -239,7 +251,8 @@ export const get = query({
             number: invoice.number,
             status: invoice.status,
             issuedAt: invoice.issuedAt,
-            amounts: invoiceAmountsFor(access, invoice),
+            dueAt: invoice.dueAt,
+            amounts: amountsFor(access, invoice),
           }))
       : null;
 
@@ -273,7 +286,7 @@ export const get = query({
       ? (
           await ctx.db
             .query("contacts")
-            .withIndex("by_business", (q) => q.eq("businessId", job.businessId))
+            .withIndex("by_customer", (q) => q.eq("customerId", job.customerId))
             .collect()
         )
           .filter((c) => c.active || c._id === job.primaryContactId)
@@ -282,12 +295,8 @@ export const get = query({
 
     return {
       job,
-      business: business
-        ? {
-            _id: business._id,
-            name: business.name,
-            customerId: business.customerId,
-          }
+      customer: customer
+        ? { _id: customer._id, name: customerName(customer) }
         : null,
       manager: manager ? { _id: manager._id, name: nameOf(manager) } : null,
       contact: contactDoc
@@ -298,19 +307,29 @@ export const get = query({
             phone: contactDoc.phone ?? null,
             email: contactDoc.email ?? null,
           }
-        : null,
+        : customer?.kind === "individual"
+          ? // Working for one person: they are the contact.
+            {
+              _id: null,
+              name: customer.name,
+              title: null,
+              phone: customer.phone ?? null,
+              email: customer.email ?? null,
+            }
+          : null,
       contacts,
       crew,
       pastCrew,
-      quote: quoteDoc
+      request: requestDoc
         ? {
-            _id: quoteDoc._id,
-            requestId: quoteDoc.requestId,
-            jobType: quoteDoc.job.type,
-            jobDesc: quoteDoc.job.desc,
-            createdAt: quoteDoc.createdAt,
+            _id: requestDoc._id,
+            requestId: requestDoc.requestId,
+            jobType: requestDoc.job.type,
+            jobDesc: requestDoc.job.desc,
+            createdAt: requestDoc.createdAt,
           }
         : null,
+      quotes,
       invoices,
       packingSlips: slips
         .sort((a, b) => b.shippedAt - a.shippedAt)
@@ -374,13 +393,13 @@ async function assertManager(ctx: MutationCtx, id: Id<"adminUsers">) {
 
 async function assertContact(
   ctx: MutationCtx,
-  businessId: Id<"businesses">,
+  customerId: Id<"customers">,
   contactId: Id<"contacts">,
 ) {
   const contact = await ctx.db.get(contactId);
   if (!contact) throw new Error("That contact no longer exists");
-  if (contact.businessId !== businessId) {
-    throw new Error("That contact belongs to another business");
+  if (contact.customerId !== customerId) {
+    throw new Error("That contact belongs to another customer");
   }
   if (!contact.active) {
     throw new Error("Reactivate that contact before pinning them to a job");
@@ -392,7 +411,6 @@ const detailArgs = {
   scope: v.optional(v.string()),
   status: v.optional(jobStatusValidator),
   siteAddress: v.optional(v.string()),
-  po: v.optional(v.string()),
   startsAt: v.optional(v.union(v.number(), v.null())),
   dueAt: v.optional(v.union(v.number(), v.null())),
 };
@@ -432,29 +450,27 @@ function jobDates(
 export const create = mutation({
   args: {
     token: v.string(),
-    businessId: v.id("businesses"),
+    customerId: v.id("customers"),
     managerId: v.optional(v.id("adminUsers")),
     primaryContactId: v.optional(v.id("contacts")),
     ...detailArgs,
     title: v.string(),
   },
-  handler: async (ctx, { token, businessId, ...args }) => {
+  handler: async (ctx, { token, customerId, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
-    const business = await ctx.db.get(businessId);
-    if (!business) throw new Error("That business no longer exists");
+    const customer = await loadCustomer(ctx, customerId);
     if (args.managerId) await assertManager(ctx, args.managerId);
     if (args.primaryContactId) {
-      await assertContact(ctx, businessId, args.primaryContactId);
+      await assertContact(ctx, customerId, args.primaryContactId);
     }
     return await insertJob(ctx, {
-      businessId,
+      customerId,
       title: requireText(args.title, "job title"),
       scope: optionalText(args.scope),
       status: args.status ?? "lead",
       managerId: args.managerId,
-      primaryContactId: args.primaryContactId ?? business.primaryContactId,
+      primaryContactId: args.primaryContactId ?? customer.primaryContactId,
       siteAddress: optionalText(args.siteAddress),
-      po: optionalText(args.po),
       ...jobDates(args, {}),
       createdBy: user._id,
     });
@@ -485,7 +501,6 @@ export const update = mutation({
     if (args.status !== undefined) patch.status = args.status;
     if (args.siteAddress !== undefined)
       patch.siteAddress = optionalText(args.siteAddress);
-    if (args.po !== undefined) patch.po = optionalText(args.po);
     const dates = jobDates(args, job);
     if (args.startsAt !== undefined) patch.startsAt = dates.startsAt;
     if (args.dueAt !== undefined) patch.dueAt = dates.dueAt;
@@ -497,11 +512,12 @@ export const update = mutation({
       args.primaryContactId !== undefined &&
       args.primaryContactId !== job.primaryContactId
     ) {
-      await assertContact(ctx, job.businessId, args.primaryContactId);
+      if (!job.customerId) throw new Error("That job has no customer");
+      await assertContact(ctx, job.customerId, args.primaryContactId);
       patch.primaryContactId = args.primaryContactId;
       await ctx.db.insert("contactHistory", {
         subjectType: "job",
-        businessId: job.businessId,
+        customerId: job.customerId,
         jobId: id,
         fromContactId: job.primaryContactId,
         toContactId: args.primaryContactId,
@@ -553,124 +569,5 @@ export const unassign = mutation({
     });
     // Off the crew means no more time on the job, including time running now.
     await moveOffJob(ctx, row.userId, row.jobId);
-  },
-});
-
-/* ------------------------------------------------------------ backfill --- */
-
-const tableValidator = v.union(
-  v.literal("quotes"),
-  v.literal("invoices"),
-  v.literal("packingSlips"),
-);
-
-/** Join one record, and everything chained to it, to a job: the chain's job
- * if any member already has one, else a new one. Returns whether it made a
- * job. Writes only jobId, plus the business behind the customer if the
- * businesses backfill has not reached it yet; bill-tos are never touched. */
-async function joinChain(
-  ctx: MutationCtx,
-  start: ChainStart,
-): Promise<boolean> {
-  const chain = await collectChain(ctx, start);
-  const members = [...chain.quotes, ...chain.invoices, ...chain.slips];
-  let jobId = members.find((m) => m.jobId)?.jobId;
-  let created = false;
-  if (!jobId) {
-    const customerId = customerOfChain(chain);
-    const customer = customerId ? await ctx.db.get(customerId) : null;
-    // A request never saved to a customer is still an inbox lead.
-    if (!customer) return false;
-    const { id: businessId } = await ensureBusinessForCustomer(ctx, customer);
-    const business = await ctx.db.get(businessId);
-    jobId = await insertJob(ctx, {
-      businessId,
-      title: titleFromChain(chain),
-      status: statusFromChain(chain),
-      primaryContactId: business?.primaryContactId,
-      siteAddress: optionalText(chain.quotes[0]?.job.location),
-      po:
-        chain.invoices.map((i) => optionalText(i.jobPo)).find(Boolean) ??
-        chain.slips.map((s) => optionalText(s.poNumber)).find(Boolean),
-      createdAt: Math.min(...members.map((m) => m.createdAt)),
-    });
-    created = true;
-  }
-  for (const member of members) {
-    if (!member.jobId) await ctx.db.patch(member._id, { jobId });
-  }
-  return created;
-}
-
-/**
- * One-off migration: give every existing quote → invoice → packing slip chain
- * one job, and every record outside a chain a job of its own. A quote request
- * nobody saved as a customer gets none. Idempotent and paged, and safe in any
- * table order: a record that already has a job is skipped, and a chain whose
- * member has one joins it. Run all three tables to isDone, or use backfillAll:
- *   npx convex run jobs:backfillAll
- */
-export const backfillFromRecords = internalMutation({
-  args: { table: tableValidator, paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { table, paginationOpts }) => {
-    let created = 0;
-    let scanned = 0;
-    let isDone: boolean;
-    let continueCursor: string;
-    if (table === "quotes") {
-      const page = await ctx.db.query("quotes").paginate(paginationOpts);
-      ({ isDone, continueCursor } = page);
-      for (const doc of page.page) {
-        scanned++;
-        if (doc.jobId || !doc.customerId) continue;
-        if (await joinChain(ctx, { kind: "quote", doc })) created++;
-      }
-    } else if (table === "invoices") {
-      const page = await ctx.db.query("invoices").paginate(paginationOpts);
-      ({ isDone, continueCursor } = page);
-      for (const doc of page.page) {
-        scanned++;
-        if (doc.jobId) continue;
-        if (await joinChain(ctx, { kind: "invoice", doc })) created++;
-      }
-    } else {
-      const page = await ctx.db.query("packingSlips").paginate(paginationOpts);
-      ({ isDone, continueCursor } = page);
-      for (const doc of page.page) {
-        scanned++;
-        if (doc.jobId) continue;
-        if (await joinChain(ctx, { kind: "slip", doc })) created++;
-      }
-    }
-    return { created, scanned, isDone, continueCursor };
-  },
-});
-
-/** Runs backfillFromRecords over every table to the end, 50 rows a call, and
- * says how many jobs it made. */
-export const backfillAll = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ created: number; scanned: number }> => {
-    let created = 0;
-    let scanned = 0;
-    for (const table of ["quotes", "invoices", "packingSlips"] as const) {
-      let cursor: string | null = null;
-      for (;;) {
-        const page: {
-          created: number;
-          scanned: number;
-          isDone: boolean;
-          continueCursor: string;
-        } = await ctx.runMutation(internal.jobs.backfillFromRecords, {
-          table,
-          paginationOpts: { numItems: 50, cursor },
-        });
-        created += page.created;
-        scanned += page.scanned;
-        if (page.isDone) break;
-        cursor = page.continueCursor;
-      }
-    }
-    return { created, scanned };
   },
 });

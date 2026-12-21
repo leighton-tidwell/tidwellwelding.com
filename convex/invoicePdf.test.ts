@@ -10,8 +10,7 @@ import { countPages, extractText, extractTextRuns } from "./pdfText";
  */
 
 const CUSTOMER = {
-  name: "Bishop Fabrication",
-  company: "Bishop Fabrication LLC",
+  name: "Bishop Fabrication LLC",
   contact: "Dale Bishop",
   phone: "(972) 999-7505",
   email: "dale@bishopfab.com",
@@ -24,7 +23,7 @@ const REFERENCE: InvoicePdfInput = {
   number: "TSWS-082626",
   issuedAt: Date.UTC(2026, 7, 26, 17),
   dueAt: Date.UTC(2026, 8, 25, 17),
-  jobPo: "Dual Swing Gate",
+  job: { number: "TSWS-J-082626", title: "Dual Swing Gate" },
   customer: CUSTOMER,
   lineItems: [
     {
@@ -168,13 +167,14 @@ describe("the reference invoice", () => {
     for (const label of [
       "INVOICE",
       "BILL TO",
-      "CONTACT",
+      "ATTN",
       "PHONE",
       "EMAIL",
       "ADDRESS",
       "INVOICE #",
       "DATE",
-      "JOB / PO #",
+      "CUSTOMER PO #",
+      "JOB",
       "DUE DATE",
     ]) {
       expect(text, `missing label: ${label}`).toContain(label);
@@ -256,7 +256,7 @@ describe("long and awkward text", () => {
     // The part number must arrive as several short runs, not one long one.
     // (The footer's small print is legitimately long and full-width, so this
     // looks only at runs carrying the part number itself.)
-    const partRuns = runs.filter((r) => /ABCDEF|\d{6,}/.test(r));
+    const partRuns = runs.filter((r) => /ABCDEF|^\d{7,}/.test(r));
     expect(partRuns.length).toBeGreaterThan(1);
     for (const run of partRuns) {
       expect(run.length, `run too wide for the column: ${run}`).toBeLessThan(
@@ -311,7 +311,7 @@ describe("long and awkward text", () => {
             taxable: true,
           },
         ],
-        customer: { ...CUSTOMER, company: "Fabricación Zürich" },
+        customer: { ...CUSTOMER, name: "Fabricación Zürich" },
       }),
     );
 
@@ -323,8 +323,7 @@ describe("long and awkward text", () => {
       ...REFERENCE,
       customer: {
         ...CUSTOMER,
-        company:
-          "Bishop Fabrication and Structural Steel Erection Services of North Central Texas LLC",
+        name: "Bishop Fabrication and Structural Steel Erection Services of North Central Texas LLC",
       },
     });
 
@@ -343,7 +342,6 @@ describe("long and awkward text", () => {
         ...REFERENCE,
         customer: {
           name: "Surecrete LLC",
-          company: "Surecrete LLC",
           contact: "Controller",
           phone: "4698868696",
           email,

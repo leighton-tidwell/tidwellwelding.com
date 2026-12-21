@@ -3,7 +3,6 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { LEGAL_NAME } from "../src/lib/business";
 import { formatPhone } from "./emailTemplates";
-import type { InvoiceDocumentKind } from "./invoiceKind";
 import {
   computeInvoiceTotals,
   formatMoney,
@@ -40,20 +39,17 @@ import {
 export type { InvoiceLine };
 
 export type InvoicePdfInput = {
-  /**
-   * Heading, number label and the name of the date under them. Required, so a
-   * new caller cannot print a draft as an invoice by leaving it out.
-   */
-  kind: InvoiceDocumentKind;
+  /** Heading, number label and the name of the date under them. */
+  kind: "quote" | "invoice";
   number: string;
   issuedAt: number;
   dueAt?: number;
   /** Printed on a quote only, in place of the due date. */
   validUntil?: number;
-  jobPo?: string;
+  customerPo?: string;
+  job?: { number: string; title: string };
   customer: {
     name: string;
-    company?: string;
     contact?: string;
     email?: string;
     phone?: string;
@@ -143,23 +139,23 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const isQuote = input.kind === "quote";
   const title = isQuote ? "QUOTE" : "INVOICE";
   // Nothing is owed on a quote, so in place of the due date it says how long
-  // the price holds. That date is picked at download and is not the due date.
+  // the price holds.
   const dateLabel = isQuote ? "VALID UNTIL" : "DUE DATE";
   const dateValue = isQuote ? input.validUntil : input.dueAt;
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
-    ["BILL TO", customer.company ?? customer.name],
+    ["BILL TO", customer.name],
     // Blank rather than echoing the company: this row names a person, and
     // repeating the business name reads as a data-entry mistake.
-    ["CONTACT", customer.contact ?? ""],
+    ["ATTN", customer.contact ?? ""],
     ["PHONE", customer.phone ? formatPhone(customer.phone) : ""],
     ["EMAIL", emailLines],
   ];
   const rightFields: Array<[string, string]> = [
     [`${title} #`, input.number],
     ["DATE", formatDate(input.issuedAt)],
-    ["JOB / PO #", input.jobPo ?? ""],
+    ["CUSTOMER PO #", input.customerPo ?? ""],
     // Blank when unset, like the other cells; the grid keeps four rows a side.
     [dateLabel, dateValue === undefined ? "" : formatDate(dateValue)],
   ];
@@ -196,6 +192,14 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               </View>
             );
           })}
+          {input.job && (
+            <View style={base.metaRow}>
+              <MetaLine
+                label="JOB"
+                value={`${input.job.number}, ${input.job.title}`}
+              />
+            </View>
+          )}
           <View style={base.metaRow}>
             <MetaLine label="ADDRESS" value={customer.address ?? ""} />
           </View>

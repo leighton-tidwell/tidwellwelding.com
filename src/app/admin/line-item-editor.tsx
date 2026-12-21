@@ -148,7 +148,7 @@ export default function LineItemEditor({
                 size="sm"
                 disabled={lines.length <= 1}
                 onClick={() => onChange(lines.filter((_, i) => i !== index))}
-                aria-label={`Remove line ${index + 1}`}
+                ariaLabel={`Remove line ${index + 1}`}
               >
                 <Icon name="x" /> Remove
               </Button>

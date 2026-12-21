@@ -30,11 +30,11 @@ export type QuoteEstimate = {
   questions: string[];
 };
 
-/** The quote's two outward links, as the server reports them. Null means the
+/** The request's two outward links, as the server reports them. Null means the
  * step has not happened — or that the linked row was deleted, which reads the
  * same way here: there is nothing to open. */
-export type QuoteCustomerLink = { _id: string; name: string };
-export type QuoteInvoiceLink = {
+export type RequestCustomerLink = { _id: string; name: string };
+export type RequestQuoteLink = {
   _id: string;
   number: string;
   status: string;
@@ -43,24 +43,24 @@ export type QuoteInvoiceLink = {
 /**
  * What the operator can do with a request, handed in rather than queried so
  * this stays a presentational component. Omit it and the card still shows what
- * the quote is linked to, just without the buttons.
+ * the request is linked to, just without the buttons.
  */
-export type QuoteLinkActions = {
+export type RequestActions = {
   onCreateCustomer: () => void;
-  onCreateInvoice: () => void;
+  onCreateQuote: () => void;
   onOpenCustomer: (id: string) => void;
-  onOpenInvoice: (id: string) => void;
+  onOpenQuote: (id: string) => void;
   /** A mutation is in flight; the buttons go quiet so it cannot double-fire. */
   busy?: boolean;
   error?: string;
-  /** Someone with this quote's name is already in the customer book, so the
+  /** Someone with this request's name is already in the customer book, so the
    * operator has to say whether it is the same person. */
   nameConflict?: { customerId: string; customerName: string } | null;
   onLinkExistingCustomer?: () => void;
   onCreateSeparateCustomer?: () => void;
 };
 
-export type QuoteDetailData = {
+export type RequestDetailData = {
   requestId: string;
   name: string;
   company?: string;
@@ -83,8 +83,8 @@ export type QuoteDetailData = {
   slot: string;
   status: string;
   createdAt: number;
-  customer: QuoteCustomerLink | null;
-  invoice: QuoteInvoiceLink | null;
+  customer: RequestCustomerLink | null;
+  quote: RequestQuoteLink | null;
 };
 
 /** Human size for the attachment rows. Bytes are what storage reports. */
@@ -107,7 +107,7 @@ function Field({ label, value }: { label: string; value: string }) {
 /** Only the details the customer actually filled in, in the order the form
  * asks for them. Blank optional answers are left out rather than printed as
  * empty rows — a short request should read short, not full of holes. */
-function jobFields(job: QuoteDetailData["job"]): [string, string][] {
+function jobFields(job: RequestDetailData["job"]): [string, string][] {
   const rows: [string, string][] = [["Job type", job.type]];
   const optional: [string, string | undefined][] = [
     ["Material", job.material],
@@ -125,16 +125,16 @@ function jobFields(job: QuoteDetailData["job"]): [string, string][] {
 }
 
 /**
- * Where a request stops being an inbox item. Shows what the quote has already
+ * Where a request stops being an inbox item. Shows what the request has already
  * been turned into, and offers the step that has not happened yet — a customer
- * first, because an invoice needs somebody to bill.
+ * first, because a quote needs somebody to send it to.
  */
 function WorkCard({
-  quote,
+  request,
   actions,
 }: {
-  quote: QuoteDetailData;
-  actions?: QuoteLinkActions;
+  request: RequestDetailData;
+  actions?: RequestActions;
 }) {
   const conflict = actions?.nameConflict ?? null;
   const busy = actions?.busy === true;
@@ -152,37 +152,37 @@ function WorkCard({
         <div className="admin-field">
           <span className="admin-field__label">Customer</span>
           <span className="admin-field__value">
-            {quote.customer === null ? (
+            {request.customer === null ? (
               "Not saved yet"
             ) : actions === undefined ? (
-              quote.customer.name
+              request.customer.name
             ) : (
               <button
                 type="button"
                 className="admin-linkish"
                 onClick={() =>
-                  actions.onOpenCustomer(quote.customer?._id ?? "")
+                  actions.onOpenCustomer(request.customer?._id ?? "")
                 }
               >
-                {quote.customer.name}
+                {request.customer.name}
               </button>
             )}
           </span>
         </div>
         <div className="admin-field">
-          <span className="admin-field__label">Invoice</span>
+          <span className="admin-field__label">Quote</span>
           <span className="admin-field__value">
-            {quote.invoice === null ? (
-              "None raised yet"
+            {request.quote === null ? (
+              "None made yet"
             ) : actions === undefined ? (
-              quote.invoice.number
+              request.quote.number
             ) : (
               <button
                 type="button"
                 className="admin-linkish"
-                onClick={() => actions.onOpenInvoice(quote.invoice?._id ?? "")}
+                onClick={() => actions.onOpenQuote(request.quote?._id ?? "")}
               >
-                {quote.invoice.number}
+                {request.quote.number}
               </button>
             )}
           </span>
@@ -193,7 +193,7 @@ function WorkCard({
         <>
           <p className="admin-note">
             A customer called {conflict.customerName} is already saved. Same
-            person, or a different one with the same name?
+            customer, or a different one with the same name?
           </p>
           <div className="admin-actions">
             <Button
@@ -201,7 +201,7 @@ function WorkCard({
               disabled={busy}
               onClick={() => actions?.onLinkExistingCustomer?.()}
             >
-              <Icon name="user" /> Same person — link them
+              <Icon name="user" /> Same customer, link them
             </Button>
             <Button
               variant="secondary"
@@ -209,13 +209,14 @@ function WorkCard({
               disabled={busy}
               onClick={() => actions?.onCreateSeparateCustomer?.()}
             >
-              <Icon name="plus" /> Different — save a separate one
+              <Icon name="plus" /> Different, save a separate one
             </Button>
           </div>
         </>
-      ) : actions !== undefined ? (
+      ) : actions !== undefined &&
+        (request.customer === null || request.quote === null) ? (
         <div className="admin-actions">
-          {quote.customer === null ? (
+          {request.customer === null ? (
             <Button
               size="sm"
               disabled={busy}
@@ -224,23 +225,24 @@ function WorkCard({
               <Icon name="user" /> Save as customer
             </Button>
           ) : null}
-          {quote.invoice === null ? (
+          {request.quote === null ? (
             <Button
-              variant={quote.customer === null ? "secondary" : "primary"}
+              variant={request.customer === null ? "secondary" : "primary"}
               size="sm"
-              disabled={busy || quote.customer === null}
-              onClick={actions.onCreateInvoice}
+              disabled={busy || request.customer === null}
+              onClick={actions.onCreateQuote}
             >
-              <Icon name="file-text" /> Create invoice
+              <Icon name="file-text" /> Make quote
             </Button>
           ) : null}
         </div>
       ) : null}
 
-      {quote.customer === null && conflict === null ? (
+      {request.customer === null && conflict === null ? (
         <p className="admin-note">
-          An invoice needs somebody to bill, so save the customer first. The
-          estimate&rsquo;s tasks and hours come across as hourly lines.
+          A quote needs somebody to send it to, so save the customer first. The
+          estimate&rsquo;s tasks and hours come across as hourly lines for you
+          to check.
         </p>
       ) : null}
 
@@ -253,75 +255,75 @@ function WorkCard({
   );
 }
 
-export default function QuoteDetail({
-  quote,
+export default function RequestDetail({
+  request,
   onBack,
   actions,
 }: {
-  quote: QuoteDetailData;
+  request: RequestDetailData;
   onBack: () => void;
-  actions?: QuoteLinkActions;
+  actions?: RequestActions;
 }) {
-  const contact = [quote.company, quote.phone, quote.email]
+  const contact = [request.company, request.phone, request.email]
     .filter(Boolean)
     .join(" · ");
   // Names the browser listed at submit time that have no stored blob. Quotes
   // taken before #17 are all of these; a newer row normally has none.
-  const storedNames = new Set(quote.files.map((file) => file.name));
-  const unstoredNames = (quote.job.photoNames ?? []).filter(
+  const storedNames = new Set(request.files.map((file) => file.name));
+  const unstoredNames = (request.job.photoNames ?? []).filter(
     (name) => !storedNames.has(name),
   );
 
   return (
     <>
       <PageHeader
-        back={{ label: "All quotes", onClick: onBack }}
-        title={quote.requestId}
-        meta={`${quote.job.type} · ${quote.name}`}
+        back={{ label: "All quote requests", onClick: onBack }}
+        title={request.requestId}
+        meta={`${request.job.type} · ${request.name}`}
       />
 
       <TitleBlock
         label="Request particulars"
         cells={[
-          { label: "From", value: quote.name },
+          { label: "From", value: request.name },
           ...(contact
             ? [{ label: "Contact", value: contact, wide: true }]
             : []),
-          { label: "Callback", value: quote.slot },
+          { label: "Callback", value: request.slot },
           {
             label: "Came in",
-            value: `${formatDay(quote.createdAt)}, ${new Date(
-              quote.createdAt,
+            value: `${formatDay(request.createdAt)}, ${new Date(
+              request.createdAt,
             ).toLocaleTimeString("en-US", {
               timeZone: SHOP_TIME_ZONE,
               hour: "numeric",
               minute: "2-digit",
             })}`,
           },
-          { label: "Status", value: <StatusMark status={quote.status} /> },
+          { label: "Status", value: <StatusMark status={request.status} /> },
         ]}
       />
 
       <div className="adm-split adm-split--editor">
         <div className="adm-split__main">
           <div className="admin-card">
-            <h2 className="admin-card__title">Get back to {quote.name}</h2>
+            <h2 className="admin-card__title">Get back to {request.name}</h2>
             <div className="admin-actions admin-actions--flush">
               {/* Digits only: a tel: href with the display formatting in it is
               not reliably dialable. */}
               <Button
                 variant="secondary"
                 size="sm"
-                href={`tel:${quote.phone.replace(/\D/g, "")}`}
+                href={`tel:${request.phone.replace(/\D/g, "")}`}
               >
-                <Icon name="phone" /> Call {quote.phone}
+                <Icon name="phone" /> Call {request.phone}
               </Button>
-              {quote.email ? (
+              {request.email ? (
                 <Button
                   variant="secondary"
                   size="sm"
-                  href={`mailto:${quote.email}?subject=${encodeURIComponent(
-                    `Your quote request ${quote.requestId}`,
+                  href={`mailto:${request.email}?subject=${encodeURIComponent(
+                    `Your quote request ${request.requestId}`,
                   )}`}
                 >
                   <Icon name="mail" /> Email back
@@ -332,9 +334,9 @@ export default function QuoteDetail({
 
           <div className="admin-card">
             <h2 className="admin-card__title">The job</h2>
-            <p className="admin-quote-desc">{quote.job.desc}</p>
+            <p className="admin-quote-desc">{request.job.desc}</p>
             <div className="admin-fields">
-              {jobFields(quote.job).map(([label, value]) => (
+              {jobFields(request.job).map(([label, value]) => (
                 <Field key={label} label={label} value={value} />
               ))}
             </div>
@@ -342,7 +344,7 @@ export default function QuoteDetail({
 
           <div className="admin-card">
             <h2 className="admin-card__title">Draft estimate</h2>
-            {quote.estimate === null ? (
+            {request.estimate === null ? (
               <p className="admin-note">
                 No AI draft was saved with this request. Price it from the job
                 details above.
@@ -351,20 +353,22 @@ export default function QuoteDetail({
               <>
                 <div className="admin-estimate">
                   <p className="admin-quote-range">
-                    {formatMoney(quote.estimate.dollarsLow * 100)} –{" "}
-                    {formatMoney(quote.estimate.dollarsHigh * 100)}
+                    {formatMoney(request.estimate.dollarsLow * 100)} –{" "}
+                    {formatMoney(request.estimate.dollarsHigh * 100)}
                   </p>
                   <span className="adm-tag">
-                    {quote.estimate.confidence} confidence
+                    {request.estimate.confidence} confidence
                   </span>
                 </div>
-                <p className="admin-estimate__title">{quote.estimate.title}</p>
+                <p className="admin-estimate__title">
+                  {request.estimate.title}
+                </p>
                 <p className="admin-note">
-                  {quote.estimate.hoursLow}–{quote.estimate.hoursHigh} hours ·{" "}
-                  {quote.estimate.summary}
+                  {request.estimate.hoursLow}–{request.estimate.hoursHigh} hours
+                  · {request.estimate.summary}
                 </p>
                 <ul className="admin-quote-lines">
-                  {quote.estimate.lineItems.map((line) => (
+                  {request.estimate.lineItems.map((line) => (
                     <li key={line.task}>
                       <span>{line.task}</span>
                       <span className="admin-row__amount">
@@ -373,11 +377,11 @@ export default function QuoteDetail({
                     </li>
                   ))}
                 </ul>
-                {quote.estimate.questions.length > 0 ? (
+                {request.estimate.questions.length > 0 ? (
                   <>
                     <h3 className="admin-card__title">Worth asking</h3>
                     <ul className="admin-quote-lines">
-                      {quote.estimate.questions.map((question) => (
+                      {request.estimate.questions.map((question) => (
                         <li key={question}>{question}</li>
                       ))}
                     </ul>
@@ -389,7 +393,7 @@ export default function QuoteDetail({
 
           <div className="admin-card">
             <h2 className="admin-card__title">Files</h2>
-            {quote.files.length === 0 ? (
+            {request.files.length === 0 ? (
               <p className="admin-note">
                 {unstoredNames.length > 0
                   ? `This request listed ${unstoredNames.join(", ")}, but it came in before the site kept uploaded files. Ask for them again if you need them.`
@@ -397,7 +401,7 @@ export default function QuoteDetail({
               </p>
             ) : (
               <div className="admin-files">
-                {quote.files.map((file) => (
+                {request.files.map((file) => (
                   <div className="admin-file" key={file.name}>
                     <span className="admin-file__main">
                       <span className="admin-row__title">
@@ -431,14 +435,14 @@ export default function QuoteDetail({
                 ))}
               </div>
             )}
-            {quote.files.length > 0 && unstoredNames.length > 0 ? (
+            {request.files.length > 0 && unstoredNames.length > 0 ? (
               <p className="admin-note">
                 Also listed, but not stored: {unstoredNames.join(", ")}.
               </p>
             ) : null}
           </div>
         </div>
-        <WorkCard quote={quote} actions={actions} />
+        <WorkCard request={request} actions={actions} />
       </div>
     </>
   );

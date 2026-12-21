@@ -14,7 +14,7 @@ import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
 export type SectionId =
   | "today"
   | "jobs"
-  | "businesses"
+  | "requests"
   | "quotes"
   | "invoices"
   | "slips"
@@ -66,20 +66,20 @@ export const SECTIONS: readonly Section[] = [
     needsAny: JOB_READ,
   },
   {
-    id: "businesses",
-    label: "Businesses",
-    icon: "building",
-    group: "contacts",
-    ready: false,
-    needs: ["businesses.read"],
-  },
-  {
-    id: "quotes",
-    label: "Quotes",
+    id: "requests",
+    label: "Quote requests",
     icon: "inbox",
     group: "work",
     ready: true,
     needs: ["quotes.inbox"],
+  },
+  {
+    id: "quotes",
+    label: "Quotes",
+    icon: "file-text",
+    group: "billing",
+    ready: true,
+    needs: ["financials.read"],
   },
   {
     id: "invoices",
@@ -98,16 +98,14 @@ export const SECTIONS: readonly Section[] = [
     // The screen is mostly a creation form, so reading alone isn't enough.
     needs: ["jobs.read.all", "jobs.write"],
   },
-  // Each customer opens its business page (docs/admin-rbac-jobs.md, PR 2).
-  // Retire this slot when the Businesses list replaces it, not alongside.
   {
     id: "customers",
     label: "Customers",
     icon: "book-user",
     group: "contacts",
     ready: true,
-    // The business page leaves out invoices and totals without
-    // financials.read, so reading businesses is enough.
+    // The customer page leaves out quotes, invoices and totals without
+    // financials.read, so reading customers is enough.
     needs: ["businesses.read"],
   },
   {
