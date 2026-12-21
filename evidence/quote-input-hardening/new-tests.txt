@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /Users/leightontidwell/OpenBot/Agents/agent-a61dc52b-e521-4e7f-8e20-cfb9955d59a4/worktrees/tw-sec-quote
+
+
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Start at  22:57:40
+   Duration  477ms (environment 79%, setup 16%, import 1%, transform 1%, tests 1%, worker 1%)
+
