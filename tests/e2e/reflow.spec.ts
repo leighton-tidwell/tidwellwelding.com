@@ -50,3 +50,58 @@ test("no horizontal overflow on any public route at 390px", async ({
     ).toBeLessThanOrEqual(clientWidth);
   }
 });
+
+test.describe("on a touch screen", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  // iOS Safari zooms the page in when a field under 16px takes focus and
+  // leaves it zoomed, which is what makes a phone page pan sideways even
+  // when nothing overflows. Chromium cannot reproduce the zoom itself, so
+  // this pins its cause: the size of every field a visitor can type in.
+  const fieldSizes = (page: import("@playwright/test").Page, scope: string) =>
+    page
+      .locator(`${scope} :is(input, select, textarea)`)
+      .evaluateAll((fields) =>
+        fields
+          .filter(
+            (field) =>
+              !["hidden", "checkbox", "radio", "file"].includes(
+                (field as HTMLInputElement).type,
+              ),
+          )
+          .map((field) => ({
+            label:
+              (field as HTMLInputElement).labels?.[0]?.textContent?.trim() ||
+              field.getAttribute("aria-label") ||
+              field.tagName,
+            px: Number.parseFloat(getComputedStyle(field).fontSize),
+          })),
+      );
+
+  test("quote form fields are at least 16px", async ({ page }) => {
+    await page.goto("/quote", { waitUntil: "load", timeout: 60_000 });
+
+    const sizes = await fieldSizes(page, "main");
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const { label, px } of sizes) {
+      expect(px, `${label} is under 16px`).toBeGreaterThanOrEqual(16);
+    }
+  });
+
+  test("the chat box is at least 16px", async ({ page }) => {
+    await page.goto("/", { waitUntil: "load", timeout: 60_000 });
+    await page.getByRole("button", { name: "Ask the shop" }).click();
+    const panel = page.getByRole("dialog", { name: "Ask the shop" });
+    await expect(panel.getByLabel("Ask a question")).toBeVisible();
+
+    const sizes = await fieldSizes(page, '[role="dialog"]');
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const { label, px } of sizes) {
+      expect(px, `${label} is under 16px`).toBeGreaterThanOrEqual(16);
+    }
+  });
+});

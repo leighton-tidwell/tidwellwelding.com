@@ -299,6 +299,8 @@ const FAQBOT_CSS = `
 .faqbot-busy{font-family:var(--font-mono,"IBM Plex Mono",monospace);font-size:10px;letter-spacing:0.16em;text-transform:uppercase;color:rgba(255,255,255,.55)}
 .faqbot-inputrow{display:flex;gap:8px;padding:12px;border-top:1px solid rgba(255,255,255,.1)}
 .faqbot-input{flex:1;min-width:0;background:#131518;border:1px solid rgba(255,255,255,.40);border-bottom:2px solid rgba(255,255,255,.40);border-radius:0;color:#eef0f1;font-family:var(--font-body,Archivo,sans-serif);font-size:14px;padding:10px 12px;outline:none}
+/* 16px on touch screens, or iOS Safari zooms the page in on focus and leaves it panning sideways. */
+@media (any-pointer:coarse){.faqbot-input{font-size:16px}}
 .faqbot-input:focus{border-bottom-color:#c90314}
 .faqbot-input::placeholder{color:rgba(238,240,241,.6)}
 .faqbot-send{background:linear-gradient(180deg,#e2101f 0%,#a00210 100%);border:none;color:#ffffff;padding:0 16px;cursor:pointer;font-family:var(--font-mono,"IBM Plex Mono",monospace);font-size:11px;letter-spacing:0.14em;text-transform:uppercase;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}

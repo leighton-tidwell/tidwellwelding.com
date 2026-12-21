@@ -1113,6 +1113,16 @@
     height: var(--control-h-lg);
     font-size: var(--text-base);
   }
+  /* iOS Safari zooms the page in when a field under 16px takes focus, and
+     leaves it zoomed, so the whole page then pans sideways. Any touch screen
+     (an iPad with a keyboard reports a fine primary pointer) gets 16px text in
+     every field; mouse-only users keep the tighter scale. */
+  @media (any-pointer: coarse) {
+    .tsws-control__input,
+    .tsws-control--sm .tsws-control__input {
+      font-size: 16px;
+    }
+  }
   /* select */
   .tsws-select {
     appearance: none;
