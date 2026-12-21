@@ -1,6 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { TIKTOK_URL } from "@/lib/business";
 import TikTokEmbeds from "./tiktok-embeds";
 
 // The shared setup (tests/setup/ui.ts) stubs IntersectionObserver with one
@@ -68,7 +69,7 @@ describe("TikTok tiles on /work", () => {
       const id = frame.getAttribute("src")?.match(/player\/v1\/(\d+)/)?.[1];
       expect(frame.getAttribute("title")).toMatch(/TikTok video$/);
       expect(links[index]?.getAttribute("href")).toBe(
-        `https://www.tiktok.com/@__tdaddy__/video/${id}`,
+        `${TIKTOK_URL}/video/${id}`,
       );
     });
   });

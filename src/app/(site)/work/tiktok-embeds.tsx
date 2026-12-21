@@ -2,10 +2,12 @@
 
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
+import { TIKTOK_URL } from "@/lib/business";
 
-// Real TikTok players on purpose: viewers can play, like, comment, and
-// follow @__tdaddy__ from the card. Each tile is TikTok's own player page in
-// an iframe, mounted lazily so it never touches the LCP path.
+// Real TikTok players on purpose: viewers play the clip on the card, and the
+// player's Like, Comment, Share and profile links open the post on TikTok in
+// a new tab. Each tile is TikTok's own player page in an iframe, mounted
+// lazily so it never touches the LCP path.
 //
 // We frame the player directly instead of loading TikTok's embed.js: that
 // script fetches a second file from a TikTok CDN path that began returning
@@ -17,10 +19,10 @@ const EMBEDS = [
   { id: "7343271323164069166", title: "Back at it on some 12 in" },
 ] as const;
 
+// rel=0 asks the player not to line up other accounts' videos when ours ends.
 const playerUrl = (id: string) =>
-  `https://www.tiktok.com/player/v1/${id}?description=1&music_info=1`;
-const postUrl = (id: string) =>
-  `https://www.tiktok.com/@__tdaddy__/video/${id}`;
+  `https://www.tiktok.com/player/v1/${id}?description=1&music_info=1&rel=0`;
+const postUrl = (id: string) => `${TIKTOK_URL}/video/${id}`;
 
 // The least the player needs: its own scripts and cookies, and new tabs for
 // the Like / Comment / Share links. No top-navigation and no forms, so the
@@ -42,6 +44,16 @@ const plateStyle: CSSProperties = {
   alignItems: "center",
   gap: 10,
   minHeight: 620,
+};
+
+// One box for the placeholder and the player, so nothing below the row moves
+// when the players mount.
+const tileStyle: CSSProperties = {
+  maxWidth: 325,
+  minWidth: "min(288px, 100%)",
+  width: "100%",
+  aspectRatio: "9 / 16",
+  background: "#050505",
 };
 
 export default function TikTokEmbeds() {
@@ -88,47 +100,20 @@ export default function TikTokEmbeds() {
       {EMBEDS.map((e) => (
         <div key={e.id} className="tt-plate" style={plateStyle}>
           {mounted ? (
-            <>
-              <iframe
-                src={playerUrl(e.id)}
-                title={`${e.title} — TikTok video`}
-                sandbox={PLAYER_SANDBOX}
-                allow="encrypted-media; fullscreen; picture-in-picture"
-                referrerPolicy="strict-origin-when-cross-origin"
-                style={{
-                  maxWidth: 325,
-                  minWidth: "min(288px, 100%)",
-                  width: "100%",
-                  aspectRatio: "9 / 16",
-                  border: 0,
-                  display: "block",
-                  background: "#050505",
-                }}
-              />
-              {/* Still reaches the post if TikTok is blocked or slow. */}
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={postUrl(e.id)}
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: 12,
-                  letterSpacing: "0.12em",
-                  textTransform: "uppercase",
-                  color: "rgba(255,255,255,.6)",
-                }}
-              >
-                {e.title} — watch on TikTok
-              </a>
-            </>
+            <iframe
+              src={playerUrl(e.id)}
+              title={`${e.title} — TikTok video`}
+              sandbox={PLAYER_SANDBOX}
+              allow="encrypted-media; fullscreen; picture-in-picture"
+              referrerPolicy="strict-origin-when-cross-origin"
+              loading="lazy"
+              style={{ ...tileStyle, border: 0, display: "block" }}
+            />
           ) : (
             <div
               aria-hidden="true"
               style={{
-                width: "100%",
-                maxWidth: 325,
-                flex: 1,
-                background: "#050505",
+                ...tileStyle,
                 display: "grid",
                 placeItems: "center",
                 fontFamily: "var(--font-mono)",
@@ -141,6 +126,22 @@ export default function TikTokEmbeds() {
               Loading the feed…
             </div>
           )}
+          {/* Always there, so the post is reachable before the player
+              mounts and when TikTok is blocked or slow. */}
+          <a
+            target="_blank"
+            rel="noopener noreferrer"
+            href={postUrl(e.id)}
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 12,
+              letterSpacing: "0.12em",
+              textTransform: "uppercase",
+              color: "rgba(255,255,255,.6)",
+            }}
+          >
+            {e.title} — watch on TikTok
+          </a>
         </div>
       ))}
     </div>
