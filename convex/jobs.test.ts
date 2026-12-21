@@ -232,6 +232,38 @@ describe("who sees which jobs", () => {
     );
   });
 
+  test("what the customer wrote in and who dealt with them before stay in the office", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("quoteRequests", {
+        requestId: "Q-1",
+        name: "Tom Keller",
+        phone: "8175550110",
+        job: { type: "Repair", desc: "Quoted lower elsewhere" },
+        slot: "am",
+        status: "converted",
+        jobId: s.crewed,
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("contactHistory", {
+        subjectType: "job",
+        jobId: s.crewed,
+        changedAt: Date.now(),
+        changedBy: s.owner.id,
+      });
+    });
+    const page = (token: string) =>
+      t.query(api.jobs.get, { token, id: s.crewed });
+
+    const worker = await page(s.employee.token);
+    expect(worker?.request).toBeNull();
+    expect(worker?.contactHistory).toEqual([]);
+    const manager = await page(s.manager.token);
+    expect(manager?.request?.jobDesc).toBe("Quoted lower elsewhere");
+    expect(manager?.contactHistory).toHaveLength(1);
+  });
+
   test("an employee's job page has the site contact and slips but no dollars", async () => {
     const t = setup();
     const s = await shop(t);

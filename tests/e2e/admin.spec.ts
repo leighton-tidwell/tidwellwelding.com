@@ -977,33 +977,37 @@ test.describe("time clock", () => {
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("button", { name: "Time clock" }).click();
-    // Last week's Saturday: finished, and clear of the seed's weekday shifts.
+    await page.getByRole("button", { name: "Time", exact: true }).click();
+    // Two weeks back: the seed approves last week, and that locks it.
+    await page.getByRole("button", { name: "Previous week" }).click();
     await page.getByRole("button", { name: "Previous week" }).click();
     await page.getByRole("button", { name: /^Sam Ortega/ }).click();
     const sheet = page.getByRole("region", { name: "Week detail" });
     await sheet.getByRole("button", { name: "Add hours" }).click();
 
     const { year, month, day } = shopWallTime(
-      shopWeekStart(shopWeekStart(Date.now()) - 1) + 5.5 * 86_400_000,
+      shopWeekStart(shopWeekStart(Date.now()) - 7.5 * 86_400_000) +
+        5.5 * 86_400_000,
     );
     const two = (n: number) => String(n).padStart(2, "0");
     const saturday = `${year}-${two(month)}-${two(day)}`;
-    await sheet.getByLabel("Start").fill(`${saturday}T08:00`);
-    await sheet.getByLabel("End").fill(`${saturday}T10:30`);
+    await sheet.getByLabel("Start", { exact: true }).fill(`${saturday}T08:00`);
+    await sheet.getByLabel("End", { exact: true }).fill(`${saturday}T10:30`);
     const job = sheet.getByRole("option", { name: /Mezzanine stair/ });
     await sheet
       .getByLabel("Worked on")
       .selectOption((await job.getAttribute("value")) ?? "");
+    // Its own words each run, so an earlier run's trail can't pass for this one.
+    const added = `Phone was dead ${Date.now()}`;
+    const removed = `Wrong person ${Date.now()}`;
     // No reason, no change.
     const save = sheet.getByRole("button", { name: "Add hours" });
     await expect(save).toBeDisabled();
-    await sheet.getByLabel("Reason for adding hours").fill("Phone was dead");
+    await sheet.getByLabel("Reason for adding hours").fill(added);
     await save.click();
-    const added = sheet.getByRole("listitem").filter({ hasText: "Added Sat" });
-    await expect(added.first()).toContainText("Reason: Phone was dead", {
-      timeout: 15_000,
-    });
+    const trail = (reason: string) =>
+      sheet.getByRole("listitem").filter({ hasText: `Reason: ${reason}` });
+    await expect(trail(added)).toContainText("Added Sat", { timeout: 15_000 });
 
     const axe = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -1015,11 +1019,11 @@ test.describe("time clock", () => {
       .filter({ hasText: "8:00 AM" })
       .getByRole("button", { name: "Edit" })
       .click();
-    await sheet.getByLabel("Reason for the change").fill("Wrong person");
+    await sheet.getByLabel("Reason for the change").fill(removed);
     await sheet.getByRole("button", { name: "Remove entry" }).click();
-    await expect(
-      sheet.getByRole("listitem").filter({ hasText: "Removed Sat" }).first(),
-    ).toContainText("Reason: Wrong person", { timeout: 15_000 });
+    await expect(trail(removed)).toContainText("Removed Sat", {
+      timeout: 15_000,
+    });
   });
 });
 
