@@ -455,7 +455,6 @@ export function JobDetail({
           before the scope and crew; from 1100px the grid puts it beside. */}
       <div className="adm-split">
         <ContactCard
-          token={token}
           page={page}
           canEdit={can.edit && !editing}
           onEdit={() => setEditing(true)}
@@ -483,6 +482,7 @@ export function JobDetail({
           </section>
 
           <CrewCard token={token} page={page} />
+          <JobHours token={token} jobId={job._id} />
 
           {page.quotes !== null ? (
             <QuotesSection
@@ -560,15 +560,12 @@ export function JobDetail({
   );
 }
 
-/** The side panel: who to call on site, the job's hours, and its edit
- * button. */
+/** The side panel: who to call on site, and the job's edit button. */
 function ContactCard({
-  token,
   page,
   canEdit,
   onEdit,
 }: {
-  token: string;
   page: Page;
   canEdit: boolean;
   onEdit: () => void;
@@ -601,7 +598,6 @@ function ContactCard({
       ) : (
         <p className="admin-note">No contact on file.</p>
       )}
-      <JobHours token={token} jobId={page.job._id} />
       {canEdit ? (
         <div className="admin-actions admin-actions--stack">
           <Button variant="secondary" block onClick={onEdit}>

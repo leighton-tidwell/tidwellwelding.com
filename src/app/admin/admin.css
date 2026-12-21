@@ -2265,7 +2265,7 @@
 .time-entries,
 .time-edits ul,
 .time-rates ul,
-.time-job-hours {
+.time-job-hours ul {
   display: grid;
   margin: 0;
   padding: 0;
@@ -2275,7 +2275,8 @@
 .time-entry,
 .time-edits li,
 .time-rates li,
-.time-job-hours li {
+.time-job-hours li,
+.time-job-hours summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2347,15 +2348,51 @@
   gap: var(--adm-space-2);
 }
 
-.time-job-hours li {
-  justify-content: space-between;
+/* A correction reads top down: what changed, then why, then who and when. */
+.time-edits .time-edits__what {
+  flex: 1 1 100%;
   color: var(--adm-ink);
 }
 
+.time-edits .time-edits__who {
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours summary {
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
+.time-job-hours summary::before {
+  content: "+";
+  width: var(--adm-space-3);
+  font-family: var(--adm-mono);
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours details[open] summary::before {
+  content: "\2212";
+}
+
+.time-job-hours summary > :last-child,
+.time-job-hours li > :last-child {
+  margin-left: auto;
+}
+
+.time-job-hours li {
+  padding-left: var(--adm-space-5);
+}
+
 /* The total's rule is the one heavier line, over the softer row rules. */
-.time-job-hours li.time-job-hours__total {
+.time-job-hours__total {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: var(--adm-space-3);
+  border-top: var(--adm-hairline) solid var(--adm-rule);
+  font-size: var(--adm-text-small);
   font-weight: var(--adm-weight-medium);
-  border-top-color: var(--adm-rule);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Time states, in the shell's status-mark style. On the clock reads as
