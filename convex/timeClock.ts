@@ -40,7 +40,7 @@ import {
  * - time.read.team / time.read.all: read reports' or everyone's time.
  * - time.approve.team: approve a report's week (HR, holding time.edit.all,
  *   may approve anyone's). Never your own.
- * - time.edit.all: correct entries and reopen approved weeks, with a reason.
+ * - time.edit.all: add, correct and remove entries and reopen approved weeks, with a reason.
  * - wages.read / wages.write: pay rates and the payroll CSV.
  */
 
@@ -48,6 +48,8 @@ type Ctx = Pick<QueryCtx, "db">;
 type Kind = Doc<"timeEntries">["kind"];
 
 const REFUSED = "You do not have access to that.";
+/** Longest stretch one hand-added entry may cover; past it is a typing slip. */
+const MAX_ADDED_MS = 24 * 60 * 60 * 1000;
 
 function refuse(message = REFUSED): never {
   throw new ConvexError(message);
@@ -481,7 +483,12 @@ export const week = query({
       .query("timeEdits")
       .withIndex("by_user", (q) => q.eq("userId", userId).gte("at", weekStart))
       .collect();
-    const entryIds = new Set(entries.map((e) => e._id));
+    // By the times on each side, not by the entries still here: a removed
+    // entry, or one moved out of this week, has to keep its trail.
+    const inThisWeek = (side: WorkSide | undefined) =>
+      side !== undefined &&
+      side.startedAt < weekEnd &&
+      (side.endedAt ?? side.startedAt + 1) > weekStart;
     const history = await approvalHistoryOf(ctx, userId, weekStart);
     const approval = history.at(-1) ?? null;
     const shiftIds = [...new Set(entries.map((e) => e.shiftId))];
@@ -514,15 +521,15 @@ export const week = query({
       })),
       edits: await Promise.all(
         edits
-          .filter((e) => entryIds.has(e.entryId))
+          .filter((e) => inThisWeek(e.before) || inThisWeek(e.after))
           .map(async ({ entryId, reason, before, after, at, editedBy }) => ({
             entryId,
             reason,
             before,
             after,
             at,
-            editedBy,
-            moved: await movedLabel(ctx, before, after),
+            by: await personName(ctx, editedBy),
+            work: await workLabel(ctx, before, after),
           })),
       ),
     };
@@ -570,9 +577,10 @@ export const team = query({
 });
 
 /**
- * Hours worked on a job, by person. The caller must be able to see the job,
- * and each person's hours appear (and count in the total) only if the caller
- * may read that person's time.
+ * Hours worked on a job, by person and stretch by stretch, so they can be
+ * billed. The caller must be able to see the job, and each person's hours
+ * appear (and count in the total) only if the caller may read that person's
+ * time.
  */
 export const jobHours = query({
   args: { token: v.string(), jobId: v.id("jobs") },
@@ -586,19 +594,25 @@ export const jobHours = query({
       .query("timeEntries")
       .withIndex("by_job", (q) => q.eq("jobId", jobId))
       .collect();
-    const minutes = new Map<Id<"adminUsers">, number>();
+    const byPerson = new Map<Id<"adminUsers">, typeof entries>();
     for (const e of entries) {
-      const ms = (e.endedAt ?? now) - e.startedAt;
-      minutes.set(e.userId, (minutes.get(e.userId) ?? 0) + ms / 60_000);
+      byPerson.set(e.userId, [...(byPerson.get(e.userId) ?? []), e]);
     }
+    const minutesOf = (e: Doc<"timeEntries">) =>
+      ((e.endedAt ?? now) - e.startedAt) / 60_000;
     const people = [];
-    for (const [userId, total] of minutes) {
+    for (const [userId, theirs] of byPerson) {
       if (!(await canReadTimeOf(ctx, access, userId))) continue;
-      const user = await ctx.db.get(userId);
       people.push({
         userId,
-        name: user?.name ?? user?.email ?? "(removed)",
-        minutes: Math.round(total),
+        name: await personName(ctx, userId),
+        minutes: Math.round(theirs.reduce((sum, e) => sum + minutesOf(e), 0)),
+        entries: theirs.map((e) => ({
+          _id: e._id,
+          startedAt: e.startedAt,
+          endedAt: e.endedAt ?? null,
+          minutes: Math.round(minutesOf(e)),
+        })),
       });
     }
     people.sort((a, b) => b.minutes - a.minutes);
@@ -663,9 +677,7 @@ export const reopenWeek = mutation({
   handler: async (ctx, { token, userId, weekStart: anyTime, reason }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     refuseOwnTime(access, userId);
-    const why = reason.trim();
-    if (!why)
-      refuse("Say why the week is being reopened (a reason is required).");
+    const why = requireReason(reason, "the week is being reopened");
     const weekStart = shopWeekStart(anyTime);
     const approval = await approvalOf(ctx, userId, weekStart);
     if (approval?.status !== "approved") refuse("That week is not approved.");
@@ -681,21 +693,31 @@ export const reopenWeek = mutation({
   },
 });
 
-type WorkSide = Doc<"timeEdits">["before"];
+type WorkSide = NonNullable<Doc<"timeEdits">["before"]>;
 
-/** "Shop time → TSWS-J-122126" when a correction moved time between shop time and
- * a job, or between jobs; undefined when it only changed the times. */
-async function movedLabel(
+async function personName(ctx: Ctx, userId: Id<"adminUsers">) {
+  const user = await ctx.db.get(userId);
+  return user?.name ?? user?.email ?? "(removed)";
+}
+
+/** What a correction says about the work: "Shop time → TSWS-J-122126" when it moved
+ * time, the one place when time was added or removed, undefined when only the
+ * times changed (or it was a break). */
+async function workLabel(
   ctx: Ctx,
-  before: WorkSide,
-  after: WorkSide,
+  before: WorkSide | undefined,
+  after: WorkSide | undefined,
 ): Promise<string | undefined> {
-  if (!before.kind || !after.kind) return undefined;
-  const name = async (side: WorkSide) =>
-    side.jobId
-      ? ((await ctx.db.get(side.jobId))?.number ?? "a removed job")
-      : "Shop time";
-  return `${await name(before)} → ${await name(after)}`;
+  const names = [];
+  for (const side of [before, after]) {
+    if (!side?.kind) continue;
+    names.push(
+      side.jobId
+        ? ((await ctx.db.get(side.jobId))?.number ?? "a removed job")
+        : "Shop time",
+    );
+  }
+  return names.length ? names.join(" → ") : undefined;
 }
 
 /** Every job a person has been on, now or before: where a correction may
@@ -720,6 +742,123 @@ export const jobsOf = query({
   },
 });
 
+const correctedWork = v.union(
+  v.object({ kind: v.literal("shop") }),
+  v.object({ kind: v.literal("job"), jobId: v.id("jobs") }),
+);
+
+/** A correction's reason, trimmed; refused when there is none. */
+function requireReason(reason: string, what: string): string {
+  const why = reason.trim();
+  if (!why) refuse(`Say why ${what} (a reason is required).`);
+  return why;
+}
+
+/** Refuse times a finished entry could not have. */
+function requireSpan(startedAt: number, endedAt: number): void {
+  requireDate(startedAt, "The start time");
+  requireDate(endedAt, "The end time");
+  if (endedAt <= startedAt) refuse("An entry has to end after it starts.");
+  if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
+}
+
+/**
+ * Hours nobody punched, put in by hand: a forgotten clock-in, a day worked
+ * with no phone. It is a shift of its own with no punch locations, and the
+ * trail records who added it and why.
+ */
+export const addEntry = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    startedAt: v.number(),
+    endedAt: v.number(),
+    work: correctedWork,
+    reason: v.string(),
+  },
+  returns: v.id("timeEntries"),
+  handler: async (ctx, { token, userId, startedAt, endedAt, work, reason }) => {
+    const access = await requireAccess(ctx, token, "time.edit.all");
+    refuseOwnTime(access, userId);
+    const why = requireReason(reason, "the time is being added");
+    if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
+    requireSpan(startedAt, endedAt);
+    if (endedAt - startedAt > MAX_ADDED_MS) {
+      refuse("One entry can be 24 hours at most. Add each day on its own.");
+    }
+    for (const t of [startedAt, endedAt - 1]) {
+      await assertWeekOpen(ctx, userId, t);
+    }
+    const clash = await entriesTouching(ctx, userId, startedAt, endedAt);
+    if (clash.length) {
+      refuse("That would overlap time already recorded. Edit that instead.");
+    }
+    if (work.kind === "job") await assertHasBeenOnJob(ctx, userId, work.jobId);
+
+    const shiftId = await ctx.db.insert("shifts", {
+      userId,
+      startedAt,
+      endedAt,
+    });
+    const entryId = await ctx.db.insert("timeEntries", {
+      shiftId,
+      userId,
+      ...work,
+      startedAt,
+      endedAt,
+    });
+    await ctx.db.insert("timeEdits", {
+      entryId,
+      userId,
+      editedBy: access.user._id,
+      reason: why,
+      after: { startedAt, endedAt, ...work },
+      at: Date.now(),
+    });
+    return entryId;
+  },
+});
+
+/** Take out time that was never worked. The trail keeps what it said. */
+export const removeEntry = mutation({
+  args: {
+    token: v.string(),
+    entryId: v.id("timeEntries"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, entryId, reason }) => {
+    const access = await requireAccess(ctx, token, "time.edit.all");
+    const why = requireReason(reason, "the time is being removed");
+    const entry = await ctx.db.get(entryId);
+    if (!entry) refuse("That entry no longer exists.");
+    refuseOwnTime(access, entry.userId);
+    if (entry.endedAt === undefined) {
+      refuse("That entry is still running. Close the shift instead.");
+    }
+    for (const t of [entry.startedAt, entry.endedAt - 1]) {
+      await assertWeekOpen(ctx, entry.userId, t);
+    }
+    await ctx.db.delete(entry._id);
+    await ctx.db.insert("timeEdits", {
+      entryId,
+      userId: entry.userId,
+      editedBy: access.user._id,
+      reason: why,
+      before: {
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt,
+        ...(entry.kind === "break"
+          ? {}
+          : { kind: entry.kind, jobId: entry.jobId }),
+      },
+      at: Date.now(),
+    });
+    await fitShiftToEntries(ctx, entry.shiftId);
+    return null;
+  },
+});
+
 export const editEntry = mutation({
   args: {
     token: v.string(),
@@ -727,12 +866,7 @@ export const editEntry = mutation({
     startedAt: v.number(),
     endedAt: v.number(),
     // Moves the entry between shop time and a job. Breaks stay breaks.
-    work: v.optional(
-      v.union(
-        v.object({ kind: v.literal("shop") }),
-        v.object({ kind: v.literal("job"), jobId: v.id("jobs") }),
-      ),
-    ),
+    work: v.optional(correctedWork),
     reason: v.string(),
   },
   returns: v.null(),
@@ -741,12 +875,8 @@ export const editEntry = mutation({
     { token, entryId, startedAt, endedAt, work, reason },
   ) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
-    const why = reason.trim();
-    if (!why) refuse("Say why the time is changing (a reason is required).");
-    requireDate(startedAt, "The start time");
-    requireDate(endedAt, "The end time");
-    if (endedAt <= startedAt) refuse("An entry has to end after it starts.");
-    if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
+    const why = requireReason(reason, "the time is changing");
+    requireSpan(startedAt, endedAt);
     const entry = await ctx.db.get(entryId);
     if (!entry) refuse("That entry no longer exists.");
     refuseOwnTime(access, entry.userId);
@@ -809,7 +939,8 @@ export const editEntry = mutation({
   },
 });
 
-/** Keep a shift spanning exactly its entries after one of them changes. */
+/** Keep a shift spanning exactly its entries after one of them changes: still
+ * open while one is running, gone when none are left. */
 async function fitShiftToEntries(
   ctx: MutationCtx,
   shiftId: Id<"shifts">,
@@ -818,9 +949,14 @@ async function fitShiftToEntries(
     .query("timeEntries")
     .withIndex("by_shift", (q) => q.eq("shiftId", shiftId))
     .collect();
+  if (entries.length === 0) {
+    await ctx.db.delete(shiftId);
+    return;
+  }
+  const ends = entries.flatMap((e) => e.endedAt ?? []);
   await ctx.db.patch(shiftId, {
     startedAt: Math.min(...entries.map((e) => e.startedAt)),
-    endedAt: Math.max(...entries.map((e) => e.endedAt ?? 0)),
+    endedAt: ends.length === entries.length ? Math.max(...ends) : undefined,
   });
 }
 
@@ -840,9 +976,7 @@ export const closeShift = mutation({
   handler: async (ctx, { token, userId, endedAt, reason }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     refuseOwnTime(access, userId);
-    const why = reason.trim();
-    if (!why)
-      refuse("Say why the shift is being closed (a reason is required).");
+    const why = requireReason(reason, "the shift is being closed");
     const shift = await openShiftOf(ctx, userId);
     if (!shift) refuse("They are not clocked in.");
     const entry = await openEntryOf(ctx, shift._id);

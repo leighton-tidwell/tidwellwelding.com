@@ -10,6 +10,7 @@ test.describe.configure({ timeout: 90_000 });
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
@@ -968,6 +969,57 @@ test.describe("jobs", () => {
     await expect(due).toHaveAttribute("aria-invalid", "true");
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+});
+
+test.describe("time clock", () => {
+  test("hours are added, billed to a job and removed, each with a reason", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Time clock" }).click();
+    // Last week's Saturday: finished, and clear of the seed's weekday shifts.
+    await page.getByRole("button", { name: "Previous week" }).click();
+    await page.getByRole("button", { name: /^Sam Ortega/ }).click();
+    const sheet = page.getByRole("region", { name: "Week detail" });
+    await sheet.getByRole("button", { name: "Add hours" }).click();
+
+    const { year, month, day } = shopWallTime(
+      shopWeekStart(shopWeekStart(Date.now()) - 1) + 5.5 * 86_400_000,
+    );
+    const two = (n: number) => String(n).padStart(2, "0");
+    const saturday = `${year}-${two(month)}-${two(day)}`;
+    await sheet.getByLabel("Start").fill(`${saturday}T08:00`);
+    await sheet.getByLabel("End").fill(`${saturday}T10:30`);
+    const job = sheet.getByRole("option", { name: /Mezzanine stair/ });
+    await sheet
+      .getByLabel("Worked on")
+      .selectOption((await job.getAttribute("value")) ?? "");
+    // No reason, no change.
+    const save = sheet.getByRole("button", { name: "Add hours" });
+    await expect(save).toBeDisabled();
+    await sheet.getByLabel("Reason for adding hours").fill("Phone was dead");
+    await save.click();
+    const added = sheet.getByRole("listitem").filter({ hasText: "Added Sat" });
+    await expect(added.first()).toContainText("Reason: Phone was dead", {
+      timeout: 15_000,
+    });
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+
+    await sheet
+      .getByRole("listitem")
+      .filter({ hasText: "8:00 AM" })
+      .getByRole("button", { name: "Edit" })
+      .click();
+    await sheet.getByLabel("Reason for the change").fill("Wrong person");
+    await sheet.getByRole("button", { name: "Remove entry" }).click();
+    await expect(
+      sheet.getByRole("listitem").filter({ hasText: "Removed Sat" }).first(),
+    ).toContainText("Reason: Wrong person", { timeout: 15_000 });
   });
 });
 

@@ -436,7 +436,10 @@ function PersonWeek({
   const reopen = useMutation(api.timeClock.reopenWeek);
   const [error, setError] = useState("");
   const [reopenReason, setReopenReason] = useState("");
-  const [editing, setEditing] = useState<Id<"timeEntries"> | null>(null);
+  // The entry being corrected, or "new" while adding hours nobody punched.
+  const [editing, setEditing] = useState<Id<"timeEntries"> | "new" | null>(
+    null,
+  );
   const has = (p: Permission) => me.permissions.includes(p);
   // Nobody corrects their own time; the server refuses it too.
   const canEdit = has("time.edit.all") && userId !== me.id;
@@ -508,8 +511,9 @@ function PersonWeek({
           {week.entries.map((entry) => (
             <li key={entry._id}>
               {editing === entry._id ? (
-                <EditEntry
+                <CorrectTime
                   token={token}
+                  userId={userId}
                   entry={entry}
                   onDone={() => setEditing(null)}
                 />
@@ -549,17 +553,33 @@ function PersonWeek({
         </ul>
       )}
 
+      {canEdit && !locked ? (
+        editing === "new" ? (
+          <CorrectTime
+            token={token}
+            userId={userId}
+            onDone={() => setEditing(null)}
+          />
+        ) : (
+          <div className="admin-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing("new")}
+            >
+              <Icon name="plus" /> Add hours
+            </Button>
+          </div>
+        )
+      ) : null}
+
       {week.edits.length ? (
         <div className="time-edits">
           <h3 className="adm-subhead">Corrections</h3>
           <ul>
             {week.edits.map((edit) => (
               <li key={`${edit.entryId}-${edit.at}`}>
-                {dayTime.format(edit.before.startedAt)} –{" "}
-                {edit.before.endedAt ? clock.format(edit.before.endedAt) : "…"}{" "}
-                → {dayTime.format(edit.after.startedAt)} –{" "}
-                {edit.after.endedAt ? clock.format(edit.after.endedAt) : "…"}
-                {edit.moved ? ` · ${edit.moved}` : ""}: <em>{edit.reason}</em>
+                <Correction edit={edit} />
               </li>
             ))}
           </ul>
@@ -627,6 +647,28 @@ function PersonWeek({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** One line of the trail: what changed, on which work, why, and who did it. */
+function Correction({ edit }: { edit: Week["edits"][number] }) {
+  const span = (side: NonNullable<typeof edit.before>) =>
+    `${dayTime.format(side.startedAt)} – ${side.endedAt ? clock.format(side.endedAt) : "…"}`;
+  const { before, after } = edit;
+  const what =
+    before && after ? "Changed" : after ? "Added" : before ? "Removed" : "";
+  const times = [before, after].flatMap((side) => (side ? [span(side)] : []));
+  return (
+    <>
+      <span className="time-edits__what">
+        {what} {times.join(" → ")}
+        {edit.work ? ` · ${edit.work}` : ""}
+      </span>
+      <span className="time-edits__why">Reason: {edit.reason}</span>
+      <span className="time-edits__who">
+        {edit.by}, {dayTime.format(edit.at)}
+      </span>
+    </>
   );
 }
 
@@ -724,27 +766,39 @@ function CloseShift({
   );
 }
 
-function EditEntry({
+/** The form for time that is wrong: fix or remove `entry`, or, without one,
+ * add hours nobody punched. Every way out of it needs a reason. */
+function CorrectTime({
   token,
+  userId,
   entry,
   onDone,
 }: {
   token: string;
-  entry: Entry;
+  userId: Id<"adminUsers">;
+  entry?: Entry;
   onDone: () => void;
 }) {
+  const add = useMutation(api.timeClock.addEntry);
   const edit = useMutation(api.timeClock.editEntry);
-  const isBreak = entry.kind === "break";
+  const remove = useMutation(api.timeClock.removeEntry);
+  const isBreak = entry?.kind === "break";
   const jobs = useQuery(
     api.timeClock.jobsOf,
-    isBreak ? "skip" : { token, userId: entry.userId },
+    isBreak ? "skip" : { token, userId },
   );
   // "" is shop time, otherwise a job's id. Breaks stay breaks.
-  const [workedOn, setWorkedOn] = useState<string>(entry.jobId ?? "");
-  const [start, setStart] = useState(toLocalInput(entry.startedAt));
-  const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
+  const [workedOn, setWorkedOn] = useState<string>(entry?.jobId ?? "");
+  // A new entry starts blank: a made-up time is too easy to save by mistake.
+  const [start, setStart] = useState(
+    entry ? toLocalInput(entry.startedAt) : "",
+  );
+  const [end, setEnd] = useState(
+    entry?.endedAt ? toLocalInput(entry.endedAt) : "",
+  );
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const dates = useDateGate();
   const startProblem = dayTimeProblem(start);
   const endProblem =
@@ -752,6 +806,18 @@ function EditEntry({
     (startProblem === null && end <= start
       ? "The end has to be after the start. Enter a later time."
       : null);
+
+  const send = async (change: () => Promise<unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await change();
+      onDone();
+    } catch (err) {
+      setError(failureText(err));
+      setBusy(false);
+    }
+  };
 
   const save = async () => {
     const startedAt = fromLocalInput(start);
@@ -761,43 +827,38 @@ function EditEntry({
       { id: "entry-end", problem: endProblem },
     ]);
     if (!ready || startedAt === null || endedAt === null) return;
-    try {
-      await edit({
-        token,
-        entryId: entry._id,
-        startedAt,
-        endedAt,
-        reason,
-        ...(isBreak
-          ? {}
-          : {
-              work: workedOn
-                ? { kind: "job" as const, jobId: workedOn as Id<"jobs"> }
-                : { kind: "shop" as const },
-            }),
-      });
-      onDone();
-    } catch (err) {
-      setError(failureText(err));
-    }
+    const work = workedOn
+      ? { kind: "job" as const, jobId: workedOn as Id<"jobs"> }
+      : { kind: "shop" as const };
+    const times = { token, startedAt, endedAt, reason };
+    await send(() =>
+      entry
+        ? edit({
+            ...times,
+            entryId: entry._id,
+            ...(isBreak ? {} : { work }),
+          })
+        : add({ ...times, userId, work }),
+    );
   };
 
   return (
     <div className="time-edit">
-      {jobs && jobs.length > 0 ? (
+      {isBreak ? null : (
         <Select
           label="Worked on"
           options={[
             { value: "", label: "Shop time" },
-            ...jobs.map((j) => ({
+            ...(jobs ?? []).map((j) => ({
               value: j._id,
               label: `${j.number} · ${j.title}`,
             })),
           ]}
           value={workedOn}
           onChange={setWorkedOn}
+          hint="Lists the jobs this person has been on. Add them to a job's crew first to put time on it."
         />
-      ) : null}
+      )}
       <div className="admin-grid-2">
         <DateField
           id="entry-start"
@@ -819,14 +880,28 @@ function EditEntry({
         />
       </div>
       <Input
-        label="Reason for the change"
+        label={entry ? "Reason for the change" : "Reason for adding hours"}
         value={reason}
         onChange={setReason}
+        required
+        hint="Kept with the timesheet, with your name and the time."
       />
       <div className="admin-actions">
-        <Button size="sm" disabled={!reason.trim()} onClick={save}>
-          Save correction
+        <Button size="sm" disabled={busy || !reason.trim()} onClick={save}>
+          {entry ? "Save correction" : "Add hours"}
         </Button>
+        {entry ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy || !reason.trim()}
+            onClick={() =>
+              send(() => remove({ token, entryId: entry._id, reason }))
+            }
+          >
+            Remove entry
+          </Button>
+        ) : null}
         <Button size="sm" variant="quiet" onClick={onDone}>
           Cancel
         </Button>
@@ -930,8 +1005,9 @@ function weekLabelDay(ms: number): string {
 }
 
 /**
- * A job's hours by person, for the job page's side panel. Only people whose
- * time the viewer may read are listed or counted; the server decides who.
+ * A job's hours on the job page: the total, then each person's, which open to
+ * the days and times behind them. Only people whose time the viewer may read
+ * are listed or counted; the server decides who.
  */
 export function JobHours({
   token,
@@ -942,28 +1018,43 @@ export function JobHours({
 }) {
   const hours = useQuery(api.timeClock.jobHours, { token, jobId });
   return (
-    <>
-      <h3 className="adm-subhead">Hours</h3>
+    <section className="admin-card" aria-labelledby="job-hours">
+      <h2 className="admin-card__title" id="job-hours">
+        Hours
+      </h2>
       {hours === undefined ? (
         <LoadingState rows={2} />
       ) : hours.people.length === 0 ? (
-        <p className="admin-note admin-card__lede">
-          No hours to show for this job.
-        </p>
+        <p className="admin-note">No hours to show for this job.</p>
       ) : (
-        <ul className="time-job-hours">
-          {hours.people.map((p) => (
-            <li key={p.userId}>
-              <span>{p.name}</span>
-              <span>{hoursAndMinutes(p.minutes)}</span>
-            </li>
-          ))}
-          <li className="time-job-hours__total">
+        <>
+          <div className="time-job-hours">
+            {hours.people.map((p) => (
+              <details key={p.userId}>
+                <summary>
+                  <span>{p.name}</span>
+                  <span>{hoursAndMinutes(p.minutes)}</span>
+                </summary>
+                <ul>
+                  {p.entries.map((e) => (
+                    <li key={e._id}>
+                      <span>
+                        {dayTime.format(e.startedAt)} –{" "}
+                        {e.endedAt ? clock.format(e.endedAt) : "now"}
+                      </span>
+                      <span>{hoursAndMinutes(e.minutes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </div>
+          <p className="time-job-hours__total">
             <span>Total</span>
             <span>{hoursAndMinutes(hours.totalMinutes)}</span>
-          </li>
-        </ul>
+          </p>
+        </>
       )}
-    </>
+    </section>
   );
 }

@@ -519,7 +519,8 @@ export default defineSchema({
     .index("by_user_start", ["userId", "startedAt"])
     .index("by_job", ["jobId", "startedAt"]),
 
-  // Every correction to an entry, with who, why, and the times before and after.
+  // Every correction to an entry (added, changed or removed), with who, why,
+  // and the times before and after.
   timeEdits: defineTable({
     entryId: v.id("timeEntries"),
     userId: v.id("adminUsers"),
@@ -527,18 +528,24 @@ export default defineSchema({
     reason: v.string(),
     // kind and jobId are set when a correction moved the time between shop
     // time and a job, or between jobs.
-    before: v.object({
-      startedAt: v.number(),
-      endedAt: v.optional(v.number()),
-      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
-      jobId: v.optional(v.id("jobs")),
-    }),
-    after: v.object({
-      startedAt: v.number(),
-      endedAt: v.optional(v.number()),
-      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
-      jobId: v.optional(v.id("jobs")),
-    }),
+    // An entry added by hand has no before; a removed one has no after, and
+    // its entryId names a row that is gone.
+    before: v.optional(
+      v.object({
+        startedAt: v.number(),
+        endedAt: v.optional(v.number()),
+        kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+        jobId: v.optional(v.id("jobs")),
+      }),
+    ),
+    after: v.optional(
+      v.object({
+        startedAt: v.number(),
+        endedAt: v.optional(v.number()),
+        kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+        jobId: v.optional(v.id("jobs")),
+      }),
+    ),
     at: v.number(),
   })
     .index("by_user", ["userId", "at"])
