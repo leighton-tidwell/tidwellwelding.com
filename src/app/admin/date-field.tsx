@@ -49,7 +49,7 @@ export type DateFieldProps = {
   onChange: (value: string) => void;
   /** Why the value cannot be used, from convex/lib/dates.ts, or null. */
   problem: string | null;
-  /** `attempt` from useDateGate: above 0 once the form was submitted with a
+  /** `attempt` from useDateGate: above 0 once Save or Download found a
    * problem, so the problem shows without waiting for the box to be left. */
   reveal?: number;
   hint?: ReactNode;
@@ -85,7 +85,7 @@ export default function DateField({
   const [left, setLeft] = useState(false);
   const [unfinished, setUnfinished] = useState(false);
 
-  // Read again on each failed submit; `reveal` counts them.
+  // Read again on each failed Save or Download; `reveal` counts them.
   useEffect(() => {
     if (reveal > 0) setUnfinished(isUnfinished(id));
   }, [reveal, id]);

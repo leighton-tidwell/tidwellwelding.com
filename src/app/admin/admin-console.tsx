@@ -1028,7 +1028,7 @@ function InvoiceEditor({
   // Only a draft prints as a quote, so only a draft asks how long the price
   // holds. The date goes on that one PDF and is not saved with the invoice.
   const isQuote = invoice?.status === "draft";
-  // Starts a week after the invoice was created, until Eric picks another day.
+  // Starts a week after the Issued date, until Eric picks another day.
   const validUntil =
     validUntilEdit ??
     (invoice ? defaultQuoteValidDay(invoice.issuedAt, now) : "");

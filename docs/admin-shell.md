@@ -49,7 +49,7 @@ The structure:
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
   function that stores the date; `date-field.tsx` itself only spots a
-  half-typed date and moves the focus. A date must be a real calendar day in a
+  half-typed date, decides when a problem shows, and moves the focus. A date must be a real calendar day in a
   year from 2000 to 2100. On top of that: a quote's valid-until date and a
   permission override's expiry cannot be in the past, an invoice cannot be
   due before its invoice date, and a job cannot be due before it starts. A
