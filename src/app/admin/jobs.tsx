@@ -1,17 +1,20 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { dayProblem } from "../../../convex/lib/dates";
 import {
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
+import DateField from "./date-field";
 import { formatDay, shownStatus } from "./figures";
 import { monogram } from "./monogram";
 import {
@@ -739,7 +742,7 @@ function EditJob({
 }) {
   const managers = useQuery(api.jobs.managerOptions, { token });
   const update = useMutation(api.jobs.update);
-  const [form, setForm] = useState({
+  const [initial] = useState({
     title: job.title,
     scope: job.scope ?? "",
     status: job.status as string,
@@ -750,12 +753,42 @@ function EditJob({
     startsAt: job.startsAt ? toDateInputValue(job.startsAt) : "",
     dueAt: job.dueAt ? toDateInputValue(job.dueAt) : "",
   });
+  const [form, setForm] = useState(initial);
   const [error, setError] = useState("");
+  const [showDateProblems, setShowDateProblems] = useState(false);
+
+  // A date is checked once it is changed. One saved before the rules existed
+  // is left alone and not sent, so it cannot block saving the rest of the job.
+  const startsChanged = form.startsAt !== initial.startsAt;
+  const dueChanged = form.dueAt !== initial.dueAt;
+  const startsProblem = startsChanged ? dayProblem(form.startsAt) : null;
+  const dueProblem =
+    startsChanged || dueChanged
+      ? dayProblem(
+          form.dueAt,
+          form.startsAt && dayProblem(form.startsAt) === null
+            ? {
+                notBefore: {
+                  day: form.startsAt,
+                  message:
+                    "The due date cannot be before the start date. Pick the start date or later.",
+                },
+              }
+            : {},
+        )
+      : null;
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const save = async () => {
     setError("");
+    if (startsProblem || dueProblem) {
+      setShowDateProblems(true);
+      document
+        .getElementById(startsProblem ? "job-starts" : "job-due")
+        ?.focus();
+      return;
+    }
     try {
       await update({
         token,
@@ -769,12 +802,21 @@ function EditJob({
           : undefined,
         siteAddress: form.siteAddress,
         po: form.po,
-        startsAt: fromDateInputValue(form.startsAt),
-        dueAt: fromDateInputValue(form.dueAt),
+        // An empty box clears the date; an untouched one is not sent.
+        ...(startsChanged
+          ? { startsAt: fromDateInputValue(form.startsAt) }
+          : {}),
+        ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
       });
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The job was not saved.");
+      setError(
+        e instanceof ConvexError
+          ? String(e.data)
+          : e instanceof Error
+            ? e.message
+            : "The job was not saved.",
+      );
     }
   };
 
@@ -830,17 +872,21 @@ function EditJob({
           value={form.scope}
           onChange={set("scope")}
         />
-        <Input
+        <DateField
+          id="job-starts"
           label="Starts"
-          type="date"
           value={form.startsAt}
           onChange={set("startsAt")}
+          problem={startsProblem}
+          reveal={showDateProblems}
         />
-        <Input
+        <DateField
+          id="job-due"
           label="Due"
-          type="date"
           value={form.dueAt}
           onChange={set("dueAt")}
+          problem={dueProblem}
+          reveal={showDateProblems}
         />
       </div>
       <div className="admin-actions">

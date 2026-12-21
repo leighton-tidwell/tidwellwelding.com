@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -235,5 +236,42 @@ describe("packing slips", () => {
     await expect(
       t.query(api.packingSlips.list, { token: "not-a-session" }),
     ).rejects.toThrow(/Not signed in/);
+  });
+});
+
+describe("packing slip dates are held to the shared rules", () => {
+  test("a ship date in a year nobody could mean is refused", async () => {
+    const t = setup();
+    const token = await signedIn(t);
+    const id = await t.mutation(api.packingSlips.create, {
+      token,
+      customerId: await customer(t, token),
+    });
+    const before = (await t.query(api.packingSlips.get, { token, id }))
+      ?.shippedAt;
+    // Year 5: what a date box sends when someone types "0005".
+    const yearFive = new Date(Date.UTC(2000, 2, 14, 18)).setUTCFullYear(5);
+    for (const [shippedAt, said] of [
+      [yearFive, "Ship date needs a year from 2000 to 2100."],
+      [1e300, "Ship date is not a date."],
+    ] as const) {
+      const error = await t
+        .mutation(api.packingSlips.update, { token, id, shippedAt })
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+      expect(error).toBeInstanceOf(ConvexError);
+      expect((error as ConvexError<string>).data).toBe(said);
+    }
+    expect(
+      (await t.query(api.packingSlips.get, { token, id }))?.shippedAt,
+    ).toBe(before);
+
+    const shippedAt = Date.UTC(2027, 2, 14, 18);
+    await t.mutation(api.packingSlips.update, { token, id, shippedAt });
+    expect(
+      (await t.query(api.packingSlips.get, { token, id }))?.shippedAt,
+    ).toBe(shippedAt);
   });
 });

@@ -8,9 +8,14 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { QUOTE_VALID_DAYS } from "../../../convex/invoiceKind";
+import {
+  defaultQuoteValidDay,
+  QUOTE_PAST_MESSAGE,
+} from "../../../convex/invoiceKind";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
+import DateField from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
   formatDay,
@@ -1010,9 +1015,10 @@ function InvoiceEditor({
   const [saved, setSaved] = useState(true);
   const [jobPoEdit, setJobPoEdit] = useState<string | null>(null);
   const [dueDateEdit, setDueDateEdit] = useState<string | null>(null);
-  const [validUntil, setValidUntil] = useState(() =>
-    toDateInputValue(Date.now() + QUOTE_VALID_DAYS * 24 * 60 * 60 * 1000),
-  );
+  const [validUntilEdit, setValidUntilEdit] = useState<string | null>(null);
+  // Set when Save or Download was pressed with a date still wrong, so the
+  // boxes say why nothing happened.
+  const [showDateProblems, setShowDateProblems] = useState(false);
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
 
   // Seeded from the server until Eric types, same as the line items.
@@ -1021,7 +1027,38 @@ function InvoiceEditor({
     dueDateEdit ??
     (invoice?.dueAt === undefined ? "" : toDateInputValue(invoice.dueAt));
 
+  // Only a draft prints as a quote, so only a draft asks how long the price
+  // holds. The date goes on that one PDF and is not saved with the invoice.
+  const isQuote = invoice?.status === "draft";
+  // Starts a week after the invoice was created, until Eric picks another day.
+  const validUntil =
+    validUntilEdit ??
+    (invoice ? defaultQuoteValidDay(invoice.createdAt, now) : "");
+
   const notes = notesEdit ?? invoice?.notes ?? "";
+
+  // A due date is checked once Eric changes it. One saved before the rules
+  // existed is left alone, so it cannot block saving the rest of the invoice.
+  const dueDateChanged =
+    dueDateEdit !== null &&
+    dueDateEdit !==
+      (invoice?.dueAt === undefined ? "" : toDateInputValue(invoice.dueAt));
+  const dueDateProblem =
+    invoice && dueDateChanged
+      ? dayProblem(dueDate, {
+          required: true,
+          notBefore: {
+            day: dayOf(invoice.issuedAt),
+            message: `The due date cannot be before the invoice date, ${formatDay(invoice.issuedAt)}.`,
+          },
+        })
+      : null;
+  const validUntilProblem = isQuote
+    ? dayProblem(validUntil, {
+        required: true,
+        notBefore: { day: dayOf(now), message: QUOTE_PAST_MESSAGE },
+      })
+    : null;
 
   const setJobPo = setJobPoEdit;
   const setDueDate = setDueDateEdit;
@@ -1046,6 +1083,33 @@ function InvoiceEditor({
     [lines, invoice],
   );
 
+  /** False, with the reason shown on the box, while a date is wrong. */
+  const showProblemOn = useCallback((boxId: string | null) => {
+    if (boxId === null) return true;
+    setShowDateProblems(true);
+    document.getElementById(boxId)?.focus();
+    return false;
+  }, []);
+
+  /** For saving. The quote date is not saved, so it cannot hold a save up. */
+  const dueDateReady = useCallback(
+    () => showProblemOn(dueDateProblem ? "invoice-due-date" : null),
+    [showProblemOn, dueDateProblem],
+  );
+
+  /** For the PDF, which prints both dates. */
+  const datesReady = useCallback(
+    () =>
+      showProblemOn(
+        dueDateProblem
+          ? "invoice-due-date"
+          : validUntilProblem
+            ? "quote-valid-until"
+            : null,
+      ),
+    [showProblemOn, dueDateProblem, validUntilProblem],
+  );
+
   const save = useCallback(async () => {
     const payload = editorLines
       .filter(
@@ -1066,20 +1130,26 @@ function InvoiceEditor({
       // Untouched notes stay as stored, so a note saved before the box had a
       // limit cannot block saving the rest of the invoice.
       ...(notesEdit === null ? {} : { notes: notesEdit.trim() }),
-      ...(fromDateInputValue(dueDate) === null
-        ? {}
-        : { dueAt: fromDateInputValue(dueDate) as number }),
+      // Sent only when changed, and datesReady has passed by then.
+      ...(dueDateChanged && fromDateInputValue(dueDate) !== null
+        ? { dueAt: fromDateInputValue(dueDate) as number }
+        : {}),
     });
     setSaved(true);
-  }, [editorLines, update, token, id, jobPo, notesEdit, dueDate]);
+  }, [
+    editorLines,
+    update,
+    token,
+    id,
+    jobPo,
+    notesEdit,
+    dueDate,
+    dueDateChanged,
+  ]);
 
-  // Only a draft prints as a quote, so only a draft asks how long the price
-  // holds. The date goes on that one PDF and is not saved with the invoice.
-  const isQuote = invoice?.status === "draft";
   const download = useCallback(async () => {
     // Save first so the PDF can never disagree with what is on screen.
     await save();
-    // A cleared box sends nothing, and the server prints a week from today.
     const picked = isQuote ? fromDateInputValue(validUntil) : null;
     return await generatePdf({
       token,
@@ -1163,14 +1233,16 @@ function InvoiceEditor({
                   setSaved(false);
                 }}
               />
-              <Input
+              <DateField
+                id="invoice-due-date"
                 label="Due date"
-                type="date"
                 value={dueDate}
                 onChange={(value) => {
                   setDueDate(value);
                   setSaved(false);
                 }}
+                problem={dueDateProblem}
+                reveal={showDateProblems}
               />
             </div>
           </div>
@@ -1242,21 +1314,28 @@ function InvoiceEditor({
 
           <div className="admin-actions admin-actions--stack">
             {isQuote ? (
-              <Input
+              <DateField
+                id="quote-valid-until"
                 label="Quote valid until"
-                hint="Prints on this PDF only. Starts 7 days out; an empty or unfinished date also prints 7 days out."
-                type="date"
+                hint="Prints on this PDF only. Starts 7 days after the invoice was created."
                 value={validUntil}
-                onChange={setValidUntil}
+                onChange={setValidUntilEdit}
+                min={dayOf(now)}
+                problem={validUntilProblem}
+                reveal={showDateProblems}
+                required
               />
             ) : null}
             <DownloadPdfButton
+              before={datesReady}
               generate={download}
               filename={`${invoice.number}.pdf`}
             />
             <Button
               variant="secondary"
-              onClick={() => void save()}
+              onClick={() => {
+                if (dueDateReady()) void save();
+              }}
               disabled={saved}
             >
               {saved ? "Saved" : "Save changes"}
@@ -1264,6 +1343,7 @@ function InvoiceEditor({
             <Button
               variant="secondary"
               onClick={async () => {
+                if (!dueDateReady()) return;
                 await save();
                 onOpenSlip(await makeSlip({ token, invoiceId: id }));
               }}

@@ -1058,3 +1058,98 @@ describe("a person's current jobs (for the time clock)", () => {
     await refused(t.query(api.jobs.assignedTo, { token: s.employee.token }));
   });
 });
+
+describe("job dates are held to the shared rules", () => {
+  const starts = Date.UTC(2027, 2, 14, 18);
+  const day = 24 * 60 * 60 * 1000;
+
+  test("a job cannot be due before it starts", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const base = { token: s.owner.token, businessId: s.biz.businessId };
+    await refused(
+      t.mutation(api.jobs.create, {
+        ...base,
+        title: "Stair rail",
+        startsAt: starts,
+        dueAt: starts - day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+    const jobId = await t.mutation(api.jobs.create, {
+      ...base,
+      title: "Stair rail",
+      startsAt: starts,
+      dueAt: starts,
+    });
+    await refused(
+      t.mutation(api.jobs.update, {
+        token: s.owner.token,
+        id: jobId,
+        dueAt: starts - day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+    // Moving the start past the due date is the same mistake from the other end.
+    await refused(
+      t.mutation(api.jobs.update, {
+        token: s.owner.token,
+        id: jobId,
+        startsAt: starts + day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+  });
+
+  test("a job date in a year nobody could mean is refused", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const yearFive = new Date(starts).setUTCFullYear(5);
+    await refused(
+      t.mutation(api.jobs.create, {
+        token: s.owner.token,
+        businessId: s.biz.businessId,
+        title: "Stair rail",
+        dueAt: yearFive,
+      }),
+      "Due date needs a year from 2000 to 2100.",
+    );
+    await refused(
+      t.mutation(api.jobs.create, {
+        token: s.owner.token,
+        businessId: s.biz.businessId,
+        title: "Stair rail",
+        startsAt: 1e300,
+      }),
+      "Start date is not a date.",
+    );
+  });
+
+  test("a job saved before the rules can still be edited, and its dates cleared", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const jobId = await t.mutation(api.jobs.create, {
+      token: s.owner.token,
+      businessId: s.biz.businessId,
+      title: "Stair rail",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(jobId, { startsAt: starts, dueAt: starts - day });
+    });
+    await t.mutation(api.jobs.update, {
+      token: s.owner.token,
+      id: jobId,
+      title: "Stair rail, primed",
+      startsAt: starts,
+      dueAt: starts - day,
+    });
+    await t.mutation(api.jobs.update, {
+      token: s.owner.token,
+      id: jobId,
+      dueAt: null,
+    });
+    const row = await t.run(async (ctx) => ctx.db.get(jobId));
+    expect(row?.title).toBe("Stair rail, primed");
+    expect(row?.dueAt).toBeUndefined();
+  });
+});

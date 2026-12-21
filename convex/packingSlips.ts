@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import { invoiceDateStamp } from "./invoices";
 import { requireAccess } from "./lib/access";
+import { requireDate, sameDay } from "./lib/dates";
 import { assertJobForCustomer } from "./lib/jobs";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
@@ -124,9 +125,16 @@ export const update = mutation({
   },
   handler: async (ctx, { token, id, ...fields }) => {
     await requireAccess(ctx, token, "jobs.write");
-    if (!(await ctx.db.get(id)))
-      throw new Error("That packing slip no longer exists");
+    const slip = await ctx.db.get(id);
+    if (!slip) throw new Error("That packing slip no longer exists");
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
+    // Checked when it changes, so a slip saved before the rule still saves.
+    if (
+      fields.shippedAt !== undefined &&
+      !sameDay(fields.shippedAt, slip.shippedAt)
+    ) {
+      requireDate(fields.shippedAt, "Ship date");
+    }
     for (const line of fields.lineItems ?? []) {
       if (!Number.isFinite(line.qty) || line.qty < 0) {
         throw new Error(`Line quantity must be zero or more, got ${line.qty}`);

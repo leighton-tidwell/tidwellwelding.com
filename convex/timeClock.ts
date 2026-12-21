@@ -16,6 +16,7 @@ import {
   requireWidest,
   statusOf,
 } from "./lib/access";
+import { requireDate } from "./lib/dates";
 import { JOB_READ } from "./lib/permissions";
 import { punchLocationValidator } from "./lib/punchLocation";
 import {
@@ -742,6 +743,8 @@ export const editEntry = mutation({
     const access = await requireAccess(ctx, token, "time.edit.all");
     const why = reason.trim();
     if (!why) refuse("Say why the time is changing (a reason is required).");
+    requireDate(startedAt, "The start time");
+    requireDate(endedAt, "The end time");
     if (endedAt <= startedAt) refuse("An entry has to end after it starts.");
     if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
     const entry = await ctx.db.get(entryId);
@@ -844,6 +847,7 @@ export const closeShift = mutation({
     if (!shift) refuse("They are not clocked in.");
     const entry = await openEntryOf(ctx, shift._id);
     if (!entry) refuse("That shift has no running entry.");
+    requireDate(endedAt, "The end time");
     if (endedAt <= entry.startedAt)
       refuse("An entry has to end after it starts.");
     if (endedAt > Date.now()) refuse("A shift cannot end in the future.");
@@ -898,6 +902,7 @@ export const setPayRate = mutation({
       refuse("A pay rate must be a positive amount in whole cents.");
     }
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
+    requireDate(effectiveFrom, "The start date");
     // Rates change on pay-week boundaries, so no week is paid at two rates:
     // a date mid-week takes effect from the next Monday.
     const weekOf = shopWeekStart(effectiveFrom);

@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { computeInvoiceTotals } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
+import { requireDate, sameDay } from "./lib/dates";
 import { assertJobForCustomer } from "./lib/jobs";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
@@ -98,7 +99,10 @@ export const create = mutation({
       ? await assertJobForCustomer(ctx, args.token, args.jobId, args.customerId)
       : null;
 
-    const issuedAt = args.issuedAt ?? Date.now();
+    const issuedAt =
+      args.issuedAt === undefined
+        ? Date.now()
+        : requireDate(args.issuedAt, "Invoice date");
     const now = Date.now();
     return await ctx.db.insert("invoices", {
       number: await nextInvoiceNumber(ctx, issuedAt),
@@ -198,6 +202,20 @@ export const update = mutation({
       throw new Error("That customer no longer exists");
     }
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
+    // A date is checked when it changes. The editor sends back what it was
+    // given, and an invoice saved before these rules must still save.
+    const issuedAt =
+      args.issuedAt !== undefined && !sameDay(args.issuedAt, existing.issuedAt)
+        ? requireDate(args.issuedAt, "Invoice date")
+        : existing.issuedAt;
+    if (args.dueAt !== undefined && !sameDay(args.dueAt, existing.dueAt)) {
+      requireDate(args.dueAt, "Due date", {
+        notBefore: {
+          at: issuedAt,
+          message: "The due date cannot be before the invoice date.",
+        },
+      });
+    }
 
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     for (const key of [

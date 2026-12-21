@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -178,18 +179,25 @@ describe("invoice PDF generation", () => {
     expect(draft).not.toContain("DUE DATE");
     expect(draft).not.toContain("INVOICE");
 
-    // With no date picked, the quote holds for a week from the download.
-    // The clock is read on both sides so a run across midnight cannot fail.
-    const week = 7 * 24 * 60 * 60 * 1000;
-    const before = formatDate(Date.now() + week);
+    // With no date picked, the quote holds for a week from the day the invoice
+    // was created, here three days ago, and not from the day of the download.
+    const day = 24 * 60 * 60 * 1000;
+    const createdAt = Date.now() - 3 * day;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { createdAt });
+    });
     await t.action(api.invoicePdfAction.generate, { token, id });
-    const after = formatDate(Date.now() + week);
     const defaulted = await storedText();
     expect(defaulted).not.toContain("Mar 14, 2031");
-    expect(
-      defaulted?.includes(before) || defaulted?.includes(after),
-      `expected ${before} on the quote`,
-    ).toBe(true);
+    expect(defaulted).toContain(formatDate(createdAt + 7 * day));
+
+    // A date that has already passed is refused, and so is one that is not a
+    // date. Neither is quietly swapped for the default.
+    for (const validUntil of [Date.UTC(2020, 0, 6, 18), Number.NaN, 1e300]) {
+      await expect(
+        t.action(api.invoicePdfAction.generate, { token, id, validUntil }),
+      ).rejects.toBeInstanceOf(ConvexError);
+    }
 
     // Once sent it is an invoice, and a quote date sent along is ignored.
     await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });

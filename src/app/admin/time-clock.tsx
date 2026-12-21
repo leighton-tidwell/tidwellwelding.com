@@ -7,16 +7,21 @@ import { Fragment, useEffect, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import {
+  dayProblem,
+  dayTimeProblem,
+  dayTimeToInstant,
+} from "../../../convex/lib/dates";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
-  shopInstant,
   shopWallTime,
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
+import DateField from "./date-field";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
@@ -655,17 +660,8 @@ function toLocalInput(ms: number): string {
   return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
 }
 
-function fromLocalInput(value: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
-  if (!m) return null;
-  return shopInstant(
-    Number(m[1]),
-    Number(m[2]),
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-  );
-}
+/** Null for anything convex/lib/dates.ts would not call a date and time. */
+const fromLocalInput = dayTimeToInstant;
 
 /** HR's control for a shift nobody clocked out of: when it really ended, and why. */
 function CloseShift({
@@ -684,6 +680,10 @@ function CloseShift({
   );
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [showProblems, setShowProblems] = useState(false);
+  // Time already worked: the picker stops at the moment the form opened.
+  const [latest] = useState(() => toLocalInput(Date.now()));
+  const endProblem = dayTimeProblem(end);
   if (!open) {
     return (
       <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
@@ -693,7 +693,11 @@ function CloseShift({
   }
   const save = async () => {
     const endedAt = fromLocalInput(end);
-    if (endedAt === null) return setError("Enter when the shift ended.");
+    if (endedAt === null) {
+      setShowProblems(true);
+      document.getElementById("shift-ended")?.focus();
+      return;
+    }
     try {
       await close({ token, userId, endedAt, reason });
       setOpen(false);
@@ -703,11 +707,15 @@ function CloseShift({
   };
   return (
     <div className="time-edit">
-      <Input
+      <DateField
+        id="shift-ended"
         label="Shift ended"
-        type="datetime-local"
+        withTime
         value={end}
         onChange={setEnd}
+        max={latest}
+        problem={endProblem}
+        reveal={showProblems}
       />
       <Input label="Reason" value={reason} onChange={setReason} />
       <div className="admin-actions">
@@ -748,12 +756,24 @@ function EditEntry({
   const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [showProblems, setShowProblems] = useState(false);
+  // Time already worked: the pickers stop at the moment the form opened.
+  const [latest] = useState(() => toLocalInput(Date.now()));
+  const startProblem = dayTimeProblem(start);
+  const endProblem =
+    dayTimeProblem(end) ??
+    (startProblem === null && end <= start
+      ? "The end has to be after the start. Enter a later time."
+      : null);
 
   const save = async () => {
     const startedAt = fromLocalInput(start);
     const endedAt = fromLocalInput(end);
-    if (startedAt === null || endedAt === null) {
-      setError("Enter both times.");
+    if (startedAt === null || endedAt === null || endProblem) {
+      setShowProblems(true);
+      document
+        .getElementById(startProblem ? "entry-start" : "entry-end")
+        ?.focus();
       return;
     }
     try {
@@ -794,17 +814,25 @@ function EditEntry({
         />
       ) : null}
       <div className="admin-grid-2">
-        <Input
+        <DateField
+          id="entry-start"
           label="Start"
-          type="datetime-local"
+          withTime
           value={start}
           onChange={setStart}
+          max={latest}
+          problem={startProblem}
+          reveal={showProblems}
         />
-        <Input
+        <DateField
+          id="entry-end"
           label="End"
-          type="datetime-local"
+          withTime
           value={end}
           onChange={setEnd}
+          max={latest}
+          problem={endProblem}
+          reveal={showProblems}
         />
       </div>
       <Input
@@ -846,13 +874,20 @@ function PayRates({
   const [dollars, setDollars] = useState("");
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
   const [error, setError] = useState("");
+  const [showProblems, setShowProblems] = useState(false);
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
+  const fromProblem = dayProblem(from, { required: true });
 
   const save = async () => {
     setError("");
     const cents = Math.round(Number(dollars) * 100);
     const effectiveFrom = fromLocalInput(`${from}T00:00`);
-    if (!Number.isFinite(cents) || effectiveFrom === null) {
+    if (fromProblem || effectiveFrom === null) {
+      setShowProblems(true);
+      document.getElementById("rate-starting")?.focus();
+      return;
+    }
+    if (!Number.isFinite(cents)) {
       setError("Enter a rate and a start date.");
       return;
     }
@@ -886,7 +921,14 @@ function PayRates({
             onChange={setDollars}
             inputMode="decimal"
           />
-          <Input label="Starting" type="date" value={from} onChange={setFrom} />
+          <DateField
+            id="rate-starting"
+            label="Starting"
+            value={from}
+            onChange={setFrom}
+            problem={fromProblem}
+            reveal={showProblems}
+          />
           <div className="admin-actions">
             <Button size="sm" disabled={!dollars} onClick={save}>
               Set rate

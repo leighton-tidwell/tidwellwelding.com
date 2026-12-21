@@ -21,6 +21,7 @@ export const generate = action({
     id: v.id("invoices"),
     // Picked next to the download button while the invoice is a draft. It is
     // printed, not saved, and ignored once the invoice is no longer a quote.
+    // A past or impossible date is refused: see quoteValidUntil.
     validUntil: v.optional(v.number()),
   },
   returns: v.string(),
@@ -32,11 +33,16 @@ export const generate = action({
       id,
     });
 
+    // Checked before any rendering, so a refused date costs nothing.
+    const quoteDate =
+      data.input.kind === "quote"
+        ? {
+            validUntil: quoteValidUntil(validUntil, data.createdAt, Date.now()),
+          }
+        : {};
     const bytes = await renderInvoicePdf({
       ...data.input,
-      ...(data.input.kind === "quote"
-        ? { validUntil: quoteValidUntil(validUntil, Date.now()) }
-        : {}),
+      ...quoteDate,
       logoPngBytes: LOGO_BYTES,
     });
 

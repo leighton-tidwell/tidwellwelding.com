@@ -390,12 +390,32 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     // A draft is a quote, so the summary asks how long the price holds. It
-    // starts a week out; Eric moves it before he downloads.
+    // starts a week after the invoice was created; Eric moves it before he
+    // downloads.
     const validUntil = page.getByLabel("Quote valid until");
     await expect(validUntil).not.toHaveValue("");
-    await validUntil.fill("2031-03-14");
-
     const button = page.getByRole("button", { name: /Download PDF/ });
+
+    // A quote cannot expire in the past, and a year typed as "5" is not a
+    // date. Either way the box says so, takes the focus, and nothing downloads.
+    let downloads = 0;
+    page.on("download", () => {
+      downloads += 1;
+    });
+    for (const [typed, said] of [
+      ["2020-01-06", "A quote cannot expire in the past."],
+      ["0005-03-14", "Enter a year from 2000 to 2100."],
+    ] as const) {
+      await validUntil.fill(typed);
+      await button.click();
+      await expect(page.getByText(said)).toBeVisible();
+      await expect(validUntil).toBeFocused();
+      await expect(validUntil).toHaveAttribute("aria-invalid", "true");
+    }
+    expect(downloads).toBe(0);
+
+    await validUntil.fill("2031-03-14");
+    await expect(validUntil).not.toHaveAttribute("aria-invalid", "true");
     const downloadPromise = page.waitForEvent("download", { timeout: 60_000 });
     await button.click();
 

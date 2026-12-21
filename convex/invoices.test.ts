@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -613,5 +614,101 @@ describe("shop settings", () => {
     await expect(
       t.query(api.settings.getLaborRateAdmin, { token: "nope" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("invoice dates are held to the shared rules", () => {
+  /** What the server told the caller, or null when it accepted the call. */
+  async function refusal(call: Promise<unknown>): Promise<string | null> {
+    const error = await call.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    if (error === null) return null;
+    expect(error).toBeInstanceOf(ConvexError);
+    return String((error as ConvexError<string>).data);
+  }
+
+  async function invoice(t: ReturnType<typeof convexTest>, token: string) {
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      name: "Boyd",
+    });
+    const issuedAt = Date.UTC(2026, 7, 31, 17);
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      customerId,
+      issuedAt,
+    });
+    return { id, customerId, issuedAt };
+  }
+
+  // Year 5: what a date box sends when someone types "0005".
+  const yearFive = new Date(Date.UTC(2000, 2, 14, 18)).setUTCFullYear(5);
+
+  test("a new invoice cannot be dated in a year nobody could mean", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { customerId } = await invoice(t, token);
+    for (const issuedAt of [yearFive, Date.UTC(2500, 0, 1, 18)]) {
+      expect(
+        await refusal(
+          t.mutation(api.invoices.create, { token, customerId, issuedAt }),
+        ),
+      ).toBe("Invoice date needs a year from 2000 to 2100.");
+    }
+  });
+
+  test("a due date in a nonsense year is refused and nothing is saved", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { id, issuedAt } = await invoice(t, token);
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: yearFive }),
+      ),
+    ).toBe("Due date needs a year from 2000 to 2100.");
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: 1e300 }),
+      ),
+    ).toBe("Due date is not a date.");
+    expect((await t.query(api.invoices.get, { token, id }))?.dueAt).toBe(
+      issuedAt,
+    );
+  });
+
+  test("an invoice cannot be due before the day it is dated", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { id, issuedAt } = await invoice(t, token);
+    const day = 24 * 60 * 60 * 1000;
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: issuedAt - day }),
+      ),
+    ).toBe("The due date cannot be before the invoice date.");
+    // Due on receipt, the same day, is fine.
+    await t.mutation(api.invoices.update, { token, id, dueAt: issuedAt });
+  });
+
+  test("an invoice saved before the rules can still be edited", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { id } = await invoice(t, token);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { issuedAt: yearFive, dueAt: yearFive });
+    });
+    // The editor sends back the dates it was given along with the real edit.
+    await t.mutation(api.invoices.update, {
+      token,
+      id,
+      issuedAt: yearFive,
+      dueAt: yearFive,
+      jobPo: "Gate repair",
+    });
+    expect((await t.query(api.invoices.get, { token, id }))?.jobPo).toBe(
+      "Gate repair",
+    );
   });
 });

@@ -6,7 +6,9 @@ import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { dayProblem } from "../../../convex/lib/dates";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
+import DateField from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import NotesField from "./notes-field";
 import {
@@ -188,7 +190,24 @@ export function PackingSlipEditor({
   // Seeded from the server once, then local until saved, like the invoice.
   const [edit, setEdit] = useState<Form | null>(null);
   const [saved, setSaved] = useState(true);
+  const [showDateProblems, setShowDateProblems] = useState(false);
   const form = edit ?? (slip ? formFrom(slip) : null);
+
+  // The ship date is checked once it is changed. One saved before the rules
+  // existed is left alone and not sent, so it cannot block the rest.
+  const shipDateChanged =
+    !!form && !!slip && form.shipDate !== toDateInputValue(slip.shippedAt);
+  const shipDateProblem =
+    form && shipDateChanged
+      ? dayProblem(form.shipDate, { required: true })
+      : null;
+  /** False, with the reason shown on the box, while the date is wrong. */
+  const datesReady = () => {
+    if (shipDateProblem === null) return true;
+    setShowDateProblems(true);
+    document.getElementById("slip-ship-date")?.focus();
+    return false;
+  };
 
   const set = (patch: Partial<Form>) => {
     if (!form) return;
@@ -210,7 +229,7 @@ export function PackingSlipEditor({
       id,
       shipToName: form.shipToName.trim(),
       shipToAddress: form.shipToAddress.trim(),
-      ...(shippedAt === null ? {} : { shippedAt }),
+      ...(shipDateChanged && shippedAt !== null ? { shippedAt } : {}),
       poNumber: form.poNumber.trim(),
       jobProject: form.jobProject.trim(),
       shippedVia: form.shippedVia.trim(),
@@ -234,7 +253,7 @@ export function PackingSlipEditor({
         })),
     });
     setSaved(true);
-  }, [form, slip, update, token, id]);
+  }, [form, slip, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
     await save();
@@ -304,11 +323,13 @@ export function PackingSlipEditor({
           <div className="admin-card">
             <h2 className="admin-card__title">Shipment</h2>
             <div className="admin-grid-2">
-              <Input
+              <DateField
+                id="slip-ship-date"
                 label="Ship date"
-                type="date"
                 value={form.shipDate}
                 onChange={(value) => set({ shipDate: value })}
+                problem={shipDateProblem}
+                reveal={showDateProblems}
               />
               {field("PO #", "poNumber")}
               {field("Job / project #", "jobProject")}
@@ -406,12 +427,15 @@ export function PackingSlipEditor({
           <h2 className="admin-card__title">Paperwork</h2>
           <div className="admin-actions admin-actions--stack">
             <DownloadPdfButton
+              before={datesReady}
               generate={download}
               filename={`${slip.number}.pdf`}
             />
             <Button
               variant="secondary"
-              onClick={() => void save()}
+              onClick={() => {
+                if (datesReady()) void save();
+              }}
               disabled={saved}
             >
               {saved ? "Saved" : "Save changes"}
@@ -420,6 +444,7 @@ export function PackingSlipEditor({
               <Button
                 variant="secondary"
                 onClick={async () => {
+                  if (!datesReady()) return;
                   await save();
                   onOpenInvoice(
                     await makeInvoice({ token, packingSlipId: id }),

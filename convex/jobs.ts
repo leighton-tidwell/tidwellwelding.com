@@ -25,6 +25,7 @@ import {
   optionalText,
   requireText,
 } from "./lib/businesses";
+import { dayOf, requireDate, sameDay } from "./lib/dates";
 import { invoiceAmountsFor } from "./lib/financials";
 import { jobStatusValidator } from "./lib/jobStatus";
 import {
@@ -396,6 +397,38 @@ const detailArgs = {
   dueAt: v.optional(v.union(v.number(), v.null())),
 };
 
+type JobDates = { startsAt?: number; dueAt?: number };
+
+/**
+ * The start and due dates a job ends up with, refused if one is not a real
+ * date or the job would be due before it starts. A date is checked when it
+ * changes: the edit form sends back what it was given, and a job saved before
+ * these rules must still save. Null clears a date; absent leaves it alone.
+ */
+function jobDates(
+  args: { startsAt?: number | null; dueAt?: number | null },
+  stored: JobDates,
+): JobDates {
+  const next = (key: "startsAt" | "dueAt", label: string) => {
+    const sent = args[key];
+    if (sent === undefined) return { value: stored[key], changed: false };
+    if (sent === null) return { value: undefined, changed: true };
+    if (sameDay(sent, stored[key])) return { value: sent, changed: false };
+    return { value: requireDate(sent, label), changed: true };
+  };
+  const starts = next("startsAt", "Start date");
+  const due = next("dueAt", "Due date");
+  if (
+    (starts.changed || due.changed) &&
+    starts.value !== undefined &&
+    due.value !== undefined &&
+    dayOf(due.value) < dayOf(starts.value)
+  ) {
+    throw new ConvexError("The due date cannot be before the start date.");
+  }
+  return { startsAt: starts.value, dueAt: due.value };
+}
+
 export const create = mutation({
   args: {
     token: v.string(),
@@ -422,8 +455,7 @@ export const create = mutation({
       primaryContactId: args.primaryContactId ?? business.primaryContactId,
       siteAddress: optionalText(args.siteAddress),
       po: optionalText(args.po),
-      startsAt: args.startsAt ?? undefined,
-      dueAt: args.dueAt ?? undefined,
+      ...jobDates(args, {}),
       createdBy: user._id,
     });
   },
@@ -454,9 +486,9 @@ export const update = mutation({
     if (args.siteAddress !== undefined)
       patch.siteAddress = optionalText(args.siteAddress);
     if (args.po !== undefined) patch.po = optionalText(args.po);
-    if (args.startsAt !== undefined)
-      patch.startsAt = args.startsAt ?? undefined;
-    if (args.dueAt !== undefined) patch.dueAt = args.dueAt ?? undefined;
+    const dates = jobDates(args, job);
+    if (args.startsAt !== undefined) patch.startsAt = dates.startsAt;
+    if (args.dueAt !== undefined) patch.dueAt = dates.dueAt;
     if (args.managerId !== undefined) {
       if (args.managerId) await assertManager(ctx, args.managerId);
       patch.managerId = args.managerId ?? undefined;

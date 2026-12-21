@@ -8,6 +8,7 @@ import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   assignableRoles,
   NEVER_GRANTABLE,
@@ -17,6 +18,7 @@ import {
   ROLE_LABELS,
   type Role,
 } from "../../../convex/lib/permissions";
+import DateField from "./date-field";
 import { formatDay } from "./figures";
 import {
   EmptyState,
@@ -331,6 +333,17 @@ function PersonDetail({
     reason: "",
     expires: "",
   });
+  // Read once per mount: "today" only has to be right to the day.
+  const [today] = useState(() => dayOf(Date.now()));
+  const [showExpiresProblem, setShowExpiresProblem] = useState(false);
+  // An override that expires has to outlast today; empty means it never does.
+  const expiresProblem = dayProblem(rule.expires, {
+    notBefore: {
+      day: today,
+      message:
+        "An override cannot expire in the past. Pick today or a later date.",
+    },
+  });
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
@@ -498,18 +511,26 @@ function PersonDetail({
                     value={rule.reason}
                     onChange={(reason) => setRule((r) => ({ ...r, reason }))}
                   />
-                  <Input
+                  <DateField
+                    id="override-expires"
                     label="Expires (optional)"
-                    type="date"
                     value={rule.expires}
                     onChange={(expires) => setRule((r) => ({ ...r, expires }))}
+                    min={today}
+                    problem={expiresProblem}
+                    reveal={showExpiresProblem}
                   />
                 </div>
                 <div className="admin-actions">
                   <Button
                     disabled={!rule.permission}
-                    onClick={() =>
-                      run(async () => {
+                    onClick={() => {
+                      if (expiresProblem) {
+                        setShowExpiresProblem(true);
+                        document.getElementById("override-expires")?.focus();
+                        return;
+                      }
+                      return run(async () => {
                         await setOverride({
                           token,
                           userId: person.id,
@@ -526,8 +547,9 @@ function PersonDetail({
                           reason: "",
                           expires: "",
                         });
-                      }, "Override saved.")
-                    }
+                        setShowExpiresProblem(false);
+                      }, "Override saved.");
+                    }}
                   >
                     Save override
                   </Button>

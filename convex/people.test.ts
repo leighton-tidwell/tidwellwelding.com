@@ -691,3 +691,27 @@ describe("assignMissingRoles", () => {
     expect(row?.role).toBeUndefined();
   });
 });
+
+describe("override dates are held to the shared rules", () => {
+  test("an expiry that is not a date, or is centuries away, is refused", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const manager = await person(t, "manager");
+    const set = (expiresAt: number) =>
+      t.mutation(api.people.setOverride, {
+        token: owner.token,
+        userId: manager.id,
+        permission: "financials.read",
+        effect: "grant",
+        reason: "Runs the Bishop contract",
+        expiresAt,
+      });
+    await refused(set(1e300), "The expiry date is not a date.");
+    await refused(
+      set(Date.UTC(2500, 0, 1, 18)),
+      "The expiry date needs a year from 2000 to 2100.",
+    );
+    await refused(set(Date.now() - 1000), "Pick an expiry in the future.");
+    await set(Date.now() + 24 * 60 * 60 * 1000);
+  });
+});

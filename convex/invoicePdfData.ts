@@ -22,6 +22,8 @@ export const loadForPdf = internalQuery({
 
     return {
       previousStorageId: invoice.pdfStorageId,
+      // A quote's default expiry counts from the day the invoice was made.
+      createdAt: invoice.createdAt,
       input: {
         kind: documentKindFor(invoice.status),
         number: invoice.number,

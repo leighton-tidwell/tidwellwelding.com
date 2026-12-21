@@ -37,8 +37,21 @@ The structure:
   INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). A
   quote prints VALID UNTIL where an invoice prints DUE DATE. That date comes
   from the "Quote valid until" box above the Download PDF button, which shows
-  only while the status is Draft and starts seven days out; it is printed on
-  that PDF and not saved. Nothing else on the PDF changes.
+  only while the status is Draft. It starts seven days after the day the
+  invoice was created, or seven days from today once that day has passed. It
+  must be today or later, here and on the server; it is printed on that PDF
+  and not saved. Nothing else on the PDF changes.
+- **Dates.** Every date box in the console is a `DateField`
+  (`src/app/admin/date-field.tsx`), and every rule it applies lives in
+  `convex/lib/dates.ts`, written with zod and run again by the server
+  function that stores the date. A date must be a real calendar day in a
+  year from 2000 to 2100. On top of that: a quote's valid-until date and a
+  permission override's expiry cannot be in the past, an invoice cannot be
+  due before its invoice date, and a job cannot be due before it starts. A
+  problem shows under the box once the box is left or the form is
+  submitted, and the first box with a problem takes the focus. A date is
+  checked when it changes, so a record saved before these rules can still
+  be saved.
 
 ## Pieces
 
@@ -103,7 +116,9 @@ the business's state and never says "you".
   date reads "overdue" in the accent. Paid and void are stamps, and void
   records stay in their lists, struck through.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
-  in both modes; axe checks it in `tests/e2e/admin.spec.ts`.
+  in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
+  a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1
+  against what is around it in both modes.
 
 ## Screenshots
 
