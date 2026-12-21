@@ -32,7 +32,10 @@ The structure:
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status.
 - **Invoice editor.** The form on the left, and a sticky summary panel on
-  the right with status, totals and the document's actions.
+  the right with status, totals and the document's actions. The PDF is
+  headed QUOTE with a QUOTE # while the status is Draft, and INVOICE with an
+  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). Nothing
+  else on the page changes.
 
 ## Pieces
 

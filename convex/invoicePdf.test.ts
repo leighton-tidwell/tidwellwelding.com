@@ -136,6 +136,21 @@ describe("the reference invoice", () => {
     expect(joined).not.toContain("/ea");
   });
 
+  it("prints as a quote when asked, heading and number label both", async () => {
+    const text = await extractText(
+      await renderInvoicePdf({ ...REFERENCE, kind: "quote" }),
+    );
+
+    expect(text).toContain("QUOTE");
+    expect(text).toContain("QUOTE #");
+    expect(text).toContain("TSWS-082626");
+    // The word must be gone everywhere, not just from the heading.
+    expect(text).not.toContain("INVOICE");
+    expect(
+      await countPages(await renderInvoicePdf({ ...REFERENCE, kind: "quote" })),
+    ).toBe(1);
+  });
+
   it("labels every field of the header grid", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 

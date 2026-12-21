@@ -427,8 +427,27 @@ test.describe("invoicing, end to end", () => {
     }
     expect(text).not.toContain("TERMS");
 
+    // A new invoice is a draft, so the customer has not been sent it yet and
+    // the page calls itself a quote.
+    expect(text).toContain("QUOTE #");
+    expect(text).not.toContain("INVOICE");
+
     // And it recovers: the button comes back for a second download.
     await expect(button).toBeEnabled({ timeout: 30_000 });
+
+    // Marked as sent, the same record exports as an invoice.
+    await page.getByLabel("Status").selectOption("sent");
+    await expect(page.getByLabel("Status")).toHaveValue("sent");
+    const sentPromise = page.waitForEvent("download", { timeout: 60_000 });
+    await button.click();
+    const sentChunks: Buffer[] = [];
+    for await (const chunk of await (await sentPromise).createReadStream())
+      sentChunks.push(chunk as Buffer);
+    const sentText = await extractText(
+      new Uint8Array(Buffer.concat(sentChunks)),
+    );
+    expect(sentText).toContain("INVOICE #");
+    expect(sentText).not.toContain("QUOTE");
   });
 
   test("a customer's invoices and billed total appear on their page", async ({

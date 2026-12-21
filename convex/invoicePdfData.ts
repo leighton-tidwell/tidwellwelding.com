@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { documentKindFor } from "./invoiceKind";
 import { requireAccess } from "./lib/access";
 
 /**
@@ -22,6 +23,7 @@ export const loadForPdf = internalQuery({
     return {
       previousStorageId: invoice.pdfStorageId,
       input: {
+        kind: documentKindFor(invoice.status),
         number: invoice.number,
         issuedAt: invoice.issuedAt,
         dueAt: invoice.dueAt,

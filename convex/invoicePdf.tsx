@@ -3,6 +3,7 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { LEGAL_NAME } from "../src/lib/business";
 import { formatPhone } from "./emailTemplates";
+import type { InvoiceDocumentKind } from "./invoiceKind";
 import {
   computeInvoiceTotals,
   formatMoney,
@@ -39,6 +40,8 @@ import {
 export type { InvoiceLine };
 
 export type InvoicePdfInput = {
+  /** Heading and number label. Left out, the page is an invoice. */
+  kind?: InvoiceDocumentKind;
   number: string;
   issuedAt: number;
   dueAt?: number;
@@ -132,6 +135,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   });
 
   const { customer } = input;
+  const title = input.kind === "quote" ? "QUOTE" : "INVOICE";
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
@@ -143,7 +147,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["EMAIL", emailLines],
   ];
   const rightFields: Array<[string, string]> = [
-    ["INVOICE #", input.number],
+    [`${title} #`, input.number],
     ["DATE", formatDate(input.issuedAt)],
     ["JOB / PO #", input.jobPo ?? ""],
     // Blank when unset, like the other cells; the grid keeps four rows a side.
@@ -168,7 +172,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   return (
     <Document>
       <Page size="LETTER" style={base.page}>
-        <Letterhead title="INVOICE" logoPngBytes={input.logoPngBytes} />
+        <Letterhead title={title} logoPngBytes={input.logoPngBytes} />
 
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}

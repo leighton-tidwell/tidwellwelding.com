@@ -2,6 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { extractText } from "./pdfText";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -145,6 +146,34 @@ describe("invoice PDF generation", () => {
     // A one-page invoice is comfortably over 1KB; an empty or truncated file
     // would not be.
     expect(check!.byteLength).toBeGreaterThan(1000);
+  });
+
+  test("a draft exports as a quote, and as an invoice once it is sent", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const id = await seedReferenceInvoice(t, token);
+
+    // Text is read inside t.run because raw bytes cannot cross the
+    // convex-test boundary as a return value.
+    const storedText = () =>
+      t.run(async (ctx) => {
+        const invoice = await ctx.db.get(id);
+        if (!invoice?.pdfStorageId) return null;
+        const blob = await ctx.storage.get(invoice.pdfStorageId);
+        if (!blob) return null;
+        return await extractText(new Uint8Array(await blob.arrayBuffer()));
+      });
+
+    await t.action(api.invoicePdfAction.generate, { token, id });
+    const draft = await storedText();
+    expect(draft).toContain("QUOTE #");
+    expect(draft).not.toContain("INVOICE");
+
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    await t.action(api.invoicePdfAction.generate, { token, id });
+    const sent = await storedText();
+    expect(sent).toContain("INVOICE #");
+    expect(sent).not.toContain("QUOTE");
   });
 
   test("refuses to generate for a caller without a session", async () => {
