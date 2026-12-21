@@ -2,8 +2,9 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { computeInvoiceTotals } from "./invoiceMath";
-import { requireAccess } from "./lib/access";
+import { requireAccess, requireWidest } from "./lib/access";
 import { assertJobForCustomer } from "./lib/jobs";
+import { JOB_READ } from "./lib/permissions";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Granbury, TX combined rate (6.25% state + 2% local), in basis points. */
@@ -131,6 +132,14 @@ export const createFromPackingSlip = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
+    // The invoice joins the slip's job, so the job must be in the caller's
+    // scope, the same as an invoice started on the job page.
+    if (slip.jobId) {
+      await requireWidest(ctx, args.token, JOB_READ, {
+        kind: "job",
+        id: slip.jobId,
+      });
+    }
     if (slip.invoiceId) throw new Error("That packing slip is already billed");
     if (!(await ctx.db.get(slip.customerId)))
       throw new Error("That packing slip's customer no longer exists");

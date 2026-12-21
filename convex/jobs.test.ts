@@ -655,6 +655,44 @@ describe("creating and editing jobs", () => {
         invoiceId,
       }),
     );
+    const ownInvoice = await billJob(t, s.managed, s.biz.customerId);
+    const copied = await t.mutation(api.packingSlips.createFromInvoice, {
+      token: s.manager.token,
+      invoiceId: ownInvoice,
+    });
+    const slip = await t.query(api.packingSlips.get, {
+      token: s.owner.token,
+      id: copied,
+    });
+    expect(slip?.jobId).toBe(s.managed);
+  });
+
+  test("billing a slip needs the slip's job in the caller's scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+    const slipOn = (jobId: Id<"jobs">) =>
+      t.mutation(api.packingSlips.create, {
+        token: s.owner.token,
+        customerId: s.biz.customerId,
+        jobId,
+      });
+    await refused(
+      t.mutation(api.invoices.createFromPackingSlip, {
+        token: s.manager.token,
+        packingSlipId: await slipOn(s.elsewhere),
+      }),
+    );
+    const mine = await slipOn(s.managed);
+    const invoiceId = await t.mutation(api.invoices.createFromPackingSlip, {
+      token: s.manager.token,
+      packingSlipId: mine,
+    });
+    const billed = await t.query(api.packingSlips.get, {
+      token: s.owner.token,
+      id: mine,
+    });
+    expect(billed?.invoiceId).toBe(invoiceId);
   });
 
   test("someone who may not assign learns nothing about an assignment that is gone", async () => {
