@@ -3,7 +3,7 @@
 # worktree gets its own set and its own compose project.
 services:
   convex:
-    image: ghcr.io/convex/convex-backend@sha256:e9c084e8bd6c1f249012c672193f0988c748824f55a24cdad45f6185a8462f9a
+    image: ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
     stop_signal: SIGINT
     # The backend calls itself at its public origin (node actions do), so it
     # listens on the same port inside the container as on the host. That means
@@ -34,7 +34,7 @@ services:
       retries: 30
 
   fakes:
-    image: node:26-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
+    image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
     command: node /fakes.mjs
     ports:
       - "127.0.0.1:${FAKES_PORT:-4010}:4010"
