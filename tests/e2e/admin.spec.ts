@@ -611,7 +611,11 @@ test.describe("packing slips", () => {
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-\d{6}/, {
       timeout: 15_000,
     });
-    await expect(page.getByText(/Invoice TSWS-/)).toBeVisible();
+    await expect(
+      page
+        .getByText(/For invoice/)
+        .getByRole("button", { name: /^TSWS-\d{6}/ }),
+    ).toBeVisible();
     await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-5521");
     const slipRow = page.getByRole("group", { name: "Line item 1" });
     await expect(slipRow.getByLabel("Description")).toHaveValue(
