@@ -45,18 +45,18 @@ describe("how long a quote's price holds", () => {
     expect(quoteValidUntil(now, now, now)).toBe(now);
   });
 
-  it("is seven days after the invoice was created when no date was picked", () => {
-    const created = now - 2 * day;
-    expect(defaultQuoteValidDay(created, now)).toBe("2026-12-26");
-    expect(quoteValidUntil(undefined, created, now)).toBe(
+  it("is seven days after the Issued date when no date was picked", () => {
+    const issued = now - 2 * day;
+    expect(defaultQuoteValidDay(issued, now)).toBe("2026-12-26");
+    expect(quoteValidUntil(undefined, issued, now)).toBe(
       Date.UTC(2026, 11, 26, 18),
     );
   });
 
   it("is seven days from today once the draft is more than a week old", () => {
-    const created = now - 30 * day;
-    expect(defaultQuoteValidDay(created, now)).toBe("2026-12-28");
-    expect(quoteValidUntil(undefined, created, now)).toBe(
+    const issued = now - 30 * day;
+    expect(defaultQuoteValidDay(issued, now)).toBe("2026-12-28");
+    expect(quoteValidUntil(undefined, issued, now)).toBe(
       Date.UTC(2026, 11, 28, 18),
     );
   });

@@ -180,18 +180,18 @@ describe("invoice PDF generation", () => {
     expect(draft).not.toContain("DUE DATE");
     expect(draft).not.toContain("INVOICE");
 
-    // With no date picked, the quote holds for a week from the day the invoice
-    // was created, here three days ago, and not from the day of the download.
+    // With no date picked, the quote holds for a week from the Issued date of the invoice
+    // here three days ago, and not from the day of the download.
     const day = 24 * 60 * 60 * 1000;
-    const createdAt = Date.now() - 3 * day;
+    const issuedAt = Date.now() - 3 * day;
     await t.run(async (ctx) => {
-      await ctx.db.patch(id, { createdAt });
+      await ctx.db.patch(id, { issuedAt });
     });
     await t.action(api.invoicePdfAction.generate, { token, id });
     const defaulted = await storedText();
     expect(defaulted).not.toContain("Mar 14, 2031");
     // Seven calendar days in Granbury, which is not always 168 hours.
-    const seventhDay = dayToInstant(addDays(dayOf(createdAt), 7)) as number;
+    const seventhDay = dayToInstant(addDays(dayOf(issuedAt), 7)) as number;
     expect(defaulted).toContain(formatDate(seventhDay));
 
     // A date that has already passed is refused, and so is one that is not a

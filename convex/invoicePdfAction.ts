@@ -37,7 +37,11 @@ export const generate = action({
     const quoteDate =
       data.input.kind === "quote"
         ? {
-            validUntil: quoteValidUntil(validUntil, data.createdAt, Date.now()),
+            validUntil: quoteValidUntil(
+              validUntil,
+              data.input.issuedAt,
+              Date.now(),
+            ),
           }
         : {};
     const bytes = await renderInvoicePdf({

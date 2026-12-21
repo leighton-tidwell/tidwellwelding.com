@@ -12,7 +12,7 @@ import {
   defaultQuoteValidDay,
   QUOTE_PAST_MESSAGE,
 } from "../../../convex/invoiceKind";
-import { dayOf, dayProblem } from "../../../convex/lib/dates";
+import { dayOf, dayProblem, dayToInstant } from "../../../convex/lib/dates";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import BusinessDetail from "./business-detail";
 import DateField, { useDateGate } from "./date-field";
@@ -1031,7 +1031,7 @@ function InvoiceEditor({
   // Starts a week after the invoice was created, until Eric picks another day.
   const validUntil =
     validUntilEdit ??
-    (invoice ? defaultQuoteValidDay(invoice.createdAt, now) : "");
+    (invoice ? defaultQuoteValidDay(invoice.issuedAt, now) : "");
 
   const notes = notesEdit ?? invoice?.notes ?? "";
 
@@ -1184,13 +1184,23 @@ function InvoiceEditor({
         cells={[
           { label: "Bill to", value: billTo, wide: true },
           { label: "Issued", value: formatDay(invoice.issuedAt) },
-          {
-            label: "Due",
-            value:
-              invoice.dueAt === undefined
-                ? "On receipt"
-                : formatDay(invoice.dueAt),
-          },
+          // A draft is a quote: it has no due date to meet yet, so the strip
+          // shows how long the price holds, as the PDF will print it.
+          isQuote
+            ? {
+                label: "Valid until",
+                value:
+                  validUntilProblem === null
+                    ? formatDay(dayToInstant(validUntil) as number)
+                    : "—",
+              }
+            : {
+                label: "Due",
+                value:
+                  invoice.dueAt === undefined
+                    ? "On receipt"
+                    : formatDay(invoice.dueAt),
+              },
           { label: "Job / PO", value: invoice.jobPo || "—", mono: true },
           {
             label: "Status",
@@ -1314,7 +1324,7 @@ function InvoiceEditor({
               <DateField
                 id="quote-valid-until"
                 label="Quote valid until"
-                hint="Prints on this PDF only. Starts 7 days after the invoice was created."
+                hint="Prints on this PDF only. Starts 7 days after the Issued date."
                 value={validUntil}
                 onChange={setValidUntilEdit}
                 min={dayOf(now)}

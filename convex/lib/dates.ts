@@ -205,7 +205,9 @@ export function requireDate(
 /**
  * True when both instants fall on the same Granbury calendar day. A form sends
  * back the dates it was given, so "same day as stored" means "not edited", and
- * a record saved before these rules existed can still be saved again.
+ * a record saved before these rules existed can still be saved again. False
+ * when either side is missing, is not a real instant, or is outside the years
+ * `dayOf` can name, and when the two are two days or more apart.
  */
 export function sameDay(a: number | undefined, b: number | undefined): boolean {
   const shown = (ms: number | undefined): ms is number =>

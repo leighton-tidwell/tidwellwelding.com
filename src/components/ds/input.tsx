@@ -101,11 +101,11 @@ export default function Input({
     value,
     defaultValue,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": error
-      ? `${fieldId}-error`
-      : hint
-        ? `${fieldId}-hint`
-        : undefined,
+    // The hint stays when an error shows, so both are read out, hint first.
+    "aria-describedby":
+      [hint ? `${fieldId}-hint` : null, error ? `${fieldId}-error` : null]
+        .filter(Boolean)
+        .join(" ") || undefined,
     onFocus: () => setFocused(true),
     onBlur: () => {
       setFocused(false);
@@ -150,13 +150,14 @@ export default function Input({
         )}
         <span className="tsws-control__seam" aria-hidden="true" />
       </div>
+      {hint ? (
+        <div className="tsws-field__hint" id={`${fieldId}-hint`}>
+          {hint}
+        </div>
+      ) : null}
       {error ? (
         <div className="tsws-field__error" id={`${fieldId}-error`} role="alert">
           {error}
-        </div>
-      ) : hint ? (
-        <div className="tsws-field__hint" id={`${fieldId}-hint`}>
-          {hint}
         </div>
       ) : null}
     </div>

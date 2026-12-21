@@ -27,13 +27,14 @@ export const QUOTE_PAST_MESSAGE =
 
 /**
  * The day a quote's price holds until when nobody picks one, as "YYYY-MM-DD":
- * a week after the invoice was created. A draft older than that would default
- * to a day already gone, so it gets a week from today instead.
+ * a week after the invoice's Issued date, the one the editor shows. A draft
+ * older than that would default to a day already gone, so it gets a week from
+ * today instead.
  */
-export function defaultQuoteValidDay(createdAt: number, now: number): string {
+export function defaultQuoteValidDay(issuedAt: number, now: number): string {
   const today = dayOf(now);
-  const fromCreated = addDays(dayOf(createdAt), QUOTE_VALID_DAYS);
-  return fromCreated >= today ? fromCreated : addDays(today, QUOTE_VALID_DAYS);
+  const fromIssued = addDays(dayOf(issuedAt), QUOTE_VALID_DAYS);
+  return fromIssued >= today ? fromIssued : addDays(today, QUOTE_VALID_DAYS);
 }
 
 /**
@@ -44,11 +45,11 @@ export function defaultQuoteValidDay(createdAt: number, now: number): string {
  */
 export function quoteValidUntil(
   requested: number | undefined,
-  createdAt: number,
+  issuedAt: number,
   now: number,
 ): number {
   if (requested === undefined) {
-    return dayToInstant(defaultQuoteValidDay(createdAt, now)) as number;
+    return dayToInstant(defaultQuoteValidDay(issuedAt, now)) as number;
   }
   return requireDate(requested, "Quote valid until", {
     notBefore: { at: now, message: QUOTE_PAST_MESSAGE },

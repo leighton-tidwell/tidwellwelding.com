@@ -65,7 +65,9 @@ export type DateFieldProps = {
  * Every date box in the admin console. The rules live in convex/lib/dates.ts;
  * this decides when to say so. A date is typed a digit at a time and passes
  * through years like 0002 on the way to 2027, so the problem waits until the
- * box is left (or the form is submitted), then stays current while it is fixed.
+ * box is left, or its Save or Download button is pressed (`useDateGate`), then
+ * stays current while it is fixed. A form holding one needs `noValidate`, or
+ * the browser's own bubble runs first.
  */
 export default function DateField({
   id,

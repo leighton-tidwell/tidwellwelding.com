@@ -395,10 +395,15 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     // A draft is a quote, so the summary asks how long the price holds. It
-    // starts a week after the invoice was created; Eric moves it before he
+    // starts a week after the Issued date; Eric moves it before he
     // downloads.
     const validUntil = page.getByLabel("Quote valid until");
     await expect(validUntil).not.toHaveValue("");
+    // A draft is a quote, so the strip up top shows how long the price holds
+    // and has no due date in it.
+    const strip = page.locator('dl[aria-label="Invoice particulars"]');
+    await expect(strip.getByText("Valid until")).toBeVisible();
+    await expect(strip.getByText("Due", { exact: true })).toHaveCount(0);
     const button = page.getByRole("button", { name: /Download PDF/ });
 
     // A quote cannot expire in the past, and a year typed as "5" is not a
@@ -663,6 +668,39 @@ test.describe("packing slips", () => {
       invoiceRow.getByLabel("Description of work / materials"),
     ).toHaveValue("1512-2914 skid frame");
     await expect(invoiceRow.getByLabel("Qty")).toHaveValue("84");
+  });
+});
+
+test.describe("jobs", () => {
+  test("a half-typed date is refused in the app's own words", async ({
+    page,
+  }) => {
+    await signIn(page);
+
+    const name = uniqueName("JobDates");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByLabel("Name").fill(name);
+    await page.getByRole("button", { name: "Save customer" }).click();
+    await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByLabel("Business").selectOption({ label: name });
+    await page.getByLabel("Title").fill("Handrail");
+    await page.getByRole("button", { name: "Start job" }).click();
+    await page.getByRole("button", { name: "Edit job" }).click();
+
+    // Month and day but no year, then Enter. The browser's own bubble must not
+    // get there first: the box says what is wrong and is marked invalid.
+    const due = page.getByLabel("Due", { exact: true });
+    await due.focus();
+    await page.keyboard.type("0314");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("Enter a full date, like 03/14/2027."),
+    ).toBeVisible();
+    await expect(due).toHaveAttribute("aria-invalid", "true");
+    await expect(due).toBeFocused();
+    await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 });
 

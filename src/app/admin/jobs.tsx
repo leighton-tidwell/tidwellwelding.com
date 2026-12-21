@@ -822,6 +822,9 @@ function EditJob({
     <form
       className="admin-card"
       aria-labelledby="job-edit"
+      // The date boxes carry min and max for the picker. Without this the
+      // browser's own bubble would run first and hide the app's message.
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void save();
