@@ -146,7 +146,8 @@ export async function addressee(
   let contact: Doc<"contacts"> | null = null;
   for (const id of [
     purpose === "invoice" ? customer.billingContactId : undefined,
-    job?.primaryContactId,
+    // Never another customer's person, whatever the record's job says.
+    job?.customerId === customer._id ? job.primaryContactId : undefined,
     customer.primaryContactId,
   ]) {
     const person = id ? await ctx.db.get(id) : null;

@@ -100,9 +100,11 @@ export function planCustomer(
 const joined = (notes: (string | undefined)[]) =>
   notes.filter(Boolean).join("\n") || undefined;
 
-/** The old code gave every customer a contact, so a person paying for their own
- * job had one that was only a copy of them. That does not make them a company. */
-function isOnlyThemself(
+/** The old code gave every customer a contact, named after the `contact` box or
+ * the customer. One nobody has touched since says nothing new, so it can be
+ * dropped for a person paying their own way, or renamed for a company. Anything
+ * else is a real person someone typed in. */
+function isUntouchedCopy(
   customer: Doc<"customers">,
   people: Doc<"contacts">[],
 ): boolean {
@@ -111,9 +113,9 @@ function isOnlyThemself(
     copy !== undefined &&
     other === undefined &&
     copy.title === undefined &&
-    [customer.name, customer.contact].includes(copy.name) &&
-    [undefined, customer.email].includes(copy.email) &&
-    [undefined, customer.phone].includes(copy.phone)
+    [customer.name.trim(), tidy(customer.contact)].includes(copy.name.trim()) &&
+    [undefined, tidy(customer.email)].includes(tidy(copy.email)) &&
+    [undefined, tidy(customer.phone)].includes(tidy(copy.phone))
   );
 }
 
@@ -139,13 +141,14 @@ async function dropSelfContact(
   await ctx.db.delete(contactId);
 }
 
-/** Merge a customer with its business and give its contact a row. Does nothing
- * to a customer that is already in the new shape. */
+/** Merge a customer with its business and give its contact a row. Null when the
+ * customer is already in the new shape, else what a person should look at. */
 export async function upgradeCustomer(
   ctx: MutationCtx,
   customer: Doc<"customers">,
-): Promise<boolean> {
-  if (customer.kind !== undefined) return false;
+): Promise<string[] | null> {
+  if (customer.kind !== undefined) return null;
+  const look: string[] = [];
   const now = Date.now();
   const business = await ctx.db
     .query("businesses")
@@ -156,7 +159,7 @@ export async function upgradeCustomer(
   // Set already when a contact was added after the new code went live.
   let primaryContactId =
     customer.primaryContactId ?? business?.primaryContactId;
-  let hasContacts = customer.primaryContactId !== undefined;
+  let untouched = false;
   if (business) {
     const people = await ctx.db
       .query("contacts")
@@ -166,14 +169,14 @@ export async function upgradeCustomer(
     if (
       first &&
       plan.kind === "individual" &&
-      isOnlyThemself(customer, people)
+      isUntouchedCopy(customer, people)
     ) {
       await dropSelfContact(ctx, business._id, first._id);
       people.length = 0;
       primaryContactId = customer.primaryContactId;
     }
+    untouched = isUntouchedCopy(customer, people);
     for (const contact of people) {
-      hasContacts = true;
       await ctx.db.patch(contact._id, {
         customerId: customer._id,
         businessId: undefined,
@@ -201,25 +204,43 @@ export async function upgradeCustomer(
     await ctx.db.delete(business._id);
   }
 
-  let primary = primaryContactId ? await ctx.db.get(primaryContactId) : null;
-  if (primary && plan.person && primary.name === customer.contact?.trim()) {
-    // The old code named the contact after whatever was in `contact`.
-    await ctx.db.patch(primary._id, {
-      name: plan.person.name,
-      title: primary.title ?? plan.person.title,
-      phone: primary.phone ?? plan.person.phone,
-    });
-    primary = await ctx.db.get(primary._id);
-  } else if (!hasContacts && plan.person) {
+  const people = await ctx.db
+    .query("contacts")
+    .withIndex("by_customer", (q) => q.eq("customerId", customer._id))
+    .collect();
+  const { person } = plan;
+  const [only] = people;
+  const same = people.find(
+    (one) => person && plain(one.name) === plain(person.name),
+  );
+  if (person && !only) {
     primaryContactId = await ctx.db.insert("contacts", {
       customerId: customer._id,
-      ...plan.person,
+      ...person,
       active: true,
       createdAt: now,
       updatedAt: now,
     });
-    primary = await ctx.db.get(primaryContactId);
+  } else if (person && only && untouched) {
+    primaryContactId ??= only._id;
+    await ctx.db.patch(only._id, {
+      name: person.name,
+      title: person.title,
+      phone: only.phone ?? person.phone,
+    });
+  } else if (person && same && !same.title) {
+    await ctx.db.patch(same._id, { title: person.title });
+  } else if (
+    person &&
+    (!same || (person.title && same.title !== person.title))
+  ) {
+    // Someone has typed real people in since. The old row's person is kept in
+    // the notes rather than written over one of them.
+    const text = [person.name, person.title].filter(Boolean).join(", ");
+    plan.notes = joined([plan.notes, `Contact: ${text}`]);
+    look.push(`${plan.name}: is "${text}" one of its contacts? See its notes`);
   }
+  const primary = primaryContactId ? await ctx.db.get(primaryContactId) : null;
 
   // The contact holds these now. A second copy could only go stale, so the
   // customer keeps one only when it says something the contact does not.
@@ -230,7 +251,7 @@ export async function upgradeCustomer(
 
   await ctx.db.patch(customer._id, {
     // A person billed directly who had people added to them is a company.
-    kind: hasContacts ? "company" : plan.kind,
+    kind: people.length > 0 ? "company" : plan.kind,
     name: plan.name,
     status: business?.status ?? "active",
     primaryContactId,
@@ -240,5 +261,5 @@ export async function upgradeCustomer(
     company: undefined,
     contact: undefined,
   } satisfies Partial<Doc<"customers">>);
-  return true;
+  return look;
 }

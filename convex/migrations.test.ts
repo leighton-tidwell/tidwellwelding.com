@@ -544,6 +544,236 @@ describe("the move to jobs and quotes", () => {
       expect(slip).not.toHaveProperty("poNumber");
   });
 
+  /** The old pair of records, with the people someone typed in. */
+  const oldCompany = (
+    t: T,
+    customer: Partial<Doc<"customers">>,
+    people: { name: string; title?: string; phone?: string }[],
+  ) =>
+    t.run(async (ctx) => {
+      const customerId = await ctx.db.insert("customers", {
+        name: "Wendy Hale",
+        company: "Hale Concrete LLC",
+        phone: "4695550186",
+        ...STAMP,
+        ...customer,
+      });
+      const businessId = await ctx.db.insert("businesses", {
+        name: "Hale Concrete LLC",
+        status: "active",
+        customerId,
+        ...STAMP,
+      });
+      const ids: Id<"contacts">[] = [];
+      for (const one of people) {
+        ids.push(
+          await ctx.db.insert("contacts", {
+            businessId,
+            active: true,
+            ...one,
+            ...STAMP,
+          }),
+        );
+      }
+      await ctx.db.patch(businessId, { primaryContactId: ids[0] });
+      return customerId;
+    });
+
+  test("a contact only the old code made takes the person's real name", async () => {
+    const t = setup();
+    await oldCompany(t, { contact: "Controller" }, [{ name: "Controller" }]);
+    const report = await migrate(t);
+    const { contacts } = await everything(t);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]).toMatchObject({
+      name: "Wendy Hale",
+      title: "Controller",
+      phone: "4695550186",
+    });
+    expect(report.look).toEqual([]);
+  });
+
+  test("a real contact is never renamed, and the old name goes to the notes", async () => {
+    const t = setup();
+    await oldCompany(t, { contact: "Kit Lane" }, [
+      { name: "Kit Lane", phone: "8175550199" },
+      { name: "Ana Ortiz", title: "Buyer" },
+    ]);
+    const report = await migrate(t);
+    const { contacts, customers } = await everything(t);
+    expect(contacts.map((c: Doc<"contacts">) => c.name)).toEqual([
+      "Kit Lane",
+      "Ana Ortiz",
+    ]);
+    expect(customers[0].notes).toBe("Contact: Wendy Hale, Kit Lane");
+    expect(customers[0].phone).toBe("4695550186");
+    expect(report.look).toHaveLength(1);
+  });
+
+  test("a job title in the contact box lands on the person when they have none", async () => {
+    const t = setup();
+    await oldCompany(t, { contact: "Controller" }, [
+      { name: "Wendy Hale" },
+      { name: "Ana Ortiz" },
+    ]);
+    await migrate(t);
+    const { contacts, customers } = await everything(t);
+    expect(contacts[0].title).toBe("Controller");
+    expect(customers[0]).not.toHaveProperty("notes");
+  });
+
+  test("a sent invoice shares a job with the request it came from", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    await t.run(async (ctx) => {
+      const quoteId = await ctx.db.insert(
+        "quotes",
+        request("Q-2026-101", { customerId }),
+      );
+      await ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-SENT", { customerId, quoteId }),
+      );
+    });
+    await migrate(t);
+    const { invoices, jobs, quoteRequests } = await everything(t);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ title: "Gate latch", status: "invoiced" });
+    expect(invoices[0].jobId).toBe(jobs[0]._id);
+    expect(quoteRequests[0].jobId).toBe(jobs[0]._id);
+  });
+
+  test("a request matched to another customer does not pull the invoice onto their job", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    const other = await company(t, "Lane Steel LLC");
+    const theirs = await t.run(async (ctx) => {
+      const jobId = await ctx.db.insert("jobs", {
+        number: "J-0001",
+        seq: 1,
+        customerId: other,
+        title: "Gate latch",
+        status: "quoted",
+        ...STAMP,
+      });
+      const quoteId = await ctx.db.insert(
+        "quotes",
+        request("Q-2026-101", { customerId: other, jobId }),
+      );
+      await ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-SENT", { customerId, quoteId }),
+      );
+      return jobId;
+    });
+    const report = await migrate(t);
+    const { invoices, jobs, quoteRequests } = await everything(t);
+    expect(quoteRequests[0].jobId).toBe(theirs);
+    expect(invoices[0].jobId).not.toBe(theirs);
+    const job = jobs.find((j: Doc<"jobs">) => j._id === invoices[0].jobId);
+    expect(job.customerId).toBe(customerId);
+    expect(report.look).toEqual([
+      "TSWS-SENT came from Q-2026-101, which is on a different job or customer",
+    ]);
+  });
+
+  test("a request's draft with a job name joins the request's job, not a second one", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    await t.run(async (ctx) => {
+      const jobId = await ctx.db.insert("jobs", {
+        number: "J-0001",
+        seq: 1,
+        customerId,
+        title: "Gate latch",
+        status: "quoted",
+        ...STAMP,
+      });
+      const quoteId = await ctx.db.insert(
+        "quotes",
+        request("Q-2026-101", { customerId, jobId }),
+      );
+      await ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-DRAFT", {
+          customerId,
+          quoteId,
+          status: "draft",
+          jobPo: "Back gate",
+        }),
+      );
+    });
+    await migrate(t);
+    const { jobs, shopQuotes } = await everything(t);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ title: "Gate latch", scope: "Back gate" });
+    expect(shopQuotes[0].jobId).toBe(jobs[0]._id);
+  });
+
+  test("a PO already saved wins over the old box, and the difference is reported", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    await t.run((ctx) =>
+      ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-A", { customerId, jobPo: "111", customerPo: "222" }),
+      ),
+    );
+    const report = await migrate(t);
+    expect((await everything(t)).invoices[0].customerPo).toBe("222");
+    expect(report.look).toEqual([
+      'TSWS-A has PO "222". Its old box said "111"',
+    ]);
+  });
+
+  test("a customer's own PO that starts like a request number is kept", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    await t.run((ctx) =>
+      ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-A", { customerId, jobPo: "Q-77812-B" }),
+      ),
+    );
+    await migrate(t);
+    expect((await everything(t)).invoices[0].customerPo).toBe("Q-77812-B");
+  });
+
+  test("a packing slip's box is sorted like an invoice's, and it joins its invoice's job", async () => {
+    const t = setup();
+    const customerId = await company(t);
+    await t.run(async (ctx) => {
+      const invoiceId = await ctx.db.insert(
+        "invoices",
+        invoiceRow("TSWS-A", { customerId, jobPo: "Fire box" }),
+      );
+      for (const [number, poNumber] of [
+        ["PS-1", "Q-2026-101"],
+        ["PS-2", "Fire box"],
+      ] as const) {
+        await ctx.db.insert("packingSlips", {
+          number,
+          poNumber,
+          customerId,
+          invoiceId,
+          shipToName: "Bishop Fabrication LLC",
+          shippedAt: AT,
+          lineItems: [],
+          ...STAMP,
+        });
+      }
+    });
+    await migrate(t);
+    const { invoices, packingSlips } = await everything(t);
+    expect(invoices[0].jobId).toBeDefined();
+    for (const slip of packingSlips) {
+      expect(slip).not.toHaveProperty("customerPo");
+      expect(slip.jobId).toBe(invoices[0].jobId);
+    }
+    expect(packingSlips[0]).not.toHaveProperty("jobProject");
+    expect(packingSlips[1].jobProject).toBe("Fire box");
+  });
+
   test("running it again changes nothing", async () => {
     const t = setup();
     const customerId = await company(t);

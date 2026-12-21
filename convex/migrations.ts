@@ -34,6 +34,9 @@ class Log implements Report {
   counts: Record<string, number> = {};
   changes: string[] = [];
   look: string[] = [];
+  see(what: string) {
+    if (!this.look.includes(what)) this.look.push(what);
+  }
   did(what: string, detail: string) {
     this.counts[what] = (this.counts[what] ?? 0) + 1;
     this.changes.push(`${what}: ${detail}`);
@@ -46,7 +49,8 @@ class Log implements Report {
 async function moveCustomers(ctx: MutationCtx, log: Log) {
   const seen = new Set<string>();
   for (const before of await ctx.db.query("customers").collect()) {
-    if (await upgradeCustomer(ctx, before)) {
+    const unsure = await upgradeCustomer(ctx, before);
+    if (unsure) {
       const after = (await ctx.db.get(before._id)) as Doc<"customers">;
       const contact = after.primaryContactId
         ? await ctx.db.get(after.primaryContactId)
@@ -59,8 +63,9 @@ async function moveCustomers(ctx: MutationCtx, log: Log) {
           `${after.status}${after.notes === before.notes ? "" : `, notes "${after.notes}"`}`,
       );
     }
+    for (const text of unsure ?? []) log.see(text);
     const name = customerName(await ctx.db.get(before._id)).toLowerCase();
-    if (seen.has(name)) log.look.push(`Two customers are called "${name}"`);
+    if (seen.has(name)) log.see(`Two customers are called "${name}"`);
     seen.add(name);
   }
   // Every company belonged to a customer. One that does not would be lost.
@@ -87,11 +92,29 @@ async function moveRequests(ctx: MutationCtx, log: Log) {
   return moved;
 }
 
-/** What the old Job / PO box really said: nothing when it was blank or held a
+const REQUEST_NUMBER = /^Q-\d{4}-\d{3,4}$/;
+
+/** What an old Job / PO box really said: nothing when it was blank or held a
  * website request's own number, which was never a customer's PO. */
-function boxText(invoice: Doc<"invoices">): string | undefined {
-  const text = optionalText(invoice.jobPo);
-  return text && !/^Q-/.test(text) ? text : undefined;
+function boxText(box: string | undefined): string | undefined {
+  const text = optionalText(box);
+  return text && !REQUEST_NUMBER.test(text) ? text : undefined;
+}
+
+/** The box took a job name or a PO. A customer's PO has a digit in it. */
+const isPo = (text: string) => /\d/.test(text);
+
+/** The PO from the old box, unless someone has since saved a different one. */
+function keptPo(
+  log: Log,
+  number: string,
+  saved: string | undefined,
+  old: string,
+): string {
+  if (saved && saved !== old) {
+    log.see(`${number} has PO "${saved}". Its old box said "${old}"`);
+  }
+  return saved ?? old;
 }
 
 async function moveJobs(ctx: MutationCtx, log: Log) {
@@ -112,7 +135,7 @@ async function moveJobs(ctx: MutationCtx, log: Log) {
         .collect();
       let carried = false;
       for (const invoice of invoices) {
-        if (!boxText(invoice) && !invoice.customerPo) {
+        if (!boxText(invoice.jobPo) && !invoice.customerPo) {
           await ctx.db.patch(invoice._id, { customerPo: po });
           carried = true;
         }
@@ -139,80 +162,130 @@ const JOB_STATUS_FOR: Record<Doc<"invoices">["status"], JobStatus> = {
   void: "lost",
 };
 
-/** The old box took a job name or a PO. A customer's PO has a digit in it. */
-async function moveJobPo(ctx: MutationCtx, log: Log, invoice: Doc<"invoices">) {
+type Requests = Map<Id<"quotes">, Id<"quoteRequests">>;
+
+async function requestOf(
+  ctx: MutationCtx,
+  invoice: Doc<"invoices">,
+  requests: Requests,
+) {
+  const id = invoice.quoteId && requests.get(invoice.quoteId);
+  return id ? await ctx.db.get(id) : null;
+}
+
+/** A draft made from a website request was a quote wearing an invoice's
+ * number. Shipped against or paid on, it is an invoice whatever its status
+ * says, and anything already sent stays the invoice the customer has. */
+async function isReallyAQuote(ctx: MutationCtx, invoice: Doc<"invoices">) {
+  if (!invoice.quoteId || invoice.status !== "draft") return false;
+  if (invoice.paymentsCents > 0) return false;
+  const slips = await ctx.db.query("packingSlips").collect();
+  return !slips.some((slip) => slip.invoiceId === invoice._id);
+}
+
+/** The one job an invoice and the website request it came from share: the
+ * invoice's, else the request's, else a new one. The job is what ties the two
+ * together from here on. */
+async function jobFor(
+  ctx: MutationCtx,
+  log: Log,
+  invoice: Doc<"invoices">,
+  request: Doc<"quoteRequests"> | null,
+  title: string,
+): Promise<Id<"jobs">> {
+  const requestJob = request?.jobId ? await ctx.db.get(request.jobId) : null;
+  // A request matched to someone else must not put this invoice on their job.
+  const sameCustomer = [request?.customerId, requestJob?.customerId].every(
+    (id) => id === undefined || id === invoice.customerId,
+  );
+  let jobId =
+    invoice.jobId ?? (sameCustomer ? requestJob?._id : undefined) ?? null;
+  if (!jobId) {
+    const customer = await ctx.db.get(invoice.customerId);
+    jobId = await insertJob(ctx, {
+      customerId: invoice.customerId,
+      title,
+      status: (await isReallyAQuote(ctx, invoice))
+        ? "quoted"
+        : JOB_STATUS_FOR[invoice.status],
+      primaryContactId: customer?.primaryContactId,
+      createdAt: invoice.issuedAt,
+    });
+    const job = await ctx.db.get(jobId);
+    log.did(
+      request ? "job made from a website request" : "job made from an invoice",
+      `${invoice.number} (${invoice.status}) is on ${job?.number} "${title}", ${job?.status}`,
+    );
+  }
+  if (request && sameCustomer && !requestJob) {
+    await ctx.db.patch(request._id, { jobId, customerId: invoice.customerId });
+  } else if (request && requestJob?._id !== jobId) {
+    log.see(
+      `${invoice.number} came from ${request.requestId}, which is on a different job or customer`,
+    );
+  }
+  return jobId;
+}
+
+async function moveJobPo(
+  ctx: MutationCtx,
+  log: Log,
+  invoice: Doc<"invoices">,
+  requests: Requests,
+) {
   if (invoice.jobPo === undefined) return;
-  const text = boxText(invoice);
+  const text = boxText(invoice.jobPo);
   const patch: Partial<Doc<"invoices">> = { jobPo: undefined };
   if (!text) {
     log.did(
       "blank or request number dropped",
       `${invoice.number} "${invoice.jobPo.trim()}"`,
     );
-  } else if (/\d/.test(text)) {
-    patch.customerPo = text;
-    log.did("invoice PO kept", `${invoice.number} PO ${text}`);
+  } else if (isPo(text)) {
+    patch.customerPo = keptPo(log, invoice.number, invoice.customerPo, text);
+    log.did("invoice PO kept", `${invoice.number} PO ${patch.customerPo}`);
   } else if (invoice.jobId) {
     throw new Error(
       `${invoice.number} says "${text}" but is already on a job. Sort it by hand first.`,
     );
   } else {
-    const customer = await ctx.db.get(invoice.customerId);
-    patch.jobId = await insertJob(ctx, {
-      customerId: invoice.customerId,
-      title: text,
-      status: JOB_STATUS_FOR[invoice.status],
-      primaryContactId: customer?.primaryContactId,
-      createdAt: invoice.issuedAt,
-    });
+    const request = await requestOf(ctx, invoice, requests);
+    patch.jobId = await jobFor(ctx, log, invoice, request, text);
     const job = await ctx.db.get(patch.jobId);
-    log.did(
-      "job made from an invoice",
-      `${invoice.number} (${invoice.status}) is on ${job?.number} "${text}", ${job?.status}`,
-    );
-    if (invoice.status === "draft") {
-      log.look.push(`${invoice.number} "${text}" is a draft. Is it a quote?`);
+    if (job && job.title !== text) {
+      await ctx.db.patch(job._id, {
+        scope: [job.scope, text].filter(Boolean).join("\n"),
+      });
+      log.did(
+        "job name kept in the scope",
+        `${invoice.number} "${text}" on ${job.number} "${job.title}"`,
+      );
+    }
+    if (invoice.status === "draft" && !request) {
+      log.see(`${invoice.number} "${text}" is a draft. Is it a quote?`);
     }
   }
   await ctx.db.patch(invoice._id, patch);
 }
 
-/** A draft made from a website request was a quote wearing an invoice's
- * number. Anything already sent stays the invoice the customer has. */
 async function moveInvoiceFromRequest(
   ctx: MutationCtx,
   log: Log,
   id: Id<"invoices">,
-  requests: Map<Id<"quotes">, Id<"quoteRequests">>,
+  requests: Requests,
 ) {
   const invoice = (await ctx.db.get(id)) as Doc<"invoices">;
   if (!invoice.quoteId) return;
-  const slip = (await ctx.db.query("packingSlips").collect()).find(
-    (row) => row.invoiceId === id,
-  );
-  // Shipped against or paid on, it is an invoice whatever its status says.
-  if (invoice.status !== "draft" || slip || invoice.paymentsCents > 0) {
-    await ctx.db.patch(id, { quoteId: undefined });
-    log.did("invoice kept, request link dropped", invoice.number);
-    return;
-  }
-  const requestId = requests.get(invoice.quoteId);
-  const request = requestId ? await ctx.db.get(requestId) : null;
-  let jobId = invoice.jobId ?? request?.jobId;
-  if (!jobId) {
-    const customer = await ctx.db.get(invoice.customerId);
-    jobId = await insertJob(ctx, {
-      customerId: invoice.customerId,
-      title: request ? titleFromRequest(request) : invoice.number,
-      status: "quoted",
-      primaryContactId: customer?.primaryContactId,
-      createdAt: invoice.issuedAt,
-    });
-    if (request) await ctx.db.patch(request._id, { jobId });
+  const request = await requestOf(ctx, invoice, requests);
+  const title = request ? titleFromRequest(request) : invoice.number;
+  const jobId = await jobFor(ctx, log, invoice, request, title);
+  if (!(await isReallyAQuote(ctx, invoice))) {
+    await ctx.db.patch(id, { quoteId: undefined, jobId });
     log.did(
-      "job made from a website request",
-      `${(await ctx.db.get(jobId))?.number} for ${invoice.number}`,
+      "invoice kept, tied to its request by a job",
+      `${invoice.number} from ${request?.requestId ?? "a deleted request"} on ${(await ctx.db.get(jobId))?.number}`,
     );
+    return;
   }
   const number = await nextNumber(ctx, "shopQuotes", invoice.issuedAt);
   await ctx.db.insert("shopQuotes", {
@@ -236,15 +309,46 @@ async function moveInvoiceFromRequest(
   log.did("draft invoice is now a quote", `${invoice.number} is now ${number}`);
 }
 
+/** The slip's old PO box, by the invoice box's rules, and its invoice's job. */
 async function moveSlips(ctx: MutationCtx, log: Log) {
   for (const slip of await ctx.db.query("packingSlips").collect()) {
-    if (slip.poNumber === undefined) continue;
-    const customerPo = optionalText(slip.poNumber);
-    await ctx.db.patch(slip._id, { poNumber: undefined, customerPo });
-    log.did(
-      "packing slip PO kept",
-      `${slip.number} PO ${customerPo ?? "blank"}`,
-    );
+    const patch: Partial<Doc<"packingSlips">> = {};
+    const invoice = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
+    if (
+      !slip.jobId &&
+      invoice?.jobId &&
+      invoice.customerId === slip.customerId
+    ) {
+      patch.jobId = invoice.jobId;
+      log.did(
+        "packing slip put on its invoice's job",
+        `${slip.number} with ${invoice.number}`,
+      );
+    }
+    if (slip.poNumber !== undefined) {
+      patch.poNumber = undefined;
+      const text = boxText(slip.poNumber);
+      if (!text) {
+        log.did(
+          "blank or request number dropped",
+          `${slip.number} "${slip.poNumber.trim()}"`,
+        );
+      } else if (isPo(text)) {
+        patch.customerPo = keptPo(log, slip.number, slip.customerPo, text);
+        log.did(
+          "packing slip PO kept",
+          `${slip.number} PO ${patch.customerPo}`,
+        );
+      } else {
+        const label = optionalText(slip.jobProject);
+        patch.jobProject = label && label !== text ? `${label}, ${text}` : text;
+        log.did(
+          "packing slip job name kept",
+          `${slip.number} "${patch.jobProject}"`,
+        );
+      }
+    }
+    if (Object.keys(patch).length > 0) await ctx.db.patch(slip._id, patch);
   }
 }
 
@@ -259,7 +363,7 @@ export const move = internalMutation({
       .query("invoices")
       .withIndex("by_createdAt")
       .collect()) {
-      await moveJobPo(ctx, log, invoice);
+      await moveJobPo(ctx, log, invoice, requests);
       await moveInvoiceFromRequest(ctx, log, invoice._id, requests);
     }
     await moveSlips(ctx, log);
