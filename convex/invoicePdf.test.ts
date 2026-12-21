@@ -154,6 +154,11 @@ describe("the reference invoice", () => {
     expect(text).toContain("Oct 9, 2026");
     expect(text).not.toContain("Sep 25, 2026");
     expect(text).not.toContain("DUE DATE");
+    // Nothing is owed yet, so no billing words either.
+    expect(text).toContain("QUOTE FOR");
+    expect(text).toContain("QUOTE TOTAL");
+    for (const billing of ["BILL TO", "PAYMENTS", "BALANCE DUE", "Make checks"])
+      expect(text).not.toContain(billing);
     // The word must be gone everywhere, not just from the heading.
     expect(text).not.toContain("INVOICE");
     expect(
@@ -467,6 +472,23 @@ describe("filling the page", () => {
       ).toBe(await countPages(bare));
     }
   }, 120_000);
+
+  it("keeps a full page of rows on one page with the job printed", async () => {
+    // Eleven rows, two of them wrapping: the longest invoice Eric has sent.
+    // The job line above the table must not push its totals to a second page.
+    const wraps =
+      "Miles for delivery, packaging, loading, unloading, fuel and shipping";
+    const bytes = await renderInvoicePdf({
+      ...REFERENCE,
+      job: { number: "TSWS-J-040826", title: "Stair rail" },
+      notes: undefined,
+      lineItems: manyLines(11).map((line, i) =>
+        i === 4 || i === 8 ? { ...line, description: wraps } : line,
+      ),
+    });
+    expect(await extractText(bytes)).toContain("TSWS-J-040826");
+    expect(await countPages(bytes)).toBe(1);
+  });
 
   it("fits at least eleven single-line rows on one page", async () => {
     // A form that breaks after seven short lines wastes most of a sheet.

@@ -1,4 +1,4 @@
-# Admin: roles, jobs, businesses and the time clock
+# Admin: roles, jobs, customers and the time clock
 
 Status: spec, agreed 2026-11-24. Built in the PRs listed at the end. Anything marked **(assumed)** was a default picked without an explicit answer; change it here before the PR that builds it.
 
@@ -6,7 +6,7 @@ Status: spec, agreed 2026-11-24. Built in the PRs listed at the end. Anything ma
 
 - People get accounts the way an HR team would issue them: created by someone with the right role, set up through an emailed link, re-sendable on demand.
 - Everyone sees only what their role and assignments allow, and the server enforces it. The UI hides what you can't use, but hiding is never the control.
-- A **job** is the unit of work. Quotes, invoices, packing slips, assignments and hours all hang off a job, and every job belongs to a **business**.
+- A **job** is the unit of work. Quotes, invoices, packing slips, assignments and hours all hang off a job, and every job belongs to a **customer**.
 - Employees clock in and out from a phone. HR and the owner can correct time, with every correction audited.
 
 ## Roles
@@ -53,41 +53,36 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - The accounts that predate roles get theirs from `people:assignMissingRoles`, which the production deploy runs straight after `convex deploy` and before the new Worker goes live. The business's own address (`src/lib/business.ts`) becomes **Owner**; the address in `ADMIN_DEVELOPER_EMAIL`, an env var on the Convex deployment, becomes **Developer**. Personal addresses stay out of the repo. Any other account without a role stays locked until an owner assigns one. It never changes a role that is already set, so it is a no-op on later deploys. Developer is seeded locally.
 - `role` stays optional in the schema until that has run in production, because Convex rejects a schema that existing rows don't match. Making it required is a follow-up.
 
-## Businesses and contacts
+## Customers and contacts
 
-- `customers` becomes `businesses`: name, billing address, notes, status. Existing rows are backfilled; every reference keeps working through the migration.
-- `contacts` are people at a business: name, title, email, phone, active. A business has many.
-- Each business has a primary contact, and each job can pin its own. Changing either writes a row to `contactHistory` (subject, contact, from, to, changedBy), so you can see that the POC on an ongoing contract changed and when.
-- The business page is Eric's customer view: its contacts, every job, and (with `financials.read`) every quote, invoice and balance.
+- A **customer** is who the shop works for and bills: a company or an individual (`customers.kind`). There is one record for each, with its billing address, shop-only notes and status (`active` or `archived`).
+- **Contacts** (`contacts`) are the people at a company: name, job title, email, phone, active. An individual is their own contact, so their phone and email sit on the customer itself.
+- A company has one primary contact and may have a separate billing contact. Each job can name its own point of contact.
+- Who a document is addressed to is worked out when it is read (`addressee` in `convex/lib/customers.ts`), never copied onto the document. An invoice goes to the billing contact if there is one. Quotes, packing slips and every other invoice go to the job's contact, then the customer's primary. A corrected phone number therefore shows on the next print, past documents included (#86 is about freezing that once a document is sent).
+- Changing a primary contact, on a customer or a job, writes a `contactHistory` row: `subjectType` (`customer` or `job`), `customerId`, `jobId` on a job's own rows, `fromContactId`, `toContactId`, `changedBy` and `changedAt`. The first primary is logged as a change from nobody.
+- Contacts are deactivated and customers are archived, never deleted, so history keeps its names. The primary can't be deactivated, and an inactive contact can't be made primary.
+- Reading a customer, its contacts and history needs `businesses.read`; every change needs `businesses.write`. Without `financials.read` the customer page gets no quotes, no invoices and no billed total (`null`, not an empty list). Money totals come from `convex/lib/financials.ts`, so they are worked out in one place. Packing slips appear only with `jobs.read.all`, the slip screen's own gate.
 
-How it is built (PR 2):
+## Jobs, quotes and invoices
 
-- Each business wraps exactly one `customers` row (`businesses.customerId`). That row stays the bill-to record: invoices and packing slips keep their `customerId` and their PDFs read it unchanged. `convex/lib/businesses.ts` writes edits through in both directions (business name, address, notes and primary contact down to the customer; the Customers screen's edits up to the business), so the two never drift. PR 4 can move references to `businessId` and retire `customers` once jobs exist.
-- Backfill: `businesses:backfillFromCustomers` is idempotent and paged. A customer with a company becomes that company with its `name` (or `contact`) as primary; one without a company is its own business and contact; one with nobody to reach gets no contact. It only reads customers, so no bill-to changes. Run it once per deployment until `isDone`. Saving or opening a customer also creates its business, so nothing waits on it. Write-through leaves the CONTACT line blank when the primary is the customer's own name on a row that never had a contact, so a backfilled bill-to keeps printing as it did; a real change of primary does reach every PDF generated after it, past invoices included, as editing a customer always has.
-- `contactHistory` rows carry `subjectType` (`business` or `job`), `businessId` (always, so a business page can list its jobs' changes), `jobId` (a job's own rows only), `fromContactId`, `toContactId`, `changedBy` (absent for the backfill) and `changedAt`. The first primary is logged as a change from nobody.
-- Contacts are deactivated, never deleted, so history keeps its names. Deleting the whole customer (an existing action) still removes its business, contacts and history with it. The primary can't be deactivated, and an inactive contact can't be made primary.
-- Reading a business, its contacts and history needs `businesses.read`; every change needs `businesses.write`. Without `financials.read` the business page gets no invoices and no billed total (`null`, not an empty list), and invoice amounts go through `invoiceAmountsFor` in `convex/lib/financials.ts`, so money is checked in one place. Packing slips appear only with `jobs.read.all`, the slip screen's own gate. Only someone with `businesses.write` can set up a business the backfill has not reached; others see a note instead.
+One job runs in this order, and each step can also be started by hand:
 
-## Jobs
+1. **Quote request** (`quoteRequests`): what a visitor sent from the website, with the AI's rough estimate. "Save as customer" saves the customer and opens a `lead` job. "Make quote" does that too if it has not been done.
+2. **Job** (`jobs`): number, customer, title, status, manager, point of contact, site address, dates and a free-text scope its crew reads. It has no PO: that belongs to each quote and invoice.
+3. **Quote** (`shopQuotes`): always on a job. It keeps its own lines, PO, quote date and valid-until date. One made from a request starts as a draft with the AI's tasks as labour lines at the shop's rate; the dollar range and open questions show beside the form and are never copied onto it.
+4. **Invoice** (`invoices`): made from a quote, a packing slip, a job, or on its own for a customer. Made from a quote, it copies the lines, tax, discount and PO.
+5. **Packing slip** (`packingSlips`): made from an invoice (which passes on its PO), a job, or on its own.
 
-- `jobs`: number (`J-0001`), business, title, status, manager, primary contact, site address, PO, dates.
-- Status: `lead`, `quoted`, `won`, `in_progress`, `complete`, `invoiced`, `closed`, `lost`.
-- `jobAssignments`: who is on the job, assigned by whom, from/to, so past crews stay visible.
-- `quotes`, `invoices` and `packingSlips` gain an optional `jobId`. A quote request from the site creates a `lead` job when the owner saves it to a business. **(assumed)** Existing quotes/invoices/slips are backfilled into jobs: one job per quote→invoice→slip chain, orphans get a job each.
-- The job page is the hub: scope and files, crew, hours by person, quote, invoices, packing slips, contact history. Money sections render only with `financials.read`.
+Records point at their customer, contact and job. Lines, prices, PO and dates are copied, because an invoice may differ from its quote.
 
-How it is built (PR 4):
-
-- Tables: `jobs` (with `seq` behind the `J-0001` number, so ordering survives J-9999) and `jobAssignments`. Taking someone off a job stamps `to` and `unassignedBy`; rows are never deleted, so the job page lists past crew. `quotes`, `invoices` and `packingSlips` each gain an optional `jobId` with a `by_job` index. Functions are in `convex/jobs.ts`; the writers shared with the quote inbox and the backfill are in `convex/lib/jobs.ts`.
-- Who sees a job (`inScope` in `convex/lib/access.ts`, resource kind `job`): `jobs.read.assigned` is the jobs the caller is on now; `jobs.read.team` adds the jobs they manage and the jobs whose current crew includes anyone who reports to them; `jobs.read.all` is every job. Past crew lose the job. Job reads go through `requireWidest`, which uses the widest of the three the caller holds, so a deny on `jobs.read.all` narrows HR to team scope instead of locking them out.
-- Writes that name a job check it too: editing a job needs `jobs.write` and the job in the caller's read scope, and so does starting an invoice or packing slip on one. With default roles only the owner and developer write jobs, but an override can grant a manager `jobs.write` without reaching jobs outside their team.
-- Assigning needs `jobs.assign` and the job in the caller's scope. A caller with `jobs.read.all` may move anyone on staff; one with team scope may move only themselves and their reports, and the job page offers "Take off" only on those rows. A manager narrowed below team scope by a deny moves nobody. Deactivated people can't be assigned; invited people who haven't set a password yet can.
-- The job page returns `invoices: null` without `financials.read`, so the section is not drawn at all; packing slips (no prices) and the site contact show to everyone on the job. Editing a job (`jobs.write`: owner and developer) can pin a different contact from the job's business, which writes a `contactHistory` row with `subjectType: "job"`.
-- Links going forward: saving a quote request as a customer (or linking it to one) opens a `lead` job; the invoice raised from it joins that job and moves it to `quoted`; a slip made from an invoice, and an invoice billed from a slip, carry the job across. "New invoice" and "New packing slip" on a job page start one on that job; a record can't join a job for another business.
-- Backfill: `jobs:backfillFromRecords` is idempotent and paged per table (`quotes`, `invoices`, `packingSlips`), and `jobs:backfillAll` runs all three to the end (`npx convex run jobs:backfillAll`). Each record without a `jobId` joins its chain's job, or the chain gets a new one; a request never saved as a customer gets none. It writes only `jobId`, new `jobs` rows, and a business for a customer the businesses backfill hasn't reached; no bill-to changes. Titles come from the request's first line, else the slip's Job/Project, else the invoice's Job/PO, else its number. Status is read off the records: only void invoices → `lost`; all paid → `closed`; any sent → `invoiced`; drafts only → `quoted` with a quote, else `won`; slips only → `complete`; a quote alone → `quoted` or `lead`. It is not wired into the production deploy; run it by hand once after merging.
-- A job has a free-text `scope` (scope of work) that its crew reads on the job page. Drawings and files on a job are not built yet; they need their own upload flow.
-- The backfill takes a chain's business from its first invoice (else slip, else quote). A chain whose members already carry different jobs keeps each as it is; neither happens in the records written so far, since every link copies its customer and job.
-- Hours by person on the job page come from `timeClock:jobHours`: only people whose time the viewer may read are listed or counted in the total. `jobs:assignedTo` lists the jobs a person is on now (the caller by default, or `userId`), cut to the jobs the caller may read: an employee gets their own, a manager their reports', HR and the owner anyone's.
+- **Numbers** (`convex/lib/documentNumbers.ts`): a prefix and the Central Time date. `TSWS-J-122126` is a job, `TSWS-Q-122126` a quote, `TSWS-122126` an invoice, `PS-122126` a packing slip. The second one of a day gets `-2`.
+- **Quote status**: `draft`, `sent`, `accepted`, `declined`. A sent quote past its valid-until date reads as "expired". **Invoice status**: `draft`, `sent`, `paid`, `void`; a sent one past its due date reads as "overdue". Both are read off the dates and never stored (`convex/lib/documentStatus.ts`).
+- **Job status**: `lead`, `quoted`, `won`, `in_progress`, `complete`, `invoiced`, `closed`, `lost`. A new quote moves a `lead` job to `quoted`, and an accepted one moves it to `won`. An automatic step never pulls a job back.
+- **Access.** A job's reads go through `requireWidest`, the widest of the three job permissions the caller holds (`inScope` in `convex/lib/access.ts`): `jobs.read.assigned` is the jobs the caller is on now; `jobs.read.team` adds the jobs they manage and those whose current crew reports to them; `jobs.read.all` is every job. Past crew lose the job.
+- Writes that name a job check it too: editing one needs `jobs.write` and the job in the caller's read scope, and starting a quote, invoice or packing slip on it needs the job in scope as well. A job page returns `quotes: null` and `invoices: null` without `financials.read`; packing slips (no prices) and the site contact show to everyone on the job.
+- **Crew** (`jobAssignments`): who is on the job, assigned by whom, from and to. Taking someone off stamps `to` and `unassignedBy`; rows are never deleted. Assigning needs `jobs.assign`. A caller with `jobs.read.all` may move anyone on staff; one with team scope may move only themselves and their reports. Deactivated people can't be assigned; invited people who haven't set a password yet can.
+- Drawings and files on a job are not built yet; they need their own upload flow.
+- Hours by person on the job page come from `timeClock:jobHours`: only people whose time the viewer may read are listed or counted in the total. `jobs:assignedTo` lists the jobs a person is on now (the caller by default, or `userId`), cut to the jobs the caller may read.
 
 ## Time clock
 

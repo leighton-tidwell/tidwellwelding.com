@@ -300,7 +300,7 @@ describe("adminQuotes — one quote with its files", () => {
   });
 });
 
-describe("adminQuotes — turning a request into a customer", () => {
+describe("adminQuotes — turning a quote into a customer", () => {
   test("both write mutations refuse an unauthenticated caller", async () => {
     const t = convexTestWithLimiter();
     const id = await insertQuote(t);

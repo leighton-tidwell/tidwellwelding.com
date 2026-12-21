@@ -321,7 +321,7 @@ export default defineSchema({
     jobId: v.optional(v.id("jobs")),
     fromContactId: v.optional(v.id("contacts")),
     toContactId: v.optional(v.id("contacts")),
-    // Absent for the backfill, which no person ran.
+    // Absent for the migration, which no person ran.
     changedBy: v.optional(v.id("adminUsers")),
     changedAt: v.number(),
   })

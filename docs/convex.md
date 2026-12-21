@@ -24,3 +24,43 @@ table of its own so nothing that lists the owner's real requests shows an
 unverified attempt as a confirmed one. Rows are pruned 90 days after they
 land, by a bounded sweep on the next write; there is no cron. Nothing in the
 admin console reads this table yet.
+
+## Moving to jobs and quotes
+
+`convex/migrations.ts` moves rows written before customers, jobs, quotes and
+invoices were separate records. It runs once per deployment, straight after
+the deploy that ships it. The deploy does not run it, because a person has to
+read the dry run first.
+
+1. Back up, files included, to a folder outside the repo. The export holds
+   customer details and password hashes.
+
+   ```sh
+   npx convex export --deployment <name> --include-file-storage --path <file>.zip
+   ```
+
+2. Dry run. It makes every change and undoes them all, so the report is what
+   the real run will do. `look` lists what it leaves for a person.
+
+   ```sh
+   npx convex run --deployment <name> migrations:run '{"dryRun":true}'
+   ```
+
+3. Read every line of `changes`, then run it with `{"dryRun":false}`. It is one
+   transaction: an error means nothing changed. Running it again changes
+   nothing.
+
+What it does:
+
+- `customers` and `businesses` become one customer, with the person as a
+  contact. Two customers with the same name are reported, never merged.
+- `quotes` (website requests) move to `quoteRequests`.
+- Jobs get `TSWS-J-` numbers. A job's PO goes to its invoices.
+- An invoice's old "Job / PO #" is kept as the customer's PO when it has a
+  digit in it. Otherwise it was a job name, and becomes the title of a new job
+  the invoice sits on.
+- A draft invoice made from a website request becomes a quote.
+
+Until it has run, the request inbox does not show old requests. The old tables
+and fields are in `convex/schema.ts` only for this, and go once production has
+moved.

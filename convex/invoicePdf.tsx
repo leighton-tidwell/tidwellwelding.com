@@ -114,9 +114,9 @@ const styles = StyleSheet.create({
   },
 });
 
-const FOOTER_SMALL_PRINT =
-  `Make checks payable to ${LEGAL_NAME}. Customer is responsible for approved ` +
-  "labor, materials, applicable taxes, and agreed travel or mobilization charges.";
+const TERMS =
+  "Customer is responsible for approved labor, materials, applicable taxes, " +
+  "and agreed travel or mobilization charges.";
 
 function formatPercent(basisPoints: number): string {
   return `${(basisPoints / 100).toFixed(2).replace(/\.00$/, "")}%`;
@@ -138,14 +138,14 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const { customer } = input;
   const isQuote = input.kind === "quote";
   const title = isQuote ? "QUOTE" : "INVOICE";
-  // Nothing is owed on a quote, so in place of the due date it says how long
-  // the price holds.
+  // Nothing is owed on a quote: it says how long the price holds in place of
+  // the due date, and ends on a total with no payments or balance.
   const dateLabel = isQuote ? "VALID UNTIL" : "DUE DATE";
   const dateValue = isQuote ? input.validUntil : input.dueAt;
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
-    ["BILL TO", customer.name],
+    [isQuote ? "QUOTE FOR" : "BILL TO", customer.name],
     // Blank rather than echoing the company: this row names a person, and
     // repeating the business name reads as a data-entry mistake.
     ["ATTN", customer.contact ?? ""],
@@ -170,8 +170,8 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["DISCOUNT", signed(totals.discountCents)],
     ["TAX RATE", formatPercent(input.taxRateBasisPoints)],
     ["SALES TAX", formatMoney(totals.taxCents)],
-    ["PAYMENTS", signed(input.paymentsCents)],
   ];
+  if (!isQuote) totalRows.push(["PAYMENTS", signed(input.paymentsCents)]);
 
   const fillerCount = input.fillerRows ?? 0;
 
@@ -299,9 +299,11 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               </View>
             ))}
             <View style={styles.balanceRow}>
-              <Text style={styles.balanceLabel}>BALANCE DUE</Text>
+              <Text style={styles.balanceLabel}>
+                {isQuote ? "QUOTE TOTAL" : "BALANCE DUE"}
+              </Text>
               <Text style={styles.balanceValue}>
-                {formatMoney(totals.balanceCents)}
+                {formatMoney(isQuote ? totals.totalCents : totals.balanceCents)}
               </Text>
             </View>
           </View>
@@ -309,7 +311,9 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
 
         <View style={base.footer}>
           <Text style={base.thanks}>Thank you for your business.</Text>
-          <Text style={base.smallPrint}>{FOOTER_SMALL_PRINT}</Text>
+          <Text style={base.smallPrint}>
+            {isQuote ? TERMS : `Make checks payable to ${LEGAL_NAME}. ${TERMS}`}
+          </Text>
         </View>
       </Page>
     </Document>

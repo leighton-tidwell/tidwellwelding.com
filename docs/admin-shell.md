@@ -31,38 +31,31 @@ The structure:
   In draft, Paid), then a ledger whose columns line up under a header.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status.
-- **Invoice editor.** The form on the left, and a sticky summary panel on
-  the right with status, totals and the document's actions. The PDF is
-  headed QUOTE with a QUOTE # while the status is Draft, and INVOICE with an
-  INVOICE # once it is Sent, Paid or Void (`convex/invoiceKind.ts`). A
-  quote prints VALID UNTIL where an invoice prints DUE DATE. That date comes
-  from the "Quote valid until" box above the Download PDF button, which shows
-  only while the status is Draft. It starts seven days after the Issued date
-  shown in the header strip, or seven days from today when that date has
-  already passed. The box must hold a date, today or later. The server
-  checks a date it is sent the same way and uses the default when it is sent
-  none. The date is printed on that PDF and not saved. While the status is
-  Draft the header strip shows that date as "Valid until" in place of "Due".
-  Nothing else on the PDF changes. The default and the server check live in
-  `convex/invoiceKind.ts`, the box's check in `admin-console.tsx`.
+- **Quote and invoice editor** (`document-editor.tsx`). One form for both,
+  on the left; on the right a panel with status, totals and the document's
+  actions, then "Who this goes to", which shows the name and contact that
+  will print and links to the customer's page to change them. Quotes and
+  invoices each add only what is theirs: a quote has a "Valid until" box and
+  "Make invoice"; an invoice has a due date, payments and "Make packing
+  slip". Every box whose value prints says so in the hint under it.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
   function that stores the date; `date-field.tsx` itself only spots a
-  half-typed date, decides when a problem shows, and moves the focus. A date must be a real calendar day in a
-  year from 2000 to 2100. On top of that: a quote's valid-until date and a
-  permission override's expiry cannot be in the past, an invoice cannot be
-  due before its invoice date, and a job cannot be due before it starts. A
-  problem shows under the box, in place of its hint, once the box is left or its
+  half-typed date, decides when a problem shows, and moves the focus. A
+  date must be a real calendar day in a year from 2000 to 2100. On top of that: a permission override's expiry
+  cannot be in the past, a quote cannot expire before its quote date, an
+  invoice cannot be due before its invoice date, and a job cannot be due
+  before it starts. A problem shows under the box, in place of its hint, once the box is left or its
   Save or Download button is pressed, and the first box with a problem
   takes the focus (`useDateGate`). A `<form>` that holds a date box is
   `noValidate`, so the browser's own bubble does not run first. A
-  half-typed date counts as a problem, not as an empty box. On invoices,
+  half-typed date counts as a problem, not as an empty box. On quotes, invoices,
   jobs and packing slips a date is checked only when it changes, so a
   record saved before these rules can still be saved; the time clock and
-  permission overrides check on every save. An invoice's due date cannot be
-  left empty. The server accepts a hire date back to 1950; no form sends
-  one yet.
+  permission overrides check on every save. An invoice's due date and
+  a quote's valid-until date cannot be left empty. The server accepts a hire
+  date back to 1950; no form sends one yet.
 
 ## Pieces
 
@@ -73,7 +66,7 @@ The structure:
 | `src/app/admin/layout.tsx` | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
 | `src/app/admin/nav.ts`     | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
 | `src/app/admin/shell.tsx`  | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/figures.ts` | `splitMoney`, `isOverdue` and `formatDay`, the rules behind the figures.                                         |
+| `src/app/admin/figures.ts` | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak
