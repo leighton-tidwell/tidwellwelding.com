@@ -10,14 +10,14 @@ import { countPages, extractText, extractTextRuns } from "./pdfText";
  */
 
 const CUSTOMER = {
-  name: "Bishop Fabrication LLC",
-  contact: "Dale Bishop",
-  phone: "(972) 999-7505",
-  email: "dale@bishopfab.com",
+  name: "Ferris Fabrication LLC",
+  contact: "Dale Ferris",
+  phone: "(972) 555-0142",
+  email: "dale@ferrisfab.test",
   address: "4100 County Road 1004, Joshua TX 76058",
 };
 
-/** The owner's real invoice: seven lines, balance $9,518.08. */
+/** The reference invoice: seven lines, balance $9,518.08. */
 const REFERENCE: InvoicePdfInput = {
   kind: "invoice",
   number: "TSWS-082626",
@@ -185,9 +185,9 @@ describe("the reference invoice", () => {
       expect(text, `missing label: ${label}`).toContain(label);
     }
 
-    expect(text).toContain("Bishop Fabrication LLC");
-    expect(text).toContain("(972) 999-7505");
-    expect(text).toContain("dale@bishopfab.com");
+    expect(text).toContain("Ferris Fabrication LLC");
+    expect(text).toContain("(972) 555-0142");
+    expect(text).toContain("dale@ferrisfab.test");
     expect(text).toContain("4100 County Road 1004, Joshua TX 76058");
     expect(text).toContain("TSWS-082626");
     expect(text).toContain("Dual Swing Gate");
@@ -328,7 +328,7 @@ describe("long and awkward text", () => {
       ...REFERENCE,
       customer: {
         ...CUSTOMER,
-        name: "Bishop Fabrication and Structural Steel Erection Services of North Central Texas LLC",
+        name: "Ferris Fabrication and Structural Steel Erection Services of North Central Texas LLC",
       },
     });
 
@@ -341,20 +341,20 @@ describe("long and awkward text", () => {
 
   it("formats the phone and prints the whole email in the contact row", async () => {
     // From a real invoice: the phone printed as typed and the email was cut to "…".
-    const email = "Accounting@surecretellc.com";
+    const email = "Accounting@plaincrete.test";
     const runs = await extractTextRuns(
       await renderInvoicePdf({
         ...REFERENCE,
         customer: {
-          name: "Surecrete LLC",
+          name: "Plaincrete LLC",
           contact: "Controller",
-          phone: "4698868696",
+          phone: "4695550186",
           email,
         },
       }),
     );
 
-    expect(runs).toContain("(469) 886-8696");
+    expect(runs).toContain("(469) 555-0186");
     expect(runs).toContain(email);
   });
 
@@ -363,18 +363,18 @@ describe("long and awkward text", () => {
       extractTextRuns(
         await renderInvoicePdf({
           ...REFERENCE,
-          customer: { name: "American Refrigeration", email },
+          customer: { name: "Flintridge Refrigeration", email },
         }),
       );
 
-    // From a real invoice: this fits the cell, yet printed as "cfore" over
+    // From a real invoice: this fits the cell, yet printed as "adoss" over
     // the rest of the address.
-    const fits = "cfore@americanrefrigerationusa.com";
+    const fits = "adoss@flintridgerefrigeration.test";
     expect(await runsFor(fits)).toContain(fits);
 
-    const wide = await runsFor("accounts.payable@americanrefrigerationusa.com");
+    const wide = await runsFor("accounts.payable@flintridgerefrigeration.test");
     expect(wide).toContain("accounts.payable@");
-    expect(wide).toContain("americanrefrigerationusa.com");
+    expect(wide).toContain("flintridgerefrigeration.test");
   });
 
   it("handles a large amount without truncating the digits", async () => {

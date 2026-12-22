@@ -36,7 +36,7 @@ function invoiceOf(lines: number): InvoicePdfInput {
     number: "TSWS-000001",
     issuedAt: Date.UTC(2026, 7, 26, 17),
     customer: {
-      name: "Bishop Fabrication",
+      name: "Ferris Fabrication",
       address: "4100 County Road 1004, Joshua TX 76058",
     },
     lineItems: Array.from({ length: lines }, (_, i) => ({

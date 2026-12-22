@@ -131,7 +131,7 @@ describe("who may see admin data", () => {
       userId: manager.id,
       permission: "financials.read",
       effect: "grant",
-      reason: "Runs the Bishop contract",
+      reason: "Runs the Ferris contract",
     });
     expect(await t.query(api.invoices.list, { token: manager.token })).toEqual(
       [],
@@ -703,7 +703,7 @@ describe("override dates are held to the shared rules", () => {
         userId: manager.id,
         permission: "financials.read",
         effect: "grant",
-        reason: "Runs the Bishop contract",
+        reason: "Runs the Ferris contract",
         expiresAt,
       });
     await refused(set(1e300), "The expiry date is not a date.");

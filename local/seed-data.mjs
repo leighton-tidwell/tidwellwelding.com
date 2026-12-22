@@ -53,16 +53,16 @@ const part = (qty, unit, description, rateCents) => ({
 // an individual carries their own phone and email.
 export const CUSTOMERS = [
   {
-    key: "bishop",
+    key: "ferris",
     kind: "company",
-    name: "Bishop Fabrication LLC",
+    name: "Ferris Fabrication LLC",
     address: "1400 Industrial Blvd, Granbury, TX 76048",
     notes: "Net 30. Sends a PO number with every job.",
     contact: {
-      name: "Dale Bishop",
+      name: "Dale Ferris",
       title: "Owner",
       phone: "8175550142",
-      email: "dale@bishopfab.test",
+      email: "dale@ferrisfab.test",
     },
   },
   {
@@ -218,7 +218,7 @@ export const INVOICES = [
   },
   // Sent, net 30, part-paid.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 12,
     dueInDays: 30,
     status: "sent",
@@ -261,7 +261,7 @@ export const INVOICES = [
   },
   // Paid in full.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 30,
     status: "paid",
     customerPo: "PO-2231",
@@ -327,7 +327,7 @@ export const INVOICES = [
 // Six months of paid history, so lists and customer pages have volume.
 const HISTORY_JOBS = [
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Trailer deck crossmember replacement",
     hours: 7,
     qty: 1,
@@ -397,7 +397,7 @@ const HISTORY_JOBS = [
     rateCents: 6500,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Forklift fork extension",
     hours: 4,
     qty: 2,
@@ -621,8 +621,8 @@ export const QUOTE_REQUESTS = [
   // The same name as a saved customer: saving it asks link or create.
   {
     requestId: "Q-0001-008",
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
+    name: "Dale Ferris",
+    company: "Ferris Fabrication LLC",
     phone: "8175550142",
     job: {
       type: "Fabrication (new build)",
@@ -795,7 +795,7 @@ export const JOBS = [
     dueInDays: 10,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     title: "Mezzanine stair stringers",
     quotes: [
       {

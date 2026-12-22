@@ -1005,7 +1005,7 @@ describe("time on a job", () => {
       const now = Date.now();
       const customerId = await ctx.db.insert("customers", {
         kind: "company",
-        name: "Bishop Fabrication LLC",
+        name: "Ferris Fabrication LLC",
         phone: "8175550142",
         createdAt: now,
         updatedAt: now,

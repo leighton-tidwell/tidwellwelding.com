@@ -282,9 +282,9 @@ test.describe("invoicing, end to end", () => {
     await signIn(page);
 
     // A customer to bill.
-    const name = uniqueName("Bishop");
+    const name = uniqueName("Ferris");
     await page.getByRole("button", { name: "Customers" }).click();
-    await savePerson(page, name, { Phone: "(972) 999-7505" });
+    await savePerson(page, name, { Phone: "(972) 555-0142" });
 
     // Start an invoice for them. No job and no quote is fine.
     await page.getByRole("button", { name: "Invoices" }).click();
@@ -294,7 +294,7 @@ test.describe("invoicing, end to end", () => {
       timeout: 15_000,
     });
 
-    // The seven lines from the owner's real invoice, fuel split onto its own
+    // The seven lines of the reference invoice, fuel split onto its own
     // row. Totals must land on $9,518.08.
     const lines: [string, string, string, string][] = [
       ["1", "ea", "LiftMaster LA400UL dual-swing operator", "2999.00"],
@@ -360,7 +360,7 @@ test.describe("invoicing, end to end", () => {
     const later = new Date(Date.UTC(y, m - 1, d + 30))
       .toISOString()
       .slice(0, 10);
-    await page.getByLabel("Customer PO #").fill("4701230782");
+    await page.getByLabel("Customer PO #").fill("4500001234");
     await page.getByLabel("Due date").fill(later);
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -374,7 +374,7 @@ test.describe("invoicing, end to end", () => {
     // Both survive a round trip through the database. A reload stays on the
     // invoice.
     await page.reload();
-    await expect(page.getByLabel("Customer PO #")).toHaveValue("4701230782", {
+    await expect(page.getByLabel("Customer PO #")).toHaveValue("4500001234", {
       timeout: 20_000,
     });
     await expect(page.getByLabel("Due date")).toHaveValue(later);
@@ -563,7 +563,7 @@ test.describe("packing slips", () => {
   }) => {
     await signIn(page);
 
-    const name = uniqueName("Ryerson");
+    const name = uniqueName("Ashmoor");
     await page.getByRole("button", { name: "Customers" }).click();
     await savePerson(page, name, {
       Address: "1200 Test Road, Granbury TX 76048",
@@ -578,12 +578,12 @@ test.describe("packing slips", () => {
 
     // Ship-to starts as the customer and can be changed.
     await expect(page.getByLabel("Ship to", { exact: true })).toHaveValue(name);
-    await page.getByLabel("Ship to", { exact: true }).fill("Voltagrid");
-    await page.getByLabel("Customer PO #").fill("4701230782");
+    await page.getByLabel("Ship to", { exact: true }).fill("Gridmoor");
+    await page.getByLabel("Customer PO #").fill("4500001234");
     await page.getByLabel("Shipped via").fill("Truck");
     await page.getByLabel("Total packages").fill("15");
     const row = page.getByRole("group", { name: "Line item 1" });
-    await row.getByLabel("Part / stock #").fill("1512-2914");
+    await row.getByLabel("Part / stock #").fill("2040-1001");
     await row.getByLabel("Qty").fill("84");
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -598,12 +598,12 @@ test.describe("packing slips", () => {
     const text = await extractText(new Uint8Array(Buffer.concat(chunks)));
     for (const expected of [
       "PACKING SLIP",
-      "Voltagrid",
+      "Gridmoor",
       "1200 Test Road, Granbury TX 76048",
-      "4701230782",
+      "4500001234",
       "Truck",
       "15",
-      "1512-2914",
+      "2040-1001",
       "84",
       "RECEIVED BY",
     ]) {
@@ -703,7 +703,7 @@ test.describe("packing slips", () => {
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await page.getByLabel("Customer PO #").fill("PO-8812");
     const row = page.getByRole("group", { name: "Line item 1" });
-    await row.getByLabel("Part / stock #").fill("1512-2914");
+    await row.getByLabel("Part / stock #").fill("2040-1001");
     await row.getByLabel("Description").fill("skid frame");
     await row.getByLabel("Qty").fill("84");
 
@@ -715,7 +715,7 @@ test.describe("packing slips", () => {
     const invoiceRow = page.getByRole("group", { name: "Line item 1" });
     await expect(
       invoiceRow.getByLabel("Description of work / materials"),
-    ).toHaveValue("1512-2914 skid frame");
+    ).toHaveValue("2040-1001 skid frame");
     await expect(invoiceRow.getByLabel("Qty")).toHaveValue("84");
   });
 });

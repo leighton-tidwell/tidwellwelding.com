@@ -43,8 +43,8 @@ async function customer(t: ReturnType<typeof convexTest>, token: string) {
     token,
     customer: {
       kind: "company",
-      name: "Ryerson Inc",
-      address: "4801 Glen Rose Hwy, Granbury TX 76048",
+      name: "Ashmoor Inc",
+      address: "1200 Example Hwy, Granbury TX 76048",
     },
   });
 }
@@ -59,8 +59,8 @@ describe("packing slips", () => {
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
     expect(slip?.number).toMatch(/^PS-\d{6}$/);
-    expect(slip?.shipToName).toBe("Ryerson Inc");
-    expect(slip?.shipToAddress).toBe("4801 Glen Rose Hwy, Granbury TX 76048");
+    expect(slip?.shipToName).toBe("Ashmoor Inc");
+    expect(slip?.shipToAddress).toBe("1200 Example Hwy, Granbury TX 76048");
   });
 
   test("a second slip the same day gets -2", async () => {
@@ -90,7 +90,7 @@ describe("packing slips", () => {
     await t.mutation(api.invoices.update, {
       token,
       id: invoiceId,
-      customerPo: "4701230782",
+      customerPo: "4500001234",
       lineItems: [
         {
           qty: 84,
@@ -114,7 +114,7 @@ describe("packing slips", () => {
       invoiceId,
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
-    expect(slip?.customerPo).toBe("4701230782");
+    expect(slip?.customerPo).toBe("4500001234");
     expect(slip?.invoice?._id).toBe(invoiceId);
     expect(slip?.lineItems).toEqual([
       { partNumber: "", description: "Welded frame", qty: 84, unit: "ea" },
@@ -157,17 +157,17 @@ describe("packing slips", () => {
     await t.mutation(api.packingSlips.update, {
       token,
       id,
-      shipToName: "Voltagrid",
+      shipToName: "Gridmoor",
       shippedVia: "Truck",
       packages: "15",
       lineItems: [
-        { partNumber: "1512-2914", description: "", qty: 84, unit: "ea" },
+        { partNumber: "2040-1001", description: "", qty: 84, unit: "ea" },
       ],
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
-    expect(slip?.shipToName).toBe("Voltagrid");
+    expect(slip?.shipToName).toBe("Gridmoor");
     expect(slip?.packages).toBe("15");
-    expect(slip?.lineItems[0]?.partNumber).toBe("1512-2914");
+    expect(slip?.lineItems[0]?.partNumber).toBe("2040-1001");
 
     await expect(
       t.mutation(api.packingSlips.update, {
@@ -188,15 +188,15 @@ describe("packing slips", () => {
     await t.mutation(api.packingSlips.update, {
       token,
       id,
-      customerPo: "4701230782",
+      customerPo: "4500001234",
       lineItems: [
         {
-          partNumber: "1512-2914",
+          partNumber: "2040-1001",
           description: "skid frame",
           qty: 84,
           unit: "EA",
         },
-        { partNumber: "1512-5557", description: "", qty: 19, unit: "pcs" },
+        { partNumber: "2040-1002", description: "", qty: 19, unit: "pcs" },
       ],
     });
 
@@ -205,19 +205,19 @@ describe("packing slips", () => {
       packingSlipId: id,
     });
     const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
-    expect(invoice?.customerPo).toBe("4701230782");
+    expect(invoice?.customerPo).toBe("4500001234");
     expect(invoice?.lineItems).toEqual([
       {
         qty: 84,
         unit: "ea",
-        description: "1512-2914 skid frame",
+        description: "2040-1001 skid frame",
         rateCents: 0,
         taxable: true,
       },
       {
         qty: 19,
         unit: "ea",
-        description: "1512-5557",
+        description: "2040-1002",
         rateCents: 0,
         taxable: true,
       },

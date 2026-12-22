@@ -50,7 +50,7 @@ async function seedReferenceInvoice(
 ) {
   const customerId = await t.mutation(api.customers.create, {
     token,
-    customer: { kind: "individual", name: "Bishop", phone: "(972) 999-7505" },
+    customer: { kind: "individual", name: "Ferris", phone: "(972) 555-0142" },
   });
   const id = await t.mutation(api.invoices.create, {
     token,
