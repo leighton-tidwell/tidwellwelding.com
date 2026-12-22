@@ -13,7 +13,8 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
 import type { SectionId } from "./nav";
 
-/** A list's `show` is the filter picked in it; left out, it shows them all. */
+/** A list's `show` is the filter picked in it; left out, it shows all but the
+ * archived and void ones. */
 type List = { show?: string };
 
 export type View =

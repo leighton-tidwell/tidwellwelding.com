@@ -62,6 +62,8 @@ export type InvoicePdfInput = {
   taxRateBasisPoints: number;
   paymentsCents: number;
   paid?: boolean;
+  /** Heads the page VOID, so it is never sent out as money owed. */
+  voided?: boolean;
   notes?: string;
   /** PNG or JPEG bytes. Named for history; either format works. */
   logoPngBytes?: Uint8Array;
@@ -189,7 +191,10 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   return (
     <Document>
       <Page size="LETTER" style={base.page}>
-        <Letterhead title={title} logoPngBytes={input.logoPngBytes} />
+        <Letterhead
+          title={input.voided ? `VOID ${title}` : title}
+          logoPngBytes={input.logoPngBytes}
+        />
 
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}
@@ -331,7 +336,9 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
         <View style={base.footer}>
           <Text style={base.thanks}>Thank you for your business.</Text>
           <Text style={base.smallPrint}>
-            {isQuote ? TERMS : `Make checks payable to ${LEGAL_NAME}. ${TERMS}`}
+            {isQuote || input.voided
+              ? TERMS
+              : `Make checks payable to ${LEGAL_NAME}. ${TERMS}`}
           </Text>
         </View>
       </Page>

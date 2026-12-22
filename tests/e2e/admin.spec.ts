@@ -601,8 +601,8 @@ test.describe("packing slips", () => {
     });
 
     // Ship-to starts as the customer and can be changed.
-    await expect(page.getByLabel("Ship to", { exact: true })).toHaveValue(name);
-    await page.getByLabel("Ship to", { exact: true }).fill("Gridmoor");
+    await expect(page.getByLabel("Company or person")).toHaveValue(name);
+    await page.getByLabel("Company or person").fill("Gridmoor");
     await page.getByLabel("Customer PO #").fill("4500001234");
     await page.getByLabel("Shipped via").fill("Truck");
     await page.getByLabel("Total packages").fill("9");

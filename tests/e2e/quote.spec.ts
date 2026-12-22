@@ -59,6 +59,14 @@ test("quote happy path: job → contact → estimate → slot → confirmation",
     page.getByText(/An AI drafted these numbers from your description/),
   ).toBeVisible();
 
+  // A 320px phone reads this step without scrolling sideways.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  if (size) await page.setViewportSize(size);
+
   // ---- Pick a callback slot and submit ---------------------------------
   const slot = page.locator(".qf-slot").first();
   await slot.click();

@@ -1740,7 +1740,7 @@
   color: var(--adm-ink-2);
 }
 
-/* Nothing disappears, it cancels: a void invoice stays in the ledger, struck. */
+/* Nothing disappears, it cancels: a void invoice is struck under its own filter. */
 .admin-row--void .admin-row__id,
 .admin-row--void .admin-row__amount {
   color: var(--adm-ink-3);

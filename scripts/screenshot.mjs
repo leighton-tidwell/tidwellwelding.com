@@ -5,9 +5,9 @@
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
 //   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Ferris Fabrication/"
 //   make screenshot URL=/admin ADMIN=1 AS=hr   signed in as a seeded staff role
-//     SCHEME picks the color scheme. CLICK clicks each step in order, to reach
-//     a view with no URL of its own: a button with that accessible name, else
-//     that exact text. /.../ matches a button's name as a regex.
+//     SCHEME picks the color scheme. CLICK clicks each step in order: a link or
+//     button with that accessible name, else that exact text. /.../ matches a
+//     link's or button's name as a regex. A console view also has its own URL.
 // Starts `next dev` if nothing is serving WEB_PORT, and stops it afterwards.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

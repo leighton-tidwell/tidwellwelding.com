@@ -27,16 +27,20 @@ The structure:
 - **Sidebar.** A workspace badge, then sections under mono headings (Work,
   Billing, Contacts, Team, Admin). The current section has a short accent bar
   at the rail's edge.
-- **List screens.** Each opens with a band of figures (Outstanding, Overdue,
-  In draft, Paid), then a ledger whose columns line up under a header.
-  Under the customer, a quote gives its last day and then its job, because a
-  phone cuts off the end; an invoice gives its job, or "No job".
+- **List screens.** A ledger whose columns line up under a header. All but
+  Customers and Packing slips open with a band of figures above it (on
+  Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
+  gives its last day and an invoice its due date, then the job, because a phone
+  cuts off the end. A filter that matches nothing says so and offers the way
+  back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status. A job's status and its Edit job button sit beside the title.
+  PO and status. An archived record or a void invoice can be read but not
+  typed in (`RecordForms`). A job's status and its Edit job button sit beside the title.
   Phone numbers are shown the way they print, with `formatPhone`.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
-  actions, then "Who this goes to", which shows the name and contact that will
+  actions (a customer who paid more than the total sees "Credit" in place of
+  the balance), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
   invoice"; an invoice has a due date and "Make packing slip". The date boxes
@@ -62,8 +66,9 @@ The structure:
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
-  section, the console shows the opening screen instead. A record the account
-  can no longer read shows the load error.
+  section, the console shows the opening screen instead. A record that does not
+  exist, or that the account can't read, shows "not found" with a way back to
+  its list (`RecordGone`). The two look the same on purpose.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
@@ -72,7 +77,8 @@ The structure:
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
-  Archiving a record with unsaved edits asks as well.
+  Archiving a record with unsaved edits asks too, and "Archive without saving"
+  drops them.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
@@ -162,9 +168,10 @@ screen readers and for the e2e suite. The current section has
    section only when the viewer holds all of them. Hiding is a convenience:
    the server checks every call through `requireAccess` regardless. Add the
    role's expected sections to `nav.test.ts`.
-2. In `admin-console.tsx`, add the screen to the sections it shows. In
-   `links.tsx`, add its views to `View` and map them in `SECTION_OF`, which
-   gives them an address. Then give the section its landing view in `HOME_OF`.
+2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
+   gives them an address, and list any one-record view in `RECORDS`. Then, in
+   `admin-console.tsx`, add the screen and give the section its landing view in
+   `HOME_OF`.
 3. Build the screen from these pieces:
    - `PageHeader`: a title, a meta line, and an optional back link and aside.
    - `TitleBlock` for a record's particulars.
@@ -210,6 +217,6 @@ never says "you".
 
 `make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
 (links or buttons to press, in order, by accessible name; `/.../` is a regex).
-A console view can also be opened by its own address, for example
-`URL="/admin?screen=quotes"`. It reuses one signed-in session, so
-a batch of shots does not trip the login rate limit.
+A console view can also be opened by its own address:
+`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `make screenshot` reuses
+one signed-in session, so a batch of shots does not trip the login rate limit.

@@ -612,6 +612,14 @@ describe("edge cases", () => {
     expect(text).not.toContain("BALANCE DUE");
   });
 
+  it("heads a void invoice VOID and does not ask for payment", async () => {
+    const text = await extractText(
+      await renderInvoicePdf({ ...REFERENCE, voided: true }),
+    );
+    expect(text).toContain("VOID INVOICE");
+    expect(text).not.toContain("Make checks payable");
+  });
+
   it("renders an invoice with no line items at all", async () => {
     const bytes = await renderInvoicePdf({ ...REFERENCE, lineItems: [] });
 

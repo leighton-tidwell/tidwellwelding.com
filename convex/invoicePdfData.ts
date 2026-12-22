@@ -56,6 +56,7 @@ export const loadInvoice = internalQuery({
         dueAt: invoice.dueAt,
         paymentsCents: invoice.paymentsCents,
         paid: invoice.status === "paid",
+        voided: invoice.status === "void",
       },
     };
   },

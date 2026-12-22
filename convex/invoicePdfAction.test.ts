@@ -168,7 +168,7 @@ describe("invoice PDF generation", () => {
     expect(quote).not.toContain("DUE DATE");
     expect(quote).not.toContain("INVOICE");
 
-    for (const status of ["draft", "sent"] as const) {
+    for (const status of ["draft", "sent", "void"] as const) {
       await t.mutation(api.invoices.setStatus, {
         token,
         id: invoiceId,
@@ -182,6 +182,7 @@ describe("invoice PDF generation", () => {
           }),
         ),
       );
+      expect(invoice.includes("VOID INVOICE")).toBe(status === "void");
       expect(invoice).toContain("INVOICE #");
       expect(invoice).toContain("DUE DATE");
       expect(invoice).toContain("PO 4471");

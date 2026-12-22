@@ -526,7 +526,7 @@ const css = `
 @keyframes qf-sweep { from { transform: translateX(-260%); } to { transform: translateX(650%); } }
 @media (prefers-reduced-motion: reduce) { .qf-sweep { animation: none; } }
 @media (max-width: 1023px) {
-  .qf-grid-main { grid-template-columns: 1fr; gap: 28px; }
+  .qf-grid-main { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (max-width: 767px) {
   .qf-hero { padding: 56px 20px 32px; }
@@ -539,8 +539,8 @@ const css = `
   .qf-step:nth-last-child(-n+2) { border-bottom: 0; }
   .qf-pad { padding: 24px 20px; }
   .qf-pad-lg { padding: 28px 20px; }
-  .qf-li-row { grid-template-columns: 1fr 64px 64px; }
-  .qf-slots { grid-template-columns: repeat(2, 1fr); }
+  .qf-li-row { grid-template-columns: minmax(0, 1fr) 64px 64px; }
+  .qf-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
   .qf-grid-2 { grid-template-columns: 1fr; }

@@ -175,7 +175,8 @@ export function signOutSafely(leave: () => void) {
  * Tracks whether a form matches what is stored. Call `markEdited` on every
  * change. `startSave` goes before the request and returns what to call once it
  * worked: if something was typed while it ran, the form stays unsaved. A form
- * that can close on its own passes an `id`, so `leaveSafely` can ask about it.
+ * that other code may close passes an `id`, so `leaveSafely` can ask about it;
+ * its own Cancel uses `leaveForm`.
  */
 export function useUnsavedChanges(id?: symbol) {
   const [saved, setSaved] = useState(true);
