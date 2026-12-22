@@ -549,29 +549,6 @@ describe("requestId and stored row", () => {
     }
   });
 
-  test("an id still in the table being moved out of is taken too", async () => {
-    const t = setup();
-    await t.run((ctx) =>
-      ctx.db.insert("quotes", {
-        requestId: "Q-2031-778",
-        name: "Tom Keller",
-        phone: "8175550110",
-        job: { type: "Repair", desc: "Gate latch" },
-        slot: "am",
-        status: "new",
-        createdAt: Date.now(),
-      }),
-    );
-    await markSessionVerified(t, "reuse-session-3");
-    const { requestId } = await t.action(api.quotes.submitQuote, {
-      ...baseArgs("reuse-session-3"),
-      requestId: "Q-2031-778",
-    });
-    expect(requestId).not.toBe("Q-2031-778");
-    const rows = await t.run((ctx) => ctx.db.query("quoteRequests").collect());
-    expect(rows.map((row) => row.requestId)).toEqual([requestId]);
-  });
-
   test("a client-supplied id in the wrong format is replaced server-side", async () => {
     const t = setup();
     await markSessionVerified(t);

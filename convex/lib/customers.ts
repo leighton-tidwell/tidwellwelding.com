@@ -17,10 +17,8 @@ export function requireText(value: string, label: string): string {
   return trimmed;
 }
 
-/** What to call a customer. `company` is only on a row the migration has not
- * reached, where `name` is the person there. */
 export function customerName(customer: Doc<"customers"> | null): string {
-  return customer ? (customer.company ?? customer.name) : "(deleted customer)";
+  return customer ? customer.name : "(deleted customer)";
 }
 
 export async function loadCustomer(
