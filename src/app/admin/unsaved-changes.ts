@@ -15,6 +15,38 @@ export function mayLeave(): boolean {
   );
 }
 
+/** Punches still on their way to the server. They go on after their screen
+ * closes, so they are counted here and not tied to a component. Changing
+ * screens loses nothing; signing out or closing the tab does. */
+let punchesPending = 0;
+
+const holdTab = (event: BeforeUnloadEvent) => event.preventDefault();
+
+/** Runs a punch, and has Sign out and closing the tab ask until it is done. */
+export async function trackPunch(punch: () => Promise<unknown>) {
+  punchesPending += 1;
+  window.addEventListener("beforeunload", holdTab);
+  try {
+    await punch();
+  } finally {
+    punchesPending -= 1;
+    if (punchesPending === 0) {
+      window.removeEventListener("beforeunload", holdTab);
+    }
+  }
+}
+
+/** Asks before signing out loses a punch or edits. True when it is fine. */
+export function maySignOut(): boolean {
+  return (
+    (punchesPending === 0 ||
+      window.confirm(
+        "Your time clock change is still being saved. If you sign out now, it may be lost. Sign out anyway?",
+      )) &&
+    mayLeave()
+  );
+}
+
 /**
  * Tracks whether a form matches what is stored. Call `markEdited` on every
  * change. `startSave` goes before the request and returns what to call once it

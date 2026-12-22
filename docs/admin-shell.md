@@ -51,9 +51,12 @@ The structure:
   customer and contact forms, and the time clock's add, fix and close shift
   forms, new or changed, ask before the nav, Back, Sign out or closing the tab
   throws away what was typed. Approving a week asks too, if something was
-  typed in one of those forms, and so does leaving while a clock in or clock
-  out is still being saved. The People forms, the pay rate boxes and the
+  typed in one of those forms. The People forms, the pay rate boxes and the
   reopen reason do not ask.
+- **A punch still being saved** (clock in or out, a break, a job switch) makes
+  Sign out and closing the tab ask first, from any screen, because either could
+  lose it. Changing screens does not ask: the punch carries on, and a message
+  pops up if it fails.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
   packing slips and timesheet changes (approve, reopen, close shift, add, fix
   and remove hours) run through `useWork` (`use-work.ts`): a double click does

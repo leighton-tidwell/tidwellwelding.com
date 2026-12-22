@@ -23,7 +23,7 @@ import { RequestInbox, RequestList } from "./quote-requests";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
-import { mayLeave } from "./unsaved-changes";
+import { maySignOut } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
 import { useScreens } from "./use-screens";
 import "./tokens.css";
@@ -265,7 +265,7 @@ function Screens({
         if (home && home.name !== view?.name) go(home);
       }}
       onSignOut={() => {
-        if (mayLeave()) onSignOut();
+        if (maySignOut()) onSignOut();
       }}
       moved={moved}
       screenKey={

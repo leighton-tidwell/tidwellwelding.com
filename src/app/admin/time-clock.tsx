@@ -35,7 +35,7 @@ import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { mayLeave, trackPunch, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /**
@@ -165,23 +165,30 @@ function PunchCard({ token }: { token: string }) {
   // A pick that differs from the default below: the job ("" for shop time)
   // to clock in to, or to go back to from a break. Cleared after each punch.
   const [pick, setPick] = useState<string | null>(null);
-  const { markEdited, startSave } = useUnsavedChanges();
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   useMinuteTick();
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
     setBusy(true);
-    // A punch can wait ten seconds for a location. Until it lands, signing out
-    // would lose it, so leaving asks first.
-    markEdited();
-    const settled = startSave();
     try {
-      await fn();
+      // A punch can wait ten seconds for a location.
+      await trackPunch(fn);
       setPick(null);
     } catch (err) {
-      setError(failureText(err));
+      const why = failureText(err);
+      setError(why);
+      // The card is gone, so its error text would never be seen.
+      if (!onScreen.current) {
+        window.alert(`Your time clock change was not saved. ${why}`);
+      }
     } finally {
-      settled();
       setBusy(false);
     }
   };
