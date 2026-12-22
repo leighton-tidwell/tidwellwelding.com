@@ -281,12 +281,44 @@
   outline-offset: 2px;
 }
 
+/* A box that cannot be typed in, such as on an archived record, looks it. The
+ * words stay readable, so no fading. */
+.adm .tsws-control:has(:disabled) {
+  background: var(--adm-sunken);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-rule);
+  opacity: 1;
+}
+
+.adm .tsws-control__input:disabled {
+  color: var(--adm-ink-2);
+  -webkit-text-fill-color: var(--adm-ink-2);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.adm .tsws-check:has(:disabled) {
+  color: var(--adm-ink-2);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.adm .tsws-check:has(:disabled) .tsws-check__box {
+  background: var(--adm-sunken);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-control-edge);
+}
+
+.adm .tsws-check:has(:disabled) .tsws-check__tick {
+  color: var(--adm-ink-2);
+}
+
 @media (hover: hover) {
-  .adm .tsws-control:not(.tsws-control--focused):hover {
+  .adm .tsws-control:not(.tsws-control--focused, :has(:disabled)):hover {
     box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink-3);
   }
 
-  .adm .tsws-check:not(.tsws-check--checked):hover .tsws-check__box {
+  .adm
+    .tsws-check:not(.tsws-check--checked, :has(:disabled)):hover
+    .tsws-check__box {
     box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink-3);
   }
 }
@@ -1164,7 +1196,11 @@
   cursor: pointer;
 }
 
-.admin-note + .admin-linkish {
+/* Each on its own line, so two of them never read as one. */
+.admin-note + .admin-linkish,
+.admin-linkish + .admin-linkish {
+  display: block;
+  width: fit-content;
   margin-top: var(--adm-space-2);
 }
 
