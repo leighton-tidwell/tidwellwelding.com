@@ -142,7 +142,7 @@ describe("contacts at a company", () => {
   test("a change on a job names the job, and nobody is shown by sign-in email", async () => {
     const t = setup();
     const { id: ownerId, token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     const jobId = await t.mutation(api.jobs.create, {
       token,
       customerId: id,
