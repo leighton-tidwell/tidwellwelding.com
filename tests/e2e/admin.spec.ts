@@ -1038,12 +1038,12 @@ test.describe("time clock", () => {
     const removed = `Wrong person ${Date.now()}`;
     // No reason, no change.
     const save = sheet.getByRole("button", { name: "Add hours" });
-    // By keyboard: this button opened where the last one was, and a second
-    // click this fast is what the double-click guard drops.
+    // By keyboard both times: this button opened where the last one was, and a
+    // second click this fast is what the double-click guard drops.
     await save.press("Enter");
     await expect(sheet.getByText("Enter a reason.")).toBeVisible();
     await sheet.getByLabel("Reason for adding hours").fill(added);
-    await save.click();
+    await save.press("Enter");
     const trail = (reason: string) =>
       sheet.getByRole("listitem").filter({ hasText: `Reason: ${reason}` });
     await expect(trail(added)).toContainText("Added Sat", { timeout: 15_000 });
