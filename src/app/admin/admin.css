@@ -1063,7 +1063,8 @@
   margin-top: var(--adm-space-4);
 }
 
-.admin-actions + .admin-note {
+.admin-actions + .admin-note,
+.admin-grid-2 + .admin-note {
   margin-top: var(--adm-space-3);
 }
 

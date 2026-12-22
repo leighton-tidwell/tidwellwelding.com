@@ -359,8 +359,8 @@ function NameCard({ token, person }: { token: string; person: Person }) {
             Save name
           </Button>
         </div>
+        {feedback}
       </form>
-      {feedback}
     </section>
   );
 }
