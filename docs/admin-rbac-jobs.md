@@ -110,7 +110,7 @@ All of this is built and tried against the per-worktree local stack (`make dev`,
 | #   | PR                      | Depends on | Contents                                                                                                          |
 | --- | ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
 | 1   | RBAC core and accounts  | —          | Roles, permissions, overrides, `requireAccess`, user fields, invite/resend/reset email, audit log, People screen. |
-| 2   | Businesses and contacts | —          | `businesses`, `contacts`, `contactHistory`, customer backfill, business page.                                     |
+| 2   | Businesses and contacts | —          | `contacts`, `contactHistory`, customer page. (Its `businesses` table has since been folded into `customers`.)     |
 | 3   | Admin shell redesign    | —          | Design tokens, responsive nav, restyle of existing screens.                                                       |
 | 4   | Jobs                    | 1, 2       | `jobs`, assignments, links from quotes/invoices/slips, backfill, scoped job queries, job hub.                     |
 | 5   | Time clock              | 1, 4       | Shifts, entries, GPS at each punch, phone clock screen, edits, approvals, pay rates, CSV export.                  |

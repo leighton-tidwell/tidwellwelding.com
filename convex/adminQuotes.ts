@@ -16,7 +16,6 @@ import {
   setPrimaryContact,
 } from "./lib/customers";
 import { insertJob, titleFromRequest } from "./lib/jobs";
-import { upgradeCustomer } from "./lib/legacyCustomers";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { readLaborRate } from "./settings";
@@ -343,7 +342,6 @@ export const createCustomerFromQuote = mutation({
     }
 
     if (linkTo !== undefined) {
-      await upgradeCustomer(ctx, await loadCustomer(ctx, linkTo));
       const chosen = await loadCustomer(ctx, linkTo);
       await openLeadJob(ctx, request, chosen, user._id);
       return { outcome: "linked" as const, customerId: chosen._id };
