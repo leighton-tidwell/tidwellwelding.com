@@ -67,11 +67,12 @@ The structure:
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
-  someone off, and the People screen's invite, name, role, supervisor and
+  someone off, the pay rate, the reason to reopen a week, the customer picked
+  for a new invoice or packing slip, and the People screen's invite, name, role, supervisor and
   override forms ask before the nav, Back, Sign out or closing
-  the tab throws away what was typed. Approving a week asks too, if something
-  was typed in one of those forms. The pay rate boxes and the reopen reason
-  do not ask. Archiving a record with unsaved edits asks as well.
+  the tab throws away what was typed. A form's own Cancel asks too, about that
+  form only. So does approving a week, about a correction to its hours.
+  Archiving a record with unsaved edits asks as well.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
@@ -102,7 +103,10 @@ The structure:
 - **A double click presses one button** (`double-click.ts`), on every screen.
   When the first click opens a screen with another button in the same spot, the
   second click is dropped, up to a second later. A button marked
-  `data-opens-only` is let through, because pressing it changes nothing.
+  `data-harmless` is let through: it only opens something, or it has an undo.
+- **Removing a line** from a quote, invoice or packing slip shows Undo remove
+  (`removed-lines.tsx`), which puts the lines back one at a time, the last one
+  first, until the page is left.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

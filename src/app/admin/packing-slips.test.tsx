@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
+import { hasUnsaved } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({ slip: {} as object }));
 
@@ -95,4 +96,7 @@ test("starting a slip with no customer says what is missing, on the box", () => 
   expect(customer).toHaveFocus();
   expect(customer).toHaveAccessibleDescription("Pick a customer.");
   expect(onOpen).not.toHaveBeenCalled();
+
+  fireEvent.change(customer, { target: { value: "s1" } });
+  expect(hasUnsaved()).toBe(true);
 });

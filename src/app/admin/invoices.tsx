@@ -26,6 +26,7 @@ import {
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
@@ -92,6 +93,7 @@ export function InvoiceList({
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   const gate = useDateGate();
+  const { markEdited, startSave } = useUnsavedChanges();
   const problem = customerId === "" ? "Pick a customer." : null;
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
@@ -187,7 +189,7 @@ export function InvoiceList({
                         </span>
                       </span>
                       <span className="admin-row__amount">
-                        <Money cents={invoice.totals.balanceCents} />
+                        <Money cents={invoice.totals.totalCents} />
                       </span>
                       <StatusMark status={invoiceStanding(invoice, now)} />
                     </ScreenLink>
@@ -223,7 +225,10 @@ export function InvoiceList({
                 options={customerOptions}
                 placeholder="Pick a customer"
                 value={customerId}
-                onChange={setCustomerId}
+                onChange={(next) => {
+                  setCustomerId(next);
+                  markEdited();
+                }}
               />
               <Button
                 ariaBusy={busy}
@@ -231,16 +236,15 @@ export function InvoiceList({
                   if (!gate.ready([{ id: "new-invoice-customer", problem }])) {
                     return;
                   }
-                  void run(
-                    async () =>
-                      onOpen(
-                        await create({
-                          token,
-                          for: { customerId: customerId as Id<"customers"> },
-                        }),
-                      ),
-                    "The invoice was not created. Try again.",
-                  );
+                  void run(async () => {
+                    const finishSave = startSave();
+                    const id = await create({
+                      token,
+                      for: { customerId: customerId as Id<"customers"> },
+                    });
+                    finishSave();
+                    onOpen(id);
+                  }, "The invoice was not created. Try again.");
                 }}
               >
                 <Icon name="plus" /> Create invoice

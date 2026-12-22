@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 // This project runs vitest with globals disabled, so RTL's automatic cleanup
@@ -38,6 +39,16 @@ function setup(
   const lastChange = () =>
     onChange.mock.calls.at(-1)![0](lines) as EditorLine[];
   return { onChange, lastChange, view, user: userEvent.setup() };
+}
+
+/** The editor in a form that keeps its lines. */
+function Form() {
+  const [lines, setLines] = useState(
+    ["First", "Second", "Third"].map((description) =>
+      LINE({ key: description, description }),
+    ),
+  );
+  return <LineItemEditor lines={lines} onChange={setLines} laborRate={175} />;
 }
 
 /** Query inside one line's group so a multi-row form is never ambiguous. */
@@ -96,6 +107,27 @@ describe("LineItemEditor — adding and removing work", () => {
     const { user } = setup([LINE(), LINE({ key: "k2" })]);
     await user.click(row(1).getByRole("button", { name: /remove/i }));
     expect(screen.getByText("Line 2 removed.")).toHaveRole("status");
+  });
+
+  test("Undo puts removed lines back where they were, the last one first", async () => {
+    render(<Form />);
+    const user = userEvent.setup();
+    const shown = () =>
+      screen
+        .getAllByLabelText(/^Description/)
+        .map((box) => (box as HTMLTextAreaElement).value);
+    const undo = () => screen.getByRole("button", { name: "Undo remove" });
+
+    await user.click(row(1).getByRole("button", { name: /remove/i }));
+    await user.click(row(1).getByRole("button", { name: /remove/i }));
+    expect(shown()).toEqual(["First"]);
+    await user.click(undo());
+    expect(shown()).toEqual(["First", "Third"]);
+    expect(screen.getByText("Line 2 is back.")).toHaveRole("status");
+    await user.click(undo());
+    expect(shown()).toEqual(["First", "Second", "Third"]);
+    expect(screen.queryByRole("button", { name: "Undo remove" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Add line/ })).toHaveFocus();
   });
 
   test("the only line has no Remove, so the invoice is never empty", () => {

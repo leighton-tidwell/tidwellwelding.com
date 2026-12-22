@@ -161,6 +161,7 @@ export default function DocumentEditor({
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
+  const paid = status.value === "paid";
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
@@ -168,8 +169,15 @@ export default function DocumentEditor({
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
+        paid,
       }),
-    [editorLines, doc.discountCents, doc.taxRateBasisPoints, doc.paymentsCents],
+    [
+      editorLines,
+      doc.discountCents,
+      doc.taxRateBasisPoints,
+      doc.paymentsCents,
+      paid,
+    ],
   );
 
   const ready = () =>
@@ -356,6 +364,9 @@ export default function DocumentEditor({
                   label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
                   cents={totals.taxCents}
                 />
+                {totals.paymentsCents > 0 ? (
+                  <TotalRow label="Payments" cents={-totals.paymentsCents} />
+                ) : null}
                 <TotalRow
                   label={totalLabel}
                   cents={totals.balanceCents}

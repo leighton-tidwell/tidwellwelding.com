@@ -58,6 +58,7 @@ export const loadInvoice = internalQuery({
         ...(await sharedInput(ctx, invoice, "invoice")),
         dueAt: invoice.dueAt,
         paymentsCents: invoice.paymentsCents,
+        paid: invoice.status === "paid",
       },
     };
   },

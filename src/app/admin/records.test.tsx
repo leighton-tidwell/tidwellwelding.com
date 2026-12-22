@@ -1,8 +1,15 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { CustomerList } from "./customers";
+import { Questions } from "./ask";
+import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
@@ -76,6 +83,24 @@ test("an invoice's line in the list says which job it is for, or that it has non
     within(screen.getByRole("link", { name: new RegExp(number) }));
   expect(line("TSWS-1").getByText("Gate")).toBeInTheDocument();
   expect(line("TSWS-2").getByText("No job")).toBeInTheDocument();
+});
+
+test("an invoice's line in the list says what it came to, also once it is paid", () => {
+  h.data = {
+    "invoices:list": [
+      {
+        ...DOC,
+        status: "paid",
+        standing: "paid",
+        totals: { ...DOC.totals, totalCents: 121457 },
+      },
+    ],
+    "customers:list": [],
+  };
+  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  expect(screen.getByRole("link", { name: /TSWS-010827/ })).toHaveTextContent(
+    "$1,214.57",
+  );
 });
 
 test("an invoice mentions the job's point of contact only when it has a job", () => {
@@ -152,6 +177,41 @@ test("Edit job sits in the page header beside the status", () => {
     "href",
     "tel:8175550142",
   );
+});
+
+test("editing a contact shows the phone as printed, and Cancel asks once it is changed", () => {
+  h.data = {
+    "customers:get": {
+      customer: { _id: "c1", kind: "company", name: "Example Mill" },
+      contacts: [
+        { _id: "p1", name: "Jo Reyes", phone: "8175550142", active: true },
+      ],
+      history: [],
+    },
+  };
+  render(
+    <>
+      <CustomerDetail
+        token="t"
+        id={"c1" as Id<"customers">}
+        canEdit
+        onBack={nothing}
+        onOpenJob={nothing}
+        onOpenQuote={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+      />
+      <Questions />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  const phone = form.getByLabelText(/^Phone/);
+  expect(phone).toHaveValue("(817) 555-0142");
+  fireEvent.change(phone, { target: { value: "(817) 555-0143" } });
+  fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(phone).toHaveValue("(817) 555-0143");
 });
 
 test("a customer's phone reads as printed in the list", () => {

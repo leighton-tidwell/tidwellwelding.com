@@ -322,7 +322,7 @@ export function CustomerDetail({
             key: invoice._id,
             number: invoice.number,
             meta: `Issued ${formatDay(invoice.issuedAt)}`,
-            cents: invoice.amounts?.balanceCents,
+            cents: invoice.amounts?.totalCents,
             end: <StatusMark status={invoiceStanding(invoice, now)} />,
             to: { name: "invoice", id: invoice._id },
             open: () => onOpenInvoice(invoice._id),
@@ -512,7 +512,7 @@ function DetailsCard({
     name: customer.name,
     address: customer.address ?? "",
     email: customer.email ?? "",
-    phone: customer.phone ?? "",
+    phone: formatPhone(customer.phone ?? ""),
     notes: customer.notes ?? "",
   };
   // Each box shows the stored value until somebody types in it, so a save from
@@ -670,7 +670,8 @@ function ContactsCard({
       const finish = startSave();
       await add({ token, customerId: customer._id, ...form });
       finish();
-      setForm(EMPTY_PERSON);
+      // Unless something was typed meanwhile.
+      setForm((now) => (now === form ? EMPTY_PERSON : now));
       gate.reset();
       setSaid(`${form.name.trim()} added.`);
     }, "The contact was not saved. Try again.");
@@ -896,14 +897,14 @@ function ContactEditor({
     name: contact.name,
     title: contact.title ?? "",
     email: contact.email ?? "",
-    phone: contact.phone ?? "",
+    phone: formatPhone(contact.phone ?? ""),
   });
   const wasBilling = customer.billingContactId === contact._id;
   const [billing, setBillingBox] = useState(wasBilling);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, form);
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges();
   const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
@@ -958,7 +959,7 @@ function ContactEditor({
         <Button type="submit" size="sm" ariaBusy={busy}>
           Save contact
         </Button>
-        <Button variant="quiet" size="sm" onClick={onDone}>
+        <Button variant="quiet" size="sm" onClick={() => leaveForm(onDone)}>
           Cancel
         </Button>
       </div>

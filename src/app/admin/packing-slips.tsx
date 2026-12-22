@@ -1,7 +1,7 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -11,9 +11,9 @@ import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import { RecordForms, RecordHeader } from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
-import { newLineKey } from "./line-item-editor";
 import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
+import { newLineKey, useRemovedLines } from "./removed-lines";
 import {
   countOf,
   EmptyState,
@@ -110,6 +110,7 @@ export function PackingSlipList({
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   const gate = useDateGate();
+  const { markEdited, startSave } = useUnsavedChanges();
   const problem = customerId === "" ? "Pick a customer." : null;
   const options = useMemo(
     () =>
@@ -211,7 +212,10 @@ export function PackingSlipList({
                 options={options}
                 placeholder="Pick a customer"
                 value={customerId}
-                onChange={setCustomerId}
+                onChange={(next) => {
+                  setCustomerId(next);
+                  markEdited();
+                }}
               />
               <Button
                 ariaBusy={busy}
@@ -219,16 +223,15 @@ export function PackingSlipList({
                   if (!gate.ready([{ id: "new-slip-customer", problem }])) {
                     return;
                   }
-                  void run(
-                    async () =>
-                      onOpen(
-                        await create({
-                          token,
-                          for: { customerId: customerId as Id<"customers"> },
-                        }),
-                      ),
-                    "The packing slip was not created. Try again.",
-                  );
+                  void run(async () => {
+                    const finishSave = startSave();
+                    const id = await create({
+                      token,
+                      for: { customerId: customerId as Id<"customers"> },
+                    });
+                    finishSave();
+                    onOpen(id);
+                  }, "The packing slip was not created. Try again.");
                 }}
               >
                 <Icon name="plus" /> Create packing slip
@@ -309,17 +312,9 @@ export function PackingSlipEditor({
         line.key === key ? { ...line, ...patch } : line,
       ),
     }));
-  const addButton = useRef<HTMLSpanElement>(null);
-  const [lineSaid, setLineSaid] = useState("");
-  const removeLine = (key: string, number: number) => {
-    setLineSaid(`Line ${number} removed.`);
-    change(({ lines }) => ({
-      lines:
-        lines.length > 1 ? lines.filter((line) => line.key !== key) : lines,
-    }));
-    // The button that was pressed goes with its line.
-    addButton.current?.querySelector("button")?.focus();
-  };
+  const { remove, addButton, note } = useRemovedLines<SlipLine>((next) =>
+    change(({ lines }) => ({ lines: next(lines) })),
+  );
 
   const save = useCallback(async () => {
     if (!form) return;
@@ -521,7 +516,8 @@ export function PackingSlipEditor({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => removeLine(line.key, index + 1)}
+                          harmless
+                          onClick={() => remove(line, index)}
                           ariaLabel={`Remove line ${index + 1}`}
                         >
                           <Icon name="x" /> Remove
@@ -533,19 +529,16 @@ export function PackingSlipEditor({
                 <span ref={addButton}>
                   <Button
                     variant="secondary"
-                    onClick={() => {
-                      setLineSaid("");
+                    onClick={() =>
                       change(({ lines }) => ({
                         lines: [...lines, emptySlipLine(newLineKey())],
-                      }));
-                    }}
+                      }))
+                    }
                   >
                     <Icon name="plus" /> Add line
                   </Button>
                 </span>
-                <p className="admin-sr-only" role="status">
-                  {lineSaid}
-                </p>
+                {note}
               </div>
             </div>
 

@@ -165,6 +165,25 @@ test("staying after Back or Forward leaves the history as it was", async () => {
   await at({ name: "jobs" });
 });
 
+test("Back, then Forward to the same screen, takes the question away", async () => {
+  render(<Questions />);
+  const { result } = renderHook(() => useScreens("me"));
+  const form = renderHook(() => useUnsavedChanges());
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
+  act(() => result.current.go({ name: "jobs" }));
+  act(() => result.current.go(job));
+  act(() => form.result.current.markEdited());
+
+  for (const _ of [1, 2]) {
+    window.history.back();
+    await screen.findByRole("alertdialog");
+    window.history.forward();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(viewIn(window.location.search)).toEqual(job);
+    expect(result.current.view).toEqual(job);
+  }
+});
+
 test("asking again just after an answer still shows the question", async () => {
   render(<Questions />);
   const form = renderHook(() => useUnsavedChanges());

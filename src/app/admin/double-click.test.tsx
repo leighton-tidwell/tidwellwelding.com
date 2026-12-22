@@ -52,7 +52,7 @@ test("only a second click on another button in the same spot is dropped", () => 
   expect(pressed).toHaveBeenCalledTimes(4);
 });
 
-test("a slow double click is caught too, but a button that only opens something is not held back", () => {
+test("a slow double click is caught too, but a harmless button is not held back", () => {
   const pressed = vi.fn();
   render(<Buttons onPress={pressed} />);
   const pressAt = (name: string, ms: number) => {
@@ -69,7 +69,7 @@ test("a slow double click is caught too, but a button that only opens something 
 
   screen
     .getByRole("button", { name: "Make invoice" })
-    .setAttribute("data-opens-only", "");
+    .setAttribute("data-harmless", "");
   pressAt("Make invoice", 1_200);
   expect(pressed).toHaveBeenCalledTimes(3);
 });

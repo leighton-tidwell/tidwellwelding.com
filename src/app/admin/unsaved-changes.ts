@@ -210,5 +210,11 @@ export function useUnsavedChanges(id?: symbol) {
     };
   }, [form]);
 
-  return { saved, markEdited, startSave };
+  /** For the form's own Cancel: asks first if something was typed in it. */
+  const leaveForm = useCallback(
+    (leave: () => void) => leaveSafely(leave, { only: form }),
+    [form],
+  );
+
+  return { saved, markEdited, startSave, leaveForm };
 }

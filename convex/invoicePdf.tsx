@@ -61,6 +61,7 @@ export type InvoicePdfInput = {
   discountCents: number;
   taxRateBasisPoints: number;
   paymentsCents: number;
+  paid?: boolean;
   notes?: string;
   /** PNG or JPEG bytes. Named for history; either format works. */
   logoPngBytes?: Uint8Array;
@@ -135,6 +136,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     discountCents: input.discountCents,
     taxRateBasisPoints: input.taxRateBasisPoints,
     paymentsCents: input.paymentsCents,
+    paid: input.paid,
   });
 
   const { customer } = input;
@@ -180,7 +182,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["TAX RATE", formatPercent(input.taxRateBasisPoints)],
     ["SALES TAX", formatMoney(totals.taxCents)],
   ];
-  if (!isQuote) totalRows.push(["PAYMENTS", signed(input.paymentsCents)]);
+  if (!isQuote) totalRows.push(["PAYMENTS", signed(totals.paymentsCents)]);
 
   const fillerCount = input.fillerRows ?? 0;
 

@@ -493,7 +493,7 @@ export function JobDetail({
                 <Button
                   variant="secondary"
                   size="sm"
-                  opensOnly
+                  harmless
                   onClick={() => setEditing(true)}
                 >
                   Edit job
@@ -867,7 +867,7 @@ function TakeOffReason({
   onCancel: () => void;
 }) {
   const heading = useFocusOnOpen<HTMLHeadingElement>();
-  const { markEdited, startSave } = useUnsavedChanges(TAKE_OFF);
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges(TAKE_OFF);
   const gate = useDateGate();
   const [reason, setReason] = useState("");
   // The reason box goes away when they clock out. Whoever was typing in it
@@ -921,7 +921,7 @@ function TakeOffReason({
         <Button size="sm" type="submit" ariaBusy={busy}>
           Take off job
         </Button>
-        <Button size="sm" variant="quiet" onClick={onCancel}>
+        <Button size="sm" variant="quiet" onClick={() => leaveForm(onCancel)}>
           Cancel
         </Button>
       </div>
@@ -956,7 +956,8 @@ function AssignCrew({
         if (!gate.ready([{ id: "assign-person", problem }]) || !picked) return;
         void run(async () => {
           await assign({ token, jobId, userId: picked._id });
-          setUserId("");
+          // Unless another person was picked meanwhile.
+          setUserId((now) => (now === picked._id ? "" : now));
           gate.reset();
           onAssigned(picked.name);
         }, "They were not added. Try again.");
@@ -1269,7 +1270,7 @@ function EditJob({
   const [initial] = useState(() => jobForm(job));
   const [form, setForm] = useState(initial);
   const { busy, error, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges();
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
   // Somebody else saved the job while this form was open.
@@ -1439,7 +1440,7 @@ function EditJob({
         <Button type="submit" ariaBusy={busy}>
           Save job
         </Button>
-        <Button variant="quiet" onClick={onDone}>
+        <Button variant="quiet" onClick={() => leaveForm(onDone)}>
           Cancel
         </Button>
       </div>

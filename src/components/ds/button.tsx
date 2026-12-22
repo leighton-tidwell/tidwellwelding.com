@@ -24,9 +24,10 @@ export type ButtonProps = {
   ariaDisabled?: boolean;
   /** The `id` of text that says more, such as why it cannot be used yet. */
   ariaDescribedBy?: string;
-  /** Only opens something and changes nothing, so the admin's double-click
-   * guard lets it through (see src/app/admin/double-click.ts). */
-  opensOnly?: boolean;
+  /** Pressing it by mistake loses nothing: it only opens something, or it has
+   * an Undo. The admin's double-click guard lets it through (see
+   * src/app/admin/double-click.ts). */
+  harmless?: boolean;
   target?: string;
   rel?: string;
   children?: ReactNode;
@@ -48,7 +49,7 @@ export default function Button({
   ariaBusy,
   ariaDisabled,
   ariaDescribedBy,
-  opensOnly = false,
+  harmless = false,
   target,
   rel,
   children,
@@ -112,7 +113,7 @@ export default function Button({
       aria-describedby={ariaDescribedBy}
       aria-busy={ariaBusy === undefined ? undefined : ariaBusy}
       aria-disabled={ariaDisabled || ariaBusy || undefined}
-      data-opens-only={opensOnly ? "" : undefined}
+      data-harmless={harmless ? "" : undefined}
     >
       {inner}
     </button>

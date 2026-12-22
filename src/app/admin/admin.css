@@ -283,7 +283,8 @@
 
 /* A box that cannot be typed in, such as on an archived record, looks it. The
  * words stay readable, so no fading. */
-.adm .tsws-control:has(:disabled) {
+/* Its own box only: a list can hold a choice that is disabled. */
+.adm .tsws-control:has(> :disabled) {
   background: var(--adm-sunken);
   box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-rule);
   opacity: 1;
@@ -312,7 +313,7 @@
 }
 
 @media (hover: hover) {
-  .adm .tsws-control:not(.tsws-control--focused, :has(:disabled)):hover {
+  .adm .tsws-control:not(.tsws-control--focused, :has(> :disabled)):hover {
     box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink-3);
   }
 
@@ -1527,15 +1528,6 @@
   outline-offset: -2px;
 }
 
-/* Whole names on a phone, and the date before the job: no hover there shows
- * what a cut-off line hides. */
-@media (max-width: 639.98px) {
-  .admin-row :is(.admin-row__title, .admin-row__meta) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-
 .admin-row__main {
   display: grid;
   flex: 1;
@@ -1543,18 +1535,16 @@
   min-width: 0;
 }
 
+/* Whole names at every width: nothing else on the row says what a cut-off
+ * line hides. */
 .admin-row__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: var(--adm-weight-medium);
   color: var(--adm-ink);
 }
 
 .admin-row__meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
 }
@@ -1732,8 +1722,8 @@
   text-decoration: line-through;
 }
 
-/* Ledgers with columns. On a phone each row is two lines: the ID and amount
- * on top, who and status under them. From 640px the columns line up under a
+/* Ledgers with columns. On a phone each row is two or three lines, the ID
+ * first. From 640px the columns line up under a
  * header. */
 .admin-list--invoices .admin-row,
 .admin-list--requests .admin-row,
@@ -1760,6 +1750,14 @@
     "main main";
 }
 
+/* A price range is too long to share a line with the date. */
+.admin-list--requests .admin-row {
+  grid-template-areas:
+    "id status"
+    "main main"
+    "amount amount";
+}
+
 .admin-row .admin-row__id {
   grid-area: id;
 }
@@ -1774,6 +1772,10 @@
 .admin-list--invoices .admin-row__amount,
 .admin-list--requests .admin-row__amount {
   grid-area: amount;
+}
+
+.admin-list--requests .admin-row__amount {
+  justify-self: start;
 }
 
 .admin-list--invoices .adm-status,
@@ -1823,6 +1825,10 @@
     column-gap: var(--adm-space-3);
   }
 
+  .admin-list--requests .admin-row__amount {
+    justify-self: end;
+  }
+
   .admin-list--slips .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) auto;
     grid-template-areas: "id main chev";
@@ -1868,6 +1874,13 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-3);
+}
+
+.admin-lines__removed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-space-2) var(--adm-space-3);
 }
 
 .admin-line {

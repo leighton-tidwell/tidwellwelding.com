@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input, Select } from "@/components/ds";
 import {
   formatMoney,
   type LineUnit,
   parseMoneyToCents,
 } from "@/lib/invoice-format";
+import { newLineKey, useRemovedLines } from "./removed-lines";
 
 /** A line as the form holds it: every numeric field stays a string while the
  * owner is typing, so a half-typed "1." is never coerced into nonsense. */
@@ -42,9 +42,6 @@ export function emptyLine(key: string): EditorLine {
 export function isBlankLine(line: EditorLine): boolean {
   return line.description.trim() === "" && line.rate.trim() === "";
 }
-
-/** Never the same twice, even for two lines added in the same instant. */
-export const newLineKey = () => `line-${crypto.randomUUID()}`;
 
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
   `line-${line.key}-${box}`;
@@ -98,18 +95,7 @@ export default function LineItemEditor({
   laborRate,
   reveal = 0,
 }: LineItemEditorProps) {
-  const addButton = useRef<HTMLSpanElement>(null);
-
-  const [said, setSaid] = useState("");
-
-  const remove = (key: string, number: number) => {
-    setSaid(`Line ${number} removed.`);
-    onChange((now) =>
-      now.length > 1 ? now.filter((line) => line.key !== key) : now,
-    );
-    // The button that was pressed goes with its line.
-    addButton.current?.querySelector("button")?.focus();
-  };
+  const { remove, addButton, note } = useRemovedLines(onChange);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
     const key = lines[index]?.key;
@@ -204,7 +190,8 @@ export default function LineItemEditor({
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => remove(line.key, index + 1)}
+                  harmless
+                  onClick={() => remove(line, index)}
                   ariaLabel={`Remove line ${index + 1}`}
                 >
                   <Icon name="x" /> Remove
@@ -218,17 +205,12 @@ export default function LineItemEditor({
       <span ref={addButton}>
         <Button
           variant="secondary"
-          onClick={() => {
-            setSaid("");
-            onChange((now) => [...now, emptyLine(newLineKey())]);
-          }}
+          onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
         >
           <Icon name="plus" /> Add line
         </Button>
       </span>
-      <p className="admin-sr-only" role="status">
-        {said}
-      </p>
+      {note}
     </div>
   );
 }

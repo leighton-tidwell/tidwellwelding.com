@@ -119,6 +119,21 @@ test("Cancel takes nobody off and goes back to the button", async () => {
   expect(h.sent).toEqual([]);
 });
 
+test("Cancel asks before a typed reason is lost", async () => {
+  render(
+    <>
+      {jobPage(true)}
+      <Questions />
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+});
+
 test("starting on someone else asks before a typed reason is lost", async () => {
   render(
     <>

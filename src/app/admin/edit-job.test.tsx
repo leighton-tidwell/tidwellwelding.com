@@ -4,6 +4,7 @@ import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { Questions } from "./ask";
 import { JobDetail } from "./jobs";
 
 const h = vi.hoisted(() => ({
@@ -74,6 +75,22 @@ test("saving sends only the edited boxes, so it can't undo what someone else sav
   expect(title).toHaveValue("Gate two");
   await user.click(screen.getByRole("button", { name: "Save job" }));
   expect(h.sent).toEqual([{ token: "t", id: "j1", title: "Gate two" }]);
+});
+
+test("Cancel asks before it throws away what was typed", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      {detail()}
+      <Questions />
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  const title = screen.getByLabelText(/^Title/);
+  await user.type(title, " two");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(title).toHaveValue("Gate two");
 });
 
 test("dropping the edits starts over with the new details", async () => {

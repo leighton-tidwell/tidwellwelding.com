@@ -659,6 +659,22 @@ describe("edge cases", () => {
     expect(text).toContain("-$2,500.00");
   });
 
+  it("prints a paid invoice as paid in full", async () => {
+    const lineItems = [
+      {
+        qty: 1,
+        unit: "ea" as const,
+        description: "Gate",
+        rateCents: 43210,
+        taxable: false,
+      },
+    ];
+    const runs = await extractTextRuns(
+      await renderInvoicePdf({ ...REFERENCE, lineItems, paid: true }),
+    );
+    expect(runs).toContain("-$432.10");
+  });
+
   it("never prints a negative zero", async () => {
     const text = await extractText(
       await renderInvoicePdf({

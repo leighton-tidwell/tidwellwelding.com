@@ -524,6 +524,35 @@ describe("signing out", () => {
       await settled();
     });
 
+    test("a job picked while a punch is being saved stays picked", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      const punch = holdChanges();
+      render(<AdminConsole />);
+      press("Time");
+      press("Start break");
+      fireEvent.change(screen.getByLabelText("Switch to"), {
+        target: { value: "gate" },
+      });
+      punch.ok();
+      await settled();
+      expect(screen.getByLabelText("Switch to")).toHaveValue("gate");
+    });
+
+    test("no location is sent for a punch that is saved after signing out", async () => {
+      const punch = holdChanges();
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      leaveAnyway();
+      punch.ok();
+      locationFails();
+      await settled();
+      expect(called()).toContain("timeClock:clockOut");
+      expect(called()).not.toContain("timeClock:addPunchLocation");
+    });
+
     test("a punch that changes the buttons moves the focus to what it did", async () => {
       const { rerender } = render(<AdminConsole />);
       press("Time");

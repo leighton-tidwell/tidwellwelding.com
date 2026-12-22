@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Questions } from "./ask";
 import type { Me } from "./people";
 import TimeScreen from "./time-clock";
-import { leaveSafely } from "./unsaved-changes";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 /** The screen, with its open week and person kept the way the console does. */
 function TimeClock({ token, me }: { token: string; me: Me }) {
@@ -132,6 +132,36 @@ describe("correcting someone's time", () => {
     expect(
       screen.getByRole("button", { name: /^Edit Shop time/ }),
     ).toHaveFocus();
+  });
+
+  test("Cancel asks before it throws away what was typed", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    const reason = screen.getByLabelText(/^Reason/);
+    await user.type(reason, "Left early");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(reason).toHaveValue("Left early");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(
+      screen.getByRole("button", { name: "Leave without saving" }),
+    );
+    expect(reason).not.toBeInTheDocument();
+  });
+
+  test("leaving asks about a typed reason to reopen, until the week is reopened", async () => {
+    server.queries["timeClock:week"] = week({
+      approval: { status: "approved" },
+    });
+    const user = await openEli();
+    await user.type(
+      screen.getByLabelText(/^Reason to reopen/),
+      "Friday's hours were missing",
+    );
+    expect(hasUnsaved()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Reopen week" }));
+    expect(server.calls).toMatchObject([{ name: "timeClock:reopenWeek" }]);
+    expect(hasUnsaved()).toBe(false);
   });
 
   test("the approval history says who reopened the week, when and why", async () => {
@@ -581,11 +611,14 @@ describe("setting a pay rate", () => {
   test("Enter in the box saves it in cents, and says so", async () => {
     const user = await openEli(PAYROLL);
     const rate = screen.getByLabelText(/^New hourly rate/);
-    await user.type(rate, "28.50{Enter}");
+    await user.type(rate, "28.50");
+    expect(hasUnsaved()).toBe(true);
+    await user.type(rate, "{Enter}");
     expect(await screen.findByText("Rate saved.")).toHaveRole("status");
     expect(server.calls).toMatchObject([
       { name: "timeClock:setPayRate", args: { centsPerHour: 2850 } },
     ]);
     expect(rate).toHaveValue("");
+    expect(hasUnsaved()).toBe(false);
   });
 });

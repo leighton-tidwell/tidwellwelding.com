@@ -268,6 +268,36 @@ describe("invoices", () => {
     );
   });
 
+  test("a paid invoice has nothing left to pay", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
+    const line = {
+      qty: 2,
+      unit: "ea" as const,
+      description: "Gate hinge",
+      rateCents: 5000,
+      taxable: false,
+    };
+    await t.mutation(api.invoices.update, { token, id, lineItems: [line] });
+    const money = async () => (await t.query(api.invoices.get, { token, id }))!;
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    expect(await money()).toMatchObject({
+      totals: { totalCents: 10000, paymentsCents: 0, balanceCents: 10000 },
+    });
+    await t.mutation(api.invoices.setStatus, { token, id, status: "paid" });
+    expect(await money()).toMatchObject({
+      totals: { totalCents: 10000, paymentsCents: 10000, balanceCents: 0 },
+    });
+  });
+
   test("a line item with a negative rate is refused before it can be saved", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);

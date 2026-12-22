@@ -21,6 +21,8 @@ export type InvoiceTotalsInput = {
   discountCents: number;
   taxRateBasisPoints: number;
   paymentsCents: number;
+  /** Marked as paid: whatever it comes to has been paid. */
+  paid?: boolean;
 };
 
 export type InvoiceTotals = {
@@ -32,6 +34,7 @@ export type InvoiceTotals = {
   taxCents: number;
   /** Subtotal minus discount plus tax, before payments. */
   totalCents: number;
+  paymentsCents: number;
   /** What is still owed. Negative means the customer is in credit. */
   balanceCents: number;
 };
@@ -57,10 +60,10 @@ export function lineAmountCents(line: InvoiceLine): number {
 }
 
 export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
-  const { lines, discountCents, taxRateBasisPoints, paymentsCents } = input;
+  const { lines, discountCents, taxRateBasisPoints } = input;
 
   assertWholeCents(discountCents, "Discount");
-  assertWholeCents(paymentsCents, "Payments");
+  assertWholeCents(input.paymentsCents, "Payments");
   if (!Number.isFinite(taxRateBasisPoints) || taxRateBasisPoints < 0) {
     throw new Error(`Tax rate must be zero or more, got ${taxRateBasisPoints}`);
   }
@@ -86,6 +89,7 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
     (taxableSubtotalCents * taxRateBasisPoints) / 10000,
   );
   const totalCents = subtotalCents - clampedDiscount + taxCents;
+  const paymentsCents = input.paid ? totalCents : input.paymentsCents;
   const balanceCents = totalCents - paymentsCents;
 
   return {
@@ -95,6 +99,7 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
     discountCents: clampedDiscount,
     taxCents,
     totalCents,
+    paymentsCents,
     balanceCents,
   };
 }

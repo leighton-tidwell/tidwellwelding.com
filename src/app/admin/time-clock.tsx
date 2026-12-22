@@ -325,6 +325,8 @@ function PunchCard({ token }: { token: string }) {
       const tapped = Date.now();
       const atTap = currentLocation();
       const shiftId = await send();
+      // Signed out meanwhile: the server would refuse the location.
+      if (sessionEnded() || mine !== currentSession()) return;
       // The time counts from now. After a long wait for a connection, where the
       // phone was at the tap says nothing about that time.
       const where =
@@ -658,6 +660,9 @@ function Timesheets({
   );
 }
 
+/** The add, fix and close shift forms. One is open at a time. */
+const CORRECTION = Symbol("correction");
+
 /** What is open in a person's week: the entry being fixed, "new" while adding
  * hours nobody punched, or "shift" while closing one. One at a time. */
 type OpenForm = Id<"timeEntries"> | "new" | "shift";
@@ -677,10 +682,7 @@ function PersonWeek({
 }) {
   const week = useQuery(api.timeClock.week, { token, userId, weekStart });
   const approve = useMutation(api.timeClock.approveWeek);
-  const reopen = useMutation(api.timeClock.reopenWeek);
   const { busy, error, run } = useWork();
-  const [reopenReason, setReopenReason] = useState("");
-  const [reopenTried, setReopenTried] = useState(false);
   const [editing, setEditing] = useState<OpenForm | null>(null);
   // Read out by a screen reader when something is done.
   const [said, setSaid] = useState("");
@@ -700,11 +702,14 @@ function PersonWeek({
   const canEdit = has("time.edit.all") && userId !== me.id;
 
   const openForm = (form: OpenForm) => {
-    leaveSafely(() => {
-      focusNext.current = null;
-      setSaid("");
-      setEditing(form);
-    });
+    leaveSafely(
+      () => {
+        focusNext.current = null;
+        setSaid("");
+        setEditing(form);
+      },
+      { only: CORRECTION },
+    );
   };
   const closeForm = (focusOn: string, done = "") => {
     focusNext.current = focusOn;
@@ -718,20 +723,6 @@ function PersonWeek({
     if (!(await run(work, "The week was not approved. Try again."))) return;
     focusNext.current = "week-approval";
     setSaid("Week approved.");
-  };
-  const reopenIt = async () => {
-    if (!saysWhy(reopenReason)) {
-      setReopenTried(true);
-      document.getElementById("reopen-reason")?.focus();
-      return;
-    }
-    const work = () =>
-      reopen({ token, userId, weekStart, reason: reopenReason });
-    if (!(await run(work, "The week was not reopened. Try again."))) return;
-    setReopenReason("");
-    setReopenTried(false);
-    focusNext.current = "add-hours";
-    setSaid("Week reopened.");
   };
 
   if (week === undefined) return <LoadingState />;
@@ -928,6 +919,7 @@ function PersonWeek({
             // correction, so it asks first.
             onClick={() =>
               leaveSafely(approveIt, {
+                only: CORRECTION,
                 words: {
                   text: "Your correction is not saved. Approve the week without it?",
                   yes: "Approve without it",
@@ -943,21 +935,15 @@ function PersonWeek({
         ) : null}
       </div>
       {locked && canEdit ? (
-        <div>
-          <ReasonInput
-            id="reopen-reason"
-            label="Reason to reopen"
-            example="Friday's hours were missing"
-            value={reopenReason}
-            onChange={setReopenReason}
-            reveal={reopenTried}
-          />
-          <div className="admin-actions">
-            <Button variant="secondary" ariaBusy={busy} onClick={reopenIt}>
-              Reopen week
-            </Button>
-          </div>
-        </div>
+        <ReopenWeek
+          token={token}
+          userId={userId}
+          weekStart={weekStart}
+          onDone={() => {
+            focusNext.current = "add-hours";
+            setSaid("Week reopened.");
+          }}
+        />
       ) : null}
       {error ? (
         <p className="admin-gate__error" role="alert">
@@ -1250,7 +1236,7 @@ function CloseShift({
   const end = useTypedTime();
   const [reason, setReason] = useState("");
   const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CORRECTION);
   const gate = useDateGate();
 
   const { problem, whichProblem } = endProblems(startedAt, end);
@@ -1320,7 +1306,7 @@ function CloseShift({
           variant="quiet"
           ariaBusy={busy}
           onClick={() => {
-            if (!busy) onCancel();
+            if (!busy) leaveForm(onCancel);
           }}
         >
           Cancel
@@ -1390,7 +1376,7 @@ function CorrectTime({
     document.querySelector<HTMLElement>(".time-edit__remove")?.focus();
   }, [removing]);
   const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CORRECTION);
   const gate = useDateGate();
 
   const startedAt = start.at;
@@ -1603,7 +1589,7 @@ function CorrectTime({
           variant="quiet"
           ariaBusy={busy}
           onClick={() => {
-            if (!busy) onCancel();
+            if (!busy) leaveForm(onCancel);
           }}
         >
           Cancel
@@ -1635,6 +1621,63 @@ function CorrectTime({
 const money = (cents: number) =>
   (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
+function ReopenWeek({
+  token,
+  userId,
+  weekStart,
+  onDone,
+}: {
+  token: string;
+  userId: Id<"adminUsers">;
+  weekStart: number;
+  onDone: () => void;
+}) {
+  const reopen = useMutation(api.timeClock.reopenWeek);
+  const { busy, error, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const [reason, setReason] = useState("");
+  const [tried, setTried] = useState(false);
+
+  const reopenIt = async () => {
+    if (!saysWhy(reason)) {
+      setTried(true);
+      document.getElementById("reopen-reason")?.focus();
+      return;
+    }
+    const finishSave = startSave();
+    const work = () => reopen({ token, userId, weekStart, reason });
+    if (!(await run(work, "The week was not reopened. Try again."))) return;
+    finishSave();
+    onDone();
+  };
+
+  return (
+    <div>
+      <ReasonInput
+        id="reopen-reason"
+        label="Reason to reopen"
+        example="Friday's hours were missing"
+        value={reason}
+        onChange={(next) => {
+          markEdited();
+          setReason(next);
+        }}
+        reveal={tried}
+      />
+      <div className="admin-actions">
+        <Button variant="secondary" ariaBusy={busy} onClick={reopenIt}>
+          Reopen week
+        </Button>
+      </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function PayRates({
   token,
   me,
@@ -1650,6 +1693,7 @@ function PayRates({
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
   const { busy, error, setError, run } = useWork();
   const [said, setSaid] = useState("");
+  const { markEdited, startSave } = useUnsavedChanges();
   const dates = useDateGate();
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
@@ -1672,9 +1716,11 @@ function PayRates({
       { id: "rate-starting", problem: fromProblem },
     ]);
     if (!ready || effectiveFrom === null) return;
+    const finishSave = startSave();
     const work = () =>
       setRate({ token, userId, centsPerHour: cents, effectiveFrom });
     if (!(await run(work, "The rate was not saved. Try again."))) return;
+    finishSave();
     // Unless another one was typed meanwhile.
     setDollars((now) => (now === dollars ? "" : now));
     dates.reset();
@@ -1712,6 +1758,7 @@ function PayRates({
             error={dates.attempt > 0 ? (rateProblem ?? undefined) : undefined}
             value={dollars}
             onChange={(next) => {
+              markEdited();
               setSaid("");
               setDollars(next);
             }}
@@ -1723,7 +1770,10 @@ function PayRates({
             hint="Pay changes on Mondays. Another day counts from the next one."
             required
             value={from}
-            onChange={setFrom}
+            onChange={(next) => {
+              markEdited();
+              setFrom(next);
+            }}
             problem={fromProblem}
             reveal={dates.attempt}
           />

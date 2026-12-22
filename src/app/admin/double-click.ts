@@ -17,8 +17,8 @@ const buttonAt = (event: MouseEvent) =>
  * slid under the pointer. "Make invoice" opens the invoice, whose "Make packing
  * slip" sits in the same spot, so one double click would press both. Pressing
  * the same button twice is left to that button; `useWork` covers the screens
- * that use it. A button that only opens something is let through: pressing it
- * by mistake costs nothing, and dropping a quick press on purpose looks broken.
+ * that use it. A `harmless` button is let through: it only opens something
+ * or has an Undo, and dropping a quick press on purpose looks broken.
  */
 export function useDoubleClickGuard() {
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useDoubleClickGuard() {
       const label = button.textContent ?? "";
       if (
         last &&
-        !button.hasAttribute("data-opens-only") &&
+        !button.hasAttribute("data-harmless") &&
         // React may reuse one element for both, so its words count too.
         (last.button !== button || last.label !== label) &&
         event.timeStamp - last.at < GAP_MS &&
