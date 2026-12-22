@@ -39,13 +39,17 @@ import {
 export type { InvoiceLine };
 
 export type InvoicePdfInput = {
+  /** Heading, number label and the name of the date under them. */
+  kind: "quote" | "invoice";
   number: string;
   issuedAt: number;
   dueAt?: number;
-  jobPo?: string;
+  /** Printed on a quote only, in place of the due date. */
+  validUntil?: number;
+  customerPo?: string;
+  job?: { number: string; title: string };
   customer: {
     name: string;
-    company?: string;
     contact?: string;
     email?: string;
     phone?: string;
@@ -110,9 +114,9 @@ const styles = StyleSheet.create({
   },
 });
 
-const FOOTER_SMALL_PRINT =
-  `Make checks payable to ${LEGAL_NAME}. Customer is responsible for approved ` +
-  "labor, materials, applicable taxes, and agreed travel or mobilization charges.";
+const TERMS =
+  "Customer is responsible for approved labor, materials, applicable taxes, " +
+  "and agreed travel or mobilization charges.";
 
 function formatPercent(basisPoints: number): string {
   return `${(basisPoints / 100).toFixed(2).replace(/\.00$/, "")}%`;
@@ -132,22 +136,28 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   });
 
   const { customer } = input;
+  const isQuote = input.kind === "quote";
+  const title = isQuote ? "QUOTE" : "INVOICE";
+  // Nothing is owed on a quote: it says how long the price holds in place of
+  // the due date, and ends on a total with no payments or balance.
+  const dateLabel = isQuote ? "VALID UNTIL" : "DUE DATE";
+  const dateValue = isQuote ? input.validUntil : input.dueAt;
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
-    ["BILL TO", customer.company ?? customer.name],
+    [isQuote ? "QUOTE FOR" : "BILL TO", customer.name],
     // Blank rather than echoing the company: this row names a person, and
     // repeating the business name reads as a data-entry mistake.
-    ["CONTACT", customer.contact ?? ""],
+    ["ATTN", customer.contact ?? ""],
     ["PHONE", customer.phone ? formatPhone(customer.phone) : ""],
     ["EMAIL", emailLines],
   ];
   const rightFields: Array<[string, string]> = [
-    ["INVOICE #", input.number],
+    [`${title} #`, input.number],
     ["DATE", formatDate(input.issuedAt)],
-    ["JOB / PO #", input.jobPo ?? ""],
+    ["CUSTOMER PO #", input.customerPo ?? ""],
     // Blank when unset, like the other cells; the grid keeps four rows a side.
-    ["DUE DATE", input.dueAt === undefined ? "" : formatDate(input.dueAt)],
+    [dateLabel, dateValue === undefined ? "" : formatDate(dateValue)],
   ];
 
   // Zeros print as $0.00, never -$0.00 — the paper form lists these rows even
@@ -160,15 +170,15 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["DISCOUNT", signed(totals.discountCents)],
     ["TAX RATE", formatPercent(input.taxRateBasisPoints)],
     ["SALES TAX", formatMoney(totals.taxCents)],
-    ["PAYMENTS", signed(input.paymentsCents)],
   ];
+  if (!isQuote) totalRows.push(["PAYMENTS", signed(input.paymentsCents)]);
 
   const fillerCount = input.fillerRows ?? 0;
 
   return (
     <Document>
       <Page size="LETTER" style={base.page}>
-        <Letterhead title="INVOICE" logoPngBytes={input.logoPngBytes} />
+        <Letterhead title={title} logoPngBytes={input.logoPngBytes} />
 
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}
@@ -182,6 +192,14 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               </View>
             );
           })}
+          {input.job && (
+            <View style={base.metaRow}>
+              <MetaLine
+                label="JOB"
+                value={`${input.job.number}, ${input.job.title}`}
+              />
+            </View>
+          )}
           <View style={base.metaRow}>
             <MetaLine label="ADDRESS" value={customer.address ?? ""} />
           </View>
@@ -281,9 +299,11 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               </View>
             ))}
             <View style={styles.balanceRow}>
-              <Text style={styles.balanceLabel}>BALANCE DUE</Text>
+              <Text style={styles.balanceLabel}>
+                {isQuote ? "QUOTE TOTAL" : "BALANCE DUE"}
+              </Text>
               <Text style={styles.balanceValue}>
-                {formatMoney(totals.balanceCents)}
+                {formatMoney(isQuote ? totals.totalCents : totals.balanceCents)}
               </Text>
             </View>
           </View>
@@ -291,7 +311,9 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
 
         <View style={base.footer}>
           <Text style={base.thanks}>Thank you for your business.</Text>
-          <Text style={base.smallPrint}>{FOOTER_SMALL_PRINT}</Text>
+          <Text style={base.smallPrint}>
+            {isQuote ? TERMS : `Make checks payable to ${LEGAL_NAME}. ${TERMS}`}
+          </Text>
         </View>
       </Page>
     </Document>

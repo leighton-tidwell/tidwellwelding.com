@@ -9,6 +9,13 @@ export type DownloadPdfButtonProps = {
   /** Filename the browser should save as, e.g. "TSWS-082626.pdf". */
   filename: string;
   label?: string;
+  /** Read out after the label, to tell several buttons on one screen apart. */
+  what?: string;
+  /**
+   * Runs first. Return false to stop before any work starts, when the form
+   * still has a problem and is already showing it.
+   */
+  before?: () => boolean;
 };
 
 type Phase = "idle" | "working" | "ready" | "failed";
@@ -23,12 +30,19 @@ export default function DownloadPdfButton({
   generate,
   filename,
   label = "Download PDF",
+  what,
+  before,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const inFlight = useRef(false);
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
+    if (before && !before()) {
+      // The form says what is wrong; an old failure note would only confuse.
+      setPhase("idle");
+      return;
+    }
     inFlight.current = true;
     setPhase("working");
 
@@ -61,7 +75,7 @@ export default function DownloadPdfButton({
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename]);
+  }, [generate, filename, before]);
 
   const working = phase === "working";
 
@@ -76,6 +90,12 @@ export default function DownloadPdfButton({
         ) : (
           <>
             <Icon name="file-text" /> {label}
+            {what ? (
+              <>
+                {" "}
+                <span className="admin-sr-only">{what}</span>
+              </>
+            ) : null}
           </>
         )}
       </Button>

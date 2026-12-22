@@ -405,7 +405,7 @@
 
 .adm-nav__group {
   display: grid;
-  gap: var(--adm-space-1);
+  gap: 2px;
 }
 
 .adm-nav__list {
@@ -651,6 +651,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Takes the focus when the screen changes, for screen readers. It is not a
+ * control, so it shows no ring. */
+/* A fieldset for its meaning only, without the browser's box. */
+.adm-plain-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm :is(.admin-title, .admin-card__title, .adm-focus-start):focus {
+  outline: none;
+}
+
 .adm-head__meta {
   margin: var(--adm-space-1) 0 0;
   color: var(--adm-ink-2);
@@ -730,6 +744,12 @@
   color: var(--adm-ink);
 }
 
+/* Numbers never wrap, so the cell holds the whole one or moves down a row. */
+.adm-tb--figures .adm-tb__cell,
+.adm-tb__cell--mono {
+  min-width: max-content;
+}
+
 .adm-tb__cell--mono .adm-tb__value {
   font-family: var(--adm-mono);
   font-feature-settings: "ss09";
@@ -744,9 +764,7 @@
 }
 
 .adm-tb--figures .adm-tb__value {
-  overflow: hidden;
   overflow-wrap: normal;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-size: var(--adm-text-stat);
@@ -945,7 +963,8 @@
 }
 
 .adm-split > .admin-card,
-.adm-split__main > .admin-card {
+.adm-split__main > .admin-card,
+.adm-split__side > .admin-card {
   margin-bottom: 0;
 }
 
@@ -981,6 +1000,11 @@
   margin: 0;
 }
 
+/* A titled list sits closer to its own heading and button than to the next. */
+.adm-stack > section.adm-stack + section.adm-stack {
+  margin-top: var(--adm-space-4);
+}
+
 /* A side panel: status, totals and the document's actions, in one column. */
 .admin-summary {
   display: grid;
@@ -997,6 +1021,7 @@
 
 .admin-grid-2 {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-4);
 }
 
@@ -1026,7 +1051,20 @@
   margin-bottom: var(--adm-space-4);
 }
 
-.admin-actions + .admin-note {
+/* Who a quote or invoice goes to, set out the way it prints. */
+.admin-sendto {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-sendto ~ .adm-subhead {
+  margin-top: var(--adm-space-4);
+}
+
+.admin-actions + .admin-note,
+.admin-grid-2 + .admin-note {
   margin-top: var(--adm-space-3);
 }
 
@@ -1034,6 +1072,10 @@
   padding: var(--adm-space-3) var(--adm-space-4);
   background: var(--adm-sunken);
   border-radius: var(--adm-radius-panel);
+}
+
+.admin-origin:has(+ .adm-split) {
+  margin-bottom: var(--adm-space-5);
 }
 
 /* A button that reads as a link. */
@@ -1047,7 +1089,12 @@
   text-decoration: underline;
   text-decoration-color: var(--adm-accent-line);
   text-underline-offset: 3px;
+  text-align: start;
   cursor: pointer;
+}
+
+.admin-note + .admin-linkish {
+  margin-top: var(--adm-space-2);
 }
 
 .admin-download {
@@ -1069,6 +1116,10 @@
 
 .admin-actions--stack {
   display: grid;
+}
+
+.admin-fields + .admin-actions--stack {
+  margin-top: var(--adm-space-5);
 }
 
 .admin-actions--stack .tsws-btn,
@@ -1207,17 +1258,20 @@
   background: currentColor;
 }
 
-.adm-status--sent {
+.adm-status--sent,
+.adm-status--quoted {
   color: var(--adm-info);
   background: var(--adm-info-tint);
 }
 
-.adm-status--paid {
+.adm-status--paid,
+.adm-status--accepted {
   color: var(--adm-ok);
   background: var(--adm-ok-tint);
 }
 
 .adm-status--new,
+.adm-status--expired,
 .adm-status--overdue {
   color: var(--adm-accent-ink);
   background: var(--adm-accent-tint);
@@ -1227,6 +1281,7 @@
   border-radius: 1px;
 }
 
+.adm-status--declined,
 .adm-status--void {
   color: var(--adm-ink-3);
   text-decoration: line-through;
@@ -1250,11 +1305,12 @@
   text-decoration: line-through;
 }
 
-/* Businesses. An active business and an active contact are the normal case.
- * The primary contact is who to call, so it reads as settled, not urgent; an
- * archived business or an inactive contact steps back like a deactivated
- * account. */
-.adm-status--primary {
+/* Customers. An active customer and an active contact are the normal case.
+ * The primary contact is who to call and the billing contact is who gets the
+ * invoice, so both read as settled, not urgent; an archived customer or an
+ * inactive contact steps back like a deactivated account. */
+.adm-status--primary,
+.adm-status--billing {
   color: var(--adm-ok);
   background: var(--adm-ok-tint);
 }
@@ -1439,7 +1495,7 @@
 .admin-row__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--adm-space-1);
+  gap: 2px;
   margin-left: auto;
 }
 
@@ -1551,7 +1607,7 @@
  * on top, who and status under them. From 640px the columns line up under a
  * header. */
 .admin-list--invoices .admin-row,
-.admin-list--quotes .admin-row,
+.admin-list--requests .admin-row,
 .admin-list--slips .admin-row,
 .admin-list--jobs .admin-row {
   display: grid;
@@ -1560,7 +1616,7 @@
     "id amount"
     "main status";
   align-items: center;
-  row-gap: var(--adm-space-1);
+  row-gap: 2px;
 }
 
 .admin-list--slips .admin-row {
@@ -1580,19 +1636,19 @@
 }
 
 .admin-list--invoices .admin-row__main,
-.admin-list--quotes .admin-row__main,
+.admin-list--requests .admin-row__main,
 .admin-list--slips .admin-row__main,
 .admin-list--jobs .admin-row__main {
   grid-area: main;
 }
 
 .admin-list--invoices .admin-row__amount,
-.admin-list--quotes .admin-row__amount {
+.admin-list--requests .admin-row__amount {
   grid-area: amount;
 }
 
 .admin-list--invoices .adm-status,
-.admin-list--quotes .adm-status,
+.admin-list--requests .adm-status,
 .admin-list--jobs .adm-status {
   grid-area: status;
   justify-self: end;
@@ -1631,8 +1687,8 @@
     column-gap: var(--adm-space-3);
   }
 
-  .admin-list--quotes .admin-list__head,
-  .admin-list--quotes .admin-row {
+  .admin-list--requests .admin-list__head,
+  .admin-list--requests .admin-row {
     grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
     grid-template-areas: "id main amount status";
     column-gap: var(--adm-space-3);
@@ -1645,20 +1701,21 @@
   }
 
   .admin-list--jobs .admin-row {
-    grid-template-columns: 90px minmax(0, 1fr) auto;
+    /* Wide enough for a second job number that day, TSWS-J-122126-2. */
+    grid-template-columns: 150px minmax(0, 1fr) auto;
     grid-template-areas: "id main status";
     column-gap: var(--adm-space-3);
   }
 
   .admin-list--invoices .adm-status,
-  .admin-list--quotes .adm-status {
+  .admin-list--requests .adm-status {
     justify-self: start;
   }
 
   /* Inside a record's page the column is narrower than a full list, so the
    * ID and amount columns size to their content and the date keeps room. */
   .admin-list--invoices.admin-list--inset .admin-row {
-    grid-template-columns: 120px minmax(0, 1fr) auto 96px;
+    grid-template-columns: 150px minmax(0, 1fr) auto 96px;
   }
 }
 
@@ -1831,6 +1888,18 @@
     calc(var(--adm-space-3) + env(safe-area-inset-bottom));
   background: var(--adm-surface);
   border-top: var(--adm-hairline) solid var(--adm-rule);
+}
+
+/* Keeps a box that takes the focus clear of this bar and of the one at the
+ * top. In plain sizes: the tokens are set on .adm, so html can't read them. */
+@media (max-width: 899.98px) {
+  html:has(.adm-side) {
+    scroll-padding-top: 72px;
+  }
+
+  html:has(.admin-sticky-total) {
+    scroll-padding-bottom: calc(24px + 3rem);
+  }
 }
 
 @media (min-width: 900px) {
@@ -2214,6 +2283,7 @@
 
 .time-person {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-4);
   margin: 0;
   border-top-left-radius: 0;
@@ -2223,7 +2293,7 @@
 .time-entries,
 .time-edits ul,
 .time-rates ul,
-.time-job-hours {
+.time-job-hours ul {
   display: grid;
   margin: 0;
   padding: 0;
@@ -2233,7 +2303,8 @@
 .time-entry,
 .time-edits li,
 .time-rates li,
-.time-job-hours li {
+.time-job-hours li,
+.time-job-hours summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2292,6 +2363,7 @@
 
 .time-edit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-3);
   width: 100%;
   padding: var(--adm-space-4);
@@ -2305,15 +2377,129 @@
   gap: var(--adm-space-2);
 }
 
-.time-job-hours li {
-  justify-content: space-between;
+/* A question to answer, so it reads as a sentence and not as a label. */
+.adm .time-edit--ask .adm-subhead {
+  margin-top: 0;
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-body);
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--adm-ink);
 }
 
+.time-entry__length {
+  white-space: nowrap;
+}
+
+/* Away from Save, so neither is hit for the other. */
+.time-edit__remove {
+  margin-left: auto;
+}
+
+/* On a phone the label sits over the times and Edit stays on the right. A
+ * person's marks drop below the name, so the name is never cut to a sliver. */
+@media (max-width: 639.98px) {
+  .time-entry--line {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+
+  .time-entry--line > .time-entry__kind {
+    justify-self: start;
+  }
+
+  .time-entry--line > .time-entry__what {
+    grid-row: 2;
+  }
+
+  .time-entry--line > :nth-child(3) {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .admin-list--time .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-list--people .admin-row,
+  .admin-list--overrides .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-list--overrides .admin-row__main {
+    flex-basis: 100%;
+  }
+
+  .admin-list--overrides .tsws-btn {
+    margin-left: auto;
+  }
+
+  .admin-list--people .admin-row__title,
+  .admin-list--people .admin-row__meta,
+  .admin-list--overrides .admin-row__title,
+  .admin-list--overrides .admin-row__meta,
+  .admin-list--time .admin-row__meta,
+  .admin-list--contacts .admin-row__title,
+  .admin-list--contacts .admin-row__meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-list--people .admin-row__marks,
+  .admin-list--time .admin-row__marks {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* A correction reads top down, a line each: what changed, why, then who. */
+.time-edits .time-edits__what,
+.time-edits .time-edits__why,
+.time-edits .time-edits__who {
+  flex: 1 1 100%;
+}
+
+.time-edits .time-edits__what {
+  color: var(--adm-ink);
+}
+
+.time-edits .time-edits__who {
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours summary {
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
+.time-job-hours__chev {
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours details[open] .time-job-hours__chev {
+  transform: rotate(90deg);
+}
+
+.time-job-hours summary > :last-child,
+.time-job-hours li > :last-child {
+  margin-left: auto;
+}
+
+.time-job-hours li {
+  padding-left: var(--adm-space-5);
+}
+
 /* The total's rule is the one heavier line, over the softer row rules. */
-.time-job-hours li.time-job-hours__total {
+.time-job-hours__total {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: var(--adm-space-3);
+  border-top: var(--adm-hairline) solid var(--adm-rule);
+  font-size: var(--adm-text-small);
   font-weight: var(--adm-weight-medium);
-  border-top-color: var(--adm-rule);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Time states, in the shell's status-mark style. On the clock reads as

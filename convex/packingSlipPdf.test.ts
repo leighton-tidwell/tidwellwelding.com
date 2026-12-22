@@ -16,7 +16,7 @@ const SLIP: PackingSlipPdfInput = {
   },
   shipToName: "Voltagrid",
   shipToAddress: "4801 Glen Rose Highway, Granbury TX 76048",
-  poNumber: "4701230782",
+  customerPo: "4701230782",
   jobProject: "Ryerson",
   shippedVia: "Truck",
   packages: "15",

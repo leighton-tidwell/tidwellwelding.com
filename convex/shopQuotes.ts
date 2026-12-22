@@ -1,0 +1,172 @@
+import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, query } from "./_generated/server";
+import { requireAccess } from "./lib/access";
+import { addressee, customerName, optionalText } from "./lib/customers";
+import { requireDate, sameDay } from "./lib/dates";
+import {
+  quoteStatusValidator,
+  VALID_UNTIL_MESSAGE,
+} from "./lib/documentStatus";
+import { totalsFor } from "./lib/financials";
+import { advanceJob, loadVisibleJob } from "./lib/jobs";
+import { assertPricing, lineItemValidator } from "./lib/lineItems";
+import { readEstimate } from "./lib/requestEstimate";
+import { insertShopQuote } from "./lib/shopQuotes";
+import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
+
+/**
+ * The shop's own quotes: a price offered for a job, with a date it holds
+ * until. What a visitor sends through the website is a `quoteRequests` row
+ * (convex/quotes.ts); this is the answer to it, or a quote with no request
+ * behind it at all. An accepted one becomes an invoice through
+ * invoices.createFromQuote.
+ */
+
+export const create = mutation({
+  args: { token: v.string(), jobId: v.id("jobs") },
+  returns: v.id("shopQuotes"),
+  handler: async (ctx, { token, jobId }) => {
+    await requireAccess(ctx, token, "financials.write");
+    const job = await loadVisibleJob(ctx, token, jobId);
+    return await insertShopQuote(ctx, { customerId: job.customerId, jobId });
+  },
+});
+
+export const update = mutation({
+  args: {
+    token: v.string(),
+    id: v.id("shopQuotes"),
+    customerPo: v.optional(v.string()),
+    issuedAt: v.optional(v.number()),
+    validUntil: v.optional(v.number()),
+    lineItems: v.optional(v.array(lineItemValidator)),
+    discountCents: v.optional(v.number()),
+    taxRateBasisPoints: v.optional(v.number()),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, { token, id, ...args }) => {
+    await requireAccess(ctx, token, "financials.write");
+    const existing = await ctx.db.get(id);
+    if (!existing) throw new Error("That quote no longer exists");
+    assertPricing(args);
+    assertNoteFits(args.notes, INVOICE_NOTES, "quote");
+
+    const issuedAt = args.issuedAt ?? existing.issuedAt;
+    const validUntil = args.validUntil ?? existing.validUntil;
+    if (!sameDay(issuedAt, existing.issuedAt)) {
+      requireDate(issuedAt, "Quote date");
+    }
+    // Moving either date can put the last day before the first.
+    requireDate(validUntil, "Valid until", {
+      notBefore: { at: issuedAt, message: VALID_UNTIL_MESSAGE },
+    });
+
+    const patch: Partial<Doc<"shopQuotes">> = {
+      issuedAt,
+      validUntil,
+      updatedAt: Date.now(),
+    };
+    if (args.lineItems !== undefined) patch.lineItems = args.lineItems;
+    if (args.discountCents !== undefined)
+      patch.discountCents = args.discountCents;
+    if (args.taxRateBasisPoints !== undefined)
+      patch.taxRateBasisPoints = args.taxRateBasisPoints;
+    for (const key of ["customerPo", "notes"] as const) {
+      if (args[key] !== undefined) patch[key] = optionalText(args[key]);
+    }
+    await ctx.db.patch(id, patch);
+  },
+});
+
+/** The customer's yes is what wins the job. */
+export const setStatus = mutation({
+  args: {
+    token: v.string(),
+    id: v.id("shopQuotes"),
+    status: quoteStatusValidator,
+  },
+  handler: async (ctx, { token, id, status }) => {
+    await requireAccess(ctx, token, "financials.write");
+    const quote = await ctx.db.get(id);
+    if (!quote) throw new Error("That quote no longer exists");
+    await ctx.db.patch(id, { status, updatedAt: Date.now() });
+    if (status === "accepted") {
+      await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
+    }
+  },
+});
+
+/** Everything the quote editor shows, in one read. */
+export const get = query({
+  args: { token: v.string(), id: v.id("shopQuotes") },
+  handler: async (ctx, { token, id }) => {
+    const access = await requireAccess(ctx, token, "financials.read");
+    const quote = await ctx.db.get(id);
+    if (!quote) return null;
+    const customer = await ctx.db.get(quote.customerId);
+    if (!customer) throw new Error("That quote's customer no longer exists");
+    const job = await ctx.db.get(quote.jobId);
+    const request =
+      quote.requestId && access.permissions.has("quotes.inbox")
+        ? await ctx.db.get(quote.requestId)
+        : null;
+    const estimate = readEstimate(request?.estimate);
+    const invoices = await ctx.db
+      .query("invoices")
+      .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", id))
+      .collect();
+    const invoice = invoices.find((i) => i.status !== "void");
+    return {
+      ...quote,
+      customerName: customerName(customer),
+      job: job ? { _id: job._id, number: job.number, title: job.title } : null,
+      sendTo: await addressee(ctx, customer, job, "job"),
+      request: request
+        ? {
+            _id: request._id,
+            requestId: request.requestId,
+            // The model's own range and what it would still ask, to check the
+            // price against. Never copied onto the quote.
+            estimate: estimate
+              ? {
+                  dollarsLow: estimate.dollarsLow,
+                  dollarsHigh: estimate.dollarsHigh,
+                  questions: estimate.questions,
+                }
+              : null,
+          }
+        : null,
+      invoice: invoice ? { _id: invoice._id, number: invoice.number } : null,
+      totals: totalsFor(quote),
+    };
+  },
+});
+
+export const list = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "financials.read");
+    const quotes = await ctx.db
+      .query("shopQuotes")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .collect();
+    const rows = [];
+    for (const quote of quotes) {
+      const customer = await ctx.db.get(quote.customerId);
+      const job = await ctx.db.get(quote.jobId);
+      rows.push({
+        _id: quote._id,
+        number: quote.number,
+        status: quote.status,
+        issuedAt: quote.issuedAt,
+        validUntil: quote.validUntil,
+        customerName: customerName(customer),
+        jobTitle: job?.title ?? null,
+        totals: totalsFor(quote),
+      });
+    }
+    return rows;
+  },
+});

@@ -7,9 +7,11 @@ import {
   mutation,
   query,
 } from "./_generated/server";
-import { invoiceDateStamp } from "./invoices";
 import { requireAccess, requireWidest } from "./lib/access";
-import { assertJobForCustomer } from "./lib/jobs";
+import { addressee, customerName, loadCustomer } from "./lib/customers";
+import { requireDate, sameDay } from "./lib/dates";
+import { nextNumber } from "./lib/documentNumbers";
+import { loadVisibleJob } from "./lib/jobs";
 import { JOB_READ } from "./lib/permissions";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
@@ -32,22 +34,6 @@ async function requireJobInScope(
     await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
 }
 
-/** PS-MMDDYY, with -2, -3 for more slips the same day, like invoice numbers. */
-async function nextPackingSlipNumber(
-  ctx: MutationCtx,
-  shippedAt: number,
-): Promise<string> {
-  const base = `PS-${invoiceDateStamp(shippedAt)}`;
-  const sameDay = await ctx.db
-    .query("packingSlips")
-    .withIndex("by_number", (q) =>
-      q.gte("number", base).lt("number", `${base}~`),
-    )
-    .collect();
-  if (sameDay.length === 0) return base;
-  return `${base}-${sameDay.length + 1}`;
-}
-
 async function insertSlip(
   ctx: MutationCtx,
   customer: Doc<"customers">,
@@ -55,9 +41,9 @@ async function insertSlip(
 ) {
   const now = Date.now();
   return await ctx.db.insert("packingSlips", {
-    number: await nextPackingSlipNumber(ctx, now),
+    number: await nextNumber(ctx, "packingSlips", now),
     customerId: customer._id,
-    shipToName: customer.company ?? customer.name,
+    shipToName: customerName(customer),
     shipToAddress: customer.address,
     shippedAt: now,
     lineItems: [],
@@ -67,27 +53,25 @@ async function insertSlip(
   });
 }
 
+/** Start a slip for a customer, or on a job, which already says who the
+ * customer is and where the work goes. */
 export const create = mutation({
   args: {
     token: v.string(),
-    customerId: v.id("customers"),
-    /** Started from a job page: the slip joins that job. */
-    jobId: v.optional(v.id("jobs")),
+    for: v.union(
+      v.object({ customerId: v.id("customers") }),
+      v.object({ jobId: v.id("jobs") }),
+    ),
   },
-  handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "jobs.write");
-    const customer = await ctx.db.get(args.customerId);
-    if (!customer) throw new Error("That customer no longer exists");
-    if (!args.jobId) return await insertSlip(ctx, customer);
-    const job = await assertJobForCustomer(
-      ctx,
-      args.token,
-      args.jobId,
-      customer._id,
-    );
-    return await insertSlip(ctx, customer, {
+  returns: v.id("packingSlips"),
+  handler: async (ctx, { token, for: target }) => {
+    await requireAccess(ctx, token, "jobs.write");
+    if ("customerId" in target) {
+      return await insertSlip(ctx, await loadCustomer(ctx, target.customerId));
+    }
+    const job = await loadVisibleJob(ctx, token, target.jobId);
+    return await insertSlip(ctx, await loadCustomer(ctx, job.customerId), {
       jobId: job._id,
-      poNumber: job.po,
       jobProject: job.title,
       ...(job.siteAddress ? { shipToAddress: job.siteAddress } : {}),
     });
@@ -103,12 +87,17 @@ export const createFromInvoice = mutation({
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     await requireJobInScope(ctx, args.token, invoice.jobId);
-    const customer = await ctx.db.get(invoice.customerId);
-    if (!customer) throw new Error("That invoice's customer no longer exists");
+    const customer = await loadCustomer(ctx, invoice.customerId);
+    const linked = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
+    // Another customer's job must never put its site on this customer's slip.
+    const job = linked?.customerId === customer._id ? linked : null;
     return await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
-      jobId: invoice.jobId,
-      poNumber: invoice.jobPo,
+      jobId: job?._id,
+      jobProject: job?.title,
+      // The goods go to the work, which may not be where the bill goes.
+      ...(job?.siteAddress ? { shipToAddress: job.siteAddress } : {}),
+      customerPo: invoice.customerPo,
       lineItems: invoice.lineItems
         .filter((line) => line.unit !== "hr")
         .map((line) => ({
@@ -128,7 +117,7 @@ export const update = mutation({
     shipToName: v.optional(v.string()),
     shipToAddress: v.optional(v.string()),
     shippedAt: v.optional(v.number()),
-    poNumber: v.optional(v.string()),
+    customerPo: v.optional(v.string()),
     jobProject: v.optional(v.string()),
     shippedVia: v.optional(v.string()),
     tracking: v.optional(v.string()),
@@ -142,6 +131,13 @@ export const update = mutation({
     if (!slip) throw new Error("That packing slip no longer exists");
     await requireJobInScope(ctx, token, slip.jobId);
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
+    // Checked when it changes, so a slip saved before the rule still saves.
+    if (
+      fields.shippedAt !== undefined &&
+      !sameDay(fields.shippedAt, slip.shippedAt)
+    ) {
+      requireDate(fields.shippedAt, "Ship date");
+    }
     for (const line of fields.lineItems ?? []) {
       if (!Number.isFinite(line.qty) || line.qty < 0) {
         throw new Error(`Line quantity must be zero or more, got ${line.qty}`);
@@ -161,7 +157,7 @@ export const get = query({
     const invoice = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
     return {
       ...slip,
-      customerName: customer?.name ?? "(deleted customer)",
+      customerName: customerName(customer),
       invoice: invoice ? { _id: invoice._id, number: invoice.number } : null,
     };
   },
@@ -181,7 +177,7 @@ export const list = query({
       const customer = await ctx.db.get(slip.customerId);
       rows.push({
         ...slip,
-        customerName: customer?.name ?? "(deleted customer)",
+        customerName: customerName(customer),
       });
     }
     return rows;
@@ -207,19 +203,21 @@ export const loadForPdf = internalQuery({
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
     const customer = await ctx.db.get(slip.customerId);
+    const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
+    const to = customer ? await addressee(ctx, customer, job, "job") : null;
     return {
       previousStorageId: slip.pdfStorageId,
       input: {
         number: slip.number,
         shippedAt: slip.shippedAt,
         customer: {
-          name: customer?.company ?? customer?.name ?? "",
-          contact: customer?.contact,
-          phone: customer?.phone,
+          name: to?.name ?? "",
+          contact: to?.contact,
+          phone: to?.phone,
         },
         shipToName: slip.shipToName,
         shipToAddress: slip.shipToAddress,
-        poNumber: slip.poNumber,
+        customerPo: slip.customerPo,
         jobProject: slip.jobProject,
         shippedVia: slip.shippedVia,
         tracking: slip.tracking,

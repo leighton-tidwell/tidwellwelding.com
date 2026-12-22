@@ -7,7 +7,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // and every getAllBy* query sees the previous test's rows too.
 afterEach(cleanup);
 
-import LineItemEditor, { type EditorLine } from "./line-item-editor";
+import LineItemEditor, {
+  type EditorLine,
+  lineProblem,
+} from "./line-item-editor";
 
 const LINE = (over: Partial<EditorLine> = {}): EditorLine => ({
   key: "k1",
@@ -40,6 +43,29 @@ function setup(
 function row(index: number) {
   return within(screen.getAllByRole("group", { name: /line item/i })[index]!);
 }
+
+describe("lineProblem", () => {
+  test.each([
+    [{ qty: "-1" }, "line-k1-qty"],
+    [{ qty: "two" }, "line-k1-qty"],
+    [{ description: " " }, "line-k1-desc"],
+    [{ rate: "95.00.1" }, "line-k1-rate"],
+  ])("%o points at the box to fix", (over, id) => {
+    expect(lineProblem(LINE(over))?.id).toBe(id);
+  });
+
+  test("a line nobody filled in, and one with no price yet, can be saved", () => {
+    expect(lineProblem(LINE({ description: "", rate: "" }))).toBeNull();
+    expect(lineProblem(LINE({ rate: "" }))).toBeNull();
+  });
+
+  test("the problem shows in the box itself once a save was tried", () => {
+    setup([LINE({ qty: "-1" })], { reveal: 1 });
+    expect(row(0).getByLabelText("Qty")).toHaveAccessibleDescription(
+      "Enter a quantity of zero or more.",
+    );
+  });
+});
 
 describe("LineItemEditor — adding and removing work", () => {
   test("adding a line appends an empty row rather than duplicating the last", async () => {
