@@ -57,8 +57,8 @@ export function assertActiveCustomer(customer: Doc<"customers">): void {
   }
 }
 
-/** The invoice that bills a quote now. Voiding or archiving one makes room
- * for another. */
+/** The invoice that bills a quote now, in full or for what shipped. Voiding or
+ * archiving one makes room for another. */
 export async function liveInvoiceOf(
   ctx: Pick<QueryCtx, "db">,
   quoteId: Id<"shopQuotes">,

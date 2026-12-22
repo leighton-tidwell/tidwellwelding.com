@@ -714,9 +714,10 @@ function PersonWeek({
   };
 
   const approveIt = async () => {
-    setEditing(null);
     const work = () => approve({ token, userId, weekStart });
+    // A correction that is still open stays when the week was not approved.
     if (!(await run(work, "The week was not approved. Try again."))) return;
+    setEditing(null);
     focusNext.current = "week-approval";
     setSaid("Week approved.");
   };

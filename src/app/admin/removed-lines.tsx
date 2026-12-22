@@ -14,14 +14,18 @@ export const newLineId = () => `line-${crypto.randomUUID()}`;
  * lines. Undo puts back one at a time, the last one first. Goes in a
  * `.admin-lines`, whose line groups take the focus of a button that is gone.
  *
- * `change` gets how to change the lines, not the new lines, so that quick
+ * `lines` are the ones on screen. `change` gets how to change the lines, not the new lines, so that quick
  * presses each work on what the one before left.
  */
 export function useRemovedLines<
   Line extends { id: string; description: string },
->(change: (next: (lines: Line[]) => Line[]) => void) {
-  const [removed, setRemoved] = useState<{ line: Line; index: number }[]>([]);
+>(lines: Line[], change: (next: (lines: Line[]) => Line[]) => void) {
+  const [taken, setTaken] = useState<{ line: Line; index: number }[]>([]);
   const [back, setBack] = useState("");
+  // A line can come back by itself, such as when the edits are dropped.
+  const removed = taken.filter(
+    ({ line }) => !lines.some(({ id }) => id === line.id),
+  );
   /** Goes on the element that holds the lines. */
   const list = useRef<HTMLDivElement>(null);
   const groups = () =>
@@ -30,7 +34,10 @@ export function useRemovedLines<
   const remove = (line: Line, index: number) => {
     flushSync(() => {
       setBack("");
-      setRemoved((now) => [...now, { line, index }]);
+      setTaken((now) => [
+        ...now.filter((one) => one.line.id !== line.id),
+        { line, index },
+      ]);
       change((now) => now.filter(({ id }) => id !== line.id));
     });
     // The line now in its place, or the last one. The page stays put.
@@ -43,14 +50,14 @@ export function useRemovedLines<
     if (!last) return;
     const left = removed.length - 1;
     flushSync(() => {
-      setRemoved(removed.slice(0, -1));
+      setTaken((now) => now.filter((one) => one !== last));
       setBack(
         `Line ${last.index + 1} is back.${left > 0 ? ` ${left} left to undo.` : ""}`,
       );
       change((now) => now.toSpliced(last.index, 0, last.line));
     });
-    const lines = groups();
-    lines[Math.min(last.index, lines.length - 1)]
+    const shown = groups();
+    shown[Math.min(last.index, shown.length - 1)]
       ?.querySelector<HTMLElement>("input, textarea")
       ?.focus();
   };

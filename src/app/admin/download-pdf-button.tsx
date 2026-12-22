@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
+import { failureText } from "./failure-text";
 
 export type DownloadPdfButtonProps = {
   /** Resolves with the file: the bytes of a PDF the server built, or a stored
@@ -35,6 +36,7 @@ export default function DownloadPdfButton({
   before,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
+  const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
 
   const handleClick = useCallback(async () => {
@@ -67,7 +69,14 @@ export default function DownloadPdfButton({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
 
       setPhase("ready");
-    } catch {
+    } catch (err) {
+      // The save that runs first can be refused, with a reason to read.
+      setProblem(
+        failureText(
+          err,
+          "We could not build that PDF. Check your connection and try again.",
+        ),
+      );
       setPhase("failed");
     } finally {
       inFlight.current = false;
@@ -105,7 +114,7 @@ export default function DownloadPdfButton({
 
       {phase === "failed" ? (
         <p role="alert" className="admin-gate__error">
-          We could not build that PDF. Check your connection and try again.
+          {problem}
         </p>
       ) : null}
     </div>

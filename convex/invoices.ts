@@ -107,7 +107,9 @@ export const create = mutation({
  * same job. The notes stay behind, since a quote's are about the offer.
  * Billing it means the customer said yes, so a draft or sent quote is marked
  * accepted. One live invoice per quote: asking again opens the one there is,
- * and only voiding or archiving it makes room for another.
+ * and only voiding or archiving it makes room for another. One made from a
+ * packing slip may bill a part, with no prices yet, so it is not passed off as
+ * the quote's own.
  */
 export const createFromQuote = mutation({
   args: { token: v.string(), quoteId: v.id("shopQuotes") },
@@ -118,6 +120,11 @@ export const createFromQuote = mutation({
     if (!quote) throw new Error("That quote no longer exists");
     assertNotArchived(quote, "quote");
     const live = await liveInvoiceOf(ctx, quoteId);
+    if (live?.fromPackingSlipId) {
+      throw new ConvexError(
+        `Invoice ${live.number} bills what shipped on this quote, not all of it. Void or archive it before billing the whole quote.`,
+      );
+    }
     if (live) return live._id;
     const job = quote.jobId ? await ctx.db.get(quote.jobId) : null;
     if (job) assertNotArchived(job, "job");

@@ -1,7 +1,7 @@
 import type { FunctionArgs } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { person, setup, type T } from "./testing.setup";
 
 const LINE = {
@@ -285,9 +285,16 @@ describe("one job of work is billed once", () => {
       token,
       packingSlipId: slip,
     });
+    // It has the slip's lines and no prices, so it is not the quote's invoice.
+    const { number } = await t.run(
+      async (ctx) => (await ctx.db.get(second)) as Doc<"invoices">,
+    );
+    await expect(
+      t.mutation(api.invoices.createFromQuote, { token, quoteId: quote }),
+    ).rejects.toThrow(`Invoice ${number} bills what shipped on this quote`);
     expect(
-      await t.mutation(api.invoices.createFromQuote, { token, quoteId: quote }),
-    ).toBe(second);
+      (await t.query(api.shopQuotes.get, { token, id: quote }))?.invoice,
+    ).toBeNull();
     await expect(setStatus(invoice, "draft")).rejects.toThrow("already bills");
   });
 

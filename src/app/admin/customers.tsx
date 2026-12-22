@@ -467,7 +467,7 @@ function ArchivedNotice({
   return (
     <ClosedNotice closed={archived}>
       {archived
-        ? `This customer is archived. It is off the list, and new work can't be started for it. ${wayBack}`
+        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}`
         : restored
           ? "This customer is restored."
           : null}

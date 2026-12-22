@@ -381,7 +381,7 @@ export function PackingSlipEditor({
     changeAll((lines) =>
       lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
-  const { remove, list, note } = useRemovedLines<SlipLine>(changeAll);
+  const { remove, list, note } = useRemovedLines(form?.lines ?? [], changeAll);
 
   const save = useCallback(async () => {
     if (!form || !stored) return;

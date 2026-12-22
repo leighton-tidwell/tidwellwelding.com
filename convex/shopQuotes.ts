@@ -146,7 +146,11 @@ export const get = query({
               : null,
           }
         : null,
-      invoice: invoice ? { _id: invoice._id, number: invoice.number } : null,
+      // One made from a packing slip may bill only a part of the quote.
+      invoice:
+        invoice && !invoice.fromPackingSlipId
+          ? { _id: invoice._id, number: invoice.number }
+          : null,
       totals: totalsFor(quote),
     };
   },

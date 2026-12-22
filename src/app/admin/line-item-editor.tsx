@@ -103,7 +103,7 @@ export default function LineItemEditor({
   laborRate,
   reveal = 0,
 }: LineItemEditorProps) {
-  const { remove, list, note } = useRemovedLines(onChange);
+  const { remove, list, note } = useRemovedLines(lines, onChange);
   const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {

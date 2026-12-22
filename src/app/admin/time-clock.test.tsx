@@ -470,9 +470,16 @@ describe("closing a forgotten shift", () => {
     expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
       "Your correction is not saved. Approve the week without it?",
     );
-    await user.click(
-      screen.getByRole("button", { name: "Approve without it" }),
-    );
+    const anyway = () =>
+      user.click(screen.getByRole("button", { name: "Approve without it" }));
+    server.failure = new Error("offline");
+    await anyway();
+    expect(screen.getByText(/^The week was not approved/)).toBeVisible();
+    expect(reason).toHaveValue("Left early");
+
+    server.failure = null;
+    await user.click(screen.getByRole("button", { name: "Approve week" }));
+    await anyway();
     expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
     expect(reason).not.toBeInTheDocument();
   });

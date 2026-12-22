@@ -152,7 +152,8 @@ The structure:
   open after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
-  first, until the page is left.
+  first, until the page is left. A line that is back already, such as when the
+  edits were dropped, is not offered.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

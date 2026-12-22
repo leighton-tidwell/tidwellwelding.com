@@ -48,7 +48,15 @@ function Form() {
       LINE({ id: description, description }),
     ),
   );
-  return <LineItemEditor lines={lines} onChange={setLines} laborRate={175} />;
+  const [first] = useState(lines);
+  return (
+    <>
+      <LineItemEditor lines={lines} onChange={setLines} laborRate={175} />
+      <button type="button" onClick={() => setLines(first)}>
+        Drop edits
+      </button>
+    </>
+  );
 }
 
 /** Query inside one line's group so a multi-row form is never ambiguous. */
@@ -104,10 +112,25 @@ describe("LineItemEditor — adding and removing work", () => {
   });
 
   test("removing a line says which one went", async () => {
-    const { user } = setup([LINE(), LINE({ id: "k2" })]);
-    await user.click(row(1).getByRole("button", { name: /remove/i }));
-    expect(screen.getByText("Removed line 2: Ranch gate.")).toHaveRole(
-      "status",
+    render(<Form />);
+    await userEvent.click(row(1).getByRole("button", { name: /remove/i }));
+    expect(screen.getByText("Removed line 2: Second.")).toHaveRole("status");
+  });
+
+  test("a line that came back when the edits were dropped can't be put back twice", async () => {
+    render(<Form />);
+    const user = userEvent.setup();
+    const removeSecond = () =>
+      user.click(row(1).getByRole("button", { name: /remove/i }));
+    await removeSecond();
+    await user.click(screen.getByRole("button", { name: "Drop edits" }));
+    expect(screen.queryByRole("button", { name: "Undo remove" })).toBeNull();
+
+    await removeSecond();
+    expect(screen.getByText("Removed line 2: Second.")).toHaveRole("status");
+    await user.click(screen.getByRole("button", { name: "Undo remove" }));
+    expect(screen.getAllByRole("group", { name: /line item/i })).toHaveLength(
+      3,
     );
   });
 

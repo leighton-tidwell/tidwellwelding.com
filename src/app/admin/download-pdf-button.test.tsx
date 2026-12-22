@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import DownloadPdfButton from "./download-pdf-button";
 
@@ -181,6 +182,16 @@ describe("DownloadPdfButton — when generating fails", () => {
 
     await user.click(button);
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  });
+
+  test("says why when the save before it was refused", async () => {
+    const generate = () =>
+      Promise.reject(new ConvexError("That invoice is archived."));
+    render(<DownloadPdfButton generate={generate} filename="INV-1.pdf" />);
+    await userEvent.click(screen.getByRole("button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That invoice is archived.",
+    );
   });
 
   test("a failure clears the busy state so the UI is not stuck spinning", async () => {
