@@ -64,6 +64,7 @@ function useRun() {
     fn: () => Promise<T>,
     done: string | ((result: T) => string),
     doing = "Saving…",
+    failed?: string,
   ) => {
     if (running.current) return false;
     running.current = true;
@@ -76,7 +77,7 @@ function useRun() {
       return true;
     } catch (err) {
       setNote("");
-      setError(failureText(err));
+      setError(failureText(err, failed));
       return false;
     } finally {
       running.current = false;
@@ -137,6 +138,7 @@ export default function People({
   me,
   openId,
   onOpen,
+  onGone,
 }: {
   token: string;
   me: Me;
@@ -144,10 +146,16 @@ export default function People({
   openId?: Id<"adminUsers">;
   /** Opens someone's page, or the list again. Asks first about lost edits. */
   onOpen: (id?: Id<"adminUsers">) => void;
+  /** `openId` is nobody on the list, so the address must not keep it. */
+  onGone: () => void;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
+  const gone = people !== undefined && openId !== undefined && !open;
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
 
   if (open && people) {
     return (
@@ -509,8 +517,8 @@ function PickAndSave({
         }}
         hint={next === value ? undefined : hint}
         error={
-          error || (asked && next === value)
-            ? error || `Pick a different ${label.toLowerCase()} first.`
+          asked && next === value
+            ? `Pick a different ${label.toLowerCase()} first.`
             : undefined
         }
       />
@@ -526,7 +534,8 @@ function PickAndSave({
               return;
             }
             const finishSave = startSave();
-            if (!(await run(() => save(next), done))) {
+            const failed = `The ${label.toLowerCase()} was not changed. Try again.`;
+            if (!(await run(() => save(next), done, undefined, failed))) {
               // The old one, picked meanwhile, is still what is stored.
               setPicked((now) => (now === value ? null : now));
               return;
@@ -540,6 +549,11 @@ function PickAndSave({
           {button}
         </Button>
       </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
       <p className={note ? "admin-note" : "admin-sr-only"} role="status">
         {note}
       </p>

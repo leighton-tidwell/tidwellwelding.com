@@ -344,6 +344,38 @@ describe("one job of work is billed once", () => {
     );
   });
 
+  test.each(["copy first", "original first"])(
+    "nor when their invoice is from before it kept its slip: %s",
+    async (order) => {
+      const slip = await t.mutation(api.packingSlips.create, {
+        token,
+        for: { jobId },
+      });
+      const bill = (packingSlipId: Id<"packingSlips">) =>
+        t.mutation(api.invoices.createFromPackingSlip, {
+          token,
+          packingSlipId,
+        });
+      const old = await bill(slip);
+      await t.run((ctx) =>
+        ctx.db.patch(old, {
+          fromPackingSlipId: undefined,
+          packingSlipIds: undefined,
+        }),
+      );
+      const copy = await t.mutation(api.packingSlips.createFromInvoice, {
+        token,
+        invoiceId: old,
+      });
+      await setStatus(old, "void");
+      const [one, other] = order === "copy first" ? [copy, slip] : [slip, copy];
+      await bill(one);
+      await expect(bill(other)).rejects.toThrow(
+        "already bills the same packing slip",
+      );
+    },
+  );
+
   test("a voided invoice that shipped in parts can be billed part by part", async () => {
     const { invoice } = await paperwork();
     const ship = () =>

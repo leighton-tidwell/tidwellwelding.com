@@ -378,6 +378,7 @@ export default function RequestDetail({
 
       <TitleBlock
         label="Request particulars"
+        className="adm-tb--thirds"
         cells={[
           { label: "From", value: request.name },
           ...(request.company
@@ -497,7 +498,7 @@ export default function RequestDetail({
           <div className="admin-card">
             <h2 className="admin-card__title">Files</h2>
             {request.files.length === 0 ? (
-              <p className="admin-note">
+              <p className="admin-note adm-file-names">
                 {unstoredNames.length > 0
                   ? `This request listed ${unstoredNames.join(", ")}, but it came in before the site kept uploaded files. Ask for them again if you need them.`
                   : "No photos, video or drawings came with this request."}

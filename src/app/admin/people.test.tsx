@@ -24,6 +24,7 @@ function People({ token, me }: { token: string; me: Me }) {
       me={me}
       openId={open}
       onOpen={(id) => leaveSafely(() => setOpen(id))}
+      onGone={() => setOpen(undefined)}
     />
   );
 }
@@ -298,7 +299,10 @@ test("going back to the old role while a save fails leaves nothing unsaved", asy
   await user.selectOptions(role, "employee");
   expect(hasUnsaved()).toBe(true);
   await act(async () => refuse(new Error("offline")));
-  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The role was not changed. Try again.",
+  );
   expect(role).toHaveValue("employee");
+  expect(role).toBeValid();
   expect(hasUnsaved()).toBe(false);
 });

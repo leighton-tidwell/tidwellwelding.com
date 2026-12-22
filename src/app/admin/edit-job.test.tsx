@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -8,12 +8,16 @@ import { Questions } from "./ask";
 import { JobDetail } from "./jobs";
 
 const h = vi.hoisted(() => ({
+  answer: async () => {},
   data: {} as Record<string, unknown>,
   sent: [] as unknown[],
 }));
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) => h.data[getFunctionName(fn)],
-  useMutation: () => async (args: unknown) => void h.sent.push(args),
+  useMutation: () => async (args: unknown) => {
+    h.sent.push(args);
+    await h.answer();
+  },
   useAction: () => async () => {},
 }));
 afterEach(cleanup);
@@ -75,6 +79,23 @@ test("saving sends only the edited boxes, so it can't undo what someone else sav
   expect(title).toHaveValue("Gate two");
   await user.click(screen.getByRole("button", { name: "Save job" }));
   expect(h.sent).toEqual([{ token: "t", id: "j1", title: "Gate two" }]);
+});
+
+test("Cancel waits for the save it would hide", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  const user = userEvent.setup();
+  render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  await user.type(screen.getByLabelText(/^Title/), " two");
+  await user.click(screen.getByRole("button", { name: "Save job" }));
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(cancel).toHaveAttribute("aria-disabled", "true");
+  h.answer = async () => {};
+  await act(async () => saved());
 });
 
 test("Cancel asks before it throws away what was typed", async () => {

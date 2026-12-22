@@ -54,9 +54,11 @@ export function useScreens(viewer: string) {
     const state: Entry | null = window.history.state;
     const at = state?.adminAt ?? 0;
     // Marked as theirs from here on, also when it was a link they were sent.
+    // What the link had that its screen does not use goes from the address.
     window.history.replaceState(
       { ...state, adminViewer: viewer, adminAt: at },
       "",
+      shown.current ? hrefOf(shown.current) : undefined,
     );
     place.current = at;
   }, [viewer]);

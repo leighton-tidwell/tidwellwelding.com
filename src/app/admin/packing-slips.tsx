@@ -528,18 +528,20 @@ export function PackingSlipEditor({
                     </div>
                   ))}
                   {note}
-                  <span>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        change(({ lines }) => ({
-                          lines: [...lines, emptySlipLine(newLineKey())],
-                        }))
-                      }
-                    >
-                      <Icon name="plus" /> Add line
-                    </Button>
-                  </span>
+                  {archived || !canEdit ? null : (
+                    <span>
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          change(({ lines }) => ({
+                            lines: [...lines, emptySlipLine(newLineKey())],
+                          }))
+                        }
+                      >
+                        <Icon name="plus" /> Add line
+                      </Button>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -566,7 +568,7 @@ export function PackingSlipEditor({
                 generate={download}
                 filename={`${slip.number}.pdf`}
               />
-              {canEdit ? (
+              {canEdit && !archived ? (
                 <Button
                   variant="secondary"
                   ariaBusy={busy}
@@ -577,7 +579,7 @@ export function PackingSlipEditor({
                   {saved ? "Saved" : "Save changes"}
                 </Button>
               ) : null}
-              {fromInvoice === null && canMakeInvoice ? (
+              {fromInvoice === null && canMakeInvoice && !archived ? (
                 <Button
                   variant="secondary"
                   ariaBusy={busy}

@@ -10,6 +10,11 @@ import {
 import type { ComponentProps } from "react";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import type { Id } from "../../../convex/_generated/dataModel";
+import {
+  INVOICE_STATUSES,
+  QUOTE_STATUSES,
+} from "../../../convex/lib/documentStatus";
+import { JOB_STATUSES } from "../../../convex/lib/jobStatus";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
 import type { SectionId } from "./nav";
 
@@ -62,6 +67,17 @@ const RECORDS: ReadonlySet<string> = new Set([
   "slip",
 ] satisfies View["name"][]);
 
+/** What each list can be filtered by. A website request's status is free text,
+ * so that list takes any and shows none for one it does not know. */
+const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
+  jobs: [...JOB_STATUSES, "archived"],
+  invoices: [...INVOICE_STATUSES, "overdue", "archived"],
+  quotes: [...QUOTE_STATUSES, "expired", "archived"],
+  requests: "any",
+  customers: ["archived"],
+  slips: ["archived"],
+};
+
 /** A week as the date of its first day. Any day in it finds the same week. */
 const parseAsWeek = createParser({
   parse: (value) => {
@@ -80,17 +96,21 @@ const params = {
 const load = createLoader(params);
 const serialize = createSerializer(params);
 
-/** The screen an address asks for, or null when it names none. Whether this
- * person may open it is for the caller to check. */
+/** The screen an address asks for, or null when it names none. What that screen
+ * does not use is left out. Whether this person may open it is for the caller
+ * to check. */
 export function viewIn(search: string): View | null {
   const { screen, id, show, week } = load(new URLSearchParams(search));
   if (screen === null || (RECORDS.has(screen) && !id)) return null;
+  const opensOne =
+    RECORDS.has(screen) || screen === "people" || screen === "time";
+  const filters = FILTERS[screen];
   // The address holds plain text. The server checks that an id is a real one.
   return {
     name: screen,
-    ...(id ? { id } : {}),
-    ...(show ? { show } : {}),
-    ...(week === null ? {} : { week }),
+    ...(id && opensOne ? { id } : {}),
+    ...(show && (filters === "any" || filters?.includes(show)) ? { show } : {}),
+    ...(week !== null && screen === "time" ? { week } : {}),
   } as View;
 }
 

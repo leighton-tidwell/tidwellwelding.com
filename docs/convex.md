@@ -27,5 +27,5 @@ and whether a Turnstile token was sent — but only when the attempt carries a
 10-digit phone or a valid email, so a lost lead is still callable. It is a
 table of its own so nothing that lists the owner's real requests shows an
 unverified attempt as a confirmed one. Rows are pruned 90 days after they
-land, by a bounded sweep on the next write; there is no cron. Nothing in the
-admin console reads this table yet.
+land, by a bounded sweep on the next write, not by the daily job in
+`convex/crons.ts`. Nothing in the admin console reads this table yet.

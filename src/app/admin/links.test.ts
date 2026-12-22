@@ -47,6 +47,15 @@ describe("a link to a screen", () => {
     },
   );
 
+  test.each([
+    ["?screen=invoices&id=i1", { name: "invoices" }],
+    ["?screen=invoices&show=nope", { name: "invoices" }],
+    ["?screen=job&id=j1&show=archived", { name: "job", id: "j1" }],
+    ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
+  ])("what the screen does not use is left out: %s", (link, view) => {
+    expect(viewIn(link)).toEqual(view);
+  });
+
   test("a week that is not a date is left out", () => {
     expect(viewIn("?screen=time&week=soon")).toEqual({ name: "time" });
   });

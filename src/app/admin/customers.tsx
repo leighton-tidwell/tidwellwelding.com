@@ -974,6 +974,7 @@ function ContactEditor({
         <Button
           variant="quiet"
           size="sm"
+          ariaDisabled={busy}
           onClick={() => {
             // While it saves there is nothing left to cancel.
             if (!busy) leaveForm(onDone);

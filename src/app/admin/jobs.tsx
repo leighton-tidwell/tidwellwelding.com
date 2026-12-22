@@ -943,6 +943,7 @@ function TakeOffReason({
         <Button
           size="sm"
           variant="quiet"
+          ariaDisabled={busy}
           onClick={() => {
             // While it saves there is nothing left to cancel.
             if (!busy) leaveForm(onCancel);
@@ -1474,6 +1475,7 @@ function EditJob({
         </Button>
         <Button
           variant="quiet"
+          ariaDisabled={busy}
           onClick={() => {
             // While it saves there is nothing left to cancel.
             if (!busy) leaveForm(onDone);

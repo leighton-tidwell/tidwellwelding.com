@@ -329,6 +329,7 @@ function Screens({
           me={me}
           openId={view.id}
           onOpen={(id) => go({ name: "people", id })}
+          onGone={() => settle({ name: "people" })}
         />
       )}
       {view?.name === "time" && (
@@ -338,6 +339,7 @@ function Screens({
           openId={view.id}
           week={view.week}
           onOpen={(open) => go({ name: "time", ...open })}
+          onGone={() => settle({ name: "time", week: view.week })}
         />
       )}
       {view?.name === "requests" && (

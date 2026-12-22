@@ -48,6 +48,7 @@ import {
   usePunchPending,
   useUnsavedChanges,
 } from "./unsaved-changes";
+import { useSlow } from "./use-slow";
 import { useWork } from "./use-work";
 
 /**
@@ -79,6 +80,9 @@ function endTime(startedAt: number, endedAt: number): string {
     whichOfTwo(endedAt)
   );
 }
+
+/** When something still going on began: with the day too, unless it is today. */
+const since = (startedAt: number) => endTime(Date.now(), startedAt);
 
 /** A location read longer than this before its punch was saved is read again. */
 const STALE_LOCATION_MS = 60_000;
@@ -140,6 +144,7 @@ export default function TimeClock({
   openId,
   week,
   onOpen,
+  onGone,
 }: {
   token: string;
   me: Me;
@@ -147,6 +152,8 @@ export default function TimeClock({
   week?: number;
   /** Moves to another week or person. Asks first about lost edits. */
   onOpen: (shown: Shown) => void;
+  /** `openId` is nobody on this week's list, so the address must not keep it. */
+  onGone: () => void;
 }) {
   const has = (p: Permission) => me.permissions.includes(p);
   return (
@@ -163,6 +170,7 @@ export default function TimeClock({
           openId={openId}
           week={week}
           onOpen={onOpen}
+          onGone={onGone}
         />
       ) : null}
     </>
@@ -201,20 +209,6 @@ function currentLocation(): Promise<PunchLocation> {
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     );
   });
-}
-
-/** True once `busy` has lasted two seconds, so a quick save shows no notice. */
-function useSlow(busy: boolean): boolean {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!busy) return;
-    const id = setTimeout(() => setSlow(true), 2_000);
-    return () => {
-      clearTimeout(id);
-      setSlow(false);
-    };
-  }, [busy]);
-  return slow;
 }
 
 function PunchCard({ token }: { token: string }) {
@@ -267,6 +261,7 @@ function PunchCard({ token }: { token: string }) {
       return;
     }
     setTooEarly(false);
+    setSamePick(false);
     setError("");
     punched.current = true;
     const mine = currentSession();
@@ -354,14 +349,14 @@ function PunchCard({ token }: { token: string }) {
           {open === null
             ? "Not clocked in"
             : onBreak
-              ? `On break since ${formatClock(open.since)}`
-              : `Clocked in since ${formatClock(open.shiftStartedAt)}`}
+              ? `On break since ${since(open.since)}`
+              : `Clocked in since ${since(open.shiftStartedAt)}`}
         </p>
         {open && !onBreak ? (
           <p className="time-punch__on">
             {open.job
-              ? `On ${open.job.number} · ${open.job.title} since ${formatClock(open.since)}`
-              : `On shop time since ${formatClock(open.since)}`}
+              ? `On ${open.job.number} · ${open.job.title} since ${since(open.since)}`
+              : `On shop time since ${since(open.since)}`}
           </p>
         ) : null}
       </div>
@@ -503,16 +498,25 @@ function Timesheets({
   openId,
   week,
   onOpen,
+  onGone,
 }: {
   token: string;
   me: Me;
   openId?: Id<"adminUsers">;
   week?: number;
   onOpen: (shown: Shown) => void;
+  onGone: () => void;
 }) {
   const thisWeek = shopWeekStart(Date.now());
   const weekStart = week ?? thisWeek;
   const team = useQuery(api.timeClock.team, { token, weekStart });
+  const gone =
+    team !== undefined &&
+    openId !== undefined &&
+    !team.some((row) => row.userId === openId);
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
   const canExport = me.permissions.includes("wages.read");
   const csv = useQuery(
     api.timeClock.payrollCsv,

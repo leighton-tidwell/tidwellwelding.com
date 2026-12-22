@@ -1,6 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { type MutationCtx, mutation, query } from "./_generated/server";
+import {
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
   assertActiveCustomer,
@@ -142,6 +147,22 @@ export const createFromQuote = mutation({
   },
 });
 
+/** The slip an invoice was made from, or null. An invoice from before it kept
+ * that is still named by its slip, which is older than the invoice; a slip made
+ * from the invoice is newer. */
+async function sourceSlip(
+  ctx: Pick<QueryCtx, "db">,
+  invoice: Doc<"invoices">,
+): Promise<Id<"packingSlips"> | null> {
+  if (invoice.fromPackingSlipId) return invoice.fromPackingSlipId;
+  const slips = await ctx.db
+    .query("packingSlips")
+    .withIndex("by_invoice", (q) => q.eq("invoiceId", invoice._id))
+    .collect();
+  const source = slips.find((s) => s._creationTime < invoice._creationTime);
+  return source?._id ?? null;
+}
+
 /** Bill what shipped: the slip's customer, PO and lines, rates left at zero
  * for Eric to fill in. The slip then points at this invoice so it can't be
  * billed twice. Once that invoice is voided or archived the slip can be billed
@@ -164,6 +185,7 @@ export const createFromPackingSlip = mutation({
       );
     }
     await loadCustomer(ctx, slip.customerId);
+    const source = billed && (await sourceSlip(ctx, billed));
     const bill = {
       customerId: slip.customerId,
       shopQuoteId: billed?.shopQuoteId,
@@ -172,15 +194,21 @@ export const createFromPackingSlip = mutation({
       // goods as that one, so billing either bills both.
       packingSlipIds: [
         ...new Set([
-          ...((billed?.fromPackingSlipId && billed.packingSlipIds) || []),
+          ...(source ? [source, ...(billed?.packingSlipIds ?? [])] : []),
           slip._id,
         ]),
       ],
     };
     await assertNotBilledTwice(ctx, bill);
-    if (billed && !billed.packingSlipIds?.includes(slip._id)) {
+    if (billed) {
       await ctx.db.patch(billed._id, {
-        packingSlipIds: [...(billed.packingSlipIds ?? []), slip._id],
+        fromPackingSlipId: source ?? undefined,
+        packingSlipIds: [
+          ...new Set([
+            ...(billed.packingSlipIds ?? []),
+            ...bill.packingSlipIds,
+          ]),
+        ],
       });
     }
 

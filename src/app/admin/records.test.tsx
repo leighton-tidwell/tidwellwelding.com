@@ -337,3 +337,42 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
   expect(status).toHaveValue("draft");
   expect(hasUnsaved()).toBe(false);
 });
+
+const invoice = (over: object) => {
+  h.data = { "invoices:get": { ...DOC, ...over } };
+  return (
+    <InvoiceEditor
+      token="t"
+      id={"d1" as Id<"invoices">}
+      canArchive
+      canMakeSlip
+      onBack={nothing}
+      onOpenQuote={nothing}
+      onOpenSlip={nothing}
+    />
+  );
+};
+const owed = { ...DOC.totals, totalCents: 86420, balanceCents: 86420 };
+
+test("an invoice somebody else voids says so where the focus was, and owes nothing", () => {
+  const { rerender } = render(invoice({ status: "sent", totals: owed }));
+  const status = screen.getByLabelText("Status");
+  status.focus();
+  // A browser drops the focus of a box that turns into text.
+  status.blur();
+  rerender(invoice({ status: "void", standing: "void", totals: owed }));
+  expect(screen.getByText(/^This invoice is void/)).toHaveFocus();
+  const due = screen.getAllByText("Balance due").at(-1)?.parentElement;
+  expect(due).toHaveTextContent("$0.00");
+  expect(due).not.toHaveTextContent("864.20");
+});
+
+test("an archived invoice offers nothing that would change it", () => {
+  const names = ["Add line", "Update status", /^Save/, "Make packing slip"];
+  const offered = () =>
+    names.map((name) => screen.queryAllByRole("button", { name }).length > 0);
+  const { rerender } = render(invoice({}));
+  expect(offered()).toEqual([true, true, true, true]);
+  rerender(invoice({ archivedAt: DAY }));
+  expect(offered()).toEqual([false, false, false, false]);
+});

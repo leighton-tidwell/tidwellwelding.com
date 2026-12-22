@@ -30,9 +30,13 @@ const SLIP = {
 
 function open(
   invoice: { _id: string; number: string } | null,
-  { mayRead = false, mayMake = false, mayEdit = true },
+  { mayRead = false, mayMake = false, mayEdit = true, archived = false },
 ) {
-  h.slip = { ...SLIP, invoice };
+  h.slip = {
+    ...SLIP,
+    invoice,
+    ...(archived ? { archivedAt: SLIP.shippedAt } : {}),
+  };
   render(
     <PackingSlipEditor
       token="t"
@@ -75,6 +79,14 @@ test("someone who may only read a slip gets its text and no buttons to change it
   expect(screen.queryByRole("button", { name: /^(Save|Archive)/ })).toBeNull();
   for (const box of screen.queryAllByRole("textbox"))
     expect(box).toHaveAttribute("readonly");
+});
+
+test("an archived slip offers only Restore", () => {
+  open(null, { mayRead: true, mayMake: true, archived: true });
+  expect(
+    screen.queryByRole("button", { name: /^(Add line|Save|Make invoice)/ }),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Restore" })).toBeEnabled();
 });
 
 test("two quick presses on Add line add two, and removing one keeps the focus in the form", () => {

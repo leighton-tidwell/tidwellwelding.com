@@ -33,6 +33,7 @@ const header = (
   archived: boolean,
   canArchive = true,
   onDiscard?: () => void,
+  answers?: string,
 ) => (
   <>
     <RecordHeader
@@ -43,6 +44,7 @@ const header = (
       archived={archived}
       canArchive={canArchive}
       onDiscard={onDiscard}
+      answers={answers}
     />
     <RecordForms closed={archived}>
       <button type="button">Save quote</button>
@@ -90,6 +92,30 @@ test("the notice takes the focus when someone else archives what you are in", ()
   save.blur();
   rerender(header(true));
   expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
+});
+
+test("restoring keeps what was typed, so it does not ask about it", () => {
+  render(header(true));
+  const form = renderHook(() => useUnsavedChanges());
+  form.result.current.markEdited();
+  fireEvent.click(button("Restore") as HTMLElement);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(h.sent).toEqual([{ token: "t", record, archived: false }]);
+});
+
+test("the notice says so too when someone else restores it", () => {
+  const { rerender } = render(header(true));
+  rerender(header(false));
+  expect(screen.getByText("This quote is restored.")).toHaveRole("status");
+});
+
+test("a new status takes away why it could not be archived", async () => {
+  h.failure = new Error("offline");
+  const { rerender } = render(header(false, true, undefined, "sent"));
+  fireEvent.click(button("Archive") as HTMLElement);
+  await screen.findByRole("alert");
+  rerender(header(false, true, undefined, "draft"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("someone who may not change the record is not offered it", () => {

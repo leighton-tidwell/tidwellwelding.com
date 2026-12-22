@@ -374,9 +374,12 @@ const fileErrorText: CSSProperties = {
   fontFamily: BODY,
   fontSize: 13,
   color: "#ff6b6b",
+  overflowWrap: "anywhere",
 };
 
 const fileDropText: CSSProperties = {
+  overflowWrap: "anywhere",
+  minWidth: 0,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -510,7 +513,7 @@ const css = `
 .qf-steps { display: flex; gap: 0; margin: 36px 0 0; padding: 0; list-style: none; border: 1px solid rgba(255,255,255,.12); max-width: 820px; }
 .qf-step { flex: 1; padding: 12px 16px; border-right: 1px solid rgba(255,255,255,.08); display: flex; align-items: center; gap: 10px; }
 .qf-grid-main { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 48px; align-items: start; }
-.qf-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.qf-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .qf-pad { padding: 32px; }
 .qf-pad-lg { padding: 40px; }
 .qf-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -543,7 +546,7 @@ const css = `
   .qf-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
-  .qf-grid-2 { grid-template-columns: 1fr; }
+  .qf-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 `;
 

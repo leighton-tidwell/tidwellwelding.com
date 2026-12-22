@@ -389,12 +389,9 @@ export function InvoiceEditor({
           <StatusMark status={invoiceStanding(invoice, now)} />
         ),
         options: STATUS_OPTIONS,
-        hint:
-          invoice.status === "void"
-            ? "A void invoice cannot be changed. To change it, pick another status first."
-            : isBilled(invoice.status)
-              ? "To take this off the lists, set the status to Void."
-              : undefined,
+        hint: isBilled(invoice.status)
+          ? "To take this off the lists, set the status to Void."
+          : undefined,
         set: (status) =>
           setStatus({ token, id, status: status as InvoiceStatus }),
       }}

@@ -27,6 +27,7 @@ function TimeClock({ token, me }: { token: string; me: Me }) {
       onOpen={({ id, week }) =>
         leaveSafely(() => setShown({ openId: id, week }))
       }
+      onGone={() => setShown(({ week }) => ({ week }))}
     />
   );
 }

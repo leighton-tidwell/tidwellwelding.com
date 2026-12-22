@@ -17,7 +17,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
-import { RecordForms, RecordHeader } from "./archive";
+import { ClosedNotice, RecordForms, RecordHeader } from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import LineItemEditor, {
@@ -190,10 +190,11 @@ export default function DocumentEditor({
     ],
   );
 
+  // Nothing is due on a void one, as its PDF says.
   const balance =
-    totals.balanceCents < 0
+    totals.balanceCents < 0 && !isVoid
       ? { label: "Credit", cents: -totals.balanceCents }
-      : { label: totalLabel, cents: totals.balanceCents };
+      : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
   const ready = () =>
     dates.ready([
@@ -227,8 +228,7 @@ export default function DocumentEditor({
   return (
     <>
       <RecordHeader
-        // A new status answers why it could not be archived.
-        key={status.value}
+        answers={status.value}
         token={token}
         record={record}
         noun={noun}
@@ -247,6 +247,11 @@ export default function DocumentEditor({
         title={doc.number}
         meta={doc.sendTo.name}
       />
+      <ClosedNotice closed={isVoid && !archived}>
+        {isVoid && !archived
+          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status first.`
+          : null}
+      </ClosedNotice>
 
       <TitleBlock
         label={`${noun === "quote" ? "Quote" : "Invoice"} particulars`}
@@ -352,38 +357,40 @@ export default function DocumentEditor({
                     : "Not changed yet. Press Update status."
                 }
               />
-              <Button
-                variant="secondary"
-                size="sm"
-                ariaBusy={busy}
-                onClick={async () => {
-                  if (nextStatus === status.value) {
-                    setSaid("Pick a different status first.");
-                    return;
-                  }
-                  const label = status.options.find(
-                    (option) => option.value === nextStatus,
-                  )?.label;
-                  // Nothing can be changed after this, so what is typed goes first.
-                  const saveFirst = nextStatus === "void" && !saved;
-                  if (saveFirst && !ready()) return;
-                  setSaid("");
-                  const done = await run(async () => {
-                    if (saveFirst) await saveForm();
-                    await status.set(nextStatus);
-                  }, "The status was not changed. Try again.");
-                  if (!done) {
-                    // The old one, picked meanwhile, is still what is stored.
-                    setPicked((now) => (now === status.value ? null : now));
-                    return;
-                  }
-                  // Another one may have been picked while this one was saved.
-                  setPicked((now) => (now === nextStatus ? null : now));
-                  setSaid(`Status is now ${label}.`);
-                }}
-              >
-                Update status
-              </Button>
+              {archived ? null : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  ariaBusy={busy}
+                  onClick={async () => {
+                    if (nextStatus === status.value) {
+                      setSaid("Pick a different status first.");
+                      return;
+                    }
+                    const label = status.options.find(
+                      (option) => option.value === nextStatus,
+                    )?.label;
+                    // Nothing can be changed after this, so what is typed goes first.
+                    const saveFirst = nextStatus === "void" && !saved;
+                    if (saveFirst && !ready()) return;
+                    setSaid("");
+                    const done = await run(async () => {
+                      if (saveFirst) await saveForm();
+                      await status.set(nextStatus);
+                    }, "The status was not changed. Try again.");
+                    if (!done) {
+                      // The old one, picked meanwhile, is still what is stored.
+                      setPicked((now) => (now === status.value ? null : now));
+                      return;
+                    }
+                    // Another one may have been picked while this one was saved.
+                    setPicked((now) => (now === nextStatus ? null : now));
+                    setSaid(`Status is now ${label}.`);
+                  }}
+                >
+                  Update status
+                </Button>
+              )}
               <p
                 className={said ? "admin-note" : "admin-sr-only"}
                 role="status"
@@ -412,7 +419,7 @@ export default function DocumentEditor({
                   }}
                   filename={`${doc.number}.pdf`}
                 />
-                {isVoid ? null : (
+                {isVoid || archived ? null : (
                   <Button
                     variant="secondary"
                     ariaBusy={busy}
@@ -423,7 +430,7 @@ export default function DocumentEditor({
                     {saved ? "Saved" : "Save changes"}
                   </Button>
                 )}
-                {actions.map((action) => (
+                {(archived ? [] : actions).map((action) => (
                   <Button
                     key={action.label}
                     variant="secondary"
@@ -440,7 +447,11 @@ export default function DocumentEditor({
                   </Button>
                 ))}
                 <span role="status" className="admin-sr-only">
-                  {busy ? "Working…" : saved ? "All changes are saved" : null}
+                  {busy
+                    ? "Working…"
+                    : saved && picked === null
+                      ? "All changes are saved"
+                      : null}
                 </span>
                 {error ? (
                   <p className="admin-gate__error" role="alert">

@@ -39,8 +39,8 @@ The structure:
   Phone numbers are shown the way they print, with `formatPhone`.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
-  actions (a customer who paid more than the total sees "Credit" in place of
-  the balance), then "Who this goes to", which shows the name and contact that will
+  actions (when a customer has paid more than the total, it shows "Credit" in
+  place of the balance), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
   invoice"; an invoice has a due date and "Make packing slip". The date boxes
@@ -57,7 +57,8 @@ The structure:
   `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
-  account can't open shows its opening screen instead. The parameters are read
+  account can't open shows its opening screen instead. Parts its screen does
+  not use, such as a filter it does not have, go from the address. The parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
@@ -78,7 +79,13 @@ The structure:
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   Archiving a record with unsaved edits asks too, and "Archive without saving"
-  drops them.
+  drops them. Restoring keeps them, so it does not ask.
+- **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
+  every screen says "Not saved yet" and to keep the page open, until the server
+  has it. With no connection a change waits only in the open page.
+- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
+  a void invoice say so over the page, with what to do to change it again. If
+  someone else closes it while you type in it, the notice takes the focus.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
@@ -206,8 +213,8 @@ never says "you".
   cents. The cents shrink only in big figures, so nothing drops under 13px.
 - Statuses in progress are small squared tags. A sent invoice past its due
   date reads "overdue" in the accent. Paid and void are stamps, and void
-  invoices are struck through. A void or archived record is off the list and
-  out of its figures until its own filter is picked.
+  invoices are struck through. A void or archived record is off the list
+  until its own filter is picked, and is never counted in the list's figures.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
   in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
   a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1

@@ -8,6 +8,9 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { AdminShell } from "./shell";
 
+vi.mock("convex/react", () => ({
+  useConvexConnectionState: () => ({ inflightMutations: 0 }),
+}));
 afterEach(cleanup);
 
 function Buttons({ onPress }: { onPress: (label: string) => void }) {

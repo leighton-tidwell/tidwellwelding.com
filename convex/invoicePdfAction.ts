@@ -8,8 +8,7 @@ import { renderInvoicePdf } from "./invoicePdf";
 
 /**
  * Builds a quote or invoice PDF and hands the file straight back. Nothing is
- * stored, so there is no link to a customer's document that works without
- * signing in. Actions cannot touch the database, so the read lives in
+ * stored, so a PDF made here has no link that works without signing in. Actions cannot touch the database, so the read lives in
  * invoicePdfData.ts. requireAccess runs inside that read, so an
  * unauthenticated caller is rejected before any rendering work happens.
  *

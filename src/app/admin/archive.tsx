@@ -31,6 +31,7 @@ export function RecordHeader({
   archived,
   canArchive,
   status,
+  answers,
   onDiscard,
   ...header
 }: {
@@ -41,25 +42,25 @@ export function RecordHeader({
   archived: boolean;
   canArchive: boolean;
   status?: ReactNode;
+  /** A new value drops what the last press said: a new status can be the answer
+   * to why the record could not be archived. */
+  answers?: string;
   /** Drops what was typed and not saved, once the record is archived. Left out
    * where the page has no boxes to type in. */
   onDiscard?: () => void;
 } & Omit<ComponentProps<typeof PageHeader>, "aside">) {
   const set = useMutation(api.archive.set);
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
 
-  /** Brought back from this screen, so it says so where it said "archived". */
+  /** Brought back while on screen, by anyone, so it says so where it said
+   * "archived". */
   const [restored, setRestored] = useState(false);
-
-  // When somebody else archives it, the box being typed in turns into text and
-  // the focus is lost, so it goes to the notice that says what happened.
-  const notice = useRef<HTMLParagraphElement>(null);
-  const was = useRef(archived);
-  useEffect(() => {
-    if (was.current === archived) return;
-    was.current = archived;
-    if (document.activeElement === document.body) notice.current?.focus();
-  }, [archived]);
+  const [last, setLast] = useState({ archived, answers });
+  if (last.archived !== archived || last.answers !== answers) {
+    setLast({ archived, answers });
+    setError("");
+    if (last.archived !== archived) setRestored(last.archived);
+  }
 
   const press = async () => {
     setRestored(false);
@@ -67,17 +68,18 @@ export function RecordHeader({
       () => set({ token, record, archived: !archived }),
       `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
     );
-    if (!done) return;
-    if (archived) setRestored(true);
-    else onDiscard?.();
+    if (done && !archived) onDiscard?.();
   };
+  // Restoring keeps what was typed, so only archiving asks about it.
   const pressSafely = () =>
-    leaveSafely(() => void press(), {
-      words: {
-        text: `This ${noun} has changes that are not saved. Archive it without them?`,
-        yes: "Archive without saving",
-      },
-    });
+    archived
+      ? void press()
+      : leaveSafely(() => void press(), {
+          words: {
+            text: `This ${noun} has changes that are not saved. Archive it without them?`,
+            yes: "Archive without saving",
+          },
+        });
   const wayBack = !canArchive
     ? "Ask someone who can edit it to restore it."
     : PRINTED.has(noun)
@@ -111,22 +113,45 @@ export function RecordHeader({
           {error}
         </p>
       ) : null}
-      {/* Always there, so a screen reader hears it change. */}
-      <p
-        className={
-          archived ? "adm-archived" : restored ? "admin-note" : "admin-sr-only"
-        }
-        role="status"
-        ref={notice}
-        tabIndex={-1}
-      >
+      <ClosedNotice closed={archived}>
         {archived
           ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}`
           : restored
             ? `This ${noun} is restored.`
             : null}
-      </p>
+      </ClosedNotice>
     </>
+  );
+}
+
+/** Says why a record can't be changed, or that it can be again. When somebody
+ * else did that, the box being typed in turns into text and the focus is lost,
+ * so it goes here. Always on the page, so a screen reader hears it change. */
+export function ClosedNotice({
+  closed,
+  children,
+}: {
+  closed: boolean;
+  children: ReactNode;
+}) {
+  const notice = useRef<HTMLParagraphElement>(null);
+  const was = useRef(closed);
+  useEffect(() => {
+    if (was.current === closed) return;
+    was.current = closed;
+    if (document.activeElement === document.body) notice.current?.focus();
+  }, [closed]);
+  return (
+    <p
+      className={
+        closed ? "adm-archived" : children ? "admin-note" : "admin-sr-only"
+      }
+      role="status"
+      ref={notice}
+      tabIndex={-1}
+    >
+      {children}
+    </p>
   );
 }
 

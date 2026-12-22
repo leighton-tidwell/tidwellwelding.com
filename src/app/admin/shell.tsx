@@ -1,5 +1,6 @@
 "use client";
 
+import { useConvexConnectionState } from "convex/react";
 import {
   Component,
   createContext,
@@ -20,6 +21,8 @@ import { splitMoney } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
+import { useLocationPending, usePunchPending } from "./unsaved-changes";
+import { useSlow } from "./use-slow";
 
 export { monogram };
 
@@ -168,10 +171,30 @@ export function AdminShell({
         />
       ) : null}
       <main className="adm-main" inert={menuOpen}>
+        <SlowSave />
         <MovedContext value={moved}>
           <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
         </MovedContext>
       </main>
+    </div>
+  );
+}
+
+/** Says that a change is still on its way: with no connection it waits here,
+ * and only here, until there is one. The time clock has words of its own. */
+function SlowSave() {
+  const saving = useConvexConnectionState().inflightMutations > 0;
+  const punching = usePunchPending();
+  const locating = useLocationPending();
+  const slow = useSlow(saving && !punching && !locating);
+  return (
+    <div className="adm-slow" role="status">
+      {slow ? (
+        <p>
+          Not saved yet. Check your connection, and keep this page open until
+          this message goes away.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -209,13 +232,15 @@ export function StatStrip({
  * two columns. */
 export function TitleBlock({
   label,
+  className = "",
   cells,
 }: {
   label: string;
+  className?: string;
   cells: { label: string; value: ReactNode; wide?: boolean; mono?: boolean }[];
 }) {
   return (
-    <dl className="adm-tb" aria-label={label}>
+    <dl className={`adm-tb ${className}`.trim()} aria-label={label}>
       {cells.map((cell) => (
         <div
           key={cell.label}
@@ -493,7 +518,8 @@ export function RecordGone({
     <>
       <PageHeader title={`${name} not found`} back={back} />
       <EmptyState title={`There is no such ${noun}`}>
-        The link may be cut short, or the {noun} may have been removed.
+        The link may be cut short, or the {noun} may have been removed or not be
+        open to your account.
       </EmptyState>
     </>
   );

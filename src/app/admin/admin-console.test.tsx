@@ -25,6 +25,8 @@ const server = vi.hoisted(() => ({
   wait: null as Promise<void> | null,
   /** What a change returns. */
   result: null as unknown,
+  /** How many changes are on their way. */
+  sending: 0,
 }));
 
 vi.mock("convex/react", () => ({
@@ -38,6 +40,7 @@ vi.mock("convex/react", () => ({
     await server.wait;
     return server.result;
   },
+  useConvexConnectionState: () => ({ inflightMutations: server.sending }),
 }));
 
 const signedInAs = (token: string) =>
@@ -52,6 +55,7 @@ beforeEach(() => {
   server.never = false;
   server.wait = null;
   server.result = null;
+  server.sending = 0;
   server.answers = {};
   signedInAs("the-token");
 });
@@ -144,6 +148,18 @@ describe("opening a link", () => {
     expect(address()).toEqual({ screen: "people" });
   });
 
+  test.each([
+    ["screen=quotes&id=q1&show=nope", { screen: "quotes" }],
+    ["screen=people&id=nobody", { screen: "people" }],
+  ])(
+    "what its screen does not use goes from the address: %s",
+    async (search, left) => {
+      window.history.replaceState(null, "", `/admin?${search}`);
+      render(<AdminConsole />);
+      await waitFor(() => expect(address()).toEqual(left));
+    },
+  );
+
   test("a filter goes in the address, without another step for Back", async () => {
     window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");
     render(<AdminConsole />);
@@ -173,6 +189,15 @@ describe("opening a link", () => {
     act(() => void link.dispatchEvent(click));
     expect(address()).toEqual({ screen: "quotes" });
   });
+});
+
+test("a change still on its way after two seconds says so on any screen", async () => {
+  server.sending = 1;
+  render(<AdminConsole />);
+  expect(screen.queryByText(/^Not saved yet/)).toBeNull();
+  expect(
+    await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 }),
+  ).toBeTruthy();
 });
 
 test("Escape on a question over the phone menu leaves the menu open", async () => {
@@ -522,6 +547,35 @@ describe("signing out", () => {
         },
       ]);
       await settled();
+    });
+
+    test("a punch takes away the word that you are on that already", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      render(<AdminConsole />);
+      press("Time");
+      press("Switch");
+      press("Start break");
+      await settled();
+      expect(
+        screen.getByLabelText("Switch to"),
+      ).not.toHaveAccessibleDescription(/You are on that now/);
+    });
+
+    test("a shift that began on another day says which day", () => {
+      const since = Date.now() - 86_400_000;
+      server.answers["timeClock:myDay"] = {
+        ...(server.answers["timeClock:myDay"] as object),
+        open: { kind: "shop", job: null, since, shiftStartedAt: since },
+      };
+      render(<AdminConsole />);
+      press("Time");
+      const day = new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        timeZone: "America/Chicago",
+      }).format(since);
+      expect(screen.getByText(/^Clocked in since/)).toHaveTextContent(day);
     });
 
     test("a job picked while a punch is being saved stays picked", async () => {

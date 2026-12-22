@@ -1,6 +1,14 @@
 "use client";
 
-import { Button, Checkbox, Icon, Input, Select } from "@/components/ds";
+import { useContext } from "react";
+import {
+  Button,
+  Checkbox,
+  Icon,
+  Input,
+  ReadOnlyFields,
+  Select,
+} from "@/components/ds";
 import {
   formatMoney,
   type LineUnit,
@@ -96,6 +104,7 @@ export default function LineItemEditor({
   reveal = 0,
 }: LineItemEditorProps) {
   const { remove, list, note } = useRemovedLines(onChange);
+  const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
     const key = lines[index]?.key;
@@ -204,14 +213,16 @@ export default function LineItemEditor({
       })}
 
       {note}
-      <span>
-        <Button
-          variant="secondary"
-          onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
-        >
-          <Icon name="plus" /> Add line
-        </Button>
-      </span>
+      {closed ? null : (
+        <span>
+          <Button
+            variant="secondary"
+            onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
+          >
+            <Icon name="plus" /> Add line
+          </Button>
+        </span>
+      )}
     </div>
   );
 }
