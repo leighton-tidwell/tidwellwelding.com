@@ -76,7 +76,7 @@ try {
     // Login is rate limited per email, so a batch of shots replays one session
     // token instead of signing in for every picture.
     // The shell's sign-out button shows for every role; a landing heading
-    // would not (HR has no Invoices screen, an employee no section at all).
+    // would not, since each role opens on its own section.
     const shell = () => page.getByRole("button", { name: "Sign out" }).first();
     const signedIn = () =>
       shell()
