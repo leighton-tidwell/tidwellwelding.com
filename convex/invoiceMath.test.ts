@@ -430,5 +430,7 @@ describe("parseMoneyToCents", () => {
     expect(parseMoneyToCents("")).toBeNull();
     expect(parseMoneyToCents("abc")).toBeNull();
     expect(parseMoneyToCents("1.2.3")).toBeNull();
+    expect(parseMoneyToCents("9".repeat(400))).toBeNull();
+    expect(parseMoneyToCents("99999999999999999")).toBeNull();
   });
 });

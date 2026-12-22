@@ -17,6 +17,7 @@ import {
   setPrimaryContact,
 } from "./lib/customers";
 import { insertJob, titleFromRequest } from "./lib/jobs";
+import { usableQuantity } from "./lib/quantity";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { readLaborRate } from "./settings";
@@ -437,9 +438,9 @@ export const createQuote = mutation({
       requestId: id,
       lineItems: (readEstimate(request.estimate)?.lineItems ?? []).map(
         (line) => ({
-          qty: line.hours * line.crew,
+          qty: usableQuantity(line.hours * line.crew),
           unit: "hr" as const,
-          description: line.task,
+          description: line.task.trim(),
           rateCents,
           taxable: true,
         }),

@@ -184,3 +184,23 @@ test("a slow save is not taken for somebody else's, and theirs is named", async 
   ).toHaveRole("status");
   h.answer = async () => {};
 });
+
+test("a change to the same box while a save is refused is named", async () => {
+  let refuse = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = () => reject(new Error("no"));
+    });
+  const user = userEvent.setup();
+  const { rerender } = render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  await user.type(screen.getByLabelText(/^Title/), " two");
+  await user.click(screen.getByRole("button", { name: "Save job" }));
+  jobIs({ title: "Fence" });
+  rerender(detail());
+  await act(async () => refuse());
+  expect(
+    screen.getByText(/^Someone else changed Title to Fence/),
+  ).toBeVisible();
+  h.answer = async () => {};
+});

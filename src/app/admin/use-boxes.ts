@@ -45,10 +45,7 @@ export function useBoxes<T extends Record<string, string | boolean>>(
   /** Whether it saved everything: not what was typed while it ran. */
   const save = async (send: (edits: Partial<T>) => Promise<unknown>) => {
     const sent = newest.current;
-    await sendEdits(() => {
-      sends(sent);
-      return send(sent);
-    });
+    await sendEdits(() => sends(sent, () => send(sent)));
     keep(changedSince(newest.current, sent) as Partial<T>);
     return Object.keys(newest.current).length === 0;
   };
@@ -94,12 +91,34 @@ export function useStaleEdits<T extends Record<string, string | boolean>>(
 const sameText = (a: unknown, b: unknown) =>
   String(a).trim() === String(b).trim();
 
+/** Whether one is how the server may store the other, such as a phone number
+ * with its brackets, or an email address in small letters. */
+const sameLetters = (a: unknown, b: unknown) => {
+  const bare = (value: unknown) =>
+    String(value)
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  return bare(a) === bare(b);
+};
+
+/** A form's own save. */
+type OwnSave = {
+  sent: Record<string, unknown>;
+  /** What was stored when it started. */
+  was: Record<string, unknown>;
+  /** Undefined while it runs. */
+  went?: "through" | "wrong";
+  /** Whether a box that it did not send changed meanwhile. */
+  others: boolean;
+};
+
 /**
  * The edited boxes that somebody else has changed too, to something else: a
  * save puts the edit over their value, so the form says so first. `elsewhere`
- * is whether they changed any box at all since this form last saved. Call
- * `sends` with the edits as a save starts, so its own result is not taken for
- * somebody else's: the server may store it differently, such as a phone number.
+ * is whether they changed any box at all since this form last saved. Save inside
+ * `sends`, with the edits: whose change a sent box shows can't be told until the
+ * save has ended.
  */
 export function useClashes<T extends Record<string, string | boolean>>(
   edits: Partial<T>,
@@ -108,7 +127,7 @@ export function useClashes<T extends Record<string, string | boolean>>(
 ) {
   const [theirs, setTheirs] = useState<(keyof T & string)[]>([]);
   const [elsewhere, setElsewhere] = useState(false);
-  const own = useRef(new Set<string>());
+  const own = useRef<OwnSave | null>(null);
   const drawn = useRef(stored);
   const boxes = Object.keys(stored) as (keyof T & string)[];
   const decides = (box: keyof T & string) =>
@@ -117,28 +136,58 @@ export function useClashes<T extends Record<string, string | boolean>>(
   useLayoutEffect(() => {
     const before = drawn.current;
     drawn.current = stored;
+    const save = own.current;
+    const isSent = (box: string) => save?.sent[box] !== undefined;
     const changed = boxes.filter(
       (box) =>
         // Not there before: the record has only just loaded.
         before[box] !== undefined &&
         !sameText(before[box], stored[box]) &&
-        !own.current.has(box),
+        !isSent(box),
     );
-    // A save and what it stored can come in one draw, so only now.
-    if (!sending) own.current.clear();
+    let known = theirs;
     if (changed.length > 0) setElsewhere(true);
+    if (save && changed.length > 0) save.others = true;
+    // The end of a save and what it stored can come in one draw, so only now.
+    if (save?.went && !sending) {
+      own.current = null;
+      const through = save.went === "through";
+      const same = through ? sameLetters : sameText;
+      const over = boxes.filter(
+        (box) =>
+          isSent(box) &&
+          !sameText(save.was[box], stored[box]) &&
+          !same(save.sent[box], stored[box]),
+      );
+      changed.push(...over);
+      if (through) {
+        known = theirs.filter((box) => !isSent(box));
+        setElsewhere(save.others || over.length > 0);
+      } else if (over.length > 0) setElsewhere(true);
+    }
     const left = boxes.filter(
       (box) =>
-        (theirs.includes(box) || changed.includes(box)) &&
+        (known.includes(box) || changed.includes(box)) &&
         edits[box] !== undefined,
     );
     if (String(left) !== String(theirs)) setTheirs(left);
   });
 
-  const sends = useCallback((sent: object, ...more: string[]) => {
-    own.current = new Set([...Object.keys(sent), ...more]);
-    setElsewhere(false);
-  }, []);
+  const sends = useCallback(
+    async <R>(sent: Record<string, unknown>, save: () => Promise<R>) => {
+      const mine: OwnSave = { sent, was: drawn.current, others: false };
+      own.current = mine;
+      try {
+        const result = await save();
+        mine.went = "through";
+        return result;
+      } catch (err) {
+        mine.went = "wrong";
+        throw err;
+      }
+    },
+    [],
+  );
 
   return { clashes: theirs.filter(decides), elsewhere, sends };
 }

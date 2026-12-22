@@ -78,10 +78,10 @@ export function clashesIn<Line extends { id: string }>(
   mine: readonly Line[],
   theirs: readonly Line[],
   same: (box: string, a: unknown, b: unknown) => boolean = (_, a, b) => a === b,
-): Record<string, Clash> {
+): Map<string, Clash> {
   const seen = new Map(was.map((line) => [line.id, line]));
   const stored = new Map(theirs.map((line) => [line.id, line]));
-  const clashes: Record<string, Clash> = {};
+  const clashes = new Map<string, Clash>();
   for (const line of mine) {
     const before = seen.get(line.id);
     if (!before) continue;
@@ -90,13 +90,13 @@ export function clashesIn<Line extends { id: string }>(
     if (changed.length === 0) continue;
     const saved = stored.get(line.id);
     if (!saved) {
-      clashes[line.id] = "removed";
+      clashes.set(line.id, "removed");
       continue;
     }
     const both = changed.filter(
       (b) => !same(b, saved[b], before[b]) && !same(b, saved[b], line[b]),
     );
-    if (both.length > 0) clashes[line.id] = both;
+    if (both.length > 0) clashes.set(line.id, both);
   }
   return clashes;
 }
@@ -165,7 +165,7 @@ export function linesToStore<Line extends SentLine>(
   let lines = mine;
   if (linesWere) {
     const [was, theirs] = [withIds(linesWere), withIds(stored)];
-    if (Object.keys(clashesIn(was, mine, theirs)).length > 0) {
+    if (clashesIn(was, mine, theirs).size > 0) {
       throw new ConvexError(
         "Not saved. Someone else has just changed or removed a line that you changed. The note under it says what they did. Check it, then save again.",
       );

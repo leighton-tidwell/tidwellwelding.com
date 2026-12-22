@@ -386,8 +386,11 @@ export function PackingSlipEditor({
     form && shipDateChanged
       ? dayProblem(form.shipDate, { required: true })
       : null;
-  /** False, with the reason shown on the box, while something is wrong. */
+  /** False, with the reason shown on the box, while something is wrong. Not
+   * while a save runs, either: a second one, sent before the first has shown
+   * here, would pass for somebody else's change and be refused. */
   const ready = () =>
+    !sending &&
     dates.ready([
       { id: "slip-ship-date", problem: shipDateProblem },
       ...(form?.lines ?? []).flatMap(
@@ -445,8 +448,9 @@ export function PackingSlipEditor({
   });
 
   const save = useCallback(async () => {
-    if (!form || !stored) return;
-    const { lines: _, shipDate: _day, ...boxes } = typed;
+    if (!slip || !form || !stored) return;
+    const { lines: _, ...typedBoxes } = typed;
+    const { shipDate: _day, ...boxes } = typedBoxes;
     // Only what was changed: the rest could put back what somebody else has
     // changed since.
     const patch = {
@@ -460,14 +464,14 @@ export function PackingSlipEditor({
         ? {}
         : {
             lineItems: savedLines(form.lines, stored.lines),
-            linesWere: savedLines(stored.lines, stored.lines),
+            // As they are, not tidied: the server compares them.
+            linesWere: withIds(slip.lineItems),
           }),
     };
     if (Object.keys(patch).length === 0) return;
     const sent = isSaved(stored.lines);
     await sendEdits(async () => {
-      sends(boxes, "shipDate");
-      await update({ token, id, ...patch });
+      await sends(typedBoxes, () => update({ token, id, ...patch }));
       setTyped((now) => ({
         ...changedSince(now, typed),
         lines: linesAfterSave(now.lines, typed.lines, form.lines, sent),
@@ -476,6 +480,7 @@ export function PackingSlipEditor({
   }, [
     sendEdits,
     sends,
+    slip,
     form,
     stored,
     typed,
@@ -496,6 +501,8 @@ export function PackingSlipEditor({
 
   const fromInvoice = slip.invoice;
   const notSaved = "The packing slip was not saved. Try again.";
+  // The PDF button saves too, without `run`.
+  const working = busy || sending;
   const field = (
     label: string,
     key: keyof Boxes,
@@ -703,6 +710,7 @@ export function PackingSlipEditor({
             <h2 className="admin-card__title">Paperwork</h2>
             <div className="admin-actions admin-actions--stack">
               <DownloadPdfButton
+                busy={working}
                 before={ready}
                 generate={download}
                 filename={`${slip.number}.pdf`}
@@ -710,7 +718,7 @@ export function PackingSlipEditor({
               {canEdit && !archived ? (
                 <Button
                   variant="secondary"
-                  ariaBusy={busy}
+                  ariaBusy={working}
                   onClick={() => {
                     if (ready()) void run(save, notSaved);
                   }}
@@ -721,7 +729,7 @@ export function PackingSlipEditor({
               {fromInvoice === null && canMakeInvoice && !archived ? (
                 <Button
                   variant="secondary"
-                  ariaBusy={busy}
+                  ariaBusy={working}
                   onClick={() => {
                     if (!ready()) return;
                     void run(async () => {

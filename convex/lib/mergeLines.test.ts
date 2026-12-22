@@ -112,3 +112,17 @@ test("a form without ids: a line corrected in every box is the same line, if non
   // One is gone: nobody can tell which of the two this was.
   expect(["a", "b"]).not.toContain(idsFor([fixed])[0]);
 });
+
+test.each(["constructor", "__proto__"])("a line can have the id %s", (id) => {
+  const post = (qty: number) => ({ id, description: "Post", qty });
+  expect(() => linesToStore([post(3)], [post(5)], [post(1)])).toThrow(
+    "save again",
+  );
+  expect(linesToStore([post(1)], [post(5)], [post(1)])).toEqual([post(5)]);
+});
+
+test("a line stored with a space at its end, or too many, can be corrected", () => {
+  const stored = [{ id: "a", description: "Post ", qty: 2_000_000 }];
+  const mine = [{ id: "a", description: "Post", qty: 5 }];
+  expect(linesToStore(stored, mine, stored)).toEqual(mine);
+});

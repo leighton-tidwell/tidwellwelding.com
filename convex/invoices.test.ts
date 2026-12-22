@@ -496,6 +496,16 @@ describe("shop settings", () => {
     expect(await t.query(api.settings.getLaborRateAdmin, { token })).toBe(175);
   });
 
+  test("a labor rate no line could have as its price is refused", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    for (const rate of [0, 1e14, Number.POSITIVE_INFINITY]) {
+      await expect(
+        t.mutation(api.settings.setLaborRateAdmin, { token, rate }),
+      ).rejects.toThrow("Rate must be a positive number.");
+    }
+  });
+
   test("the labor rate is not readable without a session", async () => {
     const t = convexTestWithLimiter();
     await expect(

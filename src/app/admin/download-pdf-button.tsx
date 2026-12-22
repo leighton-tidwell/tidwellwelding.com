@@ -18,6 +18,8 @@ export type DownloadPdfButtonProps = {
    * still has a problem and is already showing it.
    */
   before?: () => boolean;
+  /** Whether other work, such as a save, has to end first. */
+  busy?: boolean;
 };
 
 type Phase = "idle" | "working" | "ready" | "failed";
@@ -34,13 +36,14 @@ export default function DownloadPdfButton({
   label = "Download PDF",
   what,
   before,
+  busy = false,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
 
   const handleClick = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || busy) return;
     if (before && !before()) {
       // The form says what is wrong; an old failure note would only confuse.
       setPhase("idle");
@@ -81,13 +84,13 @@ export default function DownloadPdfButton({
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename, before]);
+  }, [generate, filename, before, busy]);
 
   const working = phase === "working";
 
   return (
     <div className="admin-download">
-      <Button onClick={handleClick} ariaBusy={working}>
+      <Button onClick={handleClick} ariaBusy={working || busy}>
         {working ? (
           <>
             <span className="admin-spinner" aria-hidden="true" /> Building the

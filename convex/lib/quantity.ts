@@ -25,6 +25,9 @@ export function quantityProblem(text: string): string | null {
 export const quantityOf = (text: string): number =>
   quantityProblem(text) === null ? Number(text) : 0;
 
+/** The same for a quantity that was worked out, not typed. */
+export const usableQuantity = (qty: number): number => (inRange(qty) ? qty : 0);
+
 export function assertQuantity(qty: number): void {
   if (!inRange(qty)) {
     throw new Error(

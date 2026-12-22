@@ -35,6 +35,14 @@ export const getLaborRate = internalQuery({
   handler: async (ctx) => await readLaborRate(ctx),
 });
 
+/** It fills in the price of new lines, so its cents have to be a price that a
+ * line can have. */
+function assertRate(rate: number): void {
+  if (!(rate > 0) || !Number.isSafeInteger(Math.round(rate * 100))) {
+    throw new Error("Rate must be a positive number.");
+  }
+}
+
 /** Seed or update the rate. Run it with the value at the command line:
  *   npx convex run --prod settings:setLaborRate '{"rate": 000}'
  * The admin console uses the gated wrappers below. */
@@ -42,9 +50,7 @@ export const setLaborRate = internalMutation({
   args: { rate: v.number() },
   returns: v.null(),
   handler: async (ctx, { rate }) => {
-    if (!Number.isFinite(rate) || rate <= 0) {
-      throw new Error("Rate must be a positive number.");
-    }
+    assertRate(rate);
     const existing = await ctx.db
       .query("shopSettings")
       .withIndex("by_key", (q) => q.eq("key", LABOR_RATE_KEY))
@@ -84,9 +90,7 @@ export const setLaborRateAdmin = mutation({
   returns: v.null(),
   handler: async (ctx, { token, rate }) => {
     await requireAccess(ctx, token, "settings.shop");
-    if (!Number.isFinite(rate) || rate <= 0) {
-      throw new Error("Rate must be a positive number.");
-    }
+    assertRate(rate);
     const existing = await ctx.db
       .query("shopSettings")
       .withIndex("by_key", (q) => q.eq("key", LABOR_RATE_KEY))

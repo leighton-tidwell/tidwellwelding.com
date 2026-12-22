@@ -336,3 +336,34 @@ test("a slip says that somebody else changed its lines, but not for its own load
     "status",
   );
 });
+
+test("a slip sends a line as it was, once, though Download PDF is pressed too", async () => {
+  const line = { id: "a", partNumber: "", description: "Post", qty: 1 };
+  const was = [{ ...line, unit: "ea " }];
+  h.slip = { ...SLIP, invoice: null, lineItems: was };
+  render(editor({}));
+  let through = () => {};
+  h.update.mockClear();
+  h.update.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        through = resolve;
+      }),
+  );
+  fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "2" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  });
+  const download = screen.getByRole("button", { name: "Download PDF" });
+  expect(download).toHaveAttribute("aria-busy", "true");
+  await act(async () => {
+    fireEvent.click(download);
+  });
+  expect(h.update).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      lineItems: [{ ...line, qty: 2, unit: "ea" }],
+      linesWere: was,
+    }),
+  );
+  await act(async () => through());
+});

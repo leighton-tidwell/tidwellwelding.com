@@ -42,13 +42,13 @@ export function assertPricing(fields: {
 }): void {
   for (const line of fields.lineItems ?? []) {
     assertQuantity(line.qty);
-    if (!Number.isInteger(line.rateCents) || line.rateCents < 0) {
+    if (!Number.isSafeInteger(line.rateCents) || line.rateCents < 0) {
       throw new Error("Line rate must be whole cents, zero or more");
     }
   }
   for (const key of ["discountCents", "paymentsCents"] as const) {
     const value = fields[key];
-    if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
       throw new Error(`${key} must be whole cents, zero or more`);
     }
   }

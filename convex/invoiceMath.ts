@@ -138,7 +138,7 @@ export function parseMoneyToCents(input: string): number | null {
   if (cleaned === "") return null;
   if (!/^-?\d*\.?\d*$/.test(cleaned)) return null;
   if (cleaned === "." || cleaned === "-") return null;
-  const value = Number(cleaned);
-  if (!Number.isFinite(value)) return null;
-  return roundHalfUp(value * 100);
+  const cents = roundHalfUp(Number(cleaned) * 100);
+  // Past this, cents can't be counted exactly.
+  return Number.isSafeInteger(cents) ? cents : null;
 }

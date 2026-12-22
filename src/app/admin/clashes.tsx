@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Clash } from "../../../convex/lib/mergeLines";
 import { type EditedLines, lineClashes } from "./edited-lines";
 import { cannotFocus } from "./focus";
 
@@ -113,8 +114,13 @@ export function useLineNews<Line extends AnyLine>({
     groups?.[Math.min(at, groups.length - 1)]?.focus({ preventScroll: true });
   });
 
-  const clashes = edited && stored ? lineClashes(edited, stored, lines) : {};
-  const clashed = lines.flatMap(({ id }, i) => (clashes[id] ? [i + 1] : []));
+  const clashes =
+    edited && stored
+      ? lineClashes(edited, stored, lines)
+      : new Map<string, Clash>();
+  const clashed = lines.flatMap(({ id }, i) =>
+    clashes.has(id) ? [i + 1] : [],
+  );
   const noteId = (id: string) => `line-${id}-clash`;
 
   return {
@@ -129,9 +135,9 @@ export function useLineNews<Line extends AnyLine>({
         focused.current = null;
       },
     },
-    describedBy: (id: string) => (clashes[id] ? noteId(id) : undefined),
+    describedBy: (id: string) => (clashes.has(id) ? noteId(id) : undefined),
     under: (id: string) => {
-      const clash = clashes[id];
+      const clash = clashes.get(id);
       if (!clash) return null;
       const theirs = stored?.find((line) => line.id === id);
       const boxes = Object.entries(theirs ?? {}).flatMap(([box, value]) =>

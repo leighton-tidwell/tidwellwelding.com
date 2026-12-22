@@ -14,7 +14,7 @@ import { quantityProblem } from "../../../convex/lib/quantity";
 export type EditedLines<Line> = {
   was: Line[];
   now: Line[];
-  clashes?: Record<string, Clash>;
+  clashes?: Map<string, Clash>;
 };
 
 type AnyLine = { id: string };
@@ -48,38 +48,40 @@ export function changeLines<Line extends AnyLine>(
 
 /** The clashes that a save of the lines on show would still decide. */
 export function lineClashes<Line extends AnyLine>(
-  { clashes = {} }: EditedLines<Line>,
+  { clashes }: EditedLines<Line>,
   stored: Line[],
   shown: Line[],
-): Record<string, Clash> {
-  const left: Record<string, Clash> = {};
+): Map<string, Clash> {
+  const left = new Map<string, Clash>();
   for (const line of shown) {
-    const clash = clashes[line.id];
+    const clash = clashes?.get(line.id);
     const saved = byId(stored, line.id);
-    if (clash === "removed" && !saved) left[line.id] = clash;
+    if (clash === "removed" && !saved) left.set(line.id, clash);
     if (!clash || clash === "removed" || !saved) continue;
     const boxes = clash.filter((name) => {
       const box = name as keyof Line & string;
       return !readsSame(box, line[box], saved[box]);
     });
-    if (boxes.length > 0) left[line.id] = boxes;
+    if (boxes.length > 0) left.set(line.id, boxes);
   }
   return left;
 }
 
 /** The clashes so far, with those that newly `stored` lines bring. */
 function withClashes<Line extends AnyLine>(
-  { was, now, clashes = {} }: EditedLines<Line>,
+  { was, now, clashes }: EditedLines<Line>,
   stored: Line[],
-): Record<string, Clash> {
-  const all = { ...clashes };
+): Map<string, Clash> {
+  const all = new Map(clashes);
   const fresh = clashesIn(was, now, stored, readsSame);
-  for (const [id, clash] of Object.entries(fresh)) {
-    const before = all[id];
-    all[id] =
+  for (const [id, clash] of fresh) {
+    const before = all.get(id);
+    all.set(
+      id,
       clash === "removed" || !before || before === "removed"
         ? clash
-        : [...new Set([...before, ...clash])];
+        : [...new Set([...before, ...clash])],
+    );
   }
   return all;
 }

@@ -161,7 +161,11 @@ The structure:
   `useClashes`). The same goes for a line they removed: saving puts it back,
   unless Remove is pressed. If a save was sent before its page could show such a
   change to a line, the server refuses it, and the note is there for the next
-  try. When somebody else adds or removes lines the page says so, and if the
+  try. A box that changes while its save runs is judged when that ends: after a
+  save that went through, its own value is not somebody else's, and after one
+  that failed, the note names what they stored. While a save of a quote, invoice
+  or packing slip runs, Save, Download PDF and the other buttons that save are
+  busy, so a second save can't overtake the first. When somebody else adds or removes lines the page says so, and if the
   line with the focus went, the line now in its place takes it. A box put back to what is
   stored is no longer an edit, and neither is one that only reads differently,
   such as 10 for 10.00. A job or contact form

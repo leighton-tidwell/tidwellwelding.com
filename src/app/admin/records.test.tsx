@@ -1081,3 +1081,74 @@ test("a customer archived here says so by the button too, until the next change"
   type(screen.getByLabelText(/^(Company|Customer) name|^Name/), "Other");
   expect(within(form).queryByText("This customer is archived.")).toBeNull();
 });
+
+/** Holds each save until it is let through or refused. */
+const heldSaves = () => {
+  const held: { through: () => void; refused: () => void }[] = [];
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      held.push({ through: resolve, refused: () => reject(new Error("no")) });
+    });
+  return held;
+};
+
+test("a line stored with a space at its end is sent as it was", async () => {
+  const was = [{ ...LINE, description: "Post ", qty: 2_000_000 }];
+  render(invoice({ lineItems: was }));
+  type(screen.getByLabelText(/^Qty/), "5");
+  await saveInvoice();
+  expect(h.sent.at(-1)?.[1]).toMatchObject({
+    lineItems: [{ ...LINE, qty: 5 }],
+    linesWere: was,
+  });
+});
+
+test("a change that comes while a save is refused is named before the next one", async () => {
+  const held = heldSaves();
+  const { rerender } = render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await saveInvoice();
+  rerender(invoice({ customerPo: "PO-9" }));
+  expect(screen.queryByText(/^Someone else/)).toBeNull();
+  await act(async () => held[0]?.refused());
+  expect(screen.getByText(/Customer PO # to PO-9/)).toBeVisible();
+});
+
+test("once a save is through, its own value is not somebody else's", async () => {
+  const held = heldSaves();
+  const { rerender } = render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1");
+  rerender(invoice({ customerPo: "PO-9" }));
+  expect(screen.getByText(/Customer PO # to PO-9/)).toBeVisible();
+  await saveInvoice();
+  type(po, "PO-12");
+  rerender(invoice({ customerPo: "PO-1" }));
+  await act(async () => held[0]?.through());
+  expect(po).toHaveValue("PO-12");
+  expect(screen.queryByText(/^Someone else/)).toBeNull();
+});
+
+test("pressing Download PDF while an invoice saves does not save it twice", async () => {
+  const held = heldSaves();
+  render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await saveInvoice();
+  const download = screen.getByRole("button", { name: "Download PDF" });
+  expect(download).toHaveAttribute("aria-busy", "true");
+  await act(async () => {
+    fireEvent.click(download);
+  });
+  expect(h.sent).toHaveLength(1);
+  await act(async () => held[0]?.through());
+  expect(download).toHaveAttribute("aria-busy", "false");
+});
+
+test("a price too large to count in cents is refused", async () => {
+  render(invoice({ lineItems: [LINE] }));
+  const price = screen.getByLabelText(/^(Rate|Price)/);
+  type(price, "9".repeat(400));
+  await saveInvoice();
+  expect(h.sent).toEqual([]);
+  expect(price).toBeInvalid();
+});

@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { assertQuantity, quantityOf, quantityProblem } from "./quantity";
+import {
+  assertQuantity,
+  quantityOf,
+  quantityProblem,
+  usableQuantity,
+} from "./quantity";
 
 test.each([
   ["0", 0],
@@ -34,3 +39,9 @@ test.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 1e-7, 1e9])(
     expect(() => assertQuantity(qty)).toThrow("Line quantity must be");
   },
 );
+
+test("a quantity that was worked out counts as 0 when no line can have it", () => {
+  expect([2.5, 0.0001, 1e-7, 1e9, Number.NaN].map(usableQuantity)).toEqual([
+    2.5, 0.0001, 0, 0, 0,
+  ]);
+});

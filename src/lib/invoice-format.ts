@@ -38,6 +38,7 @@ export function parseMoneyToCents(input: string): number | null {
   if (!/^-?\d*\.?\d*$/.test(cleaned)) return null;
   if (cleaned === "." || cleaned === "-") return null;
   const value = Number(cleaned);
-  if (!Number.isFinite(value)) return null;
-  return value < 0 ? -Math.round(-value * 100) : Math.round(value * 100);
+  const cents = value < 0 ? -Math.round(-value * 100) : Math.round(value * 100);
+  // Past this, cents can't be counted exactly.
+  return Number.isSafeInteger(cents) ? cents : null;
 }

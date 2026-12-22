@@ -242,7 +242,10 @@ export default function DocumentEditor({
       ? { label: "Credit", cents: -totals.balanceCents }
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
+  /** Not while a save runs, either: a second one, sent before the first has
+   * shown here, would pass for somebody else's change and be refused. */
   const ready = () =>
+    !sending &&
     dates.ready([
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
@@ -279,7 +282,8 @@ export default function DocumentEditor({
         ? {}
         : {
             lineItems: toSavedLines(editorLines),
-            linesWere: toSavedLines(storedLines),
+            // As they are, not tidied: the server compares them.
+            linesWere: withIds(doc.lineItems),
           }),
       ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
       ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
@@ -287,8 +291,7 @@ export default function DocumentEditor({
     };
     if (Object.keys(patch).length === 0) return;
     await sendEdits(async () => {
-      sends(edits);
-      await save(patch);
+      await sends(edits, () => save(patch));
       setTyped((now) => ({
         ...changedSince(now, edits),
         lines: linesAfterSave(
@@ -305,12 +308,15 @@ export default function DocumentEditor({
     save,
     editorLines,
     storedLines,
+    doc.lineItems,
     edits,
     day,
     dateChanged,
   ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
+  // The PDF button saves too, without `run`.
+  const working = busy || sending;
 
   return (
     <>
@@ -457,8 +463,9 @@ export default function DocumentEditor({
                 <Button
                   variant="secondary"
                   size="sm"
-                  ariaBusy={busy}
+                  ariaBusy={working}
                   onClick={async () => {
+                    if (working) return;
                     if (nextStatus === status.value) {
                       setNews({
                         text: "Pick a different status first.",
@@ -518,6 +525,7 @@ export default function DocumentEditor({
 
               <div className="admin-actions admin-actions--stack">
                 <DownloadPdfButton
+                  busy={working}
                   before={ready}
                   generate={async () => {
                     // Save first so the PDF can never disagree with the screen.
@@ -529,7 +537,7 @@ export default function DocumentEditor({
                 {closed ? null : (
                   <Button
                     variant="secondary"
-                    ariaBusy={busy}
+                    ariaBusy={working}
                     onClick={() => {
                       if (ready()) void run(saveForm, notSaved);
                     }}
@@ -541,7 +549,7 @@ export default function DocumentEditor({
                   <Button
                     key={action.label}
                     variant="secondary"
-                    ariaBusy={busy}
+                    ariaBusy={working}
                     onClick={() => {
                       if (!ready()) return;
                       void run(async () => {
