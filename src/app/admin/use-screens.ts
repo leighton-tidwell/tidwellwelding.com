@@ -11,15 +11,27 @@ type Screen = { name: string; id?: string };
  * for the public site and takes unsaved work with it.
  *
  * `view` is null until a screen is picked: the console then opens on its own
- * first choice, also after a reload. `moved` is true once the person has gone
- * from one screen to another.
+ * first choice. The browser keeps an entry's state through a reload, so a
+ * refresh returns to the same screen. Each entry carries the `viewer` who made
+ * it, so the next person to sign in on this tab never lands on, or goes Back
+ * to, someone else's screen. `moved` is true once the person has gone from one
+ * screen to another.
+ *
+ * The saved screen can be out of date (an older release, a changed role), so
+ * the caller checks `view` before it shows it. Reads `window`: render it in
+ * the browser only.
  */
-export function useScreens<View extends Screen>() {
+export function useScreens<View extends Screen>(viewer: string) {
+  const saved = useCallback(
+    (state: { adminView?: View; adminViewer?: string } | null): View | null =>
+      state?.adminViewer === viewer ? (state.adminView ?? null) : null,
+    [viewer],
+  );
   const [{ view, moved }, setScreen] = useState<{
     view: View | null;
     moved: boolean;
-  }>({ view: null, moved: false });
-  const shown = useRef<View | null>(null);
+  }>(() => ({ view: saved(window.history.state), moved: false }));
+  const shown = useRef<View | null>(view);
 
   const show = useCallback((next: View | null) => {
     shown.current = next;
@@ -33,24 +45,27 @@ export function useScreens<View extends Screen>() {
       if (!mayLeave()) return;
       // Next's router adds its own state to this entry, which is what stops it
       // from reloading the page on Back.
-      window.history.pushState({ adminView: next }, "");
+      window.history.pushState({ adminView: next, adminViewer: viewer }, "");
       show(next);
     },
-    [show],
+    [show, viewer],
   );
 
   useEffect(() => {
     const onPop = (event: PopStateEvent) => {
       if (mayLeave()) {
-        show(event.state?.adminView ?? null);
+        show(saved(event.state));
       } else {
         // The browser has already moved. Put the screen they stayed on back.
-        window.history.pushState({ adminView: shown.current }, "");
+        window.history.pushState(
+          { adminView: shown.current, adminViewer: viewer },
+          "",
+        );
       }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [show]);
+  }, [show, saved, viewer]);
 
   return { view, moved, go };
 }

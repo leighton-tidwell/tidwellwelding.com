@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
@@ -11,7 +12,7 @@ import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import {
-  groupSections,
+  openingSection,
   type Section,
   type SectionId,
   visibleSections,
@@ -170,16 +171,22 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   time: { name: "time" },
 };
 
-/** The screen the console opens on: Invoices when the viewer can see it,
- * since that is the owner's daily screen, otherwise the first section in nav
- * order, which is Jobs for anyone who can read one. Null when no section is open to this account. */
-function landingView(sections: Section[]): View | null {
-  const ids = groupSections(sections).flatMap((g) =>
-    g.sections.map((s) => s.id),
-  );
-  const id = ids.includes("invoices") ? "invoices" : ids[0];
-  return id ? (HOME_OF[id] ?? null) : null;
+/** Whether this account can still open a screen. One restored by a refresh may
+ * be from an older release or from before a role change. */
+function mayOpen(
+  view: View,
+  sections: Section[],
+  can: (permission: Permission) => boolean,
+): boolean {
+  if (!Object.hasOwn(SECTION_OF, view.name)) return false;
+  const section = SECTION_OF[view.name];
+  // Reading slips takes less than the nav item asks for: HR opens them from a
+  // job or a customer.
+  if (section === "slips") return can("jobs.read.all");
+  return sections.some((s) => s.id === section);
 }
+
+type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 
 function Console({
   token,
@@ -189,21 +196,38 @@ function Console({
   onSignOut: () => void;
 }) {
   const me = useQuery(api.people.me, { token });
-  const { view: picked, moved, go } = useScreens<View>();
 
   // The session ended under us (deactivated, role changed, expired).
   useEffect(() => {
     if (me === null) onSignOut();
   }, [me, onSignOut]);
 
+  if (!me) return <div className="adm adm-blank" />;
+  return <Screens key={me.id} token={token} me={me} onSignOut={onSignOut} />;
+}
+
+function Screens({
+  token,
+  me,
+  onSignOut,
+}: {
+  token: string;
+  me: Me;
+  onSignOut: () => void;
+}) {
+  const { view: picked, moved, go } = useScreens<View>(me.id);
+
   const sections = useMemo(() => {
-    const held = new Set(me?.permissions ?? []);
+    const held = new Set(me.permissions);
     return visibleSections((p) => held.has(p));
   }, [me]);
 
-  if (!me) return <div className="adm adm-blank" />;
-  const view = picked ?? landingView(sections);
   const can = (permission: Permission) => me.permissions.includes(permission);
+  const opening = openingSection(me.role, sections);
+  const view =
+    picked && mayOpen(picked, sections, can)
+      ? picked
+      : ((opening && HOME_OF[opening]) ?? null);
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });

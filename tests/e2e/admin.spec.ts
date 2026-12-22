@@ -341,13 +341,11 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Rate").fill("100.00");
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    // Both survive a round trip through the database. A reload returns to the
-    // invoice list, so reopen the invoice before checking the fields.
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+
+    // Both survive a round trip through the database. A reload stays on the
+    // invoice.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({
-      timeout: 20_000,
-    });
-    await page.getByRole("button", { name: /TSWS-/ }).first().click();
     await expect(page.getByLabel("Customer PO #")).toHaveValue("4701230782", {
       timeout: 20_000,
     });
@@ -816,6 +814,28 @@ test.describe("jobs", () => {
     expect(text).not.toContain("Is the post plumb?");
   });
 
+  test("a refresh stays on the same screen, list or record", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Quotes", exact: true }).click();
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toHaveText("Quotes");
+    await page.reload();
+    await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
+
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Refresh"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const number = await heading.innerText();
+    await page.reload();
+    await expect(heading).toHaveText(number, { timeout: 20_000 });
+    // Back still walks the screens opened before the refresh.
+    await page.goBack();
+    await expect(heading).toContainText("Gate hinge");
+  });
+
   test("Back stays in the console, and unsaved work is never lost silently", async ({
     page,
   }) => {
@@ -1150,5 +1170,43 @@ test.describe("signing out", () => {
     );
 
     cachedSessionToken = null;
+  });
+
+  test("the next person on the tab opens on their own screen", async ({
+    page,
+    context,
+  }) => {
+    const email = `e2e-manager-${Date.now()}@tidwellwelding.test`;
+    const password = `${credentials().password}-manager`;
+    const userId = convexRun("auth:createAdminUser", {
+      email,
+      role: "manager",
+    });
+    const token = convexRun("auth:issueSetupToken", { userId });
+    const setup = await context.newPage();
+    await setup.goto(`/admin/set-password?token=${token}`);
+    await setup.getByLabel("New password").fill(password);
+    await setup.getByLabel("Confirm password").fill(password);
+    await setup.getByRole("button", { name: "Save password" }).click();
+    await expect(
+      setup.getByRole("heading", { name: "You are set" }),
+    ).toBeVisible();
+
+    // The owner leaves two screens behind that a manager may also open.
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("button", { name: "Time", exact: true }).click();
+    await expect(heading).toHaveText("Time clock");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await expect(heading).toHaveText("Customers");
+    await page.getByRole("button", { name: "Sign out" }).click();
+
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(heading).toHaveText("Jobs", { timeout: 20_000 });
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(heading).toHaveText("Jobs");
   });
 });

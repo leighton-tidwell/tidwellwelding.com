@@ -1,5 +1,9 @@
 import type { IconName } from "@/components/ds/icon";
-import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
+import {
+  JOB_READ,
+  type Permission,
+  type Role,
+} from "../../../convex/lib/permissions";
 
 /**
  * Every section the console will have, in the order the nav shows them. This
@@ -160,4 +164,28 @@ export function groupSections(
     ...group,
     sections: sections.filter((section) => section.group === group.id),
   })).filter((group) => group.sections.length > 0);
+}
+
+/** The section each role's console opens on: the one that role works in most.
+ * Employees clock in, HR looks after hours, managers and developers start from
+ * the work, and the owner bills it. */
+const OPENS_ON: Record<Role, SectionId> = {
+  employee: "time",
+  manager: "jobs",
+  hr: "time",
+  owner: "invoices",
+  developer: "jobs",
+};
+
+/** Where this viewer's console opens. An override can hide a role's usual
+ * section; the first one in nav order stands in. Undefined when the account
+ * can see no section at all. */
+export function openingSection(
+  role: Role,
+  sections: readonly Section[],
+): SectionId | undefined {
+  const ids = groupSections(sections).flatMap((g) =>
+    g.sections.map((s) => s.id),
+  );
+  return ids.includes(OPENS_ON[role]) ? OPENS_ON[role] : ids[0];
 }

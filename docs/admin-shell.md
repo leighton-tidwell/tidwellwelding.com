@@ -43,8 +43,9 @@ The structure:
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
   browser's history, so Back goes to the last screen and not out to the
   public site. The new screen's heading takes the focus and names the tab.
-  A reload goes back to the opening screen: Invoices, or the first section
-  if the account cannot see Invoices.
+  A reload stays on the same screen. If someone else signs in on the same
+  tab, or the account can no longer see that screen, the console shows the
+  opening screen instead.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, new or changed, ask before the nav, Back, Sign
   out or closing the tab throws away what was typed. The People and time
@@ -121,10 +122,20 @@ screen readers and for the e2e suite. The current section has
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry.
 
-The console opens on Invoices when the viewer can see it, otherwise on the
-first section in nav order. An account with no open section gets an empty
-state that describes the account, not the reader: the console's copy names
-the business's state and never says "you".
+The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
+
+| Role      | Opens on |
+| --------- | -------- |
+| Employee  | Time     |
+| Manager   | Jobs     |
+| HR        | Time     |
+| Owner     | Invoices |
+| Developer | Jobs     |
+
+If an override hides that section, it opens on the first one in nav order.
+An account with no open section gets an empty state that describes the
+account, not the reader: the console's copy names the business's state and
+never says "you".
 
 ## Rules the styles keep
 
