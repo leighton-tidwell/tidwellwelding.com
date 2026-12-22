@@ -7,6 +7,8 @@
  * print the 30th. Both directions go through the shop's timezone instead.
  */
 
+import { dayToInstant } from "../../convex/lib/dates";
+
 export const SHOP_TIME_ZONE = "America/Chicago";
 
 const DATE_PARTS = new Intl.DateTimeFormat("en-CA", {
@@ -23,31 +25,11 @@ export function toDateInputValue(ms: number): string {
 }
 
 /**
- * "YYYY-MM-DD" -> a timestamp at midday shop time. Midday keeps the calendar
- * day stable across DST changes and offset differences, so a round trip cannot
- * drift onto the neighbouring day.
+ * "YYYY-MM-DD" -> a timestamp at midday shop time, or null when the text is
+ * not a date the app accepts: not a real calendar day, or a year outside the
+ * range in convex/lib/dates.ts. Midday keeps the calendar day stable across
+ * DST changes, so a round trip cannot drift onto the neighbouring day.
  */
 export function fromDateInputValue(value: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-
-  const [, year, month, day] = match;
-  const noon = Date.UTC(Number(year), Number(month) - 1, Number(day), 12);
-  if (Number.isNaN(noon)) return null;
-
-  // Anchor to midday in the shop's zone: start from midday UTC, then correct
-  // by the zone's offset on that date so the local calendar day matches.
-  const offsetMinutes = zoneOffsetMinutes(noon);
-  return noon + offsetMinutes * 60_000;
-}
-
-/** Minutes to add to a UTC instant to reach shop-local wall time. */
-function zoneOffsetMinutes(ms: number): number {
-  const local = new Date(
-    new Date(ms).toLocaleString("en-US", { timeZone: SHOP_TIME_ZONE }),
-  );
-  const utc = new Date(
-    new Date(ms).toLocaleString("en-US", { timeZone: "UTC" }),
-  );
-  return Math.round((utc.getTime() - local.getTime()) / 60_000);
+  return dayToInstant(value);
 }

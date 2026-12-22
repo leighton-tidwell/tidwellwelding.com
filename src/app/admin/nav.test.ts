@@ -4,7 +4,12 @@ import {
   ROLE_PERMISSIONS,
   type Role,
 } from "../../../convex/lib/permissions";
-import { groupSections, type Section, visibleSections } from "./nav";
+import {
+  groupSections,
+  openingSection,
+  type Section,
+  visibleSections,
+} from "./nav";
 
 const labelsFor = (role: Role) => {
   const held = new Set<Permission>(ROLE_PERMISSIONS[role]);
@@ -45,6 +50,7 @@ describe("visibleSections", () => {
   it("gives the owner every built section", () => {
     expect(labelsFor("owner")).toEqual([
       "Jobs",
+      "Quote requests",
       "Quotes",
       "Invoices",
       "Packing slips",
@@ -120,5 +126,34 @@ describe("groupSections", () => {
       "Work",
       "Team",
     ]);
+  });
+});
+
+describe("openingSection", () => {
+  const opensOn = (role: Role, denied: Permission[] = []) => {
+    const held = new Set<Permission>(ROLE_PERMISSIONS[role]);
+    for (const p of denied) held.delete(p);
+    return openingSection(
+      role,
+      visibleSections((p) => held.has(p)),
+    );
+  };
+
+  it.each([
+    ["employee", "time"],
+    ["manager", "jobs"],
+    ["hr", "time"],
+    ["owner", "invoices"],
+    ["developer", "jobs"],
+  ] as const)("opens %s on %s", (role, section) => {
+    expect(opensOn(role)).toBe(section);
+  });
+
+  it("falls back to the first section in the nav when an override hides the usual one", () => {
+    expect(opensOn("owner", ["financials.read"])).toBe("jobs");
+  });
+
+  it("opens on nothing when no section is visible", () => {
+    expect(openingSection("employee", [])).toBeUndefined();
   });
 });

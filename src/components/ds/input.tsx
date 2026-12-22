@@ -42,6 +42,10 @@ export type InputProps = {
     | "search"
     | "url";
   maxLength?: number;
+  /** Bounds for date and number inputs; a date picker stops at them. */
+  min?: string;
+  max?: string;
+  onBlur?: () => void;
   className?: string;
   style?: CSSProperties;
 };
@@ -66,6 +70,9 @@ export default function Input({
   autoComplete,
   inputMode,
   maxLength,
+  min,
+  max,
+  onBlur,
   className,
   style,
 }: InputProps) {
@@ -100,7 +107,10 @@ export default function Input({
         ? `${fieldId}-hint`
         : undefined,
     onFocus: () => setFocused(true),
-    onBlur: () => setFocused(false),
+    onBlur: () => {
+      setFocused(false);
+      onBlur?.();
+    },
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange?.(event.target.value, event),
   };
@@ -134,6 +144,8 @@ export default function Input({
             type={type}
             autoComplete={autoComplete}
             inputMode={inputMode}
+            min={min}
+            max={max}
           />
         )}
         <span className="tsws-control__seam" aria-hidden="true" />

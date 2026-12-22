@@ -25,6 +25,7 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 - Production deploys only through `.github/workflows/deploy-production.yml`. Never build or deploy prod by hand.
 - Server secrets live on the Convex deployment. Don't read or write `.env*` files.
 - Business details (name, email, phone, address) come from `src/lib/business.ts`. Never re-type them.
+- Test, seed and screenshot data is made up. This repo is public: never copy a customer's name, contact, PO or part number from production.
 - Every lint suppression or config exception says why, in a comment next to it.
 - A new unit test must fail against `main` and pass against your change; `make fail-first` checks it.
 - Before review, run the `code-review` skill (`.claude/skills/code-review/`); it checks the diff against `CODING_STANDARDS.md`.
@@ -34,13 +35,13 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 
 ## Where things live
 
-| Path                 | What                                                       |
-| -------------------- | ---------------------------------------------------------- |
-| `src/app/(site)/`    | Public pages                                               |
-| `src/app/admin/`     | Admin console: invoices, customers, login                  |
-| `src/components/ds/` | Design-system components                                   |
-| `src/lib/`           | Shared helpers and business facts                          |
-| `convex/`            | Backend schema and functions, with their tests beside them |
-| `tests/e2e/`         | Playwright specs                                           |
-| `scripts/`           | Build and deploy guards, PR checks                         |
-| `docs/`              | Specs and how-tos. Update them in the same PR as the code. |
+| Path                 | What                                                          |
+| -------------------- | ------------------------------------------------------------- |
+| `src/app/(site)/`    | Public pages                                                  |
+| `src/app/admin/`     | Admin console: jobs, quotes, invoices, customers, time, login |
+| `src/components/ds/` | Design-system components                                      |
+| `src/lib/`           | Shared helpers and business facts                             |
+| `convex/`            | Backend schema and functions, with their tests beside them    |
+| `tests/e2e/`         | Playwright specs                                              |
+| `scripts/`           | Build and deploy guards, PR checks                            |
+| `docs/`              | Specs and how-tos. Update them in the same PR as the code.    |
