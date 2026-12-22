@@ -279,8 +279,8 @@ describe("a time that comes twice, the night the clocks go back", () => {
     expect(which).toHaveAccessibleDescription(/Pick which one/);
     expect(server.calls).toEqual([]);
 
-    await user.selectOptions(which, "The first time, before they went back");
-    await user.selectOptions(which, "The second time, after they went back");
+    await user.selectOptions(which, "The first time");
+    await user.selectOptions(which, "The second time");
     await save();
     expect(server.calls).toMatchObject([
       { args: { startedAt: midnight, endedAt: SECOND } },
@@ -291,7 +291,7 @@ describe("a time that comes twice, the night the clocks go back", () => {
   test("a pick is for one time only: another time asks again", async () => {
     const { user, save } = await editTo("2026-11-01T01:30");
     const which = () => screen.getByLabelText(/^Which one was the end/);
-    await user.selectOptions(which(), "The first time, before they went back");
+    await user.selectOptions(which(), "The first time");
     fireEvent.change(screen.getByLabelText(/^End/), {
       target: { value: "2026-11-01T01:40" },
     });
@@ -312,10 +312,10 @@ describe("a time that comes twice, the night the clocks go back", () => {
     });
     await user.selectOptions(
       screen.getByLabelText(/^Which one was the start/),
-      "The second time, after they went back",
+      "The second time",
     );
     const which = screen.getByLabelText(/^Which one was the end/);
-    await user.selectOptions(which, "The first time, before they went back");
+    await user.selectOptions(which, "The first time");
     await save();
     expect(which).toHaveFocus();
     expect(which).toHaveAccessibleDescription(/Pick the second time/);

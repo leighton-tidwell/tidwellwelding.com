@@ -902,8 +902,8 @@ function WhichTime({
       required
       placeholder="Pick one"
       options={[
-        { value: "first", label: "The first time, before they went back" },
-        { value: "second", label: "The second time, after they went back" },
+        { value: "first", label: "The first time" },
+        { value: "second", label: "The second time" },
       ]}
       value={time.which}
       onChange={(next) => {

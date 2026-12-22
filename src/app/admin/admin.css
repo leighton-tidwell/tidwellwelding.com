@@ -2413,8 +2413,10 @@
     flex-wrap: wrap;
   }
 
-  .admin-list--time .admin-row__meta {
+  .admin-list--time .admin-row__meta,
+  .admin-list--contacts .admin-row__meta {
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .admin-list--time .admin-row__marks {
