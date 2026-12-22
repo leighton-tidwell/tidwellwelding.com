@@ -552,19 +552,6 @@
   .tsws-btn:active {
     transform: translateY(1px);
   }
-  .tsws-btn:disabled,
-  .tsws-btn[aria-disabled="true"] {
-    opacity: 0.38;
-    cursor: not-allowed;
-  }
-  .tsws-btn:disabled::after {
-    display: none;
-  }
-  /* Still focusable while it works, so the focus is not lost. */
-  .tsws-btn[aria-busy="true"] {
-    opacity: 0.6;
-    cursor: progress;
-  }
   .tsws-btn--sm {
     min-height: var(--control-h-sm);
     padding: 0 var(--space-4);
@@ -641,6 +628,24 @@
   }
   .tsws-btn--quiet .tsws-btn__label {
     box-shadow: 0 1px 0 currentColor;
+  }
+  /* Off, or still working: greyed with colours, not see-through, so the words
+     and the focus ring keep their contrast. After the kinds above, so their
+     hover does not bring the colour back. */
+  .tsws-btn:is(:disabled, [aria-disabled="true"]) {
+    background: var(--steel-800);
+    color: var(--steel-300);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  .tsws-btn--quiet:is(:disabled, [aria-disabled="true"]) {
+    background: transparent;
+  }
+  .tsws-btn:is(:disabled, [aria-disabled="true"])::after {
+    display: none;
+  }
+  .tsws-btn[aria-busy="true"] {
+    cursor: progress;
   }
   /* ---- IconButton ------------------------------------------------------ */
   .tsws-iconbtn {

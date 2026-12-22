@@ -107,7 +107,7 @@
   border: var(--adm-hairline) solid transparent;
 }
 
-.adm .tsws-btn--primary:active:not(:disabled) {
+.adm .tsws-btn--primary:active:not(:disabled, [aria-disabled="true"]) {
   background: var(--adm-accent-press);
 }
 
@@ -137,18 +137,26 @@
   text-underline-offset: 3px;
 }
 
+/* Colours, not a see-through button: the words and the focus ring keep their
+ * contrast. */
 .adm .tsws-btn:where(:disabled, [aria-disabled="true"]) {
-  opacity: 0.45;
+  background: var(--adm-sunken);
+  border-color: var(--adm-rule);
+  color: var(--adm-ink-2);
+}
+
+.adm .tsws-btn--quiet:where(:disabled, [aria-disabled="true"]) {
+  background: none;
 }
 
 @media (hover: hover) {
-  .adm .tsws-btn--primary:hover:not(:disabled) {
+  .adm .tsws-btn--primary:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--adm-accent-hover);
     transform: translateY(-1px);
   }
 
   .adm .tsws-btn--secondary:hover:not(:disabled, [aria-disabled="true"]),
-  .adm .tsws-btn--ghost:hover:not(:disabled) {
+  .adm .tsws-btn--ghost:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--adm-raised);
     border-color: var(--adm-ink-3);
     color: var(--adm-ink);
@@ -347,9 +355,7 @@
 }
 
 .adm-ws__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: var(--adm-weight-medium);
   color: var(--adm-ink);
 }
@@ -407,10 +413,6 @@
 
 .adm-ask p {
   margin: 0;
-}
-
-.adm-ask .adm-focus-start:focus {
-  outline: none;
 }
 
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
@@ -473,6 +475,7 @@
   font: inherit;
   font-size: var(--adm-text-body);
   color: var(--adm-ink-2);
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--adm-dur-in) var(--adm-ease),
@@ -657,6 +660,7 @@
   font: inherit;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -691,24 +695,44 @@
   overflow-wrap: anywhere;
 }
 
-/* Takes the focus when the screen changes, for screen readers. It is not a
- * control, so it shows no ring. */
 /* A fieldset for its meaning only, without the browser's box. */
-.adm-plain-group {
+.adm-plain-group,
+.adm-forms {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.adm
-  :is(
-    .admin-title,
-    .admin-gate__title,
-    .admin-card__title,
-    .adm-focus-start
-  ):focus {
-  outline: none;
+/* Its cards sit in the page as if it was not there. */
+.adm-forms {
+  display: contents;
+}
+
+/* Says a record is put away, over its page. */
+.adm-archived {
+  margin: 0 0 var(--adm-space-5);
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border-radius: var(--adm-radius-panel);
+  color: var(--adm-ink);
+}
+
+/* A pick that saves at once: its line for "saved" or a mistake is always
+ * there, so the page does not jump when one shows. */
+.adm-pick .tsws-field:not(:has(.tsws-field__hint, .tsws-field__error))::after {
+  content: "";
+  height: calc(var(--adm-text-label) * var(--adm-leading));
+}
+
+/* The card's heading shows the same words. */
+.adm-label-hidden .tsws-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .adm-head__meta {
@@ -1452,6 +1476,7 @@
   border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
   font: inherit;
   color: var(--adm-ink);
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--adm-dur-in) var(--adm-ease);
 }
@@ -1462,6 +1487,15 @@
 
 .admin-row:focus-visible {
   outline-offset: -2px;
+}
+
+/* Whole names on a phone, and the date before the job: no hover there shows
+ * what a cut-off line hides. */
+@media (max-width: 639.98px) {
+  .admin-row :is(.admin-row__title, .admin-row__meta) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .admin-row__main {
@@ -1957,7 +1991,8 @@
   }
 
   html:has(.admin-sticky-total) {
-    scroll-padding-bottom: calc(24px + 3rem);
+    /* Two lines of text on the narrowest phones. */
+    scroll-padding-bottom: calc(24px + 5rem);
   }
 }
 
@@ -2498,6 +2533,7 @@
 
   .time-shift__where {
     display: grid;
+    gap: var(--adm-space-1);
     flex-basis: 100%;
     margin-left: 0;
   }
