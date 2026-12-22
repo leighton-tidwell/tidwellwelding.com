@@ -103,7 +103,7 @@ describe("the reference invoice", () => {
     expect(await countPages(bytes)).toBe(1);
   });
 
-  it("shows the arithmetic the reference invoice was worked out to", async () => {
+  it("shows the arithmetic the owner's paper invoice shows", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
     expect(text).toContain("$9,175.50"); // subtotal

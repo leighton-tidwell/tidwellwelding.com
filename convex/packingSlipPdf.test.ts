@@ -48,7 +48,7 @@ describe("the packing slip PDF", () => {
     expect(await countPages(bytes)).toBe(1);
   });
 
-  it("prints the sample slip on one page with every field", async () => {
+  it("prints Eric's sample slip on one page with every field", async () => {
     const bytes = await renderPackingSlipPdf(SLIP);
     expect(await countPages(bytes)).toBe(1);
     const text = await extractText(bytes);

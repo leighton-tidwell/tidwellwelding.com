@@ -67,7 +67,7 @@ const REFERENCE_LINES: InvoiceLine[] = [
 ];
 
 describe("computeInvoiceTotals — the reference invoice", () => {
-  test("reproduces the worked-out totals to the cent", () => {
+  test("each line amount is qty times rate", () => {
     const totals = computeInvoiceTotals({
       lines: REFERENCE_LINES,
       discountCents: 0,
@@ -78,15 +78,6 @@ describe("computeInvoiceTotals — the reference invoice", () => {
     expect(totals.subtotalCents).toBe(917550); // $9,175.50
     expect(totals.taxCents).toBe(75698); // $756.98
     expect(totals.balanceCents).toBe(993248); // $9,932.48
-  });
-
-  test("each line amount is qty times rate", () => {
-    const totals = computeInvoiceTotals({
-      lines: REFERENCE_LINES,
-      discountCents: 0,
-      taxRateBasisPoints: 825,
-      paymentsCents: 0,
-    });
 
     // The labor line is the one that is not simply the rate: 32 x $165.
     expect(totals.lineAmountsCents[1]).toBe(528000);
@@ -394,7 +385,7 @@ describe("formatMoney", () => {
 });
 
 describe("formatRate", () => {
-  test("appends the unit only for hourly lines, the way the invoice prints them", () => {
+  test("appends the unit only for hourly lines, matching the paper invoice", () => {
     expect(formatRate(16500, "hr")).toBe("$165.00/hr");
     expect(formatRate(264500, "ea")).toBe("$2,645.00");
     expect(formatRate(3815, "lot")).toBe("$38.15");
