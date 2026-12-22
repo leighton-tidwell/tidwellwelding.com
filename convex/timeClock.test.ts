@@ -543,7 +543,180 @@ describe("editing time", () => {
   });
 });
 
+describe("more than 24 hours of work in one shift", () => {
+  /** Eli works 16 hours, takes a break, and works on without clocking out. */
+  async function longShift(t: T) {
+    const { eli, hr } = await crew(t);
+    const { token } = eli;
+    await t.mutation(api.timeClock.clockIn, { token });
+    at(WEEK + 17 * HOUR);
+    await signInAgain(t, eli);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "break",
+    });
+    at(WEEK + 17 * HOUR + 30 * MIN);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "shop",
+    });
+    const close = (hours: number) =>
+      t.mutation(api.timeClock.closeShift, {
+        token: hr.token,
+        userId: eli.id,
+        endedAt: WEEK + 17 * HOUR + 30 * MIN + hours * HOUR,
+        reason: "Forgot to clock out",
+      });
+    at(WEEK + 2 * 24 * HOUR);
+    await signInAgain(t, hr);
+    return { eli, hr, close };
+  }
+
+  test("a forgotten shift can't be closed with that much work in it", async () => {
+    const t = setup();
+    const { close } = await longShift(t);
+    await refused(close(15), "more than 24 hours of work");
+    // The break doesn't count: this shift is 24.5 hours long.
+    await close(14);
+  });
+
+  test("a correction can't stretch it that far, but can bring it down", async () => {
+    const t = setup();
+    const { eli, hr, close } = await longShift(t);
+    await close(13);
+    const last = async () => {
+      const entry = await t.run((ctx) =>
+        ctx.db.query("timeEntries").order("desc").first(),
+      );
+      if (!entry) throw new Error("Eli has no entry.");
+      return entry;
+    };
+    const endAt = async (hours: number) => {
+      const entry = await last();
+      return t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, entry._id)),
+        startedAt: entry.startedAt,
+        endedAt: entry.startedAt + hours * HOUR,
+        reason: "Read the time wrong",
+      });
+    };
+    await refused(endAt(15), "more than 24 hours of work");
+    const { _id, startedAt } = await last();
+    await t.run((ctx) => ctx.db.patch(_id, { endedAt: startedAt + 20 * HOUR }));
+    await endAt(16);
+
+    at(nextWeekStart(WEEK) + HOUR);
+    await signInAgain(t, hr);
+    const approve = () =>
+      t.mutation(api.timeClock.approveWeek, {
+        token: hr.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    await refused(approve(), "more than 24 hours of work");
+    await endAt(5);
+    await approve();
+  });
+});
+
+test("a break HR removed can be put back, but only inside a shift", async () => {
+  const t = setup();
+  const { eli, hr } = await crew(t);
+  const { token } = eli;
+  const shiftId = await t.mutation(api.timeClock.clockIn, { token });
+  at(WEEK + 11 * HOUR);
+  await t.mutation(api.timeClock.switchTo, { token, kind: "break" });
+  at(WEEK + 12 * HOUR);
+  await t.mutation(api.timeClock.switchTo, { token, kind: "shop" });
+  at(WEEK + 15 * HOUR);
+  await t.mutation(api.timeClock.clockOut, { token });
+  at(WEEK + 16 * HOUR);
+  const lunch = await t.run((ctx) =>
+    ctx.db
+      .query("timeEntries")
+      .filter((q) => q.eq(q.field("kind"), "break"))
+      .first(),
+  );
+  if (!lunch?.endedAt) throw new Error("Eli took no break.");
+  await t.mutation(api.timeClock.removeEntry, {
+    token: hr.token,
+    ...(await shown(t, lunch._id)),
+    reason: "Wrong person",
+  });
+  const putBack = (startedAt: number, endedAt: number) =>
+    t.mutation(api.timeClock.addEntry, {
+      token: hr.token,
+      userId: eli.id,
+      startedAt,
+      endedAt,
+      work: { kind: "break" },
+      reason: "It was a break after all",
+    });
+  await refused(
+    putBack(WEEK + 15 * HOUR, WEEK + 15.5 * HOUR),
+    "inside a shift",
+  );
+  const entryId = await putBack(lunch.startedAt, lunch.endedAt);
+  expect(await t.run((ctx) => ctx.db.get(entryId))).toMatchObject({
+    shiftId,
+    kind: "break",
+  });
+});
+
 describe("pay rates and payroll", () => {
+  test("a rate can't change the pay for an approved week, and a correction wins", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const rate = (centsPerHour: number) =>
+      t.mutation(api.timeClock.setPayRate, {
+        token: hr.token,
+        userId: eli.id,
+        centsPerHour,
+        effectiveFrom: WEEK,
+      });
+    const paid = async () => {
+      const csv = await t.query(api.timeClock.payrollCsv, {
+        token: hr.token,
+        weekStart: WEEK,
+      });
+      return csv.split("\r\n").at(-1)?.split(",").at(5);
+    };
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    await rate(2000);
+    await rate(2500);
+    expect(await paid()).toBe("25.00");
+
+    at(nextWeekStart(WEEK) + HOUR);
+    await signInAgain(t, hr);
+    const week = { token: hr.token, userId: eli.id, weekStart: WEEK };
+    await t.mutation(api.timeClock.approveWeek, week);
+    await refused(rate(3000), "already approved");
+    expect(await paid()).toBe("25.00");
+    await t.mutation(api.timeClock.reopenWeek, {
+      ...week,
+      token: hr.token,
+      reason: "Wrong rate",
+    });
+    await rate(3000);
+    expect(await paid()).toBe("30.00");
+  });
+
+  test("payroll names someone without a name the way the screens do", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.run((ctx) => ctx.db.patch(eli.id, { name: undefined }));
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    const csv = await t.query(api.timeClock.payrollCsv, {
+      token: hr.token,
+      weekStart: WEEK,
+    });
+    expect(csv).toContain("2026-12-14,Unnamed employee,eli@example.com,");
+  });
+
   test("HR sets rate history; the CSV pays overtime at time and a half", async () => {
     const t = setup();
     const { eli, hr } = await crew(t);
@@ -2030,7 +2203,9 @@ describe("time on a job", () => {
         work: { kind: "shop" },
         reason,
       });
-    await refused(add(" . "), "reason is required");
+    for (const nothing of [" . ", "x", "ok", "\u3164\u3164\u3164"]) {
+      await refused(add(nothing), "reason is required");
+    }
     await refused(add("x".repeat(501)), "500 characters");
     await add("x".repeat(500));
   });

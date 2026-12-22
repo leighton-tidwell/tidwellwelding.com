@@ -176,6 +176,11 @@ describe("correcting someone's time", () => {
         name: /Remove Shop time, Mon, Dec 14, 7:00 AM – 11:30 AM, from Eli Park’s timesheet/,
       }),
     ).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(
+      screen.getByRole("button", { name: "Remove these hours" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
     await user.click(screen.getByRole("button", { name: "Yes, remove" }));
     expect(server.calls).toEqual([
       {

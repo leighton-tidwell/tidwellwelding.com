@@ -14,6 +14,11 @@ npx convex env set TURNSTILE_REQUIRED true
 
 The Next app only needs `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (see `.env.local.example`).
 
+## Production data
+
+A production export holds customer details and password hashes. Keep it out of
+GitHub, PR evidence and chat.
+
 ## Failed quote attempts
 
 A submission that `quotes.submitQuote` rejects (verification, a cap, the rate

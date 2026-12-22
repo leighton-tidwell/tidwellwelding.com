@@ -91,7 +91,8 @@ export function Questions() {
     // but not after two in a row, nor after one that was dropped.
     if (asker && document.activeElement === document.body) {
       if (asker.isConnected) asker.focus();
-      else focusScreenHeading();
+      // It is gone, or hidden, like a section in the phone menu now closed.
+      if (document.activeElement === document.body) focusScreenHeading();
     }
     asker = null;
   }, [question]);

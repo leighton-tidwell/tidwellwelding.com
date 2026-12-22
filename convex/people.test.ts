@@ -547,6 +547,23 @@ describe("names", () => {
   });
 });
 
+test("a name has to be readable and can't pass for another one", async () => {
+  const t = setup();
+  const owner = await person(t, "owner");
+  const rename = (name: string) =>
+    t.mutation(api.people.setName, {
+      token: owner.token,
+      userId: owner.id,
+      name,
+    });
+  await refused(rename("123"), "Use letters");
+  await refused(rename("Sam \u{1d159}"), "Use letters");
+  await refused(rename("S\u0430m Doe"), "two alphabets");
+  await rename("Sam\u00a0\u2003O’Doe-Núñez, Jr. (2)");
+  const stored = await t.run((ctx) => ctx.db.get(owner.id));
+  expect(stored?.name).toBe("Sam O’Doe-Núñez, Jr. (2)");
+});
+
 describe("deactivate and role changes", () => {
   test("deactivating revokes sessions, blocks sign-in and burns open links", async () => {
     const t = setup();

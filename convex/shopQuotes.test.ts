@@ -274,7 +274,11 @@ describe("billing a quote", () => {
     const { id } = await quoted(t, token);
     const otherJob = await strangersJob(t);
     await t.run((ctx) => ctx.db.patch(id, { jobId: otherJob }));
-    expect((await get(t, token, id))?.sendTo.contact).toBe("Dana Whitfield");
+    const quote = await get(t, token, id);
+    expect(quote?.sendTo.contact).toBe("Dana Whitfield");
+    expect(quote?.job).toBeNull();
+    const rows = await t.query(api.shopQuotes.list, { token });
+    expect(JSON.stringify(rows)).not.toContain("TSWS-J-010126");
   });
 
   test("a packing slip never ships to another customer's job site", async () => {

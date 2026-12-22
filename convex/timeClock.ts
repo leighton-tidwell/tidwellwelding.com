@@ -1016,14 +1016,15 @@ async function shiftAround(
   startedAt: number,
   endedAt: number,
 ): Promise<Doc<"shifts"> | null> {
-  const shifts = await ctx.db
+  // A person's shifts never overlap, so only the last one before it can.
+  const shift = await ctx.db
     .query("shifts")
     .withIndex("by_user_start", (q) =>
       q.eq("userId", userId).lt("startedAt", startedAt),
     )
     .order("desc")
-    .collect();
-  return shifts.find((s) => (s.endedAt ?? Date.now()) > endedAt) ?? null;
+    .first();
+  return shift && (shift.endedAt ?? Date.now()) > endedAt ? shift : null;
 }
 
 /** Take out time that was never worked. The trail keeps what it said. */

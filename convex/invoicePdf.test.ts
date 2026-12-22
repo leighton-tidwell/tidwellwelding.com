@@ -193,6 +193,26 @@ describe("the reference invoice", () => {
     expect(text).toContain("Cantilever Gate");
   });
 
+  it("leaves out the boxes a person paying for their own job has no use for", async () => {
+    const { customerPo, ...rest } = REFERENCE;
+    const customer = { ...REFERENCE.customer, individual: true };
+    const text = await extractText(
+      await renderInvoicePdf({ ...rest, customer }),
+    );
+    expect(text).not.toContain("ATTN");
+    expect(text).not.toContain("CUSTOMER PO #");
+    for (const kept of ["BILL TO", "PHONE", "EMAIL", "DATE", "DUE DATE"]) {
+      expect(text).toContain(kept);
+    }
+    // One they did give is printed.
+    const withPo = await renderInvoicePdf({
+      ...rest,
+      customer,
+      customerPo: "PO-77",
+    });
+    expect(await extractText(withPo)).toContain("PO-77");
+  });
+
   it("carries the business details from src/lib/business.ts", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 

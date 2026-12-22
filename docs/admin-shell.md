@@ -31,22 +31,26 @@ The structure:
   In draft, Paid), then a ledger whose columns line up under a header.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status.
-- **Quote and invoice editor** (`document-editor.tsx`). One form for both,
-  on the left; on the right a panel with status, totals and the document's
-  actions, then "Who this goes to", which shows the name and contact that
-  will print and links to the customer's page to change them. Quotes and
-  invoices each add only what is theirs: a quote has a "Valid until" box and
-  "Make invoice"; an invoice has a due date and "Make packing slip". The
-  date boxes say in their hint that the date prints. The totals follow what
-  is typed. A line with a price needs a description, and a quantity cannot
-  be negative; the box says so when Save or Download is pressed.
+- **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
+  the left; on the right a panel with status, totals and the document's
+  actions, then "Who this goes to", which shows the name and contact that will
+  print and links to the customer's page to change them. Quotes and invoices
+  each add only what is theirs: a quote has a "Valid until" box and "Make
+  invoice"; an invoice has a due date and "Make packing slip". The date boxes
+  say in their hint that the date prints. The totals follow what is typed. A
+  status takes effect on "Update status", not as it is picked, and so do a
+  person's role and supervisor on their own buttons: arrow keys step through a
+  list, and each step must not be saved. A line with a price needs a
+  description, and a quantity cannot be negative; the box says so when Save or
+  Download is pressed.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
-  browser's history, so Back goes to the last screen and not out to the
-  public site. The new screen's heading takes the focus and names the tab.
-  A reload stays on the same screen. If someone else signs in on the same
-  tab, or the account can no longer open that section, the console shows the
-  opening screen instead. A record the account can no longer read shows the
-  load error.
+  browser's history, so Back goes to the last screen and not out to the public
+  site. The new screen's heading takes the focus and names the tab. An open
+  person, and the week and person on Time, are entries of their own, so Back
+  from one returns to the list. A reload stays on the same screen. If someone
+  else signs in on the same tab, or the account can no longer open that
+  section, the console shows the opening screen instead. A record the account
+  can no longer read shows the load error.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, the time clock's add, fix and close shift
   forms, the job page's reason for taking someone off, and the name on the
@@ -56,29 +60,35 @@ The structure:
   and the reopen reason do not ask.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
-  lose it. Until it is saved the punch card's buttons stay off, and after two
-  seconds the card says that the time counts from when it is saved and to keep
-  the page open. Changing screens does not ask:
-  the punch carries on, and a notice says so if it fails. Once a clock in or
-  out is saved, Sign out still asks while its location is being added. Closing
-  the tab asks only once that location is being sent, not while the phone is
-  still finding it.
-  Both are forgotten when somebody else signs in on the tab.
+  lose it. Until it is saved the punch card's buttons do nothing but keep the
+  focus, and after two seconds the card says it is not saved yet and to keep
+  the page open. Changing screens does not ask: the punch carries on, and a
+  notice says so if it fails. Once a clock in or out is saved, Sign out still
+  asks while its location is being added. Closing the tab asks only once that
+  location is being sent, not while the phone is still finding it. Both are
+  forgotten when somebody else signs in on the tab.
 - **Questions and notices are in the page** (`ask.tsx`), not the browser's own
-  prompts, which a person can mute. Only closing or reloading the tab uses the
-  browser's, because a page can't draw that one.
+  prompts, which a person can mute. An answer gives the focus back to the
+  button that asked. A question goes away once its reason has, such as a save
+  that finished, and none is left for the next person to sign in. A notice
+  stays until it is read, in general words if somebody else may read it. Only
+  closing or reloading the tab uses the browser's, because a page can't draw
+  that one.
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
   out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, timesheet changes (approve, reopen, close shift, add, fix
-  and remove hours) and the job page's crew run through `useWork` (`use-work.ts`): a double click does
-  the work once, and a failure shows as text beside the button. The People
-  screen, the punch card and the pay rate handle their own buttons.
+  packing slips, timesheet changes (approve, reopen, close shift, add, fix and
+  remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
+  a double click does the work once, and a failure shows as text beside the
+  button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps
+  the focus. The People screen, the punch card and the pay rate handle their
+  own buttons.
 - **A double click presses one button** (`double-click.ts`), on every screen.
-  When the first click opens a screen with another button in the same spot,
-  the second click is dropped.
+  When the first click opens a screen with another button in the same spot, the
+  second click is dropped, up to a second later. A button marked
+  `data-opens-only` is let through, because pressing it changes nothing.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

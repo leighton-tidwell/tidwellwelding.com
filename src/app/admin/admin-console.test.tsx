@@ -11,7 +11,7 @@ import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AdminConsole from "./admin-console";
-import { startSession } from "./unsaved-changes";
+import { startSession, trackPunch } from "./unsaved-changes";
 
 /** What the server answers, and what it was asked to change. */
 const server = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ const server = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) =>
     server.answers[getFunctionName(fn)] ?? server.me,
+  useAction: () => async () => null,
   useMutation: (fn: FunctionReference<"mutation">) => async (args: unknown) => {
     server.calls.push({ name: getFunctionName(fn), args });
     if (server.failure) throw server.failure;
@@ -61,6 +62,52 @@ afterEach(() => {
   window.sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test("Back from a person returns to the list of people", async () => {
+  server.me = { id: "me", role: "owner", permissions: ["users.read"] };
+  server.answers = {
+    "people:list": [
+      {
+        id: "eli",
+        email: "eli@example.com",
+        role: "employee",
+        name: "Eli Park",
+        title: null,
+        status: "active",
+        supervisorId: null,
+        linkExpiresAt: null,
+        overrides: [],
+      },
+    ],
+  };
+  render(<AdminConsole />);
+  fireEvent.click(screen.getByRole("button", { name: "People" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Eli Park/ }));
+  expect(await screen.findByRole("heading", { name: "Eli Park" })).toBeTruthy();
+
+  window.history.back();
+  expect(await screen.findByRole("heading", { name: "People" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Eli Park/ })).toBeTruthy();
+});
+
+test("Escape on a question over the phone menu leaves the menu open", async () => {
+  // Never saves, so Sign out has something to ask about.
+  server.never = true;
+  render(<AdminConsole />);
+  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(menu);
+  void trackPunch(() => new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  const question = await screen.findByRole<HTMLDialogElement>("alertdialog");
+
+  // A browser sends the page the key, then closes the dialog.
+  fireEvent.keyDown(question, { key: "Escape" });
+  act(() => question.close());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(menu).toHaveAttribute("aria-expanded", "true");
+  await userEvent.keyboard("{Escape}");
+  expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
 describe("signing out", () => {
@@ -380,6 +427,43 @@ describe("signing out", () => {
       first.fail(new Error("offline"));
       await settled();
       expect(question()).toBeNull();
+    });
+
+    test("the last one's punch saved after they left does not hold up the next one", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+
+      // Its location is still on its way when the next one leaves.
+      first.ok();
+      await settled();
+      press("Sign out");
+      expect(question()).toBeNull();
+    });
+
+    test("a punch saved long after the tap reads the location again", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      const atTap = locationFails;
+      const later = Date.now() + 5 * 60_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      punch.ok();
+      await settled();
+      expect(locationFails).not.toBe(atTap);
+
+      // Where the phone was at the tap is not sent, only where it is now.
+      atTap();
+      await settled();
+      expect(called()).not.toContain("timeClock:addPunchLocation");
+      locationFails();
+      await settled();
+      expect(called()).toContain("timeClock:addPunchLocation");
     });
 
     test("the next one is not asked about the last one's location", async () => {

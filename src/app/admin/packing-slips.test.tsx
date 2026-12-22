@@ -1,7 +1,13 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { PackingSlipEditor } from "./packing-slips";
+import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 
 const h = vi.hoisted(() => ({ slip: {} as object }));
 
@@ -56,4 +62,34 @@ test("making an invoice from a slip is offered only to someone who may make one"
   // Reading invoices is not enough: the server would refuse to make one.
   open(null, { mayRead: true });
   expect(screen.queryByRole("button", { name: /Make invoice/ })).toBeNull();
+});
+
+test("two quick presses on Add line add two, and removing one keeps the focus in the form", () => {
+  open(null, {});
+  const lines = () => screen.getAllByRole("button", { name: /^Remove/ });
+  const add = screen.getByRole("button", { name: /Add line/ });
+  // Both before the screen is drawn again.
+  act(() => {
+    add.click();
+    add.click();
+  });
+  expect(lines()).toHaveLength(3);
+  // Blank lines are not saved, so the total leaves them out.
+  expect(screen.getByText("0 lines")).toBeTruthy();
+
+  fireEvent.click(lines()[2] as HTMLElement);
+  expect(lines()).toHaveLength(2);
+  expect(add).toHaveFocus();
+});
+
+test("starting a slip with no customer says what is missing, on the box", () => {
+  // Read both as the slips and as the customers to pick from.
+  h.slip = [{ ...SLIP, name: "Example Mill" }];
+  const onOpen = vi.fn();
+  render(<PackingSlipList token="t" onOpen={onOpen} />);
+  fireEvent.click(screen.getByRole("button", { name: /Create/ }));
+  const customer = screen.getByLabelText(/^Customer/);
+  expect(customer).toHaveFocus();
+  expect(customer).toHaveAccessibleDescription("Pick a customer.");
+  expect(onOpen).not.toHaveBeenCalled();
 });

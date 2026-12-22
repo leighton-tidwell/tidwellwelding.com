@@ -117,6 +117,15 @@ async function savePerson(
   await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 }
 
+/** Set the open invoice to paid and wait until it is stored. */
+async function markPaid(page: Page) {
+  await page.getByLabel("Status", { exact: true }).selectOption("paid");
+  await page.getByRole("button", { name: "Update status" }).click();
+  await expect(page.getByText("Status is now Paid.")).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
 /** A new company, its first contact and a job for them, from one form. */
 async function startCompanyJob(page: Page, company: string, title: string) {
   await page.getByLabel("Job title").fill(title);
@@ -404,7 +413,7 @@ test.describe("invoicing, end to end", () => {
       timeout: 15_000,
     });
     const paidNumber = await page.locator("h1.admin-title").textContent();
-    await page.getByLabel("Status", { exact: true }).selectOption("paid");
+    await markPaid(page);
 
     await page.getByRole("button", { name: "All invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
@@ -558,7 +567,7 @@ test.describe("invoicing, end to end", () => {
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
-    await page.getByLabel("Status", { exact: true }).selectOption("paid");
+    await markPaid(page);
     await page.getByRole("button", { name: "All invoices" }).click();
     await expect(page.getByText("paid").first()).toBeVisible({
       timeout: 15_000,
@@ -946,6 +955,11 @@ test.describe("jobs", () => {
     await page.goBack();
     await keepEditing(page);
     await expect(heading).toContainText(/^TSWS-Q-/);
+    // Asked from a button, staying goes back to that button.
+    const jobs = page.getByRole("button", { name: "Jobs", exact: true });
+    await jobs.click();
+    await keepEditing(page);
+    await expect(jobs).toBeFocused();
     await expect(
       page.getByLabel("Description of work / materials").first(),
     ).toHaveValue("Guard rail section");
@@ -1069,9 +1083,9 @@ test.describe("time clock", () => {
     // Its own person and job: CI's stack has no demo staff.
     const worker = uniqueName("Welder");
     await page.getByRole("button", { name: "People", exact: true }).click();
-    await page.getByLabel("Name", { exact: true }).fill(worker);
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(worker);
     await page
-      .getByLabel("Email", { exact: true })
+      .getByRole("textbox", { name: "Email", exact: true })
       .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
     await page
       .getByLabel("Role", { exact: true })

@@ -49,7 +49,13 @@ const account = {
 const ME = {
   id: "me",
   role: "owner",
-  permissions: ["overrides.manage", "time.edit.all", "users.manage"],
+  permissions: [
+    "overrides.manage",
+    "roles.assign",
+    "time.edit.all",
+    "users.invite",
+    "users.manage",
+  ],
 } as unknown as Me;
 
 beforeEach(() => {
@@ -122,4 +128,40 @@ test("a permission a worker may never be granted can still be denied", async () 
   expect(screen.getByText(/time.edit.all can only be denied/)).toHaveRole(
     "status",
   );
+});
+
+test("stepping through the roles changes nothing until the button is pressed", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("button", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  const change = screen.getByRole("button", { name: "Change role" });
+  await user.click(change);
+  expect(role).toHaveAccessibleDescription("Pick a different role first.");
+
+  await user.selectOptions(role, "manager");
+  expect(h.sent).toEqual([]);
+  expect(role).toHaveAccessibleDescription(/Not changed yet/);
+
+  await user.click(change);
+  expect(h.sent).toEqual([
+    {
+      name: "people:setRole",
+      args: { token: "t", userId: "eli", role: "manager" },
+    },
+  ]);
+  expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
+});
+
+test("an invite with nothing filled in says what each box needs and is not sent", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  const name = screen.getByLabelText(/^Name/);
+  const email = screen.getByLabelText(/^Email/);
+  await user.type(email, "ana@");
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  expect(name).toHaveFocus();
+  expect(name).toHaveAccessibleDescription("Enter their name.");
+  expect(email).toHaveAccessibleDescription("Enter a valid email address.");
+  expect(h.sent).toEqual([]);
 });
