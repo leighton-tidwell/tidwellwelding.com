@@ -20,7 +20,7 @@ async function quoted(t: T, token: string) {
     token,
     customer: {
       kind: "company",
-      name: "Kroger",
+      name: "Carvell Grocers",
       contact: { name: "Dana Whitfield" },
     },
   });
@@ -83,7 +83,7 @@ describe("a shop quote", () => {
     const quote = await get(t, token, id);
     expect(quote).toMatchObject({
       status: "draft",
-      customerName: "Kroger",
+      customerName: "Carvell Grocers",
       job: { _id: jobId, title: "Dock rail" },
       sendTo: { contact: "Dana Whitfield" },
       request: null,
