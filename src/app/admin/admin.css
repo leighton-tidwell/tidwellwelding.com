@@ -1277,6 +1277,18 @@
   }
 }
 
+/* The same space above every list, whether a column's gap or this margin
+ * makes it. */
+.adm-split__main > .admin-filters {
+  margin-bottom: 0;
+}
+
+@media (min-width: 640px) {
+  .admin-filters {
+    margin-bottom: var(--adm-space-5);
+  }
+}
+
 /* A status as a pill: a dot and a word, tinted only where it means
  * something. */
 .adm-status {
@@ -1782,6 +1794,7 @@
 .admin-lines {
   container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-3);
 }
 
@@ -1860,6 +1873,7 @@
 
 .admin-line-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--adm-space-3);

@@ -1232,6 +1232,12 @@ test.describe("on a phone", () => {
       () => document.documentElement.scrollWidth,
     );
     expect(scrollWidth).toBeLessThanOrEqual(390);
+
+    // Nor on the narrowest phone, where a line's tax, amount and Remove wrap.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(320);
   });
 
   test("a job, its quote and its invoice all work at arm's length", async ({
