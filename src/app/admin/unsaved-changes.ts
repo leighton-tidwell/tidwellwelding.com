@@ -38,8 +38,8 @@ export function leaveSafely(leave: () => void, only?: symbol) {
 let session = Symbol("session");
 export const currentSession = () => session;
 
-/** Starts the next person clean: what the last one left on its way must not
- * switch off their punch buttons or question them. */
+/** Starts the next person clean: what the last one had on its way by now must
+ * not switch off their punch buttons or question them. */
 export function startSession() {
   session = Symbol("session");
   locationsPending = 0;
@@ -74,8 +74,9 @@ export function usePunchPending(): boolean {
   );
 }
 
-/** Locations being added to punches already saved. Only Sign out asks about
- * these. Closing the tab drops one without asking. */
+/** Locations being added to punches already saved. Sign out asks about
+ * these. Closing the tab asks only once one is being sent, and that question
+ * comes from the Convex client. */
 let locationsPending = 0;
 
 /** Runs the adding of a location. A punch counts without one, so a failure
