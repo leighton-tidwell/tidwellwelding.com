@@ -12,6 +12,7 @@ import {
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
+import { linesToStore } from "./lib/mergeLines";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -42,6 +43,8 @@ export const update = mutation({
     issuedAt: v.optional(v.number()),
     validUntil: v.optional(v.number()),
     lineItems: v.optional(v.array(lineItemValidator)),
+    /** The lines as they were before they were changed. */
+    linesWere: v.optional(v.array(lineItemValidator)),
     discountCents: v.optional(v.number()),
     taxRateBasisPoints: v.optional(v.number()),
     notes: v.optional(v.string()),
@@ -69,7 +72,13 @@ export const update = mutation({
       validUntil,
       updatedAt: Date.now(),
     };
-    if (args.lineItems !== undefined) patch.lineItems = args.lineItems;
+    if (args.lineItems !== undefined) {
+      patch.lineItems = linesToStore(
+        existing.lineItems,
+        args.lineItems,
+        args.linesWere,
+      );
+    }
     if (args.discountCents !== undefined)
       patch.discountCents = args.discountCents;
     if (args.taxRateBasisPoints !== undefined)

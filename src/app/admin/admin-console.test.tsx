@@ -141,11 +141,20 @@ describe("opening a link", () => {
   });
 
   test("to a screen this account may not see opens its own first screen", () => {
-    server.me = { id: "me", role: "manager", permissions: ["users.read"] };
+    server.me = {
+      id: "me",
+      role: "manager",
+      permissions: ["users.read", "time.own"],
+    };
     window.history.replaceState(null, "", "/admin?screen=quote&id=q1");
     render(<AdminConsole />);
     expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
     expect(address()).toEqual({ screen: "people" });
+    // Without a word it would look as if the link was wrong.
+    const why = () => screen.queryByText(/^Your account can't open that page/);
+    expect(why()).toHaveRole("status");
+    fireEvent.click(screen.getByRole("link", { name: "Time" }));
+    expect(why()).toBeNull();
   });
 
   test.each([
@@ -479,7 +488,7 @@ describe("signing out", () => {
       press("Jobs");
       press("Time");
       expect(
-        await screen.findByText(/^Not saved yet. Check/, undefined, {
+        await screen.findByText(/^Check your connection, and/, undefined, {
           timeout: 3_000,
         }),
       ).toBeTruthy();
@@ -488,7 +497,7 @@ describe("signing out", () => {
       server.never = true;
       locationFails();
       await waitFor(() =>
-        expect(screen.queryByText(/^Not saved yet. Check/)).toBeNull(),
+        expect(screen.queryByText(/^Check your connection, and/)).toBeNull(),
       );
     });
 

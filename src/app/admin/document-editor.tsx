@@ -15,6 +15,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
+import { withIds } from "../../../convex/lib/mergeLines";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
@@ -25,6 +26,12 @@ import {
 } from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
+import {
+  changeLines,
+  type EditedLines,
+  linesAfterSave,
+  shownLines,
+} from "./edited-lines";
 import LineItemEditor, {
   type EditorLine,
   emptyLine,
@@ -33,6 +40,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
+import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
@@ -63,17 +71,20 @@ type Recipient = {
   phone?: string;
 };
 
-/** The fields a save sends. `date` is there only when it was changed. */
+/** The fields a save sends: those that were changed. Sending the others too
+ * could put back what somebody else has changed since. */
 export type DocumentPatch = {
-  lineItems: SavedLine[];
-  customerPo: string;
+  lineItems?: SavedLine[];
+  linesWere?: SavedLine[];
+  customerPo?: string;
   notes?: string;
   date?: number;
 };
 
-/** What was typed since the page opened. A box left alone is not in it. */
+/** What was typed and is not saved yet. A box left alone, or typed back to what
+ * is stored, is not in it. */
 type Edits = {
-  lines?: EditorLine[];
+  lines?: EditedLines<EditorLine>;
   po?: string;
   notes?: string;
   day?: string;
@@ -163,7 +174,12 @@ export default function DocumentEditor({
   // Old news once it is archived, and "restored" is what comes after that.
   if (archived && reopened) setReopened(false);
   // An archived one can't be changed, so a pick can't be saved or taken back.
-  if (archived && picked !== null) setPicked(null);
+  const [pickLost, setPickLost] = useState(false);
+  if (archived && picked !== null) {
+    setPicked(null);
+    setPickLost(picked !== status.value);
+  }
+  if (!archived && pickLost) setPickLost(false);
   if (archived && news.text) setNews({ text: "", about: "" });
   const said = news.about === status.value ? news.text : "";
   const nextStatus = picked ?? status.value;
@@ -181,13 +197,17 @@ export default function DocumentEditor({
   const dateChanged = day !== savedDay;
   const problem = dateChanged ? date.check(day) : null;
 
-  const editorLines: EditorLine[] = useMemo(
-    () => edits.lines ?? toEditorLines(doc.lineItems),
-    [edits.lines, doc.lineItems],
+  const [firstId] = useState(newLineId);
+  const storedLines = useMemo(
+    () => toEditorLines(doc.lineItems, firstId),
+    [doc.lineItems, firstId],
   );
-  const { saved, markEdited, sendEdits, dropEdits } = useUnsavedChanges({
-    same: matches(typed, doc, savedDay),
-  });
+  const editorLines = useMemo(
+    () => shownLines(edits.lines, storedLines),
+    [edits.lines, storedLines],
+  );
+  const { saved, sending, markEdited, sendEdits, dropEdits } =
+    useUnsavedChanges({ same: matches(typed, doc, savedDay, storedLines) });
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -222,25 +242,38 @@ export default function DocumentEditor({
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
     ]);
 
-  const edit = (key: "po" | "notes" | "day") => (value: string) => {
-    setTyped((now) => ({ ...now, [key]: value }));
+  const stored = {
+    po: doc.customerPo ?? "",
+    notes: doc.notes ?? "",
+    day: savedDay,
+  };
+  const edit = (key: keyof typeof stored) => (value: string) => {
+    // While a save runs, what is stored is about to change.
+    const back = value === stored[key] && !sending;
+    setTyped((now) => ({ ...now, [key]: back ? undefined : value }));
     markEdited();
   };
 
   const saveForm = useCallback(async () => {
     const picked = dateChanged ? fromDateInputValue(day) : null;
-    await sendEdits(() =>
-      save({
-        lineItems: toSavedLines(editorLines),
-        customerPo: customerPo.trim(),
-        // Untouched notes stay as stored, so a note saved before the box had a
-        // limit cannot block saving the rest of the form.
-        ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
-        ...(picked === null ? {} : { date: picked }),
-      }),
-    );
-    setTyped((now) => changedSince(now, edits));
-  }, [sendEdits, save, editorLines, customerPo, edits, day, dateChanged]);
+    const patch: DocumentPatch = {
+      ...(sameLines(editorLines, storedLines)
+        ? {}
+        : {
+            lineItems: toSavedLines(editorLines),
+            linesWere: toSavedLines(storedLines),
+          }),
+      ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
+      ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
+      ...(picked === null ? {} : { date: picked }),
+    };
+    if (Object.keys(patch).length === 0) return;
+    await sendEdits(() => save(patch));
+    setTyped((now) => ({
+      ...changedSince(now, edits),
+      lines: linesAfterSave(now.lines, edits.lines, editorLines, isBlankLine),
+    }));
+  }, [sendEdits, save, editorLines, storedLines, edits, day, dateChanged]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
 
@@ -253,10 +286,12 @@ export default function DocumentEditor({
         noun={noun}
         archived={archived}
         canArchive={canArchive}
+        lost={pickLost ? " The status you picked was not updated." : ""}
         status={status.mark}
         onDiscard={() => {
           setTyped({});
           setPicked(null);
+          setPickLost(false);
           dropEdits();
         }}
         back={back}
@@ -329,7 +364,7 @@ export default function DocumentEditor({
                   onChange={(change) => {
                     setTyped((now) => ({
                       ...now,
-                      lines: change(now.lines ?? toEditorLines(doc.lineItems)),
+                      lines: changeLines(now.lines, storedLines, change),
                     }));
                     markEdited();
                   }}
@@ -397,10 +432,14 @@ export default function DocumentEditor({
                       nextStatus === "void" && !saved && !closed;
                     if (saveFirst && !ready()) return;
                     setNews({ text: "", about: "" });
-                    const done = await run(async () => {
+                    const change = async () => {
                       if (saveFirst) await saveForm();
-                      await pick.sendEdits(() => status.set(nextStatus));
-                    }, "The status was not changed. Try again.");
+                      await status.set(nextStatus);
+                    };
+                    const done = await run(
+                      () => pick.sendEdits(change),
+                      "The status was not changed. Try again.",
+                    );
                     if (!done) {
                       // The old one, picked meanwhile, is still what is stored.
                       setPicked((now) => (now === status.value ? null : now));
@@ -440,7 +479,7 @@ export default function DocumentEditor({
                   before={ready}
                   generate={async () => {
                     // Save first so the PDF can never disagree with the screen.
-                    if (!closed) await saveForm();
+                    if (!saved && !closed) await saveForm();
                     return await generate();
                   }}
                   filename={`${doc.number}.pdf`}
@@ -475,7 +514,7 @@ export default function DocumentEditor({
                 <span role="status" className="admin-sr-only">
                   {busy
                     ? "Working…"
-                    : !saved
+                    : !saved || archived
                       ? null
                       : picked === null
                         ? "All changes are saved"
@@ -514,8 +553,12 @@ export default function DocumentEditor({
 }
 
 /** Whether what was typed comes down to what is saved. */
-function matches(typed: Edits, doc: PricedDocument, savedDay: string) {
-  const lines = typed.lines ?? [];
+function matches(
+  typed: Edits,
+  doc: PricedDocument,
+  savedDay: string,
+  storedLines: EditorLine[],
+) {
   return (
     sameForm(
       {
@@ -524,19 +567,21 @@ function matches(typed: Edits, doc: PricedDocument, savedDay: string) {
         day: typed.day ?? savedDay,
       },
       { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
-    ) &&
-    // A number that can't be used counts as 0, so it could pass for a saved 0.
-    lines.every((line) => !lineProblem(line)) &&
-    (!typed.lines ||
-      JSON.stringify(toSavedLines(lines)) ===
-        JSON.stringify(toSavedLines(toEditorLines(doc.lineItems))))
+    ) && sameLines(shownLines(typed.lines, storedLines), storedLines)
   );
 }
 
-function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
-  if (lineItems.length === 0) return [emptyLine("seed-0")];
-  return lineItems.map((line, i) => ({
-    key: `seed-${i}`,
+const sameLines = (a: EditorLine[], stored: EditorLine[]) =>
+  a === stored ||
+  // A number that can't be used counts as 0, so it could pass for a saved 0.
+  (a.every((line) => !lineProblem(line)) &&
+    JSON.stringify(toSavedLines(a)) === JSON.stringify(toSavedLines(stored)));
+
+/** Without any, there is one blank line to start in, with the id `firstId`. */
+function toEditorLines(lineItems: SavedLine[], firstId: string): EditorLine[] {
+  if (lineItems.length === 0) return [emptyLine(firstId)];
+  return withIds(lineItems).map((line) => ({
+    id: line.id,
     qty: String(line.qty),
     unit: line.unit,
     description: line.description,
@@ -551,6 +596,7 @@ function toSavedLines(lines: EditorLine[]): SavedLine[] {
   return lines
     .filter((line) => !isBlankLine(line))
     .map((line) => ({
+      id: line.id,
       qty: Math.max(Number(line.qty) || 0, 0),
       unit: line.unit,
       description: line.description.trim(),

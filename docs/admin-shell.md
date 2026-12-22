@@ -59,9 +59,11 @@ The structure:
   `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
-  account can't open shows its opening screen instead. Parts its screen does
-  not use, such as a filter it does not have, go from the address. The quote
-  request list drops one that no request has once its requests are loaded. The parameters are read
+  account can't open shows its opening screen instead, and says so. Parts its
+  screen does not use, such as a filter it does not have, go from the address.
+  A quote request's status is free text, so that list waits for its requests and
+  then drops a status that none of them has, except "new" and "archived". The
+  parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
@@ -74,7 +76,7 @@ The structure:
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
-  exist, or that the account can't read, shows "not found" with a way back to
+  exist, or that the account can't read, shows "can't be shown" with a way back to
   its list (`RecordGone`). The two look the same on purpose.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
@@ -85,23 +87,29 @@ The structure:
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   Typing that is undone is not unsaved. If the only thing at risk is a save the
-  server has not answered yet, the question says it is still being sent. A save
+  server has not answered yet, the question says it is still being sent. If more
+  was typed since, or another form is not saved, it says that part is lost. A save
   that lands after its person has left does not pull them to another screen.
-  Archiving a quote request, job, quote, invoice or packing slip with unsaved
-  edits asks too, and "Archive without saving" drops them. Restoring keeps
-  them, so it does not ask. Archiving a customer does not ask and keeps them.
+  Archiving a job, quote, invoice or packing slip with unsaved edits asks too,
+  and "Archive without saving" drops them. While they are still being sent it
+  says that instead. Approving a week makes the same difference. The question
+  goes away if somebody else archives the record first. Restoring keeps edits,
+  so it does not ask. A quote request has none to lose. Archiving a customer
+  does not ask and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet" and to keep the page open, until the server
-  has it. Sending an invite or a sign-in link is not counted. The Time screen
+  has it. On a screen under 500 pixels high only those three words show; a
+  screen reader still gets the rest. Sending an invite or a sign-in link is not counted. The Time screen
   has its own words for a punch, and says only "Adding your location." while a
   location is added. With no connection a change waits only in the open page.
-- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record,
-  customers too, and a void invoice say so over the page, with what to do to
-  change it again. If
+- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
+  a void invoice say so over the page, with what to do to change it again. If
   someone else closes it while you type in it, the notice takes the focus and
   the page shows what was saved. What was typed is kept out of sight until the
-  record is open again, and the notice says so. It also says when the record
-  can be changed again.
+  record is open again, and the notice says so. A status picked but not updated
+  is dropped, and it says that too. It also says when the record can be changed
+  again. An archived customer has the same notice, but stays editable, with the
+  typing in its boxes.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
@@ -133,10 +141,15 @@ The structure:
   When the first click opens a screen with another button in the same spot, the
   second click is dropped, up to a second later. A button marked
   `data-harmless` is let through: it only opens something, or it has an undo.
-- **After a save** the boxes of a quote, invoice, packing slip or customer show
-  what is stored (`changedSince`), except one typed in while it ran. A page left
-  open shows somebody else's later change and does not save over it. Editing a
-  contact sends only the boxes that were changed.
+- **After a save** the boxes of a job, quote, invoice, packing slip, customer or
+  contact show what is stored, except one typed in while it ran. A save sends
+  only what was changed (`changedSince`, `useBoxes`), so a page left open shows
+  somebody else's later change and does not save over it. Lines are compared box
+  by box (`edited-lines.ts`, `convex/lib/mergeLines.ts`): the browser sends its
+  lines and those it started from, and the server puts the difference into the
+  lines stored by then. Two people can change different lines, or different boxes
+  of one line. In the same box, the last save wins. A job or contact form stays
+  open after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left.

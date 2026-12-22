@@ -12,6 +12,22 @@ export function useFocusOnOpen<T extends HTMLElement>() {
   return opened;
 }
 
+/** Whether this can no longer hold the focus. A browser lets go of a hidden or
+ * disabled control only when it next draws the page, so until then it still
+ * counts as focused. */
+export const cannotFocus = (at: Element | null) =>
+  !at?.isConnected ||
+  at === document.body ||
+  at.matches(":disabled") ||
+  at.closest("[hidden]") !== null;
+
+/** For when the page around the focus has changed size: brings what has it
+ * back from behind the bars at the top and bottom (scroll-padding, admin.css). */
+export function keepFocusInView() {
+  const at = document.activeElement;
+  if (at && at !== document.body) at.scrollIntoView({ block: "nearest" });
+}
+
 /** Closes such a form and gives the focus back to the button that opened it,
  * which is drawn again only once the form is gone. `id` is what holds it. */
 export function closeAndFocus(close: () => void, id: string) {

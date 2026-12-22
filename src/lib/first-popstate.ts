@@ -2,8 +2,9 @@ type Listener = (event: PopStateEvent) => void;
 
 let listener: Listener | null = null;
 
-// Browsers call a window's popstate listeners in the order they were added; one
-// for the capture phase does not go first. So this one is added as the module
+// Browsers call a window's popstate listeners in the order they were added. Only
+// some let one for the capture phase go first, so that can't be relied on. So
+// this one is added as the module
 // loads, which `src/instrumentation-client.ts` makes happen before Next.js
 // starts its router and adds its own.
 if (typeof window !== "undefined") {

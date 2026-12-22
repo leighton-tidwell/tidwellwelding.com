@@ -927,8 +927,18 @@ function PersonWeek({
               leaveSafely(approveIt, {
                 only: CORRECTION,
                 words: {
-                  text: "Your correction is not saved. Approve the week without it?",
-                  yes: "Approve without it",
+                  none: {
+                    text: "Your correction is not saved. Approve the week without it?",
+                    yes: "Approve without it",
+                  },
+                  some: {
+                    text: "What you typed last in your correction is not saved, and the rest is still being sent. Approve the week without what is not saved?",
+                    yes: "Approve without it",
+                  },
+                  all: {
+                    text: "Your correction is still being sent. If you approve the week now, check afterwards that it was saved. Approve it anyway?",
+                    yes: "Approve anyway",
+                  },
                 },
               })
             }

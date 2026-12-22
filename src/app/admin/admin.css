@@ -617,6 +617,8 @@
     align-items: stretch;
     gap: 0;
     height: 100dvh;
+    /* In a short window it scrolls by itself, or Sign out is out of reach. */
+    overflow-y: auto;
     padding: var(--adm-space-5) var(--adm-space-4);
     background: var(--adm-rail);
     border-bottom: 0;
@@ -782,10 +784,20 @@
   }
 }
 
-/* Zoomed in or on its side, a phone has no height to spare for it. */
+/* Zoomed in or on its side, a phone has room for its first words only. The
+ * rest is still read out. */
 @media (max-height: 499.98px) {
-  .adm-slow {
-    position: static;
+  .adm-slow p {
+    padding-block: var(--adm-space-1);
+  }
+
+  .adm-slow__more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -794,7 +806,13 @@
   margin-bottom: var(--adm-space-5);
 }
 
-/* Says a record is put away, over its page. */
+/* Says a record is put away, over its page. When the focus goes there, the
+ * record's name stays in view above it. */
+.adm-archived,
+.adm-reopened {
+  scroll-margin-top: 160px;
+}
+
 .adm-archived {
   margin: 0 0 var(--adm-space-5);
   padding: var(--adm-space-3) var(--adm-space-4);
@@ -2159,6 +2177,19 @@
 @media (min-width: 900px) and (min-height: 500px) {
   html:has(.adm-slow p) {
     scroll-padding-top: 96px;
+  }
+}
+
+/* One line of it. */
+@media (max-width: 899.98px) and (max-height: 499.98px) {
+  html:has(.adm-slow p) {
+    scroll-padding-top: 116px;
+  }
+}
+
+@media (min-width: 900px) and (max-height: 499.98px) {
+  html:has(.adm-slow p) {
+    scroll-padding-top: 68px;
   }
 }
 

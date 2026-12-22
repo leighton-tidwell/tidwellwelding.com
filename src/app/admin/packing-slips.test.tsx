@@ -180,6 +180,27 @@ test("a saved slip left open shows a later change, and does not save over it", a
   });
   await save();
   expect(h.update).toHaveBeenLastCalledWith(
-    expect.objectContaining({ customerPo: "PO-3", tracking: "T-1" }),
+    // Only what was typed, so nothing else can be put back.
+    { token: "t", id: "s1", tracking: "T-1" },
   );
+});
+
+test("a line added to a slip and saved blank stays, with the focus in it", async () => {
+  const { rerender } = open(null, {});
+  fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
+  const parts = () => screen.getAllByLabelText(/^Part/);
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  fireEvent.change(parts()[0] as HTMLElement, { target: { value: "P-1" } });
+  const blank = parts()[1] as HTMLElement;
+  blank.focus();
+  await save();
+  const sent = h.update.mock.lastCall?.[0] as { lineItems: object[] };
+  expect(sent.lineItems).toMatchObject([{ partNumber: "P-1" }]);
+  h.slip = { ...SLIP, invoice: null, lineItems: sent.lineItems };
+  rerender(editor({}));
+  expect(parts()).toHaveLength(2);
+  expect(blank).toHaveFocus();
 });

@@ -48,6 +48,15 @@ export function ask(question: Question) {
   ]);
 }
 
+/** What gets the focus back once nothing is over the page, or null when nothing
+ * is. */
+export const focusUnderneath = () => (isAsking() ? asker : null);
+
+/** For when that is gone: gives the focus to this instead. */
+export function returnFocusTo(next: HTMLElement | null) {
+  asker = next;
+}
+
 /** Whether anything is over the page now. */
 export const isAsking = () => waiting.length > 0;
 

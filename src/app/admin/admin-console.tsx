@@ -251,15 +251,23 @@ function Screens({
 
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
+  const refused = picked !== null && !mayOpen(picked, sections, can);
   const view =
-    picked && mayOpen(picked, sections, can)
+    picked && !refused
       ? trimmed(picked, can)
       : ((opening && HOME_OF[opening]) ?? null);
 
+  // The screen shown instead of one that is not for them, until they leave it.
+  const [instead, setInstead] = useState<View | null>(null);
+  if (instead && view && !refused && !sameScreen(instead, view))
+    setInstead(null);
+
   // The address always says what is on screen, so it can be copied from there.
   useEffect(() => {
-    if (view && !sameScreen(picked, view)) settle(view);
-  }, [picked, view, settle]);
+    if (!view || sameScreen(picked, view)) return;
+    if (refused) setInstead(view);
+    settle(view);
+  }, [picked, view, refused, settle]);
 
   /** What a list needs to keep its filter in the address. */
   const filtered = (
@@ -297,6 +305,12 @@ function Screens({
             : view.name
       }
     >
+      {/* Always there, so a screen reader hears the words come. */}
+      <p className={instead ? "adm-archived" : "admin-sr-only"} role="status">
+        {instead
+          ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
+          : null}
+      </p>
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
           An owner or HR can change what this account sees under People.

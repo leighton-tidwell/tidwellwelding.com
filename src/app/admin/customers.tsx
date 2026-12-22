@@ -49,6 +49,7 @@ import {
   sameForm,
   useUnsavedChanges,
 } from "./unsaved-changes";
+import { SAVED_BEFORE, useBoxes } from "./use-boxes";
 import { useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
@@ -461,7 +462,7 @@ function ArchivedNotice({
 }) {
   const [restored] = useReopened(archived);
   const wayBack = canEdit
-    ? "Its details can still be changed. To use it again, press Restore."
+    ? "Its details can still be changed. To use it again, press Restore at the bottom of Details."
     : "Ask someone who can edit it to restore it.";
   return (
     <ClosedNotice closed={archived}>
@@ -553,19 +554,12 @@ function DetailsCard({
     phone: formatPhone(customer.phone ?? ""),
     notes: customer.notes ?? "",
   };
-  // Each box shows the stored value until somebody types in it, so a save from
-  // another screen shows here and is not written over with old text.
-  const [edits, setEdits] = useState<Partial<typeof stored>>({});
-  const form = { ...stored, ...edits };
+  const { form, set: setBox, save: saveBoxes } = useBoxes(stored);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
-  const { markEdited, sendEdits } = useUnsavedChanges({
-    same: sameForm(form, stored),
-  });
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
-    setEdits((prev) => ({ ...prev, [key]: value }));
-    markEdited();
+    setBox(key, value);
     // "Details saved." is no longer true of what is in the boxes.
     setSaid("");
   };
@@ -577,13 +571,20 @@ function DetailsCard({
     if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
     await run(async () => {
-      await sendEdits(() => update({ token, id: customer._id, ...edits }));
-      setEdits((now) => changedSince(now, edits));
-      setSaid("Details saved.");
+      const all = await saveBoxes((edits) =>
+        update({ token, id: customer._id, ...edits }),
+      );
+      setSaid(all ? "Details saved." : SAVED_BEFORE);
     }, "The details were not saved. Try again.");
   };
 
   const active = customer.status === "active";
+  // When somebody else turns the button round, it is a new one, as in
+  // RecordHeader. Their own press keeps it, and the focus with it: the notice
+  // is far up the page, and a screen reader reads it out from there.
+  const [button, setButton] = useState({ active, id: 0 });
+  if (button.active !== active)
+    setButton({ active, id: busy ? button.id : button.id + 1 });
   const changeStatus = async () => {
     setSaid("");
     // The notice over the page says when it is done.
@@ -659,8 +660,7 @@ function DetailsCard({
           Save details
         </Button>
         <Button
-          // A new button each way, as in RecordHeader.
-          key={active ? "archive" : "restore"}
+          key={`status-${button.id}`}
           variant="secondary"
           block
           ariaBusy={busy}
@@ -938,47 +938,45 @@ function ContactEditor({
 }) {
   const update = useMutation(api.customers.updateContact);
   const setBilling = useMutation(api.customers.setBillingContact);
-  const [initial] = useState(() => ({
-    name: contact.name,
-    title: contact.title ?? "",
-    email: contact.email ?? "",
-    phone: formatPhone(contact.phone ?? ""),
-  }));
-  const [form, setForm] = useState(initial);
-  const isBilling = customer.billingContactId === contact._id;
-  // As it was when the form opened, like the boxes. Somebody else changing it
-  // meanwhile is not a change made here.
-  const [wasBilling] = useState(isBilling);
-  const [billing, setBillingBox] = useState(wasBilling);
+  const {
+    form,
+    set,
+    save: saveBoxes,
+    leaveForm,
+  } = useBoxes(
+    {
+      name: contact.name,
+      title: contact.title ?? "",
+      email: contact.email ?? "",
+      phone: formatPhone(contact.phone ?? ""),
+      billing: customer.billingContactId === contact._id,
+    },
+    CONTACT_EDIT,
+  );
+  const { billing, ...person } = form;
   const { busy, error, run } = useWork();
+  const [said, setSaid] = useState("");
   const gate = useDateGate();
-  const nameCheck = contactCheck(`edit-contact-${contact._id}`, form);
-  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
-    id: CONTACT_EDIT,
-    same: sameForm(form, initial) && billing === wasBilling,
-  });
+  const nameCheck = contactCheck(`edit-contact-${contact._id}`, person);
   const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
     if (!gate.ready([nameCheck])) return;
     await run(async () => {
-      await sendEdits(async () => {
-        // Only the boxes changed here, so it can't undo what somebody else saved.
-        await update({
+      const all = await saveBoxes(async ({ billing: tick, ...boxes }) => {
+        await update({ token, id: contact._id, ...boxes });
+        if (tick === undefined) return;
+        await setBilling({
           token,
-          id: contact._id,
-          ...changedSince(form, initial),
+          customerId: customer._id,
+          // Taking the tick off must not remove somebody else picked meanwhile.
+          ...(tick
+            ? { contactId: contact._id }
+            : { contactId: null, was: contact._id }),
         });
-        // Taking the tick off must not remove somebody else picked meanwhile.
-        if (billing !== wasBilling && (billing || isBilling)) {
-          await setBilling({
-            token,
-            customerId: customer._id,
-            contactId: billing ? contact._id : null,
-          });
-        }
       });
-      onDone();
+      if (all) onDone();
+      else setSaid(SAVED_BEFORE);
     }, "The contact was not saved. Try again.");
   };
 
@@ -997,10 +995,11 @@ function ContactEditor({
       <PersonFields
         id={`edit-contact-${contact._id}`}
         nameProblem={gate.attempt > 0 ? nameCheck.problem : null}
-        value={form}
-        onChange={(person) => {
-          setForm(person);
-          markEdited();
+        value={person}
+        onChange={(next) => {
+          for (const [box, value] of Object.entries(changedSince(next, person)))
+            set(box as keyof typeof next, value);
+          setSaid("");
         }}
       />
       {contact.active ? (
@@ -1008,8 +1007,8 @@ function ContactEditor({
           label="Send invoices to this person"
           checked={billing}
           onChange={(checked) => {
-            setBillingBox(checked);
-            markEdited();
+            set("billing", checked);
+            setSaid("");
           }}
         />
       ) : null}
@@ -1029,6 +1028,9 @@ function ContactEditor({
           Cancel
         </Button>
       </div>
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+        {said}
+      </p>
       <FormError text={error} />
     </form>
   );

@@ -18,16 +18,27 @@ const unsaved = new Set<symbol>();
 /** Those of them with a save on its way that has every edit in it. */
 const sending = new Set<symbol>();
 
-const NOT_SAVED = {
-  text: "Your changes are not saved. Leave without saving them?",
-  yes: "Leave without saving",
-  no: "Keep editing",
-};
+/** Those with any save on its way. More may have been typed since. */
+const saving = new Set<symbol>();
+
+/** How much of what leaving would lose is on its way: nothing, some or all. */
+type OnTheirWay = "none" | "some" | "all";
+type Words = Record<OnTheirWay, { text: string; yes: string }>;
+
 /** Leaving does not call a save back, and nothing is left to say if it fails. */
-const STILL_SENDING = {
-  text: "Your changes are still being sent. If you leave now, they may still be saved, but you won't be told if they are not. Leave anyway?",
-  yes: "Leave anyway",
-  no: "Stay here",
+const LEAVE: Words = {
+  none: {
+    text: "Your changes are not saved. Leave without saving them?",
+    yes: "Leave without saving",
+  },
+  some: {
+    text: "Some of your changes are not saved, and others are still being sent. If you leave now, what you typed last is lost. What is being sent may still be saved, but you won't be told if it is not. Leave anyway?",
+    yes: "Leave anyway",
+  },
+  all: {
+    text: "Your changes are still being sent. If you leave now, they may still be saved, but you won't be told if they are not. Leave anyway?",
+    yes: "Leave anyway",
+  },
 };
 
 /** Whether leaving now would lose edits. With a form, only that one is about to
@@ -36,9 +47,12 @@ export function hasUnsaved(only?: symbol): boolean {
   return only ? unsaved.has(only) : unsaved.size > 0;
 }
 
-/** Whether all the edits that leaving now would lose are on their way. */
-const allSending = (only?: symbol) =>
-  only ? sending.has(only) : [...unsaved].every((form) => sending.has(form));
+/** How much of what leaving now would lose is on its way. */
+function onTheirWay(only?: symbol): OnTheirWay {
+  const forms = only ? [only] : [...unsaved];
+  if (forms.every((form) => sending.has(form))) return "all";
+  return forms.some((form) => saving.has(form)) ? "some" : "none";
+}
 
 /** Runs `leave`, at once if no edits are lost by it, else after asking.
  * `words` is for a step that does more than leave the form, and `stay` runs
@@ -47,12 +61,12 @@ export function leaveSafely(
   leave: () => void,
   {
     only,
-    words,
+    words = LEAVE,
     stay,
     stillLeaving = () => true,
   }: {
     only?: symbol;
-    words?: { text: string; yes: string };
+    words?: Words;
     stay?: () => void;
     stillLeaving?: () => boolean;
   } = {},
@@ -61,16 +75,16 @@ export function leaveSafely(
     leave();
     return;
   }
-  const onTheirWay = allSending(only);
+  const asked = onTheirWay(only);
   ask({
-    ...(onTheirWay ? STILL_SENDING : NOT_SAVED),
-    ...words,
+    ...words[asked],
+    no: asked === "none" ? "Keep editing" : "Stay here",
     onYes: leave,
     onNo: stay,
     // A save that failed meanwhile makes the question a different one. It goes
     // away, so the form can say what went wrong.
     holds: () =>
-      hasUnsaved(only) && allSending(only) === onTheirWay && stillLeaving(),
+      hasUnsaved(only) && onTheirWay(only) === asked && stillLeaving(),
   });
 }
 
@@ -227,8 +241,8 @@ export function sameForm<T extends Record<string, string | boolean>>(
 
 /** The boxes that differ from an earlier copy of the form. After a save, with
  * what was sent as that copy, only what was typed meanwhile is left. The other
- * boxes show the stored value again, so a later save can't put back what
- * somebody else has changed since. */
+ * boxes show the stored value again. Lines are compared one by one instead, in
+ * `edited-lines.ts`. */
 export function changedSince<T extends object>(now: T, then: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(now).filter(
@@ -284,6 +298,7 @@ export function useUnsavedChanges({
       const at = edits.current;
       running.current += 1;
       sending.add(form);
+      saving.add(form);
       setSends(running.current);
       try {
         const result = await save();
@@ -291,7 +306,10 @@ export function useUnsavedChanges({
         return result;
       } finally {
         running.current -= 1;
-        if (running.current === 0) sending.delete(form);
+        if (running.current === 0) {
+          sending.delete(form);
+          saving.delete(form);
+        }
         setSends(running.current);
         pendingChanged();
       }
@@ -317,6 +335,7 @@ export function useUnsavedChanges({
       window.removeEventListener("beforeunload", onUnload);
       unsaved.delete(form);
       sending.delete(form);
+      saving.delete(form);
       pendingChanged();
     };
   }, [form]);
@@ -327,5 +346,13 @@ export function useUnsavedChanges({
     [form],
   );
 
-  return { saved, markEdited, sendEdits, dropEdits, leaveForm };
+  return {
+    saved,
+    /** Whether a save runs now. */
+    sending: sends > 0,
+    markEdited,
+    sendEdits,
+    dropEdits,
+    leaveForm,
+  };
 }

@@ -267,14 +267,17 @@ test("leaving while a save runs says so, and asks anew once it failed", async ()
   expect(leave).toHaveBeenCalledTimes(1);
 });
 
-test("typing on while a save runs gets the plain question", () => {
+test("typing on while a save runs says that only some of it is on its way", () => {
   render(<Questions />);
   const form = renderHook(() => useUnsavedChanges());
   act(() => form.result.current.markEdited());
   act(() => void form.result.current.sendEdits(pendingSave().save));
   act(() => form.result.current.markEdited());
   act(() => leaveSafely(() => {}));
-  answer("Keep editing");
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Some of your changes are not saved, and others are still being sent/,
+  );
+  answer("Stay here");
 });
 
 test("undoing the typing leaves nothing to ask about, except while a save runs", async () => {

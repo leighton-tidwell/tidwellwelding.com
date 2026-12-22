@@ -29,6 +29,9 @@ HTMLDialogElement.prototype.close = function close(value = "") {
   setTimeout(() => this.dispatchEvent(new Event("close")));
 };
 
+// jsdom has no layout, so nothing to scroll.
+Element.prototype.scrollIntoView = () => {};
+
 // jsdom does not implement IntersectionObserver.
 class MockIntersectionObserver implements IntersectionObserver {
   readonly root: Element | Document | null = null;

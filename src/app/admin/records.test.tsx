@@ -287,7 +287,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
     />,
   );
   expect(
-    screen.getByRole("heading", { level: 1, name: "Job not found" }),
+    screen.getByRole("heading", { level: 1, name: "This job can't be shown" }),
   ).toBeInTheDocument();
   expect(screen.getByText("This job can't be shown")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "All jobs" }));
@@ -545,9 +545,43 @@ test("a saved invoice left open shows a later change, and does not save over it"
     target: { value: "PO-1" },
   });
   await save();
-  expect(h.sent.at(-1)?.[1]).toMatchObject({
+  // Only what was typed, so nothing else can be put back.
+  expect(h.sent.at(-1)?.[1]).toEqual({
+    token: "t",
+    id: "d1",
     customerPo: "PO-1",
-    lineItems: [{ rateCents: 3000 }],
+  });
+});
+
+test("a line somebody else adds to an open invoice shows beside the one being changed", async () => {
+  const line = (id: string, description: string) => ({
+    id,
+    qty: 1,
+    unit: "ea",
+    description,
+    rateCents: 1000,
+    taxable: false,
+  });
+  const was = [line("a", "Post")];
+  const { rerender } = render(invoice({ lineItems: was }));
+  const texts = () =>
+    screen
+      .getAllByLabelText(/^Description/)
+      .map((box) => (box as HTMLTextAreaElement).value);
+  const post = screen.getByLabelText(/^Description/);
+  post.focus();
+  fireEvent.change(post, { target: { value: "Post, tall" } });
+  const theirs = [line("a", "Post"), line("b", "Rail")];
+  rerender(invoice({ lineItems: theirs }));
+  expect(texts()).toEqual(["Post, tall", "Rail"]);
+  expect(post).toHaveFocus();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  // With what they were changed from, so the server can tell what was changed.
+  expect(h.sent.at(-1)?.[1]).toMatchObject({
+    lineItems: [{ description: "Post, tall" }, { description: "Rail" }],
+    linesWere: [{ description: "Post" }, { description: "Rail" }],
   });
 });
 
@@ -587,11 +621,22 @@ test("leaving while a status is being sent does not call it unsaved", () => {
 });
 
 test.each([
-  ["keeps", "p1", null],
-  ["does not remove", "p2", "p1"],
+  ["keeps", "p1", null, []],
+  // The server leaves it alone when it is no longer `was`.
+  [
+    "does not remove",
+    "p2",
+    "p1",
+    [
+      [
+        "customers:setBillingContact",
+        { token: "t", customerId: "c1", contactId: null, was: "p1" },
+      ],
+    ],
+  ],
 ])(
   "saving a contact %s the billing contact somebody else picked meanwhile",
-  async (_, picked, before) => {
+  async (_, picked, before, also) => {
     const page = (billingContactId: string | null, title: string) => {
       h.data = {
         "customers:get": {
@@ -634,6 +679,182 @@ test.each([
         "customers:updateContact",
         { token: "t", id: "p1", name: "Jo Reyes-Lane" },
       ],
+      ...also,
     ]);
   },
 );
+
+/** A save that waits until it is told to end. */
+function holdSaves() {
+  let done = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      done = resolve;
+    });
+  return () => act(async () => done());
+}
+
+const type = (box: HTMLElement, value: string) =>
+  fireEvent.change(box, { target: { value } });
+
+test("the form for a job stays open for what is typed while it saves", async () => {
+  const page = (title: string) => {
+    h.data = {
+      "jobs:get": {
+        job: { _id: "j1", number: "TSWS-J-1", title, status: "lead" },
+        can: { edit: true },
+        contact: { name: "Jo Reyes" },
+        contacts: [],
+        crew: [],
+        pastCrew: [],
+        contactHistory: [],
+        packingSlips: [],
+      },
+    };
+    return (
+      <JobDetail
+        token="t"
+        id={"j1" as Id<"jobs">}
+        canArchive
+        onBack={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+        onOpenRequest={nothing}
+        onOpenQuote={nothing}
+        onOpenCustomer={nothing}
+      />
+    );
+  };
+  const { rerender } = render(page("Gate"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit job" }));
+  const title = screen.getByLabelText(/^Title/);
+  const press = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+
+  const end = holdSaves();
+  type(title, "Gate, wide");
+  press();
+  type(title, "Gate, wide and tall");
+  rerender(page("Gate, wide"));
+  await end();
+  expect(title).toHaveValue("Gate, wide and tall");
+  expect(screen.getByText(/^Saved, but not what you typed/)).toBeVisible();
+
+  // Somebody else's change says so, and can be taken instead.
+  rerender(page("Fence"));
+  expect(screen.getByText(/^This job changed while/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Drop my edits" }));
+  expect(hasUnsaved()).toBe(false);
+});
+
+/** A customer with one contact. */
+const customerPage = (over: object, contact: object = {}) => {
+  h.data = {
+    "customers:get": {
+      customer: {
+        _id: "c1",
+        kind: "company",
+        name: "Example Mill",
+        status: "active",
+        ...over,
+      },
+      contacts: [{ _id: "p1", name: "Jo Reyes", active: true, ...contact }],
+      history: [],
+      jobs: [],
+      quotes: [],
+      invoices: [],
+      packingSlips: [],
+    },
+  };
+  return (
+    <CustomerDetail
+      token="t"
+      id={"c1" as Id<"customers">}
+      canEdit
+      onBack={nothing}
+      onOpenJob={nothing}
+      onOpenQuote={nothing}
+      onOpenInvoice={nothing}
+      onOpenSlip={nothing}
+    />
+  );
+};
+
+test("a contact's form stays open for what is typed while it saves", async () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  const name = form.getByLabelText(/^(Contact|Full) name|^Name/);
+  const press = () =>
+    fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+  const end = holdSaves();
+  type(name, "Jo Reyes-Lane");
+  press();
+  type(name, "Jo R. Lane");
+  rerender(customerPage({}, { name: "Jo Reyes-Lane" }));
+  await end();
+  expect(name).toHaveValue("Jo R. Lane");
+  expect(form.getByText(/^Saved, but not what you typed/)).toHaveRole("status");
+});
+
+test("a contact's name put back after half a save is sent again", async () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  const name = form.getByLabelText(/^(Contact|Full) name|^Name/);
+  const press = () =>
+    act(async () => {
+      fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+    });
+  type(name, "Wrong Name");
+  fireEvent.click(form.getByRole("checkbox"));
+  // The name goes through, and then the billing tick does not.
+  h.answer = async () => {
+    if (h.sent.length > 1) throw new Error("offline");
+  };
+  await press();
+  rerender(customerPage({}, { name: "Wrong Name" }));
+  h.answer = async () => {};
+  type(name, "Jo Reyes");
+  await press();
+  expect(h.sent.slice(2)).toMatchObject([
+    ["customers:updateContact", { name: "Jo Reyes" }],
+    ["customers:setBillingContact", { contactId: "p1" }],
+  ]);
+});
+
+test("a customer's details do not say saved about what was typed since", async () => {
+  render(customerPage({ name: "Example Mill" }));
+  const name = screen.getByLabelText(/^(Company|Customer) name|^Name/);
+  const press = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Save (details|customer)/ }),
+    );
+  const end = holdSaves();
+  type(name, "Example Mill 2");
+  press();
+  type(name, "Example Mill 23");
+  await end();
+  expect(screen.getByText(/^Saved, but not what you typed/)).toBeVisible();
+  expect(screen.queryByText("Details saved.")).toBeNull();
+});
+
+test("archiving a customer yourself keeps the focus on the button", async () => {
+  const { rerender } = render(customerPage({}));
+  const button = screen.getByRole("button", { name: "Archive" });
+  button.focus();
+  const end = holdSaves();
+  fireEvent.click(button);
+  rerender(customerPage({ status: "archived" }));
+  await end();
+  expect(screen.getByRole("button", { name: "Restore" })).toHaveFocus();
+});
+
+test("a status picked on an invoice somebody else archives is said to be lost", () => {
+  const { rerender } = render(invoice({}));
+  type(screen.getByLabelText("Status"), "sent");
+  rerender(invoice({ archivedAt: DAY }));
+  expect(screen.getByText(/^This invoice is archived/)).toHaveTextContent(
+    "The status you picked was not updated.",
+  );
+});

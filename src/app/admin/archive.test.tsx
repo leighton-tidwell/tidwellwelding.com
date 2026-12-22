@@ -161,6 +161,36 @@ test("archiving without saving drops the typing, but not when it failed", async 
   expect(h.sent).toEqual([{ token: "t", record, archived: true }]);
 });
 
+test("archiving while a save runs does not call its changes unsaved", async () => {
+  render(header(false));
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(() => void form.result.current.sendEdits(() => new Promise(() => {})));
+  fireEvent.click(button("Archive") as HTMLElement);
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Changes to this quote are still being sent/,
+  );
+  fireEvent.click(button("Stay here") as HTMLElement);
+
+  act(() => form.result.current.markEdited());
+  fireEvent.click(button("Archive") as HTMLElement);
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Some changes to this quote are not saved/,
+  );
+});
+
+test("the question about archiving goes when somebody else archives it, and the notice gets the focus", () => {
+  const { rerender } = render(header(false));
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  (button("Archive") as HTMLElement).focus();
+  fireEvent.click(button("Archive") as HTMLElement);
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  rerender(header(true));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
+});
+
 test("one that failed says so", async () => {
   h.failure = new Error("offline");
   render(header(false));
@@ -176,7 +206,7 @@ test("the notice says where unsaved typing went when someone else archives it", 
   act(() => form.result.current.markEdited());
   rerender(header(true));
   expect(screen.getByText(/^This quote is archived/)).toHaveTextContent(
-    /What you typed is not saved. It comes back here/,
+    /What you typed is not saved, .* it comes back/,
   );
   form.unmount();
   rerender(header(true));

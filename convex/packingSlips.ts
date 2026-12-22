@@ -18,14 +18,9 @@ import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import { loadVisibleJob } from "./lib/jobs";
+import { slipLineValidator } from "./lib/lineItems";
+import { linesToStore } from "./lib/mergeLines";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
-
-const lineItemValidator = v.object({
-  partNumber: v.string(),
-  description: v.string(),
-  qty: v.number(),
-  unit: v.string(),
-});
 
 /** Writing slips takes seeing them all, as reading one does. */
 async function requireSlipWrite(ctx: MutationCtx, token: string) {
@@ -128,10 +123,12 @@ export const update = mutation({
     shippedVia: v.optional(v.string()),
     tracking: v.optional(v.string()),
     packages: v.optional(v.string()),
-    lineItems: v.optional(v.array(lineItemValidator)),
+    lineItems: v.optional(v.array(slipLineValidator)),
+    /** The lines as they were before they were changed. */
+    linesWere: v.optional(v.array(slipLineValidator)),
     notes: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, ...fields }) => {
+  handler: async (ctx, { token, id, linesWere, ...fields }) => {
     await requireSlipWrite(ctx, token);
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
@@ -149,7 +146,19 @@ export const update = mutation({
         throw new Error(`Line quantity must be zero or more, got ${line.qty}`);
       }
     }
-    await ctx.db.patch(id, { ...fields, updatedAt: Date.now() });
+    await ctx.db.patch(id, {
+      ...fields,
+      ...(fields.lineItems
+        ? {
+            lineItems: linesToStore(
+              slip.lineItems,
+              fields.lineItems,
+              linesWere,
+            ),
+          }
+        : {}),
+      updatedAt: Date.now(),
+    });
   },
 });
 

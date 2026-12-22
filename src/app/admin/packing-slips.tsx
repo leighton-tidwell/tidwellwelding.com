@@ -7,13 +7,20 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { dayProblem } from "../../../convex/lib/dates";
+import { withIds } from "../../../convex/lib/mergeLines";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import { RecordForms, RecordHeader } from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
+import {
+  changeLines,
+  type EditedLines,
+  linesAfterSave,
+  shownLines,
+} from "./edited-lines";
 import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
-import { newLineKey, useRemovedLines } from "./removed-lines";
+import { newLineId, useRemovedLines } from "./removed-lines";
 import {
   countOf,
   countShown,
@@ -30,14 +37,14 @@ import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type SlipLine = {
-  key: string;
+  id: string;
   partNumber: string;
   description: string;
   qty: string;
   unit: string;
 };
 
-const qtyId = (line: SlipLine) => `slip-qty-${line.key}`;
+const qtyId = (line: SlipLine) => `slip-qty-${line.id}`;
 
 /** A row with neither a part number nor words is a blank, and is not saved. */
 const isBlankLine = (line: SlipLine) =>
@@ -50,8 +57,8 @@ function qtyProblem(line: SlipLine): string | null {
     : "Enter a quantity of zero or more.";
 }
 
-const emptySlipLine = (key: string): SlipLine => ({
-  key,
+const emptySlipLine = (id: string): SlipLine => ({
+  id,
   partNumber: "",
   description: "",
   qty: "",
@@ -70,8 +77,13 @@ type Form = {
   notes: string;
   lines: SlipLine[];
 };
+type Boxes = Omit<Form, "lines">;
 
-function formFrom(slip: Doc<"packingSlips">): Form {
+/** What was typed and is not saved yet, without the boxes left alone. */
+type Edits = Partial<Boxes> & { lines?: EditedLines<SlipLine> };
+
+/** Without lines, there is one blank one to start in, with the id `firstId`. */
+function formFrom(slip: Doc<"packingSlips">, firstId: string): Form {
   return {
     shipToName: slip.shipToName,
     shipToAddress: slip.shipToAddress ?? "",
@@ -84,14 +96,14 @@ function formFrom(slip: Doc<"packingSlips">): Form {
     notes: slip.notes ?? "",
     lines:
       slip.lineItems.length > 0
-        ? slip.lineItems.map((line, i) => ({
-            key: `seed-${i}`,
+        ? withIds(slip.lineItems).map((line) => ({
+            id: line.id,
             partNumber: line.partNumber,
             description: line.description,
             qty: String(line.qty),
             unit: line.unit,
           }))
-        : [emptySlipLine("seed-0")],
+        : [emptySlipLine(firstId)],
   };
 }
 
@@ -100,21 +112,33 @@ const savedLines = (lines: SlipLine[]) =>
   lines
     .filter((line) => !isBlankLine(line))
     .map((line) => ({
+      id: line.id,
       partNumber: line.partNumber.trim(),
       description: line.description.trim(),
       qty: Number(line.qty) || 0,
       unit: line.unit.trim(),
     }));
 
+const sameLines = (a: SlipLine[], stored: SlipLine[]) =>
+  a === stored ||
+  // A number that can't be used counts as 0, so it could pass for a saved 0.
+  (a.every((line) => !qtyProblem(line)) &&
+    JSON.stringify(savedLines(a)) === JSON.stringify(savedLines(stored)));
+
+/** The form with what was typed in it. */
+function withEdits(stored: Form, { lines, ...boxes }: Edits): Form {
+  return {
+    ...stored,
+    ...boxes,
+    lines: shownLines(lines, stored.lines),
+  };
+}
+
 /** Whether what was typed comes down to what is saved. */
-function matches({ lines, ...boxes }: Form, slip: Doc<"packingSlips">) {
-  const { lines: stored, ...rest } = formFrom(slip);
-  return (
-    sameForm(boxes, rest) &&
-    // A number that can't be used counts as 0, so it could pass for a saved 0.
-    lines.every((line) => !qtyProblem(line)) &&
-    JSON.stringify(savedLines(lines)) === JSON.stringify(savedLines(stored))
-  );
+function matches(form: Form, stored: Form) {
+  const { lines, ...boxes } = form;
+  const { lines: storedLines, ...rest } = stored;
+  return sameForm(boxes, rest) && sameLines(lines, storedLines);
 }
 
 export function PackingSlipList({
@@ -299,20 +323,26 @@ export function PackingSlipEditor({
   const makeInvoice = useMutation(api.invoices.createFromPackingSlip);
 
   // Each box shows the saved value until somebody types, like the invoice.
-  const [typed, setTyped] = useState<Partial<Form>>({});
-  const { saved, markEdited, sendEdits, dropEdits } = useUnsavedChanges({
-    same: !!slip && matches({ ...formFrom(slip), ...typed }, slip),
-  });
+  const [typed, setTyped] = useState<Edits>({});
+  const [firstId] = useState(newLineId);
+  const stored = useMemo(
+    () => (slip ? formFrom(slip, firstId) : null),
+    [slip, firstId],
+  );
+  const { saved, sending, markEdited, sendEdits, dropEdits } =
+    useUnsavedChanges({
+      same: !!stored && matches(withEdits(stored, typed), stored),
+    });
   const { busy, error, run } = useWork();
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
-  const form = slip ? { ...formFrom(slip), ...(archived ? {} : typed) } : null;
+  const form = stored && withEdits(stored, archived ? {} : typed);
 
   // The ship date is checked once it is changed. One saved before the rules
   // existed is left alone and not sent, so it cannot block the rest.
   const shipDateChanged =
-    !!form && !!slip && form.shipDate !== toDateInputValue(slip.shippedAt);
+    !!form && !!stored && form.shipDate !== stored.shipDate;
   const shipDateProblem =
     form && shipDateChanged
       ? dayProblem(form.shipDate, { required: true })
@@ -327,54 +357,63 @@ export function PackingSlipEditor({
       })),
     ]);
 
-  // Works on what the change before it left, not on what was last drawn, so
-  // two quick presses both count.
-  const change = (next: (form: Form) => Partial<Form>) => {
-    if (!slip) return;
-    setTyped((now) => ({ ...now, ...next({ ...formFrom(slip), ...now }) }));
+  const set = (box: keyof Boxes) => (value: string) => {
+    // Typed back to what is stored, it is no edit. While a save runs, though,
+    // what is stored is about to change.
+    const back = value === stored?.[box] && !sending;
+    setTyped((now) => {
+      const { [box]: _, ...rest } = now;
+      return back ? rest : { ...rest, [box]: value };
+    });
     markEdited();
   };
-  const set = (patch: Partial<Form>) => change(() => patch);
-  const setLine = (key: string, patch: Partial<SlipLine>) =>
-    change(({ lines }) => ({
-      lines: lines.map((line) =>
-        line.key === key ? { ...line, ...patch } : line,
-      ),
+  // Works on what the change before it left, not on what was last drawn, so
+  // two quick presses both count.
+  const changeAll = (next: (lines: SlipLine[]) => SlipLine[]) => {
+    if (!stored) return;
+    setTyped((now) => ({
+      ...now,
+      lines: changeLines(now.lines, stored.lines, next),
     }));
-  const { remove, list, note } = useRemovedLines<SlipLine>((next) =>
-    change(({ lines }) => ({ lines: next(lines) })),
-  );
+    markEdited();
+  };
+  const setLine = (id: string, patch: Partial<SlipLine>) =>
+    changeAll((lines) =>
+      lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
+    );
+  const { remove, list, note } = useRemovedLines<SlipLine>(changeAll);
 
   const save = useCallback(async () => {
-    if (!form) return;
-    const shippedAt = fromDateInputValue(form.shipDate);
-    await sendEdits(() =>
-      update({
-        token,
-        id,
-        shipToName: form.shipToName.trim(),
-        shipToAddress: form.shipToAddress.trim(),
-        ...(shipDateChanged && shippedAt !== null ? { shippedAt } : {}),
-        customerPo: form.customerPo.trim(),
-        jobProject: form.jobProject.trim(),
-        shippedVia: form.shippedVia.trim(),
-        tracking: form.tracking.trim(),
-        packages: form.packages.trim(),
-        // Untouched notes stay as stored, so a note saved before the box had a
-        // limit cannot block saving the rest of the slip.
-        ...(form.notes === (slip?.notes ?? "")
-          ? {}
-          : { notes: form.notes.trim() }),
-        lineItems: savedLines(form.lines),
-      }),
-    );
-    setTyped((now) => changedSince(now, typed));
-  }, [sendEdits, form, typed, slip, update, token, id, shipDateChanged]);
+    if (!form || !stored) return;
+    const { lines: _, shipDate: _day, ...boxes } = typed;
+    // Only what was changed: the rest could put back what somebody else has
+    // changed since.
+    const patch = {
+      ...Object.fromEntries(
+        Object.entries(boxes).map(([box, value]) => [box, value.trim()]),
+      ),
+      ...(shipDateChanged
+        ? { shippedAt: fromDateInputValue(form.shipDate) ?? undefined }
+        : {}),
+      ...(sameLines(form.lines, stored.lines)
+        ? {}
+        : {
+            lineItems: savedLines(form.lines),
+            linesWere: savedLines(stored.lines),
+          }),
+    };
+    if (Object.keys(patch).length === 0) return;
+    await sendEdits(() => update({ token, id, ...patch }));
+    setTyped((now) => ({
+      ...changedSince(now, typed),
+      lines: linesAfterSave(now.lines, typed.lines, form.lines, isBlankLine),
+    }));
+  }, [sendEdits, form, stored, typed, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
-    if (canEdit && !archived) await save();
+    if (!saved && canEdit && !archived) await save();
     return await generatePdf({ token, id });
-  }, [canEdit, archived, save, generatePdf, token, id]);
+  }, [saved, canEdit, archived, save, generatePdf, token, id]);
 
   if (slip === undefined || (slip && !form)) return <LoadingState rows={5} />;
   if (slip === null || !form)
@@ -384,7 +423,7 @@ export function PackingSlipEditor({
   const notSaved = "The packing slip was not saved. Try again.";
   const field = (
     label: string,
-    key: keyof Omit<Form, "lines">,
+    key: keyof Boxes,
     { hint, className }: { hint?: string; className?: string } = {},
   ) => (
     <Input
@@ -392,7 +431,7 @@ export function PackingSlipEditor({
       label={label}
       hint={hint}
       value={form[key]}
-      onChange={(value) => set({ [key]: value })}
+      onChange={set(key)}
     />
   );
 
@@ -465,7 +504,7 @@ export function PackingSlipEditor({
                     id="slip-ship-date"
                     label="Ship date"
                     value={form.shipDate}
-                    onChange={(value) => set({ shipDate: value })}
+                    onChange={set("shipDate")}
                     problem={shipDateProblem}
                     reveal={dates.attempt}
                   />
@@ -483,7 +522,7 @@ export function PackingSlipEditor({
                   {form.lines.map((line, index) => (
                     // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
                     <div
-                      key={line.key}
+                      key={line.id}
                       role="group"
                       tabIndex={-1}
                       aria-label={`Line item ${index + 1}`}
@@ -495,7 +534,7 @@ export function PackingSlipEditor({
                           className="admin-slip-part"
                           value={line.partNumber}
                           onChange={(value) =>
-                            setLine(line.key, { partNumber: value })
+                            setLine(line.id, { partNumber: value })
                           }
                         />
                         <Input
@@ -503,7 +542,7 @@ export function PackingSlipEditor({
                           className="admin-slip-desc"
                           value={line.description}
                           onChange={(value) =>
-                            setLine(line.key, { description: value })
+                            setLine(line.id, { description: value })
                           }
                         />
                         <Input
@@ -517,16 +556,14 @@ export function PackingSlipEditor({
                           className="admin-slip-qty"
                           value={line.qty}
                           inputMode="decimal"
-                          onChange={(value) =>
-                            setLine(line.key, { qty: value })
-                          }
+                          onChange={(value) => setLine(line.id, { qty: value })}
                         />
                         <Input
                           label="Unit"
                           className="admin-slip-uom"
                           value={line.unit}
                           onChange={(value) =>
-                            setLine(line.key, { unit: value })
+                            setLine(line.id, { unit: value })
                           }
                         />
                       </div>
@@ -551,9 +588,10 @@ export function PackingSlipEditor({
                       <Button
                         variant="secondary"
                         onClick={() =>
-                          change(({ lines }) => ({
-                            lines: [...lines, emptySlipLine(newLineKey())],
-                          }))
+                          changeAll((lines) => [
+                            ...lines,
+                            emptySlipLine(newLineId()),
+                          ])
                         }
                       >
                         <Icon name="plus" /> Add line
@@ -569,7 +607,7 @@ export function PackingSlipEditor({
                   label="Notes / instructions"
                   box={PACKING_SLIP_NOTES}
                   value={form.notes}
-                  onChange={(value) => set({ notes: value })}
+                  onChange={set("notes")}
                 />
               </div>
             </RecordForms>
@@ -604,7 +642,7 @@ export function PackingSlipEditor({
                   onClick={() => {
                     if (!ready()) return;
                     void run(async () => {
-                      if (canEdit) await save();
+                      if (!saved && canEdit) await save();
                       const made = await makeInvoice({
                         token,
                         packingSlipId: id,
@@ -617,7 +655,11 @@ export function PackingSlipEditor({
                 </Button>
               ) : null}
               <span role="status" className="admin-sr-only">
-                {busy ? "Working…" : saved ? "All changes are saved" : null}
+                {busy
+                  ? "Working…"
+                  : saved && !archived
+                    ? "All changes are saved"
+                    : null}
               </span>
               {error ? (
                 <p className="admin-gate__error" role="alert">

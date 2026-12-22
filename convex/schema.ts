@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
-import { lineItemValidator } from "./lib/lineItems";
+import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 
@@ -433,14 +433,7 @@ export default defineSchema({
     shippedVia: v.optional(v.string()),
     tracking: v.optional(v.string()),
     packages: v.optional(v.string()),
-    lineItems: v.array(
-      v.object({
-        partNumber: v.string(),
-        description: v.string(),
-        qty: v.number(),
-        unit: v.string(),
-      }),
-    ),
+    lineItems: v.array(slipLineValidator),
     notes: v.optional(v.string()),
     pdfStorageId: v.optional(v.id("_storage")),
     createdAt: v.number(),

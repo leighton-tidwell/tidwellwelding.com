@@ -14,7 +14,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 
 const LINE = (over: Partial<EditorLine> = {}): EditorLine => ({
-  key: "k1",
+  id: "k1",
   qty: "1",
   unit: "ea",
   description: "Ranch gate",
@@ -45,7 +45,7 @@ function setup(
 function Form() {
   const [lines, setLines] = useState(
     ["First", "Second", "Third"].map((description) =>
-      LINE({ key: description, description }),
+      LINE({ id: description, description }),
     ),
   );
   return <LineItemEditor lines={lines} onChange={setLines} laborRate={175} />;
@@ -92,9 +92,9 @@ describe("LineItemEditor — adding and removing work", () => {
 
   test("removing a line drops the one that was clicked, not the last one", async () => {
     const lines = [
-      LINE({ key: "a", description: "First" }),
-      LINE({ key: "b", description: "Second" }),
-      LINE({ key: "c", description: "Third" }),
+      LINE({ id: "a", description: "First" }),
+      LINE({ id: "b", description: "Second" }),
+      LINE({ id: "c", description: "Third" }),
     ];
     const { lastChange, user } = setup(lines);
 
@@ -104,7 +104,7 @@ describe("LineItemEditor — adding and removing work", () => {
   });
 
   test("removing a line says which one went", async () => {
-    const { user } = setup([LINE(), LINE({ key: "k2" })]);
+    const { user } = setup([LINE(), LINE({ id: "k2" })]);
     await user.click(row(1).getByRole("button", { name: /remove/i }));
     expect(screen.getByText("Removed line 2: Ranch gate.")).toHaveRole(
       "status",
@@ -167,8 +167,8 @@ describe("LineItemEditor — the hourly rate prefill", () => {
     // Eric negotiated $200/hr on this job; the second labour line should
     // follow what he just typed, not the shop default.
     const { lastChange, user } = setup([
-      LINE({ key: "a", unit: "hr", rate: "200" }),
-      LINE({ key: "b", unit: "ea", rate: "" }),
+      LINE({ id: "a", unit: "hr", rate: "200" }),
+      LINE({ id: "b", unit: "ea", rate: "" }),
     ]);
 
     await user.selectOptions(row(1).getByLabelText(/unit/i), "hr");
@@ -189,7 +189,7 @@ describe("LineItemEditor — the hourly rate prefill", () => {
 
 describe("LineItemEditor — the tax toggle", () => {
   test("each line's taxable flag can be turned off independently", async () => {
-    const lines = [LINE({ key: "a" }), LINE({ key: "b" })];
+    const lines = [LINE({ id: "a" }), LINE({ id: "b" })];
     const { lastChange, user } = setup(lines);
 
     await user.click(row(0).getByRole("checkbox", { name: /tax/i }));
@@ -231,7 +231,7 @@ describe("LineItemEditor — built for a phone", () => {
   });
 
   test("every line is a labelled group so screen readers can navigate rows", () => {
-    setup([LINE({ key: "a" }), LINE({ key: "b" })]);
+    setup([LINE({ id: "a" }), LINE({ id: "b" })]);
     const rows = screen.getAllByRole("group", { name: /line item/i });
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveAccessibleName("Line item 1");

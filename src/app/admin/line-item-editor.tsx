@@ -14,12 +14,12 @@ import {
   type LineUnit,
   parseMoneyToCents,
 } from "@/lib/invoice-format";
-import { newLineKey, useRemovedLines } from "./removed-lines";
+import { newLineId, useRemovedLines } from "./removed-lines";
 
 /** A line as the form holds it: every numeric field stays a string while the
  * owner is typing, so a half-typed "1." is never coerced into nonsense. */
 export type EditorLine = {
-  key: string;
+  id: string;
   qty: string;
   unit: LineUnit;
   description: string;
@@ -35,9 +35,9 @@ const UNIT_OPTIONS: { value: LineUnit; label: string }[] = [
   { value: "lot", label: "lot (flat)" },
 ];
 
-export function emptyLine(key: string): EditorLine {
+export function emptyLine(id: string): EditorLine {
   return {
-    key,
+    id,
     qty: "1",
     unit: "ea",
     description: "",
@@ -52,7 +52,7 @@ export function isBlankLine(line: EditorLine): boolean {
 }
 
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
-  `line-${line.key}-${box}`;
+  `line-${line.id}-${box}`;
 
 /** Why this line cannot be saved, and the id of the box to fix, or null. */
 export function lineProblem(
@@ -107,9 +107,9 @@ export default function LineItemEditor({
   const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
-    const key = lines[index]?.key;
+    const id = lines[index]?.id;
     onChange((now) =>
-      now.map((line) => (line.key === key ? { ...line, ...patch } : line)),
+      now.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
   };
 
@@ -143,7 +143,7 @@ export default function LineItemEditor({
         return (
           // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
           <div
-            key={line.key}
+            key={line.id}
             role="group"
             tabIndex={-1}
             aria-label={`Line item ${index + 1}`}
@@ -161,7 +161,7 @@ export default function LineItemEditor({
               />
               <Select
                 label="Unit"
-                id={`line-${line.key}-unit`}
+                id={`line-${line.id}-unit`}
                 value={line.unit}
                 options={UNIT_OPTIONS}
                 onChange={(value) => handleUnitChange(index, value as LineUnit)}
@@ -217,7 +217,7 @@ export default function LineItemEditor({
         <span>
           <Button
             variant="secondary"
-            onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
+            onClick={() => onChange((now) => [...now, emptyLine(newLineId())])}
           >
             <Icon name="plus" /> Add line
           </Button>

@@ -35,6 +35,7 @@ import {
   LINE_UNITS,
   lineItemValidator,
 } from "./lib/lineItems";
+import { linesToStore } from "./lib/mergeLines";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -237,6 +238,8 @@ export const update = mutation({
     issuedAt: v.optional(v.number()),
     dueAt: v.optional(v.number()),
     lineItems: v.optional(v.array(lineItemValidator)),
+    /** The lines as they were before they were changed. */
+    linesWere: v.optional(v.array(lineItemValidator)),
     discountCents: v.optional(v.number()),
     taxRateBasisPoints: v.optional(v.number()),
     paymentsCents: v.optional(v.number()),
@@ -271,11 +274,18 @@ export const update = mutation({
       });
     }
 
-    const { token: _token, id, customerPo, ...rest } = args;
+    const { token: _token, id, customerPo, linesWere, ...rest } = args;
     // Convex reads undefined as "remove", so only what was sent goes in.
     const changes = Object.fromEntries(
       Object.entries(rest).filter(([, value]) => value !== undefined),
     );
+    if (args.lineItems) {
+      changes.lineItems = linesToStore(
+        existing.lineItems,
+        args.lineItems,
+        linesWere,
+      );
+    }
     // Paid means the whole total came in, so more work added to a paid invoice
     // would look paid for too.
     if (

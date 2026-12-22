@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ds";
 
-/** A line's identity on screen only; the server stores none. Never the same
- * twice, even for two lines added in the same instant. */
-export const newLineKey = () => `line-${crypto.randomUUID()}`;
+/** A new line's id, which is saved with it. Never the same twice, even for two
+ * lines added in the same instant or on two screens. */
+export const newLineId = () => `line-${crypto.randomUUID()}`;
 
 /**
  * Removing a line from a quote, invoice or packing slip, with a way back. The
@@ -18,7 +18,7 @@ export const newLineKey = () => `line-${crypto.randomUUID()}`;
  * presses each work on what the one before left.
  */
 export function useRemovedLines<
-  Line extends { key: string; description: string },
+  Line extends { id: string; description: string },
 >(change: (next: (lines: Line[]) => Line[]) => void) {
   const [removed, setRemoved] = useState<{ line: Line; index: number }[]>([]);
   const [back, setBack] = useState("");
@@ -31,7 +31,7 @@ export function useRemovedLines<
     flushSync(() => {
       setBack("");
       setRemoved((now) => [...now, { line, index }]);
-      change((now) => now.filter(({ key }) => key !== line.key));
+      change((now) => now.filter(({ id }) => id !== line.id));
     });
     // The line now in its place, or the last one. The page stays put.
     const left = groups();
@@ -42,14 +42,12 @@ export function useRemovedLines<
     const last = removed.at(-1);
     if (!last) return;
     const left = removed.length - 1;
-    // A new key: a save may have numbered the lines afresh.
-    const line = { ...last.line, key: newLineKey() };
     flushSync(() => {
       setRemoved(removed.slice(0, -1));
       setBack(
         `Line ${last.index + 1} is back.${left > 0 ? ` ${left} left to undo.` : ""}`,
       );
-      change((now) => now.toSpliced(last.index, 0, line));
+      change((now) => now.toSpliced(last.index, 0, last.line));
     });
     const lines = groups();
     lines[Math.min(last.index, lines.length - 1)]

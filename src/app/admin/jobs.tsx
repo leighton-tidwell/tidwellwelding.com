@@ -59,6 +59,7 @@ import {
 } from "./shell";
 import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { SAVED_BEFORE, useBoxes } from "./use-boxes";
 import { useWork } from "./use-work";
 
 /**
@@ -549,7 +550,7 @@ export function JobDetail({
           {/* Stays, out of sight, when somebody else archives the job, so what
               was typed is there again once it is restored. */}
           {editing && page.contacts ? (
-            <div hidden={archived}>
+            <div className={archived ? "" : "adm-forms"} hidden={archived}>
               <EditJob
                 key={fresh}
                 token={token}
@@ -1316,25 +1317,29 @@ function EditJob({
 }) {
   const managers = useQuery(api.jobs.managerOptions, { token });
   const update = useMutation(api.jobs.update);
-  const [initial] = useState(() => jobForm(job));
-  const [form, setForm] = useState(initial);
+  const stored = jobForm(job);
+  const {
+    form,
+    edits,
+    set: setBox,
+    save: saveBoxes,
+    leaveForm,
+  } = useBoxes(stored);
   const { busy, error, run } = useWork();
-  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
-    same: sameForm(form, initial),
-  });
+  const [said, setSaid] = useState("");
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
-  // Somebody else saved the job while this form was open.
-  const now = jobForm(job);
-  const elsewhere =
-    !busy &&
-    (Object.keys(now) as (keyof typeof now)[]).some(
-      (key) => now[key] !== initial[key],
-    );
+  // Whether somebody else saved the job while this form was open.
+  const [elsewhere, setElsewhere] = useState(false);
+  const [last, setLast] = useState(stored);
+  if (!sameForm(last, stored)) {
+    setLast(stored);
+    if (!busy) setElsewhere(true);
+  }
 
   // A date is checked once it is changed. One saved before the rules existed
   // is left alone and not sent, so it cannot block saving the rest of the job.
-  const changed = (key: keyof typeof form) => form[key] !== initial[key];
+  const changed = (key: keyof typeof form) => edits[key] !== undefined;
   const startsChanged = changed("startsAt");
   const dueChanged = changed("dueAt");
   const startsProblem = startsChanged ? dayProblem(form.startsAt) : null;
@@ -1355,8 +1360,8 @@ function EditJob({
       : null;
   const titleProblem = form.title.trim() === "" ? "A job needs a title." : null;
   const set = (key: keyof typeof form) => (value: string) => {
-    setForm((f) => ({ ...f, [key]: value }));
-    markEdited();
+    setBox(key, value);
+    setSaid("");
   };
 
   const save = async () => {
@@ -1367,7 +1372,7 @@ function EditJob({
     ]);
     if (!ready) return;
     await run(async () => {
-      await sendEdits(() =>
+      const all = await saveBoxes(() =>
         update({
           token,
           id: job._id,
@@ -1389,7 +1394,11 @@ function EditJob({
           ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
         }),
       );
-      onDone();
+      if (all) onDone();
+      else {
+        setElsewhere(false);
+        setSaid(SAVED_BEFORE);
+      }
     }, "The job was not saved. Try again.");
   };
 
@@ -1416,13 +1425,14 @@ function EditJob({
       <div role="status">
         {elsewhere ? (
           <p className="admin-note">
-            This job changed while you were editing it. Saving now changes only
-            the boxes you edited.{" "}
+            This job changed while you were editing it. The boxes you did not
+            edit show the new details, and saving changes only the ones you did.{" "}
             <button type="button" className="admin-linkish" onClick={onReload}>
-              Drop my edits and show the new details
+              Drop my edits
             </button>
           </p>
         ) : null}
+        {said ? <p className="admin-note">{said}</p> : null}
       </div>
       <div className="admin-grid-2">
         <Input

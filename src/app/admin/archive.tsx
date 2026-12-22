@@ -11,6 +11,13 @@ import {
 } from "react";
 import { Button, ReadOnlyFields } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
+import {
+  focusUnderneath,
+  isAsking,
+  recheckQuestions,
+  returnFocusTo,
+} from "./ask";
+import { cannotFocus, keepFocusInView } from "./focus";
 import { PageHeader, StatusMark } from "./shell";
 import { leaveSafely, useHasUnsaved } from "./unsaved-changes";
 import { useWork } from "./use-work";
@@ -21,7 +28,7 @@ const PRINTED = new Set(["quote", "invoice", "packing slip"]);
 /** For a record that somebody else closed while it was being changed: its page
  * shows what is saved, so this says where the typing went. */
 export const HIDDEN_EDITS =
-  " What you typed is not saved. It comes back here once this is open again, unless you leave this page.";
+  " What you typed is not saved, so it is not shown now. If this is opened for changes again while you stay on this page, it comes back.";
 
 /**
  * The header of one record: its status beside the title, and the button that
@@ -37,6 +44,7 @@ export function RecordHeader({
   canArchive,
   status,
   answers,
+  lost = "",
   onDiscard,
   ...header
 }: {
@@ -50,6 +58,8 @@ export function RecordHeader({
   /** A new value drops what the last press said: a new status can be the answer
    * to why the record could not be archived. */
   answers?: string;
+  /** What else came to nothing when somebody else archived it. */
+  lost?: string;
   /** Drops what was typed and not saved, once the record is archived. Left out
    * where the page has no boxes to type in. */
   onDiscard?: () => void;
@@ -69,6 +79,13 @@ export function RecordHeader({
     if (last.archived !== archived) setRestored(last.archived);
   }
 
+  // A question about archiving it has no point once somebody else has.
+  const archivedNow = useRef(archived);
+  useEffect(() => {
+    archivedNow.current = archived;
+    recheckQuestions();
+  }, [archived]);
+
   const press = async () => {
     setRestored(false);
     await run(
@@ -84,9 +101,20 @@ export function RecordHeader({
     archived
       ? void press()
       : leaveSafely(() => void press(), {
+          stillLeaving: () => !archivedNow.current,
           words: {
-            text: `This ${noun} has changes that are not saved. Archive it without them?`,
-            yes: "Archive without saving",
+            none: {
+              text: `This ${noun} has changes that are not saved. Archive it without them?`,
+              yes: "Archive without saving",
+            },
+            some: {
+              text: `Some changes to this ${noun} are not saved, and others are still being sent. Archive it without the ones that are not saved?`,
+              yes: "Archive without saving",
+            },
+            all: {
+              text: `Changes to this ${noun} are still being sent. If you archive it now, they may still be saved, but you won't be told if they are not. Archive it anyway?`,
+              yes: "Archive anyway",
+            },
           },
         });
   const wayBack = !canArchive
@@ -127,7 +155,7 @@ export function RecordHeader({
       ) : null}
       <ClosedNotice closed={archived}>
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}`
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${busy ? "" : lost}`
           : restored
             ? `This ${noun} is restored.`
             : null}
@@ -148,9 +176,10 @@ export function useReopened(closed: boolean) {
   return [reopened, setReopened] as const;
 }
 
-/** Says why a record can't be changed, or that it can be again. When somebody
- * else did that, the box being typed in turns into text and the focus is lost,
- * so it goes here. Always on the page, so a screen reader hears it change. */
+/** Says why a record can't be changed, or that it can be again. For a customer
+ * it says only that it is archived: that one can still be changed. When
+ * somebody else closes a record, the box being typed in turns into text and the
+ * focus is lost, so it goes here. Always on the page, so a screen reader hears it change. */
 export function ClosedNotice({
   closed,
   children,
@@ -163,15 +192,12 @@ export function ClosedNotice({
   useEffect(() => {
     if (was.current === closed) return;
     was.current = closed;
-    // A browser lets go of a hidden or disabled control only when it next
-    // draws the page, so until then it still counts as focused.
-    const at = document.activeElement;
-    if (
-      at === document.body ||
-      at?.matches(":disabled") ||
-      at?.closest("[hidden]")
-    )
-      notice.current?.focus();
+    // Under a question, it is for when that is answered or dropped.
+    if (isAsking()) {
+      if (cannotFocus(focusUnderneath())) returnFocusTo(notice.current);
+    } else if (cannotFocus(document.activeElement)) notice.current?.focus();
+    // Boxes turning into text, or back, moves everything below them.
+    else keepFocusInView();
   }, [closed]);
   return (
     <p

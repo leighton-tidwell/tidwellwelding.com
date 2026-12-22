@@ -19,6 +19,7 @@ import { NAME } from "@/lib/business";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
+import { keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
@@ -171,7 +172,20 @@ export function AdminShell({
           onClick={closeMenu}
         />
       ) : null}
-      <main className="adm-main" inert={menuOpen}>
+      <main
+        className="adm-main"
+        inert={menuOpen}
+        // A browser leaves a tall box as it is when part of it can be seen, so
+        // on a phone the lines typed first could be behind the bar with the
+        // total.
+        onFocus={(event) => {
+          if (
+            event.target instanceof HTMLTextAreaElement &&
+            window.matchMedia("(max-width: 899.98px)").matches
+          )
+            keepFocusInView();
+        }}
+      >
         <SlowSave onTime={current === "time"} />
         <ScreenTitle
           key={`title ${screenKey}`}
@@ -206,12 +220,19 @@ function SlowSave({ onTime }: { onTime: boolean }) {
   const [told, setTold] = useState(false);
   if (slow && !told) setTold(true);
   if (told && !slow && waiting > 0) setTold(false);
+  // It opens over the top of the page, maybe over the box being typed in.
+  useEffect(() => {
+    if (slow) keepFocusInView();
+  }, [slow]);
   return (
     <div className="adm-slow" role="status">
       {slow ? (
         <p>
-          Not saved yet. Check your connection, and keep this page open until
-          this message goes away.
+          Not saved yet.{" "}
+          <span className="adm-slow__more">
+            Check your connection, and keep this page open until this message
+            goes away.
+          </span>
         </p>
       ) : told ? (
         // Not "saved": the server may have refused it, and the form says so.
@@ -527,7 +548,7 @@ export function Filtered({
   );
 }
 
-/** For an address whose record does not exist, with the way to its list. */
+/** For an address whose record does not exist or is not for them, with the way to its list. */
 export function RecordGone({
   noun,
   back,
@@ -536,11 +557,10 @@ export function RecordGone({
   noun: string;
   back: { label: string; to: View; onOpen: () => void };
 }) {
-  const name = noun.charAt(0).toUpperCase() + noun.slice(1);
   return (
     <>
-      <PageHeader title={`${name} not found`} back={back} />
-      <EmptyState title={`This ${noun} can't be shown`}>
+      <PageHeader title={`This ${noun} can't be shown`} back={back} />
+      <EmptyState title="Why this may be">
         The link may be cut short, the {noun} may have been removed, or your
         account may not be allowed to see it.
       </EmptyState>

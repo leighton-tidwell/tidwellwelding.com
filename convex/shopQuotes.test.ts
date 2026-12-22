@@ -188,7 +188,7 @@ describe("billing a quote", () => {
       id: invoiceId,
       lineItems: [],
     });
-    expect((await get(t, token, id))?.lineItems).toEqual(LINES);
+    expect((await get(t, token, id))?.lineItems).toMatchObject(LINES);
   });
 
   test("one live invoice per quote, and voiding it makes room for another", async () => {

@@ -390,16 +390,19 @@ export const setPrimaryContact = mutation({
 });
 
 /** Who the customer's invoices go to. Null sends them to the job's contact
- * again. */
+ * again, but with `was` only if they still go to that person: somebody else
+ * may have picked another one meanwhile. */
 export const setBillingContact = mutation({
   args: {
     token: v.string(),
     customerId: v.id("customers"),
     contactId: v.union(v.id("contacts"), v.null()),
+    was: v.optional(v.id("contacts")),
   },
-  handler: async (ctx, { token, customerId, contactId }) => {
+  handler: async (ctx, { token, customerId, contactId, was }) => {
     await requireAccess(ctx, token, "businesses.write");
-    await loadCustomer(ctx, customerId);
+    const customer = await loadCustomer(ctx, customerId);
+    if (was && customer.billingContactId !== was) return;
     if (contactId) await loadActiveContact(ctx, customerId, contactId);
     await ctx.db.patch(customerId, {
       billingContactId: contactId ?? undefined,
