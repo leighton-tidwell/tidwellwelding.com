@@ -250,7 +250,7 @@ export const INVOICES = [
     daysAgo: 20,
     dueInDays: 30,
     status: "sent",
-    customerPo: "TISD-26-0088",
+    customerPo: "PO-26-0088",
     discountCents: 15000,
     taxRateBasisPoints: 0,
     notes: "Tax exempt. Exemption certificate on file.",
@@ -308,7 +308,7 @@ export const INVOICES = [
     customer: "roadCrew",
     daysAgo: 15,
     status: "sent",
-    customerPo: "HC2-5531",
+    customerPo: "PO-5531",
     lineItems: [
       hr(
         9,
@@ -801,7 +801,7 @@ export const JOBS = [
       {
         status: "accepted",
         daysAgo: 9,
-        customerPo: "BF-2291",
+        customerPo: "PO-2291",
         invoice: true,
         lineItems: [
           hr(22, "Fabricate stair stringers and treads"),

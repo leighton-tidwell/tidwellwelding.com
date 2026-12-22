@@ -155,6 +155,23 @@ describe("computeInvoiceTotals — tax", () => {
     });
 
     expect(totals.taxCents).toBe(83);
+
+    // Rounded once for the whole invoice, not line by line: two of them owe
+    // 165 cents, not 2 * 83.
+    const line = {
+      qty: 1,
+      unit: "ea" as const,
+      description: "Odd",
+      rateCents: 1000,
+      taxable: true,
+    };
+    const two = computeInvoiceTotals({
+      lines: [line, line],
+      discountCents: 0,
+      taxRateBasisPoints: 825,
+      paymentsCents: 0,
+    });
+    expect(two.taxCents).toBe(165);
   });
 });
 
