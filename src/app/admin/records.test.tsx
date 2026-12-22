@@ -845,8 +845,9 @@ test("archiving a customer yourself keeps the focus on the button", async () => 
   button.focus();
   const end = holdSaves();
   fireEvent.click(button);
-  rerender(customerPage({ status: "archived" }));
+  // The new status and the end of the save can come in one draw.
   await end();
+  rerender(customerPage({ status: "archived" }));
   expect(screen.getByRole("button", { name: "Restore" })).toHaveFocus();
 });
 

@@ -2167,6 +2167,13 @@
   }
 }
 
+/* It is no bar there. Without this a tall box would not fit between the two. */
+@media (max-height: 400px) {
+  html:has(.admin-sticky-total) {
+    scroll-padding-bottom: 24px;
+  }
+}
+
 /* And clear of "Not saved yet", which sits under that bar while it shows. */
 @media (max-width: 899.98px) and (min-height: 500px) {
   html:has(.adm-slow p) {

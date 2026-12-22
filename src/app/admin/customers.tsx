@@ -583,20 +583,28 @@ function DetailsCard({
   // RecordHeader. Their own press keeps it, and the focus with it: the notice
   // is far up the page, and a screen reader reads it out from there.
   const [button, setButton] = useState({ active, id: 0 });
-  if (button.active !== active)
-    setButton({ active, id: busy ? button.id : button.id + 1 });
+  // Not `busy`: that can end in the same draw as the new status comes in.
+  const [own, setOwn] = useState(false);
+  if (button.active !== active) {
+    setButton({ active, id: own ? button.id : button.id + 1 });
+    setOwn(false);
+  }
   const changeStatus = async () => {
     setSaid("");
     // The notice over the page says when it is done.
-    await run(
-      () =>
-        update({
+    await run(async () => {
+      setOwn(true);
+      try {
+        await update({
           token,
           id: customer._id,
           status: active ? "archived" : "active",
-        }),
-      "Could not change the status. Try again.",
-    );
+        });
+      } catch (err) {
+        setOwn(false);
+        throw err;
+      }
+    }, "Could not change the status. Try again.");
   };
 
   return (
