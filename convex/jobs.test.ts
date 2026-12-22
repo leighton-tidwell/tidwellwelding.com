@@ -248,6 +248,7 @@ describe("who sees which jobs", () => {
       });
       await ctx.db.insert("contactHistory", {
         subjectType: "job",
+        customerId: s.biz.customerId,
         jobId: s.crewed,
         changedAt: Date.now(),
         changedBy: s.owner.id,

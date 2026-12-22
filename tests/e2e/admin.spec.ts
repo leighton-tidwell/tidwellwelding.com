@@ -977,11 +977,34 @@ test.describe("time clock", () => {
     page,
   }) => {
     await signIn(page);
+    // Its own person and job: CI's stack has no demo staff.
+    const worker = uniqueName("Welder");
+    await page.getByRole("button", { name: "People", exact: true }).click();
+    await page.getByLabel("Name", { exact: true }).fill(worker);
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
+    await page
+      .getByLabel("Role", { exact: true })
+      .selectOption({ label: "Employee" });
+    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(
+      page.getByRole("button", { name: new RegExp(worker) }),
+    ).toBeVisible({ timeout: 15_000 });
+    const title = uniqueName("Stair");
+    await page.getByRole("button", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Hours"), title);
+    // Hours go only on a job the person has been on.
+    await page.getByLabel("Add to crew").selectOption({ label: worker });
+    await page.getByRole("button", { name: "Assign", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "Crew" }).getByText(worker),
+    ).toBeVisible({ timeout: 15_000 });
+
     await page.getByRole("button", { name: "Time", exact: true }).click();
-    // Two weeks back: the seed approves last week, and that locks it.
     await page.getByRole("button", { name: "Previous week" }).click();
     await page.getByRole("button", { name: "Previous week" }).click();
-    await page.getByRole("button", { name: /^Sam Ortega/ }).click();
+    await page.getByRole("button", { name: new RegExp(worker) }).click();
     const sheet = page.getByRole("region", { name: "Week detail" });
     await sheet.getByRole("button", { name: "Add hours" }).click();
 
@@ -993,7 +1016,7 @@ test.describe("time clock", () => {
     const saturday = `${year}-${two(month)}-${two(day)}`;
     await sheet.getByLabel("Start", { exact: true }).fill(`${saturday}T08:00`);
     await sheet.getByLabel("End", { exact: true }).fill(`${saturday}T10:30`);
-    const job = sheet.getByRole("option", { name: /Mezzanine stair/ });
+    const job = sheet.getByRole("option", { name: new RegExp(title) });
     await sheet
       .getByLabel("Worked on")
       .selectOption((await job.getAttribute("value")) ?? "");

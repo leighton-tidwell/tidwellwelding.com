@@ -310,7 +310,8 @@ export default defineSchema({
     siteAddress: v.optional(v.string()),
     startsAt: v.optional(v.number()),
     dueAt: v.optional(v.number()),
-    // Missing on jobs the same move made from older invoices.
+    // Missing on jobs that the one-time move to one record per customer made
+    // from older invoices.
     createdBy: v.optional(v.id("adminUsers")),
     createdAt: v.number(),
     updatedAt: v.number(),
