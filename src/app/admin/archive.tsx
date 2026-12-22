@@ -163,7 +163,15 @@ export function ClosedNotice({
   useEffect(() => {
     if (was.current === closed) return;
     was.current = closed;
-    if (document.activeElement === document.body) notice.current?.focus();
+    // A browser lets go of a hidden or disabled control only when it next
+    // draws the page, so until then it still counts as focused.
+    const at = document.activeElement;
+    if (
+      at === document.body ||
+      at?.matches(":disabled") ||
+      at?.closest("[hidden]")
+    )
+      notice.current?.focus();
   }, [closed]);
   return (
     <p

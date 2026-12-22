@@ -182,3 +182,18 @@ test("the notice says where unsaved typing went when someone else archives it", 
   rerender(header(true));
   expect(screen.queryByText(/What you typed/)).toBeNull();
 });
+
+test("the notice takes the focus from a button that archiving turns off", () => {
+  const page = (archived: boolean) => (
+    <>
+      {header(archived)}
+      <RecordForms closed={archived}>
+        <button type="button">Save it</button>
+      </RecordForms>
+    </>
+  );
+  const { rerender } = render(page(false));
+  screen.getByRole("button", { name: "Save it" }).focus();
+  rerender(page(true));
+  expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
+});

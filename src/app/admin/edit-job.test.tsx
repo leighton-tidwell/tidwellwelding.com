@@ -135,7 +135,8 @@ test("typing in a job somebody else archives waits out of sight until it is rest
   jobIs({ archivedAt: 1 });
   rerender(detail());
   expect(title).not.toBeVisible();
-  expect(screen.getByText(/What you typed is not saved/)).toBeTruthy();
+  // The box they were in is gone from sight, so the focus moves to the reason.
+  expect(screen.getByText(/What you typed is not saved/)).toHaveFocus();
   jobIs({});
   rerender(detail());
   expect(title).toBeVisible();
