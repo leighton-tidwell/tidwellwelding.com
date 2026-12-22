@@ -165,17 +165,23 @@ function PunchCard({ token }: { token: string }) {
   // A pick that differs from the default below: the job ("" for shop time)
   // to clock in to, or to go back to from a break. Cleared after each punch.
   const [pick, setPick] = useState<string | null>(null);
+  const { markEdited, startSave } = useUnsavedChanges();
   useMinuteTick();
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
     setBusy(true);
+    // A punch can wait ten seconds for a location. Until it lands, signing out
+    // would lose it, so leaving asks first.
+    markEdited();
+    const settled = startSave();
     try {
       await fn();
       setPick(null);
     } catch (err) {
       setError(failureText(err));
     } finally {
+      settled();
       setBusy(false);
     }
   };
