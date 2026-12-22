@@ -44,8 +44,9 @@ The structure:
   browser's history, so Back goes to the last screen and not out to the
   public site. The new screen's heading takes the focus and names the tab.
   A reload stays on the same screen. If someone else signs in on the same
-  tab, or the account can no longer see that screen, the console shows the
-  opening screen instead.
+  tab, or the account can no longer open that section, the console shows the
+  opening screen instead. A record the account can no longer read shows the
+  load error.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, new or changed, ask before the nav, Back, Sign
   out or closing the tab throws away what was typed. The People and time

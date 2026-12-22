@@ -207,7 +207,8 @@ export function PackingSlipEditor({
   token: string;
   id: Id<"packingSlips">;
   onBack: () => void;
-  onOpenInvoice: (id: Id<"invoices">) => void;
+  /** Left out for someone who may not read invoices. */
+  onOpenInvoice?: (id: Id<"invoices">) => void;
 }) {
   const slip = useQuery(api.packingSlips.get, { token, id });
   const update = useMutation(api.packingSlips.update);
@@ -334,13 +335,17 @@ export function PackingSlipEditor({
       {fromInvoice === null ? null : (
         <p className="admin-note admin-origin">
           For invoice{" "}
-          <button
-            type="button"
-            className="admin-linkish"
-            onClick={() => onOpenInvoice(fromInvoice._id)}
-          >
-            {fromInvoice.number}
-          </button>
+          {onOpenInvoice ? (
+            <button
+              type="button"
+              className="admin-linkish"
+              onClick={() => onOpenInvoice(fromInvoice._id)}
+            >
+              {fromInvoice.number}
+            </button>
+          ) : (
+            fromInvoice.number
+          )}
         </p>
       )}
 
@@ -483,7 +488,7 @@ export function PackingSlipEditor({
             >
               {saved ? "Saved" : "Save changes"}
             </Button>
-            {fromInvoice === null ? (
+            {fromInvoice === null && onOpenInvoice ? (
               <Button
                 variant="secondary"
                 disabled={busy}

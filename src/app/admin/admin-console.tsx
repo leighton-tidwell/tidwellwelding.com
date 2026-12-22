@@ -181,7 +181,7 @@ function mayOpen(
   if (!Object.hasOwn(SECTION_OF, view.name)) return false;
   const section = SECTION_OF[view.name];
   // Reading slips takes less than the nav item asks for: HR opens them from a
-  // job or a customer.
+  // customer.
   if (section === "slips") return can("jobs.read.all");
   return sections.some((s) => s.id === section);
 }
@@ -246,7 +246,9 @@ function Screens({
       current={view ? SECTION_OF[view.name] : undefined}
       onNavigate={(id) => {
         const home = HOME_OF[id];
-        if (home) go(home);
+        // The opening screen is not in `picked`, so `go` cannot tell that it
+        // is already showing.
+        if (home && home.name !== view?.name) go(home);
       }}
       onSignOut={() => {
         if (mayLeave()) onSignOut();
@@ -355,7 +357,7 @@ function Screens({
           token={token}
           id={view.id}
           onBack={() => go({ name: "slips" })}
-          onOpenInvoice={openInvoice}
+          onOpenInvoice={can("financials.read") ? openInvoice : undefined}
         />
       )}
     </AdminShell>

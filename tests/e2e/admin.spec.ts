@@ -818,6 +818,12 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
+    // The section already open is not a new screen, so Back gains no step.
+    const steps = () => page.evaluate(() => window.history.length);
+    const before = await steps();
+    await page.getByRole("button", { name: "Invoices", exact: true }).click();
+    expect(await steps()).toBe(before);
+
     await page.getByRole("button", { name: "Quotes", exact: true }).click();
     const heading = page.locator("h1.admin-title");
     await expect(heading).toHaveText("Quotes");
