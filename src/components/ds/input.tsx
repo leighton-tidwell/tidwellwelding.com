@@ -86,8 +86,12 @@ export default function Input({
   if (readOnly) {
     return (
       <ReadOnlyField label={label} className={className}>
-        {value ? adornment : null}
-        {value}
+        {value ? (
+          <>
+            {adornment}
+            {value}
+          </>
+        ) : null}
       </ReadOnlyField>
     );
   }

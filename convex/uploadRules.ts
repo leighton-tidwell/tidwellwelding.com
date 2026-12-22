@@ -6,7 +6,8 @@ export const CNC_TYPE = "CNC plasma cutting / signs";
 /** Drawing and CAD formats a CNC job can upload, on top of photos. */
 export const CAD_EXTENSIONS = [".dxf", ".dwg", ".svg", ".pdf", ".ai", ".eps"];
 
-/** Photo extensions, for uploads that arrive without an image content type. */
+/** Photo extensions, for uploads that arrive without an image content type or
+ * with one uploadType stores as a plain file. */
 const IMAGE_EXTENSIONS = [
   ".jpg",
   ".jpeg",
@@ -15,6 +16,14 @@ const IMAGE_EXTENSIONS = [
   ".webp",
   ".heic",
   ".heif",
+  ".avif",
+  ".bmp",
+  ".dng",
+  ".jfif",
+  ".jp2",
+  ".jxl",
+  ".tif",
+  ".tiff",
 ];
 
 /** Video extensions, for clips that arrive without a video content type. */

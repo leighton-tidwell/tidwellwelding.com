@@ -15,6 +15,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { EMAIL } from "@/lib/business";
 
 const MOCK_ESTIMATE = {
   title: "Excavator bucket crack repair",
@@ -374,9 +375,7 @@ describe("QuoteFlow", () => {
     expect(confirmation).toBeInTheDocument();
     // The chosen slot is read back in the confirmation copy.
     expect(confirmation.textContent).toMatch(/at your slot: .*· Morning/);
-    expect(
-      screen.getByText("A copy went to eric@tidwellwelding.com."),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`A copy went to ${EMAIL}.`)).toBeInTheDocument();
 
     // Confirmation links: back home and to the work log — never to /admin.
     expect(

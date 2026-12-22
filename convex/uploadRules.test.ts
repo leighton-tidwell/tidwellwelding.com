@@ -56,6 +56,17 @@ describe("upload rules", () => {
     expect(uploadAccept("Fabrication (new build)")).toBe("image/*,video/*");
   });
 
+  test("a photo type stored as a plain file is still a photo", () => {
+    for (const [name, type] of [
+      ["shed.dng", "image/x-adobe-dng"],
+      ["scan.jp2", "image/jp2"],
+    ] as const) {
+      const file = { name, type: uploadType(type), size: 1000 };
+      expect(file.type).toBe("application/octet-stream");
+      expect(rejectFile("Repair / welding", file)).toBeNull();
+    }
+  });
+
   test("video has a 200 MB cap of its own", () => {
     const mb = 1024 * 1024;
     const clip = (size: number) => ({

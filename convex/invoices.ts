@@ -235,11 +235,23 @@ export const update = mutation({
     }
 
     const { token: _token, id, customerPo, ...rest } = args;
+    // Convex reads undefined as "remove", so only what was sent goes in.
+    const changes = Object.fromEntries(
+      Object.entries(rest).filter(([, value]) => value !== undefined),
+    );
+    // Paid means the whole total came in, so more work added to a paid invoice
+    // would look paid for too.
+    if (
+      existing.status === "paid" &&
+      totalsFor({ ...existing, ...changes }).totalCents !==
+        totalsFor(existing).totalCents
+    ) {
+      throw new ConvexError(
+        "This invoice is paid, so its total can't change. Set its status back to Sent first, or bill the extra work on a new invoice.",
+      );
+    }
     await ctx.db.patch(id, {
-      // Convex reads undefined as "remove", so only what was sent goes in.
-      ...Object.fromEntries(
-        Object.entries(rest).filter(([, value]) => value !== undefined),
-      ),
+      ...changes,
       ...(customerPo === undefined
         ? {}
         : { customerPo: optionalText(customerPo) }),

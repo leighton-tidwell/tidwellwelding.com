@@ -296,6 +296,17 @@ describe("invoices", () => {
     expect(await money()).toMatchObject({
       totals: { totalCents: 10000, paymentsCents: 10000, balanceCents: 0 },
     });
+
+    // Its words can still be put right, but not what it comes to.
+    const save = (lineItems: (typeof line)[]) =>
+      t.mutation(api.invoices.update, { token, id, lineItems });
+    await save([{ ...line, description: "Gate hinges" }]);
+    await expect(save([line, line])).rejects.toThrow(
+      "This invoice is paid, so its total can't change.",
+    );
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    await save([line, line]);
+    expect(await money()).toMatchObject({ totals: { balanceCents: 20000 } });
   });
 
   test("a line item with a negative rate is refused before it can be saved", async () => {

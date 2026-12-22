@@ -290,6 +290,26 @@ describe("one job of work is billed once", () => {
     ).toBe(second);
     await expect(setStatus(invoice, "draft")).rejects.toThrow("already bills");
   });
+
+  test("a voided invoice that shipped in parts can be billed part by part", async () => {
+    const { invoice } = await paperwork();
+    const ship = () =>
+      t.mutation(api.packingSlips.createFromInvoice, {
+        token,
+        invoiceId: invoice,
+      });
+    const slips = [await ship(), await ship()];
+    await setStatus(invoice, "void");
+    for (const packingSlipId of slips) {
+      await t.mutation(api.invoices.createFromPackingSlip, {
+        token,
+        packingSlipId,
+      });
+    }
+    await expect(setStatus(invoice, "draft")).rejects.toThrow(
+      "already bills the same packing slip",
+    );
+  });
 });
 
 test("a void invoice can't be changed or shipped until it is a draft again", async () => {

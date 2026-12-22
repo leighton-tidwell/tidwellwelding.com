@@ -906,7 +906,7 @@ describe("requestId and stored row", () => {
           ...baseArgs(),
           files: [{ storageId: page, name: "gate.jpg" }],
         }),
-        "gate.jpg is not a file type we can take.",
+        "gate.jpg is not a file type we can take. If it should be, reload the page and add it again.",
       );
       expect(await blobExists(t, page)).toBe(false);
     });

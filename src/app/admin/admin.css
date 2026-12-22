@@ -1378,7 +1378,16 @@
 /* The same space above every list, whether a column's gap or this margin
  * makes it. */
 .adm-split__main > .admin-filters {
+  justify-self: start;
   margin-bottom: 0;
+}
+
+.adm-filtered {
+  min-width: 0;
+}
+
+.adm-filtered > .admin-linkish {
+  margin-top: var(--adm-space-3);
 }
 
 @media (min-width: 640px) {

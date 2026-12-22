@@ -457,7 +457,8 @@ export function Filtered({
         ? "Nothing archived"
         : "Nothing with that status";
   return (
-    <>
+    // One box, so the empty message adds no space of its own above the list.
+    <div className="adm-filtered">
       {/* Always there, so a screen reader hears the words arrive. */}
       <div role="status">{empty ? <EmptyState title={title} /> : null}</div>
       {empty && show !== "" ? (
@@ -474,7 +475,7 @@ export function Filtered({
         </button>
       ) : null}
       {empty ? null : children}
-    </>
+    </div>
   );
 }
 

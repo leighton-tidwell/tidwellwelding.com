@@ -438,7 +438,7 @@ async function runSubmit(
       }
       const file = { name, type: meta.contentType, size: meta.size };
       problem = !isSafeType(meta.contentType)
-        ? `${name} is not a file type we can take.`
+        ? `${name} is not a file type we can take. If it should be, reload the page and add it again.`
         : upload.kind === "competitor"
           ? rejectCompetitorFile(file)
           : rejectFile(args.job.type, file);

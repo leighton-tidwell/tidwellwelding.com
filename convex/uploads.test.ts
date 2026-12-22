@@ -54,3 +54,32 @@ test("a day-old file goes unless a record points at it", async () => {
   await t.mutation(internal.uploads.deleteAbandoned, {});
   expect(await stored()).toEqual([held, fresh]);
 });
+
+test("the daily run looks back a week, and a full run looks at every file", async () => {
+  await store();
+  const pdf = await store();
+  await t.run(async (ctx) => {
+    const customerId = await ctx.db.insert("customers", {
+      kind: "company",
+      name: "Ruiz Landscaping",
+      status: "active",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    await ctx.db.insert("packingSlips", {
+      number: "PS-1",
+      customerId,
+      shipToName: "Ruiz Landscaping",
+      lineItems: [],
+      shippedAt: Date.now(),
+      pdfStorageId: pdf,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  });
+  vi.setSystemTime(Date.now() + 9 * 24 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toHaveLength(2);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([pdf]);
+});

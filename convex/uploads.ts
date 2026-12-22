@@ -59,15 +59,31 @@ export const discardFiles = internalMutation({
   },
 });
 
-/** Every file a record points at. */
-async function filesInUse(ctx: MutationCtx): Promise<Set<Id<"_storage">>> {
+/** Which of these files, oldest first, a record points at. Read by index, so
+ * the work does not grow with the records. */
+async function filesInUse(
+  ctx: MutationCtx,
+  files: { _id: Id<"_storage">; _creationTime: number }[],
+): Promise<Set<Id<"_storage">>> {
   const inUse = new Set<Id<"_storage">>();
-  for await (const row of ctx.db.query("quoteRequests")) {
+  const oldest = files[0];
+  if (!oldest) return inUse;
+  // A request is always saved after its files arrived.
+  const requests = ctx.db
+    .query("quoteRequests")
+    .withIndex("by_createdAt", (q) =>
+      q.gte("createdAt", oldest._creationTime - HOUR_MS),
+    );
+  for await (const row of requests) {
     for (const file of row.files ?? []) inUse.add(file.storageId);
   }
-  for (const table of ["shopQuotes", "invoices", "packingSlips"] as const) {
-    for await (const row of ctx.db.query(table)) {
-      if (row.pdfStorageId) inUse.add(row.pdfStorageId);
+  for (const { _id } of files) {
+    for (const table of ["shopQuotes", "invoices", "packingSlips"] as const) {
+      const row = await ctx.db
+        .query(table)
+        .withIndex("by_pdf", (q) => q.eq("pdfStorageId", _id))
+        .first();
+      if (row) inUse.add(_id);
     }
   }
   return inUse;
@@ -75,18 +91,19 @@ async function filesInUse(ctx: MutationCtx): Promise<Set<Id<"_storage">>> {
 
 /** Delete files nothing points at a day after they arrived: a visitor sent
  * them and never finished the quote form. Runs daily (crons.ts), a page at a
- * time. */
+ * time, over the last week and a day, so a few missed runs lose nothing. Pass
+ * `after: 0` to go through every file there is. */
 export const deleteAbandoned = internalMutation({
   args: { after: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { after = 0 }) => {
+  handler: async (ctx, { after = Date.now() - 8 * DAY_MS }) => {
     const files = await ctx.db.system
       .query("_storage")
       .withIndex("by_creation_time", (q) =>
         q.gt("_creationTime", after).lt("_creationTime", Date.now() - DAY_MS),
       )
       .take(PAGE);
-    const inUse = files.length ? await filesInUse(ctx) : new Set();
+    const inUse = await filesInUse(ctx, files);
     for (const file of files) {
       if (!inUse.has(file._id)) await ctx.storage.delete(file._id);
     }

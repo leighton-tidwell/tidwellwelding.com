@@ -320,13 +320,19 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               <Text style={styles.balanceLabel}>
                 {isQuote
                   ? "QUOTE TOTAL"
-                  : totals.balanceCents < 0
-                    ? "CREDIT"
-                    : "BALANCE DUE"}
+                  : input.voided
+                    ? "NOTHING DUE"
+                    : totals.balanceCents < 0
+                      ? "CREDIT"
+                      : "BALANCE DUE"}
               </Text>
               <Text style={styles.balanceValue}>
                 {formatMoney(
-                  isQuote ? totals.totalCents : Math.abs(totals.balanceCents),
+                  isQuote
+                    ? totals.totalCents
+                    : input.voided
+                      ? 0
+                      : Math.abs(totals.balanceCents),
                 )}
               </Text>
             </View>

@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import Input from "@/components/ds/input";
+import { ReadOnlyFields } from "./read-only";
 
 afterEach(cleanup);
 
@@ -78,6 +79,15 @@ describe("Input", () => {
     render(<Input label="Name" onChange={onChange} defaultValue="" />);
     await user.type(screen.getByLabelText("Name"), "Ed");
     expect(onChange).toHaveBeenLastCalledWith("Ed", expect.anything());
+  });
+
+  test("an empty box on a closed record says None", () => {
+    render(
+      <ReadOnlyFields value={true}>
+        <Input label="Customer PO #" value="" adornment="#" />
+      </ReadOnlyFields>,
+    );
+    expect(screen.getByText("None")).toBeInTheDocument();
   });
 
   test("disabled input renders disabled with the disabled control class", () => {

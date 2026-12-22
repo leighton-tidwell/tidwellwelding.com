@@ -617,6 +617,8 @@ describe("edge cases", () => {
       await renderInvoicePdf({ ...REFERENCE, voided: true }),
     );
     expect(text).toContain("VOID INVOICE");
+    expect(text).toContain("NOTHING DUE");
+    expect(text).not.toContain("BALANCE DUE");
     expect(text).not.toContain("Make checks payable");
   });
 

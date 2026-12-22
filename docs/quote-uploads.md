@@ -26,8 +26,9 @@ per session and globally in front of it.
 A submission that fails any check deletes every file it uploaded, so a
 rejected or retried attempt leaves nothing in storage (issue #21). A visitor
 who uploads files and never sends the form leaves them behind, so a daily job
-(`convex/crons.ts`) deletes every stored file that is over a day old and that
-no record points at. A table that starts to hold files must be added to
+(`convex/crons.ts`) deletes every stored file from the last eight days that is
+over a day old and that no record points at. `uploads:deleteAbandoned` with
+`{"after": 0}` goes through every file there is. A table that starts to hold files must be added to
 `filesInUse` in `convex/uploads.ts`, or that job will delete them.
 
 The form keeps its answers while the visitor looks at another page of the site,

@@ -75,9 +75,10 @@ type Billed = Pick<
   "customerId" | "shopQuoteId" | "packingSlipIds"
 >;
 
-/** Refuse a second live invoice for the same work: one that bills the same
- * quote, or the goods on the same packing slip. `except` is the invoice being
- * brought back. */
+/** Refuse a second live invoice for the same work: one that bills the goods on
+ * the same packing slip, or the same quote. Two invoices that each name their
+ * slips are compared by slip only, since one quote can ship in parts. `except`
+ * is the invoice being brought back. */
 export async function assertNotBilledTwice(
   ctx: Pick<QueryCtx, "db">,
   bill: Billed,
@@ -89,12 +90,15 @@ export async function assertNotBilledTwice(
     .collect();
   for (const other of invoices) {
     if (other._id === except || !isLive(other)) continue;
-    const what =
-      bill.shopQuoteId && other.shopQuoteId === bill.shopQuoteId
+    const what = bill.packingSlipIds?.some((id) =>
+      other.packingSlipIds?.includes(id),
+    )
+      ? "packing slip"
+      : bill.shopQuoteId &&
+          other.shopQuoteId === bill.shopQuoteId &&
+          !(bill.packingSlipIds?.length && other.packingSlipIds?.length)
         ? "quote"
-        : bill.packingSlipIds?.some((id) => other.packingSlipIds?.includes(id))
-          ? "packing slip"
-          : null;
+        : null;
     if (what) {
       throw new ConvexError(
         `Invoice ${other.number} already bills the same ${what}. Void or archive it first.`,
