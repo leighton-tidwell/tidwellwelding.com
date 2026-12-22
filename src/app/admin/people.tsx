@@ -8,10 +8,11 @@ import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
+import { unnamed } from "../../../convex/lib/names";
 import {
   assignableRoles,
-  NEVER_GRANTABLE,
   NO_ROLE_LABEL,
+  neverGranted,
   outranks,
   type Permission,
   ROLE_LABELS,
@@ -29,6 +30,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
+import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -44,7 +46,7 @@ export type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 type Person = FunctionReturnType<typeof api.people.list>[number];
 type Actor = { role: Role; permissions: Set<Permission> };
 
-/** Runs an async call, keeping its error for display. */
+/** Runs an async call, keeping its error for display. True when it worked. */
 function useRun() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -57,8 +59,10 @@ function useRun() {
     try {
       const result = await fn();
       if (done) setNote(typeof done === "string" ? done : done(result));
+      return true;
     } catch (err) {
       setError(failureText(err));
+      return false;
     }
   };
   const feedback = (
@@ -75,7 +79,7 @@ function useRun() {
       ) : null}
     </>
   );
-  return { run, feedback };
+  return { run, feedback, clear: () => setNote("") };
 }
 
 const emailed = (r: { emailed: boolean }, what: string) =>
@@ -110,7 +114,9 @@ export default function People({ token, me }: { token: string; me: Me }) {
         actor={actor}
         person={open}
         people={people}
-        onBack={() => setOpenId(null)}
+        onBack={() => {
+          if (mayLeave()) setOpenId(null);
+        }}
       />
     );
   }
@@ -299,6 +305,66 @@ function InviteCard({
   );
 }
 
+/** Also on your own account: the first accounts were made without a name. */
+function NameCard({ token, person }: { token: string; person: Person }) {
+  const setName = useMutation(api.people.setName);
+  const { run, feedback, clear } = useRun();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const gate = useDateGate();
+  const [name, setText] = useState(person.name ?? "");
+  const problem = name.trim() ? null : "Enter a name.";
+  return (
+    <section className="admin-card" aria-labelledby="person-name">
+      <h2 className="admin-card__title" id="person-name">
+        Name
+      </h2>
+      <p className="admin-note admin-card__lede">
+        Shown on jobs, timesheets and the record of who changed what.
+      </p>
+      <form
+        noValidate
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!gate.ready([{ id: "full-name", problem }])) return;
+          const finishSave = startSave();
+          const saved = await run(
+            () => setName({ token, userId: person.id, name }),
+            "Name saved.",
+          );
+          if (!saved) return;
+          finishSave();
+          // As it was stored, unless more was typed meanwhile.
+          setText((now) => (now === name ? name.trim() : now));
+        }}
+      >
+        <Input
+          id="full-name"
+          label="Full name"
+          required
+          value={name}
+          onChange={(next) => {
+            markEdited();
+            clear();
+            setText(next);
+          }}
+          hint={
+            person.name
+              ? undefined
+              : `No name yet. Others see “${unnamed(person.role)}” until you add one.`
+          }
+          error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+        />
+        <div className="admin-actions">
+          <Button type="submit" variant="secondary">
+            Save name
+          </Button>
+        </div>
+        {feedback}
+      </form>
+    </section>
+  );
+}
+
 function PersonDetail({
   token,
   me,
@@ -327,6 +393,8 @@ function PersonDetail({
     reason: "",
     expires: "",
   });
+  // A picked permission that the new effect cannot use, so it was cleared.
+  const [cleared, setCleared] = useState("");
   // Read once per mount: "today" only has to be right to the day.
   const [today] = useState(() => dayOf(Date.now()));
   const dates = useDateGate();
@@ -342,10 +410,11 @@ function PersonDetail({
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
   const roles = assignableRoles(actor);
-  const grantable = me.permissions.filter(
-    (p) => !NEVER_GRANTABLE.includes(p as Permission),
-  );
+  // Some permissions a role may never be granted. They can still be denied.
+  const allowed = (effect: string, p: string) =>
+    effect !== "grant" || !neverGranted(person.role, p as Permission);
   const supervisor = people.find((p) => p.id === person.supervisorId);
+  const canRename = can("users.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
   const canSendLink =
@@ -386,6 +455,7 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
+          {canRename ? <NameCard token={token} person={person} /> : null}
           {canChangeRole || canSupervise ? (
             <section className="admin-card" aria-labelledby="person-access">
               <h2 className="admin-card__title" id="person-access">
@@ -485,11 +555,14 @@ function PersonDetail({
                   <Select
                     label="Permission"
                     placeholder="Pick a permission"
-                    options={grantable}
+                    options={me.permissions.filter((p) =>
+                      allowed(rule.effect, p),
+                    )}
                     value={rule.permission}
-                    onChange={(permission) =>
-                      setRule((r) => ({ ...r, permission }))
-                    }
+                    onChange={(permission) => {
+                      setCleared("");
+                      setRule((r) => ({ ...r, permission }));
+                    }}
                   />
                   <Select
                     label="Effect"
@@ -498,7 +571,15 @@ function PersonDetail({
                       { value: "deny", label: "Deny" },
                     ]}
                     value={rule.effect}
-                    onChange={(effect) => setRule((r) => ({ ...r, effect }))}
+                    onChange={(effect) => {
+                      const keep = allowed(effect, rule.permission);
+                      setCleared(keep ? "" : rule.permission);
+                      setRule((r) => ({
+                        ...r,
+                        effect,
+                        permission: keep ? r.permission : "",
+                      }));
+                    }}
                   />
                   <Input
                     label="Reason"
@@ -515,6 +596,14 @@ function PersonDetail({
                     reveal={dates.attempt}
                   />
                 </div>
+                <p
+                  className={cleared ? "admin-note" : "admin-sr-only"}
+                  role="status"
+                >
+                  {cleared
+                    ? `${cleared} can only be denied to this account, so it was cleared. Pick another permission.`
+                    : ""}
+                </p>
                 <div className="admin-actions">
                   <Button
                     disabled={!rule.permission}

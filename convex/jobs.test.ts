@@ -209,10 +209,10 @@ describe("who sees which jobs", () => {
     });
     const token = s.employee.token;
     const page = await t.query(api.jobs.get, { token, id: s.crewed });
-    expect(page?.manager?.name).toBe("Name not set");
-    expect(page?.crew[0]?.assignedByName).toBe("Name not set");
+    expect(page?.manager?.name).toBe("Unnamed manager");
+    expect(page?.crew[0]?.assignedByName).toBe("Unnamed owner");
     const [row] = await t.query(api.jobs.list, { token });
-    expect(row?.managerName).toBe("Name not set");
+    expect(row?.managerName).toBe("Unnamed manager");
   });
 
   test("an employee taken off a job loses it, while the job keeps them as past crew", async () => {
@@ -714,6 +714,24 @@ describe("creating and editing jobs", () => {
       to: "Rosa Bishop",
       changedBy: "owner",
     });
+  });
+
+  test("the crew and manager pickers never show a sign-in email", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      for (const user of await ctx.db.query("adminUsers").collect()) {
+        await ctx.db.patch(user._id, { name: undefined });
+      }
+    });
+    const { token } = s.owner;
+    const shown = [
+      ...(await t.query(api.jobs.assignable, { token, jobId: s.crewed })),
+      ...(await t.query(api.jobs.managerOptions, { token })),
+    ].map((row) => row.name);
+    expect(shown).toContain("Unnamed owner");
+    expect(shown).toContain("Unnamed manager");
+    expect(shown.join()).not.toContain("@");
   });
 
   test("a contact from another customer cannot be pinned to the job", async () => {

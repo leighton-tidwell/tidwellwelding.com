@@ -28,7 +28,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { insertJob } from "./lib/jobs";
 import { shownName } from "./lib/names";
 import { JOB_READ, type Permission } from "./lib/permissions";
-import { moveOffJob } from "./timeClock";
+import { moveOffJob, runningOnJob } from "./timeClock";
 
 /**
  * Jobs: the unit of work everything else hangs off. Spec: the "Jobs" section
@@ -146,6 +146,12 @@ async function crewRow(
   mover: Access | null,
 ) {
   const user = await ctx.db.get(row.userId);
+  // Whether the caller may take this person off, so the page offers it only
+  // where the server would allow it.
+  const movable =
+    mover !== null &&
+    row.to === undefined &&
+    (await mayMove(ctx, mover, row.userId));
   return {
     _id: row._id,
     userId: row.userId,
@@ -157,12 +163,14 @@ async function crewRow(
     unassignedByName: row.unassignedBy
       ? nameOf(await ctx.db.get(row.unassignedBy))
       : null,
-    // Whether the caller may take this person off, so the page offers it
-    // only where the server would allow it.
-    movable:
-      mover !== null &&
-      row.to === undefined &&
-      (await mayMove(ctx, mover, row.userId)),
+    movable,
+    // Taking them off now would change their running time, so the page has to
+    // ask why. It says they are clocked in to this job, which taking them off
+    // would say too.
+    needsReason:
+      movable &&
+      row.userId !== mover?.user._id &&
+      (await runningOnJob(ctx, row.userId, row.jobId)) !== null,
   };
 }
 
@@ -361,7 +369,7 @@ export const assignable = query({
       if (!(await mayMove(ctx, access, user._id))) continue;
       people.push({
         _id: user._id,
-        name: user.name ?? user.email,
+        name: shownName(user),
         title: user.title ?? null,
       });
     }
@@ -378,7 +386,7 @@ export const managerOptions = query({
     for (const user of await ctx.db.query("adminUsers").collect()) {
       const role = roleOf(user);
       if (!onStaff(user) || role === "employee") continue;
-      people.push({ _id: user._id, name: user.name ?? user.email });
+      people.push({ _id: user._id, name: shownName(user) });
     }
     return people.sort((a, b) => a.name.localeCompare(b.name));
   },
@@ -552,10 +560,16 @@ export const assign = mutation({
   },
 });
 
-/** Take someone off a job. The row stays, closed, as past crew. */
+/** Take someone off a job. The row stays, closed, as past crew. A reason is
+ * required to take someone else off while their clock is running on it: see
+ * moveOffJob. */
 export const unassign = mutation({
-  args: { token: v.string(), assignmentId: v.id("jobAssignments") },
-  handler: async (ctx, { token, assignmentId }) => {
+  args: {
+    token: v.string(),
+    assignmentId: v.id("jobAssignments"),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, { token, assignmentId, reason }) => {
     const row = await ctx.db.get(assignmentId);
     if (!row) throw new Error("That assignment no longer exists");
     const access = await requireAssign(ctx, token, row.jobId);
@@ -568,6 +582,9 @@ export const unassign = mutation({
       unassignedBy: access.user._id,
     });
     // Off the crew means no more time on the job, including time running now.
-    await moveOffJob(ctx, row.userId, row.jobId);
+    await moveOffJob(ctx, row.userId, row.jobId, {
+      userId: access.user._id,
+      reason,
+    });
   },
 });

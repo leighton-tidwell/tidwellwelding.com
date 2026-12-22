@@ -166,7 +166,7 @@ describe("payroll CSV", () => {
     expect(csvField("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
   });
 
-  test("one row per person, hours to two places, overtime at time and a half", () => {
+  test("one row per person: hours, overtime at time and a half, and whether the week was approved", () => {
     const csv = payrollCsv("2026-12-14", [
       {
         name: "Eli Park",
@@ -174,6 +174,7 @@ describe("payroll CSV", () => {
         regularMinutes: 2400,
         overtimeMinutes: 90,
         centsPerHour: 2000,
+        approved: true,
       },
       {
         name: "No Rate",
@@ -181,12 +182,13 @@ describe("payroll CSV", () => {
         regularMinutes: 60,
         overtimeMinutes: 0,
         centsPerHour: null,
+        approved: false,
       },
     ]);
     expect(csv.split("\r\n")).toEqual([
-      "week_start,name,email,regular_hours,overtime_hours,rate_per_hour,regular_pay,overtime_pay,total_pay",
-      "2026-12-14,Eli Park,employee@tidwellwelding.test,40.00,1.50,20.00,800.00,45.00,845.00",
-      "2026-12-14,No Rate,x@example.com,1.00,0.00,,,,",
+      "week_start,name,email,regular_hours,overtime_hours,rate_per_hour,regular_pay,overtime_pay,total_pay,week_approved",
+      "2026-12-14,Eli Park,employee@tidwellwelding.test,40.00,1.50,20.00,800.00,45.00,845.00,yes",
+      "2026-12-14,No Rate,x@example.com,1.00,0.00,,,,,no",
     ]);
   });
 });

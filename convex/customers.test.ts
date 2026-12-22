@@ -111,7 +111,7 @@ describe("saving a customer", () => {
 });
 
 describe("contacts at a company", () => {
-  test("changing the primary writes down who did it", async () => {
+  test("changing the primary writes down who did it, by name", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id, primary } = await kroger(t, token);
@@ -131,8 +131,33 @@ describe("contacts at a company", () => {
     expect(page?.customer.primaryContactId).toBe(second);
     // The first contact, then one change. The double click adds nothing.
     expect(page?.history.map((h) => [h.from, h.to, h.changedBy])).toEqual([
-      ["Dana Whitfield", "Luis Ortega", "owner@example.com"],
-      [null, "Dana Whitfield", "owner@example.com"],
+      ["Dana Whitfield", "Luis Ortega", "owner"],
+      [null, "Dana Whitfield", "owner"],
+    ]);
+  });
+
+  test("a change on a job names the job, and nobody is shown by sign-in email", async () => {
+    const t = setup();
+    const { id: ownerId, token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId: id,
+      title: "Dock rail",
+    });
+    await t.mutation(api.jobs.update, {
+      token,
+      id: jobId,
+      primaryContactId: await addPerson(t, token, id, "Luis Ortega"),
+    });
+    await t.run((ctx) => ctx.db.patch(ownerId, { name: undefined }));
+    const job = await t.run((ctx) => ctx.db.get(jobId));
+    const page = await t.query(api.customers.get, { token, id });
+    expect(
+      page?.history.map((h) => [h.subjectType, h.jobNumber, h.changedBy]),
+    ).toEqual([
+      ["job", job?.number, "Unnamed owner"],
+      ["customer", null, "Unnamed owner"],
     ]);
   });
 
