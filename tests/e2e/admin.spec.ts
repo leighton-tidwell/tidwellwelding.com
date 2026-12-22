@@ -114,7 +114,10 @@ async function savePerson(
     await page.getByLabel(label).fill(value);
   }
   await page.getByRole("button", { name: "Save customer" }).click();
-  await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+  // The heading, as Next.js's route announcer repeats the name as page text.
+  await expect(page.getByRole("heading", { name })).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 /** Set the open invoice to paid and wait until it is stored. */
