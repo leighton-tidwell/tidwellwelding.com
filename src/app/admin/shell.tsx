@@ -171,7 +171,7 @@ export function AdminShell({
         />
       ) : null}
       <main className="adm-main" inert={menuOpen}>
-        <SlowSave />
+        <SlowSave onTime={current === "time"} />
         <MovedContext value={moved}>
           <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
         </MovedContext>
@@ -181,12 +181,13 @@ export function AdminShell({
 }
 
 /** Says that a change is still on its way: with no connection it waits here,
- * and only here, until there is one. The time clock has words of its own. */
-function SlowSave() {
+ * and only here, until there is one. The Time screen has words of its own for a
+ * punch and its location; every other screen says it here. */
+function SlowSave({ onTime }: { onTime: boolean }) {
   const saving = useConvexConnectionState().inflightMutations > 0;
   const punching = usePunchPending();
   const locating = useLocationPending();
-  const slow = useSlow(saving && !punching && !locating);
+  const slow = useSlow(saving && !(onTime && (punching || locating)));
   return (
     <div className="adm-slow" role="status">
       {slow ? (

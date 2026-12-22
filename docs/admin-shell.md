@@ -85,7 +85,8 @@ The structure:
   has it. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again. If
-  someone else closes it while you type in it, the notice takes the focus.
+  someone else closes it while you type in it, the notice takes the focus. It
+  also says when the record can be changed again.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the

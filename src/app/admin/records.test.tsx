@@ -367,6 +367,22 @@ test("an invoice somebody else voids says so where the focus was, and owes nothi
   expect(due).not.toHaveTextContent("864.20");
 });
 
+test("an invoice somebody else opens again says so where the focus goes", () => {
+  const { rerender } = render(invoice({ status: "void", standing: "void" }));
+  rerender(invoice({ status: "draft" }));
+  expect(screen.getByText("This invoice is no longer void.")).toHaveFocus();
+});
+
+test("an archived invoice shows its saved status, not one only picked", () => {
+  const { rerender } = render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  rerender(invoice({ archivedAt: DAY }));
+  expect(screen.queryByText("Sent")).toBeNull();
+  expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
+});
+
 test("an archived invoice offers nothing that would change it", () => {
   const names = ["Add line", "Update status", /^Save/, "Make packing slip"];
   const offered = () =>

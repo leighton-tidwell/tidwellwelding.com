@@ -200,6 +200,15 @@ test("a change still on its way after two seconds says so on any screen", async 
   ).toBeTruthy();
 });
 
+test("a waiting punch does not hide that notice away from the time clock", async () => {
+  server.sending = 1;
+  void trackPunch(() => new Promise(() => {}));
+  render(<AdminConsole />);
+  expect(
+    await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 }),
+  ).toBeTruthy();
+});
+
 test("Escape on a question over the phone menu leaves the menu open", async () => {
   // Never saves, so Sign out has something to ask about.
   server.never = true;

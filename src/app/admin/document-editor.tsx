@@ -145,7 +145,17 @@ export default function DocumentEditor({
   const [picked, setPicked] = useState<string | null>(null);
   const pick = useUnsavedChanges();
   const [said, setSaid] = useState("");
-  const nextStatus = picked ?? status.value;
+  const archived = doc.archivedAt !== undefined;
+  // The server refuses changes to it too. Its status can still be put back.
+  const isVoid = status.value === "void";
+  const [wasVoid, setWasVoid] = useState(isVoid);
+  const [reopened, setReopened] = useState(false);
+  if (wasVoid !== isVoid) {
+    setWasVoid(isVoid);
+    setReopened(wasVoid);
+  }
+  // An archived one can't be changed, so it shows what is saved.
+  const nextStatus = archived ? status.value : (picked ?? status.value);
   const { startSave: startPick } = pick;
   // Nothing picked, so nothing to lose.
   useEffect(() => {
@@ -153,9 +163,6 @@ export default function DocumentEditor({
   }, [picked, startPick]);
 
   const job = doc.job;
-  const archived = doc.archivedAt !== undefined;
-  // The server refuses changes to it too. Its status can still be put back.
-  const isVoid = status.value === "void";
   const customerPo = poEdit ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = dateEdit ?? savedDay;
@@ -250,7 +257,9 @@ export default function DocumentEditor({
       <ClosedNotice closed={isVoid && !archived}>
         {isVoid && !archived
           ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status first.`
-          : null}
+          : reopened && !archived
+            ? `This ${noun} is no longer void.`
+            : null}
       </ClosedNotice>
 
       <TitleBlock
