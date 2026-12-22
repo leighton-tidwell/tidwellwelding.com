@@ -603,6 +603,7 @@ function ContactsCard({
   const [form, setForm] = useState(EMPTY_PERSON);
   const [editing, setEditing] = useState<Id<"contacts"> | null>(null);
   const { busy, error, setError, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
   const [said, setSaid] = useState("");
   // Where the focus goes when the button it was on is gone.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -614,7 +615,9 @@ function ContactsCard({
     }
     setSaid("");
     await run(async () => {
+      const finish = startSave();
       await add({ token, customerId: customer._id, ...form });
+      finish();
       setForm(EMPTY_PERSON);
       setSaid(`${form.name.trim()} added.`);
     }, "The contact was not saved. Try again.");
@@ -675,6 +678,7 @@ function ContactsCard({
         <form
           aria-labelledby="customer-add-contact"
           noValidate
+          onChange={markEdited}
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
@@ -758,7 +762,7 @@ function ContactRow({
               variant="quiet"
               size="sm"
               disabled={busy}
-              ariaLabel={`Make ${contact.name} the primary contact`}
+              ariaLabel={`Make primary: ${contact.name}`}
               onClick={() =>
                 void onChange(
                   () =>

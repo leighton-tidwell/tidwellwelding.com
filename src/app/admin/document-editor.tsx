@@ -257,7 +257,12 @@ export default function DocumentEditor({
               label="Status"
               options={status.options}
               value={status.value}
-              onChange={(value) => void run(() => status.set(value), notSaved)}
+              onChange={(value) =>
+                void run(
+                  () => status.set(value),
+                  "The status was not changed. Try again.",
+                )
+              }
             />
             <div className="admin-totals">
               <TotalRow label="Subtotal" cents={totals.subtotalCents} />
@@ -300,7 +305,7 @@ export default function DocumentEditor({
                     void run(async () => {
                       if (!saved) await saveForm();
                       await action.run();
-                    }, notSaved);
+                    }, `"${action.label}" did not finish. Try again.`);
                   }}
                 >
                   <Icon name={action.icon} /> {action.label}

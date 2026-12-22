@@ -43,13 +43,19 @@ The structure:
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
   browser's history, so Back goes to the last screen and not out to the
   public site. The new screen's heading takes the focus and names the tab.
-  A reload opens the first section again.
-- **Unsaved edits** (`unsaved-changes.ts`). Forms ask before the nav, Back,
-  Sign out or closing the tab throws away what was typed. That covers a
-  saved record being changed, and a new customer or job being started.
-- **Buttons that save or create** run through `useWork` (`use-work.ts`): a
-  double click does the work once, and a failure shows as text beside the
-  button.
+  A reload goes back to the opening screen: Invoices, or the first section
+  if the account cannot see Invoices.
+- **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
+  customer and contact forms, new or changed, ask before the nav, Back, Sign
+  out or closing the tab throws away what was typed. The People and time
+  clock forms do not ask.
+- **Buttons that save or create** for customers, jobs, quotes, invoices and
+  packing slips run through `useWork` (`use-work.ts`): a double click does
+  the work once, and a failure shows as text beside the button. The People
+  and time clock screens handle their own buttons.
+- **A double click presses one button** (`double-click.ts`), on every screen.
+  When the first click opens a screen with another button in the same spot,
+  the second click is dropped.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

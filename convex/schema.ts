@@ -42,7 +42,7 @@ const quoteRequestFields = {
   slot: v.string(),
   status: v.string(),
   // Set when the operator saves this request as a customer. Optional because
-  // every row written before the quotes inbox could link the two has none.
+  // every row written before the request inbox could link the two has none.
   customerId: v.optional(v.id("customers")),
   // The job this request opened. Optional: a request nobody has saved to a
   // business yet is still a lead in the inbox, not a job.
@@ -72,7 +72,7 @@ export default defineSchema({
    * to reach the person (a 10-digit phone or a valid email), so a lost lead
    * is still callable and the failure rate is measurable.
    *
-   * A table of its own, never a status on `quotes`: nothing that lists the
+   * A table of its own, never a status on `quoteRequests`: nothing that lists the
    * owner's real requests can start showing unverified attempts as though
    * they were confirmed. Every field but the reason is optional — the attempt
    * failed, so any of them may be missing or malformed. Values are clipped

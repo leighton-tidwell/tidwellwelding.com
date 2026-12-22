@@ -55,17 +55,21 @@ What it does:
 - `customers` and `businesses` become one customer, with the person as a
   contact. Two customers with the same name are reported, never merged.
 - `quotes` (website requests) move to `quoteRequests`, with their files.
-- Jobs get `TSWS-J-` numbers. A job's PO goes to its invoices.
+- Jobs get `TSWS-J-` numbers. A job's PO goes to its invoices,
+  or into the job's scope if none takes it.
 - An invoice's old "Job / PO #" is kept as the customer's PO when it has a
   digit in it, unless a different PO has been saved since: that one stays, and
   the report says so. Otherwise it was a job name. It becomes the title of a
   new job the invoice sits on, or is added to the scope of the job its website
-  request already opened. A blank box, or a request's own number, is dropped.
+  request already opened. If that invoice is already on a job, the run stops;
+  sort it by hand first. A blank box, or a request's own number, is dropped.
 - A draft invoice made from a website request becomes a quote, unless it has
   been shipped against or paid on. Any other invoice from a request stays an
-  invoice. Either way it shares one job with its request.
+  invoice. It shares one job with its request unless they are on
+  different customers or jobs; the report lists those.
 - A packing slip's old PO box follows the same rules, except that a job name
-  goes in its Job / project box. The slip joins its invoice's job.
+  goes in its Job / project box. A slip with no job joins its
+  invoice's job when both are for the same customer.
 
 The report names real customers. Keep it, and any backup, out of GitHub, PR
 evidence and chat.

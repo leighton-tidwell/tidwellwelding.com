@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Button, Icon } from "@/components/ds";
 import { NAME } from "@/lib/business";
+import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
@@ -57,6 +58,8 @@ export function AdminShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const nav = useRef<HTMLElement>(null);
+
+  useDoubleClickGuard();
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);

@@ -112,7 +112,7 @@ async function requestIdTaken(
 }
 
 /**
- * The id this quote will be filed under: the caller's preference when it is
+ * The id this request will be filed under: the caller's preference when it is
  * free, otherwise a generated one that is not in use.
  *
  * Must run inside the inserting mutation. Convex mutations are transactional,
@@ -345,7 +345,7 @@ export const submitQuote = action({
 });
 
 /** The submission proper. Throws a ConvexError carrying the message the
- * visitor is shown; nothing here persists a quote until every check has
+ * visitor is shown; nothing here persists a request until every check has
  * passed. */
 async function runSubmit(
   ctx: ActionCtx,

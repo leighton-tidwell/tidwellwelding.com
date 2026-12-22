@@ -631,6 +631,22 @@ describe("the move to jobs and quotes", () => {
     expect(report.look).toEqual([]);
   });
 
+  test("a person stays a person after somebody corrects their contact", async () => {
+    const t = setup();
+    await oldCompany(t, { company: undefined }, [
+      { name: "Wendy Hale", phone: "8175550199", updatedAt: AT + 1 },
+    ]);
+    await migrate(t);
+    const { contacts, customers } = await everything(t);
+    expect(contacts).toEqual([]);
+    expect(customers[0]).toMatchObject({
+      kind: "individual",
+      name: "Wendy Hale",
+      phone: "4695550186",
+      notes: "Other phone: 8175550199",
+    });
+  });
+
   test("a contact somebody renamed keeps the name they typed", async () => {
     const t = setup();
     await oldCompany(t, { contact: "Kit Lane" }, [

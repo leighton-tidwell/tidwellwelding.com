@@ -1,0 +1,46 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { AdminShell } from "./shell";
+
+afterEach(cleanup);
+
+function Buttons({ onPress }: { onPress: (label: string) => void }) {
+  return (
+    <AdminShell
+      workspace="Shop"
+      sections={[]}
+      current={undefined}
+      onNavigate={vi.fn()}
+      onSignOut={vi.fn()}
+      moved={false}
+      screenKey="invoice"
+    >
+      {["Make invoice", "Make packing slip"].map((label) => (
+        <button key={label} type="button" onClick={() => onPress(label)}>
+          {label}
+        </button>
+      ))}
+    </AdminShell>
+  );
+}
+
+const press = (name: string, clientX: number, detail: number) =>
+  fireEvent.click(screen.getByRole("button", { name }), {
+    clientX,
+    clientY: 40,
+    detail,
+  });
+
+test("only a second click on another button in the same spot is dropped", () => {
+  const pressed = vi.fn();
+  render(<Buttons onPress={pressed} />);
+  press("Make invoice", 100, 1);
+  press("Make packing slip", 103, 2);
+  expect(pressed.mock.calls).toEqual([["Make invoice"]]);
+
+  // The same button, another spot and the keyboard all still count.
+  press("Make invoice", 100, 2);
+  press("Make packing slip", 300, 1);
+  press("Make invoice", 0, 0);
+  expect(pressed).toHaveBeenCalledTimes(4);
+});

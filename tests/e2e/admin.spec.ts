@@ -886,6 +886,37 @@ test.describe("jobs", () => {
     await expect(heading).toHaveText("Customers");
   });
 
+  test("a half-typed contact is not lost silently, and a saved one never asks", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const asked: string[] = [];
+    page.on("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await dialog.dismiss();
+    });
+    const heading = page.locator("h1.admin-title");
+    const company = uniqueName("Contacts");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, company, "Gate latch");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("button", { name: new RegExp(company) }).click();
+
+    const name = page
+      .getByRole("form", { name: "Add a contact" })
+      .getByLabel("Contact name");
+    await name.fill("Priya Shah");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await expect(name).toHaveValue("Priya Shah");
+
+    await page.getByRole("button", { name: "Add contact" }).click();
+    await expect(name).toHaveValue("");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await expect(heading).toHaveText("Jobs");
+    expect(asked).toHaveLength(1);
+  });
+
   test("a packing slip refuses a quantity below zero", async ({ page }) => {
     await signIn(page);
     await page.getByRole("button", { name: "Jobs" }).click();

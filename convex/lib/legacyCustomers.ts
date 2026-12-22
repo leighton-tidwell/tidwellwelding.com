@@ -113,11 +113,33 @@ function isUntouchedCopy(
     copy !== undefined &&
     other === undefined &&
     copy.title === undefined &&
-    copy.updatedAt === copy.createdAt &&
     [customer.name.trim(), tidy(customer.contact)].includes(copy.name.trim()) &&
     [undefined, tidy(customer.email)].includes(tidy(copy.email)) &&
     [undefined, tidy(customer.phone)].includes(tidy(copy.phone))
   );
+}
+
+/** A person's only contact is that same person, even after somebody corrected
+ * the phone or email on it. */
+const isThemself = (customer: Doc<"customers">, people: Doc<"contacts">[]) =>
+  people.length === 1 &&
+  people.every(
+    (one) =>
+      one.title === undefined && plain(one.name) === plain(customer.name),
+  );
+
+/** The copy's phone and email go to the person when they have none, and to the
+ * notes when they say something else. */
+function keepNewer(
+  plan: ReturnType<typeof planCustomer>,
+  copy: Doc<"contacts">,
+) {
+  for (const key of ["phone", "email"] as const) {
+    const value = tidy(copy[key]);
+    if (!value || value === plan[key]) continue;
+    if (!plan[key]) plan[key] = value;
+    else plan.notes = joined([plan.notes, `Other ${key}: ${value}`]);
+  }
 }
 
 /** Remove that copy and what pointed at it. */
@@ -170,13 +192,17 @@ export async function upgradeCustomer(
     if (
       first &&
       plan.kind === "individual" &&
-      isUntouchedCopy(customer, people)
+      (isUntouchedCopy(customer, people) || isThemself(customer, people))
     ) {
+      keepNewer(plan, first);
       await dropSelfContact(ctx, business._id, first._id);
       people.length = 0;
       primaryContactId = customer.primaryContactId;
     }
-    untouched = isUntouchedCopy(customer, people);
+    // A name somebody typed over the copy is a real person's, so it stays.
+    untouched =
+      isUntouchedCopy(customer, people) &&
+      first?.updatedAt === first?.createdAt;
     for (const contact of people) {
       await ctx.db.patch(contact._id, {
         customerId: customer._id,

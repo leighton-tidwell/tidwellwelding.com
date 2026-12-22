@@ -647,7 +647,7 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   variant="quiet"
                   size="sm"
                   disabled={busy}
-                  ariaLabel={`Take ${row.name} off this job`}
+                  ariaLabel={`Take off ${row.name}`}
                   onClick={() =>
                     void run(
                       () => unassign({ token, assignmentId: row._id }),
