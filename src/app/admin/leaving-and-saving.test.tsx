@@ -215,6 +215,7 @@ test("a question puts the focus on the answer that loses nothing", () => {
   render(<Questions />);
   act(() => ask({ text: "Leave?", yes: "Leave", no: "Stay" }));
   expect(screen.getByRole("button", { name: "Stay" })).toHaveFocus();
+  answer("Stay");
 });
 
 test("a notice takes the focus on its words, so a stray Enter can't close it", () => {

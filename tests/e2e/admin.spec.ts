@@ -1101,7 +1101,9 @@ test.describe("time clock", () => {
     await page.getByLabel("Add to crew").selectOption({ label: worker });
     await page.getByRole("button", { name: "Assign", exact: true }).click();
     await expect(
-      page.getByRole("region", { name: "Crew" }).getByText(worker),
+      page
+        .getByRole("region", { name: "Crew" })
+        .getByText(worker, { exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole("button", { name: "Time", exact: true }).click();
