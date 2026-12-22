@@ -20,7 +20,7 @@ import {
   Input,
   Select,
 } from "@/components/ds";
-import { PHONE_DISPLAY, PHONE_E164, PHONE_TEL } from "@/lib/business";
+import { EMAIL, PHONE_DISPLAY, PHONE_E164, PHONE_TEL } from "@/lib/business";
 import { getSessionId } from "@/lib/session";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -1896,8 +1896,7 @@ export default function QuoteFlow() {
                   color: "rgba(255,255,255,.5)",
                 }}
               >
-                A copy went to eric@tidwellwelding.com. Check your email for the
-                recap.
+                {`A copy went to ${EMAIL}.${c.email.trim() ? " Check your email for the recap." : ""}`}
               </div>
               {notUploaded.length ? (
                 <div

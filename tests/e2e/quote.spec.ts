@@ -89,9 +89,7 @@ test("quote happy path: job → contact → estimate → slot → confirmation",
     })
     .toEqual([true]);
   await expect(
-    page.getByText(
-      "A copy went to eric@tidwellwelding.com. Check your email for the recap.",
-    ),
+    page.getByText("A copy went to eric@tidwellwelding.com.", { exact: true }),
   ).toBeVisible();
   // The admin console is not publicly linked; the secondary CTA
   // points at the job log instead.
