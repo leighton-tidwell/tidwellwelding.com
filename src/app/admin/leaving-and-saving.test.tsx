@@ -77,13 +77,15 @@ test("saving one form does not forget the edits in the other", () => {
 
 test("Back goes to the last screen, unless there are edits to keep", () => {
   const { result } = renderHook(() =>
-    useScreens<{ name: string; id?: string }>(),
+    useScreens<{ name: string; id?: string }>("me"),
   );
   const form = renderHook(() => useUnsavedChanges());
   const back = (to: unknown) =>
     act(() => {
       window.dispatchEvent(
-        new PopStateEvent("popstate", { state: { adminView: to } }),
+        new PopStateEvent("popstate", {
+          state: { adminView: to, adminViewer: "me" },
+        }),
       );
     });
 
@@ -104,4 +106,21 @@ test("Back goes to the last screen, unless there are edits to keep", () => {
   confirm.mockReturnValue(true);
   back(null);
   expect(result.current.view).toBeNull();
+});
+
+test("a reload keeps the screen, but only for the person who opened it", () => {
+  const open = (viewer: string) =>
+    renderHook(() => useScreens<{ name: string }>(viewer)).result;
+  const first = open("owner");
+  act(() => first.current.go({ name: "quotes" }));
+
+  expect(open("owner").current.view).toEqual({ name: "quotes" });
+  const next = open("manager");
+  expect(next.current.view).toBeNull();
+  act(() => {
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: window.history.state }),
+    );
+  });
+  expect(next.current.view).toBeNull();
 });

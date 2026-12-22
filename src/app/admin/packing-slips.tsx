@@ -203,11 +203,14 @@ export function PackingSlipEditor({
   id,
   onBack,
   onOpenInvoice,
+  canMakeInvoice,
 }: {
   token: string;
   id: Id<"packingSlips">;
   onBack: () => void;
-  onOpenInvoice: (id: Id<"invoices">) => void;
+  /** Left out for someone who may not read invoices. */
+  onOpenInvoice?: (id: Id<"invoices">) => void;
+  canMakeInvoice: boolean;
 }) {
   const slip = useQuery(api.packingSlips.get, { token, id });
   const update = useMutation(api.packingSlips.update);
@@ -334,13 +337,17 @@ export function PackingSlipEditor({
       {fromInvoice === null ? null : (
         <p className="admin-note admin-origin">
           For invoice{" "}
-          <button
-            type="button"
-            className="admin-linkish"
-            onClick={() => onOpenInvoice(fromInvoice._id)}
-          >
-            {fromInvoice.number}
-          </button>
+          {onOpenInvoice ? (
+            <button
+              type="button"
+              className="admin-linkish"
+              onClick={() => onOpenInvoice(fromInvoice._id)}
+            >
+              {fromInvoice.number}
+            </button>
+          ) : (
+            fromInvoice.number
+          )}
         </p>
       )}
 
@@ -483,7 +490,7 @@ export function PackingSlipEditor({
             >
               {saved ? "Saved" : "Save changes"}
             </Button>
-            {fromInvoice === null ? (
+            {fromInvoice === null && canMakeInvoice ? (
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -491,9 +498,11 @@ export function PackingSlipEditor({
                   if (!ready()) return;
                   void run(async () => {
                     await save();
-                    onOpenInvoice(
-                      await makeInvoice({ token, packingSlipId: id }),
-                    );
+                    const made = await makeInvoice({
+                      token,
+                      packingSlipId: id,
+                    });
+                    onOpenInvoice?.(made);
                   }, "The invoice was not made. Try again.");
                 }}
               >

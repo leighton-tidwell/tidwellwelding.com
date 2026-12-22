@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -60,6 +60,24 @@ async function signIn(page: Page) {
   cachedSessionToken = await page.evaluate(() =>
     window.sessionStorage.getItem("tsws_admin_session"),
   );
+}
+
+/** A second person with their own password, set in a tab that then closes. */
+async function addStaff(context: BrowserContext, role: "manager" | "hr") {
+  const email = `e2e-${role}-${Date.now()}@tidwellwelding.test`;
+  const password = `${credentials().password}-${role}`;
+  const userId = convexRun("auth:createAdminUser", { email, role });
+  const token = convexRun("auth:issueSetupToken", { userId });
+  const setup = await context.newPage();
+  await setup.goto(`/admin/set-password?token=${token}`);
+  await setup.getByLabel("New password").fill(password);
+  await setup.getByLabel("Confirm password").fill(password);
+  await setup.getByRole("button", { name: "Save password" }).click();
+  await expect(
+    setup.getByRole("heading", { name: "You are set" }),
+  ).toBeVisible();
+  await setup.close();
+  return { email, password };
 }
 
 /** Next.js injects its own role="alert" route announcer, so scope to ours. */
@@ -341,13 +359,11 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Rate").fill("100.00");
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    // Both survive a round trip through the database. A reload returns to the
-    // invoice list, so reopen the invoice before checking the fields.
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+
+    // Both survive a round trip through the database. A reload stays on the
+    // invoice.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({
-      timeout: 20_000,
-    });
-    await page.getByRole("button", { name: /TSWS-/ }).first().click();
     await expect(page.getByLabel("Customer PO #")).toHaveValue("4701230782", {
       timeout: 20_000,
     });
@@ -628,6 +644,45 @@ test.describe("packing slips", () => {
     ).toHaveCount(0);
   });
 
+  test("HR reads a billed slip but gets no way into its invoice", async ({
+    page,
+    context,
+  }) => {
+    const { email, password } = await addStaff(context, "hr");
+    await signIn(page);
+    const name = uniqueName("SlipForHr");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await savePerson(page, name);
+    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByLabel("Customer").selectOption({ label: name });
+    await page.getByRole("button", { name: "Create invoice" }).click();
+    await page.getByRole("button", { name: "Make packing slip" }).click();
+    const slip = page.locator("h1.admin-title");
+    await expect(slip).toContainText(/^PS-\d{6}/, { timeout: 15_000 });
+    const number = await slip.innerText();
+
+    // Sign-ins are kept per tab, so HR gets one of their own.
+    const hr = await context.newPage();
+    await hr.goto(ADMIN_URL);
+    await hr.getByLabel("Email").fill(email);
+    await hr.getByLabel("Password").fill(password);
+    await hr.getByRole("button", { name: "Sign in" }).click();
+    await expect(hr.locator("h1.admin-title")).toHaveText("Time clock", {
+      timeout: 20_000,
+    });
+    await hr.getByRole("button", { name: "Customers" }).click();
+    await hr.getByRole("button", { name }).click();
+    // By keyboard: the slip can land where the customer was just clicked, and
+    // the double-click guard drops a second click there.
+    await hr.getByRole("button", { name: number }).press("Enter");
+    await expect(hr.locator("h1.admin-title")).toHaveText(number);
+    await expect(hr.getByText(/For invoice TSWS-\d{6}/)).toBeVisible();
+    await expect(hr.getByRole("button", { name: /TSWS-/ })).toHaveCount(0);
+    await expect(hr.getByRole("button", { name: "Make invoice" })).toHaveCount(
+      0,
+    );
+  });
+
   test("a packing slip makes an invoice of what shipped", async ({ page }) => {
     await signIn(page);
 
@@ -814,6 +869,39 @@ test.describe("jobs", () => {
     const text = await downloadedText(page, /^TSWS-Q-/);
     expect(text).toContain("Weld new hinge");
     expect(text).not.toContain("Is the post plumb?");
+  });
+
+  test("a refresh stays on the same screen, list or record", async ({
+    page,
+  }) => {
+    await signIn(page);
+    // The section already open is not a new screen, so Back gains no step.
+    const steps = () => page.evaluate(() => window.history.length);
+    const before = await steps();
+    await page.getByRole("button", { name: "Invoices", exact: true }).click();
+    expect(await steps()).toBe(before);
+
+    await page.getByRole("button", { name: "Quotes", exact: true }).click();
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toHaveText("Quotes");
+    await page.reload();
+    await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
+
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Refresh"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const number = await heading.innerText();
+    await page.reload();
+    await expect(heading).toHaveText(number, { timeout: 20_000 });
+    // Back still walks the screens opened before the refresh.
+    await page.goBack();
+    await expect(heading).toContainText("Gate hinge");
+    // From a record, its own section goes back to the list.
+    await page.goForward();
+    await expect(heading).toHaveText(number);
+    await page.getByRole("button", { name: "Quotes", exact: true }).click();
+    await expect(heading).toHaveText("Quotes");
   });
 
   test("Back stays in the console, and unsaved work is never lost silently", async ({
@@ -1150,5 +1238,29 @@ test.describe("signing out", () => {
     );
 
     cachedSessionToken = null;
+  });
+
+  test("the next person on the tab opens on their own screen", async ({
+    page,
+    context,
+  }) => {
+    const { email, password } = await addStaff(context, "manager");
+
+    // The owner leaves two screens behind that a manager may also open.
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("button", { name: "Time", exact: true }).click();
+    await expect(heading).toHaveText("Time clock");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await expect(heading).toHaveText("Customers");
+    await page.getByRole("button", { name: "Sign out" }).click();
+
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(heading).toHaveText("Jobs", { timeout: 20_000 });
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(heading).toHaveText("Jobs");
   });
 });
