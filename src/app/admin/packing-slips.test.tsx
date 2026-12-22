@@ -23,7 +23,7 @@ const SLIP = {
 
 function open(
   invoice: { _id: string; number: string } | null,
-  mayRead: boolean,
+  { mayRead = false, mayMake = false },
 ) {
   h.slip = { ...SLIP, invoice };
   render(
@@ -32,26 +32,28 @@ function open(
       id={"s1" as Id<"packingSlips">}
       onBack={() => {}}
       onOpenInvoice={mayRead ? () => {} : undefined}
+      canMakeInvoice={mayMake}
     />,
   );
 }
 
 test("the invoice behind a slip is a link only for someone who may read it", () => {
   const invoice = { _id: "i1", number: "TSWS-010127" };
-  open(invoice, true);
+  open(invoice, { mayRead: true });
   expect(screen.getByRole("button", { name: "TSWS-010127" })).toBeTruthy();
   cleanup();
 
-  open(invoice, false);
+  open(invoice, {});
   expect(screen.getByText(/TSWS-010127/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "TSWS-010127" })).toBeNull();
 });
 
-test("making an invoice from a slip is offered only with invoice access", () => {
-  open(null, true);
+test("making an invoice from a slip is offered only to someone who may make one", () => {
+  open(null, { mayRead: true, mayMake: true });
   expect(screen.getByRole("button", { name: /Make invoice/ })).toBeTruthy();
   cleanup();
 
-  open(null, false);
+  // Reading invoices is not enough: the server would refuse to make one.
+  open(null, { mayRead: true });
   expect(screen.queryByRole("button", { name: /Make invoice/ })).toBeNull();
 });

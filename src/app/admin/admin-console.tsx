@@ -358,6 +358,7 @@ function Screens({
           id={view.id}
           onBack={() => go({ name: "slips" })}
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
+          canMakeInvoice={can("financials.write")}
         />
       )}
     </AdminShell>
