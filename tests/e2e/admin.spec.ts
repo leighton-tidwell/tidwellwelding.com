@@ -301,11 +301,11 @@ test.describe("invoicing, end to end", () => {
 
     // A customer to bill.
     const name = uniqueName("Ferris");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name, { Phone: "(972) 555-0142" });
 
     // Start an invoice for them. No job and no quote is fine.
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
@@ -353,10 +353,10 @@ test.describe("invoicing, end to end", () => {
     await signIn(page);
 
     const name = uniqueName("Terms");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
@@ -403,10 +403,10 @@ test.describe("invoicing, end to end", () => {
 
     // Two invoices for the same customer, one moved to paid.
     const name = uniqueName("Filter");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
@@ -415,14 +415,14 @@ test.describe("invoicing, end to end", () => {
     const paidNumber = await page.locator("h1.admin-title").textContent();
     await markPaid(page);
 
-    await page.getByRole("button", { name: "All invoices" }).click();
+    await page.getByRole("link", { name: "All invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
     });
     const draftNumber = await page.locator("h1.admin-title").textContent();
-    await page.getByRole("button", { name: "All invoices" }).click();
+    await page.getByRole("link", { name: "All invoices" }).click();
 
     const filters = page.getByRole("group", {
       name: "Filter invoices by status",
@@ -432,28 +432,28 @@ test.describe("invoicing, end to end", () => {
     // Paid shows the paid one and hides the draft.
     await filters.getByRole("button", { name: /^Paid/ }).click();
     await expect(
-      page.getByRole("button", { name: new RegExp(paidNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: new RegExp(draftNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
     ).toHaveCount(0);
 
     // Draft is the mirror image.
     await filters.getByRole("button", { name: /^Draft/ }).click();
     await expect(
-      page.getByRole("button", { name: new RegExp(draftNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: new RegExp(paidNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
     ).toHaveCount(0);
 
     // All brings both back.
     await filters.getByRole("button", { name: /^All/ }).click();
     await expect(
-      page.getByRole("button", { name: new RegExp(paidNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: new RegExp(draftNumber!.trim()) }),
+      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
     ).toBeVisible();
   });
 
@@ -463,14 +463,14 @@ test.describe("invoicing, end to end", () => {
     await signIn(page);
 
     const name = uniqueName("Download");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name, {
       Phone: "8175550142",
       Email: "billing@example.com",
       Address: "1200 Test Road, Granbury TX 76048",
     });
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -534,10 +534,10 @@ test.describe("invoicing, end to end", () => {
     await signIn(page);
 
     const name = uniqueName("Ledger");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -549,8 +549,8 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByText("$1,082.50").first()).toBeVisible();
 
     // The customer page rolls it up.
-    await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
+    await page.getByRole("link", { name: new RegExp(name) }).click();
     await expect(page.getByText("$1,082.50 billed")).toBeVisible({
       timeout: 15_000,
     });
@@ -560,15 +560,15 @@ test.describe("invoicing, end to end", () => {
     await signIn(page);
 
     const name = uniqueName("Status");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     await markPaid(page);
-    await page.getByRole("button", { name: "All invoices" }).click();
+    await page.getByRole("link", { name: "All invoices" }).click();
     await expect(page.getByText("paid").first()).toBeVisible({
       timeout: 15_000,
     });
@@ -582,12 +582,12 @@ test.describe("packing slips", () => {
     await signIn(page);
 
     const name = uniqueName("Ashmoor");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name, {
       Address: "1200 Test Road, Granbury TX 76048",
     });
 
-    await page.getByRole("button", { name: "Packing slips" }).click();
+    await page.getByRole("link", { name: "Packing slips" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-\d{6}/, {
@@ -635,10 +635,10 @@ test.describe("packing slips", () => {
     await signIn(page);
 
     const name = uniqueName("SlipFromInvoice");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByLabel("Customer PO #").fill("PO-5521");
@@ -654,9 +654,7 @@ test.describe("packing slips", () => {
       timeout: 15_000,
     });
     await expect(
-      page
-        .getByText(/For invoice/)
-        .getByRole("button", { name: /^TSWS-\d{6}/ }),
+      page.getByText(/For invoice/).getByRole("link", { name: /^TSWS-\d{6}/ }),
     ).toBeVisible();
     await expect(page.getByLabel("Customer PO #")).toHaveValue("PO-5521");
     const slipRow = page.getByRole("group", { name: "Line item 1" });
@@ -677,9 +675,9 @@ test.describe("packing slips", () => {
     const { email, password } = await addStaff(context, "hr");
     await signIn(page);
     const name = uniqueName("SlipForHr");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByRole("button", { name: "Make packing slip" }).click();
@@ -696,14 +694,14 @@ test.describe("packing slips", () => {
     await expect(hr.locator("h1.admin-title")).toHaveText("Time clock", {
       timeout: 20_000,
     });
-    await hr.getByRole("button", { name: "Customers" }).click();
+    await hr.getByRole("link", { name: "Customers" }).click();
     await hr.getByRole("button", { name }).click();
     // By keyboard: the slip can land where the customer was just clicked, and
     // the double-click guard drops a second click there.
-    await hr.getByRole("button", { name: number }).press("Enter");
+    await hr.getByRole("link", { name: number }).press("Enter");
     await expect(hr.locator("h1.admin-title")).toHaveText(number);
     await expect(hr.getByText(/For invoice TSWS-\d{6}/)).toBeVisible();
-    await expect(hr.getByRole("button", { name: /TSWS-/ })).toHaveCount(0);
+    await expect(hr.getByRole("link", { name: /TSWS-/ })).toHaveCount(0);
     await expect(hr.getByRole("button", { name: "Make invoice" })).toHaveCount(
       0,
     );
@@ -713,10 +711,10 @@ test.describe("packing slips", () => {
     await signIn(page);
 
     const name = uniqueName("InvoiceFromSlip");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Packing slips" }).click();
+    await page.getByRole("link", { name: "Packing slips" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await page.getByLabel("Customer PO #").fill("PO-8812");
@@ -742,7 +740,7 @@ test.describe("jobs", () => {
   test("a job goes from quote to invoice to packing slip", async ({ page }) => {
     await signIn(page);
     const company = uniqueName("Carvell");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, company, "Dock rail");
     await expect(page.getByText(/^TSWS-J-\d{6}/).first()).toBeVisible();
 
@@ -818,11 +816,11 @@ test.describe("jobs", () => {
   }) => {
     await signIn(page);
     const company = uniqueName("Billing");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, company, "Stair rail");
 
-    await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByRole("button", { name: new RegExp(company) }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
+    await page.getByRole("link", { name: new RegExp(company) }).click();
     await page.getByLabel("Contact name").fill("Priya Shah");
     await page.getByRole("button", { name: "Add contact" }).click();
     await page.getByRole("button", { name: "Edit Priya Shah" }).click();
@@ -834,9 +832,9 @@ test.describe("jobs", () => {
       0,
     );
 
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await page
-      .getByRole("button", { name: new RegExp(`Stair rail.*${company}`) })
+      .getByRole("link", { name: new RegExp(`Stair rail.*${company}`) })
       .click();
     await page.getByRole("button", { name: "New blank invoice" }).click();
     const panel = page.getByRole("region", { name: "Who this goes to" });
@@ -870,8 +868,8 @@ test.describe("jobs", () => {
     });
 
     await signIn(page);
-    await page.getByRole("button", { name: "Quote requests" }).click();
-    await page.getByRole("button", { name: new RegExp(name) }).click();
+    await page.getByRole("link", { name: "Quote requests" }).click();
+    await page.getByRole("link", { name: new RegExp(name) }).click();
     const makeQuote = page.getByRole("button", { name: "Make quote" });
     await expect(makeQuote).toBeDisabled({ timeout: 15_000 });
     await page.getByRole("button", { name: "Save as customer" }).click();
@@ -904,16 +902,16 @@ test.describe("jobs", () => {
     // The section already open is not a new screen, so Back gains no step.
     const steps = () => page.evaluate(() => window.history.length);
     const before = await steps();
-    await page.getByRole("button", { name: "Invoices", exact: true }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     expect(await steps()).toBe(before);
 
-    await page.getByRole("button", { name: "Quotes", exact: true }).click();
+    await page.getByRole("link", { name: "Quotes", exact: true }).click();
     const heading = page.locator("h1.admin-title");
     await expect(heading).toHaveText("Quotes");
     await page.reload();
     await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
 
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, uniqueName("Refresh"), "Gate hinge");
     await page.getByRole("button", { name: "New quote" }).click();
     await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
@@ -926,15 +924,65 @@ test.describe("jobs", () => {
     // From a record, its own section goes back to the list.
     await page.goForward();
     await expect(heading).toHaveText(number);
-    await page.getByRole("button", { name: "Quotes", exact: true }).click();
+    await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
+  });
+
+  test("a copied link opens the same record, and an archived one is off the list", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Shared"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const number = (await heading.innerText()).match(/TSWS-Q-\d+(?:-\d+)?/)![0];
+    const link = page.url();
+
+    // Another tab, signed in on its own, starting from nothing but the link.
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(link);
+    await expect(other.locator("h1.admin-title")).toContainText(number, {
+      timeout: 20_000,
+    });
+    await other.close();
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(page.getByText(/This quote is archived\./)).toBeVisible();
+    await page.getByRole("link", { name: "Quotes", exact: true }).click();
+    await expect(heading).toHaveText("Quotes");
+    const row = page.getByRole("link", { name: new RegExp(number) });
+    await expect(page.getByRole("button", { name: /^All/ })).toBeVisible();
+    await expect(row).toHaveCount(0);
+
+    // The filter is in the address too, so a refresh keeps it.
+    await page.getByRole("button", { name: /^Archived/ }).click();
+    await expect(row).toBeVisible();
+    await page.reload();
+    await expect(row).toBeVisible({ timeout: 20_000 });
+    await row.click();
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Archive", exact: true }),
+    ).toBeVisible();
+
+    // A link to a record that does not exist says so, and the way out works.
+    await page.goto(link.replace(/id=[^&]+/, "id=nothing-here"));
+    await expect(
+      page.getByRole("link", { name: "Quotes", exact: true }),
+    ).toBeVisible({
+      timeout: 20_000,
+    });
   });
 
   test("Back stays in the console, and unsaved work is never lost silently", async ({
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, uniqueName("Backtrack"), "Gate latch");
     // Two clicks in the same instant, before React can disable the button.
     await page
@@ -956,7 +1004,7 @@ test.describe("jobs", () => {
     await keepEditing(page);
     await expect(heading).toContainText(/^TSWS-Q-/);
     // Asked from a button, staying goes back to that button.
-    const jobs = page.getByRole("button", { name: "Jobs", exact: true });
+    const jobs = page.getByRole("link", { name: "Jobs", exact: true });
     await jobs.click();
     await keepEditing(page);
     await expect(jobs).toBeFocused();
@@ -968,7 +1016,7 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Leave without saving" }).click();
     await expect(heading).toContainText("Gate latch");
     // The double click made one quote, not two.
-    await expect(page.getByRole("button", { name: /^TSWS-Q-/ })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: /^TSWS-Q-/ })).toHaveCount(1);
   });
 
   test("a half-typed customer or job is not lost silently, and a saved one never asks", async ({
@@ -977,21 +1025,21 @@ test.describe("jobs", () => {
     await signIn(page);
     const heading = page.locator("h1.admin-title");
 
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await page.getByLabel("Job title").fill("Trailer hitch");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await keepEditing(page);
     await expect(page.getByLabel("Job title")).toHaveValue("Trailer hitch");
     await page.getByLabel("Job title").fill("");
     await startCompanyJob(page, uniqueName("Unsaved"), "Trailer hitch");
     await expect(heading).toContainText("Trailer hitch");
     // Saved, so leaving the new job's page is free.
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await expect(heading).toHaveText("Customers");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
     await page.getByLabel("Company name").fill("Half a company");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await keepEditing(page);
     await expect(heading).toHaveText("Customers");
   });
@@ -1002,29 +1050,29 @@ test.describe("jobs", () => {
     await signIn(page);
     const heading = page.locator("h1.admin-title");
     const company = uniqueName("Contacts");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, company, "Gate latch");
-    await page.getByRole("button", { name: "Customers" }).click();
-    await page.getByRole("button", { name: new RegExp(company) }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
+    await page.getByRole("link", { name: new RegExp(company) }).click();
 
     const name = page
       .getByRole("form", { name: "Add a contact" })
       .getByLabel("Contact name");
     await name.fill("Priya Shah");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await keepEditing(page);
     await expect(name).toHaveValue("Priya Shah");
 
     await page.getByRole("button", { name: "Add contact" }).click();
     await expect(name).toHaveValue("");
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await expect(heading).toHaveText("Jobs");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("a packing slip refuses a quantity below zero", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await startCompanyJob(page, uniqueName("Slip"), "Bollards");
     await page.getByRole("button", { name: "New packing slip" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-/, {
@@ -1044,10 +1092,10 @@ test.describe("jobs", () => {
     await signIn(page);
 
     const name = uniqueName("JobDates");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs" }).click();
     await page.getByLabel("Job title").fill("Handrail");
     await page
       .getByLabel("Company or individual?")
@@ -1082,7 +1130,7 @@ test.describe("time clock", () => {
     await signIn(page);
     // Its own person and job: CI's stack has no demo staff.
     const worker = uniqueName("Welder");
-    await page.getByRole("button", { name: "People", exact: true }).click();
+    await page.getByRole("link", { name: "People", exact: true }).click();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(worker);
     await page
       .getByRole("textbox", { name: "Email", exact: true })
@@ -1092,10 +1140,10 @@ test.describe("time clock", () => {
       .selectOption({ label: "Employee" });
     await page.getByRole("button", { name: "Send invite" }).click();
     await expect(
-      page.getByRole("button", { name: new RegExp(worker) }),
+      page.getByRole("link", { name: new RegExp(worker) }),
     ).toBeVisible({ timeout: 15_000 });
     const title = uniqueName("Stair");
-    await page.getByRole("button", { name: "Jobs", exact: true }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Hours"), title);
     // Hours go only on a job the person has been on.
     await page.getByLabel("Add to crew").selectOption({ label: worker });
@@ -1106,10 +1154,10 @@ test.describe("time clock", () => {
         .getByText(worker, { exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Time", exact: true }).click();
+    await page.getByRole("link", { name: "Time", exact: true }).click();
     await page.getByRole("button", { name: "Previous week" }).click();
     await page.getByRole("button", { name: "Previous week" }).click();
-    await page.getByRole("button", { name: new RegExp(worker) }).click();
+    await page.getByRole("link", { name: new RegExp(worker) }).click();
     const sheet = page.getByRole("region", { name: "Week detail" });
     await sheet.getByRole("button", { name: "Add hours" }).click();
 
@@ -1172,13 +1220,13 @@ test.describe("on a phone", () => {
   /** On a phone the sections sit in a drawer behind the menu button. */
   const openSection = async (page: Page, name: string) => {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
-    await page.getByRole("button", { name, exact: true }).click();
+    await page.getByRole("link", { name, exact: true }).click();
   };
 
   test("the menu opens the sections and closes again", async ({ page }) => {
     await signIn(page);
     const menu = page.getByRole("button", { name: "Menu", exact: true });
-    const customers = page.getByRole("button", {
+    const customers = page.getByRole("link", {
       name: "Customers",
       exact: true,
     });
@@ -1273,7 +1321,7 @@ test.describe("on a phone", () => {
     const menu = page.getByRole("button", { name: "Menu", exact: true });
     expect((await menu.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await menu.click();
-    const section = page.getByRole("button", {
+    const section = page.getByRole("link", {
       name: "Customers",
       exact: true,
     });
@@ -1310,10 +1358,10 @@ test.describe("accessibility", () => {
     expect(listResults.violations).toEqual([]);
 
     const name = uniqueName("Axe");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("button", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices" }).click();
     await page.getByLabel("Customer").selectOption({ label: name });
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
@@ -1379,9 +1427,9 @@ test.describe("signing out", () => {
     // The owner leaves two screens behind that a manager may also open.
     await signIn(page);
     const heading = page.locator("h1.admin-title");
-    await page.getByRole("button", { name: "Time", exact: true }).click();
+    await page.getByRole("link", { name: "Time", exact: true }).click();
     await expect(heading).toHaveText("Time clock");
-    await page.getByRole("button", { name: "Customers" }).click();
+    await page.getByRole("link", { name: "Customers" }).click();
     await expect(heading).toHaveText("Customers");
     await page.getByRole("button", { name: "Sign out" }).click();
     cachedSessionToken = null;
