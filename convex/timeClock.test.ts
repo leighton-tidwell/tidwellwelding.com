@@ -77,6 +77,14 @@ function first<X>(xs: readonly X[]): X {
   return x;
 }
 
+/** An entry the way an edit form that was just opened has it. */
+async function shown(t: T, entryId: Id<"timeEntries">) {
+  const entry = await t.run((ctx) => ctx.db.get(entryId));
+  if (!entry) throw new Error("no such entry");
+  const { startedAt, endedAt, jobId } = entry;
+  return { entryId, seen: { startedAt, endedAt, jobId } };
+}
+
 async function refused(p: Promise<unknown>, snippet = "access") {
   const err = await p.then(
     () => null,
@@ -285,13 +293,48 @@ describe("approving a week", () => {
     await refused(
       t.mutation(api.timeClock.editEntry, {
         token: hr.token,
-        entryId: first(week.entries)._id,
+        ...(await shown(t, first(week.entries)._id)),
         startedAt: WEEK + 8 * HOUR,
         endedAt: WEEK + 15 * HOUR,
         reason: "came in late",
       }),
       "approved",
     );
+  });
+
+  test("a stretch longer than 24 hours has to be corrected before the week is approved", async () => {
+    const t = setup();
+    const { manager, eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    // Forgot to clock out on Monday, and did it on Wednesday.
+    at(WEEK + 55 * HOUR);
+    await signInAgain(t, eli);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(nextWeekStart(WEEK) + HOUR);
+    for (const who of [manager, hr]) await signInAgain(t, who);
+    const approve = () =>
+      t.mutation(api.timeClock.approveWeek, {
+        token: manager.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    await refused(approve(), "longer than 24 hours");
+
+    const sheet = () =>
+      t.query(api.timeClock.week, {
+        token: hr.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, first((await sheet()).entries)._id)),
+      startedAt: WEEK + 7 * HOUR,
+      endedAt: WEEK + 15 * HOUR,
+      reason: "Forgot to clock out on Monday",
+    });
+    await approve();
+    expect((await sheet()).approval?.status).toBe("approved");
   });
 
   test("nobody approves their own week, and a manager cannot approve outside the team", async () => {
@@ -361,6 +404,33 @@ describe("approving a week", () => {
 });
 
 describe("editing time", () => {
+  test("a correction that changes nothing is refused and leaves no trail", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const sheet = async () =>
+      await t.query(api.timeClock.week, {
+        token: hr.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    const entry = first((await sheet()).entries);
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, entry._id)),
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt as number,
+        work: { kind: "shop" },
+        reason: "Checked with Eli",
+      }),
+      "Nothing is different yet",
+    );
+    expect((await sheet()).edits).toEqual([]);
+  });
+
   test("HR edits an entry with a reason, recording before and after", async () => {
     const t = setup();
     const { eli, hr } = await crew(t);
@@ -378,7 +448,7 @@ describe("editing time", () => {
     at(WEEK + 17 * HOUR);
     await t.mutation(api.timeClock.editEntry, {
       token: hr.token,
-      entryId,
+      ...(await shown(t, entryId)),
       startedAt: WEEK + 7 * HOUR,
       endedAt: WEEK + 16 * HOUR,
       reason: "Stayed to unload the truck",
@@ -416,7 +486,7 @@ describe("editing time", () => {
     await refused(
       t.mutation(api.timeClock.editEntry, {
         token: hr.token,
-        entryId: first(week.entries)._id,
+        ...(await shown(t, first(week.entries)._id)),
         startedAt: WEEK + 7 * HOUR,
         endedAt: WEEK + 10 * HOUR,
         reason: "   ",
@@ -439,7 +509,7 @@ describe("editing time", () => {
     await refused(
       t.mutation(api.timeClock.editEntry, {
         token: hr.token,
-        entryId: first(week.entries)._id,
+        ...(await shown(t, first(week.entries)._id)),
         startedAt: WEEK + 10 * HOUR,
         endedAt: WEEK + 9 * HOUR,
         reason: "typo",
@@ -463,7 +533,7 @@ describe("editing time", () => {
       await refused(
         t.mutation(api.timeClock.editEntry, {
           token: who.token,
-          entryId: first(week.entries)._id,
+          ...(await shown(t, first(week.entries)._id)),
           startedAt: WEEK + 6 * HOUR,
           endedAt: WEEK + 9 * HOUR,
           reason: "padding",
@@ -497,8 +567,34 @@ describe("pay rates and payroll", () => {
     });
     const row = csv.split("\r\n").find((l) => l.includes("eli@example.com"));
     expect(row).toBe(
-      "2026-12-14,employee person,eli@example.com,40.00,5.00,20.00,800.00,150.00,950.00",
+      "2026-12-14,employee person,eli@example.com,40.00,5.00,20.00,800.00,150.00,950.00,no",
     );
+  });
+
+  test("payroll says which weeks were approved, and a reopened week is not", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 8 * 24 * HOUR);
+    await signInAgain(t, hr);
+    const approved = async () => {
+      const csv = await t.query(api.timeClock.payrollCsv, {
+        token: hr.token,
+        weekStart: WEEK,
+      });
+      return csv.split("\r\n").at(-1)?.split(",").at(-1);
+    };
+    const theWeek = { token: hr.token, userId: eli.id, weekStart: WEEK };
+    expect(await approved()).toBe("no");
+    await t.mutation(api.timeClock.approveWeek, theWeek);
+    expect(await approved()).toBe("yes");
+    await t.mutation(api.timeClock.reopenWeek, {
+      ...theWeek,
+      reason: "Friday was missing",
+    });
+    expect(await approved()).toBe("no");
   });
 
   test("managers and employees never see wages", async () => {
@@ -707,6 +803,18 @@ test("the team list says who is working, on break, or out", async () => {
   expect(now(eli.id)).toBe("out");
 });
 
+test("the team list never shows a sign-in email", async () => {
+  const t = setup();
+  const { manager, eli } = await crew(t);
+  await t.run((ctx) => ctx.db.patch(eli.id, { name: undefined }));
+  const team = await t.query(api.timeClock.team, {
+    token: manager.token,
+    weekStart: WEEK,
+  });
+  expect(team.find((r) => r.userId === eli.id)?.name).toBe("Unnamed employee");
+  expect(JSON.stringify(team)).not.toContain("@example.com");
+});
+
 describe("review fixes", () => {
   const NEXT = nextWeekStart(WEEK);
 
@@ -770,7 +878,7 @@ describe("review fixes", () => {
       reason: "Left at 3, forgot to clock out",
       after: { endedAt: WEEK + 15 * HOUR },
     });
-    expect(first(week.edits).before.endedAt).toBeUndefined();
+    expect(first(week.edits).before?.endedAt).toBeUndefined();
     await t.mutation(api.timeClock.approveWeek, {
       token: manager.token,
       userId: eli.id,
@@ -804,6 +912,49 @@ describe("review fixes", () => {
     );
   });
 
+  test("closing a shift can't make one entry longer than 24 hours", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 72 * HOUR);
+    await signInAgain(t, hr);
+    const close = (endedAt: number) =>
+      t.mutation(api.timeClock.closeShift, {
+        token: hr.token,
+        userId: eli.id,
+        endedAt,
+        reason: "Forgot to clock out",
+      });
+    await refused(close(WEEK + 31 * HOUR + MIN), "24 hours");
+    await close(WEEK + 31 * HOUR);
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.entries).endedAt).toBe(WEEK + 31 * HOUR);
+  });
+
+  test("the approval history never shows a sign-in email", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    at(NEXT + HOUR);
+    for (const who of [manager, eli]) await signInAgain(t, who);
+    await t.run((ctx) => ctx.db.patch(manager.id, { name: undefined }));
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const week = await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.approvalHistory).by).toBe("Unnamed manager");
+  });
+
   test("nobody corrects, closes or reopens their own time", async () => {
     const t = setup();
     const { manager, hr, owner } = await crew(t);
@@ -828,7 +979,7 @@ describe("review fixes", () => {
     await refused(
       t.mutation(api.timeClock.editEntry, {
         token: hr.token,
-        entryId: first(week.entries)._id,
+        ...(await shown(t, first(week.entries)._id)),
         startedAt: WEEK + 6 * HOUR,
         endedAt: WEEK + 9 * HOUR,
         reason: "x",
@@ -888,12 +1039,12 @@ describe("review fixes", () => {
     });
     expect(week.approval?.status).toBe("reopened");
     expect(
-      week.approvalHistory.map((a) => [a.status, a.reason ?? null]),
+      week.approvalHistory.map((a) => [a.status, a.by, a.reason ?? null]),
     ).toEqual([
-      ["approved", null],
-      ["reopened", "first fix"],
-      ["approved", null],
-      ["reopened", "second fix"],
+      ["approved", "manager person", null],
+      ["reopened", "hr person", "first fix"],
+      ["approved", "manager person", null],
+      ["reopened", "hr person", "second fix"],
     ]);
   });
 
@@ -953,24 +1104,16 @@ describe("time on a job", () => {
     return await t.run(async (ctx) => {
       const now = Date.now();
       const customerId = await ctx.db.insert("customers", {
-        name: "Dale Bishop",
-        company: "Bishop Fabrication LLC",
+        kind: "company",
+        name: "Ferris Fabrication LLC",
         phone: "8175550142",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const businessId = await ctx.db.insert("businesses", {
-        name: "Bishop Fabrication LLC",
-        status: "active",
-        customerId,
         createdAt: now,
         updatedAt: now,
       });
       const number = opts.number ?? "J-0001";
       const jobId = await ctx.db.insert("jobs", {
-        seq: Number(number.slice(2)),
         number,
-        businessId,
+        customerId,
         title: "Mezzanine stair stringers",
         status: opts.status ?? "in_progress",
         managerId: opts.managerId,
@@ -988,6 +1131,14 @@ describe("time on a job", () => {
       return jobId;
     });
   }
+
+  /** Someone's timesheet for the test week, as `reader` sees it. */
+  const sheetOf = (t: T, reader: Person, who: Person) =>
+    t.query(api.timeClock.week, {
+      token: reader.token,
+      userId: who.id,
+      weekStart: WEEK,
+    });
 
   test("someone on a job clocks in to it, switches to shop time and back, and it all counts as worked", async () => {
     const t = setup();
@@ -1134,6 +1285,23 @@ describe("time on a job", () => {
     expect(jobs.map((j) => j._id)).toEqual([mine]);
   });
 
+  test("a job someone left and came back to is on the punch card once", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await endAssignment(t, eli.id);
+    await t.run((ctx) =>
+      ctx.db.insert("jobAssignments", {
+        jobId,
+        userId: eli.id,
+        assignedBy: eli.id,
+        from: Date.now(),
+      }),
+    );
+    const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
+    expect(jobs.map((j) => j._id)).toEqual([jobId]);
+  });
+
   test("back from a break resumes the job, whichever device ends the break", async () => {
     const t = setup();
     const { eli } = await crew(t);
@@ -1180,6 +1348,7 @@ describe("time on a job", () => {
     await t.mutation(api.jobs.unassign, {
       token: owner.token,
       assignmentId: row._id,
+      reason: "Needed at the shop",
     });
     const day = await t.query(api.timeClock.myDay, { token: eli.token });
     expect(day.open).toMatchObject({ kind: "shop", job: null });
@@ -1188,6 +1357,81 @@ describe("time on a job", () => {
       jobId,
     });
     expect(hours.totalMinutes).toBe(3 * 60);
+  });
+
+  test("taking someone off a job they are clocked in to needs a reason and leaves a trail", async () => {
+    const t = setup();
+    const { eli, owner } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    const crewRow = async () => {
+      const page = await t.query(api.jobs.get, {
+        token: owner.token,
+        id: jobId,
+      });
+      return first(page?.crew ?? []);
+    };
+    const { _id: assignmentId, needsReason } = await crewRow();
+    expect(needsReason).toBe(false);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    expect((await crewRow()).needsReason).toBe(true);
+
+    at(WEEK + 10 * HOUR);
+    for (const reason of [undefined, " . "]) {
+      await refused(
+        t.mutation(api.jobs.unassign, {
+          token: owner.token,
+          assignmentId,
+          reason,
+        }),
+        "a reason is required",
+      );
+    }
+    // Refused means nothing moved: still on the crew, still on the job.
+    expect((await crewRow()).needsReason).toBe(true);
+
+    await t.mutation(api.jobs.unassign, {
+      token: owner.token,
+      assignmentId,
+      reason: "Needed at the shop",
+    });
+    const sheet = await t.query(api.timeClock.week, {
+      token: owner.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(sheet.edits).toMatchObject([
+      {
+        reason: "Needed at the shop",
+        by: "owner person",
+        before: { startedAt: WEEK + 10 * HOUR, kind: "job", jobId },
+        after: { startedAt: WEEK + 10 * HOUR, kind: "shop" },
+      },
+    ]);
+  });
+
+  test("a manager who takes themselves off a job just switches to shop time", async () => {
+    const t = setup();
+    const { manager } = await crew(t);
+    const jobId = await jobWith(t, [manager], { managerId: manager.id });
+    await t.mutation(api.timeClock.clockIn, { token: manager.token, jobId });
+    at(WEEK + 8 * HOUR);
+    const page = await t.query(api.jobs.get, {
+      token: manager.token,
+      id: jobId,
+    });
+    const row = first(page?.crew ?? []);
+    expect(row).toMatchObject({ movable: true, needsReason: false });
+    await t.mutation(api.jobs.unassign, {
+      token: manager.token,
+      assignmentId: row._id,
+    });
+    const sheet = await t.query(api.timeClock.week, {
+      token: manager.token,
+      userId: manager.id,
+      weekStart: WEEK,
+    });
+    expect(sheet.entries.map((e) => e.kind)).toEqual(["job", "shop"]);
+    expect(sheet.edits).toEqual([]);
   });
 
   test("a closed or lost job takes no new time and drops off the punch card", async () => {
@@ -1224,7 +1468,7 @@ describe("time on a job", () => {
     const entry = first(sheet.entries);
     await t.mutation(api.timeClock.editEntry, {
       token: hr.token,
-      entryId: entry._id,
+      ...(await shown(t, entry._id)),
       startedAt: entry.startedAt,
       endedAt: entry.endedAt ?? 0,
       work: { kind: "job", jobId },
@@ -1239,8 +1483,473 @@ describe("time on a job", () => {
     expect(first(after.edits)).toMatchObject({
       before: { kind: "shop" },
       after: { kind: "job", jobId },
-      moved: "Shop time → J-0001",
+      workBefore: "Shop time",
+      workAfter: "J-0001",
+      by: "hr person",
     });
+  });
+
+  test("a correction to a finished stretch leaves a running shift running", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "job",
+      jobId,
+    });
+    at(WEEK + 10 * HOUR);
+    const morning = first(await sheetOf(t, hr, eli).then((w) => w.entries));
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, morning._id)),
+      startedAt: WEEK + 6 * HOUR,
+      endedAt: WEEK + 9 * HOUR,
+      reason: "Started at 6",
+    });
+    const day = await t.query(api.timeClock.myDay, { token: eli.token });
+    expect(day.open).toMatchObject({
+      kind: "job",
+      shiftStartedAt: WEEK + 6 * HOUR,
+    });
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+  });
+
+  test("the owner adds hours nobody punched: they count, on the job too, and the trail says who and why", async () => {
+    const t = setup();
+    const { eli, hr, owner } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    at(WEEK + 20 * HOUR);
+    await signInAgain(t, owner);
+    await signInAgain(t, hr);
+    const span = { startedAt: WEEK + 8 * HOUR, endedAt: WEEK + 12 * HOUR };
+    await t.mutation(api.timeClock.addEntry, {
+      token: owner.token,
+      userId: eli.id,
+      ...span,
+      work: { kind: "job", jobId },
+      reason: " Phone was dead ",
+    });
+    const sheet = await sheetOf(t, hr, eli);
+    expect(sheet.totals.workedMinutes).toBe(240);
+    expect(sheet.shifts).toMatchObject([
+      { ...span, clockInLocation: null, clockOutLocation: null },
+    ]);
+    const edit = first(sheet.edits);
+    expect(edit).toMatchObject({
+      reason: "Phone was dead",
+      by: "owner person",
+      workAfter: "J-0001",
+      after: span,
+    });
+    expect(edit.before).toBeUndefined();
+    const hours = await t.query(api.timeClock.jobHours, {
+      token: hr.token,
+      jobId,
+    });
+    expect(hours.people).toMatchObject([
+      { userId: eli.id, minutes: 240, entries: [{ ...span, minutes: 240 }] },
+    ]);
+  });
+
+  test("added hours are held to the rules of any correction", async () => {
+    const t = setup();
+    const { eli, ana, manager, hr } = await crew(t);
+    const jobId = await jobWith(t, [ana]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 10 * HOUR);
+    const good = {
+      token: hr.token,
+      userId: eli.id,
+      startedAt: WEEK + 5 * HOUR,
+      endedAt: WEEK + 7 * HOUR,
+      work: { kind: "shop" as const },
+      reason: "Opened up early",
+    };
+    const add = (change: Partial<Omit<typeof good, "work">>) =>
+      t.mutation(api.timeClock.addEntry, { ...good, ...change });
+    await refused(add({ token: eli.token }));
+    await refused(add({ token: manager.token }));
+    await refused(add({ userId: hr.id }), "own time");
+    await refused(add({ reason: "  " }), "reason");
+    await refused(add({ endedAt: WEEK + 8 * HOUR }), "overlap");
+    await refused(add({ endedAt: good.startedAt }), "after it starts");
+    await refused(
+      add({ startedAt: WEEK + 9 * HOUR, endedAt: WEEK + 11 * HOUR }),
+      "future",
+    );
+    await refused(
+      add({ startedAt: WEEK - 48 * HOUR, endedAt: WEEK - 20 * HOUR }),
+      "24 hours",
+    );
+    await refused(
+      t.mutation(api.timeClock.addEntry, {
+        ...good,
+        work: { kind: "job", jobId },
+      }),
+      "not on that job",
+    );
+    await add({});
+    expect((await sheetOf(t, hr, eli)).totals.workedMinutes).toBe(4 * 60);
+  });
+
+  test("an approved week takes no added or removed time until it is reopened", async () => {
+    const t = setup();
+    const { eli, manager, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(nextWeekStart(WEEK) + HOUR);
+    await signInAgain(t, manager);
+    await signInAgain(t, hr);
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    await refused(
+      t.mutation(api.timeClock.addEntry, {
+        token: hr.token,
+        userId: eli.id,
+        startedAt: WEEK + 10 * HOUR,
+        endedAt: WEEK + 11 * HOUR,
+        work: { kind: "shop" },
+        reason: "Stayed late",
+      }),
+      "locked",
+    );
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    await refused(
+      t.mutation(api.timeClock.removeEntry, {
+        token: hr.token,
+        ...(await shown(t, entry._id)),
+        reason: "Not worked",
+      }),
+      "locked",
+    );
+  });
+
+  test("time that was never worked is removed with a reason, and the trail keeps it", async () => {
+    const t = setup();
+    const { eli, manager, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    const remove = async (token: string, reason: string) =>
+      t.mutation(api.timeClock.removeEntry, {
+        token,
+        ...(await shown(t, entry._id)),
+        reason,
+      });
+    await refused(remove(eli.token, "oops"));
+    await refused(remove(manager.token, "oops"));
+    await refused(remove(hr.token, " "), "reason");
+    await remove(hr.token, "Punched in by accident");
+    const sheet = await sheetOf(t, hr, eli);
+    expect(sheet.entries).toEqual([]);
+    expect(sheet.shifts).toEqual([]);
+    const edit = first(sheet.edits);
+    expect(edit).toMatchObject({
+      reason: "Punched in by accident",
+      workBefore: "Shop time",
+      before: { startedAt: entry.startedAt, endedAt: entry.endedAt },
+    });
+    expect(edit.after).toBeUndefined();
+  });
+
+  test("time typed from the minute someone clocked out starts at that punch", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    const out = WEEK + 9 * HOUR + 37_000;
+    at(out);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 12 * HOUR);
+    const added = await t.mutation(api.timeClock.addEntry, {
+      token: hr.token,
+      userId: eli.id,
+      startedAt: WEEK + 9 * HOUR,
+      endedAt: WEEK + 10 * HOUR,
+      work: { kind: "shop" },
+      reason: "Stayed late",
+    });
+    const startOfAdded = async () =>
+      (await sheetOf(t, hr, eli)).entries.find((e) => e._id === added)
+        ?.startedAt;
+    expect(await startOfAdded()).toBe(out);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, added)),
+      startedAt: WEEK + 9 * HOUR,
+      endedAt: WEEK + 11 * HOUR,
+      reason: "Stayed later",
+    });
+    expect(await startOfAdded()).toBe(out);
+  });
+
+  test("a person's hours on a job are the sum of the lines shown", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    at(WEEK + 20 * HOUR);
+    await signInAgain(t, hr);
+    // Two stretches of 10.5 minutes: each shows as 11.
+    for (const hour of [8, 10]) {
+      await t.mutation(api.timeClock.addEntry, {
+        token: hr.token,
+        userId: eli.id,
+        startedAt: WEEK + hour * HOUR,
+        endedAt: WEEK + hour * HOUR + 10.5 * 60_000,
+        work: { kind: "job", jobId },
+        reason: "Phone was dead",
+      });
+    }
+    const hours = await t.query(api.timeClock.jobHours, {
+      token: hr.token,
+      jobId,
+    });
+    expect(first(hours.people).entries.map((e) => e.minutes)).toEqual([11, 11]);
+    expect(first(hours.people).minutes).toBe(22);
+    expect(hours.totalMinutes).toBe(22);
+  });
+
+  test("removing the end of a shift drops that punch's location and names a removed break", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const location = { ok: true as const, lat: 33, lng: -84, accuracyM: 5 };
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, location });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "break",
+    });
+    at(WEEK + 10 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token, location });
+    const rest = (await sheetOf(t, hr, eli)).entries.find(
+      (e) => e.kind === "break",
+    );
+    if (!rest) throw new Error("no break recorded");
+    await t.mutation(api.timeClock.removeEntry, {
+      token: hr.token,
+      ...(await shown(t, rest._id)),
+      reason: "Left, not on break",
+    });
+    const sheet = await sheetOf(t, hr, eli);
+    expect(first(sheet.shifts)).toMatchObject({
+      endedAt: WEEK + 9 * HOUR,
+      clockInLocation: location,
+      clockOutLocation: null,
+    });
+    expect(first(sheet.edits)).toMatchObject({
+      workBefore: "Break",
+      before: { clockOutLocation: location },
+    });
+    // The start of the shift was not removed, so its punch is not lost.
+    expect(first(sheet.edits).before?.clockInLocation).toBeUndefined();
+  });
+
+  test("removing a whole shift keeps where both punches were made", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const location = { ok: true as const, lat: 33, lng: -84, accuracyM: 5 };
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, location });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token, location });
+    await t.mutation(api.timeClock.removeEntry, {
+      token: hr.token,
+      ...(await shown(t, first((await sheetOf(t, hr, eli)).entries)._id)),
+      reason: "Punched in by accident",
+    });
+    const sheet = await sheetOf(t, hr, eli);
+    expect(sheet.shifts).toEqual([]);
+    expect(first(sheet.edits).before).toMatchObject({
+      clockInLocation: location,
+      clockOutLocation: location,
+    });
+  });
+
+  test("a stretch can't be pulled out of an approved week by moving its end", async () => {
+    const t = setup();
+    const { eli, manager, hr } = await crew(t);
+    const next = nextWeekStart(WEEK);
+    at(nextWeekStart(next) + HOUR);
+    for (const who of [manager, hr]) await signInAgain(t, who);
+    const night = await t.mutation(api.timeClock.addEntry, {
+      token: hr.token,
+      userId: eli.id,
+      startedAt: next - 2 * HOUR,
+      endedAt: next + 2 * HOUR,
+      work: { kind: "shop" },
+      reason: "Sunday night job",
+    });
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: next,
+    });
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, night)),
+        startedAt: next - 2 * HOUR,
+        endedAt: next - HOUR,
+        reason: "Left at 11",
+      }),
+      "locked",
+    );
+  });
+
+  test("a correction can't stretch one entry past 24 hours", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    const stretchBack = async (hours: number) =>
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, entry._id)),
+        startedAt: WEEK + 9 * HOUR - hours * HOUR,
+        endedAt: WEEK + 9 * HOUR,
+        reason: "Started the day before",
+      });
+    await refused(stretchBack(25), "24 hours");
+    await stretchBack(24);
+  });
+
+  test("the trail says what the time was on, even when only the times moved", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    at(WEEK + 12 * HOUR);
+    await t.mutation(api.timeClock.closeShift, {
+      token: hr.token,
+      userId: eli.id,
+      endedAt: WEEK + 11 * HOUR,
+      reason: "Forgot to clock out",
+    });
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    at(WEEK + 12 * HOUR + MIN);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, entry._id)),
+      startedAt: entry.startedAt,
+      endedAt: WEEK + 10 * HOUR,
+      reason: "Left at 10",
+    });
+    const { edits } = await sheetOf(t, hr, eli);
+    expect(edits).toHaveLength(2);
+    for (const edit of edits) {
+      expect(edit).toMatchObject({
+        workBefore: "J-0001",
+        workAfter: "J-0001",
+        before: { kind: "job", jobId },
+        after: { kind: "job", jobId },
+      });
+    }
+  });
+
+  test("a correction from an out-of-date screen is refused, not saved over someone else's", async () => {
+    const t = setup();
+    const { eli, hr, owner } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 11 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const { entries } = await sheetOf(t, hr, eli);
+    const opened = await shown(t, first(entries)._id);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...opened,
+      startedAt: WEEK + 6.5 * HOUR,
+      endedAt: WEEK + 11 * HOUR,
+      reason: "Came in early",
+    });
+
+    // The owner opened the same time before HR saved.
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: owner.token,
+        ...opened,
+        startedAt: WEEK + 7 * HOUR,
+        endedAt: WEEK + 10 * HOUR,
+        reason: "Left early",
+      }),
+      "Someone else changed this time",
+    );
+    await refused(
+      t.mutation(api.timeClock.removeEntry, {
+        token: owner.token,
+        ...opened,
+        reason: "Not worked",
+      }),
+      "Someone else changed this time",
+    );
+    const after = await sheetOf(t, hr, eli);
+    expect(after.entries).toMatchObject([
+      { startedAt: WEEK + 6.5 * HOUR, endedAt: WEEK + 11 * HOUR },
+    ]);
+    expect(after.edits).toHaveLength(1);
+  });
+
+  test.each(["end", "job"] as const)(
+    "a correction is refused when only the %s changed since it was opened",
+    async (changed) => {
+      const t = setup();
+      const { eli, hr, owner } = await crew(t);
+      const jobId = await jobWith(t, [eli]);
+      await t.mutation(api.timeClock.clockIn, { token: eli.token });
+      at(WEEK + 11 * HOUR);
+      await t.mutation(api.timeClock.clockOut, { token: eli.token });
+      const entry = first((await sheetOf(t, hr, eli)).entries);
+      const opened = await shown(t, entry._id);
+      const endedAt = WEEK + 11 * HOUR;
+      await t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...opened,
+        startedAt: entry.startedAt,
+        endedAt: changed === "end" ? WEEK + 10 * HOUR : endedAt,
+        work: changed === "job" ? { kind: "job", jobId } : undefined,
+        reason: "Checked with Eli",
+      });
+      const stale = { token: owner.token, ...opened, reason: "Not worked" };
+      await refused(
+        t.mutation(api.timeClock.editEntry, {
+          ...stale,
+          startedAt: entry.startedAt,
+          endedAt,
+        }),
+        "Someone else changed this time",
+      );
+      await refused(
+        t.mutation(api.timeClock.removeEntry, stale),
+        "Someone else changed this time",
+      );
+    },
+  );
+
+  test("a reason has to say something, in 500 characters or fewer", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 12 * HOUR);
+    const add = (reason: string) =>
+      t.mutation(api.timeClock.addEntry, {
+        token: hr.token,
+        userId: eli.id,
+        startedAt: WEEK + 8 * HOUR,
+        endedAt: WEEK + 9 * HOUR,
+        work: { kind: "shop" },
+        reason,
+      });
+    await refused(add(" . "), "reason is required");
+    await refused(add("x".repeat(501)), "500 characters");
+    await add("x".repeat(500));
   });
 
   test("HR can't put time on a job the person wasn't on at the time", async () => {
@@ -1259,7 +1968,7 @@ describe("time on a job", () => {
     await refused(
       t.mutation(api.timeClock.editEntry, {
         token: hr.token,
-        entryId: entry._id,
+        ...(await shown(t, entry._id)),
         startedAt: entry.startedAt,
         endedAt: entry.endedAt ?? 0,
         work: { kind: "job", jobId: theirs },
@@ -1325,3 +2034,49 @@ async function endAssignment(t: T, userId: Id<"adminUsers">) {
     if (row) await ctx.db.patch(row._id, { to: Date.now() });
   });
 }
+
+describe("time clock dates are held to the shared rules", () => {
+  test("a pay rate cannot start in a year nobody could mean", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    for (const effectiveFrom of [
+      Date.UTC(2500, 0, 1, 18),
+      new Date(WEEK).setUTCFullYear(5),
+    ]) {
+      await refused(
+        t.mutation(api.timeClock.setPayRate, {
+          token: hr.token,
+          userId: eli.id,
+          centsPerHour: 2000,
+          effectiveFrom,
+        }),
+        "The start date needs a year from 2000 to 2100.",
+      );
+    }
+  });
+
+  test("an edited time entry cannot move to a year nobody could mean", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 15 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    at(WEEK + 17 * HOUR);
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, first(week.entries)._id)),
+        startedAt: new Date(WEEK + 7 * HOUR).setUTCFullYear(26),
+        endedAt: WEEK + 15 * HOUR,
+        reason: "Fixing the clock-in",
+      }),
+      "The start time needs a year from 2000 to 2100.",
+    );
+  });
+});

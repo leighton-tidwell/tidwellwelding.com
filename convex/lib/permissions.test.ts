@@ -123,6 +123,17 @@ describe("effectivePermissions", () => {
     );
     expect(set.has("system.developer")).toBe(false);
   });
+
+  test("a grant never lets a worker change recorded time", () => {
+    const granted = (role: "employee" | "manager") =>
+      effectivePermissions(
+        role,
+        [{ permission: "time.edit.all", effect: "grant" }],
+        NOW,
+      ).has("time.edit.all");
+    expect(granted("employee")).toBe(false);
+    expect(granted("manager")).toBe(true);
+  });
 });
 
 describe("overrideRefusal", () => {
@@ -151,6 +162,17 @@ describe("overrideRefusal", () => {
     expect(
       overrideRefusal(actor("developer"), "owner", "system.developer", "grant"),
     ).toContain("never granted");
+  });
+
+  test("a worker, or an account with no role, is refused the right to change time", () => {
+    for (const role of ["employee", null] as const) {
+      expect(
+        overrideRefusal(actor("owner"), role, "time.edit.all", "grant"),
+      ).toContain("Workers cannot");
+    }
+    expect(
+      overrideRefusal(actor("owner"), "manager", "time.edit.all", "grant"),
+    ).toBeNull();
   });
 
   test("you need overrides.manage at all", () => {

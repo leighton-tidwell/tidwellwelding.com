@@ -315,7 +315,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
       }),
     ).rejects.toThrow(/not signed in/i);
     await expect(
-      t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+      t.mutation(api.adminQuotes.createQuote, {
         token: "not-a-session",
         id,
       }),
@@ -328,7 +328,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
     expect(customers).toHaveLength(0);
   });
 
-  test("the quote's contact details come across onto the customer", async () => {
+  test("a company's request saves the company, with the sender as its contact", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
     const id = await insertQuote(t, {
@@ -346,10 +346,96 @@ describe("adminQuotes — turning a quote into a customer", () => {
       token,
       id: result.customerId,
     });
-    expect(customer?.name).toBe("Marisol Serrano");
-    expect(customer?.company).toBe("Serrano Builds");
-    expect(customer?.phone).toBe("(817) 555-0142");
-    expect(customer?.email).toBe("m@serrano.example");
+    // The company is the customer, and the person who wrote in is its contact.
+    expect(customer?.customer).toMatchObject({
+      kind: "company",
+      name: "Serrano Builds",
+    });
+    expect(customer?.contacts).toHaveLength(1);
+    expect(customer?.contacts[0]).toMatchObject({
+      _id: customer?.customer.primaryContactId,
+      name: "Marisol Serrano",
+      phone: "(817) 555-0142",
+      email: "m@serrano.example",
+    });
+  });
+
+  test("a request never takes over another customer's job", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const theirs = await insertQuote(t, { name: "Tom Birch" });
+    await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+      token,
+      id: theirs,
+    });
+    const theirJob = await t.run(
+      async (ctx) => (await ctx.db.get(theirs))?.jobId,
+    );
+    const id = await insertQuote(t);
+    await t.run((ctx) => ctx.db.patch(id, { jobId: theirJob }));
+    const { customerId } = await t.mutation(
+      api.adminQuotes.createCustomerFromQuote,
+      { token, id },
+    );
+    const job = await t.run(async (ctx) => {
+      const jobId = (await ctx.db.get(id))?.jobId;
+      return jobId ? await ctx.db.get(jobId) : null;
+    });
+    expect(job?._id).not.toBe(theirJob);
+    expect(job?.customerId).toBe(customerId);
+  });
+
+  test("a request with no company saves the person, with no contact to keep in step", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const id = await insertQuote(t);
+
+    const { customerId } = await t.mutation(
+      api.adminQuotes.createCustomerFromQuote,
+      { token, id },
+    );
+    const page = await t.query(api.customers.get, { token, id: customerId });
+    expect(page?.customer).toMatchObject({
+      kind: "individual",
+      name: "Marisol Serrano",
+      phone: "(817) 555-0142",
+    });
+    expect(page?.contacts).toEqual([]);
+  });
+
+  test("someone already on file at the company is not added to it again", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Serrano Builds",
+        contact: { name: "M. Serrano", phone: "817-555-0142" },
+      },
+    });
+    // Same phone under another spelling of the name, then somebody new.
+    const known = await insertQuote(t, { company: "Serrano Builds" });
+    const stranger = await insertQuote(t, {
+      requestId: "Q-2026-102",
+      company: "Serrano Builds",
+      name: "Joel Ortiz",
+      phone: "(817) 555-0177",
+    });
+    for (const id of [known, stranger]) {
+      await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+        token,
+        id,
+        linkTo: customerId,
+      });
+    }
+    const page = await t.query(api.customers.get, { token, id: customerId });
+    expect(page?.contacts.map((c) => c.name)).toEqual([
+      "M. Serrano",
+      "Joel Ortiz",
+    ]);
+    // A new person asking for work does not take over as the main contact.
+    expect(page?.customer.primaryContactId).toBe(page?.contacts[0]?._id);
   });
 
   test("saving the same quote twice links to the one customer, not two", async () => {
@@ -380,7 +466,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
     const token = await signedIn(t);
     const existing = await t.mutation(api.customers.create, {
       token,
-      name: "Marisol Serrano",
+      customer: { kind: "individual", name: "Marisol Serrano" },
     });
     const id = await insertQuote(t);
 
@@ -403,7 +489,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
     const token = await signedIn(t);
     const existing = await t.mutation(api.customers.create, {
       token,
-      name: "Marisol Serrano",
+      customer: { kind: "individual", name: "Marisol Serrano" },
     });
 
     const sameId = await insertQuote(t);
@@ -428,10 +514,10 @@ describe("adminQuotes — turning a quote into a customer", () => {
   });
 });
 
-describe("adminQuotes — raising an invoice from a quote", () => {
-  /** A signed-in owner with a rate set and one quote already saved as a
-   * customer: the state every invoice test below starts from. */
-  async function readyToInvoice(
+describe("adminQuotes — making the shop quote from a request", () => {
+  /** A signed-in owner with a rate set and one request already saved as a
+   * customer: the state every test below starts from. */
+  async function readyToQuote(
     t: ReturnType<typeof convexTest>,
     overrides: Record<string, unknown> = {},
   ) {
@@ -444,7 +530,7 @@ describe("adminQuotes — raising an invoice from a quote", () => {
 
   test("estimate tasks become hourly lines at the shop rate", async () => {
     const t = convexTestWithLimiter();
-    const { token, id } = await readyToInvoice(t, {
+    const { token, id } = await readyToQuote(t, {
       estimate: {
         ...ESTIMATE,
         line_items: [
@@ -455,13 +541,16 @@ describe("adminQuotes — raising an invoice from a quote", () => {
       },
     });
 
-    const invoiceId = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
-    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
+    const shopQuote = await t.query(api.shopQuotes.get, {
+      token,
+      id: quoteId,
+    });
 
-    expect(invoice?.lineItems).toEqual([
+    expect(shopQuote?.lineItems).toEqual([
       {
         qty: 8,
         unit: "hr",
@@ -478,20 +567,23 @@ describe("adminQuotes — raising an invoice from a quote", () => {
       },
     ]);
     // 14 hours at $95, server-computed, never sent by a client.
-    expect(invoice?.totals.subtotalCents).toBe(133000);
+    expect(shopQuote?.totals.subtotalCents).toBe(133000);
   });
 
-  test("a quote with no usable estimate still gets an invoice, with no lines", async () => {
+  test("a request with no usable estimate still gets a quote, with no lines", async () => {
     const t = convexTestWithLimiter();
-    const { token, id } = await readyToInvoice(t);
+    const { token, id } = await readyToQuote(t);
 
-    const invoiceId = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
-    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
-    expect(invoice?.lineItems).toEqual([]);
-    expect(invoice?.totals.balanceCents).toBe(0);
+    const shopQuote = await t.query(api.shopQuotes.get, {
+      token,
+      id: quoteId,
+    });
+    expect(shopQuote?.lineItems).toEqual([]);
+    expect(shopQuote?.totals.totalCents).toBe(0);
   });
 
   test("no labor rate set yet seeds the lines at zero rather than skipping them", async () => {
@@ -500,54 +592,111 @@ describe("adminQuotes — raising an invoice from a quote", () => {
     const id = await insertQuote(t, { estimate: ESTIMATE });
     await t.mutation(api.adminQuotes.createCustomerFromQuote, { token, id });
 
-    const invoiceId = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
-    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
-    expect(invoice?.lineItems).toHaveLength(1);
-    expect(invoice?.lineItems[0]?.rateCents).toBe(0);
+    const shopQuote = await t.query(api.shopQuotes.get, {
+      token,
+      id: quoteId,
+    });
+    expect(shopQuote?.lineItems).toHaveLength(1);
+    expect(shopQuote?.lineItems[0]?.rateCents).toBe(0);
   });
 
-  test("a quote with no customer is refused rather than billed to nobody", async () => {
+  test("a request with no customer is refused rather than quoted to nobody", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
     const id = await insertQuote(t, { estimate: ESTIMATE });
 
     await expect(
-      t.mutation(api.adminQuotes.createInvoiceFromQuote, { token, id }),
+      t.mutation(api.adminQuotes.createQuote, { token, id }),
     ).rejects.toThrow(/customer/i);
     expect(
-      await t.run(async (ctx) => ctx.db.query("invoices").collect()),
+      await t.run(async (ctx) => ctx.db.query("shopQuotes").collect()),
     ).toHaveLength(0);
   });
 
-  test("raising twice returns the same invoice instead of a second one", async () => {
+  test("a request whose job is gone gets a new one when it is quoted", async () => {
     const t = convexTestWithLimiter();
-    const { token, id } = await readyToInvoice(t, { estimate: ESTIMATE });
-
-    const first = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const { token, id } = await readyToQuote(t);
+    await t.run(async (ctx) => {
+      const old = (await ctx.db.get(id))?.jobId;
+      if (old) await ctx.db.delete(old);
+    });
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
-    const second = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const { quote, request, job } = await t.run(async (ctx) => {
+      const quote = await ctx.db.get(quoteId);
+      return {
+        quote,
+        request: await ctx.db.get(id),
+        job: quote && (await ctx.db.get(quote.jobId)),
+      };
+    });
+    expect(job?.title).toBeTruthy();
+    expect(request?.jobId).toBe(quote?.jobId);
+  });
+
+  test("two people on one office phone are told apart by email", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Serrano Ranch",
+        contact: { name: "Front desk", phone: "8175550142" },
+      },
+    });
+    const marisol = await t.mutation(api.customers.addContact, {
+      token,
+      customerId,
+      name: "M. Serrano",
+      phone: "8175550142",
+      email: "marisol@example.com",
+    });
+    const id = await insertQuote(t, { email: "marisol@example.com" });
+    await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+      token,
+      id,
+      linkTo: customerId,
+    });
+    const job = await t.run(async (ctx) => {
+      const jobId = (await ctx.db.get(id))?.jobId;
+      return jobId ? await ctx.db.get(jobId) : null;
+    });
+    expect(job?.primaryContactId).toBe(marisol);
+  });
+
+  test("making a quote twice returns the same one instead of a second", async () => {
+    const t = convexTestWithLimiter();
+    const { token, id } = await readyToQuote(t, { estimate: ESTIMATE });
+
+    const first = await t.mutation(api.adminQuotes.createQuote, {
+      token,
+      id,
+    });
+    const second = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
     expect(second).toBe(first);
     expect(
-      await t.run(async (ctx) => ctx.db.query("invoices").collect()),
+      await t.run(async (ctx) => ctx.db.query("shopQuotes").collect()),
     ).toHaveLength(1);
   });
 
-  test("raising an invoice moves the quote off 'new', so the status means something", async () => {
+  test("making a quote moves the request off 'new', so the status means something", async () => {
     const t = convexTestWithLimiter();
-    const { token, id } = await readyToInvoice(t, { estimate: ESTIMATE });
+    const { token, id } = await readyToQuote(t, { estimate: ESTIMATE });
 
     expect((await t.query(api.adminQuotes.get, { token, id }))?.status).toBe(
       "new",
     );
-    await t.mutation(api.adminQuotes.createInvoiceFromQuote, { token, id });
+    await t.mutation(api.adminQuotes.createQuote, { token, id });
     expect((await t.query(api.adminQuotes.get, { token, id }))?.status).toBe(
       "quoted",
     );
@@ -555,46 +704,62 @@ describe("adminQuotes — raising an invoice from a quote", () => {
 });
 
 describe("adminQuotes — the links read back both ways", () => {
-  test("the quote names its customer and invoice; the invoice names its quote", async () => {
+  test("a request leads to its customer, quote and invoice, and each leads back", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
     await t.mutation(internal.settings.setLaborRate, { rate: 95 });
     const id = await insertQuote(t, { estimate: ESTIMATE });
     await t.mutation(api.adminQuotes.createCustomerFromQuote, { token, id });
-    const invoiceId = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token,
       id,
     });
 
-    const quote = await t.query(api.adminQuotes.get, { token, id });
-    expect(quote?.customer?.name).toBe("Marisol Serrano");
-    expect(quote?.invoice?._id).toBe(invoiceId);
+    const request = await t.query(api.adminQuotes.get, { token, id });
+    expect(request?.customer?.name).toBe("Marisol Serrano");
+    expect(request?.quote?._id).toBe(quoteId);
 
-    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
-    expect(invoice?.quote).toEqual({
+    // The AI's range and questions sit beside the quote, not on it.
+    const quote = await t.query(api.shopQuotes.get, { token, id: quoteId });
+    expect(quote?.request).toEqual({
       _id: id,
       requestId: "Q-2026-101",
-      name: "Marisol Serrano",
+      estimate: {
+        dollarsLow: 1200,
+        dollarsHigh: 1800,
+        questions: ["Is there power at the site?"],
+      },
     });
+    expect(quote?.invoice).toBeNull();
+
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId,
+    });
+    const billed = await t.query(api.shopQuotes.get, { token, id: quoteId });
+    expect(billed?.invoice?._id).toBe(invoiceId);
+    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
+    expect(invoice?.quote?._id).toBe(quoteId);
+    expect(invoice?.lineItems).toEqual(quote?.lineItems);
   });
 
-  test("the inbox list shows which requests have already been invoiced", async () => {
+  test("the inbox list shows which requests already have a quote", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
-    const billed = await insertQuote(t, { requestId: "Q-2026-101" });
+    const quoted = await insertQuote(t, { requestId: "Q-2026-101" });
     await insertQuote(t, { requestId: "Q-2026-102" });
     await t.mutation(api.adminQuotes.createCustomerFromQuote, {
       token,
-      id: billed,
+      id: quoted,
     });
-    await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    await t.mutation(api.adminQuotes.createQuote, {
       token,
-      id: billed,
+      id: quoted,
     });
 
     const rows = await t.query(api.adminQuotes.list, { token });
     const byRequest = new Map(rows.map((row) => [row.requestId, row]));
-    expect(byRequest.get("Q-2026-101")?.invoiceNumber).toMatch(/^TSWS-/);
-    expect(byRequest.get("Q-2026-102")?.invoiceNumber).toBeUndefined();
+    expect(byRequest.get("Q-2026-101")?.quoteNumber).toMatch(/^TSWS-Q-/);
+    expect(byRequest.get("Q-2026-102")?.quoteNumber).toBeUndefined();
   });
 });

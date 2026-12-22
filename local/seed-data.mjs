@@ -3,26 +3,29 @@
 // hand to see a screen. Add to it when a feature adds a state.
 //
 // Covered:
-//   customers   full details, name only, contact person, long notes, no
-//               invoices, many invoices, a name a new quote collides with
-//   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               due date passed), paid, overpaid (credit), void; discount, no tax,
-//               every unit, taxable mix, notes, job/PO, two on one day,
-//               raised from a quote, billed from a packing slip, six months
-//               of paid history
-//   quotes      new with no estimate, high / medium / low confidence, every
+//   customers   companies and individuals, full details, name only, a company
+//               with no people, a billing contact, a changed point of contact,
+//               a contact who left, long notes, no invoices, many invoices,
+//               archived, a name a new request collides with
+//   requests    new with no estimate, high / medium / low confidence, every
 //               job field, a competitor's price, legacy photo names, saved as
-//               a customer, turned into an invoice, a name already in the book
+//               a customer, turned into a quote, a name already in the book
+//   quotes      draft, sent, expired, accepted, declined, made from a website
+//               request, turned into an invoice
+//   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
+//               overdue), paid, overpaid (credit), void; discount, no tax,
+//               every unit, taxable mix, notes, customer PO, two on one day,
+//               raised from a quote, billed from a packing slip, on a job and
+//               not on one, six months of paid history
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
 //   people      one account per role (local/owner.mjs), an invite still
 //               waiting on its link, a deactivated account, a granted and a
 //               denied permission override, one of them expiring
 //   jobs        every status; with and without a manager, crew, past crew,
-//               a contact pinned or changed, dates and PO; one made from
-//               each quote, invoice and slip chain by the backfill, so they
-//               link to the records above; a crew the manager only partly
-//               leads; something on the job list of every role account
+//               a contact pinned or changed, and dates; one with an invoice
+//               and a slip; a crew the manager only partly leads; something
+//               on the job list of every role account
 //
 // Not covered: an account with no role, which the console labels "No role",
 // can't be made through any function (createAdminUser always sets one).
@@ -46,92 +49,116 @@ const part = (qty, unit, description, rateCents) => ({
   taxable: true,
 });
 
+// Companies have people under them (the first one is the point of contact);
+// an individual carries their own phone and email.
 export const CUSTOMERS = [
   {
-    key: "bishop",
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
-    contact: "Dale Bishop, owner",
-    phone: "8175550142",
-    email: "dale@bishopfab.test",
+    key: "ferris",
+    kind: "company",
+    name: "Ferris Fabrication LLC",
     address: "1400 Industrial Blvd, Granbury, TX 76048",
     notes: "Net 30. Sends a PO number with every job.",
+    contact: {
+      name: "Wade Ferris",
+      title: "Owner",
+      phone: "8175550142",
+      email: "wade@ferrisfab.test",
+    },
   },
   {
     key: "brazos",
-    name: "Rosa Martinez",
-    company: "Brazos Ranch Supply",
-    phone: "2545550187",
-    email: "rosa@brazosranch.test",
+    kind: "company",
+    name: "Brazos Ranch Supply",
     address: "88 FM 4, Stephenville, TX 76401",
+    contact: {
+      name: "Rosa Martinez",
+      phone: "2545550187",
+      email: "rosa@brazosranch.test",
+    },
   },
   {
     key: "keller",
+    kind: "individual",
     name: "Tom Keller",
     phone: "8175550110",
     notes: "Pays on pickup.",
   },
   // Name only: every optional field empty.
-  { key: "nameOnly", name: "Walk-in customer" },
+  { key: "nameOnly", kind: "individual", name: "Walk-in customer" },
   {
     key: "lakeside",
-    name: "Lakeside Marina",
-    company: "Lakeside Marina & Boat Storage",
-    contact: "Gina Holt, yard manager",
-    phone: "8175550163",
-    email: "office@lakesidemarina.test",
+    kind: "company",
+    name: "Lakeside Marina & Boat Storage",
     address: "5100 Lakeshore Dr, Granbury, TX 76049",
+    contact: {
+      name: "Gina Holt",
+      title: "Yard manager",
+      phone: "8175550163",
+      email: "office@lakesidemarina.test",
+    },
   },
   {
     key: "fwConcrete",
-    name: "Marcus Lee",
-    company: "Fort Worth Concrete Pumping",
-    phone: "8175550171",
-    email: "dispatch@fwconcrete.test",
+    kind: "company",
+    name: "Fort Worth Concrete Pumping",
     address: "2900 Hemphill St, Fort Worth, TX 76110",
     notes:
       "Fleet account: boom trucks and line pumps. Call dispatch before any on-site job; the yard gate closes at 4 PM and the code changes monthly.",
+    contact: {
+      name: "Marcus Lee",
+      phone: "8175550171",
+      email: "dispatch@fwconcrete.test",
+    },
   },
   {
     key: "acuff",
-    name: "Hank Acuff",
-    company: "Acuff Cattle Co.",
-    phone: "2545550120",
+    kind: "company",
+    name: "Acuff Cattle Co.",
     address: "County Rd 312, Dublin, TX 76446",
+    contact: { name: "Hank Acuff", phone: "2545550120" },
   },
   {
     key: "chen",
+    kind: "individual",
     name: "Linda Chen",
     email: "linda.chen@example.test",
     phone: "6825550134",
     address: "712 Pearl St, Granbury, TX 76048",
   },
   {
-    key: "tolar",
-    name: "Tolar ISD",
-    company: "Tolar Independent School District",
-    contact: "Ray Dunn, maintenance director",
-    phone: "2545550101",
-    email: "maintenance@tolarisd.test",
-    address: "100 Rattler Way, Tolar, TX 76476",
+    key: "school",
+    kind: "company",
+    name: "Cedar Mill School District",
+    address: "100 Example Way, Granbury, TX 76048",
     notes: "Needs a W-9 on file and a PO before work starts.",
+    contact: {
+      name: "Ray Dunn",
+      title: "Maintenance director",
+      phone: "2545550101",
+      email: "maintenance@cedarmillschools.test",
+    },
   },
+  // A company with nobody under it yet.
   {
     key: "riverbend",
+    kind: "company",
     name: "Riverbend Church",
-    phone: "8175550155",
     address: "400 River Rd, Granbury, TX 76048",
   },
   {
     key: "patel",
-    name: "Sam Patel",
-    company: "Patel Trailers",
-    phone: "8175550188",
-    email: "sam@pateltrailers.test",
+    kind: "company",
+    name: "Patel Trailers",
     address: "6600 E Hwy 377, Granbury, TX 76049",
+    contact: {
+      name: "Sam Patel",
+      phone: "8175550188",
+      email: "sam@pateltrailers.test",
+    },
   },
   {
     key: "ortiz",
+    kind: "individual",
     name: "Javier Ortiz",
     phone: "6825550177",
     notes: "Spanish preferred. Text, don't call.",
@@ -139,17 +166,17 @@ export const CUSTOMERS = [
   // No invoices at all: the customer page's empty state.
   {
     key: "noInvoices",
+    kind: "individual",
     name: "Beth Carrow",
     phone: "8175550129",
     email: "beth.carrow@example.test",
   },
   {
-    key: "hood",
-    name: "Hood County Precinct 2",
-    company: "Hood County Road & Bridge, Pct. 2",
-    contact: "Earl Watts, foreman",
-    phone: "8175550102",
-    address: "1501 Fall Creek Hwy, Granbury, TX 76049",
+    key: "roadCrew",
+    kind: "company",
+    name: "Cedar Mill Road & Bridge, Pct. 2",
+    address: "1500 Example Highway, Granbury, TX 76049",
+    contact: { name: "Earl Watts", title: "Foreman", phone: "8175550102" },
   },
 ];
 
@@ -171,7 +198,7 @@ export const INVOICES = [
     customer: "patel",
     daysAgo: 2,
     status: "draft",
-    jobPo: "PT-0419",
+    customerPo: "PT-0419",
     notes: "Rates pending Sam's approval.",
     lineItems: [
       part(4, "ea", "Gooseneck coupler plate, 1/2in A36", 18500),
@@ -191,11 +218,11 @@ export const INVOICES = [
   },
   // Sent, net 30, part-paid.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 12,
     dueInDays: 30,
     status: "sent",
-    jobPo: "PO-2287",
+    customerPo: "PO-2287",
     paidCents: 50000,
     lineItems: [
       hr(14, "Structural mezzanine stair, fit and weld"),
@@ -209,7 +236,7 @@ export const INVOICES = [
     daysAgo: 47,
     dueInDays: 15,
     status: "sent",
-    jobPo: "FW-1102",
+    customerPo: "FW-1102",
     notes: "Second notice sent.",
     lineItems: [
       hr(5, "Boom pipe clamp repair, on site", 11500),
@@ -219,11 +246,11 @@ export const INVOICES = [
   },
   // A discount and no sales tax (a tax-exempt school district).
   {
-    customer: "tolar",
+    customer: "school",
     daysAgo: 20,
     dueInDays: 30,
     status: "sent",
-    jobPo: "TISD-26-0088",
+    customerPo: "PO-26-0088",
     discountCents: 15000,
     taxRateBasisPoints: 0,
     notes: "Tax exempt. Exemption certificate on file.",
@@ -234,10 +261,10 @@ export const INVOICES = [
   },
   // Paid in full.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 30,
     status: "paid",
-    jobPo: "PO-2231",
+    customerPo: "PO-2231",
     lineItems: [
       hr(6, "Excavator bucket ear repair"),
       part(1, "lot", "Consumables", 4800),
@@ -278,10 +305,10 @@ export const INVOICES = [
   },
   // Long descriptions, to see the wrap in the editor and the PDF.
   {
-    customer: "hood",
+    customer: "roadCrew",
     daysAgo: 15,
     status: "sent",
-    jobPo: "HC2-5531",
+    customerPo: "PO-5531",
     lineItems: [
       hr(
         9,
@@ -300,7 +327,7 @@ export const INVOICES = [
 // Six months of paid history, so lists and customer pages have volume.
 const HISTORY_JOBS = [
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Trailer deck crossmember replacement",
     hours: 7,
     qty: 1,
@@ -356,7 +383,7 @@ const HISTORY_JOBS = [
     rateCents: 2500,
   },
   {
-    customer: "hood",
+    customer: "roadCrew",
     job: "Culvert grate fabrication",
     hours: 7,
     qty: 2,
@@ -370,7 +397,7 @@ const HISTORY_JOBS = [
     rateCents: 6500,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Forklift fork extension",
     hours: 4,
     qty: 2,
@@ -384,7 +411,7 @@ const HISTORY_JOBS = [
     rateCents: 34000,
   },
   {
-    customer: "tolar",
+    customer: "school",
     job: "Goal post sleeve repair",
     hours: 3,
     qty: 2,
@@ -440,9 +467,9 @@ const estimate = (
   questions,
 });
 
-// followUp: "customer" saves the request as a customer; "invoice" also raises an
-// invoice from it, which marks the quote quoted.
-export const QUOTES = [
+// Requests from the website form. followUp: "customer" saves the request as a
+// customer with a lead job; "quote" also makes a draft quote from it.
+export const QUOTE_REQUESTS = [
   {
     requestId: "Q-0001-001",
     name: "Jesse Ward",
@@ -566,7 +593,7 @@ export const QUOTES = [
     slot: "Fri 10:00 AM",
     followUp: "customer",
   },
-  // Saved and invoiced: the quote shows as quoted, the invoice links back.
+  // Saved and quoted: the request shows as quoted, the draft quote links back.
   {
     requestId: "Q-0001-007",
     name: "Molly Sanders",
@@ -589,13 +616,13 @@ export const QUOTES = [
       1450,
     ),
     slot: "Wed 9:00 AM",
-    followUp: "invoice",
+    followUp: "quote",
   },
   // The same name as a saved customer: saving it asks link or create.
   {
     requestId: "Q-0001-008",
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
+    name: "Wade Ferris",
+    company: "Ferris Fabrication LLC",
     phone: "8175550142",
     job: {
       type: "Fabrication (new build)",
@@ -610,7 +637,7 @@ export const PACKING_SLIPS = [
     // Standalone, every shipping field filled in.
     customer: "lakeside",
     fields: {
-      poNumber: "LM-7781",
+      customerPo: "LM-7781",
       jobProject: "Dock B cleats",
       shippedVia: "Customer pickup",
       packages: "1 crate",
@@ -655,7 +682,7 @@ export const PACKING_SLIPS = [
     customer: "patel",
     bill: true,
     fields: {
-      poNumber: "PT-0402",
+      customerPo: "PT-0402",
       lineItems: [
         {
           partNumber: "FB-1",
@@ -707,25 +734,59 @@ export const PEOPLE = {
 };
 // Jobs started by hand, one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
-// `slip` adds a packing slip from the job page. The backfill turns every
-// quote, invoice and slip chain above into a job of its own on top of these.
+// `slip` adds a packing slip from the job page. `quotes` are priced quotes on
+// the job, one per state between them; `invoice: true` bills an accepted one.
 export const JOBS = [
   {
     customer: "brazos",
     title: "Loading chute walk-through",
+    // Started, not sent.
+    quotes: [
+      {
+        status: "draft",
+        daysAgo: 0,
+        lineItems: [hr(10, "Loading chute, fit and weld")],
+      },
+    ],
     status: "lead",
     siteAddress: "Brazos Ranch Supply yard, Granbury, TX",
   },
   {
     customer: "lakeside",
     title: "Boat lift cradle arms",
+    quotes: [
+      {
+        status: "sent",
+        daysAgo: 2,
+        notes: "Price holds if the cradle comes to the shop.",
+        lineItems: [
+          hr(12, "Cut, fit and weld two cradle arms"),
+          part(80, "ft", "3in aluminum tube", 1450),
+        ],
+      },
+      // Sent and past its valid-until date, so it shows as expired.
+      {
+        status: "sent",
+        daysAgo: 25,
+        lineItems: [hr(16, "Rebuild cradle arms on site", 11500)],
+      },
+    ],
     status: "quoted",
     manager: "manager@tidwellwelding.test",
-    po: "LM-7790",
   },
   {
     customer: "fwConcrete",
     title: "Boom pipe clamp repair",
+    quotes: [
+      {
+        status: "accepted",
+        daysAgo: 6,
+        lineItems: [
+          hr(5, "Boom pipe clamp repair, on site", 11500),
+          part(2, "ea", "Clamp ear, cut and drilled", 4200),
+        ],
+      },
+    ],
     scope: "Replace the cracked clamp ears on the 5in boom section.",
     status: "won",
     manager: "manager@tidwellwelding.test",
@@ -734,8 +795,20 @@ export const JOBS = [
     dueInDays: 10,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     title: "Mezzanine stair stringers",
+    quotes: [
+      {
+        status: "accepted",
+        daysAgo: 9,
+        customerPo: "PO-2291",
+        invoice: true,
+        lineItems: [
+          hr(22, "Fabricate stair stringers and treads"),
+          part(1, "lot", "Steel, C10 and checker plate", 184000),
+        ],
+      },
+    ],
     scope:
       "Two C10 stringers, 14 checker-plate treads, one landing.\nMatch the first mezzanine stair. Prime only; customer paints.",
     status: "in_progress",
@@ -747,25 +820,32 @@ export const JOBS = [
     ],
     pastCrew: ["developer@tidwellwelding.test"],
     siteAddress: "1400 Industrial Blvd, Granbury, TX 76048",
-    po: "BF-2291",
     startsInDays: -6,
     dueInDays: 8,
-    // Pinned to Dale for this job while the business's primary is the foreman.
+    // Pinned to Wade for this job while the company's primary is the foreman.
     pinFirstContact: true,
     slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
   },
   {
-    customer: "tolar",
+    customer: "school",
     title: "Bleacher handrail repair",
     status: "complete",
     pastCrew: ["employee@tidwellwelding.test", "helper@tidwellwelding.test"],
-    siteAddress: "Tolar High School stadium",
+    siteAddress: "Cedar Mill High School stadium",
     startsInDays: -20,
     dueInDays: -12,
   },
   {
     customer: "riverbend",
     title: "Steeple cross mount",
+    quotes: [
+      {
+        status: "declined",
+        daysAgo: 18,
+        notes: "They went with a volunteer.",
+        lineItems: [hr(6, "Fabricate and set cross mount")],
+      },
+    ],
     status: "lost",
   },
 ];

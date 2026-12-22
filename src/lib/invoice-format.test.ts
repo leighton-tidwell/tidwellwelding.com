@@ -18,14 +18,14 @@ import {
  * the only reason the duplication is acceptable.
  */
 const MONEY_CASES = [
-  0, 1, 50, 999, 1000, 4408, 262_50, 437_500, 951_808, -5000, -1,
+  0, 1, 50, 999, 1000, 3815, 262_50, 528_000, 993_248, -5000, -1,
 ];
 const UNITS: LineUnit[] = ["hr", "ea", "ft", "lb", "lot"];
 const PARSE_CASES = [
   "175",
-  "175.00",
-  "$1,124.60",
-  "  44.08 ",
+  "165.00",
+  "$1,987.35",
+  "  38.15 ",
   "10.005",
   "0",
   "",
@@ -46,7 +46,7 @@ describe("client and server formatters agree", () => {
 
   test("formatRate matches for every unit", () => {
     for (const unit of UNITS) {
-      for (const cents of [17500, 299900, 4408, 1250, 275]) {
+      for (const cents of [16500, 264500, 3815, 1250, 275]) {
         expect(clientFormatRate(cents, unit), `${cents}/${unit}`).toBe(
           serverFormatRate(cents, unit),
         );

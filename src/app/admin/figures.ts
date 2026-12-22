@@ -1,5 +1,6 @@
-import { SHOP_TIME_ZONE, toDateInputValue } from "@/lib/invoice-dates";
+import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
+import type { InvoiceStatus } from "../../../convex/lib/documentStatus";
 
 /**
  * A money figure in the parts the console sets differently: the sign and
@@ -17,34 +18,6 @@ export function splitMoney(cents: number): {
   if (!match) return { lead: "", whole: text, fraction: "" };
   const [, lead = "", whole = text, fraction = ""] = match;
   return { lead, whole, fraction };
-}
-
-export type InvoiceStatus = "draft" | "sent" | "paid" | "void";
-
-/** What the console shows for an invoice: its stored status, or "overdue"
- * for a sent invoice past its due date. Overdue is only ever displayed; it
- * is never stored. */
-export type ShownStatus = InvoiceStatus | "overdue";
-
-/**
- * Sent, unpaid and past its due date, by the calendar in the shop's time
- * zone. An invoice is not overdue on its due date, only the day after. Drafts
- * were never billed, and paid or void ones are settled, so none of them can
- * be overdue.
- */
-export function isOverdue(
-  invoice: { status: InvoiceStatus; dueAt?: number },
-  now: number,
-): boolean {
-  if (invoice.status !== "sent" || invoice.dueAt === undefined) return false;
-  return toDateInputValue(now) > toDateInputValue(invoice.dueAt);
-}
-
-export function shownStatus(
-  invoice: { status: InvoiceStatus; dueAt?: number },
-  now: number,
-): ShownStatus {
-  return isOverdue(invoice, now) ? "overdue" : invoice.status;
 }
 
 /** Paid and void are final: those records get a stamp rather than a tag. */

@@ -27,7 +27,9 @@ import {
   statusOf,
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { requireDate } from "./lib/dates";
 import {
+  neverGranted,
   outranks,
   overrideRefusal,
   permissionValidator,
@@ -43,6 +45,33 @@ import { FROM, resend } from "./quotes";
  * here writes auditLog. Rules about who may do what are in lib/permissions.ts;
  * this file applies them to rows.
  */
+
+const MAX_NAME = 100;
+
+/** Control and invisible characters, and those that only look like a space. */
+const HIDDEN =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** Refuses text that would not read as what it is: hidden characters can turn
+ * the line around, or leave a blank where someone's name should be. */
+function refuseHidden(text: string, what: string) {
+  if (HIDDEN.test(text)) {
+    throw new ConvexError(
+      `The ${what} has a hidden character in it. Type it instead of pasting it.`,
+    );
+  }
+}
+
+/** A name as it is stored. */
+function requireName(typed: string, missing: string): string {
+  const name = typed.trim();
+  if (!name) throw new ConvexError(missing);
+  if (name.length > MAX_NAME) {
+    throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
+  }
+  refuseHidden(name, "name");
+  return name;
+}
 
 async function audit(
   ctx: MutationCtx,
@@ -166,9 +195,10 @@ export const prepareInvite = internalMutation({
   handler: async (ctx, { token, ...args }): Promise<Link> => {
     const actor = await requireAccess(ctx, token, "users.invite");
     const email = args.email.trim().toLowerCase();
-    const name = args.name.trim();
     if (!isEmail(email)) throw new ConvexError("Enter a valid email address.");
-    if (!name) throw new ConvexError("Enter their name.");
+    const name = requireName(args.name, "Enter their name.");
+    refuseHidden(args.title ?? "", "title");
+    refuseHidden(args.phone ?? "", "phone number");
     // Inviting straight into a role above employee is assigning a role.
     if (args.role !== "employee") {
       const refusal = roleChangeRefusal(actor, null, args.role);
@@ -184,6 +214,12 @@ export const prepareInvite = internalMutation({
         throw new ConvexError("You cannot set supervisors.");
       }
       await assertSupervisor(ctx, args.supervisorId);
+    }
+
+    // No form sends a hire date yet; the rule is here for when one does.
+    // People were hired before the shop's own records begin, hence 1950.
+    if (args.hiredAt !== undefined) {
+      requireDate(args.hiredAt, "The hire date", { minYear: 1950 });
     }
 
     const profile = { ...args, email, name };
@@ -325,6 +361,24 @@ export const setActive = mutation({
   },
 });
 
+/** Accounts made before invites asked for a name have none, and the trail says
+ * who did what by name. So this is the one thing here people who manage
+ * accounts may also change on their own account. */
+export const setName = mutation({
+  args: { token: v.string(), userId: v.id("adminUsers"), name: v.string() },
+  handler: async (ctx, { token, userId, name }) => {
+    const actor = await requireAccess(ctx, token, "users.manage");
+    const target =
+      userId === actor.user._id
+        ? actor.user
+        : await requireSubordinate(ctx, actor, userId);
+    const after = requireName(name, "Enter a name.");
+    if (target.name === after) return;
+    await ctx.db.patch(userId, { name: after });
+    await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
 export const setRole = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
   handler: async (ctx, { token, userId, role }) => {
@@ -336,6 +390,23 @@ export const setRole = mutation({
     if (before === role) return;
     await ctx.db.patch(userId, { role });
     await revokeSessions(ctx, userId);
+    // A grant that the old or the new role may not hold does nothing while
+    // that role lasts, so it must not start to work at a later role change.
+    const overrides = await ctx.db
+      .query("permissionOverrides")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of overrides) {
+      if (row.effect !== "grant") continue;
+      if (
+        !neverGranted(before, row.permission) &&
+        !neverGranted(role, row.permission)
+      ) {
+        continue;
+      }
+      await ctx.db.delete(row._id);
+      await audit(ctx, actor, "override.remove", userId, overrideSnapshot(row));
+    }
     await audit(ctx, actor, "user.role", userId, before, role);
   },
 });
@@ -397,8 +468,11 @@ export const setOverride = mutation({
     if (refusal) throw new ConvexError(refusal);
     const reason = rule.reason.trim();
     if (!reason) throw new ConvexError("Say why this override is needed.");
-    if (rule.expiresAt !== undefined && rule.expiresAt <= Date.now()) {
-      throw new ConvexError("Pick an expiry in the future.");
+    if (rule.expiresAt !== undefined) {
+      requireDate(rule.expiresAt, "The expiry date");
+      if (rule.expiresAt <= Date.now()) {
+        throw new ConvexError("Pick an expiry in the future.");
+      }
     }
     // One override per permission per person: a new one replaces the old.
     const existing = (
@@ -462,7 +536,7 @@ async function assertCanUndo(
     actor,
     targetRole,
     existing.permission,
-    existing.effect,
+    "undo",
   );
   if (refusal) throw new ConvexError(refusal);
   const setter = await ctx.db.get(existing.grantedBy);

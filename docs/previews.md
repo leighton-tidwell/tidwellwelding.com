@@ -41,6 +41,8 @@ The preview password is a secret, not the committed local one, because the repo 
 
 **Changing the password, or a seed that stopped partway:** the owner already exists, so the next build skips seeding, finds the owner can't sign in, and fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.
 
+**"Schema validation failed" on a rebuild:** the preview was seeded under an older schema than the branch now has. Reset it the same way.
+
 ## Cloudflare Workers Builds stays off
 
 This workflow is the only thing that builds previews, and `deploy-production.yml` is the only thing that deploys production. Cloudflare's own Git integration (Workers Builds) used to do both on every push: it uploaded a preview of the production Worker for every branch, wired to the production database, and deployed production a second time on every merge. It is disconnected from the `tidwellwelding` Worker. Don't reconnect it.
