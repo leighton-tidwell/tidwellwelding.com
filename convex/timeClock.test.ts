@@ -665,6 +665,55 @@ describe("location at clock in and out", () => {
     });
   });
 
+  test("a location that arrives after the punch is added to it", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const { token } = eli;
+    const shiftId = await t.mutation(api.timeClock.clockIn, { token });
+    at(WEEK + 9 * HOUR);
+    expect(await t.mutation(api.timeClock.clockOut, { token })).toBe(shiftId);
+    at(WEEK + 9 * HOUR + 8_000);
+    await t.mutation(api.timeClock.addPunchLocation, {
+      token,
+      shiftId,
+      punch: "out",
+      location: { ...shop, ok: true },
+    });
+
+    const shift = await t.run((ctx) => ctx.db.get(shiftId));
+    expect(shift).toMatchObject({
+      // The time is the tap's, not the location's.
+      endedAt: WEEK + 9 * HOUR,
+      clockInLocation: { ok: false, reason: "No location sent" },
+      clockOutLocation: { ...shop, ok: true },
+    });
+  });
+
+  test("a location can't be added late, twice, early or to another's punch", async () => {
+    const t = setup();
+    const { eli, ana } = await crew(t);
+    const start = Date.now();
+    const shiftId = await t.mutation(api.timeClock.clockIn, {
+      token: eli.token,
+    });
+    const add = (token: string, punch: "in" | "out", lat: number = shop.lat) =>
+      t.mutation(api.timeClock.addPunchLocation, {
+        token,
+        shiftId,
+        punch,
+        location: { ...shop, lat, ok: true },
+      });
+
+    await refused(add(ana.token, "in"), "not your shift");
+    await refused(add(eli.token, "out"), "not waiting");
+    await refused(add(eli.token, "in", 123), "not a real place");
+    at(start + 6 * MIN);
+    await refused(add(eli.token, "in"), "too late");
+    at(start + 4 * MIN);
+    await add(eli.token, "in");
+    await refused(add(eli.token, "in"), "not waiting");
+  });
+
   test("impossible coordinates are refused", async () => {
     const t = setup();
     const { eli } = await crew(t);

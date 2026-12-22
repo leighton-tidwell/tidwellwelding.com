@@ -2237,6 +2237,12 @@
   color: var(--adm-ink-2);
 }
 
+.time-punch__saving {
+  margin: var(--adm-space-2) 0 0;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
 .time-punch__job {
   max-width: 28rem;
 }

@@ -55,8 +55,10 @@ The structure:
   reopen reason do not ask.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
-  lose it. Changing screens does not ask: the punch carries on, and a message
-  pops up if it fails.
+  lose it. Until it is saved the punch card's buttons stay off, and after two
+  seconds the card says to keep the page open. Changing screens does not ask:
+  the punch carries on, and a message pops up if it fails. Once a clock in or
+  out is saved, only Sign out still asks, while its location is being added.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
   packing slips and timesheet changes (approve, reopen, close shift, add, fix
   and remove hours) run through `useWork` (`use-work.ts`): a double click does

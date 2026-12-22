@@ -350,13 +350,20 @@ async function withJobs(ctx: Ctx, entries: Doc<"timeEntries">[]) {
 
 type PunchLocation = Doc<"shifts">["clockInLocation"];
 
+/** What a shift says until the location of a punch arrives, if it ever does. */
+const NO_LOCATION = "No location sent";
+
+/** How long after a punch its location may still be added. Time enough to
+ * answer the browser's permission question, too short to add one from home. */
+const LOCATION_WINDOW_MS = 5 * 60_000;
+
 /**
  * The location to store for a punch. Missing or failed GPS never blocks a
  * punch (nobody loses pay to a dead signal); it is recorded so the manager
  * sees it. Coordinates that cannot exist are refused outright.
  */
 function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
-  if (!location) return { ok: false, reason: "No location sent" };
+  if (!location) return { ok: false, reason: NO_LOCATION };
   if (!location.ok) {
     return { ok: false, reason: location.reason.slice(0, 200) || "Unknown" };
   }
@@ -436,7 +443,7 @@ export const switchTo = mutation({
 
 export const clockOut = mutation({
   args: { token: v.string(), location: v.optional(punchLocationValidator) },
-  returns: v.null(),
+  returns: v.id("shifts"),
   handler: async (ctx, { token, location }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
@@ -448,6 +455,39 @@ export const clockOut = mutation({
       endedAt: now,
       clockOutLocation: punchLocation(location),
     });
+    return shift._id;
+  },
+});
+
+/**
+ * Adds where a punch was made. The punch card saves the punch first and sends
+ * this after, so a slow location can't lose the punch or change its time.
+ * Fills only a location still missing, on the caller's own recent punch.
+ */
+export const addPunchLocation = mutation({
+  args: {
+    token: v.string(),
+    shiftId: v.id("shifts"),
+    punch: v.union(v.literal("in"), v.literal("out")),
+    location: punchLocationValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, shiftId, punch, location }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const shift = await ctx.db.get(shiftId);
+    if (shift?.userId !== user._id) refuse("That is not your shift.");
+    const [madeAt, field] =
+      punch === "in"
+        ? [shift.startedAt, "clockInLocation" as const]
+        : [shift.endedAt, "clockOutLocation" as const];
+    const stored = shift[field];
+    if (!stored || stored.ok || stored.reason !== NO_LOCATION) {
+      refuse("That punch is not waiting for a location.");
+    }
+    if (madeAt === undefined || Date.now() - madeAt > LOCATION_WINDOW_MS) {
+      refuse("It is too late to add a location to that punch.");
+    }
+    await ctx.db.patch(shiftId, { [field]: punchLocation(location) });
     return null;
   },
 });

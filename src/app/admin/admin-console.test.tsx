@@ -19,6 +19,10 @@ const server = vi.hoisted(() => ({
   calls: [] as { name: string; args: unknown }[],
   failure: null as Error | null,
   never: false,
+  /** Holds every change back until it settles. */
+  wait: null as Promise<void> | null,
+  /** What a change returns. */
+  result: null as string | null,
 }));
 
 vi.mock("convex/react", () => ({
@@ -28,7 +32,8 @@ vi.mock("convex/react", () => ({
     server.calls.push({ name: getFunctionName(fn), args });
     if (server.failure) throw server.failure;
     if (server.never) return new Promise(() => {});
-    return null;
+    await server.wait;
+    return server.result;
   },
 }));
 
@@ -41,6 +46,8 @@ beforeEach(() => {
   server.calls = [];
   server.failure = null;
   server.never = false;
+  server.wait = null;
+  server.result = null;
   server.answers = {};
   signedInAs("the-token");
 });
@@ -84,7 +91,7 @@ describe("signing out", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
-  describe("while a punch waits for the location", () => {
+  describe("with a clock out on its way", () => {
     let locationFails = () => {};
     beforeEach(() => {
       server.me = {
@@ -117,66 +124,98 @@ describe("signing out", () => {
 
     const press = (name: string) =>
       fireEvent.click(screen.getByRole("button", { name }));
+    const clockOutButton = () =>
+      screen.getByRole("button", { name: "Clock out" });
     const closingTheTabAsks = () =>
       !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const called = () => server.calls.map((call) => call.name);
 
-    test("asks first, so the punch is not lost", async () => {
+    test("sends it at once and adds the location when it comes", async () => {
+      server.result = "shift-1";
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      expect(server.calls).toEqual([
+        { name: "timeClock:clockOut", args: { token: "the-token" } },
+      ]);
+
+      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      locationFails();
+      await waitFor(() => expect(server.calls).toHaveLength(2));
+      expect(server.calls[1]).toEqual({
+        name: "timeClock:addPunchLocation",
+        args: {
+          token: "the-token",
+          shiftId: "shift-1",
+          punch: "out",
+          location: { ok: false, reason: "Location timed out" },
+        },
+      });
+    });
+
+    test("Sign out asks before leaving a location behind, closing the tab doesn't", async () => {
       const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
       render(<AdminConsole />);
       press("Time");
       press("Clock out");
+      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      expect(closingTheTabAsks()).toBe(false);
       press("Sign out");
       expect(ask).toHaveBeenCalledOnce();
-      expect(ask.mock.calls[0]?.[0]).toContain("still being saved");
-      expect(server.calls).toEqual([]);
+      expect(ask.mock.calls[0]?.[0]).toContain("Your time is saved");
+      expect(called()).not.toContain("auth:logout");
 
-      // Once the punch is saved, nothing is left to lose.
       locationFails();
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Clock out" })).toBeEnabled(),
+        expect(called()).toContain("timeClock:addPunchLocation"),
       );
+      // Lets the finished call be counted off.
+      await new Promise((resolve) => setTimeout(resolve));
       press("Sign out");
       expect(ask).toHaveBeenCalledOnce();
-      expect(server.calls.map((call) => call.name)).toEqual([
-        "timeClock:clockOut",
-        "auth:logout",
-      ]);
+      expect(called()).toContain("auth:logout");
     });
 
-    test("still asks from another screen, which itself opens freely", async () => {
+    test("asks from any screen until it is saved, and can't be tapped again", async () => {
       const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+      let arrive = () => {};
+      server.wait = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
       render(<AdminConsole />);
       press("Time");
       press("Clock out");
       press("Jobs");
       expect(ask).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: "Clock out" })).toBeNull();
-
       expect(closingTheTabAsks()).toBe(true);
       press("Sign out");
       expect(ask).toHaveBeenCalledOnce();
-      expect(server.calls).toEqual([]);
+      expect(ask.mock.calls[0]?.[0]).toContain("still being saved");
+      expect(called()).toEqual(["timeClock:clockOut"]);
 
+      press("Time");
+      expect(clockOutButton()).toBeDisabled();
+      expect(
+        await screen.findByText(/Keep this page open/, {}, { timeout: 3_000 }),
+      ).toBeTruthy();
+
+      arrive();
+      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      expect(screen.queryByText(/Keep this page open/)).toBeNull();
+      expect(closingTheTabAsks()).toBe(false);
       locationFails();
-      await waitFor(() => expect(closingTheTabAsks()).toBe(false));
-      press("Sign out");
-      expect(ask).toHaveBeenCalledOnce();
-      expect(server.calls.map((call) => call.name)).toEqual([
-        "timeClock:clockOut",
-        "auth:logout",
-      ]);
     });
 
-    test("says so when the punch fails after its screen has closed", async () => {
+    test("says so when it fails after its screen has closed", async () => {
       server.failure = new Error("offline");
       const tell = vi.spyOn(window, "alert").mockReturnValue();
       render(<AdminConsole />);
       press("Time");
       press("Clock out");
       press("Jobs");
-      locationFails();
       await waitFor(() => expect(tell).toHaveBeenCalledOnce());
       expect(tell.mock.calls[0]?.[0]).toContain("was not saved");
+      expect(called()).toEqual(["timeClock:clockOut"]);
     });
   });
 });

@@ -35,7 +35,13 @@ import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
-import { mayLeave, trackPunch, useUnsavedChanges } from "./unsaved-changes";
+import {
+  mayLeave,
+  trackLocation,
+  trackPunch,
+  usePunchPending,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /**
@@ -154,14 +160,31 @@ function currentLocation(): Promise<PunchLocation> {
   });
 }
 
+/** True once `busy` has lasted two seconds, so a quick save shows no notice. */
+function useSlow(busy: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const id = setTimeout(() => setSlow(true), 2_000);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [busy]);
+  return slow;
+}
+
 function PunchCard({ token }: { token: string }) {
   const day = useQuery(api.timeClock.myDay, { token });
   const jobs = useQuery(api.timeClock.myJobs, { token });
   const clockIn = useMutation(api.timeClock.clockIn);
   const clockOut = useMutation(api.timeClock.clockOut);
   const switchTo = useMutation(api.timeClock.switchTo);
+  const addLocation = useMutation(api.timeClock.addPunchLocation);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  // Shared, so coming back to this screen can't offer a waiting punch again.
+  const busy = usePunchPending();
+  const slow = useSlow(busy);
   // A pick that differs from the default below: the job ("" for shop time)
   // to clock in to, or to go back to from a break. Cleared after each punch.
   const [pick, setPick] = useState<string | null>(null);
@@ -176,9 +199,7 @@ function PunchCard({ token }: { token: string }) {
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
-    setBusy(true);
     try {
-      // A punch can wait ten seconds for a location.
       await trackPunch(fn);
       setPick(null);
     } catch (err) {
@@ -188,10 +209,22 @@ function PunchCard({ token }: { token: string }) {
       if (!onScreen.current) {
         window.alert(`Your time clock change was not saved. ${why}`);
       }
-    } finally {
-      setBusy(false);
     }
   };
+
+  /** Clocks in or out. The punch is sent at once, because a phone may be put
+   * away before its location arrives; the location is added when it does. */
+  const punchWithLocation = (
+    punch: "in" | "out",
+    send: () => Promise<Id<"shifts">>,
+  ) =>
+    act(async () => {
+      const where = currentLocation();
+      const shiftId = await send();
+      void trackLocation(async () =>
+        addLocation({ token, shiftId, punch, location: await where }),
+      );
+    });
 
   if (day === undefined || jobs === undefined) return <LoadingState />;
   const open = day.open;
@@ -210,13 +243,20 @@ function PunchCard({ token }: { token: string }) {
 
   return (
     <section className="admin-card time-punch" aria-label="Punch clock">
-      <p className="time-punch__status" aria-live="polite">
-        {open === null
-          ? "Not clocked in"
-          : onBreak
-            ? `On break since ${clock.format(open.since)}`
-            : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
-      </p>
+      <div aria-live="polite">
+        <p className="time-punch__status">
+          {open === null
+            ? "Not clocked in"
+            : onBreak
+              ? `On break since ${clock.format(open.since)}`
+              : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
+        </p>
+        {slow ? (
+          <p className="time-punch__saving">
+            Still saving your last tap. Keep this page open until it's saved.
+          </p>
+        ) : null}
+      </div>
       {open && !onBreak ? (
         <p className="time-punch__on">
           {open.job
@@ -262,11 +302,10 @@ function PunchCard({ token }: { token: string }) {
             size="lg"
             disabled={busy}
             onClick={() =>
-              act(async () =>
+              punchWithLocation("in", () =>
                 clockIn({
                   token,
                   ...(target ? { jobId: target as Id<"jobs"> } : {}),
-                  location: await currentLocation(),
                 }),
               )
             }
@@ -295,9 +334,7 @@ function PunchCard({ token }: { token: string }) {
               size="lg"
               disabled={busy}
               onClick={() =>
-                act(async () =>
-                  clockOut({ token, location: await currentLocation() }),
-                )
+                punchWithLocation("out", () => clockOut({ token }))
               }
             >
               <Icon name="log-out" /> Clock out
