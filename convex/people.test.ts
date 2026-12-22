@@ -423,14 +423,23 @@ describe("a grant saved before the rules forbade it", () => {
     return { hr, worker, overrideId };
   }
 
-  test("can still be removed by hand", async () => {
+  test("can be removed by hand, but not made again", async () => {
     const t = setup();
-    const { hr, overrideId } = await leftover(t);
+    const { hr, worker, overrideId } = await leftover(t);
     await t.mutation(api.people.removeOverride, {
       token: hr.token,
       overrideId,
     });
     expect(await t.run((ctx) => ctx.db.get(overrideId))).toBeNull();
+    await expect(
+      t.mutation(api.people.setOverride, {
+        token: hr.token,
+        userId: worker.id,
+        permission: "time.edit.all",
+        effect: "grant",
+        reason: "Put it back",
+      }),
+    ).rejects.toThrow("Workers cannot be allowed to change recorded time");
   });
 
   test("goes when the role changes, with a line in the audit log", async () => {
