@@ -8,11 +8,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Questions } from "./ask";
+import { ask, Questions } from "./ask";
 import {
   hasUnsaved,
   leaveSafely,
   signOutSafely,
+  startSession,
   trackPunch,
   useUnsavedChanges,
 } from "./unsaved-changes";
@@ -110,8 +111,8 @@ test("Back goes to the last screen, unless there are edits to keep", async () =>
   window.history.back();
   await screen.findByRole("alertdialog");
   answer("Keep editing");
+  await waitFor(() => expect(window.history.state.adminView).toEqual(job));
   expect(result.current.view).toEqual(job);
-  expect(window.history.state.adminView).toEqual(job);
 
   // Asking twice for the same thing still leaves one question to answer.
   window.history.back();
@@ -119,6 +120,7 @@ test("Back goes to the last screen, unless there are edits to keep", async () =>
   act(() => result.current.go({ name: "people" }));
   answer("Keep editing");
   expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(window.history.state.adminView).toEqual(job));
 
   window.history.back();
   await screen.findByRole("alertdialog");
@@ -132,6 +134,37 @@ test("Back goes to the last screen, unless there are edits to keep", async () =>
   await screen.findByRole("alertdialog");
   answer("Keep editing");
   expect(result.current.view).toEqual({ name: "customers" });
+});
+
+test("staying after Back or Forward leaves the history as it was", async () => {
+  render(<Questions />);
+  const { result } = renderHook(() =>
+    useScreens<{ name: string; id?: string }>("me"),
+  );
+  const form = renderHook(() => useUnsavedChanges());
+  const at = (view: object) =>
+    waitFor(() => expect(window.history.state.adminView).toEqual(view));
+  const job = { name: "job", id: "j1" };
+  act(() => result.current.go({ name: "jobs" }));
+  act(() => result.current.go(job));
+  act(() => result.current.go({ name: "invoices" }));
+  window.history.back();
+  await waitFor(() => expect(result.current.view).toEqual(job));
+  act(() => form.result.current.markEdited());
+
+  // Forward asks each time, so the entry ahead is still there.
+  for (const _ of [1, 2]) {
+    window.history.forward();
+    await screen.findByRole("alertdialog");
+    answer("Keep editing");
+    await at(job);
+    expect(result.current.view).toEqual(job);
+  }
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Leave without saving");
+  await waitFor(() => expect(result.current.view).toEqual({ name: "jobs" }));
+  await at({ name: "jobs" });
 });
 
 test("asking again just after an answer still shows the question", async () => {
@@ -159,6 +192,45 @@ test("asking again just after an answer still shows the question", async () => {
   expect(screen.getByRole("alertdialog")).toHaveProperty("open", true);
   act(() => dialog.close());
   await closeEvent();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+});
+
+test("a question goes away once the save it warned about is done", () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const finish = form.result.current.startSave();
+  const leave = vi.fn();
+  const stay = vi.fn();
+  act(() => leaveSafely(leave, { stay }));
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  act(() => finish());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+  expect(stay).toHaveBeenCalledTimes(1);
+});
+
+test("a notice takes the focus on its words, so a stray Enter can't close it", () => {
+  render(<Questions />);
+  act(() => ask({ text: "It was not saved.", yes: "OK" }));
+  expect(screen.getByText("It was not saved.")).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a new session drops the questions and keeps the notices, in general words", () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  act(() =>
+    ask({ text: "Yours failed.", yes: "OK", afterwards: "One failed." }),
+  );
+  act(() => startSession());
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName("One failed.");
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(leave).not.toHaveBeenCalled();
 });

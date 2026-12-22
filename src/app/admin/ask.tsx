@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "@/components/ds";
+import { focusScreenHeading } from "./focus";
 
 /** A question or a notice over the page. Without `no`, it only informs. */
 type Question = {
@@ -9,6 +10,11 @@ type Question = {
   yes: string;
   no?: string;
   onYes?: () => void;
+  /** Runs on a no, and when the question is dropped unanswered. */
+  onNo?: () => void;
+  /** What a notice says instead once the session it was about has ended,
+   * because the next person at this device may be the one who reads it. */
+  afterwards?: string;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;
 };
@@ -34,20 +40,36 @@ export function ask(question: Question) {
   if (!asker && focused instanceof HTMLElement && focused !== document.body) {
     asker = focused;
   }
-  setWaiting([...waiting.filter((q) => q.text !== question.text), question]);
+  const same = waiting.find((q) => q.text === question.text);
+  setWaiting([
+    ...waiting.filter((q) => q !== same),
+    // The first one is still owed its answer.
+    { ...question, onNo: question.onNo ?? same?.onNo },
+  ]);
 }
 
 /** Whether anything is over the page now. */
 export const isAsking = () => waiting.length > 0;
 
 function keepOnly(keep: (question: Question) => boolean) {
-  const kept = waiting.filter(keep);
-  if (kept.length < waiting.length) setWaiting(kept);
+  const dropped = waiting.filter((q) => !keep(q));
+  if (dropped.length === 0) return;
+  setWaiting(waiting.filter(keep));
+  for (const question of dropped) question.onNo?.();
 }
 
-/** Drops the questions, for when a session starts or ends. A notice stays
- * until it is read. */
-export const dropQuestions = () => keepOnly((q) => q.no === undefined);
+/** For when a session starts or ends: drops the questions. A notice stays until
+ * it is read, in words that suit whoever reads it. */
+export function dropQuestions() {
+  keepOnly((q) => q.no === undefined);
+  if (waiting.some((q) => q.afterwards)) {
+    setWaiting(
+      waiting.map(({ afterwards, ...q }) =>
+        afterwards ? { ...q, text: afterwards } : q,
+      ),
+    );
+  }
+}
 
 /** Drops the questions whose reason has ended, such as a save that finished
  * while its form was being asked about. */
@@ -67,7 +89,10 @@ export function Questions() {
     if (question) return;
     // The browser gives the focus back itself after one question it closed,
     // but not after two in a row, nor after one that was dropped.
-    if (document.activeElement === document.body) asker?.focus();
+    if (asker && document.activeElement === document.body) {
+      if (asker.isConnected) asker.focus();
+      else focusScreenHeading();
+    }
     asker = null;
   }, [question]);
   return question ? (
@@ -77,11 +102,16 @@ export function Questions() {
 
 function QuestionDialog({ question }: { question: Question }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const words = useRef<HTMLParagraphElement>(null);
   // Also when the same thing is asked again just as the dialog closed.
   useEffect(() => {
-    if (question && dialog.current?.open === false) dialog.current?.showModal();
+    if (dialog.current?.open !== false) return;
+    dialog.current.showModal();
+    // A notice opens by itself, maybe while they type. With the focus on its
+    // button, the next space or Enter would close it unread.
+    if (question.no === undefined) words.current?.focus();
   }, [question]);
-  const { text, yes, no, onYes } = question;
+  const { text, yes, no, onYes, onNo } = question;
 
   // Not left to the close event: it comes a moment later, and by then the same
   // thing may be asked again and must not be taken as answered.
@@ -91,6 +121,7 @@ function QuestionDialog({ question }: { question: Question }) {
     // This gives the focus back, so it goes before `onYes`, which may move it.
     dialog.current?.close();
     if (agreed) onYes?.();
+    else onNo?.();
   }
 
   return (
@@ -104,7 +135,14 @@ function QuestionDialog({ question }: { question: Question }) {
         if (!event.currentTarget.open) answer(false);
       }}
     >
-      <p id="adm-ask-text">{text}</p>
+      <p
+        id="adm-ask-text"
+        className="adm-focus-start"
+        ref={words}
+        tabIndex={-1}
+      >
+        {text}
+      </p>
       {/* The safe answer is first, so it is the one that gets the focus. */}
       <div className="admin-actions">
         {no ? <Button onClick={() => answer(false)}>{no}</Button> : null}

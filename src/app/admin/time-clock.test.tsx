@@ -8,10 +8,28 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { type ComponentProps, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Questions } from "./ask";
 import type { Me } from "./people";
-import TimeClock from "./time-clock";
+import TimeScreen from "./time-clock";
+import { leaveSafely } from "./unsaved-changes";
+
+/** The screen, with its open week and person kept the way the console does. */
+function TimeClock({ token, me }: { token: string; me: Me }) {
+  type Props = ComponentProps<typeof TimeScreen>;
+  const [shown, setShown] = useState<Pick<Props, "openId" | "week">>({});
+  return (
+    <TimeScreen
+      token={token}
+      me={me}
+      {...shown}
+      onOpen={({ id, week }) =>
+        leaveSafely(() => setShown({ openId: id, week }))
+      }
+    />
+  );
+}
 
 // Mon 14 Dec 2026, 00:00 CST: the week on screen.
 const WEEK = Date.parse("2026-12-14T06:00:00Z");
@@ -403,12 +421,29 @@ describe("closing a forgotten shift", () => {
     expect(server.calls).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Approve week" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "Your correction is not saved. Approve the week without it?",
+    );
     await user.click(
-      screen.getByRole("button", { name: "Leave without saving" }),
+      screen.getByRole("button", { name: "Approve without it" }),
     );
     expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
     expect(reason).not.toBeInTheDocument();
   });
+});
+
+test("Next week stays in reach of the keyboard on this week, and does nothing", async () => {
+  const user = userEvent.setup();
+  render(<TimeClock token="t" me={HR} />);
+  const next = screen.getByRole("button", { name: "Next week" });
+  const here = screen.getByText(/^Week of|Dec 14/).textContent;
+  await user.click(screen.getByRole("button", { name: "Previous week" }));
+  expect(next).not.toHaveAttribute("aria-disabled", "true");
+  await user.click(next);
+  expect(next).toHaveFocus();
+  expect(next).toHaveAttribute("aria-disabled", "true");
+  await user.click(next);
+  expect(screen.getByText(/^Week of|Dec 14/).textContent).toBe(here);
 });
 
 describe("adding hours nobody punched", () => {

@@ -20,17 +20,33 @@ export function hasUnsaved(only?: symbol): boolean {
   return only ? unsaved.has(only) : unsaved.size > 0;
 }
 
-/** Runs `leave`, at once if no edits are lost by it, else after asking. */
-export function leaveSafely(leave: () => void, only?: symbol) {
+/** Runs `leave`, at once if no edits are lost by it, else after asking.
+ * `words` is for a step that does more than leave the form, and `stay` runs
+ * when they do not go. */
+export function leaveSafely(
+  leave: () => void,
+  {
+    only,
+    words = {
+      text: "Your changes are not saved. Leave without saving them?",
+      yes: "Leave without saving",
+    },
+    stay,
+  }: {
+    only?: symbol;
+    words?: { text: string; yes: string };
+    stay?: () => void;
+  } = {},
+) {
   if (!hasUnsaved(only)) {
     leave();
     return;
   }
   ask({
-    text: "Your changes are not saved. Leave without saving them?",
-    yes: "Leave without saving",
+    ...words,
     no: "Keep editing",
     onYes: leave,
+    onNo: stay,
     holds: () => hasUnsaved(only),
   });
 }
@@ -54,39 +70,54 @@ const holdTab = (event: BeforeUnloadEvent) => event.preventDefault();
  * closes, so they are counted here and not tied to a component. Changing
  * screens loses nothing; signing out or closing the tab does. */
 let punchesPending = 0;
-const punchWatchers = new Set<() => void>();
-
-function countPunch(change: number) {
-  punchesPending += change;
-  if (punchesPending > 0) window.addEventListener("beforeunload", holdTab);
-  else window.removeEventListener("beforeunload", holdTab);
-  for (const changed of punchWatchers) changed();
-  recheckQuestions();
-}
-
-/** Whether a punch is being saved, also one tapped before leaving the screen. */
-export function usePunchPending(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      punchWatchers.add(changed);
-      return () => punchWatchers.delete(changed);
-    },
-    () => punchesPending > 0,
-    () => false,
-  );
-}
 
 /** Locations being added to punches already saved. Sign out asks about
  * these. Closing the tab asks only once one is being sent, and that question
  * comes from the Convex client. */
 let locationsPending = 0;
 
+const pendingWatchers = new Set<() => void>();
+
+function pendingChanged() {
+  for (const changed of pendingWatchers) changed();
+  recheckQuestions();
+}
+
+function countPunch(change: number) {
+  punchesPending += change;
+  if (punchesPending > 0) window.addEventListener("beforeunload", holdTab);
+  else window.removeEventListener("beforeunload", holdTab);
+  pendingChanged();
+}
+
+function usePending(read: () => boolean): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      pendingWatchers.add(changed);
+      return () => pendingWatchers.delete(changed);
+    },
+    read,
+    () => false,
+  );
+}
+
+const punchPending = () => punchesPending > 0;
+const locationPending = () => locationsPending > 0;
+
+/** Whether a punch is being saved, also one tapped before leaving the screen. */
+export const usePunchPending = () => usePending(punchPending);
+/** Whether a saved punch still waits for its location. */
+export const useLocationPending = () => usePending(locationPending);
+
 /** Runs the adding of a location. A punch counts without one, so a failure
  * stays quiet: the shift already says that no location came.
  * `mine` is the session at the tap: a punch can be saved after the next person
  * has signed in, who must not be asked about it. */
 export async function trackLocation(mine: symbol, add: () => Promise<unknown>) {
-  if (mine === session) locationsPending += 1;
+  if (mine === session) {
+    locationsPending += 1;
+    pendingChanged();
+  }
   try {
     await add();
   } catch {
@@ -94,7 +125,7 @@ export async function trackLocation(mine: symbol, add: () => Promise<unknown>) {
   } finally {
     if (mine === session) {
       locationsPending -= 1;
-      recheckQuestions();
+      pendingChanged();
     }
   }
 }
@@ -112,20 +143,18 @@ export async function trackPunch(punch: () => Promise<unknown>) {
 
 /** Runs `leave`, after asking about a punch or edits that it would lose. */
 export function signOutSafely(leave: () => void) {
-  const punch = () => punchesPending > 0;
-  const location = () => locationsPending > 0;
-  if (!punch() && !location()) {
+  if (!punchPending() && !locationPending()) {
     leaveSafely(leave);
     return;
   }
   ask({
-    text: punch()
+    text: punchPending()
       ? "Your time clock change is still being saved. If you sign out now, it may be lost. Sign out anyway?"
-      : "Your time is saved, but your location is still being added. Sign out without it?",
+      : "Your time is saved. Your location is still being added. Sign out without it?",
     yes: "Sign out anyway",
     no: "Stay signed in",
     onYes: () => leaveSafely(leave),
-    holds: punch() ? punch : location,
+    holds: punchPending() ? punchPending : locationPending,
   });
 }
 

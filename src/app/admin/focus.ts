@@ -14,5 +14,7 @@ export function useFocusOnOpen<T extends HTMLElement>() {
 /** For after such a form closes: back to the top of the screen, whose heading
  * says where the person is. */
 export function focusScreenHeading() {
-  document.querySelector<HTMLElement>(".adm .admin-title")?.focus();
+  document
+    .querySelector<HTMLElement>(".adm :is(.admin-title, .admin-gate__title)")
+    ?.focus();
 }

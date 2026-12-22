@@ -33,7 +33,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
+import { useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -117,9 +117,20 @@ function formatMoment(ms: number): string {
   }).format(ms);
 }
 
-export default function People({ token, me }: { token: string; me: Me }) {
+export default function People({
+  token,
+  me,
+  openId,
+  onOpen,
+}: {
+  token: string;
+  me: Me;
+  /** Whose page is open. Without one, or when they are gone, it is the list. */
+  openId?: Id<"adminUsers">;
+  /** Opens someone's page, or the list again. Asks first about lost edits. */
+  onOpen: (id?: Id<"adminUsers">) => void;
+}) {
   const people = useQuery(api.people.list, { token });
-  const [openId, setOpenId] = useState<Id<"adminUsers"> | null>(null);
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
 
@@ -132,7 +143,7 @@ export default function People({ token, me }: { token: string; me: Me }) {
         actor={actor}
         person={open}
         people={people}
-        onBack={() => leaveSafely(() => setOpenId(null))}
+        onBack={() => onOpen()}
       />
     );
   }
@@ -183,7 +194,7 @@ export default function People({ token, me }: { token: string; me: Me }) {
                   key={person.id}
                   type="button"
                   className="admin-row"
-                  onClick={() => setOpenId(person.id)}
+                  onClick={() => onOpen(person.id)}
                 >
                   <span className="admin-row__avatar" aria-hidden="true">
                     {monogram(displayName(person))}

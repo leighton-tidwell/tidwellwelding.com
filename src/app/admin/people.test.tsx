@@ -2,14 +2,29 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
-import People, { type Me } from "./people";
+import PeopleScreen, { type Me } from "./people";
+import { leaveSafely } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
 }));
+/** The screen, with whose page is open kept the way the console keeps it. */
+function People({ token, me }: { token: string; me: Me }) {
+  const [open, setOpen] = useState<Id<"adminUsers">>();
+  return (
+    <PeopleScreen
+      token={token}
+      me={me}
+      openId={open}
+      onOpen={(id) => leaveSafely(() => setOpen(id))}
+    />
+  );
+}
 const openMe = async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);

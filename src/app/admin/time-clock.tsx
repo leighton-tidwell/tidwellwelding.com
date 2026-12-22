@@ -43,6 +43,7 @@ import {
   leaveSafely,
   trackLocation,
   trackPunch,
+  useLocationPending,
   usePunchPending,
   useUnsavedChanges,
 } from "./unsaved-changes";
@@ -128,7 +129,24 @@ function TimeMark({ tone, children }: { tone: MarkTone; children: string }) {
   );
 }
 
-export default function TimeClock({ token, me }: { token: string; me: Me }) {
+/** Which week is on screen and whose time is open in it. This week and nobody
+ * when left out. */
+type Shown = { id?: Id<"adminUsers">; week?: number };
+
+export default function TimeClock({
+  token,
+  me,
+  openId,
+  week,
+  onOpen,
+}: {
+  token: string;
+  me: Me;
+  openId?: Id<"adminUsers">;
+  week?: number;
+  /** Moves to another week or person. Asks first about lost edits. */
+  onOpen: (shown: Shown) => void;
+}) {
   const has = (p: Permission) => me.permissions.includes(p);
   return (
     <>
@@ -138,7 +156,13 @@ export default function TimeClock({ token, me }: { token: string; me: Me }) {
       />
       {has("time.own") ? <PunchCard token={token} /> : null}
       {has("time.read.team") || has("time.read.all") ? (
-        <Timesheets token={token} me={me} />
+        <Timesheets
+          token={token}
+          me={me}
+          openId={openId}
+          week={week}
+          onOpen={onOpen}
+        />
       ) : null}
     </>
   );
@@ -203,6 +227,7 @@ function PunchCard({ token }: { token: string }) {
   // Shared, so coming back to this screen can't offer a waiting punch again.
   const busy = usePunchPending();
   const slow = useSlow(busy);
+  const locating = useSlow(useLocationPending());
   // A pick that differs from the default below: the job ("" for shop time)
   // to clock in to, or to go back to from a break. Cleared after each punch.
   const [pick, setPick] = useState<string | null>(null);
@@ -215,10 +240,25 @@ function PunchCard({ token }: { token: string }) {
   }, []);
   useMinuteTick();
 
+  // The button that was pressed gives way to others once its punch is saved.
+  // The focus then goes to the line that says what the punch did, so a second
+  // Enter can't start a break right after the clock in.
+  const status = useRef<HTMLParagraphElement>(null);
+  const punched = useRef(false);
+  const now = day?.open ? `${day.open.kind} ${day.open.since}` : "out";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `now` is what says that the buttons changed.
+  useEffect(() => {
+    if (punched.current && document.activeElement === document.body) {
+      status.current?.focus();
+    }
+    punched.current = false;
+  }, [now]);
+
   const act = async (fn: () => Promise<unknown>) => {
     // The buttons keep the focus while a punch is sent, so they can be pressed.
     if (busy) return;
     setError("");
+    punched.current = true;
     const mine = currentSession();
     let covered = false;
     try {
@@ -233,14 +273,15 @@ function PunchCard({ token }: { token: string }) {
       });
       setPick(null);
     } catch (err) {
-      const why = failureText(err);
-      setError(why);
+      punched.current = false;
+      setError(failureText(err));
       // The card is gone or behind a question, so its error text could go
       // unseen. The next person to sign in on this tab is not told about it.
       if ((covered || !onScreen.current) && mine === currentSession()) {
         ask({
-          text: `The last time clock change on this device was not saved. ${why}`,
+          text: `Your time clock change was not saved. ${failureText(err, "Open Time and try again.")}`,
           yes: "OK",
+          afterwards: "A time clock change was not saved. Open Time to check.",
         });
       }
     }
@@ -284,19 +325,17 @@ function PunchCard({ token }: { token: string }) {
   return (
     <section className="admin-card time-punch" aria-label="Punch clock">
       <div aria-live="polite">
-        <p className="time-punch__status">
+        <p
+          className="time-punch__status adm-focus-start"
+          ref={status}
+          tabIndex={-1}
+        >
           {open === null
             ? "Not clocked in"
             : onBreak
               ? `On break since ${clock.format(open.since)}`
               : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
         </p>
-        {slow ? (
-          <p className="time-punch__saving">
-            Still saving your last tap. Your time counts from when it's saved,
-            so keep this page open until then.
-          </p>
-        ) : null}
       </div>
       {open && !onBreak ? (
         <p className="time-punch__on">
@@ -339,6 +378,7 @@ function PunchCard({ token }: { token: string }) {
       <div className="time-punch__actions">
         {open === null ? (
           <Button
+            key="in"
             size="lg"
             ariaBusy={busy}
             onClick={() =>
@@ -355,6 +395,7 @@ function PunchCard({ token }: { token: string }) {
         ) : (
           <>
             <Button
+              key={onBreak ? "back" : "break"}
               size="lg"
               variant="secondary"
               ariaBusy={busy}
@@ -382,6 +423,16 @@ function PunchCard({ token }: { token: string }) {
           </>
         )}
       </div>
+      {/* Always here, so a screen reader hears what appears in it. */}
+      <div className="time-punch__saving" aria-live="polite">
+        {slow ? (
+          <p>
+            Not saved yet. Your punch gets the time it saves, not the time you
+            tapped. Keep this page open until this message goes away.
+          </p>
+        ) : null}
+        {locating ? <p>Adding your location.</p> : null}
+      </div>
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
@@ -405,27 +456,34 @@ function PunchCard({ token }: { token: string }) {
   );
 }
 
-function Timesheets({ token, me }: { token: string; me: Me }) {
-  const [weekStart, setWeekStart] = useState(() => shopWeekStart(Date.now()));
-  const [openId, setOpenId] = useState<Id<"adminUsers"> | null>(null);
+function Timesheets({
+  token,
+  me,
+  openId,
+  week,
+  onOpen,
+}: {
+  token: string;
+  me: Me;
+  openId?: Id<"adminUsers">;
+  week?: number;
+  onOpen: (shown: Shown) => void;
+}) {
+  const thisWeek = shopWeekStart(Date.now());
+  const weekStart = week ?? thisWeek;
   const team = useQuery(api.timeClock.team, { token, weekStart });
   const canExport = me.permissions.includes("wages.read");
   const csv = useQuery(
     api.timeClock.payrollCsv,
     canExport ? { token, weekStart } : "skip",
   );
-  const thisWeek = shopWeekStart(Date.now());
 
-  // Both close whatever form is open in a person's week, so they ask first.
-  const goTo = (week: number) => {
-    leaveSafely(() => {
-      setOpenId(null);
-      setWeekStart(week);
-    });
+  const goTo = (next: number) => {
+    if (next <= thisWeek) onOpen({ week: next });
   };
-  const toggle = (id: Id<"adminUsers">) => {
-    leaveSafely(() => setOpenId(id === openId ? null : id));
-  };
+  // The week goes along, so this entry still means it once a new week starts.
+  const toggle = (id: Id<"adminUsers">) =>
+    onOpen(id === openId ? { week: weekStart } : { id, week: weekStart });
 
   const download = () => {
     if (!csv) return;
@@ -454,7 +512,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
             variant="secondary"
             size="sm"
             ariaLabel="Next week"
-            disabled={weekStart >= thisWeek}
+            ariaDisabled={weekStart >= thisWeek}
             onClick={() => goTo(nextWeekStart(weekStart))}
           >
             <Icon name="chevron-right" />
@@ -672,11 +730,15 @@ function PersonWeek({
                 )
               ) : null}
               <span className="time-shift__where">
-                In: <Where location={shift.clockInLocation} />
+                <span>
+                  In: <Where location={shift.clockInLocation} />
+                </span>
                 {shift.endedAt ? (
                   <>
-                    {" "}
-                    · Out: <Where location={shift.clockOutLocation} />
+                    <span className="time-shift__dot"> · </span>
+                    <span>
+                      Out: <Where location={shift.clockOutLocation} />
+                    </span>
                   </>
                 ) : null}
               </span>
@@ -805,7 +867,14 @@ function PersonWeek({
           <Button
             // Approving locks the week, which would strand a half-typed
             // correction, so it asks first.
-            onClick={() => leaveSafely(approveIt)}
+            onClick={() =>
+              leaveSafely(approveIt, {
+                words: {
+                  text: "Your correction is not saved. Approve the week without it?",
+                  yes: "Approve without it",
+                },
+              })
+            }
           >
             <Icon name="check" /> Approve week
           </Button>
@@ -898,9 +967,10 @@ function Correction({ edit }: { edit: Week["edits"][number] }) {
         <span className="time-edits__who">
           {clockInLocation ? (
             <>
-              Clocked in: <Where location={clockInLocation} />{" "}
+              Clocked in: <Where location={clockInLocation} />
             </>
           ) : null}
+          {clockInLocation && clockOutLocation ? " · " : null}
           {clockOutLocation ? (
             <>
               Clocked out: <Where location={clockOutLocation} />

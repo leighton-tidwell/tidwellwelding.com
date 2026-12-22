@@ -18,6 +18,9 @@ export type ButtonProps = {
   /** Marks the button busy while its action runs (e.g. generating a file).
    * Left undefined the attribute is omitted entirely. */
   ariaBusy?: boolean;
+  /** Can't be used now, but keeps the focus it may have. `onClick` still runs,
+   * so it has to check for itself. */
+  ariaDisabled?: boolean;
   /** Only opens something and changes nothing, so the admin's double-click
    * guard lets it through (see src/app/admin/double-click.ts). */
   opensOnly?: boolean;
@@ -40,6 +43,7 @@ export default function Button({
   style,
   ariaLabel,
   ariaBusy,
+  ariaDisabled,
   opensOnly = false,
   target,
   rel,
@@ -102,6 +106,7 @@ export default function Button({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-busy={ariaBusy === undefined ? undefined : ariaBusy}
+      aria-disabled={ariaDisabled || undefined}
       data-opens-only={opensOnly ? "" : undefined}
     >
       {inner}

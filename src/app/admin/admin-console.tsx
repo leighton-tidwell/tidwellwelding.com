@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
@@ -26,7 +26,7 @@ import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
 import { signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { useScreens } from "./use-screens";
+import { sameScreen, useScreens } from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -43,12 +43,14 @@ type View =
   | { name: "invoice"; id: Id<"invoices"> }
   | { name: "slips" }
   | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people" }
-  | { name: "time" };
+  | { name: "people"; id?: Id<"adminUsers"> }
+  | { name: "time"; id?: Id<"adminUsers">; week?: number };
 
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
   const logout = useMutation(api.auth.logout);
+  // Whether the console was on screen before the sign-in form.
+  const [left, setLeft] = useState(false);
 
   if (!ready) return <div className="adm adm-blank" />;
   return (
@@ -59,6 +61,7 @@ export default function AdminConsole() {
           onEnded={() => {
             // A question is about the screen that is going away.
             dropQuestions();
+            setLeft(true);
             signOut();
           }}
           onSignOut={() => {
@@ -66,12 +69,14 @@ export default function AdminConsole() {
             // console on screen. Convex sends the call again once the server is
             // back. If the tab closes before that, no copy of the token is left
             // on the device, and the session expires.
+            setLeft(true);
             signOut();
             logout({ token }).catch(() => {});
           }}
         />
       ) : (
         <LoginScreen
+          afterConsole={left}
           onSignedIn={(next) => {
             startSession();
             signIn(next);
@@ -85,7 +90,19 @@ export default function AdminConsole() {
 
 /* ---------------------------------------------------------------- login --- */
 
-function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
+function LoginScreen({
+  afterConsole,
+  onSignedIn,
+}: {
+  /** The button that had the focus went with the console, so the heading takes
+   * it and says where the person is now. */
+  afterConsole: boolean;
+  onSignedIn: (token: string) => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (afterConsole) heading.current?.focus();
+  }, [afterConsole]);
   const login = useMutation(api.auth.login);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -132,7 +149,9 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
           </span>
           {NAME}
         </p>
-        <h1 className="admin-gate__title">Shop admin</h1>
+        <h1 className="admin-gate__title" ref={heading} tabIndex={-1}>
+          Shop admin
+        </h1>
         <p className="admin-gate__sub">
           Sign in to quotes, invoices and slips.
         </p>
@@ -280,14 +299,15 @@ function Screens({
         const home = HOME_OF[id];
         // The opening screen is not in `picked`, so `go` cannot tell that it
         // is already showing.
-        if (home && home.name !== view?.name) go(home);
+        if (home && !sameScreen(view, home)) go(home);
       }}
       onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
       screenKey={
         view === null
           ? "none"
-          : "id" in view
+          : // A person's week opens inside the Time screen, which stays.
+            "id" in view && view.name !== "time"
             ? `${view.name}:${view.id}`
             : view.name
       }
@@ -312,8 +332,23 @@ function Screens({
           onOpenCustomer={openCustomer}
         />
       )}
-      {view?.name === "people" && <People token={token} me={me} />}
-      {view?.name === "time" && <TimeClock token={token} me={me} />}
+      {view?.name === "people" && (
+        <People
+          token={token}
+          me={me}
+          openId={view.id}
+          onOpen={(id) => go({ name: "people", id })}
+        />
+      )}
+      {view?.name === "time" && (
+        <TimeClock
+          token={token}
+          me={me}
+          openId={view.id}
+          week={view.week}
+          onOpen={(open) => go({ name: "time", ...open })}
+        />
+      )}
       {view?.name === "requests" && (
         <RequestList token={token} onOpen={openRequest} />
       )}

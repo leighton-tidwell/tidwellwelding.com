@@ -137,7 +137,7 @@
   text-underline-offset: 3px;
 }
 
-.adm .tsws-btn:where(:disabled) {
+.adm .tsws-btn:where(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
 }
 
@@ -147,7 +147,7 @@
     transform: translateY(-1px);
   }
 
-  .adm .tsws-btn--secondary:hover:not(:disabled),
+  .adm .tsws-btn--secondary:hover:not(:disabled, [aria-disabled="true"]),
   .adm .tsws-btn--ghost:hover:not(:disabled) {
     background: var(--adm-raised);
     border-color: var(--adm-ink-3);
@@ -407,6 +407,21 @@
 
 .adm-ask p {
   margin: 0;
+}
+
+.adm-ask .adm-focus-start:focus {
+  outline: none;
+}
+
+/* On a phone the answers stack and fill the width, for a gloved thumb. */
+@media (max-width: 479.98px) {
+  .adm-ask .admin-actions {
+    display: grid;
+  }
+
+  .adm-ask .tsws-btn {
+    width: 100%;
+  }
 }
 
 .adm-scrim {
@@ -679,7 +694,13 @@
   border: 0;
 }
 
-.adm :is(.admin-title, .admin-card__title, .adm-focus-start):focus {
+.adm
+  :is(
+    .admin-title,
+    .admin-gate__title,
+    .admin-card__title,
+    .adm-focus-start
+  ):focus {
   outline: none;
 }
 
@@ -2256,9 +2277,17 @@
 }
 
 .time-punch__saving {
-  margin: var(--adm-space-2) 0 0;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+}
+
+/* Empty most of the time, and then it must not add a gap. */
+.time-punch__saving:empty {
+  margin-top: calc(-1 * var(--adm-space-4));
+}
+
+.time-punch__saving p {
+  margin: 0;
 }
 
 .time-punch__job {
@@ -2439,6 +2468,16 @@
 
   .time-entry--line > .time-entry__kind {
     justify-self: start;
+  }
+
+  .time-shift__where {
+    display: grid;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .time-shift__dot {
+    display: none;
   }
 
   .time-entry--line > .time-entry__what {

@@ -71,7 +71,8 @@ describe("signing out", () => {
     expect(server.calls).toEqual([
       { name: "auth:logout", args: { token: "the-token" } },
     ]);
-    expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
+    // The button that had the focus is gone.
+    expect(screen.getByRole("heading", { name: "Shop admin" })).toHaveFocus();
     expect(window.sessionStorage.length).toBe(0);
   });
 
@@ -275,14 +276,14 @@ describe("signing out", () => {
       press("Clock out");
       expect(called()).toEqual(["timeClock:clockOut"]);
       expect(
-        await screen.findByText(/counts from when it's saved/, undefined, {
+        await screen.findByText(/^Not saved yet/, undefined, {
           timeout: 3_000,
         }),
       ).toBeTruthy();
 
       arrive();
       await waitFor(() => expect(waits(clockOutButton())).toBe(false));
-      expect(screen.queryByText(/counts from when it's saved/)).toBeNull();
+      expect(screen.queryByText(/^Not saved yet/)).toBeNull();
       expect(closingTheTabAsks()).toBe(false);
       locationFails();
     });
@@ -299,6 +300,54 @@ describe("signing out", () => {
       press("OK");
       expect(question()).toBeNull();
       expect(called()).toEqual(["timeClock:clockOut"]);
+    });
+
+    test("a punch that fails while Sign out asks about it says so instead", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Jobs");
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      punch.fail(new Error("offline"));
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        "Your time clock change was not saved. Open Time and try again.",
+      );
+      expect(screen.queryByRole("button", { name: /Sign out anyway/ })).toBe(
+        null,
+      );
+      press("OK");
+      expect(called()).not.toContain("auth:logout");
+    });
+
+    test("a punch that changes the buttons moves the focus to what it did", async () => {
+      const { rerender } = render(<AdminConsole />);
+      press("Time");
+      const day = server.answers["timeClock:myDay"] as { open: object };
+      clockOutButton().focus();
+      press("Clock out");
+      server.answers["timeClock:myDay"] = { ...day, open: null };
+      await settled();
+      rerender(<AdminConsole />);
+      await waitFor(() =>
+        expect(screen.getByText(/not clocked in/i)).toHaveFocus(),
+      );
+    });
+
+    test("a location that takes a while says so", async () => {
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      expect(
+        await screen.findByText("Adding your location.", undefined, {
+          timeout: 3_000,
+        }),
+      ).toBeTruthy();
+      locationFails();
+      await settled();
+      expect(screen.queryByText("Adding your location.")).toBeNull();
     });
 
     test("the last one's punch ending does not stop Sign out asking about the next one's", async () => {

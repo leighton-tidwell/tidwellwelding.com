@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Button, Icon } from "@/components/ds";
 import { NAME } from "@/lib/business";
+import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
 import { monogram } from "./monogram";
@@ -76,7 +77,9 @@ export function AdminShell({
       nav.current?.querySelector<HTMLElement>("button");
     target?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeMenu();
+      // A question over the menu closes first, and gives the focus back to it.
+      if (event.key !== "Escape" || isAsking()) return;
+      closeMenu();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

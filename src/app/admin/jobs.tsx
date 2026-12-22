@@ -756,11 +756,14 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                         return;
                       }
                       // Only one form is open; another one closes here.
-                      leaveSafely(() => {
-                        setSaid("");
-                        if (!busy) setError("");
-                        setAsking({ id: row._id, name: row.name });
-                      }, TAKE_OFF);
+                      leaveSafely(
+                        () => {
+                          setSaid("");
+                          if (!busy) setError("");
+                          setAsking({ id: row._id, name: row.name });
+                        },
+                        { only: TAKE_OFF },
+                      );
                     }}
                   >
                     Take off
