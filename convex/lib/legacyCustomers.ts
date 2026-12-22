@@ -101,9 +101,9 @@ const joined = (notes: (string | undefined)[]) =>
   notes.filter(Boolean).join("\n") || undefined;
 
 /** The old code gave every customer a contact, named after the `contact` box or
- * the customer. One nobody has touched since says nothing new, so it can be
- * dropped for a person paying their own way, or renamed for a company. Anything
- * else is a real person someone typed in. */
+ * the customer. A copy that still matches can be dropped for a person paying
+ * their own way, or, if nobody has edited it, renamed for a company. A person's
+ * own edited contact is handled by `isThemself`. */
 function isUntouchedCopy(
   customer: Doc<"customers">,
   people: Doc<"contacts">[],
@@ -128,17 +128,23 @@ const isThemself = (customer: Doc<"customers">, people: Doc<"contacts">[]) =>
       one.title === undefined && plain(one.name) === plain(customer.name),
   );
 
-/** The copy's phone and email go to the person when they have none, and to the
- * notes when they say something else. */
+/** When the person and their copy have different phones or emails, the one
+ * saved last is used and the other goes to the notes. */
 function keepNewer(
   plan: ReturnType<typeof planCustomer>,
+  customer: Doc<"customers">,
   copy: Doc<"contacts">,
 ) {
+  const copyIsNewer = copy.updatedAt > customer.updatedAt;
   for (const key of ["phone", "email"] as const) {
-    const value = tidy(copy[key]);
-    if (!value || value === plan[key]) continue;
-    if (!plan[key]) plan[key] = value;
-    else plan.notes = joined([plan.notes, `Other ${key}: ${value}`]);
+    const ours = plan[key];
+    const theirs = tidy(copy[key]);
+    if (!theirs || theirs === ours) continue;
+    if (!ours || copyIsNewer) plan[key] = theirs;
+    if (ours) {
+      const other = copyIsNewer ? ours : theirs;
+      plan.notes = joined([plan.notes, `Other ${key}: ${other}`]);
+    }
   }
 }
 
@@ -194,7 +200,7 @@ export async function upgradeCustomer(
       plan.kind === "individual" &&
       (isUntouchedCopy(customer, people) || isThemself(customer, people))
     ) {
-      keepNewer(plan, first);
+      keepNewer(plan, customer, first);
       await dropSelfContact(ctx, business._id, first._id);
       people.length = 0;
       primaryContactId = customer.primaryContactId;

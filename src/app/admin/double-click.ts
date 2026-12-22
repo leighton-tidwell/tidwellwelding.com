@@ -14,7 +14,8 @@ const buttonAt = (event: MouseEvent) =>
  * Drops the second click of a double click when a different button has slid
  * under the pointer. "Make invoice" opens the invoice, whose "Make packing
  * slip" sits in the same spot, so one double click would press both. Pressing
- * the same button twice is left alone: `useWork` handles that.
+ * the same button twice is left to that button; `useWork` covers the screens
+ * that use it.
  */
 export function useDoubleClickGuard() {
   useEffect(() => {

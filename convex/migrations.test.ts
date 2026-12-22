@@ -642,8 +642,8 @@ describe("the move to jobs and quotes", () => {
     expect(customers[0]).toMatchObject({
       kind: "individual",
       name: "Wendy Hale",
-      phone: "4695550186",
-      notes: "Other phone: 8175550199",
+      phone: "8175550199",
+      notes: "Other phone: 4695550186",
     });
   });
 
