@@ -1,8 +1,16 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Input } from "@/components/ds";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { Input, ReadOnlyField, ReadOnlyFields } from "@/components/ds";
+import { fromDateInputValue } from "@/lib/invoice-dates";
 import { MAX_DAY, MIN_DAY } from "../../../convex/lib/dates";
+import { formatDay } from "./figures";
 
 /**
  * A browser hands back "" for a date that is half typed ("03/__/2027"), the
@@ -91,6 +99,11 @@ export default function DateField({
   useEffect(() => {
     if (reveal > 0) setUnfinished(isUnfinished(id));
   }, [reveal, id]);
+
+  const day = withTime ? null : fromDateInputValue(value);
+  if (useContext(ReadOnlyFields) && day !== null) {
+    return <ReadOnlyField label={label}>{formatDay(day)}</ReadOnlyField>;
+  }
 
   const shown = unfinished
     ? withTime

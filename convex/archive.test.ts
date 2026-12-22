@@ -524,3 +524,16 @@ describe("archiving around a website request", () => {
     expect(page?.job?._id).not.toBe(jobId);
   });
 });
+
+test("a link that is cut short finds nothing, and is no server error", async () => {
+  const id = jobId.slice(0, -4);
+  for (const { get } of [
+    api.jobs,
+    api.shopQuotes,
+    api.invoices,
+    api.packingSlips,
+    api.customers,
+    api.adminQuotes,
+  ])
+    expect(await t.query(get, { token, id })).toBeNull();
+});

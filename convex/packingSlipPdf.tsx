@@ -90,7 +90,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
       ["JOB", input.jobProject ?? ""],
     ],
     [
-      ["TRACKING / BOL #", input.tracking ?? ""],
+      ["TRACKING OR FREIGHT BILL #", input.tracking ?? ""],
       ["TOTAL PACKAGES", input.packages ?? ""],
     ],
   ];
@@ -121,7 +121,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
                 [styles.cPart, "PART / STOCK #"],
                 [styles.cDesc, "DESCRIPTION"],
                 [styles.cQty, "QTY"],
-                [styles.cUnit, "UOM"],
+                [styles.cUnit, "UNIT"],
               ] as const
             ).map(([style, label]) => (
               <View key={label} style={style}>

@@ -29,7 +29,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const record = { kind: "quote" as const, id: "q1" as Id<"shopQuotes"> };
-const header = (archived: boolean, canArchive = true) => (
+const header = (
+  archived: boolean,
+  canArchive = true,
+  onDiscard?: () => void,
+) => (
   <>
     <RecordHeader
       token="t"
@@ -38,8 +42,9 @@ const header = (archived: boolean, canArchive = true) => (
       title="TSWS-Q-1"
       archived={archived}
       canArchive={canArchive}
+      onDiscard={onDiscard}
     />
-    <RecordForms archived={archived}>
+    <RecordForms closed={archived}>
       <button type="button">Save quote</button>
     </RecordForms>
     <Questions />
@@ -61,6 +66,30 @@ test("Archive puts a record away, and Restore on the same spot brings it back", 
   fireEvent.click(button("Restore") as HTMLElement);
   expect(h.sent).toHaveLength(2);
   expect(h.sent[1]).toEqual({ token: "t", record, archived: false });
+  await vi.waitFor(() =>
+    expect(button("Restore")).toHaveAttribute("aria-busy", "false"),
+  );
+  rerender(header(false));
+  expect(screen.getByText("This quote is restored.")).toHaveRole("status");
+});
+
+test("the notice tells each person how to get an archived record back", () => {
+  render(header(true));
+  expect(screen.getByRole("status")).toHaveTextContent(/PDF, press Restore/);
+  cleanup();
+  render(header(true, false));
+  expect(screen.getByRole("status")).toHaveTextContent(/Ask someone who can/);
+  expect(button("Restore")).toBeNull();
+});
+
+test("the notice takes the focus when someone else archives what you are in", () => {
+  const { rerender } = render(header(false));
+  const save = button("Save quote") as HTMLElement;
+  save.focus();
+  // A browser drops the focus of a box that turns into text.
+  save.blur();
+  rerender(header(true));
+  expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
 });
 
 test("someone who may not change the record is not offered it", () => {
@@ -75,6 +104,26 @@ test("typing that is not saved is not lost to Archive", () => {
   fireEvent.click(button("Archive") as HTMLElement);
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/not saved/);
   expect(h.sent).toEqual([]);
+});
+
+test("archiving without saving drops the typing, but not when it failed", async () => {
+  const onDiscard = vi.fn();
+  h.failure = new Error("offline");
+  render(header(false, true, onDiscard));
+  const form = renderHook(() => useUnsavedChanges());
+  form.result.current.markEdited();
+  const archive = () => {
+    fireEvent.click(button("Archive") as HTMLElement);
+    fireEvent.click(button("Archive without saving") as HTMLElement);
+  };
+  archive();
+  await screen.findByRole("alert");
+  expect(onDiscard).not.toHaveBeenCalled();
+
+  h.failure = null;
+  archive();
+  await vi.waitFor(() => expect(onDiscard).toHaveBeenCalledOnce());
+  expect(h.sent).toEqual([{ token: "t", record, archived: true }]);
 });
 
 test("one that failed says so", async () => {

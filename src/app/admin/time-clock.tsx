@@ -33,7 +33,7 @@ import {
 import { ask, isAsking } from "./ask";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
-import { formatDay } from "./figures";
+import { formatClock, formatDay, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
@@ -59,17 +59,6 @@ import { useWork } from "./use-work";
 type Week = FunctionReturnType<typeof api.timeClock.week>;
 type Entry = Week["entries"][number];
 
-/** Keeps "AM" and "PM" on the line of their time. */
-const unbroken = (format: Intl.DateTimeFormat) => ({
-  format: (ms: number) => format.format(ms).replace(/\s(?=[AP]M)/g, "\u00a0"),
-});
-const clock = unbroken(
-  new Intl.DateTimeFormat("en-US", {
-    timeZone: SHOP_TIME_ZONE,
-    hour: "numeric",
-    minute: "2-digit",
-  }),
-);
 const dayTime = unbroken(
   new Intl.DateTimeFormat("en-US", {
     timeZone: SHOP_TIME_ZONE,
@@ -84,8 +73,11 @@ const dayTime = unbroken(
 /** A stretch's end: just the time, or the day too when it ran past midnight. */
 function endTime(startedAt: number, endedAt: number): string {
   const day = (ms: number) => toLocalInput(ms).slice(0, 10);
-  const format = day(startedAt) === day(endedAt) ? clock : dayTime;
-  return format.format(endedAt) + whichOfTwo(endedAt);
+  const sameDay = day(startedAt) === day(endedAt);
+  return (
+    (sameDay ? formatClock(endedAt) : dayTime.format(endedAt)) +
+    whichOfTwo(endedAt)
+  );
 }
 
 /** A location read longer than this before its punch was saved is read again. */
@@ -362,17 +354,17 @@ function PunchCard({ token }: { token: string }) {
           {open === null
             ? "Not clocked in"
             : onBreak
-              ? `On break since ${clock.format(open.since)}`
-              : `Clocked in since ${clock.format(open.shiftStartedAt)}`}
+              ? `On break since ${formatClock(open.since)}`
+              : `Clocked in since ${formatClock(open.shiftStartedAt)}`}
         </p>
+        {open && !onBreak ? (
+          <p className="time-punch__on">
+            {open.job
+              ? `On ${open.job.number} · ${open.job.title} since ${formatClock(open.since)}`
+              : `On shop time since ${formatClock(open.since)}`}
+          </p>
+        ) : null}
       </div>
-      {open && !onBreak ? (
-        <p className="time-punch__on">
-          {open.job
-            ? `On ${open.job.number} · ${open.job.title} since ${clock.format(open.since)}`
-            : `On shop time since ${clock.format(open.since)}`}
-        </p>
-      ) : null}
       {jobs.length > 0 ? (
         <div className="time-punch__job">
           <Select
@@ -780,13 +772,23 @@ function PersonWeek({
               ) : null}
               <span className="time-shift__where">
                 <span>
-                  In: <Where location={shift.clockInLocation} />
+                  In:{" "}
+                  <Where
+                    location={shift.clockInLocation}
+                    punch="clock in"
+                    at={shift.startedAt}
+                  />
                 </span>
                 {shift.endedAt ? (
                   <>
                     <span className="time-shift__dot"> · </span>
                     <span>
-                      Out: <Where location={shift.clockOutLocation} />
+                      Out:{" "}
+                      <Where
+                        location={shift.clockOutLocation}
+                        punch="clock out"
+                        at={shift.endedAt}
+                      />
                     </span>
                   </>
                 ) : null}
@@ -1012,13 +1014,23 @@ function Correction({ edit }: { edit: Week["edits"][number] }) {
         <span className="time-edits__who">
           {clockInLocation ? (
             <>
-              Clocked in: <Where location={clockInLocation} />
+              Clocked in:{" "}
+              <Where
+                location={clockInLocation}
+                punch="clock in"
+                at={edit.before?.startedAt ?? 0}
+              />
             </>
           ) : null}
           {clockInLocation && clockOutLocation ? " · " : null}
           {clockOutLocation ? (
             <>
-              Clocked out: <Where location={clockOutLocation} />
+              Clocked out:{" "}
+              <Where
+                location={clockOutLocation}
+                punch="clock out"
+                at={edit.before?.endedAt ?? 0}
+              />
             </>
           ) : null}
         </span>
@@ -1033,7 +1045,15 @@ function Correction({ edit }: { edit: Week["edits"][number] }) {
 type ShiftLocation = Week["shifts"][number]["clockInLocation"];
 
 /** A punch's location as a map link, or why it is missing. */
-function Where({ location }: { location: ShiftLocation }) {
+function Where({
+  location,
+  punch,
+  at,
+}: {
+  location: ShiftLocation;
+  punch: "clock in" | "clock out";
+  at: number;
+}) {
   if (location === null) return <span>not recorded</span>;
   if (!location.ok) return <TimeMark tone="gps">{location.reason}</TimeMark>;
   const late = Math.floor((location.addedAfterMs ?? 0) / 60_000);
@@ -1044,6 +1064,8 @@ function Where({ location }: { location: ShiftLocation }) {
         href={`https://www.google.com/maps?q=${q}`}
         target="_blank"
         rel="noreferrer"
+        // A week shows many of these links, so each says which punch it is.
+        aria-label={`Map (±${location.accuracyM} m), ${punch} ${dayTime.format(at)}, opens in a new tab`}
       >
         Map (±{location.accuracyM} m)
       </a>
@@ -1141,7 +1163,7 @@ function WhichTime({
   return (
     <Select
       id={id}
-      label={`Which ${clock.format(time.twice.first)} was the ${what}?`}
+      label={`Which ${formatClock(time.twice.first)} was the ${what}?`}
       required
       placeholder="Pick one"
       options={[
@@ -1360,6 +1382,8 @@ function CorrectTime({
     isBreak ? "skip" : { token, userId },
   );
   const loading = !isBreak && jobs === undefined;
+  // The list leaves out archived jobs. Time already on one can stay there.
+  const own = entry?.job;
   // "" is shop time, otherwise a job's id. Breaks stay breaks.
   const [workedOn, setWorkedOn] = useState<string>(entry?.jobId ?? "");
   // A new entry starts blank: a made-up time is too easy to save by mistake.
@@ -1518,7 +1542,10 @@ function CorrectTime({
                   ...(entry
                     ? []
                     : [{ value: "break", label: "Break, inside a shift" }]),
-                  ...jobs.map((j) => ({
+                  ...(own && !jobs.some((j) => j._id === own._id)
+                    ? [own, ...jobs]
+                    : jobs
+                  ).map((j) => ({
                     value: j._id,
                     label: `${j.number} · ${j.title}`,
                   })),
@@ -1638,7 +1665,8 @@ function ReopenWeek({
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
 
-  const reopenIt = async () => {
+  const reopenIt = async (event: SubmitEvent) => {
+    event.preventDefault();
     if (!saysWhy(reason)) {
       setTried(true);
       document.getElementById("reopen-reason")?.focus();
@@ -1652,7 +1680,7 @@ function ReopenWeek({
   };
 
   return (
-    <div>
+    <form noValidate onSubmit={reopenIt}>
       <ReasonInput
         id="reopen-reason"
         label="Reason to reopen"
@@ -1665,7 +1693,7 @@ function ReopenWeek({
         reveal={tried}
       />
       <div className="admin-actions">
-        <Button variant="secondary" ariaBusy={busy} onClick={reopenIt}>
+        <Button type="submit" variant="secondary" ariaBusy={busy}>
           Reopen week
         </Button>
       </div>
@@ -1674,7 +1702,7 @@ function ReopenWeek({
           {error}
         </p>
       ) : null}
-    </div>
+    </form>
   );
 }
 
@@ -1767,7 +1795,7 @@ function PayRates({
           <DateField
             id="rate-starting"
             label="Starting"
-            hint="Pay changes on Mondays. Another day counts from the next one."
+            hint="Pay changes start on a Monday. If you pick another day, it starts the next Monday."
             required
             value={from}
             onChange={(next) => {

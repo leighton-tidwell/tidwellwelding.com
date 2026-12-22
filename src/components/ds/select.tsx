@@ -4,10 +4,12 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type ReactNode,
+  useContext,
   useId,
   useState,
 } from "react";
 import Icon from "@/components/ds/icon";
+import { ReadOnlyField, ReadOnlyFields } from "./read-only";
 
 export type SelectOption = { value: string; label: string } | string;
 
@@ -51,6 +53,7 @@ export default function Select({
   const autoId = useId();
   const fieldId = id ?? autoId;
   const [focused, setFocused] = useState(false);
+  const readOnly = useContext(ReadOnlyFields);
 
   const controlClasses = [
     "tsws-control",
@@ -65,6 +68,14 @@ export default function Select({
   const normalized = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
+
+  if (readOnly) {
+    return (
+      <ReadOnlyField label={label} className={className}>
+        {normalized.find((option) => option.value === value)?.label}
+      </ReadOnlyField>
+    );
+  }
 
   return (
     <div

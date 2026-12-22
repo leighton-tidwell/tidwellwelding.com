@@ -265,7 +265,8 @@ function supervisorOptions(people: Person[], except?: Id<"adminUsers">) {
       .filter((p) => p.status !== "deactivated" && p.id !== except)
       .map((p) => ({
         value: p.id,
-        label: p.name ?? `${displayName(p)} (${p.email})`,
+        // The email tells apart two people with the same name.
+        label: `${displayName(p)} (${p.email})`,
       })),
   ];
 }
@@ -497,10 +498,13 @@ function PickAndSave({
         onChange={(to) => {
           if (!busy) clear();
           setAsked(false);
-          setPicked(to === value ? null : to);
+          // While a save runs, the stored value is about to change, so a pick
+          // of the old one is a new choice and not a way back.
+          const back = to === value && !busy;
+          setPicked(back ? null : to);
           markEdited();
           // Back at what is stored, so there is nothing left to lose.
-          if (to === value) startSave()();
+          if (back) startSave()();
         }}
         hint={next === value ? undefined : hint}
         error={
@@ -694,7 +698,7 @@ function PersonDetail({
                 {person.overrides.map((o) => (
                   <div key={o.id} className="admin-row">
                     <span className="admin-row__main">
-                      <span className="admin-row__title adm-permission">
+                      <span className="admin-row__title">
                         {PERMISSION_LABELS[o.permission]}
                       </span>
                       <span className="admin-row__meta">

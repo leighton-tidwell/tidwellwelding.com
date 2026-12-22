@@ -28,18 +28,20 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import {
+  countShown,
   Dotted,
   Email,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
-  NothingShown,
   PageHeader,
+  RecordGone,
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
@@ -70,7 +72,9 @@ export function CustomerList({
         meta={
           customers === undefined || customers.length === 0
             ? "Everyone the shop works for."
-            : `${live.length} saved`
+            : show === "archived"
+              ? countShown(show, live.length, archived.length, "customer")
+              : `${live.length} saved`
         }
       />
 
@@ -86,55 +90,59 @@ export function CustomerList({
             </EmptyState>
           ) : (
             <>
-              {archived.length > 0 || show !== "" ? (
-                <FilterChips
-                  label="Filter customers"
-                  value={show}
-                  onChange={onShow}
-                  options={[
-                    { value: "", label: "All", count: live.length },
-                    {
-                      value: "archived",
-                      label: "Archived",
-                      count: archived.length,
-                    },
-                  ]}
-                />
-              ) : null}
-              {shown.length === 0 ? (
-                <NothingShown what="customers" show={show} onShow={onShow} />
-              ) : null}
-              <div className="admin-list">
-                {shown.map((customer) => (
-                  <ScreenLink
-                    key={customer._id}
-                    to={{ name: "customer", id: customer._id }}
-                    className="admin-row"
-                    onOpen={() => onOpen(customer._id)}
-                  >
-                    <span className="admin-row__avatar" aria-hidden="true">
-                      {monogram(customer.name)}
-                    </span>
-                    <span className="admin-row__main">
-                      <span className="admin-row__title">{customer.name}</span>
-                      <span className="admin-row__meta">
-                        {[
-                          customer.kind === "individual"
-                            ? "Individual"
-                            : customer.contactName,
-                          customer.phone && formatPhone(customer.phone),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "No contact details"}
+              <FilterChips
+                label="Filter customers"
+                value={show}
+                onChange={onShow}
+                options={[
+                  { value: "", label: "All", count: live.length },
+                  {
+                    value: "archived",
+                    label: "Archived",
+                    count: archived.length,
+                  },
+                ]}
+              />
+              <Filtered
+                what="customers"
+                show={show}
+                onShow={onShow}
+                empty={shown.length === 0}
+              >
+                <div className="admin-list">
+                  {shown.map((customer) => (
+                    <ScreenLink
+                      key={customer._id}
+                      to={{ name: "customer", id: customer._id }}
+                      className="admin-row"
+                      onOpen={() => onOpen(customer._id)}
+                    >
+                      <span className="admin-row__avatar" aria-hidden="true">
+                        {monogram(customer.name)}
                       </span>
-                    </span>
-                    {customer.status === "archived" ? (
-                      <StatusMark status="archived" />
-                    ) : null}
-                    <Icon name="chevron-right" className="admin-row__chev" />
-                  </ScreenLink>
-                ))}
-              </div>
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">
+                          {customer.name}
+                        </span>
+                        <span className="admin-row__meta">
+                          {[
+                            customer.kind === "individual"
+                              ? "Individual"
+                              : customer.contactName,
+                            customer.phone && formatPhone(customer.phone),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "No contact details"}
+                        </span>
+                      </span>
+                      {customer.status === "archived" ? (
+                        <StatusMark status="archived" />
+                      ) : null}
+                      <Icon name="chevron-right" className="admin-row__chev" />
+                    </ScreenLink>
+                  ))}
+                </div>
+              </Filtered>
             </>
           )}
         </div>
@@ -250,13 +258,7 @@ export function CustomerDetail({
     onOpen: onBack,
   };
   if (page === undefined) return <LoadingState rows={4} />;
-  if (page === null)
-    return (
-      <>
-        <PageHeader back={back} title="Customer" />
-        <EmptyState title="That customer no longer exists" />
-      </>
-    );
+  if (page === null) return <RecordGone noun="customer" back={back} />;
 
   const { customer, contacts, history, billedCents } = page;
   const company = customer.kind === "company";
@@ -642,6 +644,9 @@ function DetailsCard({
   );
 }
 
+/** The open contact form, so opening another one can ask about it. */
+const CONTACT_EDIT = Symbol("contact edit");
+
 function ContactsCard({
   token,
   customer,
@@ -656,6 +661,12 @@ function ContactsCard({
   const add = useMutation(api.customers.addContact);
   const [form, setForm] = useState(EMPTY_PERSON);
   const [editing, setEditing] = useState<Id<"contacts"> | null>(null);
+  // The one open now, for a save that ends after another was opened.
+  const openNow = useRef(editing);
+  const edit = (contactId: Id<"contacts"> | null) => {
+    openNow.current = contactId;
+    setEditing(contactId);
+  };
   const { busy, error, run } = useWork();
   const gate = useDateGate();
   const { markEdited, startSave } = useUnsavedChanges();
@@ -706,12 +717,10 @@ function ContactsCard({
                   token={token}
                   customer={customer}
                   contact={contact}
-                  onDone={() =>
-                    closeAndFocus(
-                      () => setEditing(null),
-                      `contact-${contact._id}`,
-                    )
-                  }
+                  onDone={() => {
+                    if (openNow.current !== contact._id) return;
+                    closeAndFocus(() => edit(null), `contact-${contact._id}`);
+                  }}
                 />
               </li>
             ) : (
@@ -721,7 +730,10 @@ function ContactsCard({
                 customer={customer}
                 contact={contact}
                 canEdit={canEdit}
-                onEdit={() => setEditing(contact._id)}
+                onEdit={() =>
+                  // Only one is open; another one closes here.
+                  leaveSafely(() => edit(contact._id), { only: CONTACT_EDIT })
+                }
                 busy={busy}
                 onChange={change}
               />
@@ -904,7 +916,7 @@ function ContactEditor({
   const { busy, error, run } = useWork();
   const gate = useDateGate();
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, form);
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges();
+  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CONTACT_EDIT);
   const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
@@ -959,7 +971,14 @@ function ContactEditor({
         <Button type="submit" size="sm" ariaBusy={busy}>
           Save contact
         </Button>
-        <Button variant="quiet" size="sm" onClick={() => leaveForm(onDone)}>
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) leaveForm(onDone);
+          }}
+        >
           Cancel
         </Button>
       </div>

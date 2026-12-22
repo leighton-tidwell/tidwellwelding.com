@@ -102,10 +102,11 @@ export const setStatus = mutation({
 
 /** Everything the quote editor shows, in one read. */
 export const get = query({
-  args: { token: v.string(), id: v.id("shopQuotes") },
-  handler: async (ctx, { token, id }) => {
-    const access = await requireAccess(ctx, token, "financials.read");
-    const quote = await ctx.db.get(id);
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireAccess(ctx, args.token, "financials.read");
+    const id = ctx.db.normalizeId("shopQuotes", args.id);
+    const quote = id && (await ctx.db.get(id));
     if (!quote) return null;
     const customer = await ctx.db.get(quote.customerId);
     if (!customer) throw new Error("That quote's customer no longer exists");
@@ -115,7 +116,7 @@ export const get = query({
         ? await ctx.db.get(quote.requestId)
         : null;
     const estimate = readEstimate(request?.estimate);
-    const invoice = await liveInvoiceOf(ctx, id);
+    const invoice = await liveInvoiceOf(ctx, quote._id);
     return {
       ...quote,
       customerName: customerName(customer),

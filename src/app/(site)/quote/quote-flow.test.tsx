@@ -81,10 +81,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { keepAnswers } from "./answers";
 import QuoteFlow from "./quote-flow";
 
 afterEach(() => {
   cleanup();
+  keepAnswers(null);
   vi.unstubAllGlobals();
 });
 
@@ -256,6 +258,34 @@ describe("QuoteFlow", () => {
     await user.type(screen.getByLabelText(/^Phone/), "(817) 555-010");
     await user.click(screen.getByRole("button", { name: "Run the estimate" }));
     expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
+  });
+
+  test("a look at another page keeps the answers, and a sent request forgets them", async () => {
+    const user = userEvent.setup();
+    const typed = "Cracked bucket ear on a 320 excavator.";
+    const { unmount } = render(<QuoteFlow />);
+    await fillStep1Fields(user);
+    unmount();
+
+    const { container, unmount: leave } = render(<QuoteFlow />);
+    expect(screen.getByLabelText(/^Job type/)).toHaveValue("Pipe welding");
+    expect(screen.getByLabelText(/What needs welding/)).toHaveValue(typed);
+    await user.click(screen.getByRole("button", { name: "Send the details" }));
+    await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+    await user.type(screen.getByLabelText(/^Phone/), "(817) 555-0100");
+    await user.click(screen.getByRole("button", { name: "Run the estimate" }));
+    const send = await screen.findByRole(
+      "button",
+      { name: "Send the request" },
+      { timeout: 4000 },
+    );
+    await user.click(container.querySelector(".qf-slot") as HTMLElement);
+    await user.click(send);
+    await screen.findByText(/Q-2026-777/);
+    leave();
+
+    render(<QuoteFlow />);
+    expect(screen.getByLabelText(/What needs welding/)).toHaveValue("");
   });
 
   test("full flow: estimate renders, slot gates submit, step 4 shows the returned requestId", async () => {

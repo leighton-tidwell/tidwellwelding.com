@@ -9,16 +9,21 @@ import { ScreenLink } from "./links";
 import RequestDetail from "./request-detail";
 import {
   countOf,
+  countShown,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
-  NothingShown,
   PageHeader,
+  RecordGone,
   StatStrip,
   StatusMark,
 } from "./shell";
 import { useWork } from "./use-work";
+
+const capitalised = (word: string) =>
+  word.charAt(0).toUpperCase() + word.slice(1);
 
 /** What the website's quote form sends in. The prices the shop gives back are
  * the Quotes screen (shop-quotes.tsx). */
@@ -69,7 +74,9 @@ export function RequestList({
         meta={
           requests === undefined || requests.length === 0
             ? "Requests from the website's quote form."
-            : `${countOf(live.length, "request")} from the website`
+            : show === "archived"
+              ? countShown(show, live.length, archived.length, "request")
+              : `${countOf(live.length, "request")} from the website`
         }
       />
 
@@ -86,7 +93,6 @@ export function RequestList({
               value: live.filter((request) => request.quoteNumber !== undefined)
                 .length,
             },
-            { label: "All requests", value: live.length },
           ]}
         />
       ) : null}
@@ -100,34 +106,31 @@ export function RequestList({
         </EmptyState>
       ) : (
         <>
-          {statuses.length > 1 || archived.length > 0 || show !== "" ? (
-            <FilterChips
-              label="Filter quote requests by status"
-              value={show}
-              onChange={onShow}
-              options={[
-                { value: "", label: "All", count: live.length },
-                ...statuses.map(([name, count]) => ({
-                  value: name,
-                  label: name,
-                  count,
-                })),
-                ...(archived.length > 0
-                  ? [
-                      {
-                        value: "archived",
-                        label: "archived",
-                        count: archived.length,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          ) : null}
+          <FilterChips
+            label="Filter quote requests by status"
+            value={show}
+            onChange={onShow}
+            options={[
+              { value: "", label: "All", count: live.length },
+              ...statuses.map(([name, count]) => ({
+                value: name,
+                label: capitalised(name),
+                count,
+              })),
+              {
+                value: "archived",
+                label: "Archived",
+                count: archived.length,
+              },
+            ]}
+          />
 
-          {shown.length === 0 ? (
-            <NothingShown what="quote requests" show={show} onShow={onShow} />
-          ) : (
+          <Filtered
+            what="quote requests"
+            show={show}
+            onShow={onShow}
+            empty={shown.length === 0}
+          >
             <div className="admin-list admin-list--requests">
               <div className="admin-list__head" aria-hidden="true">
                 <span>Came in</span>
@@ -155,9 +158,14 @@ export function RequestList({
                       {request.fileCount > 0
                         ? ` · ${countOf(request.fileCount, "file")}`
                         : ""}
-                      {request.quoteNumber !== undefined
-                        ? ` · ${request.quoteNumber}`
-                        : ""}
+                      {request.quoteNumber !== undefined ? (
+                        <>
+                          {" · "}
+                          <span className="adm-nowrap">
+                            {request.quoteNumber}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   </span>
                   <span className="admin-row__amount">
@@ -171,11 +179,13 @@ export function RequestList({
                       "No estimate"
                     )}
                   </span>
-                  <StatusMark status={request.status} />
+                  <StatusMark
+                    status={request.archived ? "archived" : request.status}
+                  />
                 </ScreenLink>
               ))}
             </div>
-          )}
+          </Filtered>
         </>
       )}
     </>
@@ -245,15 +255,14 @@ export function RequestInbox({
   if (request === undefined) return <LoadingState rows={4} />;
   if (request === null)
     return (
-      <EmptyState title="That request is gone">
-        <ScreenLink
-          className="admin-linkish"
-          to={{ name: "requests" }}
-          onOpen={onBack}
-        >
-          Back to quote requests
-        </ScreenLink>
-      </EmptyState>
+      <RecordGone
+        noun="request"
+        back={{
+          label: "All quote requests",
+          to: { name: "requests" },
+          onOpen: onBack,
+        }}
+      />
     );
   return (
     <RequestDetail

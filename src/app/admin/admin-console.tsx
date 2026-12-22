@@ -159,6 +159,10 @@ function LoginScreen({
           <Button type="submit" block ariaBusy={busy}>
             {busy ? "Checking…" : "Sign in"}
           </Button>
+          {/* Always here, so a screen reader hears the words change. */}
+          <span role="status" className="admin-sr-only">
+            {busy ? "Checking…" : ""}
+          </span>
         </div>
 
         {error ? (
@@ -193,11 +197,18 @@ function mayOpen(
   sections: Section[],
   can: (permission: Permission) => boolean,
 ): boolean {
-  const section = SECTION_OF[view.name];
-  // Reading slips takes less than the nav item asks for: HR opens them from a
+  // Reading one slip takes less than the list asks for: HR opens it from a
   // customer.
-  if (section === "slips") return can("jobs.read.all");
-  return sections.some((s) => s.id === section);
+  if (view.name === "slip") return can("jobs.read.all");
+  return sections.some((s) => s.id === SECTION_OF[view.name]);
+}
+
+/** The view without what this account can't open inside it. Only someone who
+ * reads other people's hours can open a person on the Time screen. */
+function trimmed(view: View, can: (permission: Permission) => boolean): View {
+  if (view.name !== "time" || view.id === undefined) return view;
+  if (can("time.read.team") || can("time.read.all")) return view;
+  return { name: "time", week: view.week };
 }
 
 type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
@@ -242,7 +253,7 @@ function Screens({
   const opening = openingSection(me.role, sections);
   const view =
     picked && mayOpen(picked, sections, can)
-      ? picked
+      ? trimmed(picked, can)
       : ((opening && HOME_OF[opening]) ?? null);
 
   // The address always says what is on screen, so it can be copied from there.
@@ -380,6 +391,7 @@ function Screens({
           token={token}
           id={view.id}
           canArchive={can("financials.write")}
+          canMakeSlip={can("jobs.write") && can("jobs.read.all")}
           onBack={() => go({ name: "invoices" })}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
@@ -418,8 +430,20 @@ function Screens({
         <PackingSlipEditor
           token={token}
           id={view.id}
-          canArchive={can("jobs.write")}
-          onBack={() => go({ name: "slips" })}
+          canEdit={can("jobs.write")}
+          back={
+            sections.some((s) => s.id === "slips")
+              ? {
+                  label: "All packing slips",
+                  to: { name: "slips" },
+                  onOpen: () => go({ name: "slips" }),
+                }
+              : {
+                  label: "All customers",
+                  to: { name: "customers" },
+                  onOpen: () => go({ name: "customers" }),
+                }
+          }
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}
         />

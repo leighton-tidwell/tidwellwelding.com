@@ -12,6 +12,8 @@ import { leaveSafely } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
+  /** How long the server takes over a change. */
+  answer: async () => {},
 }));
 /** The screen, with whose page is open kept the way the console keeps it. */
 function People({ token, me }: { token: string; me: Me }) {
@@ -33,8 +35,10 @@ const openMe = async () => {
 };
 
 vi.mock("convex/react", () => {
-  const send = (fn: FunctionReference<"mutation">) => async (args: unknown) =>
-    void h.sent.push({ name: getFunctionName(fn), args });
+  const send = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
+    h.sent.push({ name: getFunctionName(fn), args });
+    await h.answer();
+  };
   return { useQuery: () => h.people, useMutation: send, useAction: send };
 });
 
@@ -60,6 +64,7 @@ const ME = {
 
 beforeEach(() => {
   h.sent = [];
+  h.answer = async () => {};
   h.people = [
     { ...account, id: "me", email: "me@example.com", role: "owner" },
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
@@ -232,4 +237,48 @@ test("giving someone your own role says so where it can still be read", async ()
   expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
   expect(screen.queryByLabelText("Role")).toBeNull();
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("two people with the same name can be told apart as supervisors", async () => {
+  const twin = { ...account, name: "Jo Reyes", role: "manager" };
+  h.people = [
+    ...h.people,
+    { ...twin, id: "jo1", email: "jo1@example.com" },
+    { ...twin, id: "jo2", email: "jo2@example.com" },
+  ];
+  const user = userEvent.setup();
+  const me = {
+    ...ME,
+    permissions: [...ME.permissions, "supervision.manage"],
+  } as Me;
+  render(<People token="t" me={me} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const offered = within(
+    screen.getAllByLabelText(/^Supervisor/).at(-1) as HTMLElement,
+  );
+  expect(offered.getByRole("option", { name: /jo1@/ })).toBeTruthy();
+  expect(offered.getByRole("option", { name: /jo2@/ })).toBeTruthy();
+});
+
+test("going back to the old role while the new one is saved is kept as a choice", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  const user = userEvent.setup();
+  const { rerender } = render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  await user.selectOptions(role, "employee");
+  h.people = [
+    h.people[0] as object,
+    { ...account, id: "eli", email: "eli@example.com", role: "manager" },
+  ];
+  await act(async () => saved());
+  rerender(<People token="t" me={ME} />);
+  expect(role).toHaveValue("employee");
+  expect(role).toHaveAccessibleDescription(/Not changed yet/);
 });

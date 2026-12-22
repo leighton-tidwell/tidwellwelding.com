@@ -21,7 +21,7 @@ export type InvoiceTotalsInput = {
   discountCents: number;
   taxRateBasisPoints: number;
   paymentsCents: number;
-  /** Marked as paid: whatever it comes to has been paid. */
+  /** Marked as paid: at least what it comes to has been paid. */
   paid?: boolean;
 };
 
@@ -89,7 +89,10 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
     (taxableSubtotalCents * taxRateBasisPoints) / 10000,
   );
   const totalCents = subtotalCents - clampedDiscount + taxCents;
-  const paymentsCents = input.paid ? totalCents : input.paymentsCents;
+  // More than that is a credit, and still shows as one.
+  const paymentsCents = input.paid
+    ? Math.max(totalCents, input.paymentsCents)
+    : input.paymentsCents;
   const balanceCents = totalCents - paymentsCents;
 
   return {

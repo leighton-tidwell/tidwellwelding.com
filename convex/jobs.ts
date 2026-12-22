@@ -184,14 +184,17 @@ async function crewRow(
 /** Everything the job page shows, in one read. Sections the caller may not
  * see come back null, not empty, so the page can leave them out. */
 export const get = query({
-  args: { token: v.string(), id: v.id("jobs") },
-  handler: async (ctx, { token, id }) => {
-    const access = await requireWidest(ctx, token, JOB_READ, {
-      kind: "job",
-      id,
-    });
-    const job = await ctx.db.get(id);
-    if (!job) return null;
+  // A string: the id comes from the page's address, which can hold anything.
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireWidest(ctx, args.token, JOB_READ);
+    const id = ctx.db.normalizeId("jobs", args.id);
+    const job = id && (await ctx.db.get(id));
+    // Someone else's job reads the same as no job, so the page can offer the
+    // way back without telling which it was.
+    if (!job || !(await inScope(ctx, access, { kind: "job", id: job._id }))) {
+      return null;
+    }
     const has = (p: Permission) => access.permissions.has(p);
     const can = {
       edit: has("jobs.write"),
@@ -201,7 +204,7 @@ export const get = query({
       // screens it would open.
       bill: has("financials.write"),
       openRequest: has("quotes.inbox"),
-      openSlips: has("jobs.read.all") && has("jobs.write"),
+      openSlips: has("jobs.read.all"),
       // The customer page leaves its money out for callers without it.
       openCustomer: has("businesses.read"),
     };
@@ -214,7 +217,7 @@ export const get = query({
 
     const assignments = await ctx.db
       .query("jobAssignments")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
     type CrewRow = Awaited<ReturnType<typeof crewRow>>;
     const crew: CrewRow[] = [];
@@ -232,7 +235,7 @@ export const get = query({
       can.openCustomer || can.openRequest
         ? await ctx.db
             .query("quoteRequests")
-            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .withIndex("by_job", (q) => q.eq("jobId", job._id))
             .filter((q) => q.eq(q.field("archivedAt"), undefined))
             .first()
         : null;
@@ -241,7 +244,7 @@ export const get = query({
       ? (
           await ctx.db
             .query("shopQuotes")
-            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .withIndex("by_job", (q) => q.eq("jobId", job._id))
             .collect()
         )
           .filter(isLive)
@@ -258,7 +261,7 @@ export const get = query({
 
     const invoiceDocs = await ctx.db
       .query("invoices")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
     const invoices = can.money
       ? invoiceDocs
@@ -276,13 +279,13 @@ export const get = query({
 
     const slips = await ctx.db
       .query("packingSlips")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
 
     const historyRows = can.openCustomer
       ? await ctx.db
           .query("contactHistory")
-          .withIndex("by_job", (q) => q.eq("jobId", id))
+          .withIndex("by_job", (q) => q.eq("jobId", job._id))
           .order("desc")
           .collect()
       : [];

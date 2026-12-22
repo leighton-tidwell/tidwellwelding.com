@@ -1,7 +1,7 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useCallback, useMemo, useState } from "react";
+import { type ComponentProps, useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -16,11 +16,14 @@ import NotesField from "./notes-field";
 import { newLineKey, useRemovedLines } from "./removed-lines";
 import {
   countOf,
+  countShown,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
-  NothingShown,
   PageHeader,
+  RecordGone,
+  StatusMark,
   TitleBlock,
 } from "./shell";
 import { useUnsavedChanges } from "./unsaved-changes";
@@ -130,7 +133,7 @@ export function PackingSlipList({
         meta={
           slips === undefined || slips.length === 0
             ? "What went out the door, and to whom."
-            : countOf(live.length, "slip")
+            : countShown(show, live.length, archived.length, "slip")
         }
       />
 
@@ -145,50 +148,49 @@ export function PackingSlipList({
             </EmptyState>
           ) : (
             <>
-              {archived.length > 0 || show !== "" ? (
-                <FilterChips
-                  label="Filter packing slips"
-                  value={show}
-                  onChange={onShow}
-                  options={[
-                    { value: "", label: "All", count: live.length },
-                    {
-                      value: "archived",
-                      label: "Archived",
-                      count: archived.length,
-                    },
-                  ]}
-                />
-              ) : null}
-              {shown.length === 0 ? (
-                <NothingShown
-                  what="packing slips"
-                  show={show}
-                  onShow={onShow}
-                />
-              ) : null}
-              <div className="admin-list admin-list--slips">
-                {shown.map((slip) => (
-                  <ScreenLink
-                    key={slip._id}
-                    to={{ name: "slip", id: slip._id }}
-                    className="admin-row"
-                    onOpen={() => onOpen(slip._id)}
-                  >
-                    <span className="admin-row__id">{slip.number}</span>
-                    <span className="admin-row__main">
-                      <span className="admin-row__title">
-                        {slip.customerName}
+              <FilterChips
+                label="Filter packing slips"
+                value={show}
+                onChange={onShow}
+                options={[
+                  { value: "", label: "All", count: live.length },
+                  {
+                    value: "archived",
+                    label: "Archived",
+                    count: archived.length,
+                  },
+                ]}
+              />
+              <Filtered
+                what="packing slips"
+                show={show}
+                onShow={onShow}
+                empty={shown.length === 0}
+              >
+                <div className="admin-list admin-list--slips">
+                  {shown.map((slip) => (
+                    <ScreenLink
+                      key={slip._id}
+                      to={{ name: "slip", id: slip._id }}
+                      className="admin-row"
+                      onOpen={() => onOpen(slip._id)}
+                    >
+                      <span className="admin-row__id">{slip.number}</span>
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">
+                          {slip.customerName}
+                        </span>
+                        <span className="admin-row__meta">
+                          To {slip.shipToName} · {slip.lineItems.length} line
+                          {slip.lineItems.length === 1 ? "" : "s"}
+                        </span>
                       </span>
-                      <span className="admin-row__meta">
-                        To {slip.shipToName} · {slip.lineItems.length} line
-                        {slip.lineItems.length === 1 ? "" : "s"}
-                      </span>
-                    </span>
-                    <Icon name="chevron-right" className="admin-row__chev" />
-                  </ScreenLink>
-                ))}
-              </div>
+                      {slip.archived ? <StatusMark status="archived" /> : null}
+                      <Icon name="chevron-right" className="admin-row__chev" />
+                    </ScreenLink>
+                  ))}
+                </div>
+              </Filtered>
             </>
           )}
         </div>
@@ -252,15 +254,17 @@ export function PackingSlipList({
 export function PackingSlipEditor({
   token,
   id,
-  canArchive,
-  onBack,
+  canEdit,
+  back,
   onOpenInvoice,
   canMakeInvoice,
 }: {
   token: string;
   id: Id<"packingSlips">;
-  canArchive: boolean;
-  onBack: () => void;
+  /** To change it, and to archive or restore it. */
+  canEdit: boolean;
+  /** The list this person can open. */
+  back: ComponentProps<typeof RecordGone>["back"];
   /** Left out for someone who may not read invoices. */
   onOpenInvoice?: (id: Id<"invoices">) => void;
   canMakeInvoice: boolean;
@@ -312,7 +316,7 @@ export function PackingSlipEditor({
         line.key === key ? { ...line, ...patch } : line,
       ),
     }));
-  const { remove, addButton, note } = useRemovedLines<SlipLine>((next) =>
+  const { remove, list, note } = useRemovedLines<SlipLine>((next) =>
     change(({ lines }) => ({ lines: next(lines) })),
   );
 
@@ -349,23 +353,13 @@ export function PackingSlipEditor({
   }, [startSave, form, slip, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
-    await save();
+    if (canEdit) await save();
     return await generatePdf({ token, id });
-  }, [save, generatePdf, token, id]);
+  }, [canEdit, save, generatePdf, token, id]);
 
   if (slip === undefined || (slip && !form)) return <LoadingState rows={5} />;
   if (slip === null || !form)
-    return (
-      <EmptyState title="That packing slip is gone">
-        <ScreenLink
-          className="admin-linkish"
-          to={{ name: "slips" }}
-          onOpen={onBack}
-        >
-          Back to packing slips
-        </ScreenLink>
-      </EmptyState>
-    );
+    return <RecordGone noun="packing slip" back={back} />;
 
   const fromInvoice = slip.invoice;
   const archived = slip.archivedAt !== undefined;
@@ -373,9 +367,10 @@ export function PackingSlipEditor({
   const field = (
     label: string,
     key: keyof Omit<Form, "lines">,
-    hint?: string,
+    { hint, className }: { hint?: string; className?: string } = {},
   ) => (
     <Input
+      className={className}
       label={label}
       hint={hint}
       value={form[key]}
@@ -390,12 +385,12 @@ export function PackingSlipEditor({
         record={{ kind: "slip", id }}
         noun="packing slip"
         archived={archived}
-        canArchive={canArchive}
-        back={{
-          label: "All packing slips",
-          to: { name: "slips" },
-          onOpen: onBack,
+        canArchive={canEdit}
+        onDiscard={() => {
+          setEdit(null);
+          startSave()();
         }}
+        back={back}
         title={slip.number}
         meta={slip.customerName}
       />
@@ -416,141 +411,148 @@ export function PackingSlipEditor({
         ]}
       />
 
-      {fromInvoice === null ? null : (
-        <p className="admin-note admin-origin">
-          For invoice{" "}
-          <ScreenLink
-            className="admin-linkish"
-            to={{ name: "invoice", id: fromInvoice._id }}
-            onOpen={onOpenInvoice && (() => onOpenInvoice(fromInvoice._id))}
-          >
-            {fromInvoice.number}
-          </ScreenLink>
-        </p>
-      )}
-
-      <RecordForms archived={archived}>
+      <RecordForms closed={archived}>
         <div className="adm-split adm-split--editor">
           <div className="adm-split__main">
-            <div className="admin-card">
-              <h2 className="admin-card__title">Ship to</h2>
-              <div className="admin-grid-2">
-                {field("Ship to", "shipToName")}
-                {field(
-                  "Delivery address",
-                  "shipToAddress",
-                  "Where it is going. Check this before you print.",
-                )}
-              </div>
-            </div>
-
-            <div className="admin-card">
-              <h2 className="admin-card__title">Shipment</h2>
-              <div className="admin-grid-2">
-                <DateField
-                  id="slip-ship-date"
-                  label="Ship date"
-                  value={form.shipDate}
-                  onChange={(value) => set({ shipDate: value })}
-                  problem={shipDateProblem}
-                  reveal={dates.attempt}
-                />
-                {field("Customer PO #", "customerPo")}
-                {field("Job", "jobProject")}
-                {field("Shipped via", "shippedVia")}
-                {field("Tracking or freight bill #", "tracking")}
-                {field("Total packages", "packages")}
-              </div>
-            </div>
-
-            <div className="admin-card">
-              <h2 className="admin-card__title">What shipped</h2>
-              <div className="admin-lines">
-                {form.lines.map((line, index) => (
-                  // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
-                  <div
-                    key={line.key}
-                    role="group"
-                    aria-label={`Line item ${index + 1}`}
-                    className="admin-line"
-                  >
-                    <div className="admin-line-grid admin-line-grid--slip">
-                      <Input
-                        label="Part / stock #"
-                        className="admin-slip-part"
-                        value={line.partNumber}
-                        onChange={(value) =>
-                          setLine(line.key, { partNumber: value })
-                        }
-                      />
-                      <Input
-                        label="Description"
-                        className="admin-slip-desc"
-                        value={line.description}
-                        onChange={(value) =>
-                          setLine(line.key, { description: value })
-                        }
-                      />
-                      <Input
-                        label="Qty"
-                        id={qtyId(line)}
-                        error={
-                          dates.attempt > 0
-                            ? (qtyProblem(line) ?? undefined)
-                            : undefined
-                        }
-                        className="admin-slip-qty"
-                        value={line.qty}
-                        inputMode="decimal"
-                        onChange={(value) => setLine(line.key, { qty: value })}
-                      />
-                      <Input
-                        label="Unit"
-                        className="admin-slip-uom"
-                        value={line.unit}
-                        onChange={(value) => setLine(line.key, { unit: value })}
-                      />
-                    </div>
-                    <div className="admin-line-foot">
-                      {form.lines.length > 1 ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          harmless
-                          onClick={() => remove(line, index)}
-                          ariaLabel={`Remove line ${index + 1}`}
-                        >
-                          <Icon name="x" /> Remove
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-                <span ref={addButton}>
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      change(({ lines }) => ({
-                        lines: [...lines, emptySlipLine(newLineKey())],
-                      }))
+            <RecordForms closed={archived || !canEdit}>
+              {fromInvoice === null ? null : (
+                <p className="admin-note admin-origin">
+                  For invoice{" "}
+                  <ScreenLink
+                    className="admin-linkish"
+                    to={{ name: "invoice", id: fromInvoice._id }}
+                    onOpen={
+                      onOpenInvoice && (() => onOpenInvoice(fromInvoice._id))
                     }
                   >
-                    <Icon name="plus" /> Add line
-                  </Button>
-                </span>
-                {note}
+                    {fromInvoice.number}
+                  </ScreenLink>
+                </p>
+              )}
+              <div className="admin-card">
+                <h2 className="admin-card__title">Ship to</h2>
+                <div className="admin-grid-2">
+                  {field("Company or person", "shipToName")}
+                  {field("Delivery address", "shipToAddress", {
+                    hint: "Where it is going. Check this before you print.",
+                    className: "admin-grid-2__all",
+                  })}
+                </div>
               </div>
-            </div>
 
-            <div className="admin-card">
-              <h2 className="admin-card__title">Notes / instructions</h2>
-              <NotesField
-                label="Notes / instructions"
-                box={PACKING_SLIP_NOTES}
-                value={form.notes}
-                onChange={(value) => set({ notes: value })}
-              />
-            </div>
+              <div className="admin-card">
+                <h2 className="admin-card__title">Shipment</h2>
+                <div className="admin-grid-2">
+                  <DateField
+                    id="slip-ship-date"
+                    label="Ship date"
+                    value={form.shipDate}
+                    onChange={(value) => set({ shipDate: value })}
+                    problem={shipDateProblem}
+                    reveal={dates.attempt}
+                  />
+                  {field("Customer PO #", "customerPo")}
+                  {field("Job", "jobProject")}
+                  {field("Shipped via", "shippedVia")}
+                  {field("Tracking or freight bill #", "tracking")}
+                  {field("Total packages", "packages")}
+                </div>
+              </div>
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">What shipped</h2>
+                <div className="admin-lines" ref={list}>
+                  {form.lines.map((line, index) => (
+                    // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
+                    <div
+                      key={line.key}
+                      role="group"
+                      tabIndex={-1}
+                      aria-label={`Line item ${index + 1}`}
+                      className="admin-line"
+                    >
+                      <div className="admin-line-grid admin-line-grid--slip">
+                        <Input
+                          label="Part / stock #"
+                          className="admin-slip-part"
+                          value={line.partNumber}
+                          onChange={(value) =>
+                            setLine(line.key, { partNumber: value })
+                          }
+                        />
+                        <Input
+                          label="Description"
+                          className="admin-slip-desc"
+                          value={line.description}
+                          onChange={(value) =>
+                            setLine(line.key, { description: value })
+                          }
+                        />
+                        <Input
+                          label="Qty"
+                          id={qtyId(line)}
+                          error={
+                            dates.attempt > 0
+                              ? (qtyProblem(line) ?? undefined)
+                              : undefined
+                          }
+                          className="admin-slip-qty"
+                          value={line.qty}
+                          inputMode="decimal"
+                          onChange={(value) =>
+                            setLine(line.key, { qty: value })
+                          }
+                        />
+                        <Input
+                          label="Unit"
+                          className="admin-slip-uom"
+                          value={line.unit}
+                          onChange={(value) =>
+                            setLine(line.key, { unit: value })
+                          }
+                        />
+                      </div>
+                      <div className="admin-line-foot">
+                        {form.lines.length > 1 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            harmless
+                            onClick={() => remove(line, index)}
+                            ariaLabel={`Remove line ${index + 1}`}
+                          >
+                            <Icon name="x" /> Remove
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                  {note}
+                  <span>
+                    <Button
+                      variant="secondary"
+                      onClick={() =>
+                        change(({ lines }) => ({
+                          lines: [...lines, emptySlipLine(newLineKey())],
+                        }))
+                      }
+                    >
+                      <Icon name="plus" /> Add line
+                    </Button>
+                  </span>
+                </div>
+              </div>
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">Notes / instructions</h2>
+                <NotesField
+                  label="Notes / instructions"
+                  box={PACKING_SLIP_NOTES}
+                  value={form.notes}
+                  onChange={(value) => set({ notes: value })}
+                />
+              </div>
+            </RecordForms>
           </div>
 
           <aside
@@ -564,15 +566,17 @@ export function PackingSlipEditor({
                 generate={download}
                 filename={`${slip.number}.pdf`}
               />
-              <Button
-                variant="secondary"
-                ariaBusy={busy}
-                onClick={() => {
-                  if (ready()) void run(save, notSaved);
-                }}
-              >
-                {saved ? "Saved" : "Save changes"}
-              </Button>
+              {canEdit ? (
+                <Button
+                  variant="secondary"
+                  ariaBusy={busy}
+                  onClick={() => {
+                    if (ready()) void run(save, notSaved);
+                  }}
+                >
+                  {saved ? "Saved" : "Save changes"}
+                </Button>
+              ) : null}
               {fromInvoice === null && canMakeInvoice ? (
                 <Button
                   variant="secondary"
@@ -580,7 +584,7 @@ export function PackingSlipEditor({
                   onClick={() => {
                     if (!ready()) return;
                     void run(async () => {
-                      await save();
+                      if (canEdit) await save();
                       const made = await makeInvoice({
                         token,
                         packingSlipId: id,

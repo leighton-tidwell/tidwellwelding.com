@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -38,7 +38,7 @@ const ROW = {
 
 type Shown = {
   show: string;
-  onShow: () => void;
+  onShow: (show: string) => void;
   onOpen: () => void;
   token: string;
 };
@@ -76,7 +76,11 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
     { status: "active" },
   ],
 ])("the list of %s", (_, query, list, fields) => {
-  const open = (show: string) => {
+  const open = (
+    show: string,
+    put = ["PUT-AWAY"],
+    onShow: (show: string) => void = () => {},
+  ) => {
     const row = (name: string, archived: boolean) => ({
       ...ROW,
       ...fields,
@@ -89,8 +93,8 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
       ...(query === "customers:list" && archived ? { status: "archived" } : {}),
     });
     h.query = query;
-    h.rows = [row("KEPT", false), row("PUT-AWAY", true)];
-    render(list({ token: "t", show, onShow: () => {}, onOpen: () => {} }));
+    h.rows = [row("KEPT", false), ...put.map((name) => row(name, true))];
+    render(list({ token: "t", show, onShow, onOpen: () => {} }));
   };
   const row = (name: string) =>
     screen.queryByRole("link", { name: new RegExp(name) });
@@ -106,6 +110,16 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
     open("archived");
     expect(row("PUT-AWAY")).toBeTruthy();
     expect(row("KEPT")).toBeNull();
+  });
+
+  test("a filter that leaves nothing says so and leads back to the rest", async () => {
+    const onShow = vi.fn();
+    open("archived", [], onShow);
+    expect(
+      screen.getByText("Nothing archived").closest("[role=status]"),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Show all/ }));
+    expect(onShow).toHaveBeenCalledWith("");
   });
 });
 

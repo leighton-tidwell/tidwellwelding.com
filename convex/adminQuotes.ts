@@ -183,11 +183,12 @@ const detailValidator = v.object({
  * which is an ordinary empty inbox item, not an error.
  */
 export const get = query({
-  args: { token: v.string(), id: v.id("quoteRequests") },
+  args: { token: v.string(), id: v.string() },
   returns: v.union(detailValidator, v.null()),
-  handler: async (ctx, { token, id }) => {
-    await requireAccess(ctx, token, "quotes.inbox");
-    const row = await ctx.db.get(id);
+  handler: async (ctx, args) => {
+    await requireAccess(ctx, args.token, "quotes.inbox");
+    const id = ctx.db.normalizeId("quoteRequests", args.id);
+    const row = id && (await ctx.db.get(id));
     if (!row) return null;
 
     const files = [];

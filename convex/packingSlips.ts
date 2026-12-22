@@ -154,10 +154,11 @@ export const update = mutation({
 });
 
 export const get = query({
-  args: { token: v.string(), id: v.id("packingSlips") },
+  args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "jobs.read.all");
-    const slip = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("packingSlips", args.id);
+    const slip = id && (await ctx.db.get(id));
     if (!slip) return null;
     const customer = await ctx.db.get(slip.customerId);
     const invoice = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;

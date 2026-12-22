@@ -2,13 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import { Button, Icon } from "@/components/ds";
-import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { RecordForms, RecordHeader } from "./archive";
 import DownloadPdfButton from "./download-pdf-button";
-import { formatDay } from "./figures";
+import { formatClock, formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { Email, StatusMark, TitleBlock } from "./shell";
@@ -331,6 +330,12 @@ function NameConflict({
   );
 }
 
+const CONFIDENCE = {
+  high: "High confidence",
+  medium: "Medium confidence",
+  low: "Low confidence",
+};
+
 export default function RequestDetail({
   token,
   id,
@@ -380,50 +385,54 @@ export default function RequestDetail({
             : []),
           { label: "Phone", value: formatPhone(request.phone) },
           ...(request.email
-            ? [{ label: "Email", value: <Email address={request.email} /> }]
+            ? [
+                {
+                  label: "Email",
+                  value: <Email address={request.email} />,
+                  wide: true,
+                },
+              ]
             : []),
           { label: "Callback", value: request.slot },
           {
             label: "Came in",
-            value: `${formatDay(request.createdAt)}, ${new Date(
-              request.createdAt,
-            ).toLocaleTimeString("en-US", {
-              timeZone: SHOP_TIME_ZONE,
-              hour: "numeric",
-              minute: "2-digit",
-            })}`,
+            value: `${formatDay(request.createdAt)}, ${formatClock(request.createdAt)}`,
           },
         ]}
       />
 
-      <div className="adm-split adm-split--editor">
-        <div className="adm-split__main">
-          <div className="admin-card">
-            <h2 className="admin-card__title">Get back to {request.name}</h2>
-            <div className="admin-actions admin-actions--flush">
-              {/* Digits only: a tel: href with the display formatting in it is
+      <div className="adm-split adm-split--lead">
+        {/* In the order a phone shows them: call them, turn it into work, then
+            the rest. From 1100px the grid puts the work card beside. */}
+        <div className="admin-card adm-split__lead">
+          <h2 className="admin-card__title">Get back to {request.name}</h2>
+          <div className="admin-actions admin-actions--flush adm-reach">
+            {/* Digits only: a tel: href with the display formatting in it is
               not reliably dialable. */}
+            <Button
+              variant="secondary"
+              size="sm"
+              href={`tel:${request.phone.replace(/\D/g, "")}`}
+            >
+              <Icon name="phone" /> Call {formatPhone(request.phone)}
+            </Button>
+            {request.email ? (
               <Button
                 variant="secondary"
                 size="sm"
-                href={`tel:${request.phone.replace(/\D/g, "")}`}
+                href={`mailto:${request.email}?subject=${encodeURIComponent(
+                  `Your quote request ${request.requestId}`,
+                )}`}
               >
-                <Icon name="phone" /> Call {formatPhone(request.phone)}
+                <Icon name="mail" /> Email back
               </Button>
-              {request.email ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  href={`mailto:${request.email}?subject=${encodeURIComponent(
-                    `Your quote request ${request.requestId}`,
-                  )}`}
-                >
-                  <Icon name="mail" /> Email back
-                </Button>
-              ) : null}
-            </div>
+            ) : null}
           </div>
-
+        </div>
+        <RecordForms closed={request.archived}>
+          <WorkCard request={request} actions={actions} />
+        </RecordForms>
+        <div className="adm-split__main">
           <div className="admin-card">
             <h2 className="admin-card__title">The job</h2>
             <p className="admin-quote-desc">{request.job.desc}</p>
@@ -449,7 +458,7 @@ export default function RequestDetail({
                     {formatMoney(request.estimate.dollarsHigh * 100)}
                   </p>
                   <span className="adm-tag">
-                    {request.estimate.confidence} confidence
+                    {CONFIDENCE[request.estimate.confidence]}
                   </span>
                 </div>
                 <p className="admin-estimate__title">
@@ -503,7 +512,7 @@ export default function RequestDetail({
                         {file.competitor ? (
                           <>
                             {" "}
-                            <span className="adm-tag">competitor quote</span>
+                            <span className="adm-tag">Competitor quote</span>
                           </>
                         ) : null}
                       </span>
@@ -535,9 +544,6 @@ export default function RequestDetail({
             ) : null}
           </div>
         </div>
-        <RecordForms archived={request.archived}>
-          <WorkCard request={request} actions={actions} />
-        </RecordForms>
       </div>
     </>
   );

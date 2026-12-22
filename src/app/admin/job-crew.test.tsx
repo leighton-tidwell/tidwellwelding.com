@@ -270,3 +270,20 @@ test("if they clock out while the form is open, it stops asking for a reason", a
   await user.click(screen.getByRole("button", { name: "Take off job" }));
   expect(h.sent).toMatchObject([{ assignmentId: "a1" }]);
 });
+
+test("Cancel waits for a take off that is being saved", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  render(jobPage(true));
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  await user.click(screen.getByRole("button", { name: "Take off job" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+  saved();
+  expect(await screen.findByText("Eli Park is off this job.")).toBeVisible();
+});

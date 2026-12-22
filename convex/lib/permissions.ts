@@ -107,7 +107,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.invite": "Invite people",
   "users.manage": "Rename, reset and deactivate accounts",
   "roles.assign": "Change people's roles",
-  "overrides.manage": "Set overrides",
+  "overrides.manage": "Give or remove single permissions",
   "supervision.manage": "Set who reports to whom",
   "wages.read": "See pay rates and payroll",
   "wages.write": "Set pay rates",

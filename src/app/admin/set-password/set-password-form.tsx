@@ -133,6 +133,9 @@ export default function SetPasswordForm({ token }: { token: string }) {
           <Button type="submit" block ariaBusy={busy}>
             {busy ? "Saving…" : "Save password"}
           </Button>
+          <span className="admin-sr-only" role="status">
+            {busy ? "Saving…" : ""}
+          </span>
         </div>
 
         {error ? (

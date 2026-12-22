@@ -134,6 +134,16 @@ describe("correcting someone's time", () => {
     ).toHaveFocus();
   });
 
+  test("time on a job since archived keeps that job in its form", async () => {
+    const job = { _id: "j1", number: "TSWS-J-1", title: "Gate" };
+    server.queries["timeClock:week"] = week({
+      entries: [{ ...worked, kind: "job", job }],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit TSWS-J-1/ }));
+    expect(screen.getByRole("option", { name: /Gate/ })).toHaveValue("j1");
+  });
+
   test("Cancel asks before it throws away what was typed", async () => {
     const user = await openEli();
     await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
@@ -552,6 +562,13 @@ test("a location that came well after its punch says how much later", async () =
     ],
   });
   await openEli();
+  // Read out of its row, a map link still says whose time it belongs to.
+  expect(
+    screen.getByRole("link", { name: /^Map .* clock in Mon, Dec 14, 7:00/ }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: /^Map .* clock out Mon, Dec 14/ }),
+  ).toBeInTheDocument();
   // Both punches share one line of text, so what follows each is checked.
   const line = screen.getByText(/added 4 min after the punch/).textContent;
   expect(line?.match(/added \d+ min/g)).toEqual(["added 4 min"]);

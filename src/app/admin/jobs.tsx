@@ -25,7 +25,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
-import { RecordHeader } from "./archive";
+import { RecordForms, RecordHeader } from "./archive";
 import {
   CustomerFields,
   type CustomerKind,
@@ -43,14 +43,15 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
 import {
-  countOf,
+  countShown,
   Email,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
-  NothingShown,
   PageHeader,
+  RecordGone,
   StatStrip,
   StatusMark,
   TitleBlock,
@@ -128,34 +129,47 @@ export function JobList({
               { value: "archived", label: "Archived" },
             ]
               .map((option) => ({ ...option, count: count(option.value) }))
-              .filter((option) => option.count > 0 || option.value === show),
+              .filter(
+                (option) =>
+                  option.count > 0 ||
+                  option.value === show ||
+                  option.value === "archived",
+              ),
           ]}
         />
-        {shown.length === 0 ? (
-          <NothingShown what="jobs" show={show} onShow={onShow} />
-        ) : null}
-        <div className="admin-list admin-list--jobs">
-          {shown.map((job) => (
-            <ScreenLink
-              key={job._id}
-              to={{ name: "job", id: job._id }}
-              className="admin-row"
-              onOpen={() => onOpen(job._id)}
-            >
-              <span className="admin-row__id">{job.number}</span>
-              <span className="admin-row__main">
-                <span className="admin-row__title">{job.title}</span>
-                <span className="admin-row__meta">
-                  {job.customerName}
-                  {job.crew.length > 0
-                    ? ` · ${job.crew.join(", ")}`
-                    : " · No crew"}
+        <Filtered
+          what="jobs"
+          show={show}
+          onShow={onShow}
+          empty={shown.length === 0}
+        >
+          <div className="admin-list admin-list--jobs">
+            {shown.map((job) => (
+              <ScreenLink
+                key={job._id}
+                to={{ name: "job", id: job._id }}
+                className="admin-row"
+                onOpen={() => onOpen(job._id)}
+              >
+                <span className="admin-row__id">{job.number}</span>
+                <span className="admin-row__main">
+                  <span className="admin-row__title">{job.title}</span>
+                  <span className="admin-row__meta">
+                    {job.customerName}
+                    {job.crew.length > 0
+                      ? ` · ${job.crew.join(", ")}`
+                      : " · No crew"}
+                  </span>
                 </span>
-              </span>
-              <JobStatusMark status={job.status} />
-            </ScreenLink>
-          ))}
-        </div>
+                {job.archived ? (
+                  <StatusMark status="archived" />
+                ) : (
+                  <JobStatusMark status={job.status} />
+                )}
+              </ScreenLink>
+            ))}
+          </div>
+        </Filtered>
       </>
     );
 
@@ -168,7 +182,7 @@ export function JobList({
             ? canCreate
               ? "Every job the shop is on."
               : "The jobs this account can see."
-            : countOf(kept.length, "job")
+            : countShown(show, kept.length, count("archived"), "job")
         }
       />
       {jobs !== undefined && jobs.length > 0 ? (
@@ -182,7 +196,6 @@ export function JobList({
               label: "Leads and quoted",
               value: count("lead") + count("quoted"),
             },
-            { label: "All jobs", value: kept.length },
           ]}
         />
       ) : null}
@@ -443,6 +456,8 @@ export function JobDetail({
   const [editing, setEditing] = useState(false);
   // Counts the times the edit form was started over with the newest details.
   const [fresh, setFresh] = useState(0);
+  // The same for the crew forms, when the job is archived without them.
+  const [crewForms, setCrewForms] = useState(0);
 
   const back = {
     label: "All jobs",
@@ -452,13 +467,7 @@ export function JobDetail({
   const archived = loaded?.job.archivedAt !== undefined;
   const page = loaded && archived ? readOnly(loaded) : loaded;
   if (page === undefined) return <LoadingState rows={4} />;
-  if (page === null)
-    return (
-      <>
-        <PageHeader back={back} title="Job" />
-        <EmptyState title="That job no longer exists" />
-      </>
-    );
+  if (page === null) return <RecordGone noun="job" back={back} />;
 
   const { job, customer, manager, request, can } = page;
   const customerName =
@@ -482,6 +491,10 @@ export function JobDetail({
         noun="job"
         archived={archived}
         canArchive={canArchive}
+        onDiscard={() => {
+          setEditing(false);
+          setCrewForms((n) => n + 1);
+        }}
         back={back}
         title={job.title}
         meta={customerName}
@@ -525,15 +538,21 @@ export function JobDetail({
       <div className="adm-split">
         <ContactCard page={page} />
         <div className="adm-split__main">
-          {editing && !archived && page.contacts ? (
-            <EditJob
-              key={fresh}
-              token={token}
-              job={job}
-              contacts={page.contacts}
-              onReload={() => setFresh((n) => n + 1)}
-              onDone={() => closeAndFocus(() => setEditing(false), "edit-job")}
-            />
+          {/* Stays, closed, when somebody else archives the job, so what was
+              typed is there again once it is restored. */}
+          {editing && page.contacts ? (
+            <RecordForms closed={archived}>
+              <EditJob
+                key={fresh}
+                token={token}
+                job={job}
+                contacts={page.contacts}
+                onReload={() => setFresh((n) => n + 1)}
+                onDone={() =>
+                  closeAndFocus(() => setEditing(false), "edit-job")
+                }
+              />
+            </RecordForms>
           ) : null}
 
           <section className="admin-card" aria-labelledby="job-scope">
@@ -547,7 +566,7 @@ export function JobDetail({
             )}
           </section>
 
-          <CrewCard token={token} page={page} />
+          <CrewCard key={crewForms} token={token} page={page} />
           <JobHours token={token} jobId={job._id} />
 
           {page.quotes !== null ? (
@@ -921,7 +940,14 @@ function TakeOffReason({
         <Button size="sm" type="submit" ariaBusy={busy}>
           Take off job
         </Button>
-        <Button size="sm" variant="quiet" onClick={() => leaveForm(onCancel)}>
+        <Button
+          size="sm"
+          variant="quiet"
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) leaveForm(onCancel);
+          }}
+        >
           Cancel
         </Button>
       </div>
@@ -943,6 +969,7 @@ function AssignCrew({
   const assign = useMutation(api.jobs.assign);
   const [userId, setUserId] = useState("");
   const { busy, error, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   if (!people || people.length === 0) return null;
   const picked = people.find((p) => p._id === userId);
@@ -955,7 +982,9 @@ function AssignCrew({
         event.preventDefault();
         if (!gate.ready([{ id: "assign-person", problem }]) || !picked) return;
         void run(async () => {
+          const finish = startSave();
           await assign({ token, jobId, userId: picked._id });
+          finish();
           // Unless another person was picked meanwhile.
           setUserId((now) => (now === picked._id ? "" : now));
           gate.reset();
@@ -973,7 +1002,10 @@ function AssignCrew({
           label: p.title ? `${p.name} · ${p.title}` : p.name,
         }))}
         value={userId}
-        onChange={setUserId}
+        onChange={(next) => {
+          setUserId(next);
+          markEdited();
+        }}
       />
       <Button type="submit" variant="secondary" ariaBusy={busy}>
         <Icon name="plus" /> Assign
@@ -1440,7 +1472,13 @@ function EditJob({
         <Button type="submit" ariaBusy={busy}>
           Save job
         </Button>
-        <Button variant="quiet" onClick={() => leaveForm(onDone)}>
+        <Button
+          variant="quiet"
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) leaveForm(onDone);
+          }}
+        >
           Cancel
         </Button>
       </div>

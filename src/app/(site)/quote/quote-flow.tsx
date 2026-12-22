@@ -41,6 +41,7 @@ import {
   uploadAccept,
   uploadType,
 } from "../../../../convex/uploadRules";
+import { keepAnswers, keptAnswers } from "./answers";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
@@ -64,7 +65,7 @@ type Estimate = {
   questions?: string[];
 };
 
-type JobFields = {
+export type JobFields = {
   type: string;
   material: string;
   desc: string;
@@ -78,11 +79,32 @@ type JobFields = {
   compFile: string;
 };
 
-type ContactFields = {
+export type ContactFields = {
   name: string;
   company: string;
   phone: string;
   email: string;
+};
+
+const NO_JOB: JobFields = {
+  type: "",
+  material: "",
+  desc: "",
+  dims: "",
+  thickness: "",
+  quantity: "",
+  timeline: "",
+  location: "",
+  compQuote: "",
+  photos: [],
+  compFile: "",
+};
+
+const NO_CONTACT: ContactFields = {
+  name: "",
+  company: "",
+  phone: "",
+  email: "",
 };
 
 const STEP_NAMES = ["The job", "Contact", "Estimate & slot", "Done"];
@@ -532,27 +554,16 @@ export default function QuoteFlow() {
   const convex = useConvex();
 
   const [step, setStep] = useState(1);
-  const [f, setJob] = useState<JobFields>({
-    type: "",
-    material: "",
-    desc: "",
-    dims: "",
-    thickness: "",
-    quantity: "",
-    timeline: "",
-    location: "",
-    compQuote: "",
-    photos: [],
-    compFile: "",
-  });
-  const [c, setContact] = useState<ContactFields>({
-    name: "",
-    company: "",
-    phone: "",
-    email: "",
-  });
-  const [uploads, setUploads] = useState<File[]>([]);
-  const [compUpload, setCompUpload] = useState<File | null>(null);
+  const [f, setJob] = useState<JobFields>(() => keptAnswers()?.job ?? NO_JOB);
+  const [c, setContact] = useState<ContactFields>(
+    () => keptAnswers()?.contact ?? NO_CONTACT,
+  );
+  const [uploads, setUploads] = useState<File[]>(
+    () => keptAnswers()?.uploads ?? [],
+  );
+  const [compUpload, setCompUpload] = useState<File | null>(
+    () => keptAnswers()?.compUpload ?? null,
+  );
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [est, setEst] = useState<Estimate | null>(null);
   const [estBusy, setEstBusy] = useState(false);
@@ -572,6 +583,13 @@ export default function QuoteFlow() {
   const [notUploaded, setNotUploaded] = useState<string[]>([]);
 
   const slots = useMemo(() => makeSlots(), []);
+
+  // Sent, so the next request starts blank.
+  useEffect(() => {
+    keepAnswers(
+      step === 4 ? null : { job: f, contact: c, uploads, compUpload },
+    );
+  }, [step, f, c, uploads, compUpload]);
 
   /**
    * Stable identity, and a no-op when there is nothing to clear: the widget

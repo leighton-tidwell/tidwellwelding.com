@@ -290,6 +290,16 @@
   opacity: 1;
 }
 
+/* What a closed record's box held, as words that can be selected. */
+.adm .tsws-field__text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.adm-nowrap {
+  white-space: nowrap;
+}
+
 .adm .tsws-control__input:disabled {
   color: var(--adm-ink-2);
   -webkit-text-fill-color: var(--adm-ink-2);
@@ -456,7 +466,8 @@
     display: grid;
   }
 
-  .adm-ask .tsws-btn {
+  .adm-ask .tsws-btn,
+  .adm-reach .tsws-btn {
     width: 100%;
   }
 }
@@ -749,6 +760,7 @@
   margin: 0 0 var(--adm-space-5);
   padding: var(--adm-space-3) var(--adm-space-4);
   background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
   border-radius: var(--adm-radius-panel);
   color: var(--adm-ink);
 }
@@ -1038,6 +1050,25 @@
     grid-column: 1;
     grid-row: 1;
   }
+
+  /* A card that comes first on a phone, before the side panel, sits over the
+   * main column here. */
+  .adm-split--lead {
+    grid-template-rows: auto 1fr;
+  }
+
+  .adm-split__lead {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .adm-split--lead > .adm-split__main {
+    grid-row: 2;
+  }
+
+  .adm-split--lead .adm-split__side {
+    grid-row: 1 / span 2;
+  }
 }
 
 .adm-stack {
@@ -1135,6 +1166,10 @@
 }
 
 /* One side's hint must not stretch the other side's button. */
+.admin-grid-2__all {
+  grid-column: 1 / -1;
+}
+
 .admin-grid-2 > .adm-stack {
   align-content: start;
 }
@@ -1403,12 +1438,11 @@
 
 .adm-status--declined,
 .adm-status--void {
-  color: var(--adm-ink-3);
-  text-decoration: line-through;
+  color: var(--adm-ink-2);
 }
 
 /* People. An active account is the normal case and shows no mark; an
- * invited one is waiting on someone, a deactivated one is struck like void. */
+ * invited one is waiting on someone, a deactivated one is grey like void. */
 .adm-status--invited {
   color: var(--adm-info);
   background: var(--adm-info-tint);
@@ -1421,8 +1455,7 @@
 }
 
 .adm-status--deactivated {
-  color: var(--adm-ink-3);
-  text-decoration: line-through;
+  color: var(--adm-ink-2);
 }
 
 /* Customers. An active customer and an active contact are the normal case.
@@ -1566,14 +1599,6 @@
 
 .admin-row__chev {
   color: var(--adm-ink-3);
-}
-
-/* A permission name is a code, so it takes the mono face, without the
- * ledger's ID grid placement. */
-.adm-permission {
-  font-family: var(--adm-mono);
-  font-feature-settings: "ss09";
-  font-size: var(--adm-text-small);
 }
 
 .admin-row__marks {
@@ -1739,9 +1764,10 @@
 }
 
 .admin-list--slips .admin-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "id chev"
-    "main chev";
+    "id status chev"
+    "main main chev";
 }
 
 .admin-list--jobs .admin-row {
@@ -1780,6 +1806,7 @@
 
 .admin-list--invoices .adm-status,
 .admin-list--requests .adm-status,
+.admin-list--slips .adm-status,
 .admin-list--jobs .adm-status {
   grid-area: status;
   justify-self: end;
@@ -1815,14 +1842,14 @@
   .admin-list--invoices .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) 130px 96px;
     grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-3);
+    column-gap: var(--adm-space-5);
   }
 
   .admin-list--requests .admin-list__head,
   .admin-list--requests .admin-row {
     grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
     grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-3);
+    column-gap: var(--adm-space-5);
   }
 
   .admin-list--requests .admin-row__amount {
@@ -1830,16 +1857,16 @@
   }
 
   .admin-list--slips .admin-row {
-    grid-template-columns: 150px minmax(0, 1fr) auto;
-    grid-template-areas: "id main chev";
-    column-gap: var(--adm-space-3);
+    grid-template-columns: 150px minmax(0, 1fr) auto auto;
+    grid-template-areas: "id main status chev";
+    column-gap: var(--adm-space-5);
   }
 
   .admin-list--jobs .admin-row {
     /* Wide enough for a second job number that day, TSWS-J-122126-2. */
     grid-template-columns: 150px minmax(0, 1fr) auto;
     grid-template-areas: "id main status";
-    column-gap: var(--adm-space-3);
+    column-gap: var(--adm-space-5);
   }
 
   .admin-list--invoices .adm-status,
@@ -1881,6 +1908,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--adm-space-2) var(--adm-space-3);
+}
+
+/* Undo is wanted in a hurry, so it gets a full thumb's height on a phone. */
+@media (max-width: 639.98px) {
+  .admin-lines__removed .tsws-btn {
+    min-height: 44px;
+  }
 }
 
 .admin-line {
@@ -1967,6 +2001,11 @@
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+/* A slip has no amount, so Remove goes where it is on a quote. */
+.admin-line-grid--slip + .admin-line-foot {
+  justify-content: flex-end;
+}
+
 .admin-line-amount {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
@@ -2032,6 +2071,13 @@
     calc(var(--adm-space-3) + env(safe-area-inset-bottom));
   background: var(--adm-surface);
   border-top: var(--adm-hairline) solid var(--adm-rule);
+}
+
+/* Zoomed in or on its side, a phone has no height to spare for it. */
+@media (max-height: 400px) {
+  .admin-sticky-total {
+    position: static;
+  }
 }
 
 /* Keeps a box that takes the focus clear of this bar and of the one at the

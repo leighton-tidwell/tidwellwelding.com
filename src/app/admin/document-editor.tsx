@@ -5,6 +5,7 @@ import {
   type ComponentProps,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -114,6 +115,8 @@ export default function DocumentEditor({
     /** How it reads beside the title, such as "overdue" for a sent invoice. */
     mark: ReactNode;
     options: { value: string; label: string }[];
+    /** What the saved status means for the rest of the screen. */
+    hint?: string;
     set: (value: string) => Promise<unknown>;
   };
   totalLabel: string;
@@ -143,9 +146,16 @@ export default function DocumentEditor({
   const pick = useUnsavedChanges();
   const [said, setSaid] = useState("");
   const nextStatus = picked ?? status.value;
+  const { startSave: startPick } = pick;
+  // Nothing picked, so nothing to lose.
+  useEffect(() => {
+    if (picked === null) startPick()();
+  }, [picked, startPick]);
 
   const job = doc.job;
   const archived = doc.archivedAt !== undefined;
+  // The server refuses changes to it too. Its status can still be put back.
+  const isVoid = status.value === "void";
   const customerPo = poEdit ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = dateEdit ?? savedDay;
@@ -180,6 +190,11 @@ export default function DocumentEditor({
     ],
   );
 
+  const balance =
+    totals.balanceCents < 0
+      ? { label: "Credit", cents: -totals.balanceCents }
+      : { label: totalLabel, cents: totals.balanceCents };
+
   const ready = () =>
     dates.ready([
       { id: date.id, problem },
@@ -212,12 +227,22 @@ export default function DocumentEditor({
   return (
     <>
       <RecordHeader
+        // A new status answers why it could not be archived.
+        key={status.value}
         token={token}
         record={record}
         noun={noun}
         archived={archived}
         canArchive={canArchive}
         status={status.mark}
+        onDiscard={() => {
+          setLines(null);
+          setPoEdit(null);
+          setNotesEdit(null);
+          setDateEdit(null);
+          setPicked(null);
+          startSave()();
+        }}
         back={back}
         title={doc.number}
         meta={doc.sendTo.name}
@@ -232,76 +257,78 @@ export default function DocumentEditor({
         ]}
       />
 
-      <RecordForms archived={archived}>
+      <RecordForms closed={archived}>
         <div className="adm-split adm-split--editor">
           <div className="adm-split__main">
-            {job ? (
-              <p className="admin-note admin-origin">
-                For job{" "}
-                <ScreenLink
-                  className="admin-linkish"
-                  to={{ name: "job", id: job._id }}
-                  onOpen={onOpenJob && (() => onOpenJob(job._id))}
-                >
-                  {job.title}
-                </ScreenLink>
-              </p>
-            ) : null}
-            {origin}
+            <RecordForms closed={archived || isVoid}>
+              {job ? (
+                <p className="admin-note admin-origin">
+                  For job{" "}
+                  <ScreenLink
+                    className="admin-linkish"
+                    to={{ name: "job", id: job._id }}
+                    onOpen={onOpenJob && (() => onOpenJob(job._id))}
+                  >
+                    {job.title}
+                  </ScreenLink>
+                </p>
+              ) : null}
+              {origin}
 
-            <div className="admin-card">
-              <h2 className="admin-card__title">
-                {noun === "quote" ? "Quote details" : "Invoice details"}
-              </h2>
-              <div className="admin-grid-2">
-                <Input
-                  label="Customer PO #"
-                  hint="The customer's purchase order number, if they gave one."
-                  value={customerPo}
-                  onChange={edit(setPoEdit)}
-                />
-                <DateField
-                  id={date.id}
-                  label={date.label}
-                  hint={date.hint}
-                  value={day}
-                  onChange={edit(setDateEdit)}
-                  problem={problem}
+              <div className="admin-card">
+                <h2 className="admin-card__title">
+                  {noun === "quote" ? "Quote details" : "Invoice details"}
+                </h2>
+                <div className="admin-grid-2">
+                  <Input
+                    label="Customer PO #"
+                    hint="The customer's purchase order number, if they gave one."
+                    value={customerPo}
+                    onChange={edit(setPoEdit)}
+                  />
+                  <DateField
+                    id={date.id}
+                    label={date.label}
+                    hint={date.hint}
+                    value={day}
+                    onChange={edit(setDateEdit)}
+                    problem={problem}
+                    reveal={dates.attempt}
+                  />
+                </div>
+              </div>
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">Work and materials</h2>
+                <LineItemEditor
+                  lines={editorLines}
+                  laborRate={laborRate ?? null}
+                  onChange={(change) => {
+                    setLines((now) =>
+                      change(now ?? toEditorLines(doc.lineItems)),
+                    );
+                    markEdited();
+                  }}
                   reveal={dates.attempt}
                 />
               </div>
-            </div>
 
-            <div className="admin-card">
-              <h2 className="admin-card__title">Work and materials</h2>
-              <LineItemEditor
-                lines={editorLines}
-                laborRate={laborRate ?? null}
-                onChange={(change) => {
-                  setLines((now) =>
-                    change(now ?? toEditorLines(doc.lineItems)),
-                  );
-                  markEdited();
-                }}
-                reveal={dates.attempt}
-              />
-            </div>
-
-            <div className="admin-card">
-              <h2 className="admin-card__title">{notesLabel}</h2>
-              <NotesField
-                label={notesLabel}
-                box={INVOICE_NOTES}
-                value={notesEdit ?? doc.notes ?? ""}
-                onChange={edit(setNotesEdit)}
-              />
-              {noun === "quote" ? (
-                <p className="admin-note">
-                  Prints on the quote only. An invoice made from it starts with
-                  empty notes.
-                </p>
-              ) : null}
-            </div>
+              <div className="admin-card">
+                <h2 className="admin-card__title">{notesLabel}</h2>
+                <NotesField
+                  label={notesLabel}
+                  box={INVOICE_NOTES}
+                  value={notesEdit ?? doc.notes ?? ""}
+                  onChange={edit(setNotesEdit)}
+                />
+                {noun === "quote" ? (
+                  <p className="admin-note">
+                    Prints on the quote only. An invoice made from it starts
+                    with empty notes.
+                  </p>
+                ) : null}
+              </div>
+            </RecordForms>
           </div>
 
           <aside
@@ -315,14 +342,13 @@ export default function DocumentEditor({
                 value={nextStatus}
                 onChange={(value) => {
                   setSaid("");
-                  setPicked(value === status.value ? null : value);
+                  // While another one is being saved, the old one is a pick too.
+                  setPicked(value === status.value && !busy ? null : value);
                   pick.markEdited();
-                  // Back on the saved one, there is nothing to lose.
-                  if (value === status.value) pick.startSave()();
                 }}
                 hint={
                   nextStatus === status.value
-                    ? undefined
+                    ? status.hint
                     : "Not changed yet. Press Update status."
                 }
               />
@@ -338,15 +364,17 @@ export default function DocumentEditor({
                   const label = status.options.find(
                     (option) => option.value === nextStatus,
                   )?.label;
+                  // Nothing can be changed after this, so what is typed goes first.
+                  const saveFirst = nextStatus === "void" && !saved;
+                  if (saveFirst && !ready()) return;
                   setSaid("");
-                  const finishPick = pick.startSave();
-                  const done = await run(
-                    () => status.set(nextStatus),
-                    "The status was not changed. Try again.",
-                  );
+                  const done = await run(async () => {
+                    if (saveFirst) await saveForm();
+                    await status.set(nextStatus);
+                  }, "The status was not changed. Try again.");
                   if (!done) return;
-                  finishPick();
-                  setPicked(null);
+                  // Another one may have been picked while this one was saved.
+                  setPicked((now) => (now === nextStatus ? null : now));
                   setSaid(`Status is now ${label}.`);
                 }}
               >
@@ -367,11 +395,7 @@ export default function DocumentEditor({
                 {totals.paymentsCents > 0 ? (
                   <TotalRow label="Payments" cents={-totals.paymentsCents} />
                 ) : null}
-                <TotalRow
-                  label={totalLabel}
-                  cents={totals.balanceCents}
-                  balance
-                />
+                <TotalRow label={balance.label} cents={balance.cents} balance />
               </div>
 
               <div className="admin-actions admin-actions--stack">
@@ -379,20 +403,22 @@ export default function DocumentEditor({
                   before={ready}
                   generate={async () => {
                     // Save first so the PDF can never disagree with the screen.
-                    await saveForm();
+                    if (!isVoid) await saveForm();
                     return await generate();
                   }}
                   filename={`${doc.number}.pdf`}
                 />
-                <Button
-                  variant="secondary"
-                  ariaBusy={busy}
-                  onClick={() => {
-                    if (ready()) void run(saveForm, notSaved);
-                  }}
-                >
-                  {saved ? "Saved" : "Save changes"}
-                </Button>
+                {isVoid ? null : (
+                  <Button
+                    variant="secondary"
+                    ariaBusy={busy}
+                    onClick={() => {
+                      if (ready()) void run(saveForm, notSaved);
+                    }}
+                  >
+                    {saved ? "Saved" : "Save changes"}
+                  </Button>
+                )}
                 {actions.map((action) => (
                   <Button
                     key={action.label}
@@ -435,9 +461,9 @@ export default function DocumentEditor({
       </RecordForms>
 
       <div className="admin-sticky-total">
-        <span className="admin-sticky-total__label">{totalLabel}</span>
+        <span className="admin-sticky-total__label">{balance.label}</span>
         <span className="admin-sticky-total__value">
-          <Money cents={totals.balanceCents} />
+          <Money cents={balance.cents} />
         </span>
       </div>
     </>
@@ -529,7 +555,11 @@ function SendTo({
                 sendTo.email ? (
                   <Email key="email" address={sendTo.email} />
                 ) : null,
-                sendTo.phone ? formatPhone(sendTo.phone) : null,
+                sendTo.phone ? (
+                  <span key="phone" className="adm-nowrap">
+                    {formatPhone(sendTo.phone)}
+                  </span>
+                ) : null,
               ]}
             />
           </span>

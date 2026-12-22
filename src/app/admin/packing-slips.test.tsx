@@ -30,15 +30,19 @@ const SLIP = {
 
 function open(
   invoice: { _id: string; number: string } | null,
-  { mayRead = false, mayMake = false },
+  { mayRead = false, mayMake = false, mayEdit = true },
 ) {
   h.slip = { ...SLIP, invoice };
   render(
     <PackingSlipEditor
       token="t"
       id={"s1" as Id<"packingSlips">}
-      canArchive={false}
-      onBack={() => {}}
+      canEdit={mayEdit}
+      back={{
+        label: "Packing slips",
+        to: { name: "slips" },
+        onOpen: () => {},
+      }}
       onOpenInvoice={mayRead ? () => {} : undefined}
       canMakeInvoice={mayMake}
     />,
@@ -66,6 +70,13 @@ test("making an invoice from a slip is offered only to someone who may make one"
   expect(screen.queryByRole("button", { name: /Make invoice/ })).toBeNull();
 });
 
+test("someone who may only read a slip gets its text and no buttons to change it", () => {
+  open(null, { mayEdit: false });
+  expect(screen.queryByRole("button", { name: /^(Save|Archive)/ })).toBeNull();
+  for (const box of screen.queryAllByRole("textbox"))
+    expect(box).toHaveAttribute("readonly");
+});
+
 test("two quick presses on Add line add two, and removing one keeps the focus in the form", () => {
   open(null, {});
   const lines = () => screen.getAllByRole("button", { name: /^Remove/ });
@@ -81,7 +92,7 @@ test("two quick presses on Add line add two, and removing one keeps the focus in
 
   fireEvent.click(lines()[2] as HTMLElement);
   expect(lines()).toHaveLength(2);
-  expect(add).toHaveFocus();
+  expect(screen.getAllByRole("group", { name: /line/i }).at(-1)).toHaveFocus();
 });
 
 test("starting a slip with no customer says what is missing, on the box", () => {

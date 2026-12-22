@@ -2,18 +2,27 @@
 
 import { useMutation } from "convex/react";
 import type { FunctionArgs } from "convex/server";
-import type { ComponentProps, ReactNode } from "react";
-import { Button } from "@/components/ds";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button, ReadOnlyFields } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
-import { ask } from "./ask";
-import { PageHeader } from "./shell";
-import { hasUnsaved } from "./unsaved-changes";
+import { PageHeader, StatusMark } from "./shell";
+import { leaveSafely } from "./unsaved-changes";
 import { useWork } from "./use-work";
+
+/** The records whose PDF cannot be made while they are archived. */
+const PRINTED = new Set(["quote", "invoice", "packing slip"]);
 
 /**
  * The header of one record: its status beside the title, and the button that
  * puts it away or brings it back. Nothing is deleted (convex/lib/archive.ts),
- * so it does not ask first: pressing the same button again undoes it.
+ * so it asks first only when typing would be lost: pressing the same button
+ * again undoes the rest.
  */
 export function RecordHeader({
   token,
@@ -22,6 +31,7 @@ export function RecordHeader({
   archived,
   canArchive,
   status,
+  onDiscard,
   ...header
 }: {
   token: string;
@@ -31,38 +41,63 @@ export function RecordHeader({
   archived: boolean;
   canArchive: boolean;
   status?: ReactNode;
+  /** Drops what was typed and not saved, once the record is archived. Left out
+   * where the page has no boxes to type in. */
+  onDiscard?: () => void;
 } & Omit<ComponentProps<typeof PageHeader>, "aside">) {
   const set = useMutation(api.archive.set);
   const { busy, error, run } = useWork();
 
-  const press = () => {
-    if (!archived && hasUnsaved()) {
-      ask({
-        text: `This ${noun} has changes that are not saved. Save them first, or leave without them, then archive it.`,
-        yes: "OK",
-      });
-      return;
-    }
-    void run(
+  /** Brought back from this screen, so it says so where it said "archived". */
+  const [restored, setRestored] = useState(false);
+
+  // When somebody else archives it, the box being typed in turns into text and
+  // the focus is lost, so it goes to the notice that says what happened.
+  const notice = useRef<HTMLParagraphElement>(null);
+  const was = useRef(archived);
+  useEffect(() => {
+    if (was.current === archived) return;
+    was.current = archived;
+    if (document.activeElement === document.body) notice.current?.focus();
+  }, [archived]);
+
+  const press = async () => {
+    setRestored(false);
+    const done = await run(
       () => set({ token, record, archived: !archived }),
       `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
     );
+    if (!done) return;
+    if (archived) setRestored(true);
+    else onDiscard?.();
   };
+  const pressSafely = () =>
+    leaveSafely(() => void press(), {
+      words: {
+        text: `This ${noun} has changes that are not saved. Archive it without them?`,
+        yes: "Archive without saving",
+      },
+    });
+  const wayBack = !canArchive
+    ? "Ask someone who can edit it to restore it."
+    : PRINTED.has(noun)
+      ? "To change it or download its PDF, press Restore."
+      : "To change it, press Restore.";
 
   return (
     <>
       <PageHeader
         {...header}
         aside={
-          status || canArchive ? (
+          status || canArchive || archived ? (
             <>
-              {status}
+              {archived ? <StatusMark status="archived" /> : status}
               {canArchive ? (
                 <Button
                   variant="secondary"
                   size="sm"
                   ariaBusy={busy}
-                  onClick={press}
+                  onClick={pressSafely}
                 >
                   {archived ? "Restore" : "Archive"}
                 </Button>
@@ -77,27 +112,38 @@ export function RecordHeader({
         </p>
       ) : null}
       {/* Always there, so a screen reader hears it change. */}
-      <p className={archived ? "adm-archived" : "admin-sr-only"} role="status">
+      <p
+        className={
+          archived ? "adm-archived" : restored ? "admin-note" : "admin-sr-only"
+        }
+        role="status"
+        ref={notice}
+        tabIndex={-1}
+      >
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals, and cannot be changed until it is restored.`
-          : null}
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}`
+          : restored
+            ? `This ${noun} is restored.`
+            : null}
       </p>
     </>
   );
 }
 
-/** Holds the forms of a record. None of them can be used while it is archived;
- * links still work. */
+/** Holds the forms of a record. While it is closed, such as archived, none of
+ * them can be used and their boxes read as plain text; links still work. */
 export function RecordForms({
-  archived,
+  closed,
   children,
 }: {
-  archived: boolean;
+  closed: boolean;
   children: ReactNode;
 }) {
   return (
-    <fieldset className="adm-forms" disabled={archived}>
-      {children}
-    </fieldset>
+    <ReadOnlyFields value={closed}>
+      <fieldset className="adm-forms" disabled={closed}>
+        {children}
+      </fieldset>
+    </ReadOnlyFields>
   );
 }

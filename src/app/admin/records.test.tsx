@@ -80,9 +80,9 @@ test("an invoice's line in the list says which job it is for, or that it has non
   };
   render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
   const line = (number: string) =>
-    within(screen.getByRole("link", { name: new RegExp(number) }));
-  expect(line("TSWS-1").getByText("Gate")).toBeInTheDocument();
-  expect(line("TSWS-2").getByText("No job")).toBeInTheDocument();
+    screen.getByRole("link", { name: new RegExp(number) }).textContent;
+  expect(line("TSWS-1")).toMatch(/· Gate/);
+  expect(line("TSWS-2")).toMatch(/· No job/);
 });
 
 test("an invoice's line in the list says what it came to, also once it is paid", () => {
@@ -111,6 +111,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         token="t"
         id={"d1" as Id<"invoices">}
         canArchive
+        canMakeSlip
         onBack={nothing}
         onOpenQuote={nothing}
         onOpenSlip={nothing}
@@ -212,6 +213,67 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
   fireEvent.click(form.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(phone).toHaveValue("(817) 555-0143");
+});
+
+test("starting on another contact asks before the typing in the first is lost", () => {
+  const contact = { phone: "8175550142", active: true };
+  h.data = {
+    "customers:get": {
+      customer: { _id: "c1", kind: "company", name: "Example Mill" },
+      contacts: [
+        { ...contact, _id: "p1", name: "Jo Reyes" },
+        { ...contact, _id: "p2", name: "Eli Park" },
+      ],
+      history: [],
+    },
+  };
+  render(
+    <>
+      <CustomerDetail
+        token="t"
+        id={"c1" as Id<"customers">}
+        canEdit
+        onBack={nothing}
+        onOpenJob={nothing}
+        onOpenQuote={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+      />
+      <Questions />
+    </>,
+  );
+  const press = (name: RegExp) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  press(/^Edit.*Jo Reyes/);
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  const name = form.getByLabelText(/^(Contact|Full) name|^Name/);
+  fireEvent.change(name, { target: { value: "Jo Reyes-Lane" } });
+  press(/^Edit.*Eli Park/);
+  press(/^Keep editing/);
+  expect(name).toHaveValue("Jo Reyes-Lane");
+});
+
+test("a link to a job that is not there says so and leads back to the jobs", () => {
+  h.data = { "jobs:get": null };
+  const onBack = vi.fn();
+  render(
+    <JobDetail
+      token="t"
+      id={"cut" as Id<"jobs">}
+      canArchive
+      onBack={onBack}
+      onOpenInvoice={nothing}
+      onOpenSlip={nothing}
+      onOpenRequest={nothing}
+      onOpenQuote={nothing}
+      onOpenCustomer={nothing}
+    />,
+  );
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Job not found" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "All jobs" }));
+  expect(onBack).toHaveBeenCalledOnce();
 });
 
 test("a customer's phone reads as printed in the list", () => {

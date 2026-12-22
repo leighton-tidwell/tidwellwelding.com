@@ -14,14 +14,15 @@ import DocumentEditor from "./document-editor";
 import { formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import {
-  countOf,
+  countShown,
   Dotted,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
-  NothingShown,
   PageHeader,
+  RecordGone,
   StatStrip,
   StatusMark,
 } from "./shell";
@@ -31,6 +32,16 @@ const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "sent", label: "Sent" },
   { value: "accepted", label: "Accepted" },
   { value: "declined", label: "Declined" },
+];
+
+const FILTERS = [
+  { value: "", label: "All" },
+  ...STATUS_OPTIONS.flatMap((option) =>
+    option.value === "sent"
+      ? [option, { value: "expired", label: "Expired" }]
+      : [option],
+  ),
+  { value: "archived", label: "Archived" },
 ];
 
 /** The prices the shop has given out. What the website sends in is the Quote
@@ -77,7 +88,7 @@ export function QuoteList({
         meta={
           rows.length === 0
             ? "Every price the shop gives a customer."
-            : countOf(live.length, "quote")
+            : countShown(show, live.length, count("archived"), "quote")
         }
       />
 
@@ -114,16 +125,17 @@ export function QuoteList({
             label="Filter quotes by status"
             value={show}
             onChange={onShow}
-            options={[
-              { value: "", label: "All" },
-              ...STATUS_OPTIONS,
-              { value: "expired", label: "Expired" },
-              { value: "archived", label: "Archived" },
-            ].map((option) => ({ ...option, count: count(option.value) }))}
+            options={FILTERS.map((option) => ({
+              ...option,
+              count: count(option.value),
+            }))}
           />
-          {shown.length === 0 ? (
-            <NothingShown what="quotes" show={show} onShow={onShow} />
-          ) : (
+          <Filtered
+            what="quotes"
+            show={show}
+            onShow={onShow}
+            empty={shown.length === 0}
+          >
             <div className="admin-list admin-list--invoices">
               <div className="admin-list__head" aria-hidden="true">
                 <span>Quote</span>
@@ -156,11 +168,13 @@ export function QuoteList({
                   <span className="admin-row__amount">
                     <Money cents={quote.totals.balanceCents} />
                   </span>
-                  <StatusMark status={quote.standing} />
+                  <StatusMark
+                    status={quote.archived ? "archived" : quote.standing}
+                  />
                 </ScreenLink>
               ))}
             </div>
-          )}
+          </Filtered>
         </>
       )}
     </>
@@ -194,18 +208,12 @@ export function QuoteEditor({
   const makeInvoice = useMutation(api.invoices.createFromQuote);
 
   if (quote === undefined) return <LoadingState rows={5} />;
-  if (quote === null)
-    return (
-      <EmptyState title="That quote is gone">
-        <ScreenLink
-          className="admin-linkish"
-          to={{ name: "quotes" }}
-          onOpen={onBack}
-        >
-          Back to quotes
-        </ScreenLink>
-      </EmptyState>
-    );
+  const back = {
+    label: "All quotes",
+    to: { name: "quotes" } as const,
+    onOpen: onBack,
+  };
+  if (quote === null) return <RecordGone noun="quote" back={back} />;
 
   const { request, invoice } = quote;
   return (
@@ -216,7 +224,7 @@ export function QuoteEditor({
       record={{ kind: "quote", id }}
       canArchive={canArchive}
       personNote="The person is this job's point of contact."
-      back={{ label: "All quotes", to: { name: "quotes" }, onOpen: onBack }}
+      back={back}
       cells={[
         { label: "Quote for", value: quote.sendTo.name, wide: true },
         { label: "Quote date", value: formatDay(quote.issuedAt) },

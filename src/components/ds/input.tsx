@@ -5,9 +5,11 @@ import {
   type CSSProperties,
   type HTMLInputTypeAttribute,
   type ReactNode,
+  useContext,
   useId,
   useState,
 } from "react";
+import { ReadOnlyField, ReadOnlyFields } from "./read-only";
 
 export type InputProps = {
   label?: ReactNode;
@@ -79,6 +81,16 @@ export default function Input({
   const autoId = useId();
   const fieldId = id ?? autoId;
   const [focused, setFocused] = useState(false);
+  const readOnly = useContext(ReadOnlyFields);
+
+  if (readOnly) {
+    return (
+      <ReadOnlyField label={label} className={className}>
+        {value ? adornment : null}
+        {value}
+      </ReadOnlyField>
+    );
+  }
 
   const controlClasses = [
     "tsws-control",

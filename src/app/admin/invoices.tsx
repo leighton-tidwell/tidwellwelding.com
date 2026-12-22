@@ -15,13 +15,15 @@ import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
 import { ScreenLink } from "./links";
 import {
-  countOf,
+  countShown,
+  Dotted,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
-  NothingShown,
   PageHeader,
+  RecordGone,
   Stamp,
   StatStrip,
   StatusMark,
@@ -34,6 +36,20 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "sent", label: "Sent" },
   { value: "paid", label: "Paid" },
   { value: "void", label: "Void" },
+];
+
+/** Whether it has gone to the customer and stands. */
+const isBilled = (status: InvoiceStatus) =>
+  status === "sent" || status === "paid";
+
+const FILTERS = [
+  { value: "", label: "All" },
+  ...STATUS_OPTIONS.flatMap((option) =>
+    option.value === "sent"
+      ? [option, { value: "overdue", label: "Overdue" }]
+      : [option],
+  ),
+  { value: "archived", label: "Archived" },
 ];
 
 /** The figures over the invoice list. "Outstanding" is what has been sent
@@ -124,7 +140,7 @@ export function InvoiceList({
         meta={
           invoices === undefined || invoices.length === 0
             ? "Every bill the shop sends."
-            : countOf(live.length, "invoice")
+            : countShown(show, live.length, under("archived").length, "invoice")
         }
       />
 
@@ -147,20 +163,18 @@ export function InvoiceList({
                 label="Filter invoices by status"
                 value={show}
                 onChange={onShow}
-                options={[
-                  { value: "", label: "All" },
-                  ...STATUS_OPTIONS,
-                  { value: "overdue", label: "Overdue" },
-                  { value: "archived", label: "Archived" },
-                ].map((option) => ({
+                options={FILTERS.map((option) => ({
                   ...option,
                   count: under(option.value).length,
                 }))}
               />
 
-              {shown.length === 0 ? (
-                <NothingShown what="invoices" show={show} onShow={onShow} />
-              ) : (
+              <Filtered
+                what="invoices"
+                show={show}
+                onShow={onShow}
+                empty={shown.length === 0}
+              >
                 <div className="admin-list admin-list--invoices">
                   <div className="admin-list__head" aria-hidden="true">
                     <span>Invoice</span>
@@ -185,17 +199,30 @@ export function InvoiceList({
                           {invoice.customerName}
                         </span>
                         <span className="admin-row__meta">
-                          {invoice.jobTitle ?? "No job"}
+                          <Dotted
+                            parts={[
+                              invoice.dueAt === undefined
+                                ? "Due on receipt"
+                                : `Due ${formatDay(invoice.dueAt)}`,
+                              invoice.jobTitle ?? "No job",
+                            ]}
+                          />
                         </span>
                       </span>
                       <span className="admin-row__amount">
                         <Money cents={invoice.totals.totalCents} />
                       </span>
-                      <StatusMark status={invoiceStanding(invoice, now)} />
+                      <StatusMark
+                        status={
+                          invoice.archived
+                            ? "archived"
+                            : invoiceStanding(invoice, now)
+                        }
+                      />
                     </ScreenLink>
                   ))}
                 </div>
-              )}
+              </Filtered>
             </>
           )}
         </div>
@@ -266,6 +293,7 @@ export function InvoiceEditor({
   token,
   id,
   canArchive,
+  canMakeSlip,
   onBack,
   onOpenQuote,
   onOpenSlip,
@@ -275,6 +303,7 @@ export function InvoiceEditor({
   token: string;
   id: Id<"invoices">;
   canArchive: boolean;
+  canMakeSlip: boolean;
   onBack: () => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -290,18 +319,12 @@ export function InvoiceEditor({
   const makeSlip = useMutation(api.packingSlips.createFromInvoice);
 
   if (invoice === undefined) return <LoadingState rows={5} />;
-  if (invoice === null)
-    return (
-      <EmptyState title="That invoice is gone">
-        <ScreenLink
-          className="admin-linkish"
-          to={{ name: "invoices" }}
-          onOpen={onBack}
-        >
-          Back to invoices
-        </ScreenLink>
-      </EmptyState>
-    );
+  const back = {
+    label: "All invoices",
+    to: { name: "invoices" } as const,
+    onOpen: onBack,
+  };
+  if (invoice === null) return <RecordGone noun="invoice" back={back} />;
 
   const quote = invoice.quote;
   return (
@@ -310,9 +333,15 @@ export function InvoiceEditor({
       doc={invoice}
       noun="invoice"
       record={{ kind: "invoice", id }}
-      canArchive={canArchive}
+      // A bill that went out stays on the books until it is void.
+      canArchive={
+        canArchive &&
+        (invoice.archivedAt !== undefined ||
+          invoice.status === "draft" ||
+          invoice.status === "void")
+      }
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
-      back={{ label: "All invoices", to: { name: "invoices" }, onOpen: onBack }}
+      back={back}
       cells={[
         { label: "Bill to", value: invoice.sendTo.name, wide: true },
         { label: "Issued", value: formatDay(invoice.issuedAt) },
@@ -360,6 +389,12 @@ export function InvoiceEditor({
           <StatusMark status={invoiceStanding(invoice, now)} />
         ),
         options: STATUS_OPTIONS,
+        hint:
+          invoice.status === "void"
+            ? "A void invoice cannot be changed. To change it, pick another status first."
+            : isBilled(invoice.status)
+              ? "To take this off the lists, set the status to Void."
+              : undefined,
         set: (status) =>
           setStatus({ token, id, status: status as InvoiceStatus }),
       }}
@@ -373,13 +408,18 @@ export function InvoiceEditor({
         })
       }
       generate={() => generatePdf({ token, id })}
-      actions={[
-        {
-          label: "Make packing slip",
-          icon: "truck",
-          run: async () => onOpenSlip(await makeSlip({ token, invoiceId: id })),
-        },
-      ]}
+      actions={
+        canMakeSlip && invoice.status !== "void"
+          ? [
+              {
+                label: "Make packing slip",
+                icon: "truck",
+                run: async () =>
+                  onOpenSlip(await makeSlip({ token, invoiceId: id })),
+              },
+            ]
+          : []
+      }
       onOpenJob={onOpenJob}
       onOpenCustomer={onOpenCustomer}
     />

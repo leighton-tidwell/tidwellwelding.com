@@ -277,10 +277,11 @@ export const setStatus = mutation({
 /** One read gives the editor everything: the invoice, who it goes to, and
  * totals computed on the server so the browser never decides what is owed. */
 export const get = query({
-  args: { token: v.string(), id: v.id("invoices") },
+  args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "financials.read");
-    const invoice = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("invoices", args.id);
+    const invoice = id && (await ctx.db.get(id));
     if (!invoice) return null;
     const customer = await ctx.db.get(invoice.customerId);
     if (!customer) throw new Error("That invoice's customer no longer exists");

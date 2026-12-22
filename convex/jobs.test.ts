@@ -190,12 +190,12 @@ describe("who sees which jobs", () => {
     const s = await shop(t);
     const rows = await t.query(api.jobs.list, { token: s.employee.token });
     expect(titles(rows)).toEqual(["Stair stringers"]);
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.managed }),
-    );
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.elsewhere }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.managed }),
+    ).toBeNull();
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.elsewhere }),
+    ).toBeNull();
   });
 
   test("an employee sees no sign-in email in place of a missing name", async () => {
@@ -229,9 +229,9 @@ describe("who sees which jobs", () => {
     expect(await t.query(api.jobs.list, { token: s.employee.token })).toEqual(
       [],
     );
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.crewed }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.crewed }),
+    ).toBeNull();
 
     const after = await t.query(api.jobs.get, {
       token: s.owner.token,
@@ -311,9 +311,9 @@ describe("who sees which jobs", () => {
     const s = await shop(t);
     const rows = await t.query(api.jobs.list, { token: s.manager.token });
     expect(titles(rows)).toEqual(["Stair stringers", "Trailer hitch rebuild"]);
-    await refused(
-      t.query(api.jobs.get, { token: s.manager.token, id: s.elsewhere }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.manager.token, id: s.elsewhere }),
+    ).toBeNull();
     const page = await t.query(api.jobs.get, {
       token: s.manager.token,
       id: s.managed,
@@ -383,7 +383,9 @@ describe("who sees which jobs", () => {
     const hr = await person(t, "hr");
     await override(t, hr.id, "jobs.read.all", "deny", s.owner.id);
     expect(await t.query(api.jobs.list, { token: hr.token })).toEqual([]);
-    await refused(t.query(api.jobs.get, { token: hr.token, id: s.crewed }));
+    expect(
+      await t.query(api.jobs.get, { token: hr.token, id: s.crewed }),
+    ).toBeNull();
   });
 
   test("a deny on every job permission refuses the jobs list outright", async () => {

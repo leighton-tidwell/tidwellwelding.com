@@ -423,29 +423,78 @@ export function Email({ address }: { address: string }) {
   );
 }
 
-/** Shown in place of the rows when a filter leaves none. */
-export function NothingShown({
+/** The page header's count for a list that can also show what is archived. */
+export function countShown(
+  show: string,
+  live: number,
+  archived: number,
+  noun: string,
+): string {
+  return show === "archived"
+    ? countOf(archived, `archived ${noun}`)
+    : countOf(live, noun);
+}
+
+/** The rows a filter leaves, or, when it leaves none, words that say so. */
+export function Filtered({
   what,
   show,
   onShow,
+  empty,
+  children,
 }: {
   /** "invoices" */
   what: string;
   show: string;
   onShow: (show: string) => void;
+  empty: boolean;
+  children: ReactNode;
 }) {
-  return show === "" ? (
-    <EmptyState title={`No open ${what}`} />
-  ) : (
-    <EmptyState title="Nothing with that status">
-      <button
-        type="button"
-        className="admin-linkish"
-        onClick={() => onShow("")}
-      >
-        Show all {what}
-      </button>
-    </EmptyState>
+  const title =
+    show === ""
+      ? `No open ${what}`
+      : show === "archived"
+        ? "Nothing archived"
+        : "Nothing with that status";
+  return (
+    <>
+      {/* Always there, so a screen reader hears the words arrive. */}
+      <div role="status">{empty ? <EmptyState title={title} /> : null}</div>
+      {empty && show !== "" ? (
+        <button
+          type="button"
+          className="admin-linkish"
+          onClick={() => {
+            onShow("");
+            // This button goes away, so the filter it picked takes the focus.
+            document.querySelector<HTMLElement>(".admin-filter")?.focus();
+          }}
+        >
+          Show all {what}
+        </button>
+      ) : null}
+      {empty ? null : children}
+    </>
+  );
+}
+
+/** For an address whose record does not exist, with the way to its list. */
+export function RecordGone({
+  noun,
+  back,
+}: {
+  /** "packing slip" */
+  noun: string;
+  back: { label: string; to: View; onOpen: () => void };
+}) {
+  const name = noun.charAt(0).toUpperCase() + noun.slice(1);
+  return (
+    <>
+      <PageHeader title={`${name} not found`} back={back} />
+      <EmptyState title={`There is no such ${noun}`}>
+        The link may be cut short, or the {noun} may have been removed.
+      </EmptyState>
+    </>
   );
 }
 

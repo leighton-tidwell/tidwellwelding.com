@@ -106,7 +106,9 @@ describe("LineItemEditor — adding and removing work", () => {
   test("removing a line says which one went", async () => {
     const { user } = setup([LINE(), LINE({ key: "k2" })]);
     await user.click(row(1).getByRole("button", { name: /remove/i }));
-    expect(screen.getByText("Line 2 removed.")).toHaveRole("status");
+    expect(screen.getByText("Removed line 2: Ranch gate.")).toHaveRole(
+      "status",
+    );
   });
 
   test("Undo puts removed lines back where they were, the last one first", async () => {
@@ -121,13 +123,20 @@ describe("LineItemEditor — adding and removing work", () => {
     await user.click(row(1).getByRole("button", { name: /remove/i }));
     await user.click(row(1).getByRole("button", { name: /remove/i }));
     expect(shown()).toEqual(["First"]);
+    expect(
+      screen.getByText("Removed line 2: Third. 2 removed so far."),
+    ).toHaveRole("status");
     await user.click(undo());
     expect(shown()).toEqual(["First", "Third"]);
-    expect(screen.getByText("Line 2 is back.")).toHaveRole("status");
+    expect(screen.getByText("Line 2 is back. 1 left to undo.")).toHaveRole(
+      "status",
+    );
     await user.click(undo());
     expect(shown()).toEqual(["First", "Second", "Third"]);
     expect(screen.queryByRole("button", { name: "Undo remove" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Add line/ })).toHaveFocus();
+    expect(screen.getAllByRole("group")[1]).toContainElement(
+      document.activeElement as HTMLElement,
+    );
   });
 
   test("the only line has no Remove, so the invoice is never empty", () => {

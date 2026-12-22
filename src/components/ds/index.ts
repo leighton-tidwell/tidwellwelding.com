@@ -7,6 +7,7 @@ export type { IconName } from "./icon";
 export { default as Icon } from "./icon";
 export { default as Input } from "./input";
 export { default as MediaFrame } from "./media-frame";
+export { ReadOnlyField, ReadOnlyFields } from "./read-only";
 export type { SelectOption } from "./select";
 export { default as Select } from "./select";
 export { default as Tag } from "./tag";

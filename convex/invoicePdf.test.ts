@@ -600,6 +600,18 @@ describe("multiple pages", () => {
 });
 
 describe("edge cases", () => {
+  it("calls money paid over the total a credit, without a minus sign", async () => {
+    const bytes = await renderInvoicePdf({
+      ...REFERENCE,
+      lineItems: manyLines(1),
+      taxRateBasisPoints: 0,
+      paymentsCents: 7500,
+    });
+    const text = await extractText(bytes);
+    expect(text).toMatch(/CREDIT\s*\$25\.00/);
+    expect(text).not.toContain("BALANCE DUE");
+  });
+
   it("renders an invoice with no line items at all", async () => {
     const bytes = await renderInvoicePdf({ ...REFERENCE, lineItems: [] });
 

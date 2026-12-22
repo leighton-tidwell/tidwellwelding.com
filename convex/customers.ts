@@ -190,10 +190,11 @@ export const activeContacts = query({
 
 /** Everything the customer page shows, in one read. */
 export const get = query({
-  args: { token: v.string(), id: v.id("customers") },
+  args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAccess(ctx, args.token, "businesses.read");
-    const customer = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("customers", args.id);
+    const customer = id && (await ctx.db.get(id));
     if (!customer) return null;
 
     const contacts = await ctx.db

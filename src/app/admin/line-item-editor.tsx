@@ -95,7 +95,7 @@ export default function LineItemEditor({
   laborRate,
   reveal = 0,
 }: LineItemEditorProps) {
-  const { remove, addButton, note } = useRemovedLines(onChange);
+  const { remove, list, note } = useRemovedLines(onChange);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
     const key = lines[index]?.key;
@@ -125,7 +125,7 @@ export default function LineItemEditor({
   };
 
   return (
-    <div className="admin-lines">
+    <div className="admin-lines" ref={list}>
       {lines.map((line, index) => {
         const amount = lineAmountCentsOrNull(line);
         const problem = reveal > 0 ? lineProblem(line) : null;
@@ -136,6 +136,7 @@ export default function LineItemEditor({
           <div
             key={line.key}
             role="group"
+            tabIndex={-1}
             aria-label={`Line item ${index + 1}`}
             className="admin-line"
           >
@@ -202,7 +203,8 @@ export default function LineItemEditor({
         );
       })}
 
-      <span ref={addButton}>
+      {note}
+      <span>
         <Button
           variant="secondary"
           onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
@@ -210,7 +212,6 @@ export default function LineItemEditor({
           <Icon name="plus" /> Add line
         </Button>
       </span>
-      {note}
     </div>
   );
 }
