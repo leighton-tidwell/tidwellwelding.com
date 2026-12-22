@@ -101,6 +101,37 @@ async function entriesTouching(
   return crosses ? [before, ...inside] : inside;
 }
 
+/**
+ * Where a corrected entry really starts, or a refusal if it overlaps others.
+ * Punches carry seconds the timesheet doesn't show, so a start typed as the
+ * minute someone clocked out means "from that punch on", not an overlap.
+ */
+async function startClearOfOthers(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  startedAt: number,
+  endedAt: number,
+  self?: Id<"timeEntries">,
+): Promise<number> {
+  const minute = (ms: number) => Math.floor(ms / 60_000);
+  const others = (
+    await entriesTouching(ctx, userId, startedAt, endedAt)
+  ).filter((e) => e._id !== self);
+  const start = Math.max(
+    startedAt,
+    ...others.flatMap((e) =>
+      e.endedAt !== undefined && minute(e.endedAt) === minute(startedAt)
+        ? e.endedAt
+        : [],
+    ),
+  );
+  if (others.some((e) => e.endedAt === undefined || e.endedAt > start)) {
+    refuse("That would overlap time already recorded. Edit that instead.");
+  }
+  if (endedAt <= start) refuse("An entry has to end after it starts.");
+  return start;
+}
+
 async function approvalOf(
   ctx: Ctx,
   userId: Id<"adminUsers">,
@@ -598,21 +629,21 @@ export const jobHours = query({
     for (const e of entries) {
       byPerson.set(e.userId, [...(byPerson.get(e.userId) ?? []), e]);
     }
-    const minutesOf = (e: Doc<"timeEntries">) =>
-      ((e.endedAt ?? now) - e.startedAt) / 60_000;
     const people = [];
     for (const [userId, theirs] of byPerson) {
       if (!(await canReadTimeOf(ctx, access, userId))) continue;
+      const lines = theirs.map((e) => ({
+        _id: e._id,
+        startedAt: e.startedAt,
+        endedAt: e.endedAt ?? null,
+        minutes: Math.round(((e.endedAt ?? now) - e.startedAt) / 60_000),
+      }));
       people.push({
         userId,
         name: await personName(ctx, userId),
-        minutes: Math.round(theirs.reduce((sum, e) => sum + minutesOf(e), 0)),
-        entries: theirs.map((e) => ({
-          _id: e._id,
-          startedAt: e.startedAt,
-          endedAt: e.endedAt ?? null,
-          minutes: Math.round(minutesOf(e)),
-        })),
+        // The sum of the lines as shown, so a bill built from them adds up.
+        minutes: lines.reduce((sum, line) => sum + line.minutes, 0),
+        entries: lines,
       });
     }
     people.sort((a, b) => b.minutes - a.minutes);
@@ -702,7 +733,7 @@ async function personName(ctx: Ctx, userId: Id<"adminUsers">) {
 
 /** What a correction says about the work: "Shop time → TSWS-J-122126" when it moved
  * time, the one place when time was added or removed, undefined when only the
- * times changed (or it was a break). */
+ * times changed. */
 async function workLabel(
   ctx: Ctx,
   before: WorkSide | undefined,
@@ -714,7 +745,9 @@ async function workLabel(
     names.push(
       side.jobId
         ? ((await ctx.db.get(side.jobId))?.number ?? "a removed job")
-        : "Shop time",
+        : side.kind === "break"
+          ? "Break"
+          : "Shop time",
     );
   }
   return names.length ? names.join(" → ") : undefined;
@@ -777,22 +810,24 @@ export const addEntry = mutation({
     reason: v.string(),
   },
   returns: v.id("timeEntries"),
-  handler: async (ctx, { token, userId, startedAt, endedAt, work, reason }) => {
+  handler: async (ctx, { token, userId, endedAt, work, reason, ...typed }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     refuseOwnTime(access, userId);
     const why = requireReason(reason, "the time is being added");
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
-    requireSpan(startedAt, endedAt);
-    if (endedAt - startedAt > MAX_ADDED_MS) {
+    requireSpan(typed.startedAt, endedAt);
+    if (endedAt - typed.startedAt > MAX_ADDED_MS) {
       refuse("One entry can be 24 hours at most. Add each day on its own.");
     }
-    for (const t of [startedAt, endedAt - 1]) {
+    for (const t of [typed.startedAt, endedAt - 1]) {
       await assertWeekOpen(ctx, userId, t);
     }
-    const clash = await entriesTouching(ctx, userId, startedAt, endedAt);
-    if (clash.length) {
-      refuse("That would overlap time already recorded. Edit that instead.");
-    }
+    const startedAt = await startClearOfOthers(
+      ctx,
+      userId,
+      typed.startedAt,
+      endedAt,
+    );
     if (work.kind === "job") await assertHasBeenOnJob(ctx, userId, work.jobId);
 
     const shiftId = await ctx.db.insert("shifts", {
@@ -848,13 +883,23 @@ export const removeEntry = mutation({
       before: {
         startedAt: entry.startedAt,
         endedAt: entry.endedAt,
-        ...(entry.kind === "break"
-          ? {}
-          : { kind: entry.kind, jobId: entry.jobId }),
+        kind: entry.kind,
+        jobId: entry.jobId,
       },
       at: Date.now(),
     });
+    const was = await ctx.db.get(entry.shiftId);
     await fitShiftToEntries(ctx, entry.shiftId);
+    const now = await ctx.db.get(entry.shiftId);
+    // A punch's location goes with the punch: the shift's new edge isn't it.
+    if (was && now) {
+      await ctx.db.patch(now._id, {
+        ...(now.startedAt === was.startedAt
+          ? {}
+          : { clockInLocation: undefined }),
+        ...(now.endedAt === was.endedAt ? {} : { clockOutLocation: undefined }),
+      });
+    }
     return null;
   },
 });
@@ -870,13 +915,10 @@ export const editEntry = mutation({
     reason: v.string(),
   },
   returns: v.null(),
-  handler: async (
-    ctx,
-    { token, entryId, startedAt, endedAt, work, reason },
-  ) => {
+  handler: async (ctx, { token, entryId, endedAt, work, reason, ...typed }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     const why = requireReason(reason, "the time is changing");
-    requireSpan(startedAt, endedAt);
+    requireSpan(typed.startedAt, endedAt);
     const entry = await ctx.db.get(entryId);
     if (!entry) refuse("That entry no longer exists.");
     refuseOwnTime(access, entry.userId);
@@ -884,18 +926,16 @@ export const editEntry = mutation({
       refuse("That entry is still running. Close the shift instead.");
     }
     // Both the week it was in and the week it moves to must be open.
-    for (const t of [entry.startedAt, startedAt, endedAt - 1]) {
+    for (const t of [entry.startedAt, typed.startedAt, endedAt - 1]) {
       await assertWeekOpen(ctx, entry.userId, t);
     }
-    const neighbours = await entriesTouching(
+    const startedAt = await startClearOfOthers(
       ctx,
       entry.userId,
-      startedAt,
+      typed.startedAt,
       endedAt,
+      entry._id,
     );
-    if (neighbours.some((e) => e._id !== entry._id)) {
-      refuse("That would overlap another entry. Edit that one first.");
-    }
     if (work && entry.kind === "break") refuse("A break stays a break.");
     if (work?.kind === "job") {
       await assertHasBeenOnJob(ctx, entry.userId, work.jobId);

@@ -529,12 +529,15 @@ export default defineSchema({
     // kind and jobId are set when a correction moved the time between shop
     // time and a job, or between jobs.
     // An entry added by hand has no before; a removed one has no after, and
-    // its entryId names a row that is gone.
+    // its entryId names a row that is gone. Only removal can touch a break's
+    // kind: a break never becomes work.
     before: v.optional(
       v.object({
         startedAt: v.number(),
         endedAt: v.optional(v.number()),
-        kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+        kind: v.optional(
+          v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+        ),
         jobId: v.optional(v.id("jobs")),
       }),
     ),

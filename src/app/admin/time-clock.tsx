@@ -50,6 +50,12 @@ const dayTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
+/** A stretch's end: just the time, or the day too when it ran past midnight. */
+function endTime(startedAt: number, endedAt: number): string {
+  const day = (ms: number) => toLocalInput(ms).slice(0, 10);
+  return (day(startedAt) === day(endedAt) ? clock : dayTime).format(endedAt);
+}
+
 function hoursAndMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -481,7 +487,9 @@ function PersonWeek({
             <li key={shift._id} className="time-entry">
               <span>
                 {dayTime.format(shift.startedAt)} –{" "}
-                {shift.endedAt ? clock.format(shift.endedAt) : "still open"}
+                {shift.endedAt
+                  ? endTime(shift.startedAt, shift.endedAt)
+                  : "still open"}
               </span>
               {canEdit && !shift.endedAt && !locked ? (
                 <CloseShift
@@ -534,7 +542,9 @@ function PersonWeek({
                     ) : null}
                     <span className="time-entry__when">
                       {dayTime.format(entry.startedAt)} –{" "}
-                      {entry.endedAt ? clock.format(entry.endedAt) : "now"}
+                      {entry.endedAt
+                        ? endTime(entry.startedAt, entry.endedAt)
+                        : "now"}
                     </span>
                   </span>
                   {canEdit && !locked && entry.endedAt ? (
@@ -653,7 +663,7 @@ function PersonWeek({
 /** One line of the trail: what changed, on which work, why, and who did it. */
 function Correction({ edit }: { edit: Week["edits"][number] }) {
   const span = (side: NonNullable<typeof edit.before>) =>
-    `${dayTime.format(side.startedAt)} – ${side.endedAt ? clock.format(side.endedAt) : "…"}`;
+    `${dayTime.format(side.startedAt)} – ${side.endedAt ? endTime(side.startedAt, side.endedAt) : "…"}`;
   const { before, after } = edit;
   const what =
     before && after ? "Changed" : after ? "Added" : before ? "Removed" : "";
@@ -787,6 +797,7 @@ function CorrectTime({
     api.timeClock.jobsOf,
     isBreak ? "skip" : { token, userId },
   );
+  const loading = !isBreak && jobs === undefined;
   // "" is shop time, otherwise a job's id. Breaks stay breaks.
   const [workedOn, setWorkedOn] = useState<string>(entry?.jobId ?? "");
   // A new entry starts blank: a made-up time is too easy to save by mistake.
@@ -820,8 +831,15 @@ function CorrectTime({
   };
 
   const save = async () => {
-    const startedAt = fromLocalInput(start);
-    const endedAt = fromLocalInput(end);
+    // The boxes hold whole minutes. One left alone keeps the punch's seconds.
+    const startedAt =
+      entry && start === toLocalInput(entry.startedAt)
+        ? entry.startedAt
+        : fromLocalInput(start);
+    const endedAt =
+      entry?.endedAt && end === toLocalInput(entry.endedAt)
+        ? entry.endedAt
+        : fromLocalInput(end);
     const ready = dates.ready([
       { id: "entry-start", problem: startProblem },
       { id: "entry-end", problem: endProblem },
@@ -847,13 +865,17 @@ function CorrectTime({
       {isBreak ? null : (
         <Select
           label="Worked on"
-          options={[
-            { value: "", label: "Shop time" },
-            ...(jobs ?? []).map((j) => ({
-              value: j._id,
-              label: `${j.number} · ${j.title}`,
-            })),
-          ]}
+          options={
+            jobs
+              ? [
+                  { value: "", label: "Shop time" },
+                  ...jobs.map((j) => ({
+                    value: j._id,
+                    label: `${j.number} · ${j.title}`,
+                  })),
+                ]
+              : [{ value: workedOn, label: "Loading jobs…" }]
+          }
           value={workedOn}
           onChange={setWorkedOn}
           hint="Lists the jobs this person has been on. Add them to a job's crew first to put time on it."
@@ -887,7 +909,11 @@ function CorrectTime({
         hint="Kept with the timesheet, with your name and the time."
       />
       <div className="admin-actions">
-        <Button size="sm" disabled={busy || !reason.trim()} onClick={save}>
+        <Button
+          size="sm"
+          disabled={busy || loading || !reason.trim()}
+          onClick={save}
+        >
           {entry ? "Save correction" : "Add hours"}
         </Button>
         {entry ? (
@@ -902,7 +928,7 @@ function CorrectTime({
             Remove entry
           </Button>
         ) : null}
-        <Button size="sm" variant="quiet" onClick={onDone}>
+        <Button size="sm" variant="quiet" disabled={busy} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -1040,7 +1066,7 @@ export function JobHours({
                     <li key={e._id}>
                       <span>
                         {dayTime.format(e.startedAt)} –{" "}
-                        {e.endedAt ? clock.format(e.endedAt) : "now"}
+                        {e.endedAt ? endTime(e.startedAt, e.endedAt) : "now"}
                       </span>
                       <span>{hoursAndMinutes(e.minutes)}</span>
                     </li>

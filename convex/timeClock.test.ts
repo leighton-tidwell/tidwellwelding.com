@@ -1425,6 +1425,92 @@ describe("time on a job", () => {
     expect(edit.after).toBeUndefined();
   });
 
+  test("time typed from the minute someone clocked out starts at that punch", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    const out = WEEK + 9 * HOUR + 37_000;
+    at(out);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 12 * HOUR);
+    const added = await t.mutation(api.timeClock.addEntry, {
+      token: hr.token,
+      userId: eli.id,
+      startedAt: WEEK + 9 * HOUR,
+      endedAt: WEEK + 10 * HOUR,
+      work: { kind: "shop" },
+      reason: "Stayed late",
+    });
+    const startOfAdded = async () =>
+      (await sheetOf(t, hr, eli)).entries.find((e) => e._id === added)
+        ?.startedAt;
+    expect(await startOfAdded()).toBe(out);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      entryId: added,
+      startedAt: WEEK + 9 * HOUR,
+      endedAt: WEEK + 11 * HOUR,
+      reason: "Stayed later",
+    });
+    expect(await startOfAdded()).toBe(out);
+  });
+
+  test("a person's hours on a job are the sum of the lines shown", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    at(WEEK + 20 * HOUR);
+    await signInAgain(t, hr);
+    // Two stretches of 10.5 minutes: each shows as 11.
+    for (const hour of [8, 10]) {
+      await t.mutation(api.timeClock.addEntry, {
+        token: hr.token,
+        userId: eli.id,
+        startedAt: WEEK + hour * HOUR,
+        endedAt: WEEK + hour * HOUR + 10.5 * 60_000,
+        work: { kind: "job", jobId },
+        reason: "Phone was dead",
+      });
+    }
+    const hours = await t.query(api.timeClock.jobHours, {
+      token: hr.token,
+      jobId,
+    });
+    expect(first(hours.people).entries.map((e) => e.minutes)).toEqual([11, 11]);
+    expect(first(hours.people).minutes).toBe(22);
+    expect(hours.totalMinutes).toBe(22);
+  });
+
+  test("removing the end of a shift drops that punch's location and names a removed break", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const location = { ok: true as const, lat: 33, lng: -84, accuracyM: 5 };
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, location });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.switchTo, {
+      token: eli.token,
+      kind: "break",
+    });
+    at(WEEK + 10 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token, location });
+    const rest = (await sheetOf(t, hr, eli)).entries.find(
+      (e) => e.kind === "break",
+    );
+    if (!rest) throw new Error("no break recorded");
+    await t.mutation(api.timeClock.removeEntry, {
+      token: hr.token,
+      entryId: rest._id,
+      reason: "Left, not on break",
+    });
+    const sheet = await sheetOf(t, hr, eli);
+    expect(first(sheet.shifts)).toMatchObject({
+      endedAt: WEEK + 9 * HOUR,
+      clockInLocation: location,
+      clockOutLocation: null,
+    });
+    expect(first(sheet.edits).work).toBe("Break");
+  });
+
   test("HR can't put time on a job the person wasn't on at the time", async () => {
     const t = setup();
     const { eli, ana, hr } = await crew(t);
