@@ -37,9 +37,12 @@ const dark = process.env.SCHEME === "dark";
 const clicks = (process.env.CLICK || "").split("|").filter(Boolean);
 const target = (page, step) =>
   step.startsWith("/") && step.endsWith("/")
-    ? page.getByRole("button", { name: new RegExp(step.slice(1, -1)) })
+    ? page
+        .getByRole("link", { name: new RegExp(step.slice(1, -1)) })
+        .or(page.getByRole("button", { name: new RegExp(step.slice(1, -1)) }))
     : page
-        .getByRole("button", { name: step, exact: true })
+        .getByRole("link", { name: step, exact: true })
+        .or(page.getByRole("button", { name: step, exact: true }))
         .or(page.getByText(step, { exact: true }));
 
 const serving = () =>

@@ -46,6 +46,16 @@ The structure:
   list, and each step must not be saved. A line with a price needs a
   description, and a quantity cannot be negative; the box says so when Save or
   Download is pressed.
+- **Links** (`links.tsx`). Every screen has its own address, so a link can be
+  copied, sent, or opened in a new tab: `screen` names it, `id` is the open
+  record or person, `show` is the filter picked in a list, and `week` is the
+  Monday of a week on Time. For example,
+  `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
+  real links (`ScreenLink`). A link shows nothing by itself: the reader signs
+  in first, and the server checks every record. A link to a section the
+  account can't open shows its opening screen instead. The parameters are read
+  and written with nuqs, without its hooks: they add history entries of their
+  own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
   browser's history, so Back goes to the last screen and not out to the public
   site. The new screen's heading takes the focus and names the tab. An open
@@ -55,12 +65,13 @@ The structure:
   section, the console shows the opening screen instead. A record the account
   can no longer read shows the load error.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer and contact forms, the time clock's add, fix and close shift
-  forms, the job page's reason for taking someone off, and the name on the
-  People screen, new or changed, ask before the nav, Back, Sign out or closing
+  customer and contact forms, a status picked but not updated, the time
+  clock's add, fix and close shift forms, the job page's reason for taking
+  someone off, and the People screen's invite, name, role, supervisor and
+  override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. Approving a week asks too, if something
-  was typed in one of those forms. The other People forms, the pay rate boxes
-  and the reopen reason do not ask.
+  was typed in one of those forms. The pay rate boxes and the reopen reason
+  do not ask. Archiving a record with unsaved edits asks as well.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
@@ -136,7 +147,7 @@ onto the marketing pages.
   the page behind is inert while it is open.
 - **Desktop:** the same element is a full-height sidebar.
 
-There is one nav element, not two, so each section is a single button for
+There is one nav element, not two, so each section is a single link for
 screen readers and for the e2e suite. The current section has
 `aria-current="page"` and a short accent bar at the rail's edge.
 
@@ -147,8 +158,9 @@ screen readers and for the e2e suite. The current section has
    section only when the viewer holds all of them. Hiding is a convenience:
    the server checks every call through `requireAccess` regardless. Add the
    role's expected sections to `nav.test.ts`.
-2. In `admin-console.tsx`, add the screen's views to `View`, map them in
-   `SECTION_OF`, and give the section its landing view in `HOME_OF`.
+2. In `admin-console.tsx`, add the screen to the sections it shows. In
+   `links.tsx`, add its views to `View` and map them in `SECTION_OF`, which
+   gives them an address. Then give the section its landing view in `HOME_OF`.
 3. Build the screen from these pieces:
    - `PageHeader`: a title, a meta line, and an optional back link and aside.
    - `TitleBlock` for a record's particulars.
@@ -183,7 +195,8 @@ never says "you".
   cents. The cents shrink only in big figures, so nothing drops under 13px.
 - Statuses in progress are small squared tags. A sent invoice past its due
   date reads "overdue" in the accent. Paid and void are stamps, and void
-  records stay in their lists, struck through.
+  invoices are struck through. A void or archived record is off the list and
+  out of its figures until its own filter is picked.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
   in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
   a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1
@@ -192,6 +205,7 @@ never says "you".
 ## Screenshots
 
 `make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
-(buttons to press, in order, by accessible name; `/.../` is a regex) to reach
-a console view that has no URL of its own. It reuses one signed-in session, so
+(links or buttons to press, in order, by accessible name; `/.../` is a regex).
+A console view can also be opened by its own address, for example
+`URL="/admin?screen=quotes"`. It reuses one signed-in session, so
 a batch of shots does not trip the login rate limit.
