@@ -436,3 +436,18 @@ test("the router hears of Back once the screen has changed, and not while it ask
   expect(heard).toEqual(["jobs"]);
   window.removeEventListener("popstate", router);
 });
+
+test("leaving during a save of typing already undone says it is still being sent", () => {
+  render(<Questions />);
+  const { result, rerender } = renderHook(
+    ({ same }) => useUnsavedChanges({ same }),
+    { initialProps: { same: false } },
+  );
+  act(() => result.current.markEdited());
+  rerender({ same: true });
+  act(() => void result.current.sendEdits(pendingSave().save));
+  act(() => leaveSafely(() => {}));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still being sent/,
+  );
+});

@@ -14,11 +14,13 @@ import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
-import { hasUnsaved } from "./unsaved-changes";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 /** What each query answers, by function name; anything else stays loading. */
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
+  /** Every change sent, by function name. */
+  sent: [] as [string, Record<string, unknown>][],
   /** How the server takes a change. */
   answer: async () => {},
 }));
@@ -26,13 +28,19 @@ const h = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0]) =>
     h.data[getFunctionName(fn)],
-  useMutation: () => () => h.answer(),
+  useMutation:
+    (fn: Parameters<typeof getFunctionName>[0]) =>
+    (args: Record<string, unknown>) => {
+      h.sent.push([getFunctionName(fn), args]);
+      return h.answer();
+    },
   useAction: () => async () => {},
 }));
 
 afterEach(() => {
   cleanup();
   h.answer = async () => {};
+  h.sent = [];
 });
 
 const nothing = () => {};
@@ -517,3 +525,115 @@ test("what was said about a status goes once somebody else changes it", async ()
   rerender(invoice({ status: "paid", standing: "paid" }));
   expect(screen.queryByText("Status is now Sent.")).toBeNull();
 });
+
+test("a saved invoice left open shows a later change, and does not save over it", async () => {
+  const line = { qty: 1, unit: "ea", description: "Weld", taxable: false };
+  const { rerender } = render(
+    invoice({ lineItems: [{ ...line, rateCents: 1000 }] }),
+  );
+  const price = () => screen.getByLabelText(/^(Rate|Price)/);
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+  fireEvent.change(price(), { target: { value: "20.00" } });
+  await save();
+  rerender(invoice({ lineItems: [{ ...line, rateCents: 2000 }] }));
+  rerender(invoice({ lineItems: [{ ...line, rateCents: 3000 }] }));
+  expect(price()).toHaveValue("30.00");
+  fireEvent.change(screen.getByLabelText(/^Customer PO/), {
+    target: { value: "PO-1" },
+  });
+  await save();
+  expect(h.sent.at(-1)?.[1]).toMatchObject({
+    customerPo: "PO-1",
+    lineItems: [{ rateCents: 3000 }],
+  });
+});
+
+test("what is typed on an invoice while it saves stays in its box", async () => {
+  let done = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      done = resolve;
+    });
+  const { rerender } = render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po, { target: { value: "PO-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  fireEvent.change(po, { target: { value: "PO-12" } });
+  rerender(invoice({ customerPo: "PO-1" }));
+  await act(async () => done());
+  expect(po).toHaveValue("PO-12");
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("leaving while a status is being sent does not call it unsaved", () => {
+  h.answer = () => new Promise(() => {});
+  render(
+    <>
+      {invoice({})}
+      <Questions />
+    </>,
+  );
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  act(() => leaveSafely(nothing));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still being sent/,
+  );
+});
+
+test.each([
+  ["keeps", "p1", null],
+  ["does not remove", "p2", "p1"],
+])(
+  "saving a contact %s the billing contact somebody else picked meanwhile",
+  async (_, picked, before) => {
+    const page = (billingContactId: string | null, title: string) => {
+      h.data = {
+        "customers:get": {
+          customer: {
+            _id: "c1",
+            kind: "company",
+            name: "Example Mill",
+            billingContactId,
+          },
+          contacts: [{ _id: "p1", name: "Jo Reyes", title, active: true }],
+          history: [],
+        },
+      };
+      return (
+        <CustomerDetail
+          token="t"
+          id={"c1" as Id<"customers">}
+          canEdit
+          onBack={nothing}
+          onOpenJob={nothing}
+          onOpenQuote={nothing}
+          onOpenInvoice={nothing}
+          onOpenSlip={nothing}
+        />
+      );
+    };
+    const { rerender } = render(page(before, "Buyer"));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+    const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+    if (before) fireEvent.click(form.getByRole("checkbox"));
+    fireEvent.change(form.getByLabelText(/^(Contact|Full) name|^Name/), {
+      target: { value: "Jo Reyes-Lane" },
+    });
+    rerender(page(picked, "Foreman"));
+    await act(async () => {
+      fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+    });
+    expect(h.sent).toEqual([
+      [
+        "customers:updateContact",
+        { token: "t", id: "p1", name: "Jo Reyes-Lane" },
+      ],
+    ]);
+  },
+);

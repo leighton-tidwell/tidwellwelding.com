@@ -34,7 +34,7 @@ import LineItemEditor, {
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
-import { sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
@@ -239,7 +239,8 @@ export default function DocumentEditor({
         ...(picked === null ? {} : { date: picked }),
       }),
     );
-  }, [sendEdits, save, editorLines, customerPo, edits.notes, day, dateChanged]);
+    setTyped((now) => changedSince(now, edits));
+  }, [sendEdits, save, editorLines, customerPo, edits, day, dateChanged]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
 
@@ -398,7 +399,7 @@ export default function DocumentEditor({
                     setNews({ text: "", about: "" });
                     const done = await run(async () => {
                       if (saveFirst) await saveForm();
-                      await status.set(nextStatus);
+                      await pick.sendEdits(() => status.set(nextStatus));
                     }, "The status was not changed. Try again.");
                     if (!done) {
                       // The old one, picked meanwhile, is still what is stored.

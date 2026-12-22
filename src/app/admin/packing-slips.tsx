@@ -26,7 +26,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type SlipLine = {
@@ -298,16 +298,16 @@ export function PackingSlipEditor({
   const generatePdf = useAction(api.packingSlipPdfAction.generate);
   const makeInvoice = useMutation(api.invoices.createFromPackingSlip);
 
-  // Seeded from the server once, then local until saved, like the invoice.
-  const [edit, setEdit] = useState<Form | null>(null);
+  // Each box shows the saved value until somebody types, like the invoice.
+  const [typed, setTyped] = useState<Partial<Form>>({});
   const { saved, markEdited, sendEdits, dropEdits } = useUnsavedChanges({
-    same: !!edit && !!slip && matches(edit, slip),
+    same: !!slip && matches({ ...formFrom(slip), ...typed }, slip),
   });
   const { busy, error, run } = useWork();
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
-  const form = (archived ? null : edit) ?? (slip ? formFrom(slip) : null);
+  const form = slip ? { ...formFrom(slip), ...(archived ? {} : typed) } : null;
 
   // The ship date is checked once it is changed. One saved before the rules
   // existed is left alone and not sent, so it cannot block the rest.
@@ -331,10 +331,7 @@ export function PackingSlipEditor({
   // two quick presses both count.
   const change = (next: (form: Form) => Partial<Form>) => {
     if (!slip) return;
-    setEdit((now) => {
-      const form = now ?? formFrom(slip);
-      return { ...form, ...next(form) };
-    });
+    setTyped((now) => ({ ...now, ...next({ ...formFrom(slip), ...now }) }));
     markEdited();
   };
   const set = (patch: Partial<Form>) => change(() => patch);
@@ -371,7 +368,8 @@ export function PackingSlipEditor({
         lineItems: savedLines(form.lines),
       }),
     );
-  }, [sendEdits, form, slip, update, token, id, shipDateChanged]);
+    setTyped((now) => changedSince(now, typed));
+  }, [sendEdits, form, typed, slip, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
     if (canEdit && !archived) await save();
@@ -407,7 +405,7 @@ export function PackingSlipEditor({
         archived={archived}
         canArchive={canEdit}
         onDiscard={() => {
-          setEdit(null);
+          setTyped({});
           dropEdits();
         }}
         back={back}

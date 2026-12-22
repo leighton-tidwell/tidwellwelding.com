@@ -43,7 +43,12 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  changedSince,
+  leaveSafely,
+  sameForm,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
@@ -573,14 +578,7 @@ function DetailsCard({
     setSaid("");
     await run(async () => {
       await sendEdits(() => update({ token, id: customer._id, ...edits }));
-      // Drops only what was sent. A box typed in meanwhile keeps its text.
-      setEdits((now) =>
-        Object.fromEntries(
-          Object.entries(now).filter(
-            ([key, value]) => edits[key as keyof typeof stored] !== value,
-          ),
-        ),
-      );
+      setEdits((now) => changedSince(now, edits));
       setSaid("Details saved.");
     }, "The details were not saved. Try again.");
   };
@@ -947,7 +945,10 @@ function ContactEditor({
     phone: formatPhone(contact.phone ?? ""),
   }));
   const [form, setForm] = useState(initial);
-  const wasBilling = customer.billingContactId === contact._id;
+  const isBilling = customer.billingContactId === contact._id;
+  // As it was when the form opened, like the boxes. Somebody else changing it
+  // meanwhile is not a change made here.
+  const [wasBilling] = useState(isBilling);
   const [billing, setBillingBox] = useState(wasBilling);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
@@ -962,8 +963,14 @@ function ContactEditor({
     if (!gate.ready([nameCheck])) return;
     await run(async () => {
       await sendEdits(async () => {
-        await update({ token, id: contact._id, ...form });
-        if (billing !== wasBilling) {
+        // Only the boxes changed here, so it can't undo what somebody else saved.
+        await update({
+          token,
+          id: contact._id,
+          ...changedSince(form, initial),
+        });
+        // Taking the tick off must not remove somebody else picked meanwhile.
+        if (billing !== wasBilling && (billing || isBilling)) {
           await setBilling({
             token,
             customerId: customer._id,

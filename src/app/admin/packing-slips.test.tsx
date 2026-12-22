@@ -10,11 +10,14 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { hasUnsaved } from "./unsaved-changes";
 
-const h = vi.hoisted(() => ({ slip: {} as object }));
+const h = vi.hoisted(() => ({
+  slip: {} as object,
+  update: vi.fn(async (_: object) => {}),
+}));
 
 vi.mock("convex/react", () => ({
   useQuery: () => h.slip,
-  useMutation: () => vi.fn(),
+  useMutation: () => h.update,
   useAction: () => vi.fn(),
 }));
 
@@ -24,6 +27,7 @@ const SLIP = {
   _id: "s1",
   number: "TSWS-PS-010127",
   customerName: "Example Mill",
+  shipToName: "Example Mill",
   shippedAt: Date.UTC(2027, 0, 1, 18),
   lineItems: [],
 };
@@ -153,4 +157,29 @@ test("adding a blank line to a slip, or undoing a change, leaves nothing unsaved
   fireEvent.change(po, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
   expect(hasUnsaved()).toBe(false);
+});
+
+test("a saved slip left open shows a later change, and does not save over it", async () => {
+  const { rerender } = open(null, {});
+  const stored = (over: object) => {
+    h.slip = { ...SLIP, invoice: null, ...over };
+    rerender(editor({}));
+  };
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  const po = () => screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po(), { target: { value: "PO-2" } });
+  await save();
+  stored({ customerPo: "PO-2" });
+  stored({ customerPo: "PO-3" });
+  expect(po()).toHaveValue("PO-3");
+  fireEvent.change(screen.getByLabelText(/^Tracking/), {
+    target: { value: "T-1" },
+  });
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    expect.objectContaining({ customerPo: "PO-3", tracking: "T-1" }),
+  );
 });

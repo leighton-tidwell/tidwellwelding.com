@@ -225,6 +225,18 @@ export function sameForm<T extends Record<string, string | boolean>>(
   return Object.keys(b).every((key) => text(a[key]) === text(b[key]));
 }
 
+/** The boxes that differ from an earlier copy of the form. After a save, with
+ * what was sent as that copy, only what was typed meanwhile is left. The other
+ * boxes show the stored value again, so a later save can't put back what
+ * somebody else has changed since. */
+export function changedSince<T extends object>(now: T, then: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(now).filter(
+      ([key, value]) => then[key as keyof T] !== value,
+    ),
+  ) as Partial<T>;
+}
+
 /**
  * Tracks whether a form matches what is stored. Call `markEdited` on every
  * change, and save inside `sendEdits`: if something is typed while that runs,
@@ -271,7 +283,7 @@ export function useUnsavedChanges({
     async <T>(save: () => Promise<T>): Promise<T> => {
       const at = edits.current;
       running.current += 1;
-      if (unsaved.has(form)) sending.add(form);
+      sending.add(form);
       setSends(running.current);
       try {
         const result = await save();

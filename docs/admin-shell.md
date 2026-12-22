@@ -133,6 +133,10 @@ The structure:
   When the first click opens a screen with another button in the same spot, the
   second click is dropped, up to a second later. A button marked
   `data-harmless` is let through: it only opens something, or it has an undo.
+- **After a save** the boxes of a quote, invoice, packing slip or customer show
+  what is stored (`changedSince`), except one typed in while it ran. A page left
+  open shows somebody else's later change and does not save over it. Editing a
+  contact sends only the boxes that were changed.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left.
