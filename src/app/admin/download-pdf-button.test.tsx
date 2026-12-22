@@ -84,6 +84,34 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
   });
 });
 
+describe("DownloadPdfButton — when the form still has a problem", () => {
+  test("does no work while the check before it says no", async () => {
+    const generate = vi.fn(() => Promise.resolve("blob:fake-url"));
+    let ready = false;
+    const before = vi.fn(() => ready);
+    const user = userEvent.setup();
+    render(
+      <DownloadPdfButton
+        generate={generate}
+        filename="INV-1.pdf"
+        before={before}
+      />,
+    );
+
+    const button = screen.getByRole("button");
+    await user.click(button);
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(generate).not.toHaveBeenCalled();
+    // Still pressable: fixing the date and trying again must work.
+    expect(button).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("");
+
+    ready = true;
+    await user.click(button);
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("DownloadPdfButton — telling the owner what is happening", () => {
   test("shows building copy and a spinner while it works", async () => {
     const gate = deferred<string>();
@@ -187,13 +215,13 @@ describe("DownloadPdfButton — delivering the file", () => {
     render(
       <DownloadPdfButton
         generate={() => Promise.resolve("blob:fake-url")}
-        filename="TSWS-082626.pdf"
+        filename="TSWS-091426.pdf"
       />,
     );
 
     await user.click(screen.getByRole("button"));
 
-    await waitFor(() => expect(clicks).toEqual(["TSWS-082626.pdf"]));
+    await waitFor(() => expect(clicks).toEqual(["TSWS-091426.pdf"]));
     vi.restoreAllMocks();
   });
 });

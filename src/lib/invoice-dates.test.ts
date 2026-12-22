@@ -40,4 +40,20 @@ describe("invoice date fields", () => {
     expect(fromDateInputValue("")).toBeNull();
     expect(fromDateInputValue("not-a-date")).toBeNull();
   });
+
+  // A date box sends "0005-03-14" when someone types 5 for the year. Saving
+  // that put a first-century date on an invoice.
+  it.each(["0005-03-14", "0099-12-31", "1999-12-31", "2101-01-01"])(
+    "rejects %s, a year the shop could not mean",
+    (value) => {
+      expect(fromDateInputValue(value)).toBeNull();
+    },
+  );
+
+  it.each(["2027-02-31", "2027-13-01", "2027-02-29"])(
+    "rejects %s, a day that is not on the calendar",
+    (value) => {
+      expect(fromDateInputValue(value)).toBeNull();
+    },
+  );
 });
