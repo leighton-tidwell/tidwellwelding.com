@@ -2286,7 +2286,7 @@
 .time-entries,
 .time-edits ul,
 .time-rates ul,
-.time-job-hours {
+.time-job-hours ul {
   display: grid;
   margin: 0;
   padding: 0;
@@ -2296,7 +2296,8 @@
 .time-entry,
 .time-edits li,
 .time-rates li,
-.time-job-hours li {
+.time-job-hours li,
+.time-job-hours summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2368,15 +2369,108 @@
   gap: var(--adm-space-2);
 }
 
-.time-job-hours li {
-  justify-content: space-between;
+/* A question to answer, so it reads as a sentence and not as a label. */
+.adm .time-edit--ask .adm-subhead {
+  margin-top: 0;
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-body);
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--adm-ink);
 }
 
+.time-entry__length {
+  white-space: nowrap;
+}
+
+/* Away from Save, so neither is hit for the other. */
+.time-edit__remove {
+  margin-left: auto;
+}
+
+/* On a phone the label sits over the times and Edit stays on the right. A
+ * person's marks drop below the name, so the name is never cut to a sliver. */
+@media (max-width: 639.98px) {
+  .time-entry--line {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+
+  .time-entry--line > .time-entry__kind {
+    justify-self: start;
+  }
+
+  .time-entry--line > .time-entry__what {
+    grid-row: 2;
+  }
+
+  .time-entry--line > :nth-child(3) {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .admin-list--time .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-list--time .admin-row__meta {
+    white-space: normal;
+  }
+
+  .admin-list--time .admin-row__marks {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* A correction reads top down, a line each: what changed, why, then who. */
+.time-edits .time-edits__what,
+.time-edits .time-edits__why,
+.time-edits .time-edits__who {
+  flex: 1 1 100%;
+}
+
+.time-edits .time-edits__what {
+  color: var(--adm-ink);
+}
+
+.time-edits .time-edits__who {
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours summary {
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
+.time-job-hours__chev {
+  color: var(--adm-ink-3);
+}
+
+.time-job-hours details[open] .time-job-hours__chev {
+  transform: rotate(90deg);
+}
+
+.time-job-hours summary > :last-child,
+.time-job-hours li > :last-child {
+  margin-left: auto;
+}
+
+.time-job-hours li {
+  padding-left: var(--adm-space-5);
+}
+
 /* The total's rule is the one heavier line, over the softer row rules. */
-.time-job-hours li.time-job-hours__total {
+.time-job-hours__total {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: var(--adm-space-3);
+  border-top: var(--adm-hairline) solid var(--adm-rule);
+  font-size: var(--adm-text-small);
   font-weight: var(--adm-weight-medium);
-  border-top-color: var(--adm-rule);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Time states, in the shell's status-mark style. On the clock reads as

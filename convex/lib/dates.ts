@@ -78,6 +78,14 @@ export const dayInput = z
     error: YEAR_RANGE,
   });
 
+/** False for the hour the clocks skip in spring: no Granbury clock reads it. */
+function isOnTheClock(value: string): boolean {
+  const parts = partsOf(value, DAY_TIME);
+  if (!parts) return false;
+  const wall = shopWallTime(shopInstant(...parts));
+  return wall.hour === parts[3] && wall.minute === parts[4];
+}
+
 /** What `<input type="datetime-local">` sends, held to the same rules. */
 export const dayTimeInput = z
   .string()
@@ -87,6 +95,10 @@ export const dayTimeInput = z
   })
   .refine((value) => inYears(Number(value.slice(0, 4))), {
     error: YEAR_RANGE,
+    abort: true,
+  })
+  .refine(isOnTheClock, {
+    error: "The clocks skip that hour in spring. Enter a time before or after.",
   });
 
 /**

@@ -10,6 +10,7 @@ test.describe.configure({ timeout: 90_000 });
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
@@ -120,6 +121,15 @@ async function startCompanyJob(page: Page, company: string, title: string) {
   await expect(page.locator("h1.admin-title")).toContainText(title, {
     timeout: 15_000,
   });
+}
+
+/** Save the open document and wait until it is stored. The totals on screen
+ * change while typing, so seeing one does not mean the save has finished. */
+async function saveChanges(page: Page) {
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("button", { name: "Saved", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
 }
 
 const priceLineOne = async (page: Page) => {
@@ -357,7 +367,7 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Qty").fill("1");
     await row.getByLabel("Description of work / materials").fill("Gate work");
     await row.getByLabel("Rate").fill("100.00");
-    await page.getByRole("button", { name: "Save changes" }).click();
+    await saveChanges(page);
 
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
 
@@ -517,10 +527,8 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Qty").fill("1");
     await row.getByLabel("Description of work / materials").fill("Gate");
     await row.getByLabel("Rate").fill("1000.00");
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("$1,082.50").first()).toBeVisible({
-      timeout: 20_000,
-    });
+    await saveChanges(page);
+    await expect(page.getByText("$1,082.50").first()).toBeVisible();
 
     // The customer page rolls it up.
     await page.getByRole("button", { name: "Customers" }).click();
@@ -1042,7 +1050,9 @@ test.describe("jobs", () => {
       .getByLabel("Person", { exact: true })
       .selectOption({ label: name });
     await page.getByRole("button", { name: "Start job" }).click();
-    await page.getByRole("button", { name: "Edit job" }).click();
+    // By keyboard: "Edit job" can land where "Start job" was, and a second
+    // click this fast is what the double-click guard drops.
+    await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
     // Month and day but no year, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
@@ -1056,6 +1066,95 @@ test.describe("jobs", () => {
     await expect(due).toHaveAttribute("aria-invalid", "true");
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+});
+
+test.describe("time clock", () => {
+  test("hours are added, billed to a job and removed, each with a reason", async ({
+    page,
+  }) => {
+    await signIn(page);
+    // Its own person and job: CI's stack has no demo staff.
+    const worker = uniqueName("Welder");
+    await page.getByRole("button", { name: "People", exact: true }).click();
+    await page.getByLabel("Name", { exact: true }).fill(worker);
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
+    await page
+      .getByLabel("Role", { exact: true })
+      .selectOption({ label: "Employee" });
+    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(
+      page.getByRole("button", { name: new RegExp(worker) }),
+    ).toBeVisible({ timeout: 15_000 });
+    const title = uniqueName("Stair");
+    await page.getByRole("button", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Hours"), title);
+    // Hours go only on a job the person has been on.
+    await page.getByLabel("Add to crew").selectOption({ label: worker });
+    await page.getByRole("button", { name: "Assign", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "Crew" }).getByText(worker),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Time", exact: true }).click();
+    await page.getByRole("button", { name: "Previous week" }).click();
+    await page.getByRole("button", { name: "Previous week" }).click();
+    await page.getByRole("button", { name: new RegExp(worker) }).click();
+    const sheet = page.getByRole("region", { name: "Week detail" });
+    await sheet.getByRole("button", { name: "Add hours" }).click();
+
+    const { year, month, day } = shopWallTime(
+      shopWeekStart(shopWeekStart(Date.now()) - 7.5 * 86_400_000) +
+        5.5 * 86_400_000,
+    );
+    const two = (n: number) => String(n).padStart(2, "0");
+    const saturday = `${year}-${two(month)}-${two(day)}`;
+    await sheet
+      .getByRole("textbox", { name: "Start", exact: true })
+      .fill(`${saturday}T08:00`);
+    await sheet
+      .getByRole("textbox", { name: "End", exact: true })
+      .fill(`${saturday}T10:30`);
+    const job = sheet.getByRole("option", { name: new RegExp(title) });
+    await sheet
+      .getByLabel("Worked on")
+      .selectOption((await job.getAttribute("value")) ?? "");
+    // Its own words each run, so an earlier run's trail can't pass for this one.
+    const added = `Phone was dead ${Date.now()}`;
+    const removed = `Wrong person ${Date.now()}`;
+    // No reason, no change.
+    const save = sheet.getByRole("button", { name: "Add hours" });
+    // By keyboard both times: this button opened where the last one was, and a
+    // second click this fast is what the double-click guard drops.
+    await save.press("Enter");
+    await expect(sheet.getByText("Enter a reason.")).toBeVisible();
+    await sheet.getByLabel("Reason for adding hours").fill(added);
+    await save.press("Enter");
+    const trail = (reason: string) =>
+      sheet.getByRole("listitem").filter({ hasText: `Reason: ${reason}` });
+    await expect(trail(added)).toContainText("Added Sat", { timeout: 15_000 });
+
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+
+    await sheet
+      .getByRole("listitem")
+      .filter({ hasText: "8:00 AM" })
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    await sheet.getByLabel("Reason for the change").fill(removed);
+    await sheet.getByRole("button", { name: "Remove these hours" }).click();
+    await expect(
+      sheet.getByRole("group", { name: new RegExp(`Remove .*${worker}`) }),
+    ).toBeVisible();
+    await sheet.getByRole("button", { name: "Yes, remove" }).click();
+    await expect(trail(removed)).toContainText("Removed Sat", {
+      timeout: 15_000,
+    });
   });
 });
 

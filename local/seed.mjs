@@ -438,6 +438,11 @@ for (const week of PAST_WEEKS) {
     await mutation("timeClock:editEntry", {
       token: hrToken,
       entryId: entry._id,
+      seen: {
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt,
+        jobId: entry.jobId,
+      },
       startedAt: wall(start, week.correct.day, week.correct.from),
       endedAt: entry.endedAt,
       ...(week.correct.moveTo

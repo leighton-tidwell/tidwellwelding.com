@@ -48,13 +48,16 @@ The structure:
   opening screen instead. A record the account can no longer read shows the
   load error.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer and contact forms, new or changed, ask before the nav, Back, Sign
-  out or closing the tab throws away what was typed. The People and time
-  clock forms do not ask.
-- **Buttons that save or create** for customers, jobs, quotes, invoices and
-  packing slips run through `useWork` (`use-work.ts`): a double click does
+  customer and contact forms, and the time clock's add, fix and close shift
+  forms, new or changed, ask before the nav, Back, Sign out or closing the tab
+  throws away what was typed. Approving a week asks too, if something was
+  typed in one of those forms. The People forms, the pay rate boxes and the
+  reopen reason do not ask.
+- **Buttons that save or create** for customers, jobs, quotes, invoices,
+  packing slips and timesheet changes (approve, reopen, close shift, add, fix
+  and remove hours) run through `useWork` (`use-work.ts`): a double click does
   the work once, and a failure shows as text beside the button. The People
-  and time clock screens handle their own buttons.
+  screen, the punch card and the pay rate handle their own buttons.
 - **A double click presses one button** (`double-click.ts`), on every screen.
   When the first click opens a screen with another button in the same spot,
   the second click is dropped.

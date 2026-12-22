@@ -91,6 +91,21 @@ describe("a date and time typed into a time box", () => {
     expect(dayTimeToInstant("0026-12-21T07:30")).toBeNull();
   });
 
+  it("refuses the hour the clocks skip in spring", () => {
+    expect(dayTimeProblem("2027-03-14T02:30")).toBe(
+      "The clocks skip that hour in spring. Enter a time before or after.",
+    );
+    expect(dayTimeToInstant("2027-03-14T02:30")).toBeNull();
+    // The minutes on both sides exist, and so does the hour that repeats in fall.
+    for (const fine of [
+      "2027-03-14T01:59",
+      "2027-03-14T03:00",
+      "2026-11-01T01:30",
+    ]) {
+      expect(dayTimeProblem(fine)).toBeNull();
+    }
+  });
+
   it.each(["2026-02-30T07:30", "2026-12-21T24:00", "2026-12-21T07:60", ""])(
     "refuses %s",
     (value) => {

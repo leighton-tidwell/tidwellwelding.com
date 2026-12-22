@@ -198,6 +198,23 @@ describe("who sees which jobs", () => {
     );
   });
 
+  test("an employee sees no sign-in email in place of a missing name", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      for (const who of [s.owner, s.manager]) {
+        await ctx.db.patch(who.id, { name: undefined });
+      }
+      await ctx.db.patch(s.crewed, { managerId: s.manager.id });
+    });
+    const token = s.employee.token;
+    const page = await t.query(api.jobs.get, { token, id: s.crewed });
+    expect(page?.manager?.name).toBe("Name not set");
+    expect(page?.crew[0]?.assignedByName).toBe("Name not set");
+    const [row] = await t.query(api.jobs.list, { token });
+    expect(row?.managerName).toBe("Name not set");
+  });
+
   test("an employee taken off a job loses it, while the job keeps them as past crew", async () => {
     const t = setup();
     const s = await shop(t);
@@ -230,6 +247,39 @@ describe("who sees which jobs", () => {
     expect(after?.pastCrew[0]?.to).toBeGreaterThanOrEqual(
       after?.pastCrew[0]?.from ?? Number.POSITIVE_INFINITY,
     );
+  });
+
+  test("what the customer wrote in and who dealt with them before stay in the office", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("quoteRequests", {
+        requestId: "Q-1",
+        name: "Tom Keller",
+        phone: "8175550110",
+        job: { type: "Repair", desc: "Quoted lower elsewhere" },
+        slot: "am",
+        status: "converted",
+        jobId: s.crewed,
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("contactHistory", {
+        subjectType: "job",
+        customerId: s.biz.customerId,
+        jobId: s.crewed,
+        changedAt: Date.now(),
+        changedBy: s.owner.id,
+      });
+    });
+    const page = (token: string) =>
+      t.query(api.jobs.get, { token, id: s.crewed });
+
+    const worker = await page(s.employee.token);
+    expect(worker?.request).toBeNull();
+    expect(worker?.contactHistory).toEqual([]);
+    const manager = await page(s.manager.token);
+    expect(manager?.request?.jobDesc).toBe("Quoted lower elsewhere");
+    expect(manager?.contactHistory).toHaveLength(1);
   });
 
   test("an employee's job page has the site contact and slips but no dollars", async () => {

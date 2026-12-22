@@ -310,7 +310,8 @@ export default defineSchema({
     siteAddress: v.optional(v.string()),
     startsAt: v.optional(v.number()),
     dueAt: v.optional(v.number()),
-    // Missing on jobs the same move made from older invoices.
+    // Missing on jobs that the one-time move to one record per customer made
+    // from older invoices.
     createdBy: v.optional(v.id("adminUsers")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -467,26 +468,41 @@ export default defineSchema({
     .index("by_user_start", ["userId", "startedAt"])
     .index("by_job", ["jobId", "startedAt"]),
 
-  // Every correction to an entry, with who, why, and the times before and after.
+  // Every correction to an entry (added, changed or removed), with who, why,
+  // and the times before and after.
   timeEdits: defineTable({
     entryId: v.id("timeEntries"),
     userId: v.id("adminUsers"),
     editedBy: v.id("adminUsers"),
     reason: v.string(),
-    // kind and jobId are set when a correction moved the time between shop
-    // time and a job, or between jobs.
-    before: v.object({
-      startedAt: v.number(),
-      endedAt: v.optional(v.number()),
-      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
-      jobId: v.optional(v.id("jobs")),
-    }),
-    after: v.object({
-      startedAt: v.number(),
-      endedAt: v.optional(v.number()),
-      kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
-      jobId: v.optional(v.id("jobs")),
-    }),
+    // Each side says what the time was on. Rows written before that was always
+    // recorded may lack kind and jobId.
+    // An entry added by hand has no before; a removed one has no after, and
+    // its entryId names a row that is gone. Removing the first or last stretch
+    // of a shift also takes that punch off the shift, so where it was made is
+    // kept here.
+    before: v.optional(
+      v.object({
+        startedAt: v.number(),
+        endedAt: v.optional(v.number()),
+        kind: v.optional(
+          v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+        ),
+        jobId: v.optional(v.id("jobs")),
+        clockInLocation: v.optional(punchLocationValidator),
+        clockOutLocation: v.optional(punchLocationValidator),
+      }),
+    ),
+    after: v.optional(
+      v.object({
+        startedAt: v.number(),
+        endedAt: v.optional(v.number()),
+        kind: v.optional(
+          v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+        ),
+        jobId: v.optional(v.id("jobs")),
+      }),
+    ),
     at: v.number(),
   })
     .index("by_user", ["userId", "at"])
