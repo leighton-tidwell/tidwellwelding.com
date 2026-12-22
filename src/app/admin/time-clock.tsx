@@ -30,9 +30,10 @@ import {
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
-import { ask } from "./ask";
+import { ask, isAsking } from "./ask";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
+import { formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
@@ -77,8 +78,11 @@ function endTime(startedAt: number, endedAt: number): string {
   return format.format(endedAt) + whichOfTwo(endedAt);
 }
 
-const BEFORE = "before the clocks went back";
-const AFTER = "after the clocks went back";
+/** A location read longer than this before its punch was saved is read again. */
+const STALE_LOCATION_MS = 60_000;
+
+const BEFORE = "before clock change";
+const AFTER = "after clock change";
 
 /** The night the clocks go back, 1:30 AM comes twice, so say which it was. */
 function whichOfTwo(ms: number): string {
@@ -212,19 +216,30 @@ function PunchCard({ token }: { token: string }) {
   useMinuteTick();
 
   const act = async (fn: () => Promise<unknown>) => {
+    // The buttons keep the focus while a punch is sent, so they can be pressed.
+    if (busy) return;
     setError("");
     const mine = currentSession();
+    let covered = false;
     try {
-      await trackPunch(fn);
+      await trackPunch(async () => {
+        try {
+          await fn();
+        } catch (err) {
+          // Before the question that waits for this punch is dropped.
+          covered = isAsking();
+          throw err;
+        }
+      });
       setPick(null);
     } catch (err) {
       const why = failureText(err);
       setError(why);
-      // The card is gone, so its error text would never be seen. The next
-      // person to sign in on this tab is not told about it.
-      if (!onScreen.current && mine === currentSession()) {
+      // The card is gone or behind a question, so its error text could go
+      // unseen. The next person to sign in on this tab is not told about it.
+      if ((covered || !onScreen.current) && mine === currentSession()) {
         ask({
-          text: `Your time clock change was not saved. ${why}`,
+          text: `The last time clock change on this device was not saved. ${why}`,
           yes: "OK",
         });
       }
@@ -238,9 +253,15 @@ function PunchCard({ token }: { token: string }) {
     send: () => Promise<Id<"shifts">>,
   ) =>
     act(async () => {
-      const where = currentLocation();
+      const mine = currentSession();
+      const tapped = Date.now();
+      const atTap = currentLocation();
       const shiftId = await send();
-      void trackLocation(async () =>
+      // The time counts from now. After a long wait for a connection, where the
+      // phone was at the tap says nothing about that time.
+      const where =
+        Date.now() - tapped > STALE_LOCATION_MS ? currentLocation() : atTap;
+      void trackLocation(mine, async () =>
         addLocation({ token, shiftId, punch, location: await where }),
       );
     });
@@ -296,7 +317,6 @@ function PunchCard({ token }: { token: string }) {
               })),
             ]}
             value={target}
-            disabled={busy}
             onChange={(next) => {
               if (!open || onBreak) {
                 setPick(next);
@@ -320,7 +340,7 @@ function PunchCard({ token }: { token: string }) {
         {open === null ? (
           <Button
             size="lg"
-            disabled={busy}
+            ariaBusy={busy}
             onClick={() =>
               punchWithLocation("in", () =>
                 clockIn({
@@ -337,7 +357,7 @@ function PunchCard({ token }: { token: string }) {
             <Button
               size="lg"
               variant="secondary"
-              disabled={busy}
+              ariaBusy={busy}
               onClick={() =>
                 act(async () => {
                   await switchTo(
@@ -352,7 +372,7 @@ function PunchCard({ token }: { token: string }) {
             </Button>
             <Button
               size="lg"
-              disabled={busy}
+              ariaBusy={busy}
               onClick={() =>
                 punchWithLocation("out", () => clockOut({ token }))
               }
@@ -980,7 +1000,7 @@ function endProblems(
         ? "The end has to be after the start. Enter a later time."
         : null),
     whichProblem: wrongPick
-      ? "That is before the start. Pick “After clock change”."
+      ? "That is before the start. Pick “After change”."
       : end.whichProblem,
   };
 }
@@ -1010,8 +1030,8 @@ function WhichTime({
       required
       placeholder="Pick one"
       options={[
-        { value: "first", label: "Before clock change" },
-        { value: "second", label: "After clock change" },
+        { value: "first", label: "Before change" },
+        { value: "second", label: "After change" },
       ]}
       value={time.which}
       onChange={(next) => {
@@ -1041,7 +1061,11 @@ function FormHeading({ id, children }: { id: string; children: ReactNode }) {
 }
 
 export const reasonProblem = (reason: string) =>
-  saysWhy(reason) ? null : "Enter a reason.";
+  saysWhy(reason)
+    ? null
+    : reason.trim()
+      ? "That is too short to explain it. Say why in a few words."
+      : "Enter a reason.";
 
 /** The box every change to someone's time has to fill in. */
 export function ReasonInput({
@@ -1221,6 +1245,14 @@ function CorrectTime({
   const end = useTypedTime(entry?.endedAt);
   const [reason, setReason] = useState("");
   const [removing, setRemoving] = useState(false);
+  // "Keep it" goes back to the button that asked. This runs after the form's
+  // own heading has taken the focus.
+  const kept = useRef(false);
+  useEffect(() => {
+    if (removing || !kept.current) return;
+    kept.current = false;
+    document.querySelector<HTMLElement>(".time-edit__remove")?.focus();
+  }, [removing]);
   const { busy, error, setError, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
@@ -1279,7 +1311,11 @@ function CorrectTime({
               seen,
               ...(isBreak ? {} : { work }),
             })
-          : add({ ...times, userId, work }),
+          : add({
+              ...times,
+              userId,
+              work: workedOn === "break" ? { kind: "break" } : work,
+            }),
       onSaved,
     );
   };
@@ -1296,7 +1332,7 @@ function CorrectTime({
         </FormHeading>
         <p className="admin-note">
           {isBreak
-            ? "A removed break can’t be added back. "
+            ? "The gap stays unpaid. Add hours can put a break back in it. "
             : "It stops counting toward their hours. "}
           The corrections list keeps what was removed, with your reason:{" "}
           {reason.trim()}
@@ -1319,6 +1355,7 @@ function CorrectTime({
             variant="quiet"
             onClick={() => {
               setError("");
+              kept.current = true;
               setRemoving(false);
             }}
           >
@@ -1353,6 +1390,9 @@ function CorrectTime({
             jobs
               ? [
                   { value: "", label: "Shop time" },
+                  ...(entry
+                    ? []
+                    : [{ value: "break", label: "Break, inside a shift" }]),
                   ...jobs.map((j) => ({
                     value: j._id,
                     label: `${j.number} · ${j.title}`,
@@ -1416,7 +1456,7 @@ function CorrectTime({
         reveal={gate.attempt > 0}
       />
       <div className="admin-actions">
-        <Button size="sm" type="submit" disabled={loading} ariaBusy={busy}>
+        <Button size="sm" type="submit" ariaBusy={busy || loading}>
           {entry ? "Save correction" : "Add hours"}
         </Button>
         <Button size="sm" variant="quiet" onClick={onCancel}>
@@ -1467,19 +1507,24 @@ function PayRates({
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
 
+  const rateProblem =
+    dollars.trim() && Number.isFinite(Number(dollars)) && Number(dollars) > 0
+      ? null
+      : "Enter dollars per hour, like 28.50.";
+
   const save = async () => {
     setError("");
     const cents = Math.round(Number(dollars) * 100);
     const effectiveFrom = dayTimeToInstant(`${from}T00:00`);
-    const ready = dates.ready([{ id: "rate-starting", problem: fromProblem }]);
+    const ready = dates.ready([
+      { id: "rate-dollars", problem: rateProblem },
+      { id: "rate-starting", problem: fromProblem },
+    ]);
     if (!ready || effectiveFrom === null) return;
-    if (!Number.isFinite(cents)) {
-      setError("Enter a rate and a start date.");
-      return;
-    }
     try {
       await setRate({ token, userId, centsPerHour: cents, effectiveFrom });
       setDollars("");
+      dates.reset();
     } catch (err) {
       setError(failureText(err));
     }
@@ -1493,8 +1538,11 @@ function PayRates({
       ) : (
         <ul>
           {rates.map((r) => (
-            <li key={r.effectiveFrom}>
-              {money(r.centsPerHour)}/hr from {weekLabelDay(r.effectiveFrom)}
+            <li key={r.setAt}>
+              {money(r.centsPerHour)}/hr from {formatDay(r.effectiveFrom)}
+              {rates.find((x) => x.effectiveFrom === r.effectiveFrom) === r
+                ? null
+                : " (replaced)"}
             </li>
           ))}
         </ul>
@@ -1502,7 +1550,10 @@ function PayRates({
       {canWrite ? (
         <div className="admin-grid-2">
           <Input
+            id="rate-dollars"
             label="New hourly rate ($)"
+            required
+            error={dates.attempt > 0 ? (rateProblem ?? undefined) : undefined}
             value={dollars}
             onChange={setDollars}
             inputMode="decimal"
@@ -1510,13 +1561,15 @@ function PayRates({
           <DateField
             id="rate-starting"
             label="Starting"
+            hint="Pay changes on Mondays. Another day counts from the next one."
+            required
             value={from}
             onChange={setFrom}
             problem={fromProblem}
             reveal={dates.attempt}
           />
           <div className="admin-actions">
-            <Button size="sm" disabled={!dollars} onClick={save}>
+            <Button size="sm" onClick={save}>
               Set rate
             </Button>
           </div>
@@ -1529,10 +1582,6 @@ function PayRates({
       ) : null}
     </div>
   );
-}
-
-function weekLabelDay(ms: number): string {
-  return toLocalInput(ms).slice(0, 10);
 }
 
 /**
@@ -1581,6 +1630,10 @@ export function JobHours({
           <p className="time-job-hours__total">
             <span>Total</span>
             <span>{hoursAndMinutes(hours.totalMinutes)}</span>
+          </p>
+          <p className="admin-note">
+            Adds up the lines above, each rounded to the minute. The timesheet
+            rounds once per week, so it can differ by a few minutes.
           </p>
         </>
       )}

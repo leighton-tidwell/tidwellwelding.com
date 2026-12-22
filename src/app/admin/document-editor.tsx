@@ -18,7 +18,7 @@ import LineItemEditor, {
   lineProblem,
 } from "./line-item-editor";
 import NotesField from "./notes-field";
-import { Money, PageHeader, TitleBlock } from "./shell";
+import { Dotted, Email, Money, PageHeader, TitleBlock } from "./shell";
 import { useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
@@ -121,6 +121,10 @@ export default function DocumentEditor({
   const [dateEdit, setDateEdit] = useState<string | null>(null);
   const { saved, markEdited, startSave } = useUnsavedChanges();
   const { busy, error, run } = useWork();
+  // Picked but not saved. Arrowing through the list must not mark it paid.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  const nextStatus = picked ?? status.value;
 
   const job = doc.job;
   const customerPo = poEdit ?? doc.customerPo ?? "";
@@ -232,7 +236,10 @@ export default function DocumentEditor({
             <LineItemEditor
               lines={editorLines}
               laborRate={laborRate ?? null}
-              onChange={edit(setLines)}
+              onChange={(change) => {
+                setLines((now) => change(now ?? toEditorLines(doc.lineItems)));
+                markEdited();
+              }}
               reveal={dates.attempt}
             />
           </div>
@@ -245,6 +252,12 @@ export default function DocumentEditor({
               value={notesEdit ?? doc.notes ?? ""}
               onChange={edit(setNotesEdit)}
             />
+            {noun === "quote" ? (
+              <p className="admin-note">
+                Prints on the quote only. An invoice made from it starts with
+                empty notes.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -256,14 +269,44 @@ export default function DocumentEditor({
             <Select
               label="Status"
               options={status.options}
-              value={status.value}
-              onChange={(value) =>
-                void run(
-                  () => status.set(value),
-                  "The status was not changed. Try again.",
-                )
+              value={nextStatus}
+              onChange={(value) => {
+                setSaid("");
+                setPicked(value === status.value ? null : value);
+              }}
+              hint={
+                nextStatus === status.value
+                  ? undefined
+                  : "Not changed yet. Press Update status."
               }
             />
+            <Button
+              variant="secondary"
+              size="sm"
+              ariaBusy={busy}
+              onClick={async () => {
+                if (nextStatus === status.value) {
+                  setSaid("Pick a different status first.");
+                  return;
+                }
+                const label = status.options.find(
+                  (option) => option.value === nextStatus,
+                )?.label;
+                setSaid("");
+                const done = await run(
+                  () => status.set(nextStatus),
+                  "The status was not changed. Try again.",
+                );
+                if (!done) return;
+                setPicked(null);
+                setSaid(`Status is now ${label}.`);
+              }}
+            >
+              Update status
+            </Button>
+            <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+              {said}
+            </p>
             <div className="admin-totals">
               <TotalRow label="Subtotal" cents={totals.subtotalCents} />
               <TotalRow
@@ -299,7 +342,7 @@ export default function DocumentEditor({
                 <Button
                   key={action.label}
                   variant="secondary"
-                  disabled={busy}
+                  ariaBusy={busy}
                   onClick={() => {
                     if (!ready()) return;
                     void run(async () => {
@@ -425,7 +468,7 @@ function SendTo({
   onFixPerson?: () => void;
   onFix?: () => void;
 }) {
-  const reach = [sendTo.email, sendTo.phone].filter(Boolean).join(" · ");
+  const reach = Boolean(sendTo.email || sendTo.phone);
   return (
     <section className="admin-card" aria-labelledby="send-to">
       <h2 className="admin-card__title" id="send-to">
@@ -435,7 +478,18 @@ function SendTo({
         <strong>{sendTo.name}</strong>
         {sendTo.contact ? <span>Attn: {sendTo.contact}</span> : null}
         {sendTo.address ? <span>{sendTo.address}</span> : null}
-        {reach ? <span>{reach}</span> : null}
+        {reach ? (
+          <span>
+            <Dotted
+              parts={[
+                sendTo.email ? (
+                  <Email key="email" address={sendTo.email} />
+                ) : null,
+                sendTo.phone,
+              ]}
+            />
+          </span>
+        ) : null}
       </p>
       <p className="admin-note">
         {sendTo.address || reach

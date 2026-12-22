@@ -980,7 +980,7 @@ describe("review fixes", () => {
         token: hr.token,
         userId: eli.id,
         endedAt: WEEK + 6 * HOUR,
-        reason: "x",
+        reason: "Fix",
       }),
       "after it starts",
     );
@@ -989,7 +989,7 @@ describe("review fixes", () => {
         token: hr.token,
         userId: eli.id,
         endedAt: WEEK + 10 * HOUR,
-        reason: "x",
+        reason: "Fix",
       }),
       "future",
     );
@@ -1049,7 +1049,7 @@ describe("review fixes", () => {
         token: hr.token,
         userId: hr.id,
         endedAt: WEEK + 8 * HOUR,
-        reason: "x",
+        reason: "Fix",
       }),
       "own",
     );
@@ -1065,7 +1065,7 @@ describe("review fixes", () => {
         ...(await shown(t, first(week.entries)._id)),
         startedAt: WEEK + 6 * HOUR,
         endedAt: WEEK + 9 * HOUR,
-        reason: "x",
+        reason: "Fix",
       }),
       "own",
     );
@@ -1082,7 +1082,7 @@ describe("review fixes", () => {
         token: hr.token,
         userId: hr.id,
         weekStart: WEEK,
-        reason: "x",
+        reason: "Fix",
       }),
       "own",
     );

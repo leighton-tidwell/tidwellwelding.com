@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ask, dropQuestions } from "./ask";
+import { ask, dropQuestions, recheckQuestions } from "./ask";
 
 /** The forms on screen that hold edits. The nav, the Back button and Sign out
  * all have to ask, so it is kept here rather than passed through every screen.
@@ -31,6 +31,7 @@ export function leaveSafely(leave: () => void, only?: symbol) {
     yes: "Leave without saving",
     no: "Keep editing",
     onYes: leave,
+    holds: () => hasUnsaved(only),
   });
 }
 
@@ -60,6 +61,7 @@ function countPunch(change: number) {
   if (punchesPending > 0) window.addEventListener("beforeunload", holdTab);
   else window.removeEventListener("beforeunload", holdTab);
   for (const changed of punchWatchers) changed();
+  recheckQuestions();
 }
 
 /** Whether a punch is being saved, also one tapped before leaving the screen. */
@@ -79,16 +81,20 @@ export function usePunchPending(): boolean {
 let locationsPending = 0;
 
 /** Runs the adding of a location. A punch counts without one, so a failure
- * stays quiet: the shift already says that no location came. */
-export async function trackLocation(add: () => Promise<unknown>) {
-  const mine = session;
-  locationsPending += 1;
+ * stays quiet: the shift already says that no location came.
+ * `mine` is the session at the tap: a punch can be saved after the next person
+ * has signed in, who must not be asked about it. */
+export async function trackLocation(mine: symbol, add: () => Promise<unknown>) {
+  if (mine === session) locationsPending += 1;
   try {
     await add();
   } catch {
     // Nothing to do: see above.
   } finally {
-    if (mine === session) locationsPending -= 1;
+    if (mine === session) {
+      locationsPending -= 1;
+      recheckQuestions();
+    }
   }
 }
 
@@ -105,21 +111,20 @@ export async function trackPunch(punch: () => Promise<unknown>) {
 
 /** Runs `leave`, after asking about a punch or edits that it would lose. */
 export function signOutSafely(leave: () => void) {
-  const losing =
-    punchesPending > 0
-      ? "Your time clock change is still being saved. If you sign out now, it may be lost. Sign out anyway?"
-      : locationsPending > 0
-        ? "Your time is saved, but your location is still being added. Sign out without it?"
-        : null;
-  if (losing === null) {
+  const punch = () => punchesPending > 0;
+  const location = () => locationsPending > 0;
+  if (!punch() && !location()) {
     leaveSafely(leave);
     return;
   }
   ask({
-    text: losing,
+    text: punch()
+      ? "Your time clock change is still being saved. If you sign out now, it may be lost. Sign out anyway?"
+      : "Your time is saved, but your location is still being added. Sign out without it?",
     yes: "Sign out anyway",
     no: "Stay signed in",
     onYes: () => leaveSafely(leave),
+    holds: punch() ? punch : location,
   });
 }
 
@@ -146,6 +151,7 @@ export function useUnsavedChanges(id?: symbol) {
       if (edits.current !== at) return;
       unsaved.delete(form);
       setSaved(true);
+      recheckQuestions();
     };
   }, [form]);
 
@@ -157,6 +163,7 @@ export function useUnsavedChanges(id?: symbol) {
     return () => {
       window.removeEventListener("beforeunload", onUnload);
       unsaved.delete(form);
+      recheckQuestions();
     };
   }, [form]);
 

@@ -151,21 +151,23 @@ test("one take off at a time, and a failure after Cancel still shows", async () 
     new Promise((_, reject) => {
       fail = () => reject(new Error("offline"));
     });
-  render(jobPage(true));
+  render(jobPage(true, undefined, false));
   const user = userEvent.setup();
   await user.click(takeOff());
   await user.type(screen.getByLabelText(/^Reason/), "Needed");
   await user.click(screen.getByRole("button", { name: "Take off job" }));
-  // Not a click that does nothing: the other one cannot be pressed.
   const other = screen.getByRole("button", { name: "Take off Jo Reyes" });
-  expect(other).toBeDisabled();
+  await user.click(other);
+  expect(
+    screen.getByText("Still taking Eli Park off. Try again in a moment."),
+  ).toBeVisible();
+  expect(h.sent).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
   fail();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Eli Park was not taken off",
   );
-  expect(other).toBeEnabled();
   expect(h.sent).toHaveLength(1);
 });
 

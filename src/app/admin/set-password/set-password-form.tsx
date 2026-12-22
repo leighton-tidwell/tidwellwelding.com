@@ -106,7 +106,7 @@ export default function SetPasswordForm({ token }: { token: string }) {
             onChange={setConfirm}
             autoComplete="new-password"
           />
-          <Button type="submit" block disabled={busy} ariaBusy={busy}>
+          <Button type="submit" block ariaBusy={busy}>
             {busy ? "Saving…" : "Save password"}
           </Button>
         </div>

@@ -81,7 +81,7 @@ export default function DownloadPdfButton({
 
   return (
     <div className="admin-download">
-      <Button onClick={handleClick} disabled={working} ariaBusy={working}>
+      <Button onClick={handleClick} ariaBusy={working}>
         {working ? (
           <>
             <span className="admin-spinner" aria-hidden="true" /> Building the

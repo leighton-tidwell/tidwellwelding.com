@@ -332,18 +332,21 @@ describe("RequestDetail — turning a request into work", () => {
     expect(acts.onCreateSeparateCustomer).toHaveBeenCalledTimes(1);
   });
 
-  test("a mutation in flight disables the buttons, and a failure is said out loud", () => {
+  test("while one is running the buttons do nothing but keep the focus, and a failure is said out loud", async () => {
+    const acts = actions();
     render(
       <RequestDetail
         request={quote()}
         onBack={() => {}}
-        actions={{ ...actions(), busy: true, error: "Could not save that." }}
+        actions={{ ...acts, busy: true, error: "Could not save that." }}
       />,
     );
 
-    expect(
-      screen.getByRole("button", { name: /save as customer/i }),
-    ).toBeDisabled();
+    const save = screen.getByRole("button", { name: /save as customer/i });
+    await userEvent.click(save);
+    expect(acts.onCreateCustomer).not.toHaveBeenCalled();
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not save that.");
   });
 

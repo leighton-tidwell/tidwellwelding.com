@@ -35,7 +35,8 @@ function setup(
       {...props}
     />,
   );
-  const lastChange = () => onChange.mock.calls.at(-1)![0] as EditorLine[];
+  const lastChange = () =>
+    onChange.mock.calls.at(-1)![0](lines) as EditorLine[];
   return { onChange, lastChange, view, user: userEvent.setup() };
 }
 

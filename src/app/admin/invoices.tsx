@@ -10,6 +10,7 @@ import {
   type InvoiceStatus,
   invoiceStanding,
 } from "../../../convex/lib/documentStatus";
+import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
 import {
@@ -84,6 +85,8 @@ export function InvoiceList({
   const create = useMutation(api.invoices.create);
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
+  const gate = useDateGate();
+  const problem = customerId === "" ? "Pick a customer." : null;
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
 
@@ -117,56 +120,6 @@ export function InvoiceList({
       ) : null}
 
       <div className="adm-split adm-split--list">
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-invoice"
-        >
-          <h2 className="admin-card__title" id="new-invoice">
-            Start a new invoice
-          </h2>
-          <p className="admin-note admin-card__lede">
-            For work on a job, start from the job or its quote instead, so the
-            invoice shows up there.
-          </p>
-          {customerOptions.length === 0 ? (
-            <p className="admin-note">
-              Add a customer first, then bill them here.
-            </p>
-          ) : (
-            <div className="admin-start">
-              <Select
-                label="Customer"
-                options={customerOptions}
-                placeholder="Pick a customer"
-                value={customerId}
-                onChange={setCustomerId}
-              />
-              <Button
-                disabled={!customerId || busy}
-                onClick={() =>
-                  void run(
-                    async () =>
-                      onOpen(
-                        await create({
-                          token,
-                          for: { customerId: customerId as Id<"customers"> },
-                        }),
-                      ),
-                    "The invoice was not created. Try again.",
-                  )
-                }
-              >
-                <Icon name="plus" /> Create invoice
-              </Button>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </section>
-
         <div className="adm-split__main">
           {invoices === undefined ? (
             <LoadingState />
@@ -247,6 +200,62 @@ export function InvoiceList({
             </>
           )}
         </div>
+
+        <section
+          className="admin-card adm-split__side"
+          aria-labelledby="new-invoice"
+        >
+          <h2 className="admin-card__title" id="new-invoice">
+            Start a new invoice
+          </h2>
+          <p className="admin-note admin-card__lede">
+            For work on a job, start from the job or its quote instead, so the
+            invoice shows up there.
+          </p>
+          {customerOptions.length === 0 ? (
+            <p className="admin-note">
+              Add a customer first, then bill them here.
+            </p>
+          ) : (
+            <div className="admin-start">
+              <Select
+                id="new-invoice-customer"
+                required
+                error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+                label="Customer"
+                options={customerOptions}
+                placeholder="Pick a customer"
+                value={customerId}
+                onChange={setCustomerId}
+              />
+              <Button
+                ariaBusy={busy}
+                onClick={() => {
+                  if (!gate.ready([{ id: "new-invoice-customer", problem }])) {
+                    return;
+                  }
+                  void run(
+                    async () =>
+                      onOpen(
+                        await create({
+                          token,
+                          for: { customerId: customerId as Id<"customers"> },
+                        }),
+                      ),
+                    "The invoice was not created. Try again.",
+                  );
+                }}
+              >
+                <Icon name="plus" /> Create invoice
+              </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </section>
       </div>
     </>
   );

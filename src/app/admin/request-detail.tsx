@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/invoice-format";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
-import { PageHeader, StatusMark, TitleBlock } from "./shell";
+import { Dotted, Email, PageHeader, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -146,6 +146,10 @@ function WorkCard({
 }) {
   const conflict = actions?.nameConflict ?? null;
   const busy = actions?.busy === true;
+  // The buttons keep the focus while one works, so they can still be pressed.
+  const unlessBusy = (act: (() => void) | undefined) => () => {
+    if (!busy) act?.();
+  };
   const onCreateCustomer =
     request.customer === null ? actions?.onCreateCustomer : undefined;
   const onCreateQuote =
@@ -225,13 +229,17 @@ function WorkCard({
         <NameConflict
           name={conflict.customerName}
           busy={busy}
-          onSame={() => actions?.onLinkExistingCustomer?.()}
-          onDifferent={() => actions?.onCreateSeparateCustomer?.()}
+          onSame={unlessBusy(() => actions?.onLinkExistingCustomer?.())}
+          onDifferent={unlessBusy(() => actions?.onCreateSeparateCustomer?.())}
         />
       ) : onCreateCustomer || onCreateQuote ? (
         <div className="admin-actions">
           {onCreateCustomer ? (
-            <Button size="sm" disabled={busy} onClick={onCreateCustomer}>
+            <Button
+              size="sm"
+              ariaBusy={busy}
+              onClick={unlessBusy(onCreateCustomer)}
+            >
               <Icon name="user" /> Save as customer
             </Button>
           ) : null}
@@ -239,8 +247,9 @@ function WorkCard({
             <Button
               variant={request.customer === null ? "secondary" : "primary"}
               size="sm"
-              disabled={busy || request.customer === null}
-              onClick={onCreateQuote}
+              disabled={request.customer === null}
+              ariaBusy={busy}
+              onClick={unlessBusy(onCreateQuote)}
             >
               <Icon name="file-text" /> Make quote
             </Button>
@@ -290,13 +299,13 @@ function NameConflict({
         one with the same name?
       </p>
       <div className="admin-actions">
-        <Button size="sm" disabled={busy} onClick={onSame}>
+        <Button size="sm" ariaBusy={busy} onClick={onSame}>
           <Icon name="user" /> Same customer, link them
         </Button>
         <Button
           variant="secondary"
           size="sm"
-          disabled={busy}
+          ariaBusy={busy}
           onClick={onDifferent}
         >
           <Icon name="plus" /> Different, save a separate one
@@ -315,9 +324,11 @@ export default function RequestDetail({
   onBack: () => void;
   actions?: RequestActions;
 }) {
-  const contact = [request.company, request.phone, request.email]
-    .filter(Boolean)
-    .join(" · ");
+  const reach = [
+    request.company,
+    request.phone,
+    request.email ? <Email key="email" address={request.email} /> : null,
+  ];
   // Names the browser listed at submit time that have no stored blob.
   // Requests taken before #17 are all of these; a newer one normally has none.
   const storedNames = new Set(request.files.map((file) => file.name));
@@ -337,8 +348,14 @@ export default function RequestDetail({
         label="Request particulars"
         cells={[
           { label: "From", value: request.name },
-          ...(contact
-            ? [{ label: "Contact", value: contact, wide: true }]
+          ...(reach.some(Boolean)
+            ? [
+                {
+                  label: "Contact",
+                  value: <Dotted parts={reach} />,
+                  wide: true,
+                },
+              ]
             : []),
           { label: "Callback", value: request.slot },
           {

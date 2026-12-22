@@ -50,10 +50,10 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
     expect(generate).toHaveBeenCalledTimes(1);
 
     gate.resolve("blob:fake-url");
-    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
   });
 
-  test("the button is disabled while the PDF is being built", async () => {
+  test("the button keeps the focus and says it is busy while the PDF is being built", async () => {
     const gate = deferred<string>();
     const user = userEvent.setup();
     render(
@@ -61,13 +61,12 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
     );
 
     const button = screen.getByRole("button");
-    expect(button).toBeEnabled();
-
     await user.click(button);
-    expect(button).toBeDisabled();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-busy", "true");
 
     gate.resolve("blob:fake-url");
-    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
   });
 
   test("a fresh download is possible once the first one finishes", async () => {
@@ -77,7 +76,7 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
 
     const button = screen.getByRole("button");
     await user.click(button);
-    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
     await user.click(button);
 
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
@@ -103,7 +102,7 @@ describe("DownloadPdfButton — when the form still has a problem", () => {
     expect(before).toHaveBeenCalledTimes(1);
     expect(generate).not.toHaveBeenCalled();
     // Still pressable: fixing the date and trying again must work.
-    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("status")).toHaveTextContent("");
 
     ready = true;
@@ -180,7 +179,7 @@ describe("DownloadPdfButton — when generating fails", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(/could not/i),
     );
     // The button must come back, or a transient failure strands him.
-    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-busy", "false");
 
     await user.click(button);
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -10,6 +10,7 @@ import { dayProblem } from "../../../convex/lib/dates";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
+import { newLineKey } from "./line-item-editor";
 import NotesField from "./notes-field";
 import {
   countOf,
@@ -99,6 +100,8 @@ export function PackingSlipList({
   const create = useMutation(api.packingSlips.create);
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
+  const gate = useDateGate();
+  const problem = customerId === "" ? "Pick a customer." : null;
   const options = useMemo(
     () => (customers ?? []).map((c) => ({ value: c._id, label: c.name })),
     [customers],
@@ -116,50 +119,6 @@ export function PackingSlipList({
       />
 
       <div className="adm-split adm-split--list">
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-slip"
-        >
-          <h2 className="admin-card__title" id="new-slip">
-            Start a new packing slip
-          </h2>
-          {options.length === 0 ? (
-            <p className="admin-note">Add a customer first.</p>
-          ) : (
-            <div className="admin-start">
-              <Select
-                label="Customer"
-                options={options}
-                placeholder="Pick a customer"
-                value={customerId}
-                onChange={setCustomerId}
-              />
-              <Button
-                disabled={!customerId || busy}
-                onClick={() =>
-                  void run(
-                    async () =>
-                      onOpen(
-                        await create({
-                          token,
-                          for: { customerId: customerId as Id<"customers"> },
-                        }),
-                      ),
-                    "The packing slip was not created. Try again.",
-                  )
-                }
-              >
-                <Icon name="plus" /> Create packing slip
-              </Button>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </section>
-
         <div className="adm-split__main">
           {slips === undefined ? (
             <LoadingState />
@@ -193,6 +152,56 @@ export function PackingSlipList({
             </div>
           )}
         </div>
+
+        <section
+          className="admin-card adm-split__side"
+          aria-labelledby="new-slip"
+        >
+          <h2 className="admin-card__title" id="new-slip">
+            Start a new packing slip
+          </h2>
+          {options.length === 0 ? (
+            <p className="admin-note">Add a customer first.</p>
+          ) : (
+            <div className="admin-start">
+              <Select
+                id="new-slip-customer"
+                required
+                error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+                label="Customer"
+                options={options}
+                placeholder="Pick a customer"
+                value={customerId}
+                onChange={setCustomerId}
+              />
+              <Button
+                ariaBusy={busy}
+                onClick={() => {
+                  if (!gate.ready([{ id: "new-slip-customer", problem }])) {
+                    return;
+                  }
+                  void run(
+                    async () =>
+                      onOpen(
+                        await create({
+                          token,
+                          for: { customerId: customerId as Id<"customers"> },
+                        }),
+                      ),
+                    "The packing slip was not created. Try again.",
+                  );
+                }}
+              >
+                <Icon name="plus" /> Create packing slip
+              </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </section>
       </div>
     </>
   );
@@ -242,17 +251,32 @@ export function PackingSlipEditor({
       })),
     ]);
 
-  const set = (patch: Partial<Form>) => {
-    if (!form) return;
-    setEdit({ ...form, ...patch });
+  // Works on what the change before it left, not on what was last drawn, so
+  // two quick presses both count.
+  const change = (next: (form: Form) => Partial<Form>) => {
+    if (!slip) return;
+    setEdit((now) => {
+      const form = now ?? formFrom(slip);
+      return { ...form, ...next(form) };
+    });
     markEdited();
   };
-  const setLine = (index: number, patch: Partial<SlipLine>) =>
-    set({
-      lines: (form?.lines ?? []).map((line, i) =>
-        i === index ? { ...line, ...patch } : line,
+  const set = (patch: Partial<Form>) => change(() => patch);
+  const setLine = (key: string, patch: Partial<SlipLine>) =>
+    change(({ lines }) => ({
+      lines: lines.map((line) =>
+        line.key === key ? { ...line, ...patch } : line,
       ),
-    });
+    }));
+  const addButton = useRef<HTMLSpanElement>(null);
+  const removeLine = (key: string) => {
+    change(({ lines }) => ({
+      lines:
+        lines.length > 1 ? lines.filter((line) => line.key !== key) : lines,
+    }));
+    // The button that was pressed goes with its line.
+    addButton.current?.querySelector("button")?.focus();
+  };
 
   const save = useCallback(async () => {
     if (!form) return;
@@ -329,7 +353,13 @@ export function PackingSlipEditor({
         cells={[
           { label: "Customer", value: slip.customerName, wide: true },
           { label: "Customer PO #", value: form.customerPo || "—" },
-          { label: "Lines", value: countOf(form.lines.length, "line") },
+          {
+            label: "Lines",
+            value: countOf(
+              form.lines.filter((line) => !isBlankLine(line)).length,
+              "line",
+            ),
+          },
           { label: "Packages", value: form.packages || "—" },
         ]}
       />
@@ -401,7 +431,7 @@ export function PackingSlipEditor({
                       className="admin-slip-part"
                       value={line.partNumber}
                       onChange={(value) =>
-                        setLine(index, { partNumber: value })
+                        setLine(line.key, { partNumber: value })
                       }
                     />
                     <Input
@@ -409,7 +439,7 @@ export function PackingSlipEditor({
                       className="admin-slip-desc"
                       value={line.description}
                       onChange={(value) =>
-                        setLine(index, { description: value })
+                        setLine(line.key, { description: value })
                       }
                     />
                     <Input
@@ -423,13 +453,13 @@ export function PackingSlipEditor({
                       className="admin-slip-qty"
                       value={line.qty}
                       inputMode="decimal"
-                      onChange={(value) => setLine(index, { qty: value })}
+                      onChange={(value) => setLine(line.key, { qty: value })}
                     />
                     <Input
                       label="Unit"
                       className="admin-slip-uom"
                       value={line.unit}
-                      onChange={(value) => setLine(index, { unit: value })}
+                      onChange={(value) => setLine(line.key, { unit: value })}
                     />
                   </div>
                   <div className="admin-line-foot">
@@ -437,9 +467,7 @@ export function PackingSlipEditor({
                       variant="ghost"
                       size="sm"
                       disabled={form.lines.length <= 1}
-                      onClick={() =>
-                        set({ lines: form.lines.filter((_, i) => i !== index) })
-                      }
+                      onClick={() => removeLine(line.key)}
                       ariaLabel={`Remove line ${index + 1}`}
                     >
                       <Icon name="x" /> Remove
@@ -447,16 +475,18 @@ export function PackingSlipEditor({
                   </div>
                 </div>
               ))}
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  set({
-                    lines: [...form.lines, emptySlipLine(`line-${Date.now()}`)],
-                  })
-                }
-              >
-                <Icon name="plus" /> Add line
-              </Button>
+              <span ref={addButton}>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    change(({ lines }) => ({
+                      lines: [...lines, emptySlipLine(newLineKey())],
+                    }))
+                  }
+                >
+                  <Icon name="plus" /> Add line
+                </Button>
+              </span>
             </div>
           </div>
 
@@ -493,7 +523,7 @@ export function PackingSlipEditor({
             {fromInvoice === null && canMakeInvoice ? (
               <Button
                 variant="secondary"
-                disabled={busy}
+                ariaBusy={busy}
                 onClick={() => {
                   if (!ready()) return;
                   void run(async () => {

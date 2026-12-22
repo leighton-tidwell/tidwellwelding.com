@@ -4,6 +4,7 @@ import {
   Component,
   createContext,
   type ErrorInfo,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -388,6 +389,35 @@ class ScreenBoundary extends Component<
 /** "1 invoice", "3 invoices": the count in a page header's meta line. */
 export function countOf(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** An email address that wraps after the "@" and the dots on a narrow screen,
+ * never in the middle of a word. */
+export function Email({ address }: { address: string }) {
+  const parts = address.split(/(?<=[@.])/);
+  return (
+    <span className="adm-email">
+      {parts.map((part, i) => (
+        // The address is one fixed string, so a part never changes place.
+        // biome-ignore lint/suspicious/noArrayIndexKey: parts can repeat and have no other identity
+        <Fragment key={i}>
+          {i > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** Joins what is there with a middle dot. */
+export function Dotted({ parts }: { parts: ReactNode[] }) {
+  return parts.filter(Boolean).map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of particulars, in a fixed order
+    <Fragment key={i}>
+      {i > 0 ? " · " : null}
+      {part}
+    </Fragment>
+  ));
 }
 
 /** A record's status as a mark: a dot and a word. Invoice statuses are a fixed

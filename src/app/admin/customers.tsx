@@ -13,17 +13,21 @@ import {
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import {
   CustomerFields,
+  contactCheck,
   customerArgs,
-  customerProblem,
+  customerChecks,
   EMPTY_CUSTOMER,
   EMPTY_PERSON,
   KindSelect,
   PersonFields,
 } from "./customer-form";
+import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import {
+  Dotted,
+  Email,
   EmptyState,
   LoadingState,
   Money,
@@ -59,8 +63,6 @@ export function CustomerList({
       />
 
       <div className={canAdd ? "adm-split adm-split--list" : "adm-stack"}>
-        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
-
         <div className="adm-split__main">
           {customers === undefined ? (
             <LoadingState />
@@ -104,6 +106,7 @@ export function CustomerList({
             </div>
           )}
         </div>
+        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
       </div>
     </>
   );
@@ -119,14 +122,11 @@ function NewCustomer({
   const create = useMutation(api.customers.create);
   const [draft, setDraft] = useState(EMPTY_CUSTOMER);
   const { markEdited, startSave } = useUnsavedChanges();
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
 
   const submit = async () => {
-    const problem = customerProblem(draft);
-    if (problem) {
-      setError(problem);
-      return;
-    }
+    if (!gate.ready(customerChecks("new-customer", draft))) return;
     await run(async () => {
       const finish = startSave();
       const id = await create({ token, customer: customerArgs(draft) });
@@ -155,9 +155,14 @@ function NewCustomer({
           onChange={(kind) => setDraft({ ...draft, kind })}
         />
       </div>
-      <CustomerFields value={draft} onChange={setDraft} />
+      <CustomerFields
+        id="new-customer"
+        reveal={gate.attempt}
+        value={draft}
+        onChange={setDraft}
+      />
       <div className="admin-actions">
-        <Button type="submit" block disabled={busy}>
+        <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Save customer
         </Button>
       </div>
@@ -220,6 +225,7 @@ export function CustomerDetail({
   const { customer, contacts, history, billedCents } = page;
   const company = customer.kind === "company";
   const primary = contacts.find((c) => c._id === customer.primaryContactId);
+  const email = primary?.email || customer.email;
   const main = (
     <div className="adm-split__main">
       {company ? (
@@ -361,7 +367,7 @@ export function CustomerDetail({
           },
           {
             label: "Email",
-            value: primary?.email || customer.email || "None",
+            value: email ? <Email address={email} /> : "None",
             wide: true,
           },
           { label: "Address", value: customer.address || "None", wide: true },
@@ -472,20 +478,22 @@ function DetailsCard({
   // another screen shows here and is not written over with old text.
   const [edits, setEdits] = useState<Partial<typeof stored>>({});
   const form = { ...stored, ...edits };
-  const { busy, error, setError, run } = useWork();
-  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
+  const { markEdited, startSave } = useUnsavedChanges();
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
     setEdits((prev) => ({ ...prev, [key]: value }));
     markEdited();
+    // "Details saved." is no longer true of what is in the boxes.
+    setSaid("");
   };
   const company = customer.kind === "company";
+  const nameProblem =
+    form.name.trim() === "" ? "A customer needs a name." : null;
 
   const save = async () => {
-    if (form.name.trim() === "") {
-      setError("A customer needs a name.");
-      return;
-    }
+    if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
     await run(async () => {
       const finishSave = startSave();
@@ -531,6 +539,8 @@ function DetailsCard({
       </h2>
       <div className="admin-fields">
         <Input
+          id="customer-name"
+          error={gate.attempt > 0 ? (nameProblem ?? undefined) : undefined}
           label={company ? "Company name" : "Name"}
           hint="Prints at the top of their quotes, invoices and packing slips."
           value={form.name}
@@ -571,20 +581,20 @@ function DetailsCard({
         />
       </div>
       <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block disabled={busy}>
+        <Button type="submit" block ariaBusy={busy}>
           Save details
         </Button>
         <Button
           variant="secondary"
           block
-          disabled={busy}
+          ariaBusy={busy}
           onClick={() => void changeStatus()}
         >
           {active ? "Archive" : "Restore"}
         </Button>
       </div>
       <p className="admin-note" role="status">
-        {saved ? said : ""}
+        {said}
       </p>
       <FormError text={error} />
     </form>
@@ -605,23 +615,22 @@ function ContactsCard({
   const add = useMutation(api.customers.addContact);
   const [form, setForm] = useState(EMPTY_PERSON);
   const [editing, setEditing] = useState<Id<"contacts"> | null>(null);
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
   const { markEdited, startSave } = useUnsavedChanges();
   const [said, setSaid] = useState("");
   // Where the focus goes when the button it was on is gone.
   const heading = useRef<HTMLHeadingElement>(null);
 
   const submit = async () => {
-    if (form.name.trim() === "") {
-      setError("Add the contact's name.");
-      return;
-    }
+    if (!gate.ready([contactCheck("add-contact", form)])) return;
     setSaid("");
     await run(async () => {
       const finish = startSave();
       await add({ token, customerId: customer._id, ...form });
       finish();
       setForm(EMPTY_PERSON);
+      gate.reset();
       setSaid(`${form.name.trim()} added.`);
     }, "The contact was not saved. Try again.");
   };
@@ -690,15 +699,24 @@ function ContactsCard({
           <h3 className="adm-subhead" id="customer-add-contact">
             Add a contact
           </h3>
-          <PersonFields value={form} onChange={setForm} />
+          <PersonFields
+            id="add-contact"
+            nameProblem={
+              gate.attempt > 0
+                ? contactCheck("add-contact", form).problem
+                : null
+            }
+            value={form}
+            onChange={setForm}
+          />
           <div className="admin-actions">
-            <Button type="submit" variant="secondary" disabled={busy}>
+            <Button type="submit" variant="secondary" ariaBusy={busy}>
               <Icon name="plus" /> Add contact
             </Button>
           </div>
         </form>
       ) : null}
-      <p className="admin-sr-only" role="status">
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
       <FormError text={error} />
@@ -739,8 +757,18 @@ function ContactRow({
           {contact.title ? ` · ${contact.title}` : ""}
         </span>
         <span className="admin-row__meta">
-          {[contact.email, contact.phone].filter(Boolean).join(" · ") ||
-            "No email or phone"}
+          {contact.email || contact.phone ? (
+            <Dotted
+              parts={[
+                contact.email ? (
+                  <Email key="email" address={contact.email} />
+                ) : null,
+                contact.phone,
+              ]}
+            />
+          ) : (
+            "No email or phone"
+          )}
         </span>
       </span>
       <span className="admin-row__marks">
@@ -764,7 +792,7 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
-              disabled={busy}
+              ariaBusy={busy}
               ariaLabel={`Make primary: ${contact.name}`}
               onClick={() =>
                 void onChange(
@@ -785,7 +813,7 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
-              disabled={busy}
+              ariaBusy={busy}
               ariaLabel={`${contact.active ? "Deactivate" : "Reactivate"} ${contact.name}`}
               onClick={() =>
                 void onChange(
@@ -829,15 +857,14 @@ function ContactEditor({
   });
   const wasBilling = customer.billingContactId === contact._id;
   const [billing, setBillingBox] = useState(wasBilling);
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
+  const nameCheck = contactCheck(`edit-contact-${contact._id}`, form);
   const { markEdited, startSave } = useUnsavedChanges();
   const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
-    if (form.name.trim() === "") {
-      setError("Add the contact's name.");
-      return;
-    }
+    if (!gate.ready([nameCheck])) return;
     await run(async () => {
       const finishSave = startSave();
       await update({ token, id: contact._id, ...form });
@@ -866,6 +893,8 @@ function ContactEditor({
       }}
     >
       <PersonFields
+        id={`edit-contact-${contact._id}`}
+        nameProblem={gate.attempt > 0 ? nameCheck.problem : null}
         value={form}
         onChange={(person) => {
           setForm(person);
@@ -883,7 +912,7 @@ function ContactEditor({
         />
       ) : null}
       <div className="admin-actions">
-        <Button type="submit" size="sm" disabled={busy}>
+        <Button type="submit" size="sm" ariaBusy={busy}>
           Save contact
         </Button>
         <Button variant="quiet" size="sm" onClick={onDone}>

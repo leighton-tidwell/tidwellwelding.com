@@ -560,6 +560,11 @@
   .tsws-btn:disabled::after {
     display: none;
   }
+  /* Still focusable while it works, so the focus is not lost. */
+  .tsws-btn[aria-busy="true"] {
+    opacity: 0.6;
+    cursor: progress;
+  }
   .tsws-btn--sm {
     min-height: var(--control-h-sm);
     padding: 0 var(--space-4);

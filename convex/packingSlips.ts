@@ -8,7 +8,7 @@ import {
   query,
 } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { addressee, customerName, loadCustomer } from "./lib/customers";
+import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import { loadVisibleJob } from "./lib/jobs";
@@ -74,9 +74,7 @@ export const createFromInvoice = mutation({
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     const customer = await loadCustomer(ctx, invoice.customerId);
-    const linked = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
-    // Another customer's job must never put its site on this customer's slip.
-    const job = linked?.customerId === customer._id ? linked : null;
+    const job = await jobOf(ctx, invoice);
     return await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
       jobId: job?._id,
@@ -185,7 +183,7 @@ export const loadForPdf = internalQuery({
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
     const customer = await ctx.db.get(slip.customerId);
-    const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
+    const job = await jobOf(ctx, slip);
     const to = customer ? await addressee(ctx, customer, job, "job") : null;
     return {
       previousStorageId: slip.pdfStorageId,
@@ -194,6 +192,7 @@ export const loadForPdf = internalQuery({
         shippedAt: slip.shippedAt,
         customer: {
           name: to?.name ?? "",
+          individual: to?.individual,
           contact: to?.contact,
           phone: to?.phone,
         },

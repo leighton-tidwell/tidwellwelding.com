@@ -126,6 +126,9 @@ describe("signing out", () => {
       fireEvent.click(screen.getByRole("button", { name }));
     const clockOutButton = () =>
       screen.getByRole("button", { name: "Clock out" });
+    /** A button keeps the focus while its punch is saved, so it is not off. */
+    const waits = (button: HTMLElement) =>
+      button.getAttribute("aria-busy") === "true";
     const closingTheTabAsks = () =>
       !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
     const called = () => server.calls.map((call) => call.name);
@@ -139,7 +142,7 @@ describe("signing out", () => {
         { name: "timeClock:clockOut", args: { token: "the-token" } },
       ]);
 
-      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
       locationFails();
       await waitFor(() => expect(server.calls).toHaveLength(2));
       expect(server.calls[1]).toEqual({
@@ -165,7 +168,9 @@ describe("signing out", () => {
       press("Time");
       press("Clock in");
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Clock in" })).toBeEnabled(),
+        expect(waits(screen.getByRole("button", { name: "Clock in" }))).toBe(
+          false,
+        ),
       );
       locationFails();
       await waitFor(() => expect(server.calls).toHaveLength(2));
@@ -197,7 +202,7 @@ describe("signing out", () => {
         expect(screen.getByRole("button", { name: "Time" })).toBeTruthy(),
       );
       press("Time");
-      expect(clockOutButton()).toBeEnabled();
+      expect(waits(clockOutButton())).toBe(false);
       expect(closingTheTabAsks()).toBe(false);
       press("Sign out");
       expect(question()).toBeNull();
@@ -207,7 +212,7 @@ describe("signing out", () => {
       render(<AdminConsole />);
       press("Time");
       press("Clock out");
-      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
       expect(closingTheTabAsks()).toBe(false);
       press("Sign out");
       expect(question()).toHaveAccessibleName(/^Your time is saved/);
@@ -242,7 +247,9 @@ describe("signing out", () => {
       expect(called()).toEqual(["timeClock:clockOut"]);
 
       press("Time");
-      expect(clockOutButton()).toBeDisabled();
+      expect(waits(clockOutButton())).toBe(true);
+      press("Clock out");
+      expect(called()).toEqual(["timeClock:clockOut"]);
       expect(
         await screen.findByText(/counts from when it's saved/, undefined, {
           timeout: 3_000,
@@ -250,7 +257,7 @@ describe("signing out", () => {
       ).toBeTruthy();
 
       arrive();
-      await waitFor(() => expect(clockOutButton()).toBeEnabled());
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
       expect(screen.queryByText(/counts from when it's saved/)).toBeNull();
       expect(closingTheTabAsks()).toBe(false);
       locationFails();
@@ -263,7 +270,7 @@ describe("signing out", () => {
       press("Clock out");
       press("Jobs");
       expect(await screen.findByRole("alertdialog")).toHaveAccessibleName(
-        /was not saved/,
+        /not saved/,
       );
       press("OK");
       expect(question()).toBeNull();

@@ -30,6 +30,16 @@ export async function loadCustomer(
   return customer;
 }
 
+/** The job a quote, invoice or slip is for. Null when that job belongs to
+ * somebody else, so one customer's paper never names another's work. */
+export async function jobOf(
+  ctx: Ctx,
+  document: { customerId: Id<"customers">; jobId?: Id<"jobs"> },
+): Promise<Doc<"jobs"> | null> {
+  const job = document.jobId ? await ctx.db.get(document.jobId) : null;
+  return job?.customerId === document.customerId ? job : null;
+}
+
 export type NewContact = {
   name: string;
   title?: string;
@@ -156,6 +166,7 @@ export async function addressee(
   }
   return {
     name: customerName(customer),
+    individual: customer.kind === "individual",
     address: customer.address,
     contactId: contact?._id ?? null,
     contact: contact?.name,

@@ -6,7 +6,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { addressee } from "./lib/customers";
+import { addressee, jobOf } from "./lib/customers";
 
 /**
  * Database access for quote and invoice PDFs. Kept out of invoicePdfAction.ts
@@ -22,7 +22,7 @@ async function sharedInput(
 ) {
   const customer = await ctx.db.get(document.customerId);
   if (!customer) throw new Error("That customer no longer exists");
-  const job = document.jobId ? await ctx.db.get(document.jobId) : null;
+  const job = await jobOf(ctx, document);
   const to = await addressee(ctx, customer, job, purpose);
   return {
     number: document.number,
@@ -31,6 +31,7 @@ async function sharedInput(
     job: job ? { number: job.number, title: job.title } : undefined,
     customer: {
       name: to.name,
+      individual: to.individual,
       contact: to.contact,
       email: to.email,
       phone: to.phone,

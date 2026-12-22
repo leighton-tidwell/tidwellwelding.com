@@ -50,6 +50,8 @@ export type InvoicePdfInput = {
   job?: { number: string; title: string };
   customer: {
     name: string;
+    /** One person paying for their own job: no one to print beside ATTN. */
+    individual?: boolean;
     contact?: string;
     email?: string;
     phone?: string;
@@ -148,15 +150,22 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     [isQuote ? "QUOTE FOR" : "BILL TO", customer.name],
     // Blank rather than echoing the company: this row names a person, and
     // repeating the business name reads as a data-entry mistake.
-    ["ATTN", customer.contact ?? ""],
+    ...(customer.individual
+      ? []
+      : ([["ATTN", customer.contact ?? ""]] as Array<[string, MetaValue]>)),
     ["PHONE", customer.phone ? formatPhone(customer.phone) : ""],
     ["EMAIL", emailLines],
   ];
   const rightFields: Array<[string, string]> = [
     [`${title} #`, input.number],
     ["DATE", formatDate(input.issuedAt)],
-    ["CUSTOMER PO #", input.customerPo ?? ""],
-    // Blank when unset, like the other cells; the grid keeps four rows a side.
+    // A person rarely has a PO, so an empty box would only look unfinished.
+    ...(customer.individual && !input.customerPo
+      ? []
+      : ([["CUSTOMER PO #", input.customerPo ?? ""]] as Array<
+          [string, string]
+        >)),
+    // Blank when unset, like the other cells.
     [dateLabel, dateValue === undefined ? "" : formatDate(dateValue)],
   ];
 
@@ -183,12 +192,14 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}
         <View>
-          {leftFields.map(([label, value], i) => {
-            const right = rightFields[i];
+          {rightFields.map(([label, value], i) => {
+            // The right side is never the shorter one: only the left can lose
+            // a field on its own.
+            const [leftLabel, leftValue] = leftFields[i] ?? ["", ""];
             return (
               <View key={label} style={base.metaRow}>
+                <MetaLine label={leftLabel} value={leftValue} />
                 <MetaLine label={label} value={value} />
-                {right && <MetaLine label={right[0]} value={right[1]} />}
               </View>
             );
           })}

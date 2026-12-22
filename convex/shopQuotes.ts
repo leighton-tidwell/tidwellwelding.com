@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { addressee, customerName, optionalText } from "./lib/customers";
+import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
   quoteStatusValidator,
@@ -106,7 +106,7 @@ export const get = query({
     if (!quote) return null;
     const customer = await ctx.db.get(quote.customerId);
     if (!customer) throw new Error("That quote's customer no longer exists");
-    const job = await ctx.db.get(quote.jobId);
+    const job = await jobOf(ctx, quote);
     const request =
       quote.requestId && access.permissions.has("quotes.inbox")
         ? await ctx.db.get(quote.requestId)
@@ -155,7 +155,7 @@ export const list = query({
     const rows = [];
     for (const quote of quotes) {
       const customer = await ctx.db.get(quote.customerId);
-      const job = await ctx.db.get(quote.jobId);
+      const job = await jobOf(ctx, quote);
       rows.push({
         _id: quote._id,
         number: quote.number,

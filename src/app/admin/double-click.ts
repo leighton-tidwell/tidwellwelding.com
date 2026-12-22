@@ -2,8 +2,8 @@
 
 import { useEffect } from "react";
 
-/** The usual longest gap between the two clicks of a double click. */
-const GAP_MS = 500;
+/** Long enough for a slow double click, which can take most of a second. */
+const GAP_MS = 1000;
 /** How far a hand drifts between them. */
 const DRIFT_PX = 8;
 
@@ -15,7 +15,8 @@ const buttonAt = (event: MouseEvent) =>
  * under the pointer. "Make invoice" opens the invoice, whose "Make packing
  * slip" sits in the same spot, so one double click would press both. Pressing
  * the same button twice is left to that button; `useWork` covers the screens
- * that use it.
+ * that use it. A button that only opens something is let through: pressing it
+ * by mistake costs nothing, and dropping a quick press on purpose looks broken.
  */
 export function useDoubleClickGuard() {
   useEffect(() => {
@@ -33,6 +34,7 @@ export function useDoubleClickGuard() {
       const label = button.textContent ?? "";
       if (
         last &&
+        !button.hasAttribute("data-opens-only") &&
         // React may reuse one element for both, so its words count too.
         (last.button !== button || last.label !== label) &&
         event.timeStamp - last.at < GAP_MS &&

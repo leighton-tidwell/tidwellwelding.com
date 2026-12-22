@@ -43,6 +43,9 @@ export function isBlankLine(line: EditorLine): boolean {
   return line.description.trim() === "" && line.rate.trim() === "";
 }
 
+/** Never the same twice, even for two lines added in the same instant. */
+export const newLineKey = () => `line-${crypto.randomUUID()}`;
+
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
   `line-${line.key}-${box}`;
 
@@ -80,7 +83,9 @@ function lineAmountCentsOrNull(line: EditorLine): number | null {
 
 export type LineItemEditorProps = {
   lines: EditorLine[];
-  onChange: (lines: EditorLine[]) => void;
+  /** Gets how to change the lines, not the new lines: two quick presses must
+   * each work on what the one before left, not on what was last drawn. */
+  onChange: (change: (lines: EditorLine[]) => EditorLine[]) => void;
   /** The configured shop rate, used only to prefill a new hourly line. */
   laborRate: number | null;
   /** Above 0 once a save was refused, so each line shows what is wrong. */
@@ -95,15 +100,18 @@ export default function LineItemEditor({
 }: LineItemEditorProps) {
   const addButton = useRef<HTMLSpanElement>(null);
 
-  const remove = (index: number) => {
-    onChange(lines.filter((_, i) => i !== index));
+  const remove = (key: string) => {
+    onChange((now) =>
+      now.length > 1 ? now.filter((line) => line.key !== key) : now,
+    );
     // The button that was pressed goes with its line.
     addButton.current?.querySelector("button")?.focus();
   };
 
   const update = (index: number, patch: Partial<EditorLine>) => {
-    onChange(
-      lines.map((line, i) => (i === index ? { ...line, ...patch } : line)),
+    const key = lines[index]?.key;
+    onChange((now) =>
+      now.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
   };
 
@@ -193,7 +201,7 @@ export default function LineItemEditor({
                 variant="ghost"
                 size="sm"
                 disabled={lines.length <= 1}
-                onClick={() => remove(index)}
+                onClick={() => remove(line.key)}
                 ariaLabel={`Remove line ${index + 1}`}
               >
                 <Icon name="x" /> Remove
@@ -206,7 +214,7 @@ export default function LineItemEditor({
       <span ref={addButton}>
         <Button
           variant="secondary"
-          onClick={() => onChange([...lines, emptyLine(`line-${Date.now()}`)])}
+          onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
         >
           <Icon name="plus" /> Add line
         </Button>

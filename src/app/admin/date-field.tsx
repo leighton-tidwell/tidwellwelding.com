@@ -38,7 +38,9 @@ export function useDateGate() {
     document.getElementById(first.id)?.focus();
     return false;
   }, []);
-  return { attempt, ready };
+  /** For a form that stays open, empty, after it saved. */
+  const reset = useCallback(() => setAttempt(0), []);
+  return { attempt, ready, reset };
 }
 
 export type DateFieldProps = {

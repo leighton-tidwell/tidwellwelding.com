@@ -28,8 +28,9 @@ import type { Permission } from "../../../convex/lib/permissions";
 import {
   CustomerFields,
   type CustomerKind,
+  contactCheck,
   customerArgs,
-  customerProblem,
+  customerChecks,
   EMPTY_CUSTOMER,
   EMPTY_PERSON,
   KindSelect,
@@ -41,6 +42,7 @@ import { focusScreenHeading, useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import {
   countOf,
+  Email,
   EmptyState,
   LoadingState,
   Money,
@@ -183,8 +185,8 @@ export function JobList({
       ) : null}
       {canCreate ? (
         <div className="adm-split adm-split--list">
-          <NewJob token={token} onCreated={onOpen} />
           <div className="adm-split__main">{list}</div>
+          <NewJob token={token} onCreated={onOpen} />
         </div>
       ) : (
         list
@@ -215,7 +217,8 @@ function NewJob({
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [title, setTitle] = useState("");
   const { markEdited, startSave } = useUnsavedChanges();
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
 
   const saved = customerId !== "" && customerId !== NEW;
   const contacts = useQuery(
@@ -237,27 +240,34 @@ function NewJob({
     setPerson(EMPTY_PERSON);
   };
 
-  const problem = () => {
-    if (customerId === "") {
-      return kind === "company" ? "Pick a company." : "Pick a person.";
-    }
-    if (customerId === NEW) {
-      const missing = customerProblem({ ...draft, kind });
-      if (missing) return missing;
-    } else if (kind === "company" && contact === "") {
-      return "Pick a point of contact.";
-    } else if (contact === NEW && person.name.trim() === "") {
-      return "Add the contact's name.";
-    }
-    return title.trim() === "" ? "Give the job a title." : null;
-  };
+  const titleProblem = title.trim() === "" ? "Give the job a title." : null;
+  const customerMissing =
+    customerId !== ""
+      ? null
+      : kind === "company"
+        ? "Pick a company."
+        : "Pick a person.";
+  const contactMissing =
+    saved && kind === "company" && contact === ""
+      ? "Pick a point of contact."
+      : null;
+  const newContact = contactCheck("new-contact", person);
+  // Every box shows what it needs once Start job was refused.
+  const shown = (problem: string | null) =>
+    gate.attempt > 0 ? (problem ?? undefined) : undefined;
 
   const submit = async () => {
-    const wrong = problem();
-    if (wrong) {
-      setError(wrong);
-      return;
-    }
+    const ready = gate.ready([
+      { id: "new-job-title", problem: titleProblem },
+      { id: "new-job-customer", problem: customerMissing },
+      { id: "new-job-contact", problem: contactMissing },
+      ...(customerId === NEW
+        ? customerChecks("new-job-customer", { ...draft, kind })
+        : contact === NEW
+          ? [newContact]
+          : []),
+    ]);
+    if (!ready) return;
     await run(async () => {
       const finish = startSave();
       let customer = customerId as Id<"customers">;
@@ -307,6 +317,8 @@ function NewJob({
       </h2>
       <div className="admin-fields">
         <Input
+          id="new-job-title"
+          error={shown(titleProblem)}
           label="Job title"
           hint="What the work is. The crew sees this."
           value={title}
@@ -324,6 +336,9 @@ function NewJob({
           }}
         />
         <Select
+          id="new-job-customer"
+          required
+          error={shown(customerMissing)}
           label={kind === "company" ? "Company" : "Person"}
           placeholder="Pick one, or add new"
           options={[
@@ -341,6 +356,9 @@ function NewJob({
         />
         {contacts && contacts.length > 0 ? (
           <Select
+            id="new-job-contact"
+            required
+            error={shown(contactMissing)}
             label="Point of contact"
             placeholder="Pick a contact"
             options={[
@@ -356,12 +374,22 @@ function NewJob({
         ) : null}
       </div>
       {customerId === NEW ? (
-        <CustomerFields value={{ ...draft, kind }} onChange={setDraft} />
+        <CustomerFields
+          id="new-job-customer"
+          reveal={gate.attempt}
+          value={{ ...draft, kind }}
+          onChange={setDraft}
+        />
       ) : contact === NEW ? (
-        <PersonFields value={person} onChange={setPerson} />
+        <PersonFields
+          id="new-contact"
+          nameProblem={shown(newContact.problem)}
+          value={person}
+          onChange={setPerson}
+        />
       ) : null}
       <div className="admin-actions">
-        <Button type="submit" block disabled={busy}>
+        <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Start job
         </Button>
       </div>
@@ -601,7 +629,9 @@ function ContactCard({
           </Field>
           {c.email ? (
             <Field label="Email">
-              <a href={`mailto:${c.email}`}>{c.email}</a>
+              <a href={`mailto:${c.email}`}>
+                <Email address={c.email} />
+              </a>
             </Field>
           ) : null}
         </div>
@@ -610,7 +640,7 @@ function ContactCard({
       )}
       {canEdit ? (
         <div className="admin-actions admin-actions--stack">
-          <Button variant="secondary" block onClick={onEdit}>
+          <Button variant="secondary" block opensOnly onClick={onEdit}>
             Edit job
           </Button>
         </div>
@@ -627,7 +657,11 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
   // One at a time, form or not, so a failure always has a place to show.
   const { busy, error, setError, run } = useWork();
-  const [taking, setTaking] = useState<Id<"jobAssignments"> | null>(null);
+  // Who that one is, so their failure is not shown as somebody else's.
+  const [taking, setTaking] = useState<{
+    id: Id<"jobAssignments">;
+    name: string;
+  } | null>(null);
   // Whose reason is being asked for before they come off.
   const [asking, setAsking] = useState<{
     id: Id<"jobAssignments">;
@@ -663,13 +697,20 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
   }, [gone, asking, tookOff]);
 
   const takeOff = async (row: Page["crew"][number], reason?: string) => {
+    if (busy) {
+      if (taking && taking.id !== row._id) {
+        setSaid(`Still taking ${taking.name} off. Try again in a moment.`);
+      }
+      return false;
+    }
     setSaid("");
-    setTaking(row._id);
+    setTaking({ id: row._id, name: row.name });
     const done = await run(
       () => unassign({ token, assignmentId: row._id, reason }),
       `${row.name} was not taken off. Try again.`,
     );
     if (done) tookOff(row._id, row.name);
+    else setSaid("");
     return done;
   };
 
@@ -705,13 +746,11 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   <Button
                     variant="quiet"
                     size="sm"
-                    disabled={busy && taking !== row._id}
-                    // The one clicked is not disabled: that would drop the
-                    // focus, and a failure has to leave it here to try again.
-                    ariaBusy={busy && taking === row._id}
+                    // Not disabled: that would drop the focus, and a failure
+                    // has to leave it here to try again.
+                    ariaBusy={busy && taking?.id === row._id}
                     ariaLabel={`Take off ${row.name}`}
                     onClick={() => {
-                      if (busy) return;
                       if (!row.needsReason) {
                         void takeOff(row);
                         return;
@@ -719,7 +758,7 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                       // Only one form is open; another one closes here.
                       leaveSafely(() => {
                         setSaid("");
-                        setError("");
+                        if (!busy) setError("");
                         setAsking({ id: row._id, name: row.name });
                       }, TAKE_OFF);
                     }}
@@ -733,11 +772,11 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   id={takeOffForm(row._id)}
                   name={row.name}
                   clockedIn={row.needsReason}
-                  busy={busy}
-                  error={error}
+                  busy={busy && taking?.id === row._id}
+                  error={taking?.id === row._id ? error : ""}
                   onTakeOff={(reason) => takeOff(row, reason)}
                   onCancel={() => {
-                    setError("");
+                    if (taking?.id === row._id) setError("");
                     cancelled.current = `take-off-${row._id}`;
                     setAsking(null);
                   }}
@@ -750,8 +789,18 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
       <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
-      <FailureNote text={asking ? "" : error} />
-      {can.assign ? <AssignCrew token={token} jobId={page.job._id} /> : null}
+      <FailureNote text={asking && asking.id === taking?.id ? "" : error} />
+      {can.assign ? (
+        <AssignCrew
+          token={token}
+          jobId={page.job._id}
+          onAssigned={(name) => {
+            setSaid(`${name} is on this job.`);
+            // The form goes away with the last person there is to add.
+            heading.current?.focus();
+          }}
+        />
+      ) : null}
       {pastCrew.length > 0 ? (
         <>
           <h3 className="adm-subhead">Past crew</h3>
@@ -856,25 +905,41 @@ function TakeOffReason({
   );
 }
 
-function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
+function AssignCrew({
+  token,
+  jobId,
+  onAssigned,
+}: {
+  token: string;
+  jobId: Id<"jobs">;
+  onAssigned: (name: string) => void;
+}) {
   const people = useQuery(api.jobs.assignable, { token, jobId });
   const assign = useMutation(api.jobs.assign);
   const [userId, setUserId] = useState("");
   const { busy, error, run } = useWork();
+  const gate = useDateGate();
   if (!people || people.length === 0) return null;
+  const picked = people.find((p) => p._id === userId);
+  const problem = picked ? null : "Pick a person to add.";
   return (
     <form
       className="adm-assign"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!userId) return;
+        if (!gate.ready([{ id: "assign-person", problem }]) || !picked) return;
         void run(async () => {
-          await assign({ token, jobId, userId: userId as Id<"adminUsers"> });
+          await assign({ token, jobId, userId: picked._id });
           setUserId("");
+          gate.reset();
+          onAssigned(picked.name);
         }, "They were not added. Try again.");
       }}
     >
       <Select
+        id="assign-person"
+        error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
         label="Add to crew"
         placeholder="Pick a person"
         options={people.map((p) => ({
@@ -884,7 +949,7 @@ function AssignCrew({ token, jobId }: { token: string; jobId: Id<"jobs"> }) {
         value={userId}
         onChange={setUserId}
       />
-      <Button type="submit" variant="secondary" disabled={!userId || busy}>
+      <Button type="submit" variant="secondary" ariaBusy={busy}>
         <Icon name="plus" /> Assign
       </Button>
       {error ? (
@@ -951,7 +1016,7 @@ function QuotesSection({
           <Button
             variant="secondary"
             size="sm"
-            disabled={busy}
+            ariaBusy={busy}
             onClick={() =>
               void run(
                 async () =>
@@ -1032,7 +1097,7 @@ function InvoicesSection({
           <Button
             variant="secondary"
             size="sm"
-            disabled={busy}
+            ariaBusy={busy}
             onClick={() =>
               void run(
                 async () =>
@@ -1118,7 +1183,7 @@ function SlipsSection({
           <Button
             variant="secondary"
             size="sm"
-            disabled={busy}
+            ariaBusy={busy}
             onClick={() =>
               void run(
                 async () =>
@@ -1197,6 +1262,7 @@ function EditJob({
             : {},
         )
       : null;
+  const titleProblem = form.title.trim() === "" ? "A job needs a title." : null;
   const set = (key: keyof typeof form) => (value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
     markEdited();
@@ -1204,6 +1270,7 @@ function EditJob({
 
   const save = async () => {
     const ready = dates.ready([
+      { id: "job-title", problem: titleProblem },
       { id: "job-starts", problem: startsProblem },
       { id: "job-due", problem: dueProblem },
     ]);
@@ -1253,7 +1320,14 @@ function EditJob({
         Edit job
       </h2>
       <div className="admin-grid-2">
-        <Input label="Title" value={form.title} onChange={set("title")} />
+        <Input
+          id="job-title"
+          label="Title"
+          value={form.title}
+          onChange={set("title")}
+          required
+          error={dates.attempt > 0 ? (titleProblem ?? undefined) : undefined}
+        />
         <Select
           label="Status"
           options={JOB_STATUSES.map((s) => ({
@@ -1309,7 +1383,7 @@ function EditJob({
         />
       </div>
       <div className="admin-actions">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" ariaBusy={busy}>
           Save job
         </Button>
         <Button variant="quiet" onClick={onDone}>

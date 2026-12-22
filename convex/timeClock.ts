@@ -796,6 +796,15 @@ export const approveWeek = mutation({
         "One stretch in that week is longer than 24 hours. HR corrects it first.",
       );
     }
+    // Switching jobs splits a forgotten shift into stretches that each look
+    // possible.
+    for (const shiftId of new Set(entries.map((e) => e.shiftId))) {
+      if ((await workedMs(ctx, shiftId)) > MAX_TYPED_MS) {
+        refuse(
+          "One shift in that week has more than 24 hours of work. HR corrects it first.",
+        );
+      }
+    }
     const current = await approvalOf(ctx, userId, weekStart);
     if (current?.status === "approved") return null;
     await ctx.db.insert("timesheetApprovals", {
@@ -916,6 +925,19 @@ function assertUnchanged(
   }
 }
 
+/** Worked time in a shift, breaks aside. A stretch still running counts up to
+ * now. */
+async function workedMs(ctx: Ctx, shiftId: Id<"shifts">): Promise<number> {
+  const now = Date.now();
+  const entries = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_shift", (q) => q.eq("shiftId", shiftId))
+    .collect();
+  return entries
+    .filter((e) => e.kind !== "break")
+    .reduce((sum, e) => sum + (e.endedAt ?? now) - e.startedAt, 0);
+}
+
 /** Refuse times a typed-in entry could not have. */
 function requireSpan(startedAt: number, endedAt: number): void {
   requireDate(startedAt, "The start time");
@@ -929,8 +951,9 @@ function requireSpan(startedAt: number, endedAt: number): void {
 
 /**
  * Hours nobody punched, put in by hand: a forgotten clock-in, a day worked
- * with no phone. It is a shift of its own with no punch locations, and the
- * trail records who added it and why.
+ * with no phone. It is a shift of its own with no punch locations. A break
+ * goes into the gap it left in a shift, since a break on its own means
+ * nothing. The trail records who added it and why.
  */
 export const addEntry = mutation({
   args: {
@@ -938,7 +961,7 @@ export const addEntry = mutation({
     userId: v.id("adminUsers"),
     startedAt: v.number(),
     endedAt: v.number(),
-    work: correctedWork,
+    work: v.union(correctedWork, v.object({ kind: v.literal("break") })),
     reason: v.string(),
   },
   returns: v.id("timeEntries"),
@@ -957,11 +980,16 @@ export const addEntry = mutation({
     );
     if (work.kind === "job") await assertHasBeenOnJob(ctx, userId, work.jobId);
 
-    const shiftId = await ctx.db.insert("shifts", {
-      userId,
-      startedAt,
-      endedAt,
-    });
+    const around =
+      work.kind === "break"
+        ? await shiftAround(ctx, userId, startedAt, endedAt)
+        : null;
+    if (work.kind === "break" && !around) {
+      refuse("A break has to fall inside a shift, between two times worked.");
+    }
+    const shiftId =
+      around?._id ??
+      (await ctx.db.insert("shifts", { userId, startedAt, endedAt }));
     const entryId = await ctx.db.insert("timeEntries", {
       shiftId,
       userId,
@@ -980,6 +1008,23 @@ export const addEntry = mutation({
     return entryId;
   },
 });
+
+/** The person's shift that starts before this time and ends after it. */
+async function shiftAround(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  startedAt: number,
+  endedAt: number,
+): Promise<Doc<"shifts"> | null> {
+  const shifts = await ctx.db
+    .query("shifts")
+    .withIndex("by_user_start", (q) =>
+      q.eq("userId", userId).lt("startedAt", startedAt),
+    )
+    .order("desc")
+    .collect();
+  return shifts.find((s) => (s.endedAt ?? Date.now()) > endedAt) ?? null;
+}
 
 /** Take out time that was never worked. The trail keeps what it said. */
 export const removeEntry = mutation({
@@ -1090,7 +1135,13 @@ export const editEntry = mutation({
       refuse("Nothing is different yet. Change the time or the work first.");
     }
 
+    const workedBefore = await workedMs(ctx, entry.shiftId);
     await ctx.db.patch(entry._id, { startedAt, endedAt, ...after });
+    const worked = await workedMs(ctx, entry.shiftId);
+    // One already too long can still be corrected step by step.
+    if (worked > MAX_TYPED_MS && worked > workedBefore) {
+      refuse("That would put more than 24 hours of work in one shift.");
+    }
     await ctx.db.insert("timeEdits", {
       entryId,
       userId: entry.userId,
@@ -1161,6 +1212,11 @@ export const closeShift = mutation({
     }
     await assertWeeksOpen(ctx, userId, entry.startedAt, endedAt);
     await ctx.db.patch(entry._id, { endedAt });
+    if ((await workedMs(ctx, shift._id)) > MAX_TYPED_MS) {
+      refuse(
+        "That would put more than 24 hours of work in one shift. Correct its earlier times first, or check the day it ended.",
+      );
+    }
     const { startedAt, kind, jobId } = entry;
     await ctx.db.insert("timeEdits", {
       entryId: entry._id,
@@ -1178,21 +1234,25 @@ export const closeShift = mutation({
 
 // --- Pay --------------------------------------------------------------------
 
+/** A person's rates in the order they were set, which `rateOn` relies on. */
+const ratesOf = (ctx: Ctx, userId: Id<"adminUsers">) =>
+  ctx.db
+    .query("payRates")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+
 export const payRates = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   handler: async (ctx, { token, userId }) => {
     await requireAccess(ctx, token, "wages.read");
-    const rates = await ctx.db
-      .query("payRates")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+    const rates = await ratesOf(ctx, userId);
     return rates
       .map(({ centsPerHour, effectiveFrom, setAt }) => ({
         centsPerHour,
         effectiveFrom,
         setAt,
       }))
-      .sort((a, b) => b.effectiveFrom - a.effectiveFrom);
+      .sort((a, b) => b.effectiveFrom - a.effectiveFrom || b.setAt - a.setAt);
   },
 });
 
@@ -1216,6 +1276,24 @@ export const setPayRate = mutation({
     // a date mid-week takes effect from the next Monday.
     const weekOf = shopWeekStart(effectiveFrom);
     const from = weekOf === effectiveFrom ? weekOf : nextWeekStart(weekOf);
+    const rates = await ratesOf(ctx, userId);
+    const next = [...rates, { centsPerHour, effectiveFrom: from }];
+    const approvals = await ctx.db
+      .query("timesheetApprovals")
+      .withIndex("by_user_week", (q) =>
+        q.eq("userId", userId).gte("weekStart", from),
+      )
+      .collect();
+    for (const week of new Set(approvals.map((a) => a.weekStart))) {
+      const was = rateOn(rates, week);
+      // Filling in a rate nobody had set changes no pay that was approved.
+      if (was === null || was === rateOn(next, week)) continue;
+      if ((await approvalOf(ctx, userId, week))?.status === "approved") {
+        refuse(
+          "That would change the pay for a week that is already approved. Reopen the week first, or pick a later start.",
+        );
+      }
+    }
     await ctx.db.insert("payRates", {
       userId,
       centsPerHour,
@@ -1246,12 +1324,9 @@ export const payrollCsv = query({
       );
       const totals = weekTotals(entries, weekStart, now);
       if (totals.workedMinutes === 0) continue;
-      const rates = await ctx.db
-        .query("payRates")
-        .withIndex("by_user", (q) => q.eq("userId", person._id))
-        .collect();
+      const rates = await ratesOf(ctx, person._id);
       rows.push({
-        name: person.name ?? person.email,
+        name: shownName(person),
         email: person.email,
         regularMinutes: totals.regularMinutes,
         overtimeMinutes: totals.overtimeMinutes,

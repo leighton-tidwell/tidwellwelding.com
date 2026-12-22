@@ -8,7 +8,7 @@ import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
-import { Questions } from "./ask";
+import { dropQuestions, Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
@@ -56,7 +56,11 @@ export default function AdminConsole() {
       {token ? (
         <Console
           token={token}
-          onEnded={signOut}
+          onEnded={() => {
+            // A question is about the screen that is going away.
+            dropQuestions();
+            signOut();
+          }}
           onSignOut={() => {
             // This tab lets go first, so a slow or failed call never keeps the
             // console on screen. Convex sends the call again once the server is
@@ -148,7 +152,7 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
             onChange={setPassword}
             autoComplete="current-password"
           />
-          <Button type="submit" block disabled={busy} ariaBusy={busy}>
+          <Button type="submit" block ariaBusy={busy}>
             {busy ? "Checking…" : "Sign in"}
           </Button>
         </div>

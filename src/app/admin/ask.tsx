@@ -9,11 +9,15 @@ type Question = {
   yes: string;
   no?: string;
   onYes?: () => void;
+  /** Whether what it says is still so. Without this it stands until answered. */
+  holds?: () => boolean;
 };
 
 /** Waiting to be answered, the oldest on screen. */
 let waiting: readonly Question[] = [];
 const watchers = new Set<() => void>();
+/** What had the focus before the first of the questions now open. */
+let asker: HTMLElement | null = null;
 
 function setWaiting(next: readonly Question[]) {
   waiting = next;
@@ -26,13 +30,28 @@ function setWaiting(next: readonly Question[]) {
  * Asking the same thing again replaces the first, so it is never asked twice.
  */
 export function ask(question: Question) {
+  const focused = document.activeElement;
+  if (!asker && focused instanceof HTMLElement && focused !== document.body) {
+    asker = focused;
+  }
   setWaiting([...waiting.filter((q) => q.text !== question.text), question]);
 }
 
-/** Drops what is still being asked, for when somebody else signs in. */
-export function dropQuestions() {
-  if (waiting.length > 0) setWaiting([]);
+/** Whether anything is over the page now. */
+export const isAsking = () => waiting.length > 0;
+
+function keepOnly(keep: (question: Question) => boolean) {
+  const kept = waiting.filter(keep);
+  if (kept.length < waiting.length) setWaiting(kept);
 }
+
+/** Drops the questions, for when a session starts or ends. A notice stays
+ * until it is read. */
+export const dropQuestions = () => keepOnly((q) => q.no === undefined);
+
+/** Drops the questions whose reason has ended, such as a save that finished
+ * while its form was being asked about. */
+export const recheckQuestions = () => keepOnly((q) => q.holds?.() ?? true);
 
 /** Shows what `ask` was given. The console renders it once, over any screen. */
 export function Questions() {
@@ -44,6 +63,13 @@ export function Questions() {
     () => waiting[0],
     () => undefined,
   );
+  useEffect(() => {
+    if (question) return;
+    // The browser gives the focus back itself after one question it closed,
+    // but not after two in a row, nor after one that was dropped.
+    if (document.activeElement === document.body) asker?.focus();
+    asker = null;
+  }, [question]);
   return question ? (
     <QuestionDialog key={question.text} question={question} />
   ) : null;

@@ -924,12 +924,6 @@
   margin-bottom: 0;
 }
 
-/* Phone: on a list screen the records come first and the "start a new" form
- * after them; opening an existing job is the common task. */
-.adm-split--list > .adm-split__side {
-  order: 2;
-}
-
 @media (min-width: 640px) {
   .adm-split,
   .adm-split__main {
@@ -947,15 +941,15 @@
     top: var(--adm-space-7);
     grid-column: 2;
     grid-row: 1;
+    /* A panel taller than the window scrolls by itself, so its last button
+     * can be reached without scrolling past the whole list. */
+    max-height: calc(100vh - 2 * var(--adm-space-7));
+    overflow-y: auto;
   }
 
   .adm-split__main {
     grid-column: 1;
     grid-row: 1;
-  }
-
-  .adm-split--list > .adm-split__side {
-    order: 0;
   }
 }
 
@@ -2395,6 +2389,21 @@
   background: var(--adm-raised);
 }
 
+/* At 320px a date with a time needs every pixel to show its AM or PM. */
+@media (max-width: 359.98px) {
+  .time-edit {
+    padding: var(--adm-space-2);
+  }
+
+  .time-edit input[type="datetime-local"] {
+    padding-inline: var(--adm-space-2);
+  }
+}
+
+.adm-email {
+  overflow-wrap: break-word;
+}
+
 .time-edits,
 .time-rates {
   display: grid;
@@ -2466,7 +2475,7 @@
   .admin-list--contacts .admin-row__title,
   .admin-list--contacts .admin-row__meta {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .admin-list--people .admin-row__marks,

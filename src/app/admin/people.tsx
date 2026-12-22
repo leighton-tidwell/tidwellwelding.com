@@ -2,11 +2,12 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { isEmail } from "../../../convex/emailTemplates";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
 import {
@@ -22,6 +23,8 @@ import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
 import {
+  Dotted,
+  Email,
   EmptyState,
   LoadingState,
   monogram,
@@ -79,13 +82,28 @@ function useRun() {
       ) : null}
     </>
   );
-  return { run, feedback, clear: () => setNote("") };
+  return {
+    run,
+    error,
+    note,
+    feedback,
+    clear: () => {
+      setNote("");
+      setError("");
+    },
+  };
 }
 
 const emailed = (r: { emailed: boolean }, what: string) =>
   r.emailed ? `${what} emailed.` : `${what} created, but email is not set up.`;
 
-const displayName = (person: Person) => person.name ?? person.email;
+/** Their name, or their role until one is added. The email always stands beside
+ * or under it, so two unnamed people can be told apart. */
+const displayName = (person: Person) => person.name ?? unnamed(person.role);
+
+/** Runs its form's checks on Save, one message per box. */
+const boxError = (gate: { attempt: number }, problem: string | null) =>
+  gate.attempt > 0 ? (problem ?? undefined) : undefined;
 
 /** "Dec 21, 2026, 3:04 PM", in the shop's time zone like every other date. */
 function formatMoment(ms: number): string {
@@ -151,10 +169,6 @@ export default function People({ token, me }: { token: string; me: Me }) {
       ) : null}
 
       <div className={canInvite ? "adm-split adm-split--list" : "adm-stack"}>
-        {canInvite ? (
-          <InviteCard token={token} actor={actor} people={people ?? []} />
-        ) : null}
-
         <div className={canInvite ? "adm-split__main" : undefined}>
           {people === undefined ? (
             <LoadingState />
@@ -179,7 +193,12 @@ export default function People({ token, me }: { token: string; me: Me }) {
                       {displayName(person)}
                     </span>
                     <span className="admin-row__meta">
-                      {[person.title, person.email].filter(Boolean).join(" · ")}
+                      <Dotted
+                        parts={[
+                          person.title,
+                          <Email key="email" address={person.email} />,
+                        ]}
+                      />
                     </span>
                   </span>
                   <span className="admin-row__marks">
@@ -194,6 +213,10 @@ export default function People({ token, me }: { token: string; me: Me }) {
             </div>
           )}
         </div>
+
+        {canInvite ? (
+          <InviteCard token={token} actor={actor} people={people ?? []} />
+        ) : null}
       </div>
     </>
   );
@@ -214,7 +237,10 @@ function supervisorOptions(people: Person[], except?: Id<"adminUsers">) {
     { value: "", label: "No supervisor" },
     ...people
       .filter((p) => p.status !== "deactivated" && p.id !== except)
-      .map((p) => ({ value: p.id, label: displayName(p) })),
+      .map((p) => ({
+        value: p.id,
+        label: p.name ?? `${displayName(p)} (${p.email})`,
+      })),
   ];
 }
 
@@ -228,15 +254,23 @@ function InviteCard({
   people: Person[];
 }) {
   const invite = useAction(api.people.invite);
-  const { run, feedback } = useRun();
+  const { run, feedback, clear } = useRun();
+  const [busy, setBusy] = useState(false);
+  const gate = useDateGate();
   const blank = { name: "", email: "", title: "", role: "employee" };
   const [form, setForm] = useState(blank);
   const [supervisorId, setSupervisorId] = useState("");
   const roles = actor.permissions.has("roles.assign")
     ? assignableRoles(actor)
     : (["employee"] as Role[]);
-  const set = (key: keyof typeof blank) => (value: string) =>
+  const set = (key: keyof typeof blank) => (value: string) => {
+    clear();
     setForm((f) => ({ ...f, [key]: value }));
+  };
+  const nameProblem = form.name.trim() ? null : "Enter their name.";
+  const emailProblem = isEmail(form.email.trim())
+    ? null
+    : "Enter a valid email address.";
 
   return (
     <section
@@ -250,9 +284,19 @@ function InviteCard({
         They get an email with a link to set their password. It lasts 72 hours.
       </p>
       <div className="admin-grid-2">
-        <Input label="Name" value={form.name} onChange={set("name")} />
         <Input
+          id="invite-name"
+          label="Name"
+          required
+          value={form.name}
+          onChange={set("name")}
+          error={boxError(gate, nameProblem)}
+        />
+        <Input
+          id="invite-email"
           label="Email"
+          required
+          error={boxError(gate, emailProblem)}
           value={form.email}
           onChange={set("email")}
           inputMode="email"
@@ -274,8 +318,16 @@ function InviteCard({
       <div className="admin-actions">
         <Button
           block
-          onClick={() =>
-            run(
+          ariaBusy={busy}
+          onClick={async () => {
+            if (busy) return;
+            const ready = gate.ready([
+              { id: "invite-name", problem: nameProblem },
+              { id: "invite-email", problem: emailProblem },
+            ]);
+            if (!ready) return;
+            setBusy(true);
+            await run(
               async () => {
                 const r = await invite({
                   token,
@@ -289,11 +341,13 @@ function InviteCard({
                 });
                 setForm(blank);
                 setSupervisorId("");
+                gate.reset();
                 return r;
               },
               (r) => emailed(r, "Invite"),
-            )
-          }
+            );
+            setBusy(false);
+          }}
         >
           <Icon name="plus" /> Send invite
         </Button>
@@ -306,7 +360,7 @@ function InviteCard({
 /** Also on your own account: the first accounts were made without a name. */
 function NameCard({ token, person }: { token: string; person: Person }) {
   const setName = useMutation(api.people.setName);
-  const { run, feedback, clear } = useRun();
+  const { run, error, note, clear } = useRun();
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   const [name, setText] = useState(person.name ?? "");
@@ -329,7 +383,11 @@ function NameCard({ token, person }: { token: string; person: Person }) {
             () => setName({ token, userId: person.id, name }),
             "Name saved.",
           );
-          if (!saved) return;
+          if (!saved) {
+            // Why it was refused is under the box, so that is where to be.
+            document.getElementById("full-name")?.focus();
+            return;
+          }
           finishSave();
           // As it was stored, unless more was typed meanwhile.
           setText((now) => (now === name ? name.trim() : now));
@@ -350,16 +408,85 @@ function NameCard({ token, person }: { token: string; person: Person }) {
               ? undefined
               : `No name yet. Others see “${unnamed(person.role)}” until you add one.`
           }
-          error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+          error={boxError(gate, problem) ?? (error || undefined)}
         />
         <div className="admin-actions">
           <Button type="submit" variant="secondary">
             Save name
           </Button>
         </div>
-        {feedback}
+        <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+          {note}
+        </p>
       </form>
     </section>
+  );
+}
+
+/** A choice that takes effect on its own button. Saving it as it is picked
+ * would change someone's access while a keyboard steps through the list. */
+function PickAndSave({
+  label,
+  options,
+  placeholder,
+  value,
+  button,
+  hint,
+  save,
+  done,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  placeholder?: string;
+  value: string;
+  button: string;
+  /** Shown while the pick is not saved. */
+  hint: string;
+  save: (value: string) => Promise<unknown>;
+  done: string;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const { run, error, note, clear } = useRun();
+  const [asked, setAsked] = useState(false);
+  const next = picked ?? value;
+  return (
+    <div className="adm-stack">
+      <Select
+        label={label}
+        options={options}
+        placeholder={placeholder}
+        value={next}
+        onChange={(to) => {
+          clear();
+          setAsked(false);
+          setPicked(to === value ? null : to);
+        }}
+        hint={next === value ? undefined : hint}
+        error={
+          error || (asked && next === value)
+            ? error || `Pick a different ${label.toLowerCase()} first.`
+            : undefined
+        }
+      />
+      <div className="admin-actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={async () => {
+            if (next === value) {
+              setAsked(true);
+              return;
+            }
+            if (await run(() => save(next), done)) setPicked(null);
+          }}
+        >
+          {button}
+        </Button>
+      </div>
+      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+        {note}
+      </p>
+    </div>
   );
 }
 
@@ -393,6 +520,8 @@ function PersonDetail({
   });
   // A picked permission that the new effect cannot use, so it was cleared.
   const [cleared, setCleared] = useState("");
+  const overridesHeading = useRef<HTMLHeadingElement>(null);
+  const permissionProblem = rule.permission ? null : "Pick a permission.";
   // Read once per mount: "today" only has to be right to the day.
   const [today] = useState(() => dayOf(Date.now()));
   const dates = useDateGate();
@@ -440,12 +569,19 @@ function PersonDetail({
       <TitleBlock
         label="Account particulars"
         cells={[
-          { label: "Email", value: person.email, wide: true },
+          {
+            label: "Email",
+            value: <Email address={person.email} />,
+            wide: true,
+          },
           { label: "Role", value: <RoleTag role={person.role} /> },
           { label: "Status", value: <StatusMark status={person.status} /> },
           {
             label: "Supervisor",
-            value: supervisor ? displayName(supervisor) : "None",
+            value: supervisor
+              ? (supervisor.name ??
+                `${displayName(supervisor)} (${supervisor.email})`)
+              : "None",
           },
           { label: "Overrides", value: person.overrides.length },
         ]}
@@ -461,7 +597,7 @@ function PersonDetail({
               </h2>
               <div className="admin-grid-2">
                 {canChangeRole ? (
-                  <Select
+                  <PickAndSave
                     label="Role"
                     placeholder={NO_ROLE_LABEL}
                     options={roles.map((r) => ({
@@ -469,36 +605,29 @@ function PersonDetail({
                       label: ROLE_LABELS[r],
                     }))}
                     value={person.role ?? ""}
-                    onChange={(role) =>
-                      run(
-                        () =>
-                          setRole({
-                            token,
-                            userId: person.id,
-                            role: role as Role,
-                          }),
-                        "Role changed. They have been signed out.",
-                      )
+                    button="Change role"
+                    hint="Not changed yet. Changing it signs them out."
+                    save={(role) =>
+                      setRole({ token, userId: person.id, role: role as Role })
                     }
+                    done="Role changed. They have been signed out."
                   />
                 ) : null}
                 {canSupervise ? (
-                  <Select
+                  <PickAndSave
                     label="Supervisor"
                     options={supervisorOptions(people, person.id)}
                     value={person.supervisorId ?? ""}
-                    onChange={(id) =>
-                      run(
-                        () =>
-                          setSupervisor({
-                            token,
-                            userId: person.id,
-                            supervisorId: (id ||
-                              null) as Id<"adminUsers"> | null,
-                          }),
-                        "Supervisor saved.",
-                      )
+                    button="Change supervisor"
+                    hint="Not changed yet. Press Change supervisor."
+                    save={(id) =>
+                      setSupervisor({
+                        token,
+                        userId: person.id,
+                        supervisorId: (id || null) as Id<"adminUsers"> | null,
+                      })
                     }
+                    done="Supervisor saved."
                   />
                 ) : null}
               </div>
@@ -506,7 +635,12 @@ function PersonDetail({
           ) : null}
 
           <section className="admin-card" aria-labelledby="person-overrides">
-            <h2 className="admin-card__title" id="person-overrides">
+            <h2
+              className="admin-card__title adm-focus-start"
+              id="person-overrides"
+              ref={overridesHeading}
+              tabIndex={-1}
+            >
               Overrides
             </h2>
             {person.overrides.length === 0 ? (
@@ -535,9 +669,15 @@ function PersonDetail({
                       <Button
                         variant="quiet"
                         size="sm"
-                        onClick={() =>
-                          run(() => removeOverride({ token, overrideId: o.id }))
-                        }
+                        ariaLabel={`Remove ${o.permission}`}
+                        onClick={async () => {
+                          const removed = await run(
+                            () => removeOverride({ token, overrideId: o.id }),
+                            `${o.permission} override removed.`,
+                          );
+                          // Its button goes with the row.
+                          if (removed) overridesHeading.current?.focus();
+                        }}
                       >
                         Remove
                       </Button>
@@ -550,18 +690,31 @@ function PersonDetail({
             {canOverride ? (
               <>
                 <div className="admin-grid-2">
-                  <Select
-                    label="Permission"
-                    placeholder="Pick a permission"
-                    options={me.permissions.filter((p) =>
-                      allowed(rule.effect, p),
-                    )}
-                    value={rule.permission}
-                    onChange={(permission) => {
-                      setCleared("");
-                      setRule((r) => ({ ...r, permission }));
-                    }}
-                  />
+                  <div>
+                    <Select
+                      id="override-permission"
+                      label="Permission"
+                      required
+                      error={boxError(dates, permissionProblem)}
+                      placeholder="Pick a permission"
+                      options={me.permissions.filter((p) =>
+                        allowed(rule.effect, p),
+                      )}
+                      value={rule.permission}
+                      onChange={(permission) => {
+                        setCleared("");
+                        setRule((r) => ({ ...r, permission }));
+                      }}
+                    />
+                    <p
+                      className={cleared ? "admin-note" : "admin-sr-only"}
+                      role="status"
+                    >
+                      {cleared
+                        ? `${cleared} can only be denied to this account, so it was cleared. Pick another permission.`
+                        : ""}
+                    </p>
+                  </div>
                   <Select
                     label="Effect"
                     options={[
@@ -594,19 +747,14 @@ function PersonDetail({
                     reveal={dates.attempt}
                   />
                 </div>
-                <p
-                  className={cleared ? "admin-note" : "admin-sr-only"}
-                  role="status"
-                >
-                  {cleared
-                    ? `${cleared} can only be denied to this account, so it was cleared. Pick another permission.`
-                    : ""}
-                </p>
                 <div className="admin-actions">
                   <Button
-                    disabled={!rule.permission}
                     onClick={() => {
                       const ready = dates.ready([
+                        {
+                          id: "override-permission",
+                          problem: permissionProblem,
+                        },
                         { id: "override-expires", problem: expiresProblem },
                       ]);
                       if (!ready) return;
@@ -627,6 +775,7 @@ function PersonDetail({
                           reason: "",
                           expires: "",
                         });
+                        dates.reset();
                       }, "Override saved.");
                     }}
                   >

@@ -62,14 +62,34 @@ function refuseHidden(text: string, what: string) {
   }
 }
 
-/** A name as it is stored. */
+/** What names are written with. Symbols are left out because some draw as a
+ * blank, and a name has to be readable in the record of who changed what. */
+const NAME_CHARS = /^[\p{L}\p{M}\p{N} .,'’‘"“”()&/-]+$/u;
+
+/** Latin next to Greek or Cyrillic, where "А" and "A" look the same: one
+ * account could be named to read exactly like another. */
+const mixesAlphabets = (name: string) =>
+  /\p{Script=Latin}/u.test(name) &&
+  /[\p{Script=Greek}\p{Script=Cyrillic}]/u.test(name);
+
+/** A name as it is stored: every kind of space becomes a plain one. */
 function requireName(typed: string, missing: string): string {
-  const name = typed.trim();
+  const name = typed.replace(/\p{Zs}+/gu, " ").trim();
   if (!name) throw new ConvexError(missing);
   if (name.length > MAX_NAME) {
     throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
   }
   refuseHidden(name, "name");
+  if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
+    throw new ConvexError(
+      "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
+    );
+  }
+  if (mixesAlphabets(name)) {
+    throw new ConvexError(
+      "The name mixes two alphabets that look alike. Type it in one.",
+    );
+  }
   return name;
 }
 

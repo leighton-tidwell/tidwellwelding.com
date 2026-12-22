@@ -5,6 +5,7 @@ import { requireAccess } from "./lib/access";
 import {
   addressee,
   customerName,
+  jobOf,
   loadCustomer,
   optionalText,
 } from "./lib/customers";
@@ -238,7 +239,7 @@ export const get = query({
     if (!invoice) return null;
     const customer = await ctx.db.get(invoice.customerId);
     if (!customer) throw new Error("That invoice's customer no longer exists");
-    const job = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
+    const job = await jobOf(ctx, invoice);
     const quote = invoice.shopQuoteId
       ? await ctx.db.get(invoice.shopQuoteId)
       : null;
