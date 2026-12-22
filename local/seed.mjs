@@ -28,7 +28,7 @@ import {
   PAST_WEEKS,
   PAY_RATES,
   PEOPLE,
-  QUOTES,
+  QUOTE_REQUESTS,
 } from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
@@ -180,55 +180,67 @@ async function inBatches(items, each, size = 6) {
 }
 
 const customerId = {};
-await inBatches(CUSTOMERS, async ({ key, ...c }) => {
-  customerId[key] = await mutation("customers:create", { token, ...c });
+await inBatches(CUSTOMERS, async ({ key, ...customer }) => {
+  customerId[key] = await mutation("customers:create", { token, customer });
 });
 
-// Bishop Fabrication has two people on file, and its point of contact moved
-// from Dale to the shop foreman, so the business page has history to show.
-const bishopId = await query("businesses:forCustomer", {
+// Ferris Fabrication has three people on file. Its point of contact moved from
+// Wade to the shop foreman, so the page has history to show, and its invoices
+// go to accounts payable.
+const foremanId = await mutation("customers:addContact", {
   token,
-  customerId: customerId.bishop,
-});
-const foremanId = await mutation("businesses:addContact", {
-  token,
-  businessId: bishopId,
+  customerId: customerId.ferris,
   name: "Marcus Reed",
   title: "Shop foreman",
   phone: "8175550177",
-  email: "marcus@bishopfab.test",
+  email: "marcus@ferrisfab.test",
 });
-await mutation("businesses:setPrimaryContact", {
+await mutation("customers:setPrimaryContact", {
   token,
-  businessId: bishopId,
+  customerId: customerId.ferris,
   contactId: foremanId,
 });
+const payablesId = await mutation("customers:addContact", {
+  token,
+  customerId: customerId.ferris,
+  name: "Nora Pike",
+  title: "Accounts payable",
+  phone: "8175550143",
+  email: "ap@ferrisfab.test",
+});
+await mutation("customers:setBillingContact", {
+  token,
+  customerId: customerId.ferris,
+  contactId: payablesId,
+});
 
-// The other contact and business states every role can see on Businesses: a
-// buyer who left Brazos (inactive, kept for history) and an archived account.
-const brazosId = await query("businesses:forCustomer", {
+// A buyer who left Brazos (inactive, kept for history) and an archived account.
+const formerBuyerId = await mutation("customers:addContact", {
   token,
   customerId: customerId.brazos,
-});
-const formerBuyerId = await mutation("businesses:addContact", {
-  token,
-  businessId: brazosId,
   name: "Wade Pruitt",
   title: "Former buyer",
   phone: "2545550111",
 });
-await mutation("businesses:setContactActive", {
+await mutation("customers:setContactActive", {
   token,
   id: formerBuyerId,
   active: false,
 });
-await mutation("businesses:update", {
+await mutation("customers:update", {
   token,
-  id: await query("businesses:forCustomer", {
-    token,
-    customerId: customerId.noInvoices,
-  }),
+  id: customerId.noInvoices,
   status: "archived",
+});
+
+// The employee's shipped job: its invoice and slip hang off it, so their job
+// page shows the shipment with the money left out.
+const shippedJob = await mutation("jobs:create", {
+  token,
+  customerId: customerId.lakeside,
+  title: "Dock cleat and rail repair",
+  status: "in_progress",
+  managerId: staffIds["manager@tidwellwelding.test"],
 });
 
 // Oldest first, so the console's newest-first lists come out in issue order.
@@ -238,13 +250,16 @@ await inBatches(invoicesOldestFirst, async (inv) => {
   const issuedAt = now - inv.daysAgo * DAY;
   const id = await mutation("invoices:create", {
     token,
-    customerId: customerId[inv.customer],
+    for:
+      inv.key === "lakesideDock"
+        ? { jobId: shippedJob }
+        : { customerId: customerId[inv.customer] },
     issuedAt,
-    jobPo: inv.jobPo,
   });
   await mutation("invoices:update", {
     token,
     id,
+    customerPo: inv.customerPo,
     lineItems: inv.lineItems,
     dueAt: issuedAt + (inv.dueInDays ?? 0) * DAY,
     discountCents: inv.discountCents,
@@ -265,12 +280,12 @@ await inBatches(invoicesOldestFirst, async (inv) => {
   if (inv.key) invoiceId[inv.key] = id;
 });
 
-await inBatches(QUOTES, async ({ followUp, ...quote }) => {
-  const { id } = await mutation("quotes:insertQuote", quote);
+await inBatches(QUOTE_REQUESTS, async ({ followUp, ...request }) => {
+  const { id } = await mutation("quotes:insertQuote", request);
   if (!followUp) return;
   await mutation("adminQuotes:createCustomerFromQuote", { token, id });
-  if (followUp === "invoice") {
-    await mutation("adminQuotes:createInvoiceFromQuote", { token, id });
+  if (followUp === "quote") {
+    await mutation("adminQuotes:createQuote", { token, id });
   }
 });
 
@@ -284,7 +299,7 @@ await inBatches(PACKING_SLIPS, async (slip) => {
   }
   const id = await mutation("packingSlips:create", {
     token,
-    customerId: customerId[slip.customer],
+    for: { customerId: customerId[slip.customer] },
   });
   await mutation("packingSlips:update", { token, id, ...slip.fields });
   if (slip.bill) {
@@ -295,45 +310,29 @@ await inBatches(PACKING_SLIPS, async (slip) => {
   }
 });
 
-// Every chain above becomes a job, the way production's records do once the
-// backfill has run. Paged like the production run, in its table order.
-for (const table of ["quotes", "invoices", "packingSlips"]) {
-  let cursor = null;
-  for (;;) {
-    const page = await mutation("jobs:backfillFromRecords", {
-      table,
-      paginationOpts: { numItems: 50, cursor },
-    });
-    if (page.isDone) break;
-    cursor = page.continueCursor;
-  }
-}
-
 // Jobs started by hand, one per status, with crews.
 const idOf = (email) => (email === owner.email ? null : staffIds[email]);
 const jobByTitle = {};
 await inBatches(JOBS, async (job) => {
-  const businessId = await query("businesses:forCustomer", {
-    token,
-    customerId: customerId[job.customer],
-  });
   const id = await mutation("jobs:create", {
     token,
-    businessId,
+    customerId: customerId[job.customer],
     title: job.title,
     scope: job.scope,
     status: job.status,
     managerId: job.manager ? idOf(job.manager) : undefined,
     siteAddress: job.siteAddress,
-    po: job.po,
     startsAt:
       job.startsInDays === undefined ? undefined : now + job.startsInDays * DAY,
     dueAt: job.dueInDays === undefined ? undefined : now + job.dueInDays * DAY,
   });
   jobByTitle[job.title] = id;
   if (job.pinFirstContact) {
-    const page = await query("businesses:get", { token, id: businessId });
-    const first = page.contacts.find((c) => c.name.startsWith("Dale Bishop"));
+    const page = await query("customers:get", {
+      token,
+      id: customerId[job.customer],
+    });
+    const first = page.contacts.find((c) => c.name === "Wade Ferris");
     await mutation("jobs:update", { token, id, primaryContactId: first._id });
   }
   for (const email of [...(job.pastCrew ?? []), ...(job.crew ?? [])]) {
@@ -346,28 +345,41 @@ await inBatches(JOBS, async (job) => {
       await mutation("jobs:unassign", { token, assignmentId: row._id });
     }
   }
+  for (const quote of job.quotes ?? []) {
+    const issuedAt = now - quote.daysAgo * DAY;
+    const quoteId = await mutation("shopQuotes:create", { token, jobId: id });
+    await mutation("shopQuotes:update", {
+      token,
+      id: quoteId,
+      issuedAt,
+      validUntil: issuedAt + 7 * DAY,
+      customerPo: quote.customerPo,
+      lineItems: quote.lineItems,
+      notes: quote.notes,
+    });
+    if (quote.status !== "draft") {
+      await mutation("shopQuotes:setStatus", {
+        token,
+        id: quoteId,
+        status: quote.status,
+      });
+      // Accepting a quote moves the job to Won; put back the status it is here
+      // to show.
+      await mutation("jobs:update", { token, id, status: job.status });
+    }
+    if (quote.invoice) {
+      await mutation("invoices:createFromQuote", { token, quoteId });
+    }
+  }
   if (job.slip) {
     const slipId = await mutation("packingSlips:create", {
       token,
-      customerId: customerId[job.customer],
-      jobId: id,
+      for: { jobId: id },
     });
     await mutation("packingSlips:update", { token, id: slipId, ...job.slip });
   }
 });
 
-// The employee is also on a backfilled job with an invoice and slips, so their
-// job page shows shipments with the money left out.
-const { jobId: shippedJob } = await query("invoices:get", {
-  token,
-  id: invoiceId.lakesideDock,
-});
-await mutation("jobs:update", {
-  token,
-  id: shippedJob,
-  title: "Dock cleat and rail repair",
-  managerId: staffIds["manager@tidwellwelding.test"],
-});
 await mutation("jobs:assign", {
   token,
   jobId: shippedJob,
@@ -426,6 +438,11 @@ for (const week of PAST_WEEKS) {
     await mutation("timeClock:editEntry", {
       token: hrToken,
       entryId: entry._id,
+      seen: {
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt,
+        jobId: entry.jobId,
+      },
       startedAt: wall(start, week.correct.day, week.correct.from),
       endedAt: entry.endedAt,
       ...(week.correct.moveTo
@@ -511,18 +528,19 @@ await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
   }),
 );
 
-// Quotes raised into an invoice and billed slips each add one.
+// Billed quotes and billed slips each add an invoice.
+const jobQuotes = JOBS.flatMap((j) => j.quotes ?? []);
 const invoiceCount =
   INVOICES.length +
-  QUOTES.filter((q) => q.followUp === "invoice").length +
+  jobQuotes.filter((q) => q.invoice).length +
   PACKING_SLIPS.filter((s) => s.bill).length;
 console.log(
   // Never print a password, not even the committed local one: the same line
   // runs in public Actions logs for previews.
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
-    `${CUSTOMERS.length} customers (as businesses with contacts and history), ${invoiceCount} invoices, ` +
-    `${QUOTES.length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
+    `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
+    `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );

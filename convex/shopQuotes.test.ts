@@ -1,0 +1,298 @@
+import { describe, expect, test } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { person, setup, type T } from "./testing.setup";
+
+const LINES = [
+  {
+    qty: 2,
+    unit: "ea" as const,
+    description: "Guard rail section",
+    rateCents: 45000,
+    taxable: true,
+  },
+];
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A priced quote on a new job. */
+async function quoted(t: T, token: string) {
+  const customerId = await t.mutation(api.customers.create, {
+    token,
+    customer: {
+      kind: "company",
+      name: "Carvell Grocers",
+      contact: { name: "Dana Whitfield" },
+    },
+  });
+  const jobId = await t.mutation(api.jobs.create, {
+    token,
+    customerId,
+    title: "Dock rail",
+  });
+  const id = await t.mutation(api.shopQuotes.create, { token, jobId });
+  await t.mutation(api.shopQuotes.update, {
+    token,
+    id,
+    customerPo: "PO 4471",
+    lineItems: LINES,
+    discountCents: 5000,
+    taxRateBasisPoints: 700,
+    notes: "Price holds a week",
+  });
+  return { customerId, jobId, id };
+}
+
+const jobStatus = (t: T, id: Id<"jobs">) =>
+  t.run(async (ctx) => (await ctx.db.get(id))?.status);
+const get = (t: T, token: string, id: Id<"shopQuotes">) =>
+  t.query(api.shopQuotes.get, { token, id });
+
+/** A second customer's job, with their own contact and site address. */
+const strangersJob = (t: ReturnType<typeof setup>) =>
+  t.run(async (ctx) => {
+    const other = await ctx.db.insert("customers", {
+      kind: "company",
+      name: "Someone Else",
+      status: "active",
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const contact = await ctx.db.insert("contacts", {
+      customerId: other,
+      name: "Their Buyer",
+      active: true,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const job = (await ctx.db.query("jobs").first())!;
+    const { _id, _creationTime, ...copy } = job;
+    return await ctx.db.insert("jobs", {
+      ...copy,
+      number: "TSWS-J-010126",
+      customerId: other,
+      primaryContactId: contact,
+      siteAddress: "77 Stranger Lane",
+    });
+  });
+
+describe("a shop quote", () => {
+  test("starts on its job as a draft good for a week, and makes a lead a quoted job", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId } = await quoted(t, token);
+    const quote = await get(t, token, id);
+    expect(quote).toMatchObject({
+      status: "draft",
+      customerName: "Carvell Grocers",
+      job: { _id: jobId, title: "Dock rail" },
+      sendTo: { contact: "Dana Whitfield" },
+      request: null,
+      invoice: null,
+    });
+    expect(quote?.number).toMatch(/^TSWS-Q-\d{6}$/);
+    const days = ((quote?.validUntil ?? 0) - (quote?.issuedAt ?? 0)) / DAY;
+    expect(Math.round(days)).toBe(7);
+    expect(await jobStatus(t, jobId)).toBe("quoted");
+  });
+
+  test("cannot expire before it is dated, whichever date moves", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const quote = await get(t, token, id);
+    if (!quote) throw new Error("no quote");
+    for (const dates of [
+      { validUntil: quote.issuedAt - DAY },
+      { issuedAt: quote.validUntil + DAY },
+    ]) {
+      await expect(
+        t.mutation(api.shopQuotes.update, { token, id, ...dates }),
+      ).rejects.toThrow("cannot expire before its quote date");
+    }
+    // Good for the day it is written is fine.
+    await t.mutation(api.shopQuotes.update, {
+      token,
+      id,
+      validUntil: quote.issuedAt,
+    });
+  });
+
+  test("the customer's yes wins the job, and never pulls a further one back", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId } = await quoted(t, token);
+    const accept = () =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status: "accepted" });
+    await accept();
+    expect(await jobStatus(t, jobId)).toBe("won");
+    await t.mutation(api.jobs.update, {
+      token,
+      id: jobId,
+      status: "in_progress",
+    });
+    await accept();
+    expect(await jobStatus(t, jobId)).toBe("in_progress");
+  });
+
+  test("only the money roles can read or write one", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const { id, jobId } = await quoted(t, owner.token);
+    for (const role of ["hr", "manager", "employee"] as const) {
+      const { token } = await person(t, role);
+      const attempts = [
+        get(t, token, id),
+        t.query(api.shopQuotes.list, { token }),
+        t.mutation(api.shopQuotes.create, { token, jobId }),
+        t.mutation(api.shopQuotes.update, { token, id, notes: "x" }),
+        t.mutation(api.shopQuotes.setStatus, {
+          token,
+          id,
+          status: "accepted",
+        }),
+        t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
+        t.action(api.invoicePdfAction.generateQuote, { token, id }),
+      ];
+      for (const attempt of attempts) await expect(attempt).rejects.toThrow();
+    }
+  });
+});
+
+describe("billing a quote", () => {
+  test("copies the price and PO onto an invoice on the same job", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId, customerId } = await quoted(t, token);
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
+    expect(invoice).toMatchObject({
+      customerId,
+      jobId,
+      status: "draft",
+      customerPo: "PO 4471",
+      lineItems: LINES,
+      discountCents: 5000,
+      taxRateBasisPoints: 700,
+      quote: { _id: id },
+    });
+    expect(invoice?.notes).toBeUndefined();
+    expect((await get(t, token, id))?.status).toBe("accepted");
+    expect(await jobStatus(t, jobId)).toBe("won");
+
+    // A copy, so repricing the bill leaves the offer as it was made.
+    await t.mutation(api.invoices.update, {
+      token,
+      id: invoiceId,
+      lineItems: [],
+    });
+    expect((await get(t, token, id))?.lineItems).toEqual(LINES);
+  });
+
+  test("one live invoice per quote, and voiding it makes room for another", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const bill = () =>
+      t.mutation(api.invoices.createFromQuote, { token, quoteId: id });
+    const first = await bill();
+    expect(await bill()).toBe(first);
+    await t.mutation(api.invoices.setStatus, {
+      token,
+      id: first,
+      status: "void",
+    });
+    const second = await bill();
+    expect(second).not.toBe(first);
+    expect((await get(t, token, id))?.invoice?._id).toBe(second);
+  });
+
+  test("a declined quote is not billed", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    await t.mutation(api.shopQuotes.setStatus, {
+      token,
+      id,
+      status: "declined",
+    });
+    await expect(
+      t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
+    ).rejects.toThrow("declined this quote");
+  });
+
+  test("a packing slip takes the PO off the invoice", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId } = await quoted(t, token);
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId,
+    });
+    const slip = await t.query(api.packingSlips.get, { token, id: slipId });
+    expect(slip).toMatchObject({ customerPo: "PO 4471", jobId });
+  });
+
+  test("a packing slip ships to the job site, not to the billing address", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId, customerId } = await quoted(t, token);
+    await t.mutation(api.customers.update, {
+      token,
+      id: customerId,
+      address: "1 Office Park",
+    });
+    const slipFor = async () => {
+      const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
+        token,
+        invoiceId,
+      });
+      return await t.query(api.packingSlips.get, { token, id: slipId });
+    };
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    expect((await slipFor())?.shipToAddress).toBe("1 Office Park");
+    await t.mutation(api.jobs.update, {
+      token,
+      id: jobId,
+      siteAddress: "9 Dock Road",
+    });
+    expect((await slipFor())?.shipToAddress).toBe("9 Dock Road");
+  });
+
+  test("never names a contact from another customer's job", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const otherJob = await strangersJob(t);
+    await t.run((ctx) => ctx.db.patch(id, { jobId: otherJob }));
+    expect((await get(t, token, id))?.sendTo.contact).toBe("Dana Whitfield");
+  });
+
+  test("a packing slip never ships to another customer's job site", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    const otherJob = await strangersJob(t);
+    await t.run((ctx) => ctx.db.patch(invoiceId, { jobId: otherJob }));
+    const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId,
+    });
+    const slip = await t.query(api.packingSlips.get, { token, id: slipId });
+    expect(slip?.jobId).toBeUndefined();
+    expect(slip?.shipToAddress).not.toBe("77 Stranger Lane");
+  });
+});

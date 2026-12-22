@@ -3,7 +3,7 @@
 //   make screenshot URL=/quote            desktop
 //   make screenshot URL=/quote VIEWPORT=phone
 //   make screenshot URL=/admin ADMIN=1    signed in as the seeded owner
-//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Dale Bishop/"
+//   make screenshot URL=/admin ADMIN=1 SCHEME=dark CLICK="Customers|/Ferris Fabrication/"
 //   make screenshot URL=/admin ADMIN=1 AS=hr   signed in as a seeded staff role
 //     SCHEME picks the color scheme. CLICK clicks each step in order, to reach
 //     a view with no URL of its own: a button with that accessible name, else
@@ -76,7 +76,7 @@ try {
     // Login is rate limited per email, so a batch of shots replays one session
     // token instead of signing in for every picture.
     // The shell's sign-out button shows for every role; a landing heading
-    // would not (HR has no Invoices screen, an employee no section at all).
+    // would not, since each role opens on its own section.
     const shell = () => page.getByRole("button", { name: "Sign out" }).first();
     const signedIn = () =>
       shell()

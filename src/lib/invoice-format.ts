@@ -30,7 +30,7 @@ export function formatRate(rateCents: number, unit: LineUnit): string {
   return PRINTED_UNITS.has(unit) ? `${money}/${unit}` : money;
 }
 
-/** Parse what someone types on a phone ("$1,124.60", " 44.08 ") into cents.
+/** Parse what someone types on a phone ("$1,987.35", " 38.15 ") into cents.
  * Returns null on junk so the caller can show a field error. */
 export function parseMoneyToCents(input: string): number | null {
   const cleaned = input.replace(/[$,\s]/g, "");

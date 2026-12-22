@@ -93,7 +93,10 @@
   --adm-ink-3: #6b6862;
   --adm-rule: rgba(26, 25, 23, 0.13);
   --adm-rule-soft: rgba(26, 25, 23, 0.07);
-  --adm-control-edge: rgba(26, 25, 23, 0.22);
+  /* The outline of a box, checkbox or quiet button. 0.5 gives 3:1 or better
+     against the surface and the ground, so the control can be found without
+     its label (WCAG 1.4.11). */
+  --adm-control-edge: rgba(26, 25, 23, 0.5);
   --adm-hover: rgba(26, 25, 23, 0.04);
   --adm-select: #1a1917;
   --adm-on-select: #ffffff;
@@ -130,7 +133,7 @@
     --adm-ink-3: #8f8b84;
     --adm-rule: rgba(239, 237, 233, 0.12);
     --adm-rule-soft: rgba(239, 237, 233, 0.07);
-    --adm-control-edge: rgba(239, 237, 233, 0.2);
+    --adm-control-edge: rgba(239, 237, 233, 0.4);
     --adm-hover: rgba(239, 237, 233, 0.05);
     --adm-select: #efede9;
     --adm-on-select: #151412;

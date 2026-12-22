@@ -1,0 +1,376 @@
+"use client";
+
+import { useAction, useMutation, useQuery } from "convex/react";
+import { useMemo, useState } from "react";
+import { Button, Icon, Select } from "@/components/ds";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
+import {
+  type InvoiceStatus,
+  invoiceStanding,
+} from "../../../convex/lib/documentStatus";
+import DocumentEditor from "./document-editor";
+import { formatDay, isSettled } from "./figures";
+import {
+  countOf,
+  EmptyState,
+  FilterChips,
+  LoadingState,
+  Money,
+  PageHeader,
+  Stamp,
+  StatStrip,
+  StatusMark,
+} from "./shell";
+import { useWork } from "./use-work";
+
+const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
+  { value: "draft", label: "Draft" },
+  { value: "sent", label: "Sent" },
+  { value: "paid", label: "Paid" },
+  { value: "void", label: "Void" },
+];
+
+/** The figures over the invoice list. "Outstanding" is what has been sent
+ * and not yet paid; drafts have not been billed and void ones never will be.
+ * "Overdue" is the part of it past its due date, and is the one figure that
+ * takes the accent, because it is the one that needs a phone call. */
+function invoiceStats(
+  invoices: {
+    status: InvoiceStatus;
+    dueAt?: number;
+    totals: { balanceCents: number };
+  }[],
+  now: number,
+) {
+  const sum = (keep: (invoice: (typeof invoices)[number]) => boolean) =>
+    invoices
+      .filter(keep)
+      .reduce((total, invoice) => total + invoice.totals.balanceCents, 0);
+  const overdue = sum((invoice) => invoiceStanding(invoice, now) === "overdue");
+  return [
+    {
+      label: "Outstanding",
+      value: <Money cents={sum((invoice) => invoice.status === "sent")} />,
+    },
+    {
+      label: "Overdue",
+      value: <Money cents={overdue} />,
+      tone: overdue > 0 ? ("accent" as const) : undefined,
+    },
+    {
+      label: "In draft",
+      value: <Money cents={sum((invoice) => invoice.status === "draft")} />,
+    },
+    {
+      label: "Paid",
+      value: invoices.filter((invoice) => invoice.status === "paid").length,
+      tone: "ok" as const,
+    },
+  ];
+}
+
+export function InvoiceList({
+  token,
+  onOpen,
+}: {
+  token: string;
+  onOpen: (id: Id<"invoices">) => void;
+}) {
+  const [status, setStatus] = useState("");
+  const invoices = useQuery(api.invoices.list, { token });
+  const customers = useQuery(api.customers.list, { token });
+  const create = useMutation(api.invoices.create);
+  const { busy, error, run } = useWork();
+  const [customerId, setCustomerId] = useState("");
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+
+  const customerOptions = useMemo(
+    () =>
+      (customers ?? [])
+        .filter((c) => c.status === "active")
+        .map((c) => ({ value: c._id, label: c.name })),
+    [customers],
+  );
+  const shown = (invoices ?? []).filter(
+    (invoice) =>
+      status === "" ||
+      invoice.status === status ||
+      invoiceStanding(invoice, now) === status,
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="Invoices"
+        meta={
+          invoices === undefined || invoices.length === 0
+            ? "Every bill the shop sends."
+            : countOf(invoices.length, "invoice")
+        }
+      />
+
+      {invoices !== undefined && invoices.length > 0 ? (
+        <StatStrip stats={invoiceStats(invoices, now)} />
+      ) : null}
+
+      <div className="adm-split adm-split--list">
+        <section
+          className="admin-card adm-split__side"
+          aria-labelledby="new-invoice"
+        >
+          <h2 className="admin-card__title" id="new-invoice">
+            Start a new invoice
+          </h2>
+          <p className="admin-note admin-card__lede">
+            For work on a job, start from the job or its quote instead, so the
+            invoice shows up there.
+          </p>
+          {customerOptions.length === 0 ? (
+            <p className="admin-note">
+              Add a customer first, then bill them here.
+            </p>
+          ) : (
+            <div className="admin-start">
+              <Select
+                label="Customer"
+                options={customerOptions}
+                placeholder="Pick a customer"
+                value={customerId}
+                onChange={setCustomerId}
+              />
+              <Button
+                disabled={!customerId || busy}
+                onClick={() =>
+                  void run(
+                    async () =>
+                      onOpen(
+                        await create({
+                          token,
+                          for: { customerId: customerId as Id<"customers"> },
+                        }),
+                      ),
+                    "The invoice was not created. Try again.",
+                  )
+                }
+              >
+                <Icon name="plus" /> Create invoice
+              </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </section>
+
+        <div className="adm-split__main">
+          {invoices === undefined ? (
+            <LoadingState />
+          ) : invoices.length === 0 ? (
+            <EmptyState title="No invoices yet">
+              Make one from an accepted quote, or start a blank one here for a
+              customer.
+            </EmptyState>
+          ) : (
+            <>
+              <FilterChips
+                label="Filter invoices by status"
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: "", label: "All", count: invoices.length },
+                  ...STATUS_OPTIONS.map((option) => ({
+                    ...option,
+                    count: invoices.filter((i) => i.status === option.value)
+                      .length,
+                  })),
+                  {
+                    value: "overdue",
+                    label: "Overdue",
+                    count: invoices.filter(
+                      (i) => invoiceStanding(i, now) === "overdue",
+                    ).length,
+                  },
+                ]}
+              />
+
+              {shown.length === 0 ? (
+                <EmptyState title="Nothing with that status">
+                  <button
+                    type="button"
+                    className="admin-linkish"
+                    onClick={() => setStatus("")}
+                  >
+                    Show all invoices
+                  </button>
+                </EmptyState>
+              ) : (
+                <div className="admin-list admin-list--invoices">
+                  <div className="admin-list__head" aria-hidden="true">
+                    <span>Invoice</span>
+                    <span>Customer</span>
+                    <span className="admin-list__num">Balance</span>
+                    <span>Status</span>
+                  </div>
+                  {shown.map((invoice) => (
+                    <button
+                      key={invoice._id}
+                      type="button"
+                      className={
+                        invoice.status === "void"
+                          ? "admin-row admin-row--void"
+                          : "admin-row"
+                      }
+                      onClick={() => onOpen(invoice._id)}
+                    >
+                      <span className="admin-row__id">{invoice.number}</span>
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">
+                          {invoice.customerName}
+                        </span>
+                        <span className="admin-row__meta">
+                          {countOf(invoice.lineItems.length, "line")}
+                        </span>
+                      </span>
+                      <span className="admin-row__amount">
+                        <Money cents={invoice.totals.balanceCents} />
+                      </span>
+                      <StatusMark status={invoiceStanding(invoice, now)} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function InvoiceEditor({
+  token,
+  id,
+  onBack,
+  onOpenQuote,
+  onOpenSlip,
+  onOpenJob,
+  onOpenCustomer,
+}: {
+  token: string;
+  id: Id<"invoices">;
+  onBack: () => void;
+  onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenSlip: (id: Id<"packingSlips">) => void;
+  onOpenJob?: (id: Id<"jobs">) => void;
+  onOpenCustomer?: (id: Id<"customers">) => void;
+}) {
+  const invoice = useQuery(api.invoices.get, { token, id });
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+  const update = useMutation(api.invoices.update);
+  const setStatus = useMutation(api.invoices.setStatus);
+  const generatePdf = useAction(api.invoicePdfAction.generate);
+  const makeSlip = useMutation(api.packingSlips.createFromInvoice);
+
+  if (invoice === undefined) return <LoadingState rows={5} />;
+  if (invoice === null)
+    return (
+      <EmptyState title="That invoice is gone">
+        <button type="button" className="admin-linkish" onClick={onBack}>
+          Back to invoices
+        </button>
+      </EmptyState>
+    );
+
+  const quote = invoice.quote;
+  return (
+    <DocumentEditor
+      token={token}
+      doc={invoice}
+      noun="invoice"
+      personNote='The person is whoever is ticked "Send invoices to this person" there. If nobody is, it is the job&#39;s point of contact.'
+      back={{ label: "All invoices", onClick: onBack }}
+      cells={{
+        before: [
+          { label: "Bill to", value: invoice.sendTo.name, wide: true },
+          { label: "Issued", value: formatDay(invoice.issuedAt) },
+          {
+            label: "Due",
+            value:
+              invoice.dueAt === undefined
+                ? "On receipt"
+                : formatDay(invoice.dueAt),
+          },
+        ],
+        after: [
+          {
+            label: "Status",
+            value: isSettled(invoice.status) ? (
+              <Stamp status={invoice.status} />
+            ) : (
+              <StatusMark status={invoiceStanding(invoice, now)} />
+            ),
+          },
+        ],
+      }}
+      origin={
+        quote ? (
+          <p className="admin-note admin-origin">
+            Made from quote{" "}
+            <button
+              type="button"
+              className="admin-linkish"
+              onClick={() => onOpenQuote(quote._id)}
+            >
+              {quote.number}
+            </button>
+          </p>
+        ) : null
+      }
+      date={{
+        id: "invoice-due-date",
+        label: "Due date",
+        hint: "When the customer should pay by. Prints on the invoice.",
+        saved: invoice.dueAt,
+        check: (day) =>
+          dayProblem(day, {
+            required: true,
+            notBefore: {
+              day: dayOf(invoice.issuedAt),
+              message: `The due date cannot be before the invoice date, ${formatDay(invoice.issuedAt)}.`,
+            },
+          }),
+      }}
+      status={{
+        value: invoice.status,
+        options: STATUS_OPTIONS,
+        set: (status) =>
+          setStatus({ token, id, status: status as InvoiceStatus }),
+      }}
+      totalLabel="Balance due"
+      save={({ date, ...patch }) =>
+        update({
+          token,
+          id,
+          ...patch,
+          ...(date === undefined ? {} : { dueAt: date }),
+        })
+      }
+      generate={() => generatePdf({ token, id })}
+      actions={[
+        {
+          label: "Make packing slip",
+          icon: "truck",
+          run: async () => onOpenSlip(await makeSlip({ token, invoiceId: id })),
+        },
+      ]}
+      onOpenJob={onOpenJob}
+      onOpenCustomer={onOpenCustomer}
+    />
+  );
+}
