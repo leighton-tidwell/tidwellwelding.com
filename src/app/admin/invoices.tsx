@@ -240,7 +240,7 @@ export function InvoiceList({
             For work on a job, start from the job or its quote instead, so the
             invoice shows up there.
           </p>
-          {customerOptions.length === 0 ? (
+          {customers === undefined ? null : customerOptions.length === 0 ? (
             <p className="admin-note">
               Add a customer first, then bill them here.
             </p>

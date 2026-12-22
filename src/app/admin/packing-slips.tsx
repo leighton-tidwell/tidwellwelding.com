@@ -250,7 +250,7 @@ export function PackingSlipList({
           <h2 className="admin-card__title" id="new-slip">
             Start a new packing slip
           </h2>
-          {options.length === 0 ? (
+          {customers === undefined ? null : options.length === 0 ? (
             <p className="admin-note">Add a customer first.</p>
           ) : (
             <div className="admin-start">

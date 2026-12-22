@@ -859,3 +859,14 @@ test("a status picked on an invoice somebody else archives is said to be lost", 
     "The status you picked was not updated.",
   );
 });
+
+test("the invoices don't ask for a first customer while the customers are still loading", () => {
+  const list = (customers?: object[]) => {
+    h.data = { "invoices:list": [], "customers:list": customers };
+    return <InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />;
+  };
+  const { rerender } = render(list());
+  expect(screen.queryByText(/^Add a customer first/)).toBeNull();
+  rerender(list([]));
+  expect(screen.getByText(/^Add a customer first/)).toBeVisible();
+});
