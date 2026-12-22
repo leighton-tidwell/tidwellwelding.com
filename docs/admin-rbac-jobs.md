@@ -58,7 +58,7 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 ## Customers and contacts
 
 - A **customer** is who the shop works for and bills: a company or an individual (`customers.kind`). There is one record for each, with its billing address, shop-only notes and status (`active` or `archived`).
-- **Contacts** (`contacts`) are the people at a company: name, job title, email, phone, active. An individual is their own contact, so their phone and email sit on the customer itself.
+- **Contacts** (`contacts`) are the people at a company: name, job title, email, phone, active. An individual is their own contact, so their phone and email sit on the customer itself. Their documents print no ATTN line, and no PO box unless they gave one.
 - A company has one primary contact and may have a separate billing contact. Each job can name its own point of contact.
 - Who a document is addressed to is worked out when it is read (`addressee` in `convex/lib/customers.ts`), never copied onto the document. An invoice goes to the billing contact if there is one. Quotes, packing slips and every other invoice go to the job's contact, then the customer's primary. A job that belongs to another customer is left off the document, so its contact and number never print there. A corrected phone number therefore shows on the next print, past documents included (#86 is about freezing that once a document is sent).
 - Changing a primary contact, on a customer or a job, writes a `contactHistory` row: `subjectType` (`customer` or `job`), `customerId`, `jobId` on a job's own rows, `fromContactId`, `toContactId`, `changedBy` and `changedAt`. The first primary is logged as a change from nobody. The customer page lists both kinds and says which ones were on a job.
@@ -72,7 +72,7 @@ One job runs in this order, and each step can also be started by hand:
 1. **Quote request** (`quoteRequests`): what a visitor sent from the website, with the AI's rough estimate. "Save as customer" saves the customer and opens a `lead` job. "Make quote" needs the customer saved first, and opens the job if the request has none.
 2. **Job** (`jobs`): number, customer, title, status, manager, point of contact, site address, dates and a free-text scope its crew reads. It has no PO: that belongs to each quote and invoice.
 3. **Quote** (`shopQuotes`): always on a job. It keeps its own lines, PO, quote date and valid-until date. One made from a request starts as a draft with the AI's tasks as labour lines at the shop's rate; the dollar range and open questions show beside the form and are never copied onto it.
-4. **Invoice** (`invoices`): made from a quote, a packing slip, a job, or on its own for a customer. Made from a quote, it copies the lines, tax, discount and PO.
+4. **Invoice** (`invoices`): made from a quote, a packing slip, a job, or on its own for a customer. Made from a quote, it copies the lines, tax, discount and PO. The quote's notes stay behind, since they are about the offer.
 5. **Packing slip** (`packingSlips`): made from an invoice (which passes on its PO), a job, or on its own. Made from an invoice, it ships to the job's site address when there is one, else to the customer's address.
 
 Records point at their customer, contact and job. Lines, prices and PO are copied, because an invoice may differ from its quote. The invoice gets its own dates.
