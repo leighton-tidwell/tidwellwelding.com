@@ -60,7 +60,9 @@ The structure:
   seconds the card says that the time counts from when it is saved and to keep
   the page open. Changing screens does not ask:
   the punch carries on, and a notice says so if it fails. Once a clock in or
-  out is saved, only Sign out still asks, while its location is being added.
+  out is saved, Sign out still asks while its location is being added. Closing
+  the tab asks only once that location is being sent, not while the phone is
+  still finding it.
   Both are forgotten when somebody else signs in on the tab.
 - **Questions and notices are in the page** (`ask.tsx`), not the browser's own
   prompts, which a person can mute. Only closing or reloading the tab uses the

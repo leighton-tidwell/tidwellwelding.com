@@ -480,8 +480,9 @@ test("a location that came well after its punch says how much later", async () =
     ],
   });
   await openEli();
-  expect(screen.getAllByText(/after the punch/)).toHaveLength(1);
-  expect(screen.getByText(/, added 4 min after the punch/)).toBeInTheDocument();
+  // Both punches share one line of text, so what follows each is checked.
+  const line = screen.getByText(/added 4 min after the punch/).textContent;
+  expect(line?.match(/added \d+ min/g)).toEqual(["added 4 min"]);
 });
 
 test("closing a shift with an end before its start points at the end and sends nothing", async () => {

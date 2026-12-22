@@ -77,31 +77,40 @@ export function Questions() {
 
 function QuestionDialog({ question }: { question: Question }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
+  // Also when the same thing is asked again just as the dialog closed.
+  useEffect(() => {
+    if (question && dialog.current?.open === false) dialog.current?.showModal();
+  }, [question]);
   const { text, yes, no, onYes } = question;
+
+  // Not left to the close event: it comes a moment later, and by then the same
+  // thing may be asked again and must not be taken as answered.
+  function answer(agreed: boolean) {
+    if (!waiting.includes(question)) return;
+    setWaiting(waiting.filter((q) => q !== question));
+    // This gives the focus back, so it goes before `onYes`, which may move it.
+    dialog.current?.close();
+    if (agreed) onYes?.();
+  }
+
   return (
     <dialog
       ref={dialog}
       className="adm adm-ask"
       role="alertdialog"
       aria-labelledby="adm-ask-text"
-      // Closing first gives the focus back, so `onYes` may move it on. Escape
-      // closes with no value, which is a no.
+      // Escape closes it too, which is a no.
       onClose={(event) => {
-        const agreed = event.currentTarget.returnValue === "yes";
-        setWaiting(waiting.filter((q) => q !== question));
-        if (agreed) onYes?.();
+        if (!event.currentTarget.open) answer(false);
       }}
     >
       <p id="adm-ask-text">{text}</p>
       {/* The safe answer is first, so it is the one that gets the focus. */}
       <div className="admin-actions">
-        {no ? (
-          <Button onClick={() => dialog.current?.close()}>{no}</Button>
-        ) : null}
+        {no ? <Button onClick={() => answer(false)}>{no}</Button> : null}
         <Button
           variant={no ? "secondary" : "primary"}
-          onClick={() => dialog.current?.close("yes")}
+          onClick={() => answer(true)}
         >
           {yes}
         </Button>

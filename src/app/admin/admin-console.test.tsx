@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,6 +11,7 @@ import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AdminConsole from "./admin-console";
+import { startSession } from "./unsaved-changes";
 
 /** What the server answers, and what it was asked to change. */
 const server = vi.hoisted(() => ({
@@ -54,6 +56,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // Forgets a punch or question the test left open, as a new sign-in does.
+  startSession();
   window.sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -157,6 +161,38 @@ describe("signing out", () => {
     });
 
     const question = () => screen.queryByRole("alertdialog");
+    /** Leaves with the punch or location still on its way. */
+    const leaveAnyway = () => {
+      press("Sign out");
+      press("Sign out anyway");
+      expect(question()).toBeNull();
+    };
+    const nextSignsIn = async () => {
+      const before = server.result;
+      server.result = { ok: true, token: "next-token" };
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "ana@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "a long password" },
+      });
+      press("Sign in");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Time" })).toBeTruthy(),
+      );
+      server.result = before;
+    };
+    /** Holds the next changes back until what it returns is called. */
+    const holdChanges = () => {
+      const settle = { ok: () => {}, fail: (_: Error) => {} };
+      server.wait = new Promise<void>((resolve, reject) => {
+        settle.ok = resolve;
+        settle.fail = reject;
+      });
+      return settle;
+    };
+    /** Lets a change that just settled be counted off. */
+    const settled = () => act(() => new Promise((r) => setTimeout(r)));
 
     test("clocking in sends its location as the clock in's", async () => {
       server.result = "shift-1";
@@ -185,22 +221,10 @@ describe("signing out", () => {
       render(<AdminConsole />);
       press("Time");
       press("Clock out");
-      press("Sign out");
-      press("Sign out anyway");
-      expect(question()).toBeNull();
+      leaveAnyway();
 
       server.never = false;
-      server.result = { ok: true, token: "next-token" };
-      fireEvent.change(screen.getByLabelText("Email"), {
-        target: { value: "ana@example.com" },
-      });
-      fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "a long password" },
-      });
-      press("Sign in");
-      await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Time" })).toBeTruthy(),
-      );
+      await nextSignsIn();
       press("Time");
       expect(waits(clockOutButton())).toBe(false);
       expect(closingTheTabAsks()).toBe(false);
@@ -275,6 +299,62 @@ describe("signing out", () => {
       press("OK");
       expect(question()).toBeNull();
       expect(called()).toEqual(["timeClock:clockOut"]);
+    });
+
+    test("the last one's punch ending does not stop Sign out asking about the next one's", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+      holdChanges();
+      press("Time");
+      press("Clock out");
+
+      first.ok();
+      await settled();
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+    });
+
+    test("the last one's failed punch is not told to the next one", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+
+      first.fail(new Error("offline"));
+      await settled();
+      expect(question()).toBeNull();
+    });
+
+    test("the next one is not asked about the last one's location", async () => {
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      await settled();
+      const lastOnes = locationFails;
+      leaveAnyway();
+      await nextSignsIn();
+      press("Time");
+      press("Clock out");
+      await settled();
+
+      // The last one's ending must not count the next one's off either.
+      lastOnes();
+      await settled();
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/^Your time is saved/);
+      press("Stay signed in");
+      locationFails();
+      await settled();
+      press("Sign out");
+      expect(question()).toBeNull();
     });
   });
 });
