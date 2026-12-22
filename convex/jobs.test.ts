@@ -73,7 +73,7 @@ async function override(
 }
 
 /** A company the shop works for, with one contact. */
-async function company(t: T, name = "Bishop Fabrication LLC") {
+async function company(t: T, name = "Ferris Fabrication LLC") {
   return await t.run(async (ctx) => {
     const now = Date.now();
     const customerId = await ctx.db.insert("customers", {
@@ -85,7 +85,7 @@ async function company(t: T, name = "Bishop Fabrication LLC") {
     });
     const contactId = await ctx.db.insert("contacts", {
       customerId,
-      name: "Dale Bishop",
+      name: "Wade Ferris",
       phone: "8175550142",
       active: true,
       createdAt: now,
@@ -174,7 +174,7 @@ async function billJob(t: T, jobId: Id<"jobs">, customerId: Id<"customers">) {
       customerId,
       jobId,
       invoiceId,
-      shipToName: "Bishop Fabrication LLC",
+      shipToName: "Ferris Fabrication LLC",
       shippedAt: now,
       lineItems: [],
       createdAt: now,
@@ -290,7 +290,7 @@ describe("who sees which jobs", () => {
       token: s.employee.token,
       id: s.crewed,
     });
-    expect(page?.contact?.name).toBe("Dale Bishop");
+    expect(page?.contact?.name).toBe("Wade Ferris");
     expect(page?.contact?.phone).toBe("8175550142");
     expect(page?.packingSlips.map((p) => p.number)).toEqual(["PS-010126"]);
     expect(page?.invoices).toBeNull();
@@ -687,7 +687,7 @@ describe("creating and editing jobs", () => {
     const second = await t.run((ctx) =>
       ctx.db.insert("contacts", {
         customerId: s.biz.customerId,
-        name: "Rosa Bishop",
+        name: "Rosa Ferris",
         active: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -697,7 +697,7 @@ describe("creating and editing jobs", () => {
       token: s.owner.token,
       id: s.crewed,
     });
-    expect(before?.contact?.name).toBe("Dale Bishop");
+    expect(before?.contact?.name).toBe("Wade Ferris");
 
     await t.mutation(api.jobs.update, {
       token: s.owner.token,
@@ -708,10 +708,10 @@ describe("creating and editing jobs", () => {
       token: s.owner.token,
       id: s.crewed,
     });
-    expect(after?.contact?.name).toBe("Rosa Bishop");
+    expect(after?.contact?.name).toBe("Rosa Ferris");
     expect(after?.contactHistory[0]).toMatchObject({
-      from: "Dale Bishop",
-      to: "Rosa Bishop",
+      from: "Wade Ferris",
+      to: "Rosa Ferris",
       changedBy: "owner",
     });
   });
@@ -869,7 +869,7 @@ describe("a person's current jobs (for the time clock)", () => {
     expect(rows[0]).toMatchObject({
       _id: s.crewed,
       status: "lead",
-      customerName: "Bishop Fabrication LLC",
+      customerName: "Ferris Fabrication LLC",
     });
   });
 

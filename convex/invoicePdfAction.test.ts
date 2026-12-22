@@ -50,12 +50,12 @@ async function seedReferenceInvoice(
 ) {
   const customerId = await t.mutation(api.customers.create, {
     token,
-    customer: { kind: "individual", name: "Bishop", phone: "(972) 999-7505" },
+    customer: { kind: "individual", name: "Ferris", phone: "(972) 555-0142" },
   });
   const id = await t.mutation(api.invoices.create, {
     token,
     for: { customerId },
-    issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0),
+    issuedAt: Date.UTC(2026, 8, 14, 17, 0, 0),
   });
   await t.mutation(api.invoices.update, {
     token,
@@ -65,50 +65,50 @@ async function seedReferenceInvoice(
       {
         qty: 1,
         unit: "ea",
-        description: "LiftMaster LA400UL, dual-swing operator",
-        rateCents: 299900,
+        description: "Cantilever gate opener, single-arm unit",
+        rateCents: 264500,
         taxable: true,
       },
       {
-        qty: 25,
+        qty: 32,
         unit: "hr",
-        description: "Fabrication, installation and mobilization labor",
-        rateCents: 17500,
+        description: "Shop fabrication, on-site fitting and delivery labor",
+        rateCents: 16500,
         taxable: true,
       },
       {
         qty: 1,
         unit: "lot",
-        description: "Fuel — mobilization surcharge",
-        rateCents: 4408,
+        description: "Fuel — delivery surcharge",
+        rateCents: 3815,
         taxable: true,
       },
       {
         qty: 1,
         unit: "ea",
-        description: "Steel tubing, metal and fabrication consumables",
-        rateCents: 112460,
+        description: "Steel channel, plate and welding consumables",
+        rateCents: 98735,
         taxable: true,
       },
       {
         qty: 1,
         unit: "ea",
-        description: "Paint and finishing supplies",
-        rateCents: 15000,
+        description: "Primer and finish paint",
+        rateCents: 12500,
         taxable: true,
       },
       {
         qty: 1,
         unit: "ea",
-        description: "Concrete",
-        rateCents: 5000,
+        description: "Grout",
+        rateCents: 6000,
         taxable: true,
       },
       {
         qty: 1,
         unit: "ea",
-        description: "Plasma-cutting consumables",
-        rateCents: 5000,
+        description: "Grinding and cutting discs",
+        rateCents: 4000,
         taxable: true,
       },
     ],
@@ -159,7 +159,7 @@ describe("invoice PDF generation", () => {
     const jobId = await t.mutation(api.jobs.create, {
       token,
       customerId,
-      title: "Dual swing gate",
+      title: "Cantilever gate",
     });
     const quoteId = await t.mutation(api.shopQuotes.create, { token, jobId });
     await t.mutation(api.shopQuotes.update, {
@@ -184,7 +184,7 @@ describe("invoice PDF generation", () => {
     expect(quote).toContain("QUOTE #");
     expect(quote).toContain("VALID UNTIL");
     expect(quote).toContain("Mar 14, 2031");
-    expect(quote).toContain("Dual swing gate");
+    expect(quote).toContain("Cantilever gate");
     expect(quote).not.toContain("DUE DATE");
     expect(quote).not.toContain("INVOICE");
 

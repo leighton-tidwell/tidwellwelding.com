@@ -53,16 +53,16 @@ const part = (qty, unit, description, rateCents) => ({
 // an individual carries their own phone and email.
 export const CUSTOMERS = [
   {
-    key: "bishop",
+    key: "ferris",
     kind: "company",
-    name: "Bishop Fabrication LLC",
+    name: "Ferris Fabrication LLC",
     address: "1400 Industrial Blvd, Granbury, TX 76048",
     notes: "Net 30. Sends a PO number with every job.",
     contact: {
-      name: "Dale Bishop",
+      name: "Wade Ferris",
       title: "Owner",
       phone: "8175550142",
-      email: "dale@bishopfab.test",
+      email: "wade@ferrisfab.test",
     },
   },
   {
@@ -126,16 +126,16 @@ export const CUSTOMERS = [
     address: "712 Pearl St, Granbury, TX 76048",
   },
   {
-    key: "tolar",
+    key: "school",
     kind: "company",
-    name: "Tolar Independent School District",
-    address: "100 Rattler Way, Tolar, TX 76476",
+    name: "Cedar Mill School District",
+    address: "100 Example Way, Granbury, TX 76048",
     notes: "Needs a W-9 on file and a PO before work starts.",
     contact: {
       name: "Ray Dunn",
       title: "Maintenance director",
       phone: "2545550101",
-      email: "maintenance@tolarisd.test",
+      email: "maintenance@cedarmillschools.test",
     },
   },
   // A company with nobody under it yet.
@@ -172,10 +172,10 @@ export const CUSTOMERS = [
     email: "beth.carrow@example.test",
   },
   {
-    key: "hood",
+    key: "roadCrew",
     kind: "company",
-    name: "Hood County Road & Bridge, Pct. 2",
-    address: "1501 Fall Creek Hwy, Granbury, TX 76049",
+    name: "Cedar Mill Road & Bridge, Pct. 2",
+    address: "1500 Example Highway, Granbury, TX 76049",
     contact: { name: "Earl Watts", title: "Foreman", phone: "8175550102" },
   },
 ];
@@ -218,7 +218,7 @@ export const INVOICES = [
   },
   // Sent, net 30, part-paid.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 12,
     dueInDays: 30,
     status: "sent",
@@ -246,11 +246,11 @@ export const INVOICES = [
   },
   // A discount and no sales tax (a tax-exempt school district).
   {
-    customer: "tolar",
+    customer: "school",
     daysAgo: 20,
     dueInDays: 30,
     status: "sent",
-    customerPo: "TISD-26-0088",
+    customerPo: "PO-26-0088",
     discountCents: 15000,
     taxRateBasisPoints: 0,
     notes: "Tax exempt. Exemption certificate on file.",
@@ -261,7 +261,7 @@ export const INVOICES = [
   },
   // Paid in full.
   {
-    customer: "bishop",
+    customer: "ferris",
     daysAgo: 30,
     status: "paid",
     customerPo: "PO-2231",
@@ -305,10 +305,10 @@ export const INVOICES = [
   },
   // Long descriptions, to see the wrap in the editor and the PDF.
   {
-    customer: "hood",
+    customer: "roadCrew",
     daysAgo: 15,
     status: "sent",
-    customerPo: "HC2-5531",
+    customerPo: "PO-5531",
     lineItems: [
       hr(
         9,
@@ -327,7 +327,7 @@ export const INVOICES = [
 // Six months of paid history, so lists and customer pages have volume.
 const HISTORY_JOBS = [
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Trailer deck crossmember replacement",
     hours: 7,
     qty: 1,
@@ -383,7 +383,7 @@ const HISTORY_JOBS = [
     rateCents: 2500,
   },
   {
-    customer: "hood",
+    customer: "roadCrew",
     job: "Culvert grate fabrication",
     hours: 7,
     qty: 2,
@@ -397,7 +397,7 @@ const HISTORY_JOBS = [
     rateCents: 6500,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     job: "Forklift fork extension",
     hours: 4,
     qty: 2,
@@ -411,7 +411,7 @@ const HISTORY_JOBS = [
     rateCents: 34000,
   },
   {
-    customer: "tolar",
+    customer: "school",
     job: "Goal post sleeve repair",
     hours: 3,
     qty: 2,
@@ -621,8 +621,8 @@ export const QUOTE_REQUESTS = [
   // The same name as a saved customer: saving it asks link or create.
   {
     requestId: "Q-0001-008",
-    name: "Dale Bishop",
-    company: "Bishop Fabrication LLC",
+    name: "Wade Ferris",
+    company: "Ferris Fabrication LLC",
     phone: "8175550142",
     job: {
       type: "Fabrication (new build)",
@@ -795,13 +795,13 @@ export const JOBS = [
     dueInDays: 10,
   },
   {
-    customer: "bishop",
+    customer: "ferris",
     title: "Mezzanine stair stringers",
     quotes: [
       {
         status: "accepted",
         daysAgo: 9,
-        customerPo: "BF-2291",
+        customerPo: "PO-2291",
         invoice: true,
         lineItems: [
           hr(22, "Fabricate stair stringers and treads"),
@@ -822,16 +822,16 @@ export const JOBS = [
     siteAddress: "1400 Industrial Blvd, Granbury, TX 76048",
     startsInDays: -6,
     dueInDays: 8,
-    // Pinned to Dale for this job while the company's primary is the foreman.
+    // Pinned to Wade for this job while the company's primary is the foreman.
     pinFirstContact: true,
     slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
   },
   {
-    customer: "tolar",
+    customer: "school",
     title: "Bleacher handrail repair",
     status: "complete",
     pastCrew: ["employee@tidwellwelding.test", "helper@tidwellwelding.test"],
-    siteAddress: "Tolar High School stadium",
+    siteAddress: "Cedar Mill High School stadium",
     startsInDays: -20,
     dueInDays: -12,
   },
