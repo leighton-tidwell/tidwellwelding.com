@@ -53,9 +53,11 @@ read the dry run first.
 What it does:
 
 - `customers` and `businesses` become one customer. At a company, the person is
-  a contact. Someone billed directly stays an individual: a contact that only
-  repeats them is removed. If its phone or email differs, the one saved last is
-  used and the other goes in the notes. Two customers with the same name are reported, never merged.
+  a contact. Someone billed directly stays an individual unless other people
+  were added to them, which makes them a company. A contact that only repeats
+  them is removed. If both have a phone or email and they differ, the one on the
+  record saved last is used and the other goes in the notes. If only the contact
+  has one, it is kept. Two customers with the same name are reported, never merged.
 - `quotes` (website requests) move to `quoteRequests`, with their files.
 - Jobs get `TSWS-J-` numbers. A job's PO goes to its invoices,
   or into the job's scope if none takes it.

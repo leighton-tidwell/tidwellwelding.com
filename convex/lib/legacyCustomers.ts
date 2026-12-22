@@ -128,8 +128,8 @@ const isThemself = (customer: Doc<"customers">, people: Doc<"contacts">[]) =>
       one.title === undefined && plain(one.name) === plain(customer.name),
   );
 
-/** When the person and their copy have different phones or emails, the one
- * saved last is used and the other goes to the notes. */
+/** When the person and their copy have different phones or emails, the one on
+ * the record saved last is used and the other goes to the notes. */
 function keepNewer(
   plan: ReturnType<typeof planCustomer>,
   customer: Doc<"customers">,
