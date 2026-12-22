@@ -3,10 +3,10 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { person, setup, type T } from "./testing.setup";
 
-const KROGER = {
+const CARVELL = {
   kind: "company" as const,
-  name: "Kroger",
-  address: "1014 Vine St, Cincinnati OH 45202",
+  name: "Carvell Grocers",
+  address: "300 Example Avenue, Cleburne TX 76033",
   contact: {
     name: "Dana Whitfield",
     title: "Facilities manager",
@@ -15,10 +15,10 @@ const KROGER = {
   },
 };
 
-async function kroger(t: T, token: string) {
+async function carvell(t: T, token: string) {
   const id = await t.mutation(api.customers.create, {
     token,
-    customer: KROGER,
+    customer: CARVELL,
   });
   const page = await t.query(api.customers.get, { token, id });
   const primary = page?.customer.primaryContactId;
@@ -37,18 +37,18 @@ describe("saving a customer", () => {
   test("a company keeps its contact's details on the contact, not on itself", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     const page = await t.query(api.customers.get, { token, id });
     expect(page?.customer).toMatchObject({
       kind: "company",
-      name: "Kroger",
-      address: "1014 Vine St, Cincinnati OH 45202",
+      name: "Carvell Grocers",
+      address: "300 Example Avenue, Cleburne TX 76033",
       status: "active",
     });
     expect(page?.customer.email).toBeUndefined();
     expect(page?.customer.phone).toBeUndefined();
     expect(page?.contacts).toHaveLength(1);
-    expect(page?.contacts[0]).toMatchObject(KROGER.contact);
+    expect(page?.contacts[0]).toMatchObject(CARVELL.contact);
   });
 
   test("an individual keeps their own details and takes no contacts", async () => {
@@ -90,10 +90,10 @@ describe("saving a customer", () => {
       token,
       customer: { kind: "individual", name: "Zeke", phone: "8175550199" },
     });
-    await kroger(t, token);
+    await carvell(t, token);
     const rows = await t.query(api.customers.list, { token });
     expect(rows.map((r) => [r.name, r.contactName, r.phone])).toEqual([
-      ["Kroger", "Dana Whitfield", "8175550140"],
+      ["Carvell Grocers", "Dana Whitfield", "8175550140"],
       ["Zeke", null, "8175550199"],
     ]);
   });
@@ -101,11 +101,14 @@ describe("saving a customer", () => {
   test("an update changes what was passed, and a blank clears it", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     await t.mutation(api.customers.update, { token, id, notes: "Net 30" });
     await t.mutation(api.customers.update, { token, id, address: " " });
     const page = await t.query(api.customers.get, { token, id });
-    expect(page?.customer).toMatchObject({ name: "Kroger", notes: "Net 30" });
+    expect(page?.customer).toMatchObject({
+      name: "Carvell Grocers",
+      notes: "Net 30",
+    });
     expect(page?.customer.address).toBeUndefined();
   });
 });
@@ -114,7 +117,7 @@ describe("contacts at a company", () => {
   test("changing the primary writes down who did it", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id, primary } = await kroger(t, token);
+    const { id, primary } = await carvell(t, token);
     const second = await addPerson(t, token, id, "Luis Ortega");
     // Adding somebody does not move the job on its own.
     const before = await t.query(api.customers.get, { token, id });
@@ -139,7 +142,7 @@ describe("contacts at a company", () => {
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
     await t.mutation(api.customers.setBillingContact, {
       token,
@@ -173,7 +176,7 @@ describe("contacts at a company", () => {
   test("a contact with a role cannot be switched off, and one switched off gets no role", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id, primary } = await kroger(t, token);
+    const { id, primary } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
     await t.mutation(api.customers.setBillingContact, {
       token,
@@ -207,7 +210,7 @@ describe("contacts at a company", () => {
   test("a job contact who has left is not printed on the quote", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     const left = await addPerson(t, token, id, "Priya Shah");
     const jobId = await t.mutation(api.jobs.create, {
       token,
@@ -231,7 +234,7 @@ describe("contacts at a company", () => {
   test("a contact at one customer cannot be given a role at another", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     const other = await t.mutation(api.customers.create, {
       token,
       customer: {
@@ -259,7 +262,7 @@ describe("who may see a customer", () => {
     const t = setup();
     const owner = await person(t, "owner");
     const employee = await person(t, "employee");
-    const { id } = await kroger(t, owner.token);
+    const { id } = await carvell(t, owner.token);
     const ended = await person(t, "manager");
     await t.run(async (ctx) => {
       const session = await ctx.db
@@ -279,7 +282,7 @@ describe("who may see a customer", () => {
     const t = setup();
     const owner = await person(t, "owner");
     const { token } = await person(t, "manager");
-    const { id, primary } = await kroger(t, owner.token);
+    const { id, primary } = await carvell(t, owner.token);
     const invoiceId = await t.mutation(api.invoices.create, {
       token: owner.token,
       for: { customerId: id },
@@ -314,7 +317,7 @@ describe("who may see a customer", () => {
     expect(ownerPage?.billedCents).toBe(987654);
 
     const refused = [
-      t.mutation(api.customers.create, { token, customer: KROGER }),
+      t.mutation(api.customers.create, { token, customer: CARVELL }),
       t.mutation(api.customers.update, { token, id, name: "Mine" }),
       addPerson(t, token, id, "Mine"),
       t.mutation(api.customers.updateContact, {
@@ -348,7 +351,7 @@ describe("who may see a customer", () => {
   test("a voided invoice is listed but not counted as billed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const { id } = await kroger(t, token);
+    const { id } = await carvell(t, token);
     for (const status of ["sent", "void"] as const) {
       const invoiceId = await t.mutation(api.invoices.create, {
         token,

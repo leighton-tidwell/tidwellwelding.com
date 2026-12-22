@@ -11,69 +11,69 @@ import { countPages, extractText, extractTextRuns } from "./pdfText";
 
 const CUSTOMER = {
   name: "Ferris Fabrication LLC",
-  contact: "Dale Ferris",
+  contact: "Wade Ferris",
   phone: "(972) 555-0142",
-  email: "dale@ferrisfab.test",
-  address: "4100 County Road 1004, Joshua TX 76058",
+  email: "wade@ferrisfab.test",
+  address: "2200 Example Road, Cleburne TX 76033",
 };
 
-/** The reference invoice: seven lines, balance $9,518.08. */
+/** The reference invoice: seven lines, balance $9,932.48. */
 const REFERENCE: InvoicePdfInput = {
   kind: "invoice",
-  number: "TSWS-082626",
-  issuedAt: Date.UTC(2026, 7, 26, 17),
-  dueAt: Date.UTC(2026, 8, 25, 17),
-  job: { number: "TSWS-J-082626", title: "Dual Swing Gate" },
+  number: "TSWS-091426",
+  issuedAt: Date.UTC(2026, 8, 14, 17),
+  dueAt: Date.UTC(2026, 9, 14, 17),
+  job: { number: "TSWS-J-091426", title: "Cantilever Gate" },
   customer: CUSTOMER,
   lineItems: [
     {
       qty: 1,
       unit: "ea",
       description:
-        "LiftMaster LA400UL, dual-swing operator with solar panel and battery kit",
-      rateCents: 299900,
+        "Cantilever gate opener, single-arm unit with solar panel and battery box",
+      rateCents: 264500,
       taxable: true,
     },
     {
-      qty: 25,
+      qty: 32,
       unit: "hr",
-      description: "Fabrication, installation and mobilization labor",
-      rateCents: 17500,
+      description: "Shop fabrication, on-site fitting and delivery labor",
+      rateCents: 16500,
       taxable: true,
     },
     {
       qty: 1,
       unit: "lot",
-      description: "Fuel - mobilization surcharge",
-      rateCents: 4408,
+      description: "Fuel - delivery surcharge",
+      rateCents: 3815,
       taxable: true,
     },
     {
       qty: 1,
       unit: "ea",
-      description: "Steel tubing, metal and fabrication consumables",
-      rateCents: 112460,
+      description: "Steel channel, plate and welding consumables",
+      rateCents: 98735,
       taxable: true,
     },
     {
       qty: 1,
       unit: "ea",
-      description: "Paint and finishing supplies",
-      rateCents: 15000,
+      description: "Primer and finish paint",
+      rateCents: 12500,
       taxable: true,
     },
     {
       qty: 1,
       unit: "ea",
-      description: "Concrete",
-      rateCents: 5000,
+      description: "Grout",
+      rateCents: 6000,
       taxable: true,
     },
     {
       qty: 1,
       unit: "ea",
-      description: "Plasma-cutting consumables",
-      rateCents: 5000,
+      description: "Grinding and cutting discs",
+      rateCents: 4000,
       taxable: true,
     },
   ],
@@ -81,7 +81,7 @@ const REFERENCE: InvoicePdfInput = {
   taxRateBasisPoints: 825,
   paymentsCents: 0,
   notes:
-    "Gate hung and aligned; owner walked the job and approved on completion.",
+    "Gate set and tested; customer checked the travel and signed off at the end.",
 };
 
 function manyLines(count: number, prefix = "Line item number") {
@@ -103,13 +103,13 @@ describe("the reference invoice", () => {
     expect(await countPages(bytes)).toBe(1);
   });
 
-  it("shows the arithmetic the owner's paper invoice shows", async () => {
+  it("shows the arithmetic the reference invoice was worked out to", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
-    expect(text).toContain("$8,792.68"); // subtotal
+    expect(text).toContain("$9,175.50"); // subtotal
     expect(text).toContain("8.25%"); // tax rate
-    expect(text).toContain("$725.40"); // sales tax
-    expect(text).toContain("$9,518.08"); // balance due
+    expect(text).toContain("$756.98"); // sales tax
+    expect(text).toContain("$9,932.48"); // balance due
   });
 
   it("carries every line item's description and amount", async () => {
@@ -120,9 +120,9 @@ describe("the reference invoice", () => {
       const fragment = line.description.split(",")[0]!.split(" - ")[0];
       expect(text, `missing: ${line.description}`).toContain(fragment);
     }
-    expect(text).toContain("$2,999.00");
-    expect(text).toContain("$4,375.00");
-    expect(text).toContain("$1,124.60");
+    expect(text).toContain("$2,645.00");
+    expect(text).toContain("$5,280.00");
+    expect(text).toContain("$987.35");
   });
 
   it("prints the hourly unit only on hourly lines", async () => {
@@ -130,9 +130,9 @@ describe("the reference invoice", () => {
 
     // Hourly lines carry their unit; a flat per-item price does not. The
     // layout engine breaks a run after the slash, so the rate arrives as
-    // "$175.00/" followed by "hr" — collapse the gap before asserting.
+    // "$165.00/" followed by "hr" — collapse the gap before asserting.
     const joined = text.replace(/\/ /g, "/");
-    expect(joined).toContain("$175.00/hr");
+    expect(joined).toContain("$165.00/hr");
     expect(joined).not.toContain("/ea");
   });
 
@@ -147,12 +147,12 @@ describe("the reference invoice", () => {
 
     expect(text).toContain("QUOTE");
     expect(text).toContain("QUOTE #");
-    expect(text).toContain("TSWS-082626");
+    expect(text).toContain("TSWS-091426");
     // The date is how long the price holds, picked at download. The invoice's
-    // own due date (Sep 25) is not printed on a quote at all.
+    // own due date (Oct 14) is not printed on a quote at all.
     expect(text).toContain("VALID UNTIL");
     expect(text).toContain("Oct 9, 2026");
-    expect(text).not.toContain("Sep 25, 2026");
+    expect(text).not.toContain("Oct 14, 2026");
     expect(text).not.toContain("DUE DATE");
     // Nothing is owed yet, so no billing words either.
     expect(text).toContain("QUOTE FOR");
@@ -187,10 +187,10 @@ describe("the reference invoice", () => {
 
     expect(text).toContain("Ferris Fabrication LLC");
     expect(text).toContain("(972) 555-0142");
-    expect(text).toContain("dale@ferrisfab.test");
-    expect(text).toContain("4100 County Road 1004, Joshua TX 76058");
-    expect(text).toContain("TSWS-082626");
-    expect(text).toContain("Dual Swing Gate");
+    expect(text).toContain("wade@ferrisfab.test");
+    expect(text).toContain("2200 Example Road, Cleburne TX 76033");
+    expect(text).toContain("TSWS-091426");
+    expect(text).toContain("Cantilever Gate");
   });
 
   it("carries the business details from src/lib/business.ts", async () => {
@@ -218,14 +218,14 @@ describe("the reference invoice", () => {
     ]) {
       expect(text, `missing: ${label}`).toContain(label);
     }
-    expect(text).toContain("Gate hung and aligned");
+    expect(text).toContain("Gate set and tested");
   });
 
   it("prints the due date in the header grid", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
     expect(text).toContain("DUE DATE");
-    expect(text).toContain("Sep 25, 2026");
+    expect(text).toContain("Oct 14, 2026");
   });
 
   it("does not print the payment terms", async () => {
@@ -250,7 +250,7 @@ describe("long and awkward text", () => {
           unit: "ea",
           description:
             "Part ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789012345678901234567890123456789",
-          rateCents: 299900,
+          rateCents: 264500,
           taxable: true,
         },
       ],
@@ -270,7 +270,7 @@ describe("long and awkward text", () => {
     }
 
     // The price is still present and legible as its own run.
-    expect(runs.some((r) => r.includes("$2,999.00"))).toBe(true);
+    expect(runs.some((r) => r.includes("$2,645.00"))).toBe(true);
   });
 
   it("breaks a long URL rather than overprinting the price", async () => {
@@ -340,7 +340,7 @@ describe("long and awkward text", () => {
   });
 
   it("formats the phone and prints the whole email in the contact row", async () => {
-    // From a real invoice: the phone printed as typed and the email was cut to "…".
+    // Modelled on a past bug: the phone printed as typed and the email was cut to "…".
     const email = "Accounting@plaincrete.test";
     const runs = await extractTextRuns(
       await renderInvoicePdf({
@@ -367,9 +367,10 @@ describe("long and awkward text", () => {
         }),
       );
 
-    // From a real invoice: this fits the cell, yet printed as "adoss" over
-    // the rest of the address.
-    const fits = "adoss@flintridgerefrigeration.test";
+    // Modelled on a past bug: an address that fits the cell printed split after
+    // its first letters. This one is 139.5 points wide in a 140 point cell, so
+    // it is the printed width that matters here, not the number of characters.
+    const fits = "g.maddox@flintridgerefrigeration.test";
     expect(await runsFor(fits)).toContain(fits);
 
     const wide = await runsFor("accounts.payable@flintridgerefrigeration.test");
@@ -560,7 +561,7 @@ describe("multiple pages", () => {
 
     expect(runs.filter((r) => r.includes("BALANCE DUE")).length).toBe(1);
     expect(
-      runs.filter((r) => r.includes("$9,518.08")).length,
+      runs.filter((r) => r.includes("$9,932.48")).length,
     ).toBeLessThanOrEqual(1);
   });
 

@@ -295,20 +295,20 @@ test.describe("invoicing, end to end", () => {
     });
 
     // The seven lines of the reference invoice, fuel split onto its own
-    // row. Totals must land on $9,518.08.
+    // row. Totals must land on $9,932.48.
     const lines: [string, string, string, string][] = [
-      ["1", "ea", "LiftMaster LA400UL dual-swing operator", "2999.00"],
+      ["1", "ea", "Cantilever gate opener, single-arm unit", "2645.00"],
       [
-        "25",
+        "32",
         "hr",
-        "Fabrication, installation and mobilization labor",
-        "175.00",
+        "Shop fabrication, on-site fitting and delivery labor",
+        "165.00",
       ],
-      ["1", "lot", "Fuel — mobilization surcharge", "44.08"],
-      ["1", "ea", "Steel tubing and fabrication consumables", "1124.60"],
-      ["1", "ea", "Paint and finishing supplies", "150.00"],
-      ["1", "ea", "Concrete", "50.00"],
-      ["1", "ea", "Plasma-cutting consumables", "50.00"],
+      ["1", "lot", "Fuel — delivery surcharge", "38.15"],
+      ["1", "ea", "Steel channel, plate and consumables", "987.35"],
+      ["1", "ea", "Primer and finish paint", "125.00"],
+      ["1", "ea", "Grout", "60.00"],
+      ["1", "ea", "Grinding and cutting discs", "40.00"],
     ];
 
     for (let i = 0; i < lines.length; i += 1) {
@@ -324,11 +324,11 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     // The number the owner actually cares about.
-    await expect(page.getByText("$9,518.08").first()).toBeVisible({
+    await expect(page.getByText("$9,932.48").first()).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText("$8,792.68")).toBeVisible();
-    await expect(page.getByText("$725.40")).toBeVisible();
+    await expect(page.getByText("$9,175.50")).toBeVisible();
+    await expect(page.getByText("$756.98")).toBeVisible();
   });
 
   test("customer PO and due date survive a reload", async ({ page }) => {
@@ -581,10 +581,10 @@ test.describe("packing slips", () => {
     await page.getByLabel("Ship to", { exact: true }).fill("Gridmoor");
     await page.getByLabel("Customer PO #").fill("4500001234");
     await page.getByLabel("Shipped via").fill("Truck");
-    await page.getByLabel("Total packages").fill("15");
+    await page.getByLabel("Total packages").fill("9");
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Part / stock #").fill("2040-1001");
-    await row.getByLabel("Qty").fill("84");
+    await row.getByLabel("Qty").fill("36");
     await page.getByRole("button", { name: "Save changes" }).click();
 
     const downloadPromise = page.waitForEvent("download", { timeout: 60_000 });
@@ -602,9 +602,9 @@ test.describe("packing slips", () => {
       "1200 Test Road, Granbury TX 76048",
       "4500001234",
       "Truck",
-      "15",
+      "9",
       "2040-1001",
-      "84",
+      "36",
       "RECEIVED BY",
     ]) {
       expect(text, `missing from PDF: ${expected}`).toContain(expected);
@@ -705,7 +705,7 @@ test.describe("packing slips", () => {
     const row = page.getByRole("group", { name: "Line item 1" });
     await row.getByLabel("Part / stock #").fill("2040-1001");
     await row.getByLabel("Description").fill("skid frame");
-    await row.getByLabel("Qty").fill("84");
+    await row.getByLabel("Qty").fill("36");
 
     await page.getByRole("button", { name: "Make invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
@@ -716,14 +716,14 @@ test.describe("packing slips", () => {
     await expect(
       invoiceRow.getByLabel("Description of work / materials"),
     ).toHaveValue("2040-1001 skid frame");
-    await expect(invoiceRow.getByLabel("Qty")).toHaveValue("84");
+    await expect(invoiceRow.getByLabel("Qty")).toHaveValue("36");
   });
 });
 
 test.describe("jobs", () => {
   test("a job goes from quote to invoice to packing slip", async ({ page }) => {
     await signIn(page);
-    const company = uniqueName("Kroger");
+    const company = uniqueName("Carvell");
     await page.getByRole("button", { name: "Jobs" }).click();
     await startCompanyJob(page, company, "Dock rail");
     await expect(page.getByText(/^TSWS-J-\d{6}/).first()).toBeVisible();

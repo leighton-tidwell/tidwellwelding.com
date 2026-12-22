@@ -104,7 +104,7 @@ const CURRENCY = new Intl.NumberFormat("en-US", {
   currency: "USD",
 });
 
-/** Cents to "$9,518.08". Credits render as "-$50.00", not "($50.00)". */
+/** Cents to "$9,932.48". Credits render as "-$50.00", not "($50.00)". */
 export function formatMoney(cents: number): string {
   const formatted = CURRENCY.format(Math.abs(cents) / 100);
   return cents < 0 ? `-${formatted}` : formatted;
@@ -123,7 +123,7 @@ export function formatRate(rateCents: number, unit: LineUnit): string {
   return PRINTED_UNITS.has(unit) ? `${money}/${unit}` : money;
 }
 
-/** Parse what someone types on a phone ("$1,124.60", " 44.08 ") into cents.
+/** Parse what someone types on a phone ("$1,987.35", " 38.15 ") into cents.
  * Returns null on junk so the caller can show a field error. */
 export function parseMoneyToCents(input: string): number | null {
   const cleaned = input.replace(/[$,\s]/g, "");

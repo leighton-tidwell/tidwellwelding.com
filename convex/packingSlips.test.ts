@@ -93,7 +93,7 @@ describe("packing slips", () => {
       customerPo: "4500001234",
       lineItems: [
         {
-          qty: 84,
+          qty: 36,
           unit: "ea",
           description: "Welded frame",
           rateCents: 4500,
@@ -117,7 +117,7 @@ describe("packing slips", () => {
     expect(slip?.customerPo).toBe("4500001234");
     expect(slip?.invoice?._id).toBe(invoiceId);
     expect(slip?.lineItems).toEqual([
-      { partNumber: "", description: "Welded frame", qty: 84, unit: "ea" },
+      { partNumber: "", description: "Welded frame", qty: 36, unit: "ea" },
     ]);
   });
 
@@ -159,14 +159,14 @@ describe("packing slips", () => {
       id,
       shipToName: "Gridmoor",
       shippedVia: "Truck",
-      packages: "15",
+      packages: "9",
       lineItems: [
-        { partNumber: "2040-1001", description: "", qty: 84, unit: "ea" },
+        { partNumber: "2040-1001", description: "", qty: 36, unit: "ea" },
       ],
     });
     const slip = await t.query(api.packingSlips.get, { token, id });
     expect(slip?.shipToName).toBe("Gridmoor");
-    expect(slip?.packages).toBe("15");
+    expect(slip?.packages).toBe("9");
     expect(slip?.lineItems[0]?.partNumber).toBe("2040-1001");
 
     await expect(
@@ -193,10 +193,10 @@ describe("packing slips", () => {
         {
           partNumber: "2040-1001",
           description: "skid frame",
-          qty: 84,
+          qty: 36,
           unit: "EA",
         },
-        { partNumber: "2040-1002", description: "", qty: 19, unit: "pcs" },
+        { partNumber: "2040-1002", description: "", qty: 12, unit: "pcs" },
       ],
     });
 
@@ -208,14 +208,14 @@ describe("packing slips", () => {
     expect(invoice?.customerPo).toBe("4500001234");
     expect(invoice?.lineItems).toEqual([
       {
-        qty: 84,
+        qty: 36,
         unit: "ea",
         description: "2040-1001 skid frame",
         rateCents: 0,
         taxable: true,
       },
       {
-        qty: 19,
+        qty: 12,
         unit: "ea",
         description: "2040-1002",
         rateCents: 0,

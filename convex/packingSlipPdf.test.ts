@@ -7,11 +7,11 @@ import {
 import { countPages, extractText, extractTextRuns } from "./pdfText";
 
 const SLIP: PackingSlipPdfInput = {
-  number: "PS-110926",
-  shippedAt: Date.UTC(2026, 10, 9, 17),
+  number: "PS-101326",
+  shippedAt: Date.UTC(2026, 9, 13, 17),
   customer: {
     name: "Ashmoor Inc",
-    contact: "Dale Ferris",
+    contact: "Wade Ferris",
     phone: "8175550142",
   },
   shipToName: "Gridmoor",
@@ -19,20 +19,20 @@ const SLIP: PackingSlipPdfInput = {
   customerPo: "4500001234",
   jobProject: "Ashmoor",
   shippedVia: "Truck",
-  packages: "15",
+  packages: "9",
   lineItems: [
-    { partNumber: "2040-1001", description: "", qty: 84, unit: "ea" },
-    { partNumber: "2040-1002", description: "", qty: 19, unit: "ea" },
-    { partNumber: "2040-1003", description: "", qty: 40, unit: "ea" },
-    { partNumber: "2040-1004", description: "", qty: 20, unit: "ea" },
+    { partNumber: "2040-1001", description: "", qty: 36, unit: "ea" },
+    { partNumber: "2040-1002", description: "", qty: 12, unit: "ea" },
+    { partNumber: "2040-1003", description: "", qty: 24, unit: "ea" },
+    { partNumber: "2040-1004", description: "", qty: 18, unit: "ea" },
   ],
-  notes: "Welded corners each item",
+  notes: "Corners ground flush, all pieces",
 };
 
 describe("the packing slip PDF", () => {
   it("prints a full notes box one line to a rule", async () => {
     const notes = clipNote(
-      "Welded corners each item; stack flat, AVOID strapping over Type 304. ".repeat(
+      "Corners ground flush, all pieces; stack flat, AVOID strapping over Type 304. ".repeat(
         12,
       ),
       PACKING_SLIP_NOTES,
@@ -48,14 +48,14 @@ describe("the packing slip PDF", () => {
     expect(await countPages(bytes)).toBe(1);
   });
 
-  it("prints Eric's sample slip on one page with every field", async () => {
+  it("prints the sample slip on one page with every field", async () => {
     const bytes = await renderPackingSlipPdf(SLIP);
     expect(await countPages(bytes)).toBe(1);
     const text = await extractText(bytes);
     for (const expected of [
       "PACKING SLIP",
-      "PS-110926",
-      "Nov 9, 2026",
+      "PS-101326",
+      "Oct 13, 2026",
       "Ashmoor Inc",
       "Gridmoor",
       "1200 Example Highway, Granbury TX 76048",
@@ -64,7 +64,7 @@ describe("the packing slip PDF", () => {
       "TOTAL PACKAGES",
       "2040-1001",
       "2040-1004",
-      "Welded corners each item",
+      "Corners ground flush, all pieces",
       "RECEIVED BY",
       "(817) 555-0142",
     ]) {

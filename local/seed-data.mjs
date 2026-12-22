@@ -59,10 +59,10 @@ export const CUSTOMERS = [
     address: "1400 Industrial Blvd, Granbury, TX 76048",
     notes: "Net 30. Sends a PO number with every job.",
     contact: {
-      name: "Dale Ferris",
+      name: "Wade Ferris",
       title: "Owner",
       phone: "8175550142",
-      email: "dale@ferrisfab.test",
+      email: "wade@ferrisfab.test",
     },
   },
   {
@@ -126,16 +126,16 @@ export const CUSTOMERS = [
     address: "712 Pearl St, Granbury, TX 76048",
   },
   {
-    key: "tolar",
+    key: "school",
     kind: "company",
-    name: "Tolar Independent School District",
-    address: "100 Rattler Way, Tolar, TX 76476",
+    name: "Cedar Mill School District",
+    address: "100 Example Way, Granbury, TX 76048",
     notes: "Needs a W-9 on file and a PO before work starts.",
     contact: {
       name: "Ray Dunn",
       title: "Maintenance director",
       phone: "2545550101",
-      email: "maintenance@tolarisd.test",
+      email: "maintenance@cedarmillschools.test",
     },
   },
   // A company with nobody under it yet.
@@ -172,10 +172,10 @@ export const CUSTOMERS = [
     email: "beth.carrow@example.test",
   },
   {
-    key: "hood",
+    key: "roadCrew",
     kind: "company",
-    name: "Hood County Road & Bridge, Pct. 2",
-    address: "1501 Fall Creek Hwy, Granbury, TX 76049",
+    name: "Cedar Mill Road & Bridge, Pct. 2",
+    address: "1500 Example Highway, Granbury, TX 76049",
     contact: { name: "Earl Watts", title: "Foreman", phone: "8175550102" },
   },
 ];
@@ -246,7 +246,7 @@ export const INVOICES = [
   },
   // A discount and no sales tax (a tax-exempt school district).
   {
-    customer: "tolar",
+    customer: "school",
     daysAgo: 20,
     dueInDays: 30,
     status: "sent",
@@ -305,7 +305,7 @@ export const INVOICES = [
   },
   // Long descriptions, to see the wrap in the editor and the PDF.
   {
-    customer: "hood",
+    customer: "roadCrew",
     daysAgo: 15,
     status: "sent",
     customerPo: "HC2-5531",
@@ -383,7 +383,7 @@ const HISTORY_JOBS = [
     rateCents: 2500,
   },
   {
-    customer: "hood",
+    customer: "roadCrew",
     job: "Culvert grate fabrication",
     hours: 7,
     qty: 2,
@@ -411,7 +411,7 @@ const HISTORY_JOBS = [
     rateCents: 34000,
   },
   {
-    customer: "tolar",
+    customer: "school",
     job: "Goal post sleeve repair",
     hours: 3,
     qty: 2,
@@ -621,7 +621,7 @@ export const QUOTE_REQUESTS = [
   // The same name as a saved customer: saving it asks link or create.
   {
     requestId: "Q-0001-008",
-    name: "Dale Ferris",
+    name: "Wade Ferris",
     company: "Ferris Fabrication LLC",
     phone: "8175550142",
     job: {
@@ -822,16 +822,16 @@ export const JOBS = [
     siteAddress: "1400 Industrial Blvd, Granbury, TX 76048",
     startsInDays: -6,
     dueInDays: 8,
-    // Pinned to Dale for this job while the company's primary is the foreman.
+    // Pinned to Wade for this job while the company's primary is the foreman.
     pinFirstContact: true,
     slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
   },
   {
-    customer: "tolar",
+    customer: "school",
     title: "Bleacher handrail repair",
     status: "complete",
     pastCrew: ["employee@tidwellwelding.test", "helper@tidwellwelding.test"],
-    siteAddress: "Tolar High School stadium",
+    siteAddress: "Cedar Mill High School stadium",
     startsInDays: -20,
     dueInDays: -12,
   },

@@ -185,7 +185,7 @@ await inBatches(CUSTOMERS, async ({ key, ...customer }) => {
 });
 
 // Ferris Fabrication has three people on file. Its point of contact moved from
-// Dale to the shop foreman, so the page has history to show, and its invoices
+// Wade to the shop foreman, so the page has history to show, and its invoices
 // go to accounts payable.
 const foremanId = await mutation("customers:addContact", {
   token,
@@ -332,7 +332,7 @@ await inBatches(JOBS, async (job) => {
       token,
       id: customerId[job.customer],
     });
-    const first = page.contacts.find((c) => c.name === "Dale Ferris");
+    const first = page.contacts.find((c) => c.name === "Wade Ferris");
     await mutation("jobs:update", { token, id, primaryContactId: first._id });
   }
   for (const email of [...(job.pastCrew ?? []), ...(job.crew ?? [])]) {

@@ -85,7 +85,7 @@ async function company(t: T, name = "Ferris Fabrication LLC") {
     });
     const contactId = await ctx.db.insert("contacts", {
       customerId,
-      name: "Dale Ferris",
+      name: "Wade Ferris",
       phone: "8175550142",
       active: true,
       createdAt: now,
@@ -290,7 +290,7 @@ describe("who sees which jobs", () => {
       token: s.employee.token,
       id: s.crewed,
     });
-    expect(page?.contact?.name).toBe("Dale Ferris");
+    expect(page?.contact?.name).toBe("Wade Ferris");
     expect(page?.contact?.phone).toBe("8175550142");
     expect(page?.packingSlips.map((p) => p.number)).toEqual(["PS-010126"]);
     expect(page?.invoices).toBeNull();
@@ -697,7 +697,7 @@ describe("creating and editing jobs", () => {
       token: s.owner.token,
       id: s.crewed,
     });
-    expect(before?.contact?.name).toBe("Dale Ferris");
+    expect(before?.contact?.name).toBe("Wade Ferris");
 
     await t.mutation(api.jobs.update, {
       token: s.owner.token,
@@ -710,7 +710,7 @@ describe("creating and editing jobs", () => {
     });
     expect(after?.contact?.name).toBe("Rosa Ferris");
     expect(after?.contactHistory[0]).toMatchObject({
-      from: "Dale Ferris",
+      from: "Wade Ferris",
       to: "Rosa Ferris",
       changedBy: "owner",
     });
