@@ -72,13 +72,14 @@ export async function liveInvoiceOf(
 
 type Billed = Pick<
   Doc<"invoices">,
-  "customerId" | "shopQuoteId" | "packingSlipIds"
+  "customerId" | "shopQuoteId" | "packingSlipIds" | "fromPackingSlipId"
 >;
 
 /** Refuse a second live invoice for the same work: one that bills the goods on
- * the same packing slip, or the same quote. Two invoices that each name their
- * slips are compared by slip only, since one quote can ship in parts. `except`
- * is the invoice being brought back. */
+ * the same packing slip, or the same quote. Two invoices each made from a slip
+ * are compared by slip only, since one quote can ship in parts. An invoice made
+ * from the quote bills all of it, whatever slips were made from it. `except` is
+ * the invoice being brought back. */
 export async function assertNotBilledTwice(
   ctx: Pick<QueryCtx, "db">,
   bill: Billed,
@@ -96,7 +97,7 @@ export async function assertNotBilledTwice(
       ? "packing slip"
       : bill.shopQuoteId &&
           other.shopQuoteId === bill.shopQuoteId &&
-          !(bill.packingSlipIds?.length && other.packingSlipIds?.length)
+          !(bill.fromPackingSlipId && other.fromPackingSlipId)
         ? "quote"
         : null;
     if (what) {

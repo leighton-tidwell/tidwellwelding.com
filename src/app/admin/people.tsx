@@ -488,6 +488,10 @@ function PickAndSave({
   const { markEdited, startSave } = useUnsavedChanges();
   const [asked, setAsked] = useState(false);
   const next = picked ?? value;
+  // Nothing picked, so nothing to lose.
+  useEffect(() => {
+    if (picked === null) startSave()();
+  }, [picked, startSave]);
   return (
     <div className="adm-stack adm-pick">
       <Select
@@ -500,11 +504,8 @@ function PickAndSave({
           setAsked(false);
           // While a save runs, the stored value is about to change, so a pick
           // of the old one is a new choice and not a way back.
-          const back = to === value && !busy;
-          setPicked(back ? null : to);
+          setPicked(to === value && !busy ? null : to);
           markEdited();
-          // Back at what is stored, so there is nothing left to lose.
-          if (back) startSave()();
         }}
         hint={next === value ? undefined : hint}
         error={
@@ -525,7 +526,11 @@ function PickAndSave({
               return;
             }
             const finishSave = startSave();
-            if (!(await run(() => save(next), done))) return;
+            if (!(await run(() => save(next), done))) {
+              // The old one, picked meanwhile, is still what is stored.
+              setPicked((now) => (now === value ? null : now));
+              return;
+            }
             finishSave();
             // Unless another one was picked meanwhile.
             setPicked((now) => (now === next ? null : now));

@@ -372,7 +372,11 @@ export default function DocumentEditor({
                     if (saveFirst) await saveForm();
                     await status.set(nextStatus);
                   }, "The status was not changed. Try again.");
-                  if (!done) return;
+                  if (!done) {
+                    // The old one, picked meanwhile, is still what is stored.
+                    setPicked((now) => (now === status.value ? null : now));
+                    return;
+                  }
                   // Another one may have been picked while this one was saved.
                   setPicked((now) => (now === nextStatus ? null : now));
                   setSaid(`Status is now ${label}.`);

@@ -291,6 +291,59 @@ describe("one job of work is billed once", () => {
     await expect(setStatus(invoice, "draft")).rejects.toThrow("already bills");
   });
 
+  // Slips made from an invoice are parts of it, so they must not make two
+  // invoices for the whole quote look like bills for different goods.
+  for (const how of ["void", "archive"] as const) {
+    const putAway = (id: Id<"invoices">) =>
+      how === "void" ? setStatus(id, "void") : archive({ kind: "invoice", id });
+
+    test(`a quote's first invoice stays put away (${how}) while a second bills it, slips or not`, async () => {
+      const { quote, invoice: first } = await paperwork();
+      const ship = (invoiceId: Id<"invoices">) =>
+        t.mutation(api.packingSlips.createFromInvoice, { token, invoiceId });
+      const slip = await ship(first);
+      await putAway(first);
+      const second = await t.mutation(api.invoices.createFromQuote, {
+        token,
+        quoteId: quote,
+      });
+      expect(second).not.toBe(first);
+      await ship(second);
+
+      const refused = "already bills the same quote";
+      await expect(
+        how === "void"
+          ? setStatus(first, "draft")
+          : restore({ kind: "invoice", id: first }),
+      ).rejects.toThrow(refused);
+      await expect(
+        t.mutation(api.invoices.createFromPackingSlip, {
+          token,
+          packingSlipId: slip,
+        }),
+      ).rejects.toThrow(refused);
+    });
+  }
+
+  test("a slip and the slip made from its invoice are not both billed", async () => {
+    const slip = await t.mutation(api.packingSlips.create, {
+      token,
+      for: { jobId },
+    });
+    const bill = (packingSlipId: Id<"packingSlips">) =>
+      t.mutation(api.invoices.createFromPackingSlip, { token, packingSlipId });
+    const first = await bill(slip);
+    const copy = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId: first,
+    });
+    await setStatus(first, "void");
+    await bill(copy);
+    await expect(bill(slip)).rejects.toThrow(
+      "already bills the same packing slip",
+    );
+  });
+
   test("a voided invoice that shipped in parts can be billed part by part", async () => {
     const { invoice } = await paperwork();
     const ship = () =>

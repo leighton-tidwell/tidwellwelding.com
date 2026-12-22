@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
 import PeopleScreen, { type Me } from "./people";
-import { leaveSafely } from "./unsaved-changes";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   people: [] as object[],
@@ -281,4 +281,24 @@ test("going back to the old role while the new one is saved is kept as a choice"
   rerender(<People token="t" me={ME} />);
   expect(role).toHaveValue("employee");
   expect(role).toHaveAccessibleDescription(/Not changed yet/);
+});
+
+test("going back to the old role while a save fails leaves nothing unsaved", async () => {
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  await user.selectOptions(role, "employee");
+  expect(hasUnsaved()).toBe(true);
+  await act(async () => refuse(new Error("offline")));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(role).toHaveValue("employee");
+  expect(hasUnsaved()).toBe(false);
 });

@@ -388,6 +388,9 @@ export default defineSchema({
     shopQuoteId: v.optional(v.id("shopQuotes")),
     /** The packing slips whose goods this bills (lib/archive.ts). */
     packingSlipIds: v.optional(v.array(v.id("packingSlips"))),
+    /** The packing slip this was made to bill. Slips made from this invoice
+     * are only in packingSlipIds. */
+    fromPackingSlipId: v.optional(v.id("packingSlips")),
     // Optional: an invoice can be raised with no job behind it.
     jobId: v.optional(v.id("jobs")),
     /** The customer's purchase order number, if they gave one. */

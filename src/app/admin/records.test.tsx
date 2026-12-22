@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,18 +14,26 @@ import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
+import { hasUnsaved } from "./unsaved-changes";
 
 /** What each query answers, by function name; anything else stays loading. */
-const h = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({
+  data: {} as Record<string, unknown>,
+  /** How the server takes a change. */
+  answer: async () => {},
+}));
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0]) =>
     h.data[getFunctionName(fn)],
-  useMutation: () => async () => {},
+  useMutation: () => () => h.answer(),
   useAction: () => async () => {},
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.answer = async () => {};
+});
 
 const nothing = () => {};
 const DAY = Date.UTC(2027, 0, 8, 18);
@@ -299,4 +308,32 @@ test("a customer's phone reads as printed in the list", () => {
     />,
   );
   expect(screen.getByText(/\(817\) 555-0142/)).toBeInTheDocument();
+});
+
+test("going back to the old status while a save fails leaves nothing unsaved", async () => {
+  h.data = { "invoices:get": { ...DOC } };
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  render(
+    <InvoiceEditor
+      token="t"
+      id={"d1" as Id<"invoices">}
+      canArchive
+      canMakeSlip
+      onBack={nothing}
+      onOpenQuote={nothing}
+      onOpenSlip={nothing}
+    />,
+  );
+  const status = screen.getByLabelText("Status");
+  fireEvent.change(status, { target: { value: "sent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  fireEvent.change(status, { target: { value: "draft" } });
+  expect(hasUnsaved()).toBe(true);
+  await act(async () => refuse(new Error("offline")));
+  expect(status).toHaveValue("draft");
+  expect(hasUnsaved()).toBe(false);
 });

@@ -42,6 +42,7 @@ async function insertInvoice(
       | "jobId"
       | "shopQuoteId"
       | "packingSlipIds"
+      | "fromPackingSlipId"
       | "customerPo"
       | "issuedAt"
       | "lineItems"
@@ -166,7 +167,15 @@ export const createFromPackingSlip = mutation({
     const bill = {
       customerId: slip.customerId,
       shopQuoteId: billed?.shopQuoteId,
-      packingSlipIds: [slip._id],
+      fromPackingSlipId: slip._id,
+      // A slip made from an invoice that itself billed a slip holds the same
+      // goods as that one, so billing either bills both.
+      packingSlipIds: [
+        ...new Set([
+          ...((billed?.fromPackingSlipId && billed.packingSlipIds) || []),
+          slip._id,
+        ]),
+      ],
     };
     await assertNotBilledTwice(ctx, bill);
     if (billed && !billed.packingSlipIds?.includes(slip._id)) {
