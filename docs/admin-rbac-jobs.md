@@ -47,6 +47,7 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - Creating a user sends a **set-password link** by email (Resend, already wired). The link lasts 72 hours and is single-use; the existing `setupTokens` table gains a `purpose` (`invite`, `reset`). No emailed temporary passwords: a link is safer and does the same job.
 - HR or the owner can re-send the invite or send a reset at any time. Re-sending burns the older link.
 - Deactivating someone, or changing their role, revokes their sessions immediately.
+- Sign out ends that session on the server as well as in the tab. If the server can't be reached, the tab still signs out, and the session expires 12 hours after it began.
 - Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at). That includes sending an invite or reset link and setting a password from one; a change made from the CLI or a migration has no actor.
 - There is one gate for admin data, `requireAccess` (and `requireSession` for "who am I"). No session-only check exists alongside it, so nothing can skip the role and status checks.
 - Access is **deny by default**: an account with no role cannot sign in and every admin call refuses it. There is no fallback role.

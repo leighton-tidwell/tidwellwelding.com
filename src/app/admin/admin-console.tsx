@@ -47,10 +47,22 @@ type View =
 
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
+  const logout = useMutation(api.auth.logout);
 
   if (!ready) return <div className="adm adm-blank" />;
   if (!token) return <LoginScreen onSignedIn={signIn} />;
-  return <Console token={token} onSignOut={signOut} />;
+  return (
+    <Console
+      token={token}
+      onEnded={signOut}
+      onSignOut={() => {
+        // This tab lets go first, so a slow or failed call never keeps the
+        // console on screen. A session the call misses still expires.
+        signOut();
+        logout({ token }).catch(() => {});
+      }}
+    />
+  );
 }
 
 /* ---------------------------------------------------------------- login --- */
@@ -190,17 +202,19 @@ type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 
 function Console({
   token,
+  onEnded,
   onSignOut,
 }: {
   token: string;
+  onEnded: () => void;
   onSignOut: () => void;
 }) {
   const me = useQuery(api.people.me, { token });
 
   // The session ended under us (deactivated, role changed, expired).
   useEffect(() => {
-    if (me === null) onSignOut();
-  }, [me, onSignOut]);
+    if (me === null) onEnded();
+  }, [me, onEnded]);
 
   if (!me) return <div className="adm adm-blank" />;
   return <Screens key={me.id} token={token} me={me} onSignOut={onSignOut} />;

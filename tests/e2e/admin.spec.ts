@@ -1336,7 +1336,24 @@ test.describe("signing out", () => {
       0,
     );
 
+    // A copy of the old session no longer opens the console: the server ended
+    // it, and the console drops it.
+    await page.evaluate(
+      ([key, token]) => window.sessionStorage.setItem(key, token),
+      ["tsws_admin_session", cachedSessionToken ?? ""] as const,
+    );
     cachedSessionToken = null;
+    await page.reload();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.sessionStorage.getItem("tsws_admin_session"),
+        ),
+      )
+      .toBeNull();
+    await expect(
+      page.getByRole("heading", { name: "Shop admin" }),
+    ).toBeVisible();
   });
 
   test("the next person on the tab opens on their own screen", async ({
@@ -1353,6 +1370,7 @@ test.describe("signing out", () => {
     await page.getByRole("button", { name: "Customers" }).click();
     await expect(heading).toHaveText("Customers");
     await page.getByRole("button", { name: "Sign out" }).click();
+    cachedSessionToken = null;
 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
