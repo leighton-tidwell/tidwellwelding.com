@@ -28,7 +28,7 @@ export type PackingSlipPdfInput = {
   customer: { name: string; contact?: string; phone?: string };
   shipToName: string;
   shipToAddress?: string;
-  poNumber?: string;
+  customerPo?: string;
   jobProject?: string;
   shippedVia?: string;
   tracking?: string;
@@ -75,7 +75,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
     ],
     [
       ["CONTACT", contactLine(input.customer)],
-      ["PO #", input.poNumber ?? ""],
+      ["CUSTOMER PO #", input.customerPo ?? ""],
     ],
     [
       ["SHIPPED VIA", input.shippedVia ?? ""],

@@ -1325,3 +1325,49 @@ async function endAssignment(t: T, userId: Id<"adminUsers">) {
     if (row) await ctx.db.patch(row._id, { to: Date.now() });
   });
 }
+
+describe("time clock dates are held to the shared rules", () => {
+  test("a pay rate cannot start in a year nobody could mean", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    for (const effectiveFrom of [
+      Date.UTC(2500, 0, 1, 18),
+      new Date(WEEK).setUTCFullYear(5),
+    ]) {
+      await refused(
+        t.mutation(api.timeClock.setPayRate, {
+          token: hr.token,
+          userId: eli.id,
+          centsPerHour: 2000,
+          effectiveFrom,
+        }),
+        "The start date needs a year from 2000 to 2100.",
+      );
+    }
+  });
+
+  test("an edited time entry cannot move to a year nobody could mean", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 15 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    at(WEEK + 17 * HOUR);
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: first(week.entries)._id,
+        startedAt: new Date(WEEK + 7 * HOUR).setUTCFullYear(26),
+        endedAt: WEEK + 15 * HOUR,
+        reason: "Fixing the clock-in",
+      }),
+      "The start time needs a year from 2000 to 2100.",
+    );
+  });
+});

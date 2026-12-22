@@ -66,7 +66,7 @@ const failedJobValidator = v.object({
   photoNames: v.optional(v.array(v.string())),
 });
 
-/** A file as it sits on the quote row. */
+/** A file as it sits on the request row. */
 const storedFileValidator = v.object({
   storageId: v.id("_storage"),
   name: v.string(),
@@ -91,7 +91,7 @@ function randomRequestId(year: number, digits: 3 | 4): string {
   return `Q-${year}-${Math.floor(min + Math.random() * min * 9)}`;
 }
 
-/** Whether any quote already carries this id. `first()`, never `unique()`:
+/** Whether any request already carries this id. `first()`, never `unique()`:
  * rows written before ids were claimed transactionally may already hold a
  * duplicate, and a check for collisions must not itself throw on one. */
 async function requestIdTaken(
@@ -99,20 +99,26 @@ async function requestIdTaken(
   requestId: string,
 ): Promise<boolean> {
   const existing = await ctx.db
+    .query("quoteRequests")
+    .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
+    .first();
+  if (existing) return true;
+  // The old table holds every earlier id until the migration has moved it.
+  const old = await ctx.db
     .query("quotes")
     .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
     .first();
-  return existing !== null;
+  return old !== null;
 }
 
 /**
- * The id this quote will be filed under: the caller's preference when it is
+ * The id this request will be filed under: the caller's preference when it is
  * free, otherwise a generated one that is not in use.
  *
  * Must run inside the inserting mutation. Convex mutations are transactional,
  * so a check here and the insert that follows cannot be interleaved with
  * another submission; choosing an id in the action and inserting later could
- * be, which is exactly how two quotes came to share one.
+ * be, which is exactly how two requests came to share one.
  */
 async function claimRequestId(
   ctx: MutationCtx,
@@ -127,7 +133,7 @@ async function claimRequestId(
     }
   }
   // Bounded on purpose: no unbounded loop, and a duplicate is never the
-  // fallback. Reaching this needs ~9900 quotes in one year.
+  // fallback. Reaching this needs ~9900 requests in one year.
   throw new ConvexError(
     "We could not file your request. Call us and we will take it down.",
   );
@@ -153,10 +159,10 @@ export const insertQuote = internalMutation({
     estimate: v.optional(v.any()),
     slot: v.string(),
   },
-  returns: v.object({ id: v.id("quotes"), requestId: v.string() }),
+  returns: v.object({ id: v.id("quoteRequests"), requestId: v.string() }),
   handler: async (ctx, args) => {
     const requestId = await claimRequestId(ctx, args.requestId);
-    const id = await ctx.db.insert("quotes", {
+    const id = await ctx.db.insert("quoteRequests", {
       ...args,
       requestId,
       status: "new",
@@ -300,7 +306,7 @@ async function recordFailedQuote(
 
 /**
  * Delete the uploads this attempt pushed to storage, including the
- * competitor quote. Only safe while no quote row references them.
+ * competitor quote. Only safe while no request row references them.
  *
  * Never throws: the visitor's own error is the one that matters.
  */
@@ -314,7 +320,7 @@ async function discardUploads(ctx: ActionCtx, args: SubmitArgs): Promise<void> {
   }
 }
 
-/** Whether the quote row has landed. Until it has, the uploaded files belong
+/** Whether the request row has landed. Until it has, the uploaded files belong
  * to nothing and a failure must delete them; once it has, the row owns them
  * and deleting would strip Eric's own request of its photos. Set next to the
  * insert, read only in the handler's catch. */
@@ -339,7 +345,7 @@ export const submitQuote = action({
 });
 
 /** The submission proper. Throws a ConvexError carrying the message the
- * visitor is shown; nothing here persists a quote until every check has
+ * visitor is shown; nothing here persists a request until every check has
  * passed. */
 async function runSubmit(
   ctx: ActionCtx,
@@ -456,7 +462,7 @@ async function runSubmit(
   }
 
   // A well-formed client id is a preference, not a promise: insertQuote keeps
-  // it only if no quote holds it already.
+  // it only if no request holds it already.
   const preferredRequestId =
     args.requestId && REQUEST_ID_FORMAT.test(args.requestId)
       ? args.requestId

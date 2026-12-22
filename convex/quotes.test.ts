@@ -129,7 +129,9 @@ describe("turnstile gating", () => {
       t.action(api.quotes.submitQuote, baseArgs()),
       "Verification failed. Reload the page and try again.",
     );
-    const rows = await t.run(async (ctx) => ctx.db.query("quotes").collect());
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("quoteRequests").collect(),
+    );
     expect(rows).toHaveLength(0);
     expect(sendEmailManuallyMock).not.toHaveBeenCalled();
     expect(sdkSendMock).not.toHaveBeenCalled();
@@ -302,7 +304,7 @@ describe("failed attempts are kept as leads (issue #6)", () => {
     );
 
     expect(
-      await t.run(async (ctx) => ctx.db.query("quotes").collect()),
+      await t.run(async (ctx) => ctx.db.query("quoteRequests").collect()),
     ).toHaveLength(0);
     const rows = await failedRows(t);
     expect(rows).toHaveLength(1);
@@ -399,7 +401,7 @@ describe("failed attempts are kept as leads (issue #6)", () => {
 
     expect(await failedRows(t)).toHaveLength(1);
     expect(
-      await t.run(async (ctx) => ctx.db.query("quotes").collect()),
+      await t.run(async (ctx) => ctx.db.query("quoteRequests").collect()),
     ).toHaveLength(1);
   });
 
@@ -444,7 +446,7 @@ describe("requestId and stored row", () => {
 
     const row = await t.run(async (ctx) =>
       ctx.db
-        .query("quotes")
+        .query("quoteRequests")
         .withIndex("by_requestId", (q) => q.eq("requestId", res.requestId))
         .unique(),
     );
@@ -496,14 +498,16 @@ describe("requestId and stored row", () => {
       // The 3-digit space is exhausted for this draw, so the id widens.
       expect(second.requestId).toBe(`Q-${year}-1000`);
 
-      const rows = await t.run(async (ctx) => ctx.db.query("quotes").collect());
+      const rows = await t.run(async (ctx) =>
+        ctx.db.query("quoteRequests").collect(),
+      );
       expect(rows).toHaveLength(2);
       // Both ids still resolve to exactly one row, which is what every
       // by_requestId lookup assumes.
       for (const requestId of [first.requestId, second.requestId]) {
         const row = await t.run(async (ctx) =>
           ctx.db
-            .query("quotes")
+            .query("quoteRequests")
             .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
             .unique(),
         );
@@ -535,7 +539,7 @@ describe("requestId and stored row", () => {
 
       const row = await t.run(async (ctx) =>
         ctx.db
-          .query("quotes")
+          .query("quoteRequests")
           .withIndex("by_requestId", (q) => q.eq("requestId", "Q-2031-777"))
           .unique(),
       );
@@ -543,6 +547,29 @@ describe("requestId and stored row", () => {
     } finally {
       random.mockRestore();
     }
+  });
+
+  test("an id still in the table being moved out of is taken too", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("quotes", {
+        requestId: "Q-2031-778",
+        name: "Tom Keller",
+        phone: "8175550110",
+        job: { type: "Repair", desc: "Gate latch" },
+        slot: "am",
+        status: "new",
+        createdAt: Date.now(),
+      }),
+    );
+    await markSessionVerified(t, "reuse-session-3");
+    const { requestId } = await t.action(api.quotes.submitQuote, {
+      ...baseArgs("reuse-session-3"),
+      requestId: "Q-2031-778",
+    });
+    expect(requestId).not.toBe("Q-2031-778");
+    const rows = await t.run((ctx) => ctx.db.query("quoteRequests").collect());
+    expect(rows.map((row) => row.requestId)).toEqual([requestId]);
   });
 
   test("a client-supplied id in the wrong format is replaced server-side", async () => {
@@ -577,7 +604,7 @@ describe("requestId and stored row", () => {
     });
     const keptRow = await t.run(async (ctx) =>
       ctx.db
-        .query("quotes")
+        .query("quoteRequests")
         .withIndex("by_requestId", (q) => q.eq("requestId", kept.requestId))
         .unique(),
     );
@@ -590,7 +617,7 @@ describe("requestId and stored row", () => {
     });
     const droppedRow = await t.run(async (ctx) =>
       ctx.db
-        .query("quotes")
+        .query("quoteRequests")
         .withIndex("by_requestId", (q) => q.eq("requestId", dropped.requestId))
         .unique(),
     );
@@ -631,7 +658,7 @@ describe("requestId and stored row", () => {
     ) {
       const row = await t.run(async (ctx) =>
         ctx.db
-          .query("quotes")
+          .query("quoteRequests")
           .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
           .unique(),
       );
@@ -682,7 +709,7 @@ describe("requestId and stored row", () => {
     });
     const row = await t.run(async (ctx) =>
       ctx.db
-        .query("quotes")
+        .query("quoteRequests")
         .withIndex("by_requestId", (q) => q.eq("requestId", res.requestId))
         .unique(),
     );
@@ -726,7 +753,7 @@ describe("requestId and stored row", () => {
       });
       const row = await t.run(async (ctx) =>
         ctx.db
-          .query("quotes")
+          .query("quoteRequests")
           .withIndex("by_requestId", (q) => q.eq("requestId", res.requestId))
           .unique(),
       );
@@ -797,7 +824,9 @@ describe("requestId and stored row", () => {
         files: [{ storageId: clip, name: "weld.mov" }],
       });
       expect(await blobExists(t, clip)).toBe(true);
-      const row = await t.run(async (ctx) => ctx.db.query("quotes").first());
+      const row = await t.run(async (ctx) =>
+        ctx.db.query("quoteRequests").first(),
+      );
       expect(row?.files?.[0]?.name).toBe("weld.mov");
       expect(row?.files?.[0]?.storageId).toBe(clip);
     });
@@ -838,7 +867,7 @@ describe("requestId and stored row", () => {
       });
       const row = await t.run(async (ctx) =>
         ctx.db
-          .query("quotes")
+          .query("quoteRequests")
           .withIndex("by_requestId", (q) => q.eq("requestId", res.requestId))
           .unique(),
       );
@@ -920,7 +949,9 @@ describe("requestId and stored row", () => {
         files: [{ storageId: kept, name: "gate.jpg" }],
       });
       expect(await blobExists(t, kept)).toBe(true);
-      const row = await t.run(async (ctx) => ctx.db.query("quotes").first());
+      const row = await t.run(async (ctx) =>
+        ctx.db.query("quoteRequests").first(),
+      );
       expect(row?.files?.[0]?.storageId).toBe(kept);
     });
 
@@ -955,7 +986,7 @@ describe("requestId and stored row", () => {
     });
     const row = await t.run(async (ctx) =>
       ctx.db
-        .query("quotes")
+        .query("quoteRequests")
         .withIndex("by_requestId", (q) => q.eq("requestId", res.requestId))
         .unique(),
     );
@@ -1054,7 +1085,9 @@ describe("rate limiting", () => {
       t.action(api.quotes.submitQuote, baseArgs()),
       "Slow down. Call Eric instead: (817) 894-6357.",
     );
-    const rows = await t.run(async (ctx) => ctx.db.query("quotes").collect());
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("quoteRequests").collect(),
+    );
     expect(rows).toHaveLength(5);
   });
 });

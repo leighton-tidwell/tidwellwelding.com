@@ -10,8 +10,7 @@ import { countPages, extractText, extractTextRuns } from "./pdfText";
  */
 
 const CUSTOMER = {
-  name: "Bishop Fabrication",
-  company: "Bishop Fabrication LLC",
+  name: "Bishop Fabrication LLC",
   contact: "Dale Bishop",
   phone: "(972) 999-7505",
   email: "dale@bishopfab.com",
@@ -20,10 +19,11 @@ const CUSTOMER = {
 
 /** The owner's real invoice: seven lines, balance $9,518.08. */
 const REFERENCE: InvoicePdfInput = {
+  kind: "invoice",
   number: "TSWS-082626",
   issuedAt: Date.UTC(2026, 7, 26, 17),
   dueAt: Date.UTC(2026, 8, 25, 17),
-  jobPo: "Dual Swing Gate",
+  job: { number: "TSWS-J-082626", title: "Dual Swing Gate" },
   customer: CUSTOMER,
   lineItems: [
     {
@@ -136,19 +136,50 @@ describe("the reference invoice", () => {
     expect(joined).not.toContain("/ea");
   });
 
+  it("prints as a quote when asked, heading and number label both", async () => {
+    const text = await extractText(
+      await renderInvoicePdf({
+        ...REFERENCE,
+        kind: "quote",
+        validUntil: Date.UTC(2026, 9, 9, 17),
+      }),
+    );
+
+    expect(text).toContain("QUOTE");
+    expect(text).toContain("QUOTE #");
+    expect(text).toContain("TSWS-082626");
+    // The date is how long the price holds, picked at download. The invoice's
+    // own due date (Sep 25) is not printed on a quote at all.
+    expect(text).toContain("VALID UNTIL");
+    expect(text).toContain("Oct 9, 2026");
+    expect(text).not.toContain("Sep 25, 2026");
+    expect(text).not.toContain("DUE DATE");
+    // Nothing is owed yet, so no billing words either.
+    expect(text).toContain("QUOTE FOR");
+    expect(text).toContain("QUOTE TOTAL");
+    for (const billing of ["BILL TO", "PAYMENTS", "BALANCE DUE", "Make checks"])
+      expect(text).not.toContain(billing);
+    // The word must be gone everywhere, not just from the heading.
+    expect(text).not.toContain("INVOICE");
+    expect(
+      await countPages(await renderInvoicePdf({ ...REFERENCE, kind: "quote" })),
+    ).toBe(1);
+  });
+
   it("labels every field of the header grid", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
     for (const label of [
       "INVOICE",
       "BILL TO",
-      "CONTACT",
+      "ATTN",
       "PHONE",
       "EMAIL",
       "ADDRESS",
       "INVOICE #",
       "DATE",
-      "JOB / PO #",
+      "CUSTOMER PO #",
+      "JOB",
       "DUE DATE",
     ]) {
       expect(text, `missing label: ${label}`).toContain(label);
@@ -230,7 +261,7 @@ describe("long and awkward text", () => {
     // The part number must arrive as several short runs, not one long one.
     // (The footer's small print is legitimately long and full-width, so this
     // looks only at runs carrying the part number itself.)
-    const partRuns = runs.filter((r) => /ABCDEF|\d{6,}/.test(r));
+    const partRuns = runs.filter((r) => /ABCDEF|^\d{7,}/.test(r));
     expect(partRuns.length).toBeGreaterThan(1);
     for (const run of partRuns) {
       expect(run.length, `run too wide for the column: ${run}`).toBeLessThan(
@@ -285,7 +316,7 @@ describe("long and awkward text", () => {
             taxable: true,
           },
         ],
-        customer: { ...CUSTOMER, company: "Fabricación Zürich" },
+        customer: { ...CUSTOMER, name: "Fabricación Zürich" },
       }),
     );
 
@@ -297,8 +328,7 @@ describe("long and awkward text", () => {
       ...REFERENCE,
       customer: {
         ...CUSTOMER,
-        company:
-          "Bishop Fabrication and Structural Steel Erection Services of North Central Texas LLC",
+        name: "Bishop Fabrication and Structural Steel Erection Services of North Central Texas LLC",
       },
     });
 
@@ -317,7 +347,6 @@ describe("long and awkward text", () => {
         ...REFERENCE,
         customer: {
           name: "Surecrete LLC",
-          company: "Surecrete LLC",
           contact: "Controller",
           phone: "4698868696",
           email,
@@ -443,6 +472,23 @@ describe("filling the page", () => {
       ).toBe(await countPages(bare));
     }
   }, 120_000);
+
+  it("keeps a full page of rows on one page with the job printed", async () => {
+    // Eleven rows, two of them wrapping: the longest invoice Eric has sent.
+    // The job line above the table must not push its totals to a second page.
+    const wraps =
+      "Miles for delivery, packaging, loading, unloading, fuel and shipping";
+    const bytes = await renderInvoicePdf({
+      ...REFERENCE,
+      job: { number: "TSWS-J-040826", title: "Stair rail" },
+      notes: undefined,
+      lineItems: manyLines(11).map((line, i) =>
+        i === 4 || i === 8 ? { ...line, description: wraps } : line,
+      ),
+    });
+    expect(await extractText(bytes)).toContain("TSWS-J-040826");
+    expect(await countPages(bytes)).toBe(1);
+  });
 
   it("fits at least eleven single-line rows on one page", async () => {
     // A form that breaks after seven short lines wastes most of a sheet.

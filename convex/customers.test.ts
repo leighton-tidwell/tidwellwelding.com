@@ -1,0 +1,381 @@
+import { describe, expect, test } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { person, setup, type T } from "./testing.setup";
+
+const KROGER = {
+  kind: "company" as const,
+  name: "Kroger",
+  address: "1014 Vine St, Cincinnati OH 45202",
+  contact: {
+    name: "Dana Whitfield",
+    title: "Facilities manager",
+    email: "dana@example.com",
+    phone: "8175550140",
+  },
+};
+
+async function kroger(t: T, token: string) {
+  const id = await t.mutation(api.customers.create, {
+    token,
+    customer: KROGER,
+  });
+  const page = await t.query(api.customers.get, { token, id });
+  const primary = page?.customer.primaryContactId;
+  if (!primary) throw new Error("the company was saved with no contact");
+  return { id, primary };
+}
+
+const addPerson = (
+  t: T,
+  token: string,
+  customerId: Id<"customers">,
+  name: string,
+) => t.mutation(api.customers.addContact, { token, customerId, name });
+
+describe("saving a customer", () => {
+  test("a company keeps its contact's details on the contact, not on itself", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.customer).toMatchObject({
+      kind: "company",
+      name: "Kroger",
+      address: "1014 Vine St, Cincinnati OH 45202",
+      status: "active",
+    });
+    expect(page?.customer.email).toBeUndefined();
+    expect(page?.customer.phone).toBeUndefined();
+    expect(page?.contacts).toHaveLength(1);
+    expect(page?.contacts[0]).toMatchObject(KROGER.contact);
+  });
+
+  test("an individual keeps their own details and takes no contacts", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const id = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd", phone: "8175550111" },
+    });
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.customer).toMatchObject({
+      kind: "individual",
+      name: "Boyd",
+      phone: "8175550111",
+    });
+    expect(page?.contacts).toEqual([]);
+    await expect(addPerson(t, token, id, "Somebody else")).rejects.toThrow(
+      "Only a company has contacts",
+    );
+  });
+
+  test("a blank name is refused", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    for (const kind of ["company", "individual"] as const) {
+      await expect(
+        t.mutation(api.customers.create, {
+          token,
+          customer: { kind, name: "   " },
+        }),
+      ).rejects.toThrow(/name is required/);
+    }
+  });
+
+  test("the list is alphabetical and shows who to call", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Zeke", phone: "8175550199" },
+    });
+    await kroger(t, token);
+    const rows = await t.query(api.customers.list, { token });
+    expect(rows.map((r) => [r.name, r.contactName, r.phone])).toEqual([
+      ["Kroger", "Dana Whitfield", "8175550140"],
+      ["Zeke", null, "8175550199"],
+    ]);
+  });
+
+  test("an update changes what was passed, and a blank clears it", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    await t.mutation(api.customers.update, { token, id, notes: "Net 30" });
+    await t.mutation(api.customers.update, { token, id, address: " " });
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.customer).toMatchObject({ name: "Kroger", notes: "Net 30" });
+    expect(page?.customer.address).toBeUndefined();
+  });
+});
+
+describe("contacts at a company", () => {
+  test("changing the primary writes down who did it", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, primary } = await kroger(t, token);
+    const second = await addPerson(t, token, id, "Luis Ortega");
+    // Adding somebody does not move the job on its own.
+    const before = await t.query(api.customers.get, { token, id });
+    expect(before?.customer.primaryContactId).toBe(primary);
+
+    for (let i = 0; i < 2; i++) {
+      await t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId: second,
+      });
+    }
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.customer.primaryContactId).toBe(second);
+    // The first contact, then one change. The double click adds nothing.
+    expect(page?.history.map((h) => [h.from, h.to, h.changedBy])).toEqual([
+      ["Dana Whitfield", "Luis Ortega", "owner@example.com"],
+      [null, "Dana Whitfield", "owner@example.com"],
+    ]);
+  });
+
+  test("the billing contact gets the invoice and the job's contact gets the quote", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const billing = await addPerson(t, token, id, "Priya Shah");
+    await t.mutation(api.customers.setBillingContact, {
+      token,
+      customerId: id,
+      contactId: billing,
+    });
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId: id,
+      title: "Dock rail",
+    });
+    const quoteId = await t.mutation(api.shopQuotes.create, { token, jobId });
+    const invoiceId = await t.mutation(api.invoices.create, {
+      token,
+      for: { jobId },
+    });
+    const quote = await t.query(api.shopQuotes.get, { token, id: quoteId });
+    expect(quote?.sendTo.contact).toBe("Dana Whitfield");
+    const sendTo = async () =>
+      (await t.query(api.invoices.get, { token, id: invoiceId }))?.sendTo;
+    expect((await sendTo())?.contact).toBe("Priya Shah");
+
+    await t.mutation(api.customers.setBillingContact, {
+      token,
+      customerId: id,
+      contactId: null,
+    });
+    expect((await sendTo())?.contact).toBe("Dana Whitfield");
+  });
+
+  test("a contact with a role cannot be switched off, and one switched off gets no role", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, primary } = await kroger(t, token);
+    const billing = await addPerson(t, token, id, "Priya Shah");
+    await t.mutation(api.customers.setBillingContact, {
+      token,
+      customerId: id,
+      contactId: billing,
+    });
+    const setActive = (contact: Id<"contacts">, active: boolean) =>
+      t.mutation(api.customers.setContactActive, {
+        token,
+        id: contact,
+        active,
+      });
+    await expect(setActive(primary, false)).rejects.toThrow(
+      "Make someone else primary",
+    );
+    await expect(setActive(billing, false)).rejects.toThrow(
+      "Send invoices to someone else",
+    );
+    const third = await addPerson(t, token, id, "Luis Ortega");
+    await setActive(third, false);
+    for (const role of [
+      api.customers.setPrimaryContact,
+      api.customers.setBillingContact,
+    ]) {
+      await expect(
+        t.mutation(role, { token, customerId: id, contactId: third }),
+      ).rejects.toThrow("Reactivate that contact first");
+    }
+  });
+
+  test("a job contact who has left is not printed on the quote", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const left = await addPerson(t, token, id, "Priya Shah");
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId: id,
+      title: "Dock rail",
+      primaryContactId: left,
+    });
+    const quoteId = await t.mutation(api.shopQuotes.create, { token, jobId });
+    const printed = async () =>
+      (await t.query(api.shopQuotes.get, { token, id: quoteId }))?.sendTo
+        .contact;
+    expect(await printed()).toBe("Priya Shah");
+    await t.mutation(api.customers.setContactActive, {
+      token,
+      id: left,
+      active: false,
+    });
+    expect(await printed()).toBe("Dana Whitfield");
+  });
+
+  test("a contact at one customer cannot be given a role at another", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const other = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Keller Ranch",
+        contact: { name: "Tom Keller" },
+      },
+    });
+    const page = await t.query(api.customers.get, { token, id: other });
+    const contactId = page?.contacts[0]?._id;
+    if (!contactId) throw new Error("no contact");
+    for (const role of [
+      api.customers.setPrimaryContact,
+      api.customers.setBillingContact,
+    ]) {
+      await expect(
+        t.mutation(role, { token, customerId: id, contactId }),
+      ).rejects.toThrow("belongs to another customer");
+    }
+  });
+});
+
+describe("who may see a customer", () => {
+  test("no session, an ended session and an employee are all refused", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const employee = await person(t, "employee");
+    const { id } = await kroger(t, owner.token);
+    const ended = await person(t, "manager");
+    await t.run(async (ctx) => {
+      const session = await ctx.db
+        .query("adminSessions")
+        .withIndex("by_token", (q) => q.eq("token", ended.token))
+        .unique();
+      if (!session) throw new Error("no session row");
+      await ctx.db.patch(session._id, { expiresAt: Date.now() - 1000 });
+    });
+    for (const token of ["nope", ended.token, employee.token]) {
+      await expect(t.query(api.customers.list, { token })).rejects.toThrow();
+      await expect(t.query(api.customers.get, { token, id })).rejects.toThrow();
+    }
+  });
+
+  test("a manager reads customers and contacts, sees no money and changes nothing", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const { token } = await person(t, "manager");
+    const { id, primary } = await kroger(t, owner.token);
+    const invoiceId = await t.mutation(api.invoices.create, {
+      token: owner.token,
+      for: { customerId: id },
+    });
+    await t.mutation(api.invoices.update, {
+      token: owner.token,
+      id: invoiceId,
+      taxRateBasisPoints: 0,
+      lineItems: [
+        {
+          qty: 1,
+          unit: "ea",
+          description: "Rail",
+          rateCents: 987654,
+          taxable: false,
+        },
+      ],
+    });
+
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.contacts).toHaveLength(1);
+    expect(page).toMatchObject({
+      quotes: null,
+      invoices: null,
+      billedCents: null,
+    });
+    expect(JSON.stringify(page)).not.toContain("987654");
+    const ownerPage = await t.query(api.customers.get, {
+      token: owner.token,
+      id,
+    });
+    expect(ownerPage?.billedCents).toBe(987654);
+
+    const refused = [
+      t.mutation(api.customers.create, { token, customer: KROGER }),
+      t.mutation(api.customers.update, { token, id, name: "Mine" }),
+      addPerson(t, token, id, "Mine"),
+      t.mutation(api.customers.updateContact, {
+        token,
+        id: primary,
+        name: "x",
+      }),
+      t.mutation(api.customers.setContactActive, {
+        token,
+        id: primary,
+        active: true,
+      }),
+      t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId: primary,
+      }),
+      t.mutation(api.customers.setBillingContact, {
+        token,
+        customerId: id,
+        contactId: primary,
+      }),
+    ];
+    for (const attempt of refused) {
+      await expect(attempt).rejects.toMatchObject({
+        data: expect.stringMatching(/access|permission|allowed/i),
+      });
+    }
+  });
+
+  test("a voided invoice is listed but not counted as billed", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    for (const status of ["sent", "void"] as const) {
+      const invoiceId = await t.mutation(api.invoices.create, {
+        token,
+        for: { customerId: id },
+      });
+      await t.mutation(api.invoices.update, {
+        token,
+        id: invoiceId,
+        taxRateBasisPoints: 0,
+        lineItems: [
+          {
+            qty: 1,
+            unit: "ea",
+            description: "Gate",
+            rateCents: 100000,
+            taxable: false,
+          },
+        ],
+      });
+      await t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoiceId,
+        status,
+      });
+    }
+    const page = await t.query(api.customers.get, { token, id });
+    expect(page?.invoices).toHaveLength(2);
+    expect(page?.billedCents).toBe(100000);
+  });
+});

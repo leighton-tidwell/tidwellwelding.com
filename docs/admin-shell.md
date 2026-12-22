@@ -31,8 +31,50 @@ The structure:
   In draft, Paid), then a ledger whose columns line up under a header.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status.
-- **Invoice editor.** The form on the left, and a sticky summary panel on
-  the right with status, totals and the document's actions.
+- **Quote and invoice editor** (`document-editor.tsx`). One form for both,
+  on the left; on the right a panel with status, totals and the document's
+  actions, then "Who this goes to", which shows the name and contact that
+  will print and links to the customer's page to change them. Quotes and
+  invoices each add only what is theirs: a quote has a "Valid until" box and
+  "Make invoice"; an invoice has a due date and "Make packing slip". The
+  date boxes say in their hint that the date prints. The totals follow what
+  is typed. A line with a price needs a description, and a quantity cannot
+  be negative; the box says so when Save or Download is pressed.
+- **Moving around** (`use-screens.ts`). Each screen is an entry in the
+  browser's history, so Back goes to the last screen and not out to the
+  public site. The new screen's heading takes the focus and names the tab.
+  A reload goes back to the opening screen: Invoices, or the first section
+  if the account cannot see Invoices.
+- **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
+  customer and contact forms, new or changed, ask before the nav, Back, Sign
+  out or closing the tab throws away what was typed. The People and time
+  clock forms do not ask.
+- **Buttons that save or create** for customers, jobs, quotes, invoices and
+  packing slips run through `useWork` (`use-work.ts`): a double click does
+  the work once, and a failure shows as text beside the button. The People
+  and time clock screens handle their own buttons.
+- **A double click presses one button** (`double-click.ts`), on every screen.
+  When the first click opens a screen with another button in the same spot,
+  the second click is dropped.
+- **Dates.** Every date box in the console is a `DateField`
+  (`src/app/admin/date-field.tsx`). The rules for what a date may be live
+  in `convex/lib/dates.ts`, written with zod and run again by the server
+  function that stores the date; `date-field.tsx` itself only spots a
+  half-typed date, decides when a problem shows, and moves the focus. A
+  date must be a real calendar day in a year from 2000 to 2100. On top of that: a permission override's expiry
+  cannot be in the past, a quote cannot expire before its quote date, an
+  invoice cannot be due before its invoice date, and a job cannot be due
+  before it starts. A problem shows under the box, in place of its hint, once the box is left or its
+  Save or Download button is pressed, and the first box with a problem
+  takes the focus (`useDateGate`). A `<form>` that holds a date box is
+  `noValidate`, so the browser's own bubble does not run first. A
+  half-typed date counts as a problem, not as an empty box. On quotes, invoices,
+  jobs and packing slips a date is checked only when it changes, so a
+  record saved before these rules can still be saved; the time clock and
+  permission overrides check on every save. The one exception is a quote's
+  valid-until date, which the server checks on every save. An invoice's due date and
+  a quote's valid-until date cannot be left empty. The server accepts a hire
+  date back to 1950; no form sends one yet.
 
 ## Pieces
 
@@ -43,7 +85,7 @@ The structure:
 | `src/app/admin/layout.tsx` | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
 | `src/app/admin/nav.ts`     | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
 | `src/app/admin/shell.tsx`  | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/figures.ts` | `splitMoney`, `isOverdue` and `formatDay`, the rules behind the figures.                                         |
+| `src/app/admin/figures.ts` | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak
@@ -97,11 +139,13 @@ the business's state and never says "you".
   date reads "overdue" in the accent. Paid and void are stamps, and void
   records stay in their lists, struck through.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
-  in both modes; axe checks it in `tests/e2e/admin.spec.ts`.
+  in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
+  a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1
+  against what is around it in both modes.
 
 ## Screenshots
 
-`make screenshot` takes `SCHEME=dark` and `CLICK="Quotes|/Jesse Ward/"`
+`make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
 (buttons to press, in order, by accessible name; `/.../` is a regex) to reach
 a console view that has no URL of its own. It reuses one signed-in session, so
 a batch of shots does not trip the login rate limit.

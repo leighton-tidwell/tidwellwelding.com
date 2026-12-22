@@ -2,21 +2,27 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ConvexError, type Infer } from "convex/values";
+import type { Infer } from "convex/values";
 import { Fragment, useEffect, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import {
+  dayProblem,
+  dayTimeProblem,
+  dayTimeToInstant,
+} from "../../../convex/lib/dates";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
-  shopInstant,
   shopWallTime,
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
+import DateField, { useDateGate } from "./date-field";
+import { failureText } from "./failure-text";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
@@ -48,12 +54,6 @@ function hoursAndMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
-}
-
-function message(err: unknown): string {
-  return err instanceof ConvexError
-    ? String(err.data)
-    : "Something went wrong. Try again.";
 }
 
 /** Re-render once a minute so running totals tick without a refetch. */
@@ -146,7 +146,7 @@ function PunchCard({ token }: { token: string }) {
       await fn();
       setPick(null);
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     } finally {
       setBusy(false);
     }
@@ -446,7 +446,7 @@ function PersonWeek({
     try {
       await fn();
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 
@@ -655,17 +655,8 @@ function toLocalInput(ms: number): string {
   return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
 }
 
-function fromLocalInput(value: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
-  if (!m) return null;
-  return shopInstant(
-    Number(m[1]),
-    Number(m[2]),
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-  );
-}
+/** Null for anything convex/lib/dates.ts would not call a date and time. */
+const fromLocalInput = dayTimeToInstant;
 
 /** HR's control for a shift nobody clocked out of: when it really ended, and why. */
 function CloseShift({
@@ -684,6 +675,8 @@ function CloseShift({
   );
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const dates = useDateGate();
+  const endProblem = dayTimeProblem(end);
   if (!open) {
     return (
       <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
@@ -693,21 +686,25 @@ function CloseShift({
   }
   const save = async () => {
     const endedAt = fromLocalInput(end);
-    if (endedAt === null) return setError("Enter when the shift ended.");
+    const ready = dates.ready([{ id: "shift-ended", problem: endProblem }]);
+    if (!ready || endedAt === null) return;
     try {
       await close({ token, userId, endedAt, reason });
       setOpen(false);
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
   return (
     <div className="time-edit">
-      <Input
+      <DateField
+        id="shift-ended"
         label="Shift ended"
-        type="datetime-local"
+        withTime
         value={end}
         onChange={setEnd}
+        problem={endProblem}
+        reveal={dates.attempt}
       />
       <Input label="Reason" value={reason} onChange={setReason} />
       <div className="admin-actions">
@@ -748,14 +745,22 @@ function EditEntry({
   const [end, setEnd] = useState(toLocalInput(entry.endedAt ?? Date.now()));
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const dates = useDateGate();
+  const startProblem = dayTimeProblem(start);
+  const endProblem =
+    dayTimeProblem(end) ??
+    (startProblem === null && end <= start
+      ? "The end has to be after the start. Enter a later time."
+      : null);
 
   const save = async () => {
     const startedAt = fromLocalInput(start);
     const endedAt = fromLocalInput(end);
-    if (startedAt === null || endedAt === null) {
-      setError("Enter both times.");
-      return;
-    }
+    const ready = dates.ready([
+      { id: "entry-start", problem: startProblem },
+      { id: "entry-end", problem: endProblem },
+    ]);
+    if (!ready || startedAt === null || endedAt === null) return;
     try {
       await edit({
         token,
@@ -773,7 +778,7 @@ function EditEntry({
       });
       onDone();
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 
@@ -794,17 +799,23 @@ function EditEntry({
         />
       ) : null}
       <div className="admin-grid-2">
-        <Input
+        <DateField
+          id="entry-start"
           label="Start"
-          type="datetime-local"
+          withTime
           value={start}
           onChange={setStart}
+          problem={startProblem}
+          reveal={dates.attempt}
         />
-        <Input
+        <DateField
+          id="entry-end"
           label="End"
-          type="datetime-local"
+          withTime
           value={end}
           onChange={setEnd}
+          problem={endProblem}
+          reveal={dates.attempt}
         />
       </div>
       <Input
@@ -846,13 +857,17 @@ function PayRates({
   const [dollars, setDollars] = useState("");
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
   const [error, setError] = useState("");
+  const dates = useDateGate();
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
+  const fromProblem = dayProblem(from, { required: true });
 
   const save = async () => {
     setError("");
     const cents = Math.round(Number(dollars) * 100);
     const effectiveFrom = fromLocalInput(`${from}T00:00`);
-    if (!Number.isFinite(cents) || effectiveFrom === null) {
+    const ready = dates.ready([{ id: "rate-starting", problem: fromProblem }]);
+    if (!ready || effectiveFrom === null) return;
+    if (!Number.isFinite(cents)) {
       setError("Enter a rate and a start date.");
       return;
     }
@@ -860,7 +875,7 @@ function PayRates({
       await setRate({ token, userId, centsPerHour: cents, effectiveFrom });
       setDollars("");
     } catch (err) {
-      setError(message(err));
+      setError(failureText(err));
     }
   };
 
@@ -886,7 +901,14 @@ function PayRates({
             onChange={setDollars}
             inputMode="decimal"
           />
-          <Input label="Starting" type="date" value={from} onChange={setFrom} />
+          <DateField
+            id="rate-starting"
+            label="Starting"
+            value={from}
+            onChange={setFrom}
+            problem={fromProblem}
+            reveal={dates.attempt}
+          />
           <div className="admin-actions">
             <Button size="sm" disabled={!dollars} onClick={save}>
               Set rate

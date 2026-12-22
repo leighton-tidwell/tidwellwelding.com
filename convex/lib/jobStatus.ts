@@ -30,8 +30,3 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   closed: "Closed",
   lost: "Lost",
 };
-
-/** J-0001 for seq 1. Wider numbers simply grow a digit. */
-export function jobNumber(seq: number): string {
-  return `J-${String(seq).padStart(4, "0")}`;
-}

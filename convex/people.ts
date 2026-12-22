@@ -27,6 +27,7 @@ import {
   statusOf,
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { requireDate } from "./lib/dates";
 import {
   outranks,
   overrideRefusal,
@@ -184,6 +185,12 @@ export const prepareInvite = internalMutation({
         throw new ConvexError("You cannot set supervisors.");
       }
       await assertSupervisor(ctx, args.supervisorId);
+    }
+
+    // No form sends a hire date yet; the rule is here for when one does.
+    // People were hired before the shop's own records begin, hence 1950.
+    if (args.hiredAt !== undefined) {
+      requireDate(args.hiredAt, "The hire date", { minYear: 1950 });
     }
 
     const profile = { ...args, email, name };
@@ -397,8 +404,11 @@ export const setOverride = mutation({
     if (refusal) throw new ConvexError(refusal);
     const reason = rule.reason.trim();
     if (!reason) throw new ConvexError("Say why this override is needed.");
-    if (rule.expiresAt !== undefined && rule.expiresAt <= Date.now()) {
-      throw new ConvexError("Pick an expiry in the future.");
+    if (rule.expiresAt !== undefined) {
+      requireDate(rule.expiresAt, "The expiry date");
+      if (rule.expiresAt <= Date.now()) {
+        throw new ConvexError("Pick an expiry in the future.");
+      }
     }
     // One override per permission per person: a new one replaces the old.
     const existing = (

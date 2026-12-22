@@ -405,7 +405,7 @@
 
 .adm-nav__group {
   display: grid;
-  gap: var(--adm-space-1);
+  gap: 2px;
 }
 
 .adm-nav__list {
@@ -651,6 +651,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Takes the focus when the screen changes, for screen readers. It is not a
+ * control, so it shows no ring. */
+/* A fieldset for its meaning only, without the browser's box. */
+.adm-plain-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm :is(.admin-title, .admin-card__title, .adm-focus-start):focus {
+  outline: none;
+}
+
 .adm-head__meta {
   margin: var(--adm-space-1) 0 0;
   color: var(--adm-ink-2);
@@ -728,6 +742,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--adm-ink);
+}
+
+/* Numbers never wrap, so the cell holds the whole one or moves down a row. */
+.adm-tb__cell--mono {
+  min-width: max-content;
 }
 
 .adm-tb__cell--mono .adm-tb__value {
@@ -945,7 +964,8 @@
 }
 
 .adm-split > .admin-card,
-.adm-split__main > .admin-card {
+.adm-split__main > .admin-card,
+.adm-split__side > .admin-card {
   margin-bottom: 0;
 }
 
@@ -979,6 +999,11 @@
 
 .adm-section-title {
   margin: 0;
+}
+
+/* A titled list sits closer to its own heading and button than to the next. */
+.adm-stack > section.adm-stack + section.adm-stack {
+  margin-top: var(--adm-space-4);
 }
 
 /* A side panel: status, totals and the document's actions, in one column. */
@@ -1026,6 +1051,18 @@
   margin-bottom: var(--adm-space-4);
 }
 
+/* Who a quote or invoice goes to, set out the way it prints. */
+.admin-sendto {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-sendto ~ .adm-subhead {
+  margin-top: var(--adm-space-4);
+}
+
 .admin-actions + .admin-note {
   margin-top: var(--adm-space-3);
 }
@@ -1034,6 +1071,10 @@
   padding: var(--adm-space-3) var(--adm-space-4);
   background: var(--adm-sunken);
   border-radius: var(--adm-radius-panel);
+}
+
+.admin-origin:has(+ .adm-split) {
+  margin-bottom: var(--adm-space-5);
 }
 
 /* A button that reads as a link. */
@@ -1047,7 +1088,12 @@
   text-decoration: underline;
   text-decoration-color: var(--adm-accent-line);
   text-underline-offset: 3px;
+  text-align: start;
   cursor: pointer;
+}
+
+.admin-note + .admin-linkish {
+  margin-top: var(--adm-space-2);
 }
 
 .admin-download {
@@ -1069,6 +1115,10 @@
 
 .admin-actions--stack {
   display: grid;
+}
+
+.admin-fields + .admin-actions--stack {
+  margin-top: var(--adm-space-5);
 }
 
 .admin-actions--stack .tsws-btn,
@@ -1207,17 +1257,20 @@
   background: currentColor;
 }
 
-.adm-status--sent {
+.adm-status--sent,
+.adm-status--quoted {
   color: var(--adm-info);
   background: var(--adm-info-tint);
 }
 
-.adm-status--paid {
+.adm-status--paid,
+.adm-status--accepted {
   color: var(--adm-ok);
   background: var(--adm-ok-tint);
 }
 
 .adm-status--new,
+.adm-status--expired,
 .adm-status--overdue {
   color: var(--adm-accent-ink);
   background: var(--adm-accent-tint);
@@ -1227,6 +1280,7 @@
   border-radius: 1px;
 }
 
+.adm-status--declined,
 .adm-status--void {
   color: var(--adm-ink-3);
   text-decoration: line-through;
@@ -1250,11 +1304,12 @@
   text-decoration: line-through;
 }
 
-/* Businesses. An active business and an active contact are the normal case.
- * The primary contact is who to call, so it reads as settled, not urgent; an
- * archived business or an inactive contact steps back like a deactivated
- * account. */
-.adm-status--primary {
+/* Customers. An active customer and an active contact are the normal case.
+ * The primary contact is who to call and the billing contact is who gets the
+ * invoice, so both read as settled, not urgent; an archived customer or an
+ * inactive contact steps back like a deactivated account. */
+.adm-status--primary,
+.adm-status--billing {
   color: var(--adm-ok);
   background: var(--adm-ok-tint);
 }
@@ -1439,7 +1494,7 @@
 .admin-row__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--adm-space-1);
+  gap: 2px;
   margin-left: auto;
 }
 
@@ -1551,7 +1606,7 @@
  * on top, who and status under them. From 640px the columns line up under a
  * header. */
 .admin-list--invoices .admin-row,
-.admin-list--quotes .admin-row,
+.admin-list--requests .admin-row,
 .admin-list--slips .admin-row,
 .admin-list--jobs .admin-row {
   display: grid;
@@ -1560,7 +1615,7 @@
     "id amount"
     "main status";
   align-items: center;
-  row-gap: var(--adm-space-1);
+  row-gap: 2px;
 }
 
 .admin-list--slips .admin-row {
@@ -1580,19 +1635,19 @@
 }
 
 .admin-list--invoices .admin-row__main,
-.admin-list--quotes .admin-row__main,
+.admin-list--requests .admin-row__main,
 .admin-list--slips .admin-row__main,
 .admin-list--jobs .admin-row__main {
   grid-area: main;
 }
 
 .admin-list--invoices .admin-row__amount,
-.admin-list--quotes .admin-row__amount {
+.admin-list--requests .admin-row__amount {
   grid-area: amount;
 }
 
 .admin-list--invoices .adm-status,
-.admin-list--quotes .adm-status,
+.admin-list--requests .adm-status,
 .admin-list--jobs .adm-status {
   grid-area: status;
   justify-self: end;
@@ -1631,8 +1686,8 @@
     column-gap: var(--adm-space-3);
   }
 
-  .admin-list--quotes .admin-list__head,
-  .admin-list--quotes .admin-row {
+  .admin-list--requests .admin-list__head,
+  .admin-list--requests .admin-row {
     grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
     grid-template-areas: "id main amount status";
     column-gap: var(--adm-space-3);
@@ -1645,20 +1700,21 @@
   }
 
   .admin-list--jobs .admin-row {
-    grid-template-columns: 90px minmax(0, 1fr) auto;
+    /* Wide enough for a second job number that day, TSWS-J-122126-2. */
+    grid-template-columns: 150px minmax(0, 1fr) auto;
     grid-template-areas: "id main status";
     column-gap: var(--adm-space-3);
   }
 
   .admin-list--invoices .adm-status,
-  .admin-list--quotes .adm-status {
+  .admin-list--requests .adm-status {
     justify-self: start;
   }
 
   /* Inside a record's page the column is narrower than a full list, so the
    * ID and amount columns size to their content and the date keeps room. */
   .admin-list--invoices.admin-list--inset .admin-row {
-    grid-template-columns: 120px minmax(0, 1fr) auto 96px;
+    grid-template-columns: 150px minmax(0, 1fr) auto 96px;
   }
 }
 
@@ -1831,6 +1887,13 @@
     calc(var(--adm-space-3) + env(safe-area-inset-bottom));
   background: var(--adm-surface);
   border-top: var(--adm-hairline) solid var(--adm-rule);
+}
+
+/* Keeps a box that takes the focus clear of the bar. */
+@media (max-width: 899.98px) {
+  html:has(.admin-sticky-total) {
+    scroll-padding-bottom: calc(var(--adm-space-3) * 2 + 3rem);
+  }
 }
 
 @media (min-width: 900px) {
