@@ -92,14 +92,14 @@ test("an invoice's line in the list says what it came to, also once it is paid",
         ...DOC,
         status: "paid",
         standing: "paid",
-        totals: { ...DOC.totals, totalCents: 121457 },
+        totals: { ...DOC.totals, totalCents: 86420 },
       },
     ],
     "customers:list": [],
   };
   render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
   expect(screen.getByRole("link", { name: /TSWS-010827/ })).toHaveTextContent(
-    "$1,214.57",
+    "$864.20",
   );
 });
 
