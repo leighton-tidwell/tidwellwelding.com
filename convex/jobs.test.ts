@@ -198,6 +198,23 @@ describe("who sees which jobs", () => {
     );
   });
 
+  test("an employee sees no sign-in email in place of a missing name", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      for (const who of [s.owner, s.manager]) {
+        await ctx.db.patch(who.id, { name: undefined });
+      }
+      await ctx.db.patch(s.crewed, { managerId: s.manager.id });
+    });
+    const token = s.employee.token;
+    const page = await t.query(api.jobs.get, { token, id: s.crewed });
+    expect(page?.manager?.name).toBe("Name not set");
+    expect(page?.crew[0]?.assignedByName).toBe("Name not set");
+    const [row] = await t.query(api.jobs.list, { token });
+    expect(row?.managerName).toBe("Name not set");
+  });
+
   test("an employee taken off a job loses it, while the job keeps them as past crew", async () => {
     const t = setup();
     const s = await shop(t);

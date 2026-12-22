@@ -50,8 +50,9 @@ The structure:
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, and the time clock's add, fix and close shift
   forms, new or changed, ask before the nav, Back, Sign out or closing the tab
-  throws away what was typed. So does approving a week with one of its forms
-  open. The People forms, the pay rate boxes and the reopen reason do not ask.
+  throws away what was typed. Approving a week asks too, if something was
+  typed in one of those forms. The People forms, the pay rate boxes and the
+  reopen reason do not ask.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
   packing slips and timesheet changes (approve, reopen, close shift, add, fix
   and remove hours) run through `useWork` (`use-work.ts`): a double click does

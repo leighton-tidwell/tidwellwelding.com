@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalMutation,
@@ -17,6 +17,7 @@ import {
   statusOf,
 } from "./lib/access";
 import { requireDate } from "./lib/dates";
+import { shownName } from "./lib/names";
 import { JOB_READ } from "./lib/permissions";
 import { punchLocationValidator } from "./lib/punchLocation";
 import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
@@ -750,8 +751,7 @@ type WorkSide = NonNullable<Doc<"timeEdits">["before"]>;
 
 async function personName(ctx: Ctx, userId: Id<"adminUsers">) {
   const user = await ctx.db.get(userId);
-  // Never the sign-in email: workers read these names too.
-  return user ? (user.name ?? "Name not set") : "(removed)";
+  return user ? shownName(user) : "(removed)";
 }
 
 /** What one side of a correction was on: a job's number, "Shop time" or
@@ -801,6 +801,30 @@ function requireReason(reason: string, what: string): string {
     refuse(`Keep the reason to ${MAX_REASON_CHARS} characters or fewer.`);
   }
   return why;
+}
+
+/** The entry as the person correcting it saw it when they opened the form. */
+const seenEntry = v.object({
+  startedAt: v.number(),
+  endedAt: v.optional(v.number()),
+  jobId: v.optional(v.id("jobs")),
+});
+
+/** Refuse a correction made from an out-of-date screen: it would undo what
+ * someone else saved in the meantime without telling anyone. */
+function assertUnchanged(
+  entry: Doc<"timeEntries">,
+  seen: Infer<typeof seenEntry>,
+): void {
+  if (
+    entry.startedAt !== seen.startedAt ||
+    entry.endedAt !== seen.endedAt ||
+    entry.jobId !== seen.jobId
+  ) {
+    refuse(
+      "Nothing was saved. Someone else changed this time after you opened it. Cancel, then open it again.",
+    );
+  }
 }
 
 /** Refuse times a typed-in entry could not have. */
@@ -873,10 +897,11 @@ export const removeEntry = mutation({
   args: {
     token: v.string(),
     entryId: v.id("timeEntries"),
+    seen: seenEntry,
     reason: v.string(),
   },
   returns: v.null(),
-  handler: async (ctx, { token, entryId, reason }) => {
+  handler: async (ctx, { token, entryId, seen, reason }) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     const why = requireReason(reason, "the time is being removed");
     const entry = await ctx.db.get(entryId);
@@ -885,6 +910,7 @@ export const removeEntry = mutation({
     if (entry.endedAt === undefined) {
       refuse("That entry is still running. Close the shift instead.");
     }
+    assertUnchanged(entry, seen);
     await assertWeeksOpen(ctx, entry.userId, entry.startedAt, entry.endedAt);
     const was = await ctx.db.get(entry.shiftId);
     await ctx.db.delete(entry._id);
@@ -923,6 +949,7 @@ export const editEntry = mutation({
   args: {
     token: v.string(),
     entryId: v.id("timeEntries"),
+    seen: seenEntry,
     startedAt: v.number(),
     endedAt: v.number(),
     // Moves the entry between shop time and a job. Breaks stay breaks.
@@ -930,7 +957,10 @@ export const editEntry = mutation({
     reason: v.string(),
   },
   returns: v.null(),
-  handler: async (ctx, { token, entryId, endedAt, work, reason, ...typed }) => {
+  handler: async (
+    ctx,
+    { token, entryId, seen, endedAt, work, reason, ...typed },
+  ) => {
     const access = await requireAccess(ctx, token, "time.edit.all");
     const why = requireReason(reason, "the time is changing");
     requireSpan(typed.startedAt, endedAt);
@@ -940,6 +970,7 @@ export const editEntry = mutation({
     if (entry.endedAt === undefined) {
       refuse("That entry is still running. Close the shift instead.");
     }
+    assertUnchanged(entry, seen);
     // Every week it was in and every week it moves to must be open.
     await assertWeeksOpen(ctx, entry.userId, entry.startedAt, entry.endedAt);
     await assertWeeksOpen(ctx, entry.userId, typed.startedAt, endedAt);

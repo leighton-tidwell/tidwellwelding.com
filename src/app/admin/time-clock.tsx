@@ -907,13 +907,14 @@ function CloseShift({
   // Blank: a made-up time is too easy to save by mistake.
   const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   const endProblem = dayTimeProblem(end);
 
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
+    setError("");
     const endedAt = fromLocalInput(end);
     const ready = gate.ready([
       { id: "shift-ended", problem: endProblem },
@@ -982,7 +983,7 @@ function CorrectTime({
   userId,
   name,
   weekStart,
-  entry,
+  entry: current,
   onSaved,
   onRemoved,
   onCancel,
@@ -997,6 +998,14 @@ function CorrectTime({
   onRemoved?: () => void;
   onCancel: () => void;
 }) {
+  // As it was when the form opened. The live one changes when someone else
+  // saves; the server then refuses this form instead of undoing their change.
+  const [entry] = useState(current);
+  const seen = {
+    startedAt: entry?.startedAt ?? 0,
+    endedAt: entry?.endedAt,
+    jobId: entry?.jobId,
+  };
   const add = useMutation(api.timeClock.addEntry);
   const edit = useMutation(api.timeClock.editEntry);
   const remove = useMutation(api.timeClock.removeEntry);
@@ -1062,6 +1071,7 @@ function CorrectTime({
 
   const save = (event: SubmitEvent) => {
     event.preventDefault();
+    setError("");
     const ready = gate.ready([
       { id: "entry-start", problem: startProblem },
       { id: "entry-end", problem: endProblem },
@@ -1078,6 +1088,7 @@ function CorrectTime({
           ? edit({
               ...times,
               entryId: entry._id,
+              seen,
               ...(isBreak ? {} : { work }),
             })
           : add({ ...times, userId, work }),
@@ -1108,7 +1119,7 @@ function CorrectTime({
             ariaBusy={busy}
             onClick={() =>
               send(
-                () => remove({ token, entryId: entry._id, reason }),
+                () => remove({ token, entryId: entry._id, seen, reason }),
                 onRemoved,
               )
             }

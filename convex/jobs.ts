@@ -26,6 +26,7 @@ import { dayOf, requireDate, sameDay } from "./lib/dates";
 import { amountsFor } from "./lib/financials";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { insertJob } from "./lib/jobs";
+import { shownName } from "./lib/names";
 import { JOB_READ, type Permission } from "./lib/permissions";
 import { moveOffJob } from "./timeClock";
 
@@ -43,7 +44,7 @@ import { moveOffJob } from "./timeClock";
 type Ctx = Pick<QueryCtx, "db">;
 
 const nameOf = (user: Doc<"adminUsers"> | null) =>
-  user ? (user.name ?? user.email) : null;
+  user ? shownName(user) : null;
 
 /** A person may be put on a job until they are deactivated. Invited staff who
  * have not set a password yet can already be scheduled. */
@@ -360,7 +361,7 @@ export const assignable = query({
       if (!(await mayMove(ctx, access, user._id))) continue;
       people.push({
         _id: user._id,
-        name: nameOf(user) ?? user.email,
+        name: user.name ?? user.email,
         title: user.title ?? null,
       });
     }
@@ -377,7 +378,7 @@ export const managerOptions = query({
     for (const user of await ctx.db.query("adminUsers").collect()) {
       const role = roleOf(user);
       if (!onStaff(user) || role === "employee") continue;
-      people.push({ _id: user._id, name: nameOf(user) ?? user.email });
+      people.push({ _id: user._id, name: user.name ?? user.email });
     }
     return people.sort((a, b) => a.name.localeCompare(b.name));
   },

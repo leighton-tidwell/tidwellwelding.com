@@ -150,7 +150,12 @@ describe("correcting someone's time", () => {
     expect(server.calls).toEqual([
       {
         name: "timeClock:removeEntry",
-        args: { token: "t", entryId: "worked", reason: "Wrong person" },
+        args: {
+          token: "t",
+          entryId: "worked",
+          seen: { startedAt: worked.startedAt, endedAt: worked.endedAt },
+          reason: "Wrong person",
+        },
       },
     ]);
     expect(screen.getByRole("status")).toHaveTextContent("Entry removed.");
@@ -170,6 +175,26 @@ describe("correcting someone's time", () => {
       ),
     );
     expect(reason).toHaveValue("Left early");
+  });
+
+  test("a form left open sends the time as it was when it opened", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    // Someone else saves an earlier start; typing draws the new week.
+    server.queries["timeClock:week"] = week({
+      entries: [{ ...worked, startedAt: WEEK + 6.5 * HOUR }],
+    });
+    await user.type(
+      screen.getByLabelText(/Reason for the change/),
+      "Left early",
+    );
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(server.calls).toMatchObject([
+      {
+        name: "timeClock:editEntry",
+        args: { seen: { startedAt: worked.startedAt } },
+      },
+    ]);
   });
 
   test("a stretch across the hour that repeats in fall can be saved, to the second", async () => {
