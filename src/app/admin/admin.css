@@ -2438,7 +2438,7 @@
 }
 
 .time-punch__on {
-  margin: calc(-1 * var(--adm-space-2)) 0 0;
+  margin: var(--adm-space-1) 0 0;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
 }
