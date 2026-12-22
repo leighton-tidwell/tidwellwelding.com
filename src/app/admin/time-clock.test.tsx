@@ -1,0 +1,249 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Me } from "./people";
+import TimeClock from "./time-clock";
+
+// Mon 14 Dec 2026, 00:00 CST: the week on screen.
+const WEEK = Date.parse("2026-12-14T06:00:00Z");
+const HOUR = 3_600_000;
+
+/** What the server answers, and what it was asked to change. */
+const server = vi.hoisted(() => ({
+  queries: {} as Record<string, unknown>,
+  calls: [] as { name: string; args: Record<string, unknown> }[],
+  failure: null as Error | null,
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (fn: FunctionReference<"query">, args: unknown) =>
+    args === "skip" ? undefined : server.queries[getFunctionName(fn)],
+  useMutation:
+    (fn: FunctionReference<"mutation">) =>
+    async (args: Record<string, unknown>) => {
+      if (server.failure) throw server.failure;
+      server.calls.push({ name: getFunctionName(fn), args });
+      return null;
+    },
+}));
+
+const HR = {
+  id: "hr",
+  permissions: ["time.read.all", "time.edit.all"],
+} as unknown as Me;
+
+const worked = {
+  _id: "worked",
+  shiftId: "shift",
+  kind: "shop",
+  startedAt: WEEK + 7 * HOUR,
+  endedAt: WEEK + 11.5 * HOUR,
+};
+
+function week(overrides: Record<string, unknown> = {}) {
+  return {
+    shifts: [],
+    entries: [worked],
+    edits: [],
+    approvalHistory: [],
+    totals: { workedMinutes: 270, breakMinutes: 0, overtimeMinutes: 0 },
+    approval: null,
+    ...overrides,
+  };
+}
+
+async function openEli() {
+  const user = userEvent.setup();
+  render(<TimeClock token="t" me={HR} />);
+  await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+  return user;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(WEEK + 5 * 24 * HOUR);
+  server.calls = [];
+  server.failure = null;
+  server.queries = {
+    "timeClock:team": [
+      {
+        userId: "eli",
+        name: "Eli Park",
+        now: "out",
+        longOpenShift: false,
+        approval: null,
+        totals: { workedMinutes: 270, breakMinutes: 0, overtimeMinutes: 0 },
+      },
+    ],
+    "timeClock:week": week(),
+    "timeClock:jobsOf": [],
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("correcting someone's time", () => {
+  test("Edit names its entry, opens at the form's heading, and Cancel goes back to it", async () => {
+    const user = await openEli();
+    const edit = screen.getByRole("button", {
+      name: /^Edit Shop time, Mon, Dec 14, 7:00 AM/,
+    });
+    await user.click(edit);
+    expect(
+      screen.getByRole("heading", { name: /^Fix this time/ }),
+    ).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.getByRole("button", { name: /^Edit Shop time/ }),
+    ).toHaveFocus();
+  });
+
+  test("the approval history says who reopened the week, when and why", async () => {
+    server.queries["timeClock:week"] = week({
+      approvalHistory: [
+        {
+          status: "reopened",
+          at: WEEK + 4 * 24 * HOUR,
+          reason: "Friday was missing",
+          by: "Riley Nash",
+        },
+      ],
+    });
+    await openEli();
+    const row = screen.getByText("Reopened").closest("li");
+    expect(row).toHaveTextContent("Reason: Friday was missing");
+    expect(row).toHaveTextContent(/Riley Nash, .*Dec 18/);
+  });
+
+  test("saving without a reason says so and sends nothing", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a reason.");
+    expect(screen.getByLabelText(/Reason for the change/)).toHaveFocus();
+    expect(server.calls).toEqual([]);
+  });
+
+  test("removing asks first, names the person and the time, and says when it is done", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    await user.type(
+      screen.getByLabelText(/Reason for the change/),
+      "Wrong person",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove these hours" }),
+    );
+    expect(server.calls).toEqual([]);
+    expect(
+      screen.getByRole("heading", {
+        name: /Remove Shop time, Mon, Dec 14, 7:00 AM – 11:30 AM, from Eli Park’s timesheet/,
+      }),
+    ).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Yes, remove" }));
+    expect(server.calls).toEqual([
+      {
+        name: "timeClock:removeEntry",
+        args: { token: "t", entryId: "worked", reason: "Wrong person" },
+      },
+    ]);
+    expect(screen.getByRole("status")).toHaveTextContent("Entry removed.");
+    expect(screen.getByRole("button", { name: "Add hours" })).toHaveFocus();
+  });
+
+  test("a save that fails keeps what was typed and says nothing changed", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    const reason = screen.getByLabelText(/Reason for the change/);
+    await user.type(reason, "Left early");
+    server.failure = new Error("offline");
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Nothing was changed. Try again.",
+      ),
+    );
+    expect(reason).toHaveValue("Left early");
+  });
+
+  test("a stretch across the hour that repeats in fall can be saved, to the second", async () => {
+    // Sun 1 Nov 2026: 1:45 AM the first time to 1:15 AM the second time.
+    const startedAt = Date.parse("2026-11-01T06:45:20Z");
+    const endedAt = Date.parse("2026-11-01T07:15:40Z");
+    vi.setSystemTime(Date.parse("2026-11-01T20:00:00Z"));
+    server.queries["timeClock:week"] = week({
+      entries: [{ ...worked, startedAt, endedAt }],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    await user.type(
+      screen.getByLabelText(/Reason for the change/),
+      "Checked with Eli",
+    );
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(server.calls).toMatchObject([
+      { name: "timeClock:editEntry", args: { startedAt, endedAt } },
+    ]);
+  });
+});
+
+describe("adding hours nobody punched", () => {
+  test("a day outside the week on screen is refused", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: "Add hours" }));
+    expect(
+      screen.getByRole("heading", { name: "Add hours for Eli Park" }),
+    ).toHaveFocus();
+    await user.type(screen.getByLabelText(/^Start/), "2026-12-08T07:00");
+    await user.type(screen.getByLabelText(/^End/), "2026-12-08T09:00");
+    await user.type(screen.getByLabelText(/Reason for adding/), "Phone died");
+    await user.click(screen.getByRole("button", { name: "Add hours" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "That day is not in the week you have open. Go to that week first.",
+    );
+    expect(server.calls).toEqual([]);
+  });
+});
+
+test("the corrections list says the times once when only the job changed, and where a removed punch was made", async () => {
+  const times = { startedAt: worked.startedAt, endedAt: worked.endedAt };
+  const edit = { by: "Dana HR", at: WEEK + 20 * HOUR };
+  server.queries["timeClock:week"] = week({
+    edits: [
+      {
+        ...edit,
+        _id: "1",
+        entryId: "a",
+        reason: "Wrong job",
+        before: times,
+        after: times,
+        workBefore: "Shop time",
+        workAfter: "TSWS-J-121426",
+      },
+      {
+        ...edit,
+        _id: "2",
+        entryId: "b",
+        reason: "Not worked",
+        before: {
+          ...times,
+          clockInLocation: { ok: true, lat: 32.4, lng: -97.7, accuracyM: 9 },
+        },
+        workBefore: "Shop time",
+      },
+    ],
+  });
+  await openEli();
+  expect(
+    screen.getByText(
+      /^Moved Mon, Dec 14, 7:00 AM – 11:30 AM from Shop time to TSWS-J-121426$/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Clocked in:/)).toBeInTheDocument();
+});

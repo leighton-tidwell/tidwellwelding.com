@@ -2369,9 +2369,51 @@
   gap: var(--adm-space-2);
 }
 
-/* A correction reads top down: what changed, then why, then who and when. */
-.time-edits .time-edits__what {
+/* Away from Save, so neither is hit for the other. */
+.time-edit__remove {
+  margin-left: auto;
+}
+
+/* On a phone the label sits over the times and Edit stays on the right. A
+ * person's marks drop below the name, so the name is never cut to a sliver. */
+@media (max-width: 639.98px) {
+  .time-entry--line {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+
+  .time-entry--line > .time-entry__kind {
+    justify-self: start;
+  }
+
+  .time-entry--line > .time-entry__what {
+    grid-row: 2;
+  }
+
+  .time-entry--line > :nth-child(3) {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .admin-list--time .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-list--time .admin-row__marks {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* A correction reads top down, a line each: what changed, why, then who. */
+.time-edits .time-edits__what,
+.time-edits .time-edits__why,
+.time-edits .time-edits__who {
   flex: 1 1 100%;
+}
+
+.time-edits .time-edits__what {
   color: var(--adm-ink);
 }
 
@@ -2384,15 +2426,12 @@
   cursor: pointer;
 }
 
-.time-job-hours summary::before {
-  content: "+";
-  width: var(--adm-space-3);
-  font-family: var(--adm-mono);
+.time-job-hours__chev {
   color: var(--adm-ink-3);
 }
 
-.time-job-hours details[open] summary::before {
-  content: "\2212";
+.time-job-hours details[open] .time-job-hours__chev {
+  transform: rotate(90deg);
 }
 
 .time-job-hours summary > :last-child,

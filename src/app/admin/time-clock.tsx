@@ -3,7 +3,14 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Infer } from "convex/values";
-import { Fragment, useEffect, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  type SubmitEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -14,6 +21,7 @@ import {
 } from "../../../convex/lib/dates";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
+import { MAX_REASON_CHARS, saysWhy } from "../../../convex/lib/reason";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
@@ -23,9 +31,12 @@ import {
 } from "../../../convex/lib/timesheet";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
+import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
+import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 /**
  * The time clock: the punch card everyone with time.own sees, and the weekly
@@ -54,6 +65,17 @@ const dayTime = new Intl.DateTimeFormat("en-US", {
 function endTime(startedAt: number, endedAt: number): string {
   const day = (ms: number) => toLocalInput(ms).slice(0, 10);
   return (day(startedAt) === day(endedAt) ? clock : dayTime).format(endedAt);
+}
+
+/** "Tue, Dec 8, 6:30 AM – 11:30 AM", or `running` in place of a missing end. */
+function span(startedAt: number, endedAt?: number, running = "now"): string {
+  return `${dayTime.format(startedAt)} – ${endedAt ? endTime(startedAt, endedAt) : running}`;
+}
+
+/** What a stretch was on, in the words the corrections list uses. */
+function workOf(entry: Entry): string {
+  if (entry.kind === "break") return "Break";
+  return entry.job?.number ?? "Shop time";
 }
 
 function hoursAndMinutes(minutes: number): string {
@@ -304,6 +326,16 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
   );
   const thisWeek = shopWeekStart(Date.now());
 
+  // Both close whatever form is open in a person's week, so they ask first.
+  const goTo = (week: number) => {
+    if (!mayLeave()) return;
+    setOpenId(null);
+    setWeekStart(week);
+  };
+  const toggle = (id: Id<"adminUsers">) => {
+    if (mayLeave()) setOpenId(id === openId ? null : id);
+  };
+
   const download = () => {
     if (!csv) return;
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -323,10 +355,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
             variant="secondary"
             size="sm"
             ariaLabel="Previous week"
-            onClick={() => {
-              setOpenId(null);
-              setWeekStart(shopWeekStart(weekStart - 1));
-            }}
+            onClick={() => goTo(shopWeekStart(weekStart - 1))}
           >
             <Icon name="chevron-left" />
           </Button>
@@ -335,10 +364,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
             size="sm"
             ariaLabel="Next week"
             disabled={weekStart >= thisWeek}
-            onClick={() => {
-              setOpenId(null);
-              setWeekStart(nextWeekStart(weekStart));
-            }}
+            onClick={() => goTo(nextWeekStart(weekStart))}
           >
             <Icon name="chevron-right" />
           </Button>
@@ -362,16 +388,14 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
           People appear here once HR sets who reports to whom.
         </EmptyState>
       ) : (
-        <div className="admin-list">
+        <div className="admin-list admin-list--time">
           {team.map((row) => (
             <Fragment key={row.userId}>
               <button
                 type="button"
                 className="admin-row"
                 aria-expanded={row.userId === openId}
-                onClick={() =>
-                  setOpenId(row.userId === openId ? null : row.userId)
-                }
+                onClick={() => toggle(row.userId)}
               >
                 <span className="admin-row__avatar" aria-hidden="true">
                   {monogram(row.name)}
@@ -415,6 +439,7 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
                   token={token}
                   me={me}
                   userId={row.userId}
+                  name={row.name}
                   weekStart={weekStart}
                 />
               ) : null}
@@ -426,37 +451,78 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
   );
 }
 
+/** What is open in a person's week: the entry being fixed, "new" while adding
+ * hours nobody punched, or "shift" while closing one. One at a time. */
+type OpenForm = Id<"timeEntries"> | "new" | "shift";
+
 function PersonWeek({
   token,
   me,
   userId,
+  name,
   weekStart,
 }: {
   token: string;
   me: Me;
   userId: Id<"adminUsers">;
+  name: string;
   weekStart: number;
 }) {
   const week = useQuery(api.timeClock.week, { token, userId, weekStart });
   const approve = useMutation(api.timeClock.approveWeek);
   const reopen = useMutation(api.timeClock.reopenWeek);
-  const [error, setError] = useState("");
+  const { error, run } = useWork();
   const [reopenReason, setReopenReason] = useState("");
-  // The entry being corrected, or "new" while adding hours nobody punched.
-  const [editing, setEditing] = useState<Id<"timeEntries"> | "new" | null>(
-    null,
-  );
+  const [reopenTried, setReopenTried] = useState(false);
+  const [editing, setEditing] = useState<OpenForm | null>(null);
+  // Read out by a screen reader when something is done.
+  const [said, setSaid] = useState("");
+  // The id of the place that takes the focus once the thing that had it is
+  // gone. It may appear only after the week has been read again.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const place = focusNext.current
+      ? document.getElementById(focusNext.current)
+      : null;
+    if (!place) return;
+    (place.querySelector("button") ?? place).focus();
+    focusNext.current = null;
+  });
   const has = (p: Permission) => me.permissions.includes(p);
   // Nobody corrects their own time; the server refuses it too.
   const canEdit = has("time.edit.all") && userId !== me.id;
 
-  const act = async (fn: () => Promise<unknown>) => {
-    setError("");
-    try {
-      await fn();
-    } catch (err) {
-      setError(failureText(err));
+  const openForm = (form: OpenForm) => {
+    if (!mayLeave()) return;
+    focusNext.current = null;
+    setSaid("");
+    setEditing(form);
+  };
+  const closeForm = (focusOn: string, done = "") => {
+    focusNext.current = focusOn;
+    setSaid(done);
+    setEditing(null);
+  };
+
+  const approveIt = async () => {
+    const work = () => approve({ token, userId, weekStart });
+    if (!(await run(work, "The week was not approved. Try again."))) return;
+    focusNext.current = "week-approval";
+    setSaid("Week approved.");
+  };
+  const reopenIt = async () => {
+    if (!saysWhy(reopenReason)) {
+      setReopenTried(true);
+      document.getElementById("reopen-reason")?.focus();
+      return;
     }
+    const work = () =>
+      reopen({ token, userId, weekStart, reason: reopenReason });
+    if (!(await run(work, "The week was not reopened. Try again."))) return;
+    setReopenReason("");
+    setReopenTried(false);
+    focusNext.current = "add-hours";
+    setSaid("Week reopened.");
   };
 
   if (week === undefined) return <LoadingState />;
@@ -485,18 +551,28 @@ function PersonWeek({
         <ul className="time-entries" aria-label="Shifts">
           {week.shifts.map((shift) => (
             <li key={shift._id} className="time-entry">
-              <span>
-                {dayTime.format(shift.startedAt)} –{" "}
-                {shift.endedAt
-                  ? endTime(shift.startedAt, shift.endedAt)
-                  : "still open"}
-              </span>
+              <span>{span(shift.startedAt, shift.endedAt, "still open")}</span>
               {canEdit && !shift.endedAt && !locked ? (
-                <CloseShift
-                  token={token}
-                  userId={userId}
-                  since={shift.startedAt}
-                />
+                editing === "shift" ? (
+                  <CloseShift
+                    token={token}
+                    userId={userId}
+                    name={name}
+                    since={shift.startedAt}
+                    onDone={() => closeForm("add-hours", "Shift closed.")}
+                    onCancel={() => closeForm("close-shift")}
+                  />
+                ) : (
+                  <span id="close-shift">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openForm("shift")}
+                    >
+                      Close shift
+                    </Button>
+                  </span>
+                )
               ) : null}
               <span className="time-shift__where">
                 In: <Where location={shift.clockInLocation} />
@@ -522,11 +598,20 @@ function PersonWeek({
                 <CorrectTime
                   token={token}
                   userId={userId}
+                  name={name}
+                  weekStart={weekStart}
                   entry={entry}
-                  onDone={() => setEditing(null)}
+                  onSaved={() =>
+                    closeForm(`entry-${entry._id}`, "Correction saved.")
+                  }
+                  onRemoved={() => closeForm("add-hours", "Entry removed.")}
+                  onCancel={() => closeForm(`entry-${entry._id}`)}
                 />
               ) : (
-                <div className="time-entry">
+                <div
+                  className="time-entry time-entry--line"
+                  id={`entry-${entry._id}`}
+                >
                   <span
                     className={`time-entry__kind time-entry__kind--${entry.kind}`}
                   >
@@ -541,17 +626,18 @@ function PersonWeek({
                       <span className="time-entry__job">{entry.job.title}</span>
                     ) : null}
                     <span className="time-entry__when">
-                      {dayTime.format(entry.startedAt)} –{" "}
+                      {span(entry.startedAt, entry.endedAt)}
                       {entry.endedAt
-                        ? endTime(entry.startedAt, entry.endedAt)
-                        : "now"}
+                        ? ` · ${hoursAndMinutes(Math.round((entry.endedAt - entry.startedAt) / 60_000))}`
+                        : ""}
                     </span>
                   </span>
                   {canEdit && !locked && entry.endedAt ? (
                     <Button
                       variant="quiet"
                       size="sm"
-                      onClick={() => setEditing(entry._id)}
+                      ariaLabel={`Edit ${workOf(entry)}, ${span(entry.startedAt, entry.endedAt)}`}
+                      onClick={() => openForm(entry._id)}
                     >
                       Edit
                     </Button>
@@ -568,14 +654,17 @@ function PersonWeek({
           <CorrectTime
             token={token}
             userId={userId}
-            onDone={() => setEditing(null)}
+            name={name}
+            weekStart={weekStart}
+            onSaved={() => closeForm("add-hours", "Hours added.")}
+            onCancel={() => closeForm("add-hours")}
           />
         ) : (
-          <div className="admin-actions">
+          <div className="admin-actions" id="add-hours">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setEditing("new")}
+              onClick={() => openForm("new")}
             >
               <Icon name="plus" /> Add hours
             </Button>
@@ -596,11 +685,17 @@ function PersonWeek({
         </div>
       ) : null}
 
-      <div className="admin-actions">
+      <p className="admin-sr-only" role="status">
+        {said}
+      </p>
+
+      <div
+        className="admin-actions adm-focus-start"
+        id="week-approval"
+        tabIndex={-1}
+      >
         {has("time.approve.team") && userId !== me.id && ended && !locked ? (
-          <Button
-            onClick={() => act(() => approve({ token, userId, weekStart }))}
-          >
+          <Button onClick={approveIt}>
             <Icon name="check" /> Approve week
           </Button>
         ) : null}
@@ -609,22 +704,17 @@ function PersonWeek({
         ) : null}
       </div>
       {locked && canEdit ? (
-        <div className="admin-grid-2">
-          <Input
+        <div>
+          <ReasonInput
+            id="reopen-reason"
             label="Reason to reopen"
+            example="Friday's hours were missing"
             value={reopenReason}
             onChange={setReopenReason}
+            reveal={reopenTried}
           />
           <div className="admin-actions">
-            <Button
-              variant="secondary"
-              disabled={!reopenReason.trim()}
-              onClick={() =>
-                act(() =>
-                  reopen({ token, userId, weekStart, reason: reopenReason }),
-                )
-              }
-            >
+            <Button variant="secondary" onClick={reopenIt}>
               Reopen week
             </Button>
           </div>
@@ -636,13 +726,15 @@ function PersonWeek({
           <ul>
             {week.approvalHistory.map((a) => (
               <li key={a.at}>
-                {a.status === "approved" ? "Approved" : "Reopened"}{" "}
-                {dayTime.format(a.at)}
+                <span className="time-edits__what">
+                  {a.status === "approved" ? "Approved" : "Reopened"}
+                </span>
                 {a.reason ? (
-                  <>
-                    : <em>{a.reason}</em>
-                  </>
+                  <span className="time-edits__why">Reason: {a.reason}</span>
                 ) : null}
+                <span className="time-edits__who">
+                  {a.by}, {dayTime.format(a.at)}
+                </span>
               </li>
             ))}
           </ul>
@@ -660,21 +752,45 @@ function PersonWeek({
   );
 }
 
+/** What a correction did, in a sentence. The times are said once when only the
+ * work moved, and the work once when only the times did. */
+function whatChanged(edit: Week["edits"][number]): string {
+  const { before, after, workBefore, workAfter } = edit;
+  const times = (side: NonNullable<typeof before>) =>
+    span(side.startedAt, side.endedAt, "still open");
+  const on = (work: string | undefined) => (work ? ` · ${work}` : "");
+  if (!before) return after ? `Added ${times(after)}${on(workAfter)}` : "";
+  if (!after) return `Removed ${times(before)}${on(workBefore)}`;
+  if (!before.endedAt) return `Closed ${times(after)}${on(workAfter)}`;
+  const moved =
+    workBefore !== workAfter ? `from ${workBefore} to ${workAfter}` : "";
+  const sameTimes =
+    before.startedAt === after.startedAt && before.endedAt === after.endedAt;
+  if (moved && sameTimes) return `Moved ${times(after)} ${moved}`;
+  return `Changed from ${times(before)} to ${times(after)}${moved ? ` · moved ${moved}` : on(workAfter)}`;
+}
+
 /** One line of the trail: what changed, on which work, why, and who did it. */
 function Correction({ edit }: { edit: Week["edits"][number] }) {
-  const span = (side: NonNullable<typeof edit.before>) =>
-    `${dayTime.format(side.startedAt)} – ${side.endedAt ? endTime(side.startedAt, side.endedAt) : "…"}`;
-  const { before, after } = edit;
-  const what =
-    before && after ? "Changed" : after ? "Added" : before ? "Removed" : "";
-  const times = [before, after].flatMap((side) => (side ? [span(side)] : []));
+  const { clockInLocation, clockOutLocation } = edit.before ?? {};
   return (
     <>
-      <span className="time-edits__what">
-        {what} {times.join(" → ")}
-        {edit.work ? ` · ${edit.work}` : ""}
-      </span>
+      <span className="time-edits__what">{whatChanged(edit)}</span>
       <span className="time-edits__why">Reason: {edit.reason}</span>
+      {clockInLocation || clockOutLocation ? (
+        <span className="time-edits__who">
+          {clockInLocation ? (
+            <>
+              Clocked in: <Where location={clockInLocation} />{" "}
+            </>
+          ) : null}
+          {clockOutLocation ? (
+            <>
+              Clocked out: <Where location={clockOutLocation} />
+            </>
+          ) : null}
+        </span>
+      ) : null}
       <span className="time-edits__who">
         {edit.by}, {dayTime.format(edit.at)}
       </span>
@@ -710,60 +826,134 @@ function toLocalInput(ms: number): string {
 /** Null for anything convex/lib/dates.ts would not call a date and time. */
 const fromLocalInput = dayTimeToInstant;
 
-/** HR's control for a shift nobody clocked out of: when it really ended, and why. */
+/** The heading of a form that opens in place. It takes the focus, so a
+ * keyboard or screen reader starts at what the form is about. */
+function FormHeading({ id, children }: { id: string; children: ReactNode }) {
+  const opened = useFocusOnOpen<HTMLHeadingElement>();
+  return (
+    <h3
+      className="adm-subhead adm-focus-start"
+      id={id}
+      ref={opened}
+      tabIndex={-1}
+    >
+      {children}
+    </h3>
+  );
+}
+
+const reasonProblem = (reason: string) =>
+  saysWhy(reason) ? null : "Enter a reason.";
+
+/** The box every change to someone's time has to fill in. */
+function ReasonInput({
+  id,
+  label,
+  example,
+  value,
+  onChange,
+  reveal,
+}: {
+  id: string;
+  label: string;
+  /** What a good reason looks like here. */
+  example: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** True once the person tried to go on without one. */
+  reveal: boolean;
+}) {
+  return (
+    <Input
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      required
+      maxLength={MAX_REASON_CHARS}
+      hint={`Required. Say why, like: ${example}. Saved with your name and the time.`}
+      error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
+    />
+  );
+}
+
+/** HR's form for a shift nobody clocked out of: when it really ended, and why. */
 function CloseShift({
   token,
   userId,
+  name,
   since,
+  onDone,
+  onCancel,
 }: {
   token: string;
   userId: Id<"adminUsers">;
+  name: string;
   since: number;
+  onDone: () => void;
+  onCancel: () => void;
 }) {
   const close = useMutation(api.timeClock.closeShift);
-  const [open, setOpen] = useState(false);
   const [end, setEnd] = useState(() =>
     toLocalInput(since + 8 * 60 * 60 * 1000),
   );
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const dates = useDateGate();
+  const { busy, error, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const gate = useDateGate();
   const endProblem = dayTimeProblem(end);
-  if (!open) {
-    return (
-      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
-        Close shift
-      </Button>
-    );
-  }
-  const save = async () => {
+
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault();
     const endedAt = fromLocalInput(end);
-    const ready = dates.ready([{ id: "shift-ended", problem: endProblem }]);
+    const ready = gate.ready([
+      { id: "shift-ended", problem: endProblem },
+      { id: "shift-reason", problem: reasonProblem(reason) },
+    ]);
     if (!ready || endedAt === null) return;
-    try {
-      await close({ token, userId, endedAt, reason });
-      setOpen(false);
-    } catch (err) {
-      setError(failureText(err));
-    }
+    const finishSave = startSave();
+    const work = () => close({ token, userId, endedAt, reason });
+    if (!(await run(work, "The shift was not closed. Try again."))) return;
+    finishSave();
+    onDone();
   };
   return (
-    <div className="time-edit">
+    <form
+      className="time-edit"
+      aria-labelledby="close-shift-title"
+      noValidate
+      onSubmit={save}
+    >
+      <FormHeading id="close-shift-title">Close {name}’s shift</FormHeading>
       <DateField
         id="shift-ended"
         label="Shift ended"
         withTime
+        required
         value={end}
-        onChange={setEnd}
+        onChange={(next) => {
+          markEdited();
+          setEnd(next);
+        }}
         problem={endProblem}
-        reveal={dates.attempt}
+        reveal={gate.attempt}
       />
-      <Input label="Reason" value={reason} onChange={setReason} />
+      <ReasonInput
+        id="shift-reason"
+        label="Reason"
+        example="forgot to clock out"
+        value={reason}
+        onChange={(next) => {
+          markEdited();
+          setReason(next);
+        }}
+        reveal={gate.attempt > 0}
+      />
       <div className="admin-actions">
-        <Button size="sm" disabled={!reason.trim()} onClick={save}>
+        <Button size="sm" type="submit" ariaBusy={busy}>
           Close shift
         </Button>
-        <Button size="sm" variant="quiet" onClick={() => setOpen(false)}>
+        <Button size="sm" variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -772,22 +962,31 @@ function CloseShift({
           {error}
         </p>
       ) : null}
-    </div>
+    </form>
   );
 }
 
 /** The form for time that is wrong: fix or remove `entry`, or, without one,
- * add hours nobody punched. Every way out of it needs a reason. */
+ * add hours nobody punched. Saving or removing needs a reason. */
 function CorrectTime({
   token,
   userId,
+  name,
+  weekStart,
   entry,
-  onDone,
+  onSaved,
+  onRemoved,
+  onCancel,
 }: {
   token: string;
   userId: Id<"adminUsers">;
+  name: string;
+  /** The week on screen: time started in another one would vanish from view. */
+  weekStart: number;
   entry?: Entry;
-  onDone: () => void;
+  onSaved: () => void;
+  onRemoved?: () => void;
+  onCancel: () => void;
 }) {
   const add = useMutation(api.timeClock.addEntry);
   const edit = useMutation(api.timeClock.editEntry);
@@ -808,60 +1007,137 @@ function CorrectTime({
     entry?.endedAt ? toLocalInput(entry.endedAt) : "",
   );
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const dates = useDateGate();
-  const startProblem = dayTimeProblem(start);
+  const [removing, setRemoving] = useState(false);
+  const { busy, error, setError, run } = useWork();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const gate = useDateGate();
+
+  // The boxes hold whole minutes. One left alone keeps the punch's seconds,
+  // and which of the two 1:30s it was on the night the clocks go back.
+  const startedAt =
+    entry && start === toLocalInput(entry.startedAt)
+      ? entry.startedAt
+      : fromLocalInput(start);
+  const endedAt =
+    entry?.endedAt && end === toLocalInput(entry.endedAt)
+      ? entry.endedAt
+      : fromLocalInput(end);
+  const outsideWeek =
+    startedAt !== null &&
+    startedAt !== entry?.startedAt &&
+    shopWeekStart(startedAt) !== weekStart;
+  const startProblem =
+    dayTimeProblem(start) ??
+    (outsideWeek
+      ? "That day is not in the week you have open. Go to that week first."
+      : null);
   const endProblem =
     dayTimeProblem(end) ??
-    (startProblem === null && end <= start
+    (startedAt !== null && endedAt !== null && endedAt <= startedAt
       ? "The end has to be after the start. Enter a later time."
       : null);
+  const whyProblem = { id: "entry-reason", problem: reasonProblem(reason) };
 
-  const send = async (change: () => Promise<unknown>) => {
-    setError("");
-    setBusy(true);
-    try {
-      await change();
-      onDone();
-    } catch (err) {
-      setError(failureText(err));
-      setBusy(false);
-    }
+  /** Every box's change: kept, and counted as not saved yet. */
+  const changed = (set: (value: string) => void) => (value: string) => {
+    markEdited();
+    set(value);
   };
 
-  const save = async () => {
-    // The boxes hold whole minutes. One left alone keeps the punch's seconds.
-    const startedAt =
-      entry && start === toLocalInput(entry.startedAt)
-        ? entry.startedAt
-        : fromLocalInput(start);
-    const endedAt =
-      entry?.endedAt && end === toLocalInput(entry.endedAt)
-        ? entry.endedAt
-        : fromLocalInput(end);
-    const ready = dates.ready([
+  const send = async (change: () => Promise<unknown>, done?: () => void) => {
+    const finishSave = startSave();
+    if (!(await run(change, "Nothing was changed. Try again."))) return;
+    finishSave();
+    done?.();
+  };
+
+  const save = (event: SubmitEvent) => {
+    event.preventDefault();
+    const ready = gate.ready([
       { id: "entry-start", problem: startProblem },
       { id: "entry-end", problem: endProblem },
+      whyProblem,
     ]);
-    if (!ready || startedAt === null || endedAt === null) return;
+    if (!ready || loading || startedAt === null || endedAt === null) return;
     const work = workedOn
       ? { kind: "job" as const, jobId: workedOn as Id<"jobs"> }
       : { kind: "shop" as const };
     const times = { token, startedAt, endedAt, reason };
-    await send(() =>
-      entry
-        ? edit({
-            ...times,
-            entryId: entry._id,
-            ...(isBreak ? {} : { work }),
-          })
-        : add({ ...times, userId, work }),
+    void send(
+      () =>
+        entry
+          ? edit({
+              ...times,
+              entryId: entry._id,
+              ...(isBreak ? {} : { work }),
+            })
+          : add({ ...times, userId, work }),
+      onSaved,
     );
   };
 
+  if (entry && removing) {
+    return (
+      <fieldset
+        className="adm-plain-group time-edit"
+        aria-labelledby="remove-title"
+      >
+        <FormHeading id="remove-title">
+          Remove {workOf(entry)}, {span(entry.startedAt, entry.endedAt)}, from{" "}
+          {name}’s timesheet?
+        </FormHeading>
+        <p className="admin-note">
+          {isBreak
+            ? "A removed break can’t be added back. "
+            : "It stops counting toward their hours. "}
+          The corrections list keeps what was removed, with your reason:{" "}
+          {reason.trim()}
+        </p>
+        <div className="admin-actions">
+          <Button
+            size="sm"
+            ariaBusy={busy}
+            onClick={() =>
+              send(
+                () => remove({ token, entryId: entry._id, reason }),
+                onRemoved,
+              )
+            }
+          >
+            Yes, remove
+          </Button>
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => {
+              setError("");
+              setRemoving(false);
+            }}
+          >
+            Keep it
+          </Button>
+        </div>
+        {error ? (
+          <p className="admin-gate__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </fieldset>
+    );
+  }
+
   return (
-    <div className="time-edit">
+    <form
+      className="time-edit"
+      aria-labelledby="entry-title"
+      noValidate
+      onSubmit={save}
+    >
+      <FormHeading id="entry-title">
+        {entry
+          ? `Fix this time: ${workOf(entry)}, ${span(entry.startedAt, entry.endedAt)}`
+          : `Add hours for ${name}`}
+      </FormHeading>
       {isBreak ? null : (
         <Select
           label="Worked on"
@@ -877,7 +1153,7 @@ function CorrectTime({
               : [{ value: workedOn, label: "Loading jobs…" }]
           }
           value={workedOn}
-          onChange={setWorkedOn}
+          onChange={changed(setWorkedOn)}
           hint="Lists the jobs this person has been on. Add them to a job's crew first to put time on it."
         />
       )}
@@ -886,58 +1162,64 @@ function CorrectTime({
           id="entry-start"
           label="Start"
           withTime
+          required
           value={start}
-          onChange={setStart}
+          onChange={changed(setStart)}
           problem={startProblem}
-          reveal={dates.attempt}
+          reveal={gate.attempt}
         />
         <DateField
           id="entry-end"
           label="End"
           withTime
+          required
           value={end}
-          onChange={setEnd}
+          onChange={changed(setEnd)}
           problem={endProblem}
-          reveal={dates.attempt}
+          reveal={gate.attempt}
+          hint={
+            entry
+              ? undefined
+              : "For a day with a break, add the time before and after it separately."
+          }
         />
       </div>
-      <Input
+      <ReasonInput
+        id="entry-reason"
         label={entry ? "Reason for the change" : "Reason for adding hours"}
+        example={entry ? "left early, forgot to punch" : "phone was dead"}
         value={reason}
-        onChange={setReason}
-        required
-        hint="Kept with the timesheet, with your name and the time."
+        onChange={changed(setReason)}
+        reveal={gate.attempt > 0}
       />
       <div className="admin-actions">
-        <Button
-          size="sm"
-          disabled={busy || loading || !reason.trim()}
-          onClick={save}
-        >
+        <Button size="sm" type="submit" disabled={loading} ariaBusy={busy}>
           {entry ? "Save correction" : "Add hours"}
+        </Button>
+        <Button size="sm" variant="quiet" onClick={onCancel}>
+          Cancel
         </Button>
         {entry ? (
           <Button
             size="sm"
             variant="secondary"
-            disabled={busy || !reason.trim()}
-            onClick={() =>
-              send(() => remove({ token, entryId: entry._id, reason }))
-            }
+            className="time-edit__remove"
+            onClick={() => {
+              if (busy || !gate.ready([whyProblem])) return;
+              setError("");
+              setRemoving(true);
+            }}
           >
-            Remove entry
+            Remove these hours
           </Button>
         ) : null}
-        <Button size="sm" variant="quiet" disabled={busy} onClick={onDone}>
-          Cancel
-        </Button>
       </div>
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
         </p>
       ) : null}
-    </div>
+    </form>
   );
 }
 
@@ -1058,16 +1340,14 @@ export function JobHours({
             {hours.people.map((p) => (
               <details key={p.userId}>
                 <summary>
+                  <Icon className="time-job-hours__chev" name="chevron-right" />
                   <span>{p.name}</span>
                   <span>{hoursAndMinutes(p.minutes)}</span>
                 </summary>
                 <ul>
                   {p.entries.map((e) => (
                     <li key={e._id}>
-                      <span>
-                        {dayTime.format(e.startedAt)} –{" "}
-                        {e.endedAt ? endTime(e.startedAt, e.endedAt) : "now"}
-                      </span>
+                      <span>{span(e.startedAt, e.endedAt ?? undefined)}</span>
                       <span>{hoursAndMinutes(e.minutes)}</span>
                     </li>
                   ))}

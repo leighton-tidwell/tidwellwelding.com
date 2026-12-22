@@ -888,12 +888,12 @@ describe("review fixes", () => {
     });
     expect(week.approval?.status).toBe("reopened");
     expect(
-      week.approvalHistory.map((a) => [a.status, a.reason ?? null]),
+      week.approvalHistory.map((a) => [a.status, a.by, a.reason ?? null]),
     ).toEqual([
-      ["approved", null],
-      ["reopened", "first fix"],
-      ["approved", null],
-      ["reopened", "second fix"],
+      ["approved", "manager person", null],
+      ["reopened", "hr person", "first fix"],
+      ["approved", "manager person", null],
+      ["reopened", "hr person", "second fix"],
     ]);
   });
 
@@ -1239,7 +1239,8 @@ describe("time on a job", () => {
     expect(first(after.edits)).toMatchObject({
       before: { kind: "shop" },
       after: { kind: "job", jobId },
-      work: "Shop time → J-0001",
+      workBefore: "Shop time",
+      workAfter: "J-0001",
       by: "hr person",
     });
   });
@@ -1296,7 +1297,7 @@ describe("time on a job", () => {
     expect(edit).toMatchObject({
       reason: "Phone was dead",
       by: "owner person",
-      work: "J-0001",
+      workAfter: "J-0001",
       after: span,
     });
     expect(edit.before).toBeUndefined();
@@ -1411,7 +1412,7 @@ describe("time on a job", () => {
     const edit = first(sheet.edits);
     expect(edit).toMatchObject({
       reason: "Punched in by accident",
-      work: "Shop time",
+      workBefore: "Shop time",
       before: { startedAt: entry.startedAt, endedAt: entry.endedAt },
     });
     expect(edit.after).toBeUndefined();
@@ -1500,7 +1501,133 @@ describe("time on a job", () => {
       clockInLocation: location,
       clockOutLocation: null,
     });
-    expect(first(sheet.edits).work).toBe("Break");
+    expect(first(sheet.edits)).toMatchObject({
+      workBefore: "Break",
+      before: { clockOutLocation: location },
+    });
+    // The start of the shift was not removed, so its punch is not lost.
+    expect(first(sheet.edits).before?.clockInLocation).toBeUndefined();
+  });
+
+  test("removing a whole shift keeps where both punches were made", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const location = { ok: true as const, lat: 33, lng: -84, accuracyM: 5 };
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, location });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token, location });
+    await t.mutation(api.timeClock.removeEntry, {
+      token: hr.token,
+      entryId: first((await sheetOf(t, hr, eli)).entries)._id,
+      reason: "Punched in by accident",
+    });
+    const sheet = await sheetOf(t, hr, eli);
+    expect(sheet.shifts).toEqual([]);
+    expect(first(sheet.edits).before).toMatchObject({
+      clockInLocation: location,
+      clockOutLocation: location,
+    });
+  });
+
+  test("a stretch can't be pulled out of an approved week by moving its end", async () => {
+    const t = setup();
+    const { eli, manager, hr } = await crew(t);
+    const next = nextWeekStart(WEEK);
+    at(nextWeekStart(next) + HOUR);
+    for (const who of [manager, hr]) await signInAgain(t, who);
+    const night = await t.mutation(api.timeClock.addEntry, {
+      token: hr.token,
+      userId: eli.id,
+      startedAt: next - 2 * HOUR,
+      endedAt: next + 2 * HOUR,
+      work: { kind: "shop" },
+      reason: "Sunday night job",
+    });
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: next,
+    });
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: night,
+        startedAt: next - 2 * HOUR,
+        endedAt: next - HOUR,
+        reason: "Left at 11",
+      }),
+      "locked",
+    );
+  });
+
+  test("a correction can't stretch one entry past 24 hours", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    const stretchBack = (hours: number) =>
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        entryId: entry._id,
+        startedAt: WEEK + 9 * HOUR - hours * HOUR,
+        endedAt: WEEK + 9 * HOUR,
+        reason: "Started the day before",
+      });
+    await refused(stretchBack(25), "24 hours");
+    await stretchBack(24);
+  });
+
+  test("the trail says what the time was on, even when only the times moved", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    at(WEEK + 12 * HOUR);
+    await t.mutation(api.timeClock.closeShift, {
+      token: hr.token,
+      userId: eli.id,
+      endedAt: WEEK + 11 * HOUR,
+      reason: "Forgot to clock out",
+    });
+    const entry = first((await sheetOf(t, hr, eli)).entries);
+    at(WEEK + 12 * HOUR + MIN);
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      entryId: entry._id,
+      startedAt: entry.startedAt,
+      endedAt: WEEK + 10 * HOUR,
+      reason: "Left at 10",
+    });
+    const { edits } = await sheetOf(t, hr, eli);
+    expect(edits).toHaveLength(2);
+    for (const edit of edits) {
+      expect(edit).toMatchObject({
+        workBefore: "J-0001",
+        workAfter: "J-0001",
+        before: { kind: "job", jobId },
+        after: { kind: "job", jobId },
+      });
+    }
+  });
+
+  test("a reason has to say something, in 500 characters or fewer", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 12 * HOUR);
+    const add = (reason: string) =>
+      t.mutation(api.timeClock.addEntry, {
+        token: hr.token,
+        userId: eli.id,
+        startedAt: WEEK + 8 * HOUR,
+        endedAt: WEEK + 9 * HOUR,
+        work: { kind: "shop" },
+        reason,
+      });
+    await refused(add(" . "), "reason is required");
+    await refused(add("x".repeat(501)), "500 characters");
+    await add("x".repeat(500));
   });
 
   test("HR can't put time on a job the person wasn't on at the time", async () => {

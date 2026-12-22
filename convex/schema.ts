@@ -475,11 +475,12 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     editedBy: v.id("adminUsers"),
     reason: v.string(),
-    // kind and jobId are set when a correction moved the time between shop
-    // time and a job, or between jobs.
+    // Each side says what the time was on. Rows written before that was always
+    // recorded may lack kind and jobId.
     // An entry added by hand has no before; a removed one has no after, and
-    // its entryId names a row that is gone. Only removal can touch a break's
-    // kind: a break never becomes work.
+    // its entryId names a row that is gone. Removing the first or last stretch
+    // of a shift also takes that punch off the shift, so where it was made is
+    // kept here.
     before: v.optional(
       v.object({
         startedAt: v.number(),
@@ -488,13 +489,17 @@ export default defineSchema({
           v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
         ),
         jobId: v.optional(v.id("jobs")),
+        clockInLocation: v.optional(punchLocationValidator),
+        clockOutLocation: v.optional(punchLocationValidator),
       }),
     ),
     after: v.optional(
       v.object({
         startedAt: v.number(),
         endedAt: v.optional(v.number()),
-        kind: v.optional(v.union(v.literal("shop"), v.literal("job"))),
+        kind: v.optional(
+          v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
+        ),
         jobId: v.optional(v.id("jobs")),
       }),
     ),

@@ -19,6 +19,7 @@ import {
 import { requireDate } from "./lib/dates";
 import { JOB_READ } from "./lib/permissions";
 import { punchLocationValidator } from "./lib/punchLocation";
+import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
   isLongOpenShift,
@@ -48,8 +49,8 @@ type Ctx = Pick<QueryCtx, "db">;
 type Kind = Doc<"timeEntries">["kind"];
 
 const REFUSED = "You do not have access to that.";
-/** Longest stretch one hand-added entry may cover; past it is a typing slip. */
-const MAX_ADDED_MS = 24 * 60 * 60 * 1000;
+/** Longest stretch one typed-in entry may cover; past it is a typing slip. */
+const MAX_TYPED_MS = 24 * 60 * 60 * 1000;
 
 function refuse(message = REFUSED): never {
   throw new ConvexError(message);
@@ -175,6 +176,23 @@ async function assertWeekOpen(
   const approval = await approvalOf(ctx, userId, shopWeekStart(at));
   if (approval?.status === "approved") {
     refuse("That week is approved and locked. HR can reopen it.");
+  }
+}
+
+/** assertWeekOpen for every week a stretch of time touches, not only the ones
+ * its ends fall in. */
+async function assertWeeksOpen(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  startedAt: number,
+  endedAt: number,
+): Promise<void> {
+  for (
+    let week = shopWeekStart(startedAt);
+    week < endedAt;
+    week = nextWeekStart(week)
+  ) {
+    await assertWeekOpen(ctx, userId, week);
   }
 }
 
@@ -545,11 +563,14 @@ export const week = query({
       approval: approval
         ? { status: approval.status, at: approval.at, reason: approval.reason }
         : null,
-      approvalHistory: history.map(({ status, at, reason }) => ({
-        status,
-        at,
-        reason,
-      })),
+      approvalHistory: await Promise.all(
+        history.map(async ({ status, at, reason, by }) => ({
+          status,
+          at,
+          reason,
+          by: await personName(ctx, by),
+        })),
+      ),
       edits: await Promise.all(
         edits
           .filter((e) => inThisWeek(e.before) || inThisWeek(e.after))
@@ -560,7 +581,8 @@ export const week = query({
             after,
             at,
             by: await personName(ctx, editedBy),
-            work: await workLabel(ctx, before, after),
+            workBefore: await workLabel(ctx, before),
+            workAfter: await workLabel(ctx, after),
           })),
       ),
     };
@@ -731,26 +753,16 @@ async function personName(ctx: Ctx, userId: Id<"adminUsers">) {
   return user?.name ?? user?.email ?? "(removed)";
 }
 
-/** What a correction says about the work: "Shop time → TSWS-J-122126" when it moved
- * time, the one place when time was added or removed, undefined when only the
- * times changed. */
+/** What one side of a correction was on: a job's number, "Shop time" or
+ * "Break". Undefined for a row written before corrections always recorded it. */
 async function workLabel(
   ctx: Ctx,
-  before: WorkSide | undefined,
-  after: WorkSide | undefined,
+  side: WorkSide | undefined,
 ): Promise<string | undefined> {
-  const names = [];
-  for (const side of [before, after]) {
-    if (!side?.kind) continue;
-    names.push(
-      side.jobId
-        ? ((await ctx.db.get(side.jobId))?.number ?? "a removed job")
-        : side.kind === "break"
-          ? "Break"
-          : "Shop time",
-    );
-  }
-  return names.length ? names.join(" → ") : undefined;
+  if (!side?.kind) return undefined;
+  if (side.kind === "break") return "Break";
+  if (!side.jobId) return "Shop time";
+  return (await ctx.db.get(side.jobId))?.number ?? "a removed job";
 }
 
 /** Every job a person has been on, now or before: where a correction may
@@ -780,19 +792,25 @@ const correctedWork = v.union(
   v.object({ kind: v.literal("job"), jobId: v.id("jobs") }),
 );
 
-/** A correction's reason, trimmed; refused when there is none. */
+/** A correction's reason, trimmed; refused when it says nothing or too much. */
 function requireReason(reason: string, what: string): string {
   const why = reason.trim();
-  if (!why) refuse(`Say why ${what} (a reason is required).`);
+  if (!saysWhy(why)) refuse(`Say why ${what} (a reason is required).`);
+  if (why.length > MAX_REASON_CHARS) {
+    refuse(`Keep the reason to ${MAX_REASON_CHARS} characters or fewer.`);
+  }
   return why;
 }
 
-/** Refuse times a finished entry could not have. */
+/** Refuse times a typed-in entry could not have. */
 function requireSpan(startedAt: number, endedAt: number): void {
   requireDate(startedAt, "The start time");
   requireDate(endedAt, "The end time");
   if (endedAt <= startedAt) refuse("An entry has to end after it starts.");
   if (endedAt > Date.now()) refuse("An entry cannot end in the future.");
+  if (endedAt - startedAt > MAX_TYPED_MS) {
+    refuse("One entry can be 24 hours at most. Put each day on its own.");
+  }
 }
 
 /**
@@ -816,12 +834,7 @@ export const addEntry = mutation({
     const why = requireReason(reason, "the time is being added");
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
     requireSpan(typed.startedAt, endedAt);
-    if (endedAt - typed.startedAt > MAX_ADDED_MS) {
-      refuse("One entry can be 24 hours at most. Add each day on its own.");
-    }
-    for (const t of [typed.startedAt, endedAt - 1]) {
-      await assertWeekOpen(ctx, userId, t);
-    }
+    await assertWeeksOpen(ctx, userId, typed.startedAt, endedAt);
     const startedAt = await startClearOfOthers(
       ctx,
       userId,
@@ -871,10 +884,21 @@ export const removeEntry = mutation({
     if (entry.endedAt === undefined) {
       refuse("That entry is still running. Close the shift instead.");
     }
-    for (const t of [entry.startedAt, entry.endedAt - 1]) {
-      await assertWeekOpen(ctx, entry.userId, t);
-    }
+    await assertWeeksOpen(ctx, entry.userId, entry.startedAt, entry.endedAt);
+    const was = await ctx.db.get(entry.shiftId);
     await ctx.db.delete(entry._id);
+    await fitShiftToEntries(ctx, entry.shiftId);
+    const now = await ctx.db.get(entry.shiftId);
+    // A punch's location goes with the punch: the shift's new edge isn't it.
+    // The trail keeps where it was made.
+    const lostIn = was?.startedAt !== now?.startedAt;
+    const lostOut = !now || was?.endedAt !== now.endedAt;
+    if (now) {
+      await ctx.db.patch(now._id, {
+        ...(lostIn ? { clockInLocation: undefined } : {}),
+        ...(lostOut ? { clockOutLocation: undefined } : {}),
+      });
+    }
     await ctx.db.insert("timeEdits", {
       entryId,
       userId: entry.userId,
@@ -885,21 +909,11 @@ export const removeEntry = mutation({
         endedAt: entry.endedAt,
         kind: entry.kind,
         jobId: entry.jobId,
+        clockInLocation: lostIn ? was?.clockInLocation : undefined,
+        clockOutLocation: lostOut ? was?.clockOutLocation : undefined,
       },
       at: Date.now(),
     });
-    const was = await ctx.db.get(entry.shiftId);
-    await fitShiftToEntries(ctx, entry.shiftId);
-    const now = await ctx.db.get(entry.shiftId);
-    // A punch's location goes with the punch: the shift's new edge isn't it.
-    if (was && now) {
-      await ctx.db.patch(now._id, {
-        ...(now.startedAt === was.startedAt
-          ? {}
-          : { clockInLocation: undefined }),
-        ...(now.endedAt === was.endedAt ? {} : { clockOutLocation: undefined }),
-      });
-    }
     return null;
   },
 });
@@ -925,10 +939,9 @@ export const editEntry = mutation({
     if (entry.endedAt === undefined) {
       refuse("That entry is still running. Close the shift instead.");
     }
-    // Both the week it was in and the week it moves to must be open.
-    for (const t of [entry.startedAt, typed.startedAt, endedAt - 1]) {
-      await assertWeekOpen(ctx, entry.userId, t);
-    }
+    // Every week it was in and every week it moves to must be open.
+    await assertWeeksOpen(ctx, entry.userId, entry.startedAt, entry.endedAt);
+    await assertWeeksOpen(ctx, entry.userId, typed.startedAt, endedAt);
     const startedAt = await startClearOfOthers(
       ctx,
       entry.userId,
@@ -940,22 +953,15 @@ export const editEntry = mutation({
     if (work?.kind === "job") {
       await assertHasBeenOnJob(ctx, entry.userId, work.jobId);
     }
-    const nextJob = work
-      ? work.kind === "job"
-        ? work.jobId
-        : undefined
-      : entry.jobId;
-    const moved =
-      work !== undefined &&
-      (work.kind !== entry.kind || nextJob !== entry.jobId);
-    const workOf = (kind: Kind, jobId: Id<"jobs"> | undefined) =>
-      moved && kind !== "break" ? { kind, jobId } : {};
+    const before = { kind: entry.kind, jobId: entry.jobId };
+    const after = work
+      ? {
+          kind: work.kind,
+          jobId: work.kind === "job" ? work.jobId : undefined,
+        }
+      : before;
 
-    await ctx.db.patch(entry._id, {
-      startedAt,
-      endedAt,
-      ...(work ? { kind: work.kind, jobId: nextJob } : {}),
-    });
+    await ctx.db.patch(entry._id, { startedAt, endedAt, ...after });
     await ctx.db.insert("timeEdits", {
       entryId,
       userId: entry.userId,
@@ -964,13 +970,9 @@ export const editEntry = mutation({
       before: {
         startedAt: entry.startedAt,
         endedAt: entry.endedAt,
-        ...workOf(entry.kind, entry.jobId),
+        ...before,
       },
-      after: {
-        startedAt,
-        endedAt,
-        ...(work ? workOf(work.kind, nextJob) : {}),
-      },
+      after: { startedAt, endedAt, ...after },
       at: Date.now(),
     });
 
@@ -1025,15 +1027,16 @@ export const closeShift = mutation({
     if (endedAt <= entry.startedAt)
       refuse("An entry has to end after it starts.");
     if (endedAt > Date.now()) refuse("A shift cannot end in the future.");
-    await assertWeekOpen(ctx, userId, endedAt - 1);
+    await assertWeeksOpen(ctx, userId, entry.startedAt, endedAt);
     await ctx.db.patch(entry._id, { endedAt });
+    const { startedAt, kind, jobId } = entry;
     await ctx.db.insert("timeEdits", {
       entryId: entry._id,
       userId,
       editedBy: access.user._id,
       reason: why,
-      before: { startedAt: entry.startedAt },
-      after: { startedAt: entry.startedAt, endedAt },
+      before: { startedAt, kind, jobId },
+      after: { startedAt, endedAt, kind, jobId },
       at: Date.now(),
     });
     await fitShiftToEntries(ctx, shift._id);

@@ -1023,8 +1023,12 @@ test.describe("time clock", () => {
     );
     const two = (n: number) => String(n).padStart(2, "0");
     const saturday = `${year}-${two(month)}-${two(day)}`;
-    await sheet.getByLabel("Start", { exact: true }).fill(`${saturday}T08:00`);
-    await sheet.getByLabel("End", { exact: true }).fill(`${saturday}T10:30`);
+    await sheet
+      .getByRole("textbox", { name: "Start", exact: true })
+      .fill(`${saturday}T08:00`);
+    await sheet
+      .getByRole("textbox", { name: "End", exact: true })
+      .fill(`${saturday}T10:30`);
     const job = sheet.getByRole("option", { name: new RegExp(title) });
     await sheet
       .getByLabel("Worked on")
@@ -1034,7 +1038,10 @@ test.describe("time clock", () => {
     const removed = `Wrong person ${Date.now()}`;
     // No reason, no change.
     const save = sheet.getByRole("button", { name: "Add hours" });
-    await expect(save).toBeDisabled();
+    // By keyboard: this button opened where the last one was, and a second
+    // click this fast is what the double-click guard drops.
+    await save.press("Enter");
+    await expect(sheet.getByText("Enter a reason.")).toBeVisible();
     await sheet.getByLabel("Reason for adding hours").fill(added);
     await save.click();
     const trail = (reason: string) =>
@@ -1049,10 +1056,14 @@ test.describe("time clock", () => {
     await sheet
       .getByRole("listitem")
       .filter({ hasText: "8:00 AM" })
-      .getByRole("button", { name: "Edit" })
+      .getByRole("button", { name: /^Edit / })
       .click();
     await sheet.getByLabel("Reason for the change").fill(removed);
-    await sheet.getByRole("button", { name: "Remove entry" }).click();
+    await sheet.getByRole("button", { name: "Remove these hours" }).click();
+    await expect(
+      sheet.getByRole("group", { name: new RegExp(`Remove .*${worker}`) }),
+    ).toBeVisible();
+    await sheet.getByRole("button", { name: "Yes, remove" }).click();
     await expect(trail(removed)).toContainText("Removed Sat", {
       timeout: 15_000,
     });
