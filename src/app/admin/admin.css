@@ -757,6 +757,21 @@
   display: contents;
 }
 
+/* What a form says about somebody else's changes, clear of its first box. */
+.adm-form-news {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+.adm-form-news:has(p) {
+  margin-bottom: var(--adm-space-4);
+}
+
+.admin-line-clash {
+  margin-top: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
 /* A long file name must not widen the page. */
 .adm-file-names {
   overflow-wrap: anywhere;
@@ -784,20 +799,10 @@
   }
 }
 
-/* Zoomed in or on its side, a phone has room for its first words only. The
- * rest is still read out. */
+/* Zoomed in or on its side, a phone has little room for it. */
 @media (max-height: 499.98px) {
   .adm-slow p {
     padding-block: var(--adm-space-1);
-  }
-
-  .adm-slow__more {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
@@ -2177,7 +2182,7 @@
 /* And clear of "Not saved yet", which sits under that bar while it shows. */
 @media (max-width: 899.98px) and (min-height: 500px) {
   html:has(.adm-slow p) {
-    scroll-padding-top: 200px;
+    scroll-padding-top: 160px;
   }
 }
 
@@ -2187,7 +2192,7 @@
   }
 }
 
-/* One line of it. */
+/* It is thinner there. */
 @media (max-width: 899.98px) and (max-height: 499.98px) {
   html:has(.adm-slow p) {
     scroll-padding-top: 116px;
@@ -2683,6 +2688,11 @@
   padding: var(--adm-space-4);
   border-radius: var(--adm-radius-panel);
   background: var(--adm-raised);
+}
+
+/* No typing while the week is being approved. */
+.time-edit[inert] {
+  opacity: 0.55;
 }
 
 /* At 320px a date with a time needs every pixel to show its AM or PM. */

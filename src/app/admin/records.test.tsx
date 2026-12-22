@@ -979,3 +979,105 @@ test("the blank line to start in makes way for a line somebody else adds", () =>
   fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
   expect(texts()).toContain("Gate");
 });
+
+const saveInvoice = () =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+
+test.each([["1e999"], [""], ["0x10"]])(
+  "a quantity of %o is unsaved, and is not sent",
+  async (typed) => {
+    render(invoice({ lineItems: [LINE] }));
+    const qty = screen.getByLabelText(/^Qty/);
+    type(qty, typed);
+    expect(hasUnsaved()).toBe(true);
+    await saveInvoice();
+    expect(h.sent).toEqual([]);
+    expect(qty).toHaveFocus();
+    expect(qty).toBeInvalid();
+  },
+);
+
+test("an invoice line with only a quantity is not dropped without a word", async () => {
+  render(invoice({ lineItems: [] }));
+  type(screen.getByLabelText(/^Qty/), "7");
+  expect(hasUnsaved()).toBe(true);
+  await saveInvoice();
+  expect(h.sent).toEqual([]);
+  expect(screen.getByLabelText(/^Description/)).toHaveAccessibleDescription(
+    /^Say what this line is for/,
+  );
+});
+
+const firstLine = () => screen.getByRole("group", { name: "Line item 1" });
+
+test("a line both changed says what the other person did, until that is what it says", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  const [price] = screen.getAllByLabelText(/^(Rate|Price)/);
+  type(price as HTMLElement, "15.00");
+  // Another box is no clash.
+  rerender(invoice({ lineItems: [{ ...LINE, qty: 3 }, RAIL] }));
+  expect(screen.queryByText(/Someone else/)).toBeNull();
+  rerender(invoice({ lineItems: [{ ...LINE, rateCents: 9000 }, RAIL] }));
+  expect(firstLine()).toHaveTextContent(
+    "Someone else changed Rate to 90.00 here. Saving puts yours in its place.",
+  );
+  expect(firstLine()).toHaveAccessibleDescription(/^Someone else changed Rate/);
+  type(price as HTMLElement, "90");
+  expect(screen.queryByText(/Someone else/)).toBeNull();
+});
+
+test("a changed line that somebody else removes can stay or go", async () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  type(
+    screen.getAllByLabelText(/^Description/)[0] as HTMLElement,
+    "Post, tall",
+  );
+  rerender(invoice({ lineItems: [RAIL] }));
+  expect(firstLine()).toHaveTextContent("Someone else removed this line.");
+  fireEvent.click(removeButtons()[0] as HTMLElement);
+  expect(screen.queryByText(/Someone else removed/)).toBeNull();
+  expect(screen.getByLabelText(/^Description/)).toHaveValue("Rail");
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("when somebody else removes the line with the focus, the next one takes it", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  (screen.getAllByLabelText(/^Description/)[0] as HTMLElement).focus();
+  rerender(invoice({ lineItems: [RAIL] }));
+  expect(firstLine()).toHaveFocus();
+  const said = screen.getByText("Someone else added or removed lines.");
+  expect(said).toHaveRole("status");
+  type(screen.getByLabelText(/^Description/), "Rail, long");
+  expect(said).toBeEmptyDOMElement();
+});
+
+test("an invoice says when somebody else saves the box being typed in", async () => {
+  const { rerender } = render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1");
+  await saveInvoice();
+  rerender(invoice({ customerPo: "PO-1" }));
+  type(po, "PO-2");
+  // Their own save is not somebody else's.
+  expect(screen.queryByText(/Someone else/)).toBeNull();
+  rerender(invoice({ customerPo: "PO-9" }));
+  expect(screen.getByText(/Customer PO # to PO-9/).parentElement).toHaveRole(
+    "status",
+  );
+});
+
+test("a customer archived here says so by the button too, until the next change", async () => {
+  const { rerender } = render(customerPage({}));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    rerender(customerPage({ status: "archived" }));
+  });
+  const form = screen
+    .getByRole("button", { name: "Restore" })
+    .closest("form") as HTMLElement;
+  expect(within(form).getByText("This customer is archived.")).toBeVisible();
+  type(screen.getByLabelText(/^(Company|Customer) name|^Name/), "Other");
+  expect(within(form).queryByText("This customer is archived.")).toBeNull();
+});

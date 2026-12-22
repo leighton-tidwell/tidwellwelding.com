@@ -16,6 +16,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { withIds } from "../../../convex/lib/mergeLines";
+import { quantityOf } from "../../../convex/lib/quantity";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
@@ -24,6 +25,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
+import { ClashNote } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
@@ -44,7 +46,7 @@ import NotesField from "./notes-field";
 import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
-import { useStaleEdits, without } from "./use-boxes";
+import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
@@ -254,6 +256,12 @@ export default function DocumentEditor({
   useStaleEdits(typed, stored, sending, (stale) =>
     setTyped((now) => without(now, stale)),
   );
+  const { po, notes, day: typedDay } = typed;
+  const { clashes, sends } = useClashes(
+    { po, notes, day: typedDay },
+    stored,
+    sending,
+  );
   useFreshLines<EditorLine>(storedLines, sending, (next) =>
     setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
   );
@@ -279,6 +287,7 @@ export default function DocumentEditor({
     };
     if (Object.keys(patch).length === 0) return;
     await sendEdits(async () => {
+      sends(edits);
       await save(patch);
       setTyped((now) => ({
         ...changedSince(now, edits),
@@ -290,7 +299,16 @@ export default function DocumentEditor({
         ),
       }));
     });
-  }, [sendEdits, save, editorLines, storedLines, edits, day, dateChanged]);
+  }, [
+    sendEdits,
+    sends,
+    save,
+    editorLines,
+    storedLines,
+    edits,
+    day,
+    dateChanged,
+  ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
 
@@ -377,6 +395,8 @@ export default function DocumentEditor({
                 <h2 className="admin-card__title">Work and materials</h2>
                 <LineItemEditor
                   lines={editorLines}
+                  stored={storedLines}
+                  edited={edits.lines}
                   laborRate={laborRate ?? null}
                   onChange={(change) => {
                     setTyped((now) => ({
@@ -542,6 +562,19 @@ export default function DocumentEditor({
                         ? "All changes are saved"
                         : "Everything else is saved. The status is not updated yet."}
                 </span>
+                <div role="status">
+                  {closed ? null : (
+                    <ClashNote
+                      clashes={clashes}
+                      stored={stored}
+                      names={{
+                        po: "Customer PO #",
+                        notes: notesLabel,
+                        day: date.label,
+                      }}
+                    />
+                  )}
+                </div>
                 {error ? (
                   <p className="admin-gate__error" role="alert">
                     {error}
@@ -618,7 +651,7 @@ function toSavedLines(lines: EditorLine[]): SavedLine[] {
     .filter((line) => !isBlankLine(line))
     .map((line) => ({
       id: line.id,
-      qty: Math.max(Number(line.qty) || 0, 0),
+      qty: quantityOf(line.qty),
       unit: line.unit,
       description: line.description.trim(),
       rateCents: parseMoneyToCents(line.rate) ?? 0,

@@ -659,6 +659,9 @@ function Timesheets({
 /** The add, fix and close shift forms. One is open at a time. */
 const CORRECTION = Symbol("correction");
 
+const APPROVED_ELSEWHERE =
+  "Someone else approved this week, so your correction was closed. What you typed was not saved.";
+
 /** What is open in a person's week: the entry being fixed, "new" while adding
  * hours nobody punched, or "shift" while closing one. One at a time. */
 type OpenForm = Id<"timeEntries"> | "new" | "shift";
@@ -698,6 +701,8 @@ function PersonWeek({
   const canEdit = has("time.edit.all") && userId !== me.id;
 
   const openForm = (form: OpenForm) => {
+    // The week is being approved, which locks it.
+    if (busy) return;
     leaveSafely(
       () => {
         focusNext.current = null;
@@ -713,7 +718,18 @@ function PersonWeek({
     setEditing(null);
   };
 
+  // Somebody else locked the week under an open form.
+  const strandedForm =
+    editing !== null && !busy && week?.approval?.status === "approved";
+  useEffect(() => {
+    if (!strandedForm) return;
+    focusNext.current = "week-approval";
+    setSaid(APPROVED_ELSEWHERE);
+    setEditing(null);
+  }, [strandedForm]);
+
   const approveIt = async () => {
+    setSaid("");
     const work = () => approve({ token, userId, weekStart });
     // A correction that is still open stays when the week was not approved.
     if (!(await run(work, "The week was not approved. Try again."))) return;
@@ -769,6 +785,7 @@ function PersonWeek({
                     <Button
                       size="sm"
                       variant="secondary"
+                      ariaDisabled={busy}
                       onClick={() => openForm("shift")}
                     >
                       Close shift
@@ -864,6 +881,7 @@ function PersonWeek({
                       variant="quiet"
                       size="sm"
                       ariaLabel={`Edit ${workOf(entry)}, ${span(entry.startedAt, entry.endedAt)}`}
+                      ariaDisabled={busy}
                       onClick={() => openForm(entry._id)}
                     >
                       Edit
@@ -892,6 +910,7 @@ function PersonWeek({
             <Button
               variant="secondary"
               size="sm"
+              ariaDisabled={busy}
               onClick={() => openForm("new")}
             >
               <Icon name="plus" /> Add hours
@@ -912,10 +931,6 @@ function PersonWeek({
           </ul>
         </div>
       ) : null}
-
-      <p className="admin-sr-only" role="status">
-        {said}
-      </p>
 
       <div
         className="admin-actions adm-focus-start"
@@ -954,6 +969,14 @@ function PersonWeek({
           <TimeMark tone="approved">Approved and locked</TimeMark>
         ) : null}
       </div>
+      <p
+        className={
+          busy || said === APPROVED_ELSEWHERE ? "admin-note" : "admin-sr-only"
+        }
+        role="status"
+      >
+        {busy ? "Approving the week…" : said}
+      </p>
       {locked && canEdit ? (
         <ReopenWeek
           token={token}

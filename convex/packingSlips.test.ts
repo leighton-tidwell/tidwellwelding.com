@@ -175,7 +175,7 @@ describe("packing slips", () => {
         id,
         lineItems: [{ partNumber: "x", description: "", qty: -1, unit: "ea" }],
       }),
-    ).rejects.toThrow(/zero or more/);
+    ).rejects.toThrow(/Line quantity must be/);
   });
 
   test("billing a slip makes an invoice of what shipped, once", async () => {

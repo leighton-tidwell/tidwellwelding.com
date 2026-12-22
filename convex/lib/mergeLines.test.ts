@@ -41,15 +41,41 @@ test("a form from before lines had ids keeps each line's own id", () => {
   ];
   const kept = linesToStore(
     stored,
-    [priced("Gate", 9), priced("Rail", 3), priced("Rail", 5)],
+    [priced("Rail", 3), priced("Rail", 5), priced("Gate", 9)],
     undefined,
   );
-  expect(kept.slice(1)).toEqual([
+  expect(kept.slice(0, 2)).toEqual([
     priced("Rail", 3, "c"),
     priced("Rail", 5, "b"),
   ]);
   // The new line must not pass for the one that was removed.
-  expect(["a", "b", "c", "seed-0", undefined]).not.toContain(kept[0]?.id);
+  expect(["a", "b", "c", "seed-2", undefined]).not.toContain(kept[2]?.id);
+});
+
+test("a form without ids: of two lines that say the same, each stays in its place", () => {
+  const stored: { id?: string; description: string; rate: number }[] = [
+    { id: "a", description: "Rail", rate: 2 },
+    { id: "b", description: "Rail", rate: 2 },
+  ];
+  const sent: typeof stored = [
+    { description: "Rail", rate: 5 },
+    { description: "Rail", rate: 2 },
+  ];
+  expect(linesToStore(stored, sent, undefined).map(({ id }) => id)).toEqual([
+    "a",
+    "b",
+  ]);
+});
+
+test("a save sent before its sender could see a change to the same box is refused, then goes through", () => {
+  const post = (qty: number, id = "a") => ({ id, description: "Post", qty });
+  const [was, mine] = [[post(1)], [post(5)]];
+  expect(() => linesToStore([post(3)], mine, was)).toThrow("save again");
+  expect(() => linesToStore([], mine, was)).toThrow("save again");
+  // Saved with the same number, or once theirs has been seen, nothing is lost.
+  expect(linesToStore([post(5)], mine, was)).toEqual(mine);
+  expect(linesToStore([post(3)], mine, [post(3)])).toEqual(mine);
+  expect(linesToStore([], mine, [])).toEqual(mine);
 });
 
 test("two sent lines with one id are refused, not merged into one", () => {
@@ -72,13 +98,13 @@ test("a form without ids: a part number tells lines without words apart", () => 
   ]);
 });
 
-test("a form without ids: a line with its words corrected is the same line, if none is gone", () => {
+test("a form without ids: a line corrected in every box is the same line, if none is gone", () => {
   type Sent = { id?: string; description: string; rate: number };
   const stored: Sent[] = [
     { id: "a", description: "Pots", rate: 10 },
     { id: "b", description: "Rail", rate: 10 },
   ];
-  const fixed: Sent = { description: "Posts", rate: 10 };
+  const fixed: Sent = { description: "Posts", rate: 12 };
   const rail: Sent = { description: "Rail", rate: 10 };
   const idsFor = (sent: Sent[]) =>
     linesToStore(stored, sent, undefined).map(({ id }) => id);

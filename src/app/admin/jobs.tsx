@@ -26,6 +26,7 @@ import {
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
 import { RecordHeader } from "./archive";
+import { ClashNote } from "./clashes";
 import {
   CustomerFields,
   type CustomerKind,
@@ -1324,18 +1325,13 @@ function EditJob({
     set: setBox,
     save: saveBoxes,
     leaveForm,
+    clashes,
+    elsewhere,
   } = useBoxes(stored);
   const { busy, error, run } = useWork();
   const [said, setSaid] = useState("");
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
-  // Whether somebody else saved the job while this form was open.
-  const [elsewhere, setElsewhere] = useState(false);
-  const [last, setLast] = useState(stored);
-  if (!sameForm(last, stored)) {
-    setLast(stored);
-    if (!busy) setElsewhere(true);
-  }
 
   // A date is checked once it is changed. One saved before the rules existed
   // is left alone and not sent, so it cannot block saving the rest of the job.
@@ -1395,10 +1391,7 @@ function EditJob({
         }),
       );
       if (all) onDone();
-      else {
-        setElsewhere(false);
-        setSaid(SAVED_BEFORE);
-      }
+      else setSaid(SAVED_BEFORE);
     }, "The job was not saved. Try again.");
   };
 
@@ -1422,7 +1415,7 @@ function EditJob({
       >
         Edit job
       </h2>
-      <div role="status">
+      <div className="adm-form-news" role="status">
         {elsewhere ? (
           <p className="admin-note">
             This job changed while you were editing it. The boxes you did not
@@ -1432,6 +1425,29 @@ function EditJob({
             </button>
           </p>
         ) : null}
+        <ClashNote
+          clashes={clashes}
+          stored={stored}
+          names={{
+            title: "Title",
+            scope: "Scope of work",
+            status: "Status",
+            managerId: "Manager",
+            primaryContactId: "Point of contact",
+            siteAddress: "Site address",
+            startsAt: "Starts",
+            dueAt: "Due",
+          }}
+          say={{
+            status: (status) => JOB_STATUS_LABELS[status as JobStatus],
+            managerId: (id) =>
+              id
+                ? (managers?.find((m) => m._id === id)?.name ?? "someone else")
+                : "nobody",
+            primaryContactId: (id) =>
+              contacts.find((c) => c._id === id)?.name ?? "someone else",
+          }}
+        />
         {said ? <p className="admin-note">{said}</p> : null}
       </div>
       <div className="admin-grid-2">

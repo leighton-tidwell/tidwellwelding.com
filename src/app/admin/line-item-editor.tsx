@@ -14,6 +14,9 @@ import {
   type LineUnit,
   parseMoneyToCents,
 } from "@/lib/invoice-format";
+import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
+import { useLineNews } from "./clashes";
+import type { EditedLines } from "./edited-lines";
 import { newLineId, useRemovedLines } from "./removed-lines";
 
 /** A line as the form holds it: every numeric field stays a string while the
@@ -46,9 +49,18 @@ export function emptyLine(id: string): EditorLine {
   };
 }
 
-/** A row with neither words nor a rate is a blank, and is not saved. */
+/** A row nobody has filled in is a blank, and is not saved. One with only a
+ * quantity or a unit is not blank: `lineProblem` asks what it is for, so it is
+ * not dropped without a word. */
 export function isBlankLine(line: EditorLine): boolean {
-  return line.description.trim() === "" && line.rate.trim() === "";
+  const { qty, unit, taxable } = emptyLine(line.id);
+  return (
+    line.description.trim() === "" &&
+    line.rate.trim() === "" &&
+    ["", qty].includes(line.qty.trim()) &&
+    line.unit === unit &&
+    line.taxable === taxable
+  );
 }
 
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
@@ -59,17 +71,12 @@ export function lineProblem(
   line: EditorLine,
 ): { id: string; problem: string } | null {
   if (isBlankLine(line)) return null;
-  const qty = Number(line.qty);
-  if (!Number.isFinite(qty) || qty < 0) {
-    return {
-      id: boxId(line, "qty"),
-      problem: "Enter a quantity of zero or more.",
-    };
-  }
+  const qty = quantityProblem(line.qty);
+  if (qty) return { id: boxId(line, "qty"), problem: qty };
   if (line.description.trim() === "") {
     return {
       id: boxId(line, "desc"),
-      problem: "Say what this price is for, or remove the line.",
+      problem: "Say what this line is for, or remove the line.",
     };
   }
   if (line.rate.trim() !== "" && parseMoneyToCents(line.rate) === null) {
@@ -80,14 +87,16 @@ export function lineProblem(
 
 /** The amount for a line, or null when the numbers are not yet usable. */
 function lineAmountCentsOrNull(line: EditorLine): number | null {
-  const qty = Number(line.qty);
   const rateCents = parseMoneyToCents(line.rate);
-  if (!Number.isFinite(qty) || qty < 0 || rateCents === null) return null;
-  return Math.round(qty * rateCents);
+  if (quantityProblem(line.qty) || rateCents === null) return null;
+  return Math.round(quantityOf(line.qty) * rateCents);
 }
 
 export type LineItemEditorProps = {
   lines: EditorLine[];
+  /** The lines as they are saved, and what was changed in them. */
+  stored: EditorLine[];
+  edited: EditedLines<EditorLine> | undefined;
   /** Gets how to change the lines, not the new lines: two quick presses must
    * each work on what the one before left, not on what was last drawn. */
   onChange: (change: (lines: EditorLine[]) => EditorLine[]) => void;
@@ -99,11 +108,14 @@ export type LineItemEditorProps = {
 
 export default function LineItemEditor({
   lines,
+  stored,
+  edited,
   onChange,
   laborRate,
   reveal = 0,
 }: LineItemEditorProps) {
   const { remove, list, note } = useRemovedLines(lines, onChange);
+  const news = useLineNews({ lines, stored, edited, list });
   const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
@@ -134,7 +146,7 @@ export default function LineItemEditor({
   };
 
   return (
-    <div className="admin-lines" ref={list}>
+    <div className="admin-lines" ref={list} {...news.holder}>
       {lines.map((line, index) => {
         const amount = lineAmountCentsOrNull(line);
         const problem = reveal > 0 ? lineProblem(line) : null;
@@ -147,6 +159,7 @@ export default function LineItemEditor({
             role="group"
             tabIndex={-1}
             aria-label={`Line item ${index + 1}`}
+            aria-describedby={news.describedBy(line.id)}
             className="admin-line"
           >
             <div className="admin-line-grid">
@@ -196,7 +209,7 @@ export default function LineItemEditor({
               <span className="admin-line-amount">
                 {amount === null ? "—" : formatMoney(amount)}
               </span>
-              {lines.length > 1 ? (
+              {lines.length > 1 || !isBlankLine(line) ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -208,10 +221,12 @@ export default function LineItemEditor({
                 </Button>
               ) : null}
             </div>
+            {news.under(line.id)}
           </div>
         );
       })}
 
+      {news.status}
       {note}
       {closed ? null : (
         <span>

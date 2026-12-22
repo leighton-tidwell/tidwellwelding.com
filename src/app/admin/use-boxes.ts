@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 
 /**
@@ -28,6 +28,7 @@ export function useBoxes<T extends Record<string, string | boolean>>(
   useStaleEdits(edits, stored, sending, (stale) =>
     keep(without(newest.current, stale)),
   );
+  const { clashes, elsewhere, sends } = useClashes(edits, stored, sending);
 
   const set = <K extends keyof T>(box: K, value: T[K]) => {
     const { [box]: _, ...rest } = newest.current;
@@ -44,12 +45,15 @@ export function useBoxes<T extends Record<string, string | boolean>>(
   /** Whether it saved everything: not what was typed while it ran. */
   const save = async (send: (edits: Partial<T>) => Promise<unknown>) => {
     const sent = newest.current;
-    await sendEdits(() => send(sent));
+    await sendEdits(() => {
+      sends(sent);
+      return send(sent);
+    });
     keep(changedSince(newest.current, sent) as Partial<T>);
     return Object.keys(newest.current).length === 0;
   };
 
-  return { form, edits, set, save, leaveForm };
+  return { form, edits, set, save, leaveForm, clashes, elsewhere };
 }
 
 /**
@@ -85,6 +89,58 @@ export function useStaleEdits<T extends Record<string, string | boolean>>(
     );
     if (stale.length > 0) drop(stale);
   });
+}
+
+const sameText = (a: unknown, b: unknown) =>
+  String(a).trim() === String(b).trim();
+
+/**
+ * The edited boxes that somebody else has changed too, to something else: a
+ * save puts the edit over their value, so the form says so first. `elsewhere`
+ * is whether they changed any box at all since this form last saved. Call
+ * `sends` with the edits as a save starts, so its own result is not taken for
+ * somebody else's: the server may store it differently, such as a phone number.
+ */
+export function useClashes<T extends Record<string, string | boolean>>(
+  edits: Partial<T>,
+  stored: T,
+  sending: boolean,
+) {
+  const [theirs, setTheirs] = useState<(keyof T & string)[]>([]);
+  const [elsewhere, setElsewhere] = useState(false);
+  const own = useRef(new Set<string>());
+  const drawn = useRef(stored);
+  const boxes = Object.keys(stored) as (keyof T & string)[];
+  const decides = (box: keyof T & string) =>
+    edits[box] !== undefined && !sameText(edits[box], stored[box]);
+
+  useLayoutEffect(() => {
+    const before = drawn.current;
+    drawn.current = stored;
+    const changed = boxes.filter(
+      (box) =>
+        // Not there before: the record has only just loaded.
+        before[box] !== undefined &&
+        !sameText(before[box], stored[box]) &&
+        !own.current.has(box),
+    );
+    // A save and what it stored can come in one draw, so only now.
+    if (!sending) own.current.clear();
+    if (changed.length > 0) setElsewhere(true);
+    const left = boxes.filter(
+      (box) =>
+        (theirs.includes(box) || changed.includes(box)) &&
+        edits[box] !== undefined,
+    );
+    if (String(left) !== String(theirs)) setTheirs(left);
+  });
+
+  const sends = useCallback((sent: object, ...more: string[]) => {
+    own.current = new Set([...Object.keys(sent), ...more]);
+    setElsewhere(false);
+  }, []);
+
+  return { clashes: theirs.filter(decides), elsewhere, sends };
 }
 
 /** The edits without those of some boxes. */

@@ -227,13 +227,7 @@ function SlowSave({ onTime }: { onTime: boolean }) {
   return (
     <div className="adm-slow" role="status">
       {slow ? (
-        <p>
-          Not saved yet.{" "}
-          <span className="adm-slow__more">
-            Check your connection, and keep this page open until this message
-            goes away.
-          </span>
-        </p>
+        <p>Not saved yet. Keep this page open.</p>
       ) : told ? (
         // Not "saved": the server may have refused it, and the form says so.
         <span className="admin-sr-only">Nothing is waiting to send now.</span>
@@ -560,7 +554,7 @@ export function RecordGone({
   return (
     <>
       <PageHeader title={`This ${noun} can't be shown`} back={back} />
-      <EmptyState title="Why this may be">
+      <EmptyState title="What may have happened">
         The link may be cut short, the {noun} may have been removed, or your
         account may not be allowed to see it.
       </EmptyState>

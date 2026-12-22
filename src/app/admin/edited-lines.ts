@@ -2,10 +2,20 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { parseMoneyToCents } from "@/lib/invoice-format";
-import { mergeLines } from "../../../convex/lib/mergeLines";
+import {
+  type Clash,
+  clashesIn,
+  mergeLines,
+} from "../../../convex/lib/mergeLines";
+import { quantityProblem } from "../../../convex/lib/quantity";
 
-/** Changed lines, with the stored ones that they were changed from. */
-export type EditedLines<Line> = { was: Line[]; now: Line[] };
+/** Changed lines, with the stored ones that they were changed from. `clashes`
+ * are those that somebody else changed too, for as long as they are not saved. */
+export type EditedLines<Line> = {
+  was: Line[];
+  now: Line[];
+  clashes?: Record<string, Clash>;
+};
 
 type AnyLine = { id: string };
 
@@ -29,7 +39,49 @@ export function changeLines<Line extends AnyLine>(
   change: (lines: Line[]) => Line[],
 ): EditedLines<Line> {
   const shown = shownLines(edited, stored, blank);
-  return { was: seenLines(edited, stored, shown), now: change(shown) };
+  return {
+    ...edited,
+    was: seenLines(edited, stored, shown),
+    now: change(shown),
+  };
+}
+
+/** The clashes that a save of the lines on show would still decide. */
+export function lineClashes<Line extends AnyLine>(
+  { clashes = {} }: EditedLines<Line>,
+  stored: Line[],
+  shown: Line[],
+): Record<string, Clash> {
+  const left: Record<string, Clash> = {};
+  for (const line of shown) {
+    const clash = clashes[line.id];
+    const saved = byId(stored, line.id);
+    if (clash === "removed" && !saved) left[line.id] = clash;
+    if (!clash || clash === "removed" || !saved) continue;
+    const boxes = clash.filter((name) => {
+      const box = name as keyof Line & string;
+      return !readsSame(box, line[box], saved[box]);
+    });
+    if (boxes.length > 0) left[line.id] = boxes;
+  }
+  return left;
+}
+
+/** The clashes so far, with those that newly `stored` lines bring. */
+function withClashes<Line extends AnyLine>(
+  { was, now, clashes = {} }: EditedLines<Line>,
+  stored: Line[],
+): Record<string, Clash> {
+  const all = { ...clashes };
+  const fresh = clashesIn(was, now, stored, readsSame);
+  for (const [id, clash] of Object.entries(fresh)) {
+    const before = all[id];
+    all[id] =
+      clash === "removed" || !before || before === "removed"
+        ? clash
+        : [...new Set([...before, ...clash])];
+  }
+  return all;
 }
 
 /** The stored lines, as this person has seen them. A line that is off the
@@ -80,7 +132,8 @@ export function useFreshLines<Line extends AnyLine>(
     from.current = stored;
     latest.current((edited) => {
       const now = merged(edited, stored);
-      return { was: seenLines(edited, stored, now), now };
+      const clashes = withClashes(edited, stored);
+      return { was: seenLines(edited, stored, now), now, clashes };
     });
   }, [stored, sending]);
 }
@@ -120,9 +173,16 @@ function realChanges<Line extends AnyLine>(
 function readsSame(box: string, a: unknown, b: unknown): boolean {
   const [one, two] = [String(a).trim(), String(b).trim()];
   if (one === two) return true;
-  // An empty number is saved as 0.
-  if (box === "qty") return Number(one) === Number(two);
+  if (box === "qty") {
+    // One that can't be used is no number yet, so it is not the same as one.
+    return (
+      !quantityProblem(one) &&
+      !quantityProblem(two) &&
+      Number(one) === Number(two)
+    );
+  }
   if (box !== "rate") return false;
+  // An empty price is saved as 0.
   const cents = parseMoneyToCents(one || "0");
   return cents !== null && cents === parseMoneyToCents(two || "0");
 }

@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { assertQuantity } from "./quantity";
 
 /** The lines of a quote, invoice and packing slip, and the rules for the money
  * in the priced ones. */
@@ -40,9 +41,7 @@ export function assertPricing(fields: {
   taxRateBasisPoints?: number;
 }): void {
   for (const line of fields.lineItems ?? []) {
-    if (!Number.isFinite(line.qty) || line.qty < 0) {
-      throw new Error(`Line quantity must be zero or more, got ${line.qty}`);
-    }
+    assertQuantity(line.qty);
     if (!Number.isInteger(line.rateCents) || line.rateCents < 0) {
       throw new Error("Line rate must be whole cents, zero or more");
     }

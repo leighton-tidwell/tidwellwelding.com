@@ -120,6 +120,19 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       expect(await text()).toEqual(["Post, tall", "Rail, long", "Cap"]);
     });
 
+    test("a save sent before its page could show that a line was removed is refused", async () => {
+      const { make, save, text } = await start();
+      const was = [make("a", "Post"), make("b", "Rail")];
+      await save(was);
+      await save([make("b", "Rail")], was);
+      const mine = [make("a", "Post, tall"), make("b", "Rail")];
+      await expect(save(mine, was)).rejects.toThrow("Someone else has just");
+      expect(await text()).toEqual(["Rail"]);
+      // The page shows it by then, so this is their answer.
+      await save(mine, [make("b", "Rail")]);
+      expect(await text()).toEqual(["Post, tall", "Rail"]);
+    });
+
     test("two lines with one id are refused", async () => {
       const { make, save, read } = await start();
       await expect(

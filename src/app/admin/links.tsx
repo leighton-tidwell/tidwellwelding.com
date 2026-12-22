@@ -69,7 +69,7 @@ const RECORDS: ReadonlySet<string> = new Set([
 
 /** What each list can be filtered by; anything else goes from the address. A
  * website request's status is free text, so any is let through here, and that
- * list drops one that no request has, except "new" and "archived". */
+ * list drops one that no unarchived request has, except "new" and "archived". */
 const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
   jobs: [...JOB_STATUSES, "archived"],
   invoices: [...INVOICE_STATUSES, "overdue", "archived"],

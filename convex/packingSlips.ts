@@ -20,6 +20,7 @@ import { nextNumber } from "./lib/documentNumbers";
 import { loadVisibleJob } from "./lib/jobs";
 import { slipLineValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { assertQuantity } from "./lib/quantity";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 /** Writing slips takes seeing them all, as reading one does. */
@@ -141,11 +142,7 @@ export const update = mutation({
     ) {
       requireDate(fields.shippedAt, "Ship date");
     }
-    for (const line of fields.lineItems ?? []) {
-      if (!Number.isFinite(line.qty) || line.qty < 0) {
-        throw new Error(`Line quantity must be zero or more, got ${line.qty}`);
-      }
-    }
+    for (const line of fields.lineItems ?? []) assertQuantity(line.qty);
     await ctx.db.patch(id, {
       ...fields,
       ...(fields.lineItems

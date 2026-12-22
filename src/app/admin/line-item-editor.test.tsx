@@ -31,6 +31,8 @@ function setup(
   const view = render(
     <LineItemEditor
       lines={lines}
+      stored={lines}
+      edited={undefined}
       onChange={onChange}
       laborRate={175}
       {...props}
@@ -51,7 +53,13 @@ function Form() {
   const [first] = useState(lines);
   return (
     <>
-      <LineItemEditor lines={lines} onChange={setLines} laborRate={175} />
+      <LineItemEditor
+        lines={lines}
+        stored={first}
+        edited={undefined}
+        onChange={setLines}
+        laborRate={175}
+      />
       <button type="button" onClick={() => setLines(first)}>
         Drop edits
       </button>
@@ -68,6 +76,9 @@ describe("lineProblem", () => {
   test.each([
     [{ qty: "-1" }, "line-k1-qty"],
     [{ qty: "two" }, "line-k1-qty"],
+    [{ qty: "" }, "line-k1-qty"],
+    [{ qty: "1e999" }, "line-k1-qty"],
+    [{ qty: "7", description: "", rate: "" }, "line-k1-desc"],
     [{ description: " " }, "line-k1-desc"],
     [{ rate: "95.00.1" }, "line-k1-rate"],
   ])("%o points at the box to fix", (over, id) => {
@@ -80,9 +91,9 @@ describe("lineProblem", () => {
   });
 
   test("the problem shows in the box itself once a save was tried", () => {
-    setup([LINE({ qty: "-1" })], { reveal: 1 });
+    setup([LINE({ qty: "2 ea" })], { reveal: 1 });
     expect(row(0).getByLabelText("Qty")).toHaveAccessibleDescription(
-      "Enter a quantity of zero or more.",
+      "Use numbers only, without commas or units, such as 1000 or 2.5.",
     );
   });
 });
@@ -162,8 +173,11 @@ describe("LineItemEditor — adding and removing work", () => {
     );
   });
 
-  test("the only line has no Remove, so the invoice is never empty", () => {
-    setup([LINE()]);
+  test("the only line can be removed, unless nobody has filled it in", () => {
+    const { view } = setup([LINE()]);
+    expect(row(0).getByRole("button", { name: /remove/i })).toBeVisible();
+    view.unmount();
+    setup([LINE({ description: "", rate: "" })]);
     expect(row(0).queryByRole("button", { name: /remove/i })).toBeNull();
   });
 });

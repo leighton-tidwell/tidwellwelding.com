@@ -157,3 +157,30 @@ test("Cancel does not ask once a job's typing is undone", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByLabelText(/^Title/)).toBeNull();
 });
+
+test("a slow save is not taken for somebody else's, and theirs is named", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  const user = userEvent.setup();
+  const { rerender } = render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  const title = screen.getByLabelText(/^Title/);
+  await user.type(title, " two");
+  await user.click(screen.getByRole("button", { name: "Save job" }));
+  await user.type(title, " more");
+  jobIs({ title: "Gate two" });
+  rerender(detail());
+  await act(async () => saved());
+  expect(title).toHaveValue("Gate two more");
+  expect(screen.queryByText(/changed while you were editing/)).toBeNull();
+
+  jobIs({ title: "Fence" });
+  rerender(detail());
+  expect(
+    screen.getByText(/^Someone else changed Title to Fence/).parentElement,
+  ).toHaveRole("status");
+  h.answer = async () => {};
+});

@@ -13,6 +13,7 @@ import {
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import { ClosedNotice, useReopened } from "./archive";
+import { ClashNote } from "./clashes";
 import {
   CustomerFields,
   contactCheck,
@@ -554,7 +555,7 @@ function DetailsCard({
     phone: formatPhone(customer.phone ?? ""),
     notes: customer.notes ?? "",
   };
-  const { form, set: setBox, save: saveBoxes } = useBoxes(stored);
+  const { form, set: setBox, save: saveBoxes, clashes } = useBoxes(stored);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
   const [said, setSaid] = useState("");
@@ -562,6 +563,7 @@ function DetailsCard({
     setBox(key, value);
     // "Details saved." is no longer true of what is in the boxes.
     setSaid("");
+    setTurned(false);
   };
   const company = customer.kind === "company";
   const nameProblem =
@@ -570,6 +572,7 @@ function DetailsCard({
   const save = async () => {
     if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
+    setTurned(false);
     await run(async () => {
       const all = await saveBoxes((edits) =>
         update({ token, id: customer._id, ...edits }),
@@ -585,12 +588,17 @@ function DetailsCard({
   const [button, setButton] = useState({ active, id: 0 });
   // Not `busy`: that can end in the same draw as the new status comes in.
   const [own, setOwn] = useState(false);
+  // Said under the button too, for the eyes: the notice may be out of view.
+  // Not a live region, because the notice is read out already.
+  const [turned, setTurned] = useState(false);
   if (button.active !== active) {
     setButton({ active, id: own ? button.id : button.id + 1 });
     setOwn(false);
+    setTurned(own);
   }
   const changeStatus = async () => {
     setSaid("");
+    setTurned(false);
     // The notice over the page says when it is done.
     await run(async () => {
       setOwn(true);
@@ -677,9 +685,27 @@ function DetailsCard({
           {active ? "Archive" : "Restore"}
         </Button>
       </div>
+      {turned ? (
+        <p className="admin-note">
+          This customer is {active ? "restored" : "archived"}.
+        </p>
+      ) : null}
       <p className="admin-note" role="status">
         {said}
       </p>
+      <div role="status">
+        <ClashNote
+          clashes={clashes}
+          stored={stored}
+          names={{
+            name: company ? "Company name" : "Name",
+            address: company ? "Company address" : "Address",
+            email: company ? "Main email" : "Email",
+            phone: company ? "Main phone" : "Phone",
+            notes: "Notes",
+          }}
+        />
+      </div>
       <FormError text={error} />
     </form>
   );
@@ -946,21 +972,20 @@ function ContactEditor({
 }) {
   const update = useMutation(api.customers.updateContact);
   const setBilling = useMutation(api.customers.setBillingContact);
+  const stored = {
+    name: contact.name,
+    title: contact.title ?? "",
+    email: contact.email ?? "",
+    phone: formatPhone(contact.phone ?? ""),
+    billing: customer.billingContactId === contact._id,
+  };
   const {
     form,
     set,
     save: saveBoxes,
     leaveForm,
-  } = useBoxes(
-    {
-      name: contact.name,
-      title: contact.title ?? "",
-      email: contact.email ?? "",
-      phone: formatPhone(contact.phone ?? ""),
-      billing: customer.billingContactId === contact._id,
-    },
-    CONTACT_EDIT,
-  );
+    clashes,
+  } = useBoxes(stored, CONTACT_EDIT);
   const { billing, ...person } = form;
   const { busy, error, run } = useWork();
   const [said, setSaid] = useState("");
@@ -1039,6 +1064,19 @@ function ContactEditor({
       <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
+      <div role="status">
+        <ClashNote
+          clashes={clashes}
+          stored={stored}
+          names={{
+            name: "Name",
+            title: "Title",
+            email: "Email",
+            phone: "Phone",
+            billing: "Send invoices to this person",
+          }}
+        />
+      </div>
       <FormError text={error} />
     </form>
   );

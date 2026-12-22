@@ -59,8 +59,8 @@ export function RequestList({
     return [...tally.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [live]);
 
-  // The address can ask for a status that no request has. That is no filter,
-  // except for "new" and "archived": those always have a chip.
+  // The address can ask for a status that no unarchived request has. That is no
+  // filter, except for "new" and "archived": those always have a chip.
   const known =
     requests === undefined ||
     ["", "new", "archived"].includes(asked) ||

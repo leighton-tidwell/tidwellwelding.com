@@ -488,7 +488,7 @@ describe("signing out", () => {
       press("Jobs");
       press("Time");
       expect(
-        await screen.findByText(/^Check your connection, and/, undefined, {
+        await screen.findByText(/^Not saved yet/, undefined, {
           timeout: 3_000,
         }),
       ).toBeTruthy();
@@ -497,7 +497,7 @@ describe("signing out", () => {
       server.never = true;
       locationFails();
       await waitFor(() =>
-        expect(screen.queryByText(/^Check your connection, and/)).toBeNull(),
+        expect(screen.queryByText(/^Not saved yet/)).toBeNull(),
       );
     });
 

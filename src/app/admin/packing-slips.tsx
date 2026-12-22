@@ -8,8 +8,10 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { dayProblem } from "../../../convex/lib/dates";
 import { withIds } from "../../../convex/lib/mergeLines";
+import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import { RecordForms, RecordHeader } from "./archive";
+import { ClashNote, useLineNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
@@ -35,7 +37,7 @@ import {
   TitleBlock,
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
-import { useStaleEdits, without } from "./use-boxes";
+import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { useWork } from "./use-work";
 
 type SlipLine = {
@@ -47,10 +49,10 @@ type SlipLine = {
 };
 
 const qtyId = (line: SlipLine) => `slip-qty-${line.id}`;
+const wordsId = (line: SlipLine) => `slip-words-${line.id}`;
 
-/** A row with neither a part number nor words is a blank, and is not saved. */
-const isBlankLine = (line: SlipLine) =>
-  line.partNumber.trim() === "" && line.description.trim() === "";
+const hasWords = (line: SlipLine) =>
+  line.partNumber.trim() !== "" || line.description.trim() !== "";
 
 const emptySlipLine = (id: string): SlipLine => ({
   id,
@@ -59,6 +61,13 @@ const emptySlipLine = (id: string): SlipLine => ({
   qty: "",
   unit: "ea",
 });
+
+/** A row nobody has filled in is a blank, and is not saved. One with only a
+ * quantity or a unit is not blank: Save asks what it is for. */
+const isBlankLine = (line: SlipLine) =>
+  !hasWords(line) &&
+  line.qty.trim() === "" &&
+  ["", emptySlipLine("").unit].includes(line.unit.trim());
 
 type Form = {
   shipToName: string;
@@ -73,6 +82,20 @@ type Form = {
   lines: SlipLine[];
 };
 type Boxes = Omit<Form, "lines">;
+
+const BOX_NAMES: Record<string, string> = {
+  shipToName: "Company or person",
+  shipToAddress: "Delivery address",
+  shipDate: "Ship date",
+  customerPo: "Customer PO #",
+  jobProject: "Job",
+  shippedVia: "Shipped via",
+  tracking: "Tracking or freight bill #",
+  packages: "Total packages",
+  notes: "Notes",
+} satisfies Record<keyof Boxes, string>;
+
+const NO_LINES: SlipLine[] = [];
 
 /** What was typed and is not saved yet, without the boxes left alone. */
 type Edits = Partial<Boxes> & { lines?: EditedLines<SlipLine> };
@@ -98,18 +121,29 @@ function formFrom(slip: Doc<"packingSlips">): Form {
   };
 }
 
-/** Whether a line is saved. A blank one is not, unless it is `stored` as one,
- * as a slip made from an invoice can have: that one stays until somebody
- * removes it. */
-const isSaved = (stored: SlipLine[]) => (line: SlipLine) =>
-  !isBlankLine(line) ||
-  stored.some((one) => one.id === line.id && isBlankLine(one));
+/** Whether a line is `stored` without words, as a slip made from an invoice can
+ * have. That one stays as it is until somebody removes it. */
+const isStoredBare = (line: SlipLine, stored: SlipLine[]) =>
+  stored.some((one) => one.id === line.id && !hasWords(one));
 
-function qtyProblem(line: SlipLine, stored: SlipLine[]): string | null {
-  const qty = Number(line.qty);
-  return !isSaved(stored)(line) || (Number.isFinite(qty) && qty >= 0)
+/** Whether a line is saved. A blank one is not. */
+const isSaved = (stored: SlipLine[]) => (line: SlipLine) =>
+  !isBlankLine(line) || isStoredBare(line, stored);
+
+/** Why this line cannot be saved, and the id of the box to fix, or null. */
+function lineProblem(
+  line: SlipLine,
+  stored: SlipLine[],
+): { id: string; problem: string } | null {
+  if (!isSaved(stored)(line)) return null;
+  const problem = quantityProblem(line.qty);
+  if (problem) return { id: qtyId(line), problem };
+  return hasWords(line) || isStoredBare(line, stored)
     ? null
-    : "Enter a quantity of zero or more.";
+    : {
+        id: wordsId(line),
+        problem: "Say what this line is for, or remove the line.",
+      };
 }
 
 /** The lines as they are saved. */
@@ -118,14 +152,14 @@ const savedLines = (lines: SlipLine[], stored: SlipLine[]) =>
     id: line.id,
     partNumber: line.partNumber.trim(),
     description: line.description.trim(),
-    qty: Number(line.qty) || 0,
+    qty: quantityOf(line.qty),
     unit: line.unit.trim(),
   }));
 
 const sameLines = (a: SlipLine[], stored: SlipLine[]) =>
   a === stored ||
   // A number that can't be used counts as 0, so it could pass for a saved 0.
-  (a.every((line) => !qtyProblem(line, stored)) &&
+  (a.every((line) => !lineProblem(line, stored)) &&
     JSON.stringify(savedLines(a, stored)) ===
       JSON.stringify(savedLines(stored, stored)));
 
@@ -356,16 +390,20 @@ export function PackingSlipEditor({
   const ready = () =>
     dates.ready([
       { id: "slip-ship-date", problem: shipDateProblem },
-      ...(form?.lines ?? []).map((line) => ({
-        id: qtyId(line),
-        problem: qtyProblem(line, stored?.lines ?? []),
-      })),
+      ...(form?.lines ?? []).flatMap(
+        (line) => lineProblem(line, stored?.lines ?? []) ?? [],
+      ),
     ]);
 
   const { lines: typedLines, ...typedBoxes } = typed;
   const { lines: storedLines, ...storedBoxes } = stored ?? {};
   useStaleEdits(typedBoxes, storedBoxes, sending, (stale) =>
     setTyped((now) => without(now, stale)),
+  );
+  const { clashes, sends } = useClashes<Record<string, string>>(
+    typedBoxes,
+    storedBoxes,
+    sending,
   );
   useFreshLines<SlipLine>(storedLines, sending, (next) =>
     setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
@@ -399,6 +437,12 @@ export function PackingSlipEditor({
       lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
   const { remove, list, note } = useRemovedLines(form?.lines ?? [], changeAll);
+  const news = useLineNews<SlipLine>({
+    lines: form?.lines ?? NO_LINES,
+    stored: storedLines,
+    edited: archived ? undefined : typedLines,
+    list,
+  });
 
   const save = useCallback(async () => {
     if (!form || !stored) return;
@@ -422,13 +466,24 @@ export function PackingSlipEditor({
     if (Object.keys(patch).length === 0) return;
     const sent = isSaved(stored.lines);
     await sendEdits(async () => {
+      sends(boxes, "shipDate");
       await update({ token, id, ...patch });
       setTyped((now) => ({
         ...changedSince(now, typed),
         lines: linesAfterSave(now.lines, typed.lines, form.lines, sent),
       }));
     });
-  }, [sendEdits, form, stored, typed, update, token, id, shipDateChanged]);
+  }, [
+    sendEdits,
+    sends,
+    form,
+    stored,
+    typed,
+    update,
+    token,
+    id,
+    shipDateChanged,
+  ]);
 
   const download = useCallback(async () => {
     if (!saved && canEdit && !archived) await save();
@@ -479,10 +534,7 @@ export function PackingSlipEditor({
           { label: "Customer PO #", value: form.customerPo.trim() || "None" },
           {
             label: "Lines",
-            value: countOf(
-              form.lines.filter((line) => !isBlankLine(line)).length,
-              "line",
-            ),
+            value: countOf(form.lines.filter(hasWords).length, "line"),
           },
           { label: "Packages", value: form.packages.trim() || "None" },
         ]}
@@ -538,70 +590,81 @@ export function PackingSlipEditor({
 
               <div className="admin-card">
                 <h2 className="admin-card__title">What shipped</h2>
-                <div className="admin-lines" ref={list}>
-                  {form.lines.map((line, index) => (
-                    // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
-                    <div
-                      key={line.id}
-                      role="group"
-                      tabIndex={-1}
-                      aria-label={`Line item ${index + 1}`}
-                      className="admin-line"
-                    >
-                      <div className="admin-line-grid admin-line-grid--slip">
-                        <Input
-                          label="Part / stock #"
-                          className="admin-slip-part"
-                          value={line.partNumber}
-                          onChange={(value) =>
-                            setLine(line.id, { partNumber: value })
-                          }
-                        />
-                        <Input
-                          label="Description"
-                          className="admin-slip-desc"
-                          value={line.description}
-                          onChange={(value) =>
-                            setLine(line.id, { description: value })
-                          }
-                        />
-                        <Input
-                          label="Qty"
-                          id={qtyId(line)}
-                          error={
-                            dates.attempt > 0
-                              ? (qtyProblem(line, stored.lines) ?? undefined)
-                              : undefined
-                          }
-                          className="admin-slip-qty"
-                          value={line.qty}
-                          inputMode="decimal"
-                          onChange={(value) => setLine(line.id, { qty: value })}
-                        />
-                        <Input
-                          label="Unit"
-                          className="admin-slip-uom"
-                          value={line.unit}
-                          onChange={(value) =>
-                            setLine(line.id, { unit: value })
-                          }
-                        />
+                <div className="admin-lines" ref={list} {...news.holder}>
+                  {form.lines.map((line, index) => {
+                    const problem =
+                      dates.attempt > 0
+                        ? lineProblem(line, stored.lines)
+                        : null;
+                    const errorIn = (box: string) =>
+                      problem?.id === box ? problem.problem : undefined;
+                    return (
+                      // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
+                      <div
+                        key={line.id}
+                        role="group"
+                        tabIndex={-1}
+                        aria-label={`Line item ${index + 1}`}
+                        aria-describedby={news.describedBy(line.id)}
+                        className="admin-line"
+                      >
+                        <div className="admin-line-grid admin-line-grid--slip">
+                          <Input
+                            label="Part / stock #"
+                            className="admin-slip-part"
+                            value={line.partNumber}
+                            onChange={(value) =>
+                              setLine(line.id, { partNumber: value })
+                            }
+                          />
+                          <Input
+                            label="Description"
+                            id={wordsId(line)}
+                            error={errorIn(wordsId(line))}
+                            className="admin-slip-desc"
+                            value={line.description}
+                            onChange={(value) =>
+                              setLine(line.id, { description: value })
+                            }
+                          />
+                          <Input
+                            label="Qty"
+                            id={qtyId(line)}
+                            error={errorIn(qtyId(line))}
+                            className="admin-slip-qty"
+                            value={line.qty}
+                            inputMode="decimal"
+                            onChange={(value) =>
+                              setLine(line.id, { qty: value })
+                            }
+                          />
+                          <Input
+                            label="Unit"
+                            className="admin-slip-uom"
+                            value={line.unit}
+                            onChange={(value) =>
+                              setLine(line.id, { unit: value })
+                            }
+                          />
+                        </div>
+                        <div className="admin-line-foot">
+                          {form.lines.length > 1 || !isBlankLine(line) ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              harmless
+                              onClick={() => remove(line, index)}
+                              ariaLabel={`Remove line ${index + 1}`}
+                            >
+                              <Icon name="x" /> Remove
+                            </Button>
+                          ) : null}
+                        </div>
+                        {news.under(line.id)}
                       </div>
-                      <div className="admin-line-foot">
-                        {form.lines.length > 1 ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            harmless
-                            onClick={() => remove(line, index)}
-                            ariaLabel={`Remove line ${index + 1}`}
-                          >
-                            <Icon name="x" /> Remove
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  {news.status}
                   {note}
                   {archived || !canEdit ? null : (
                     <span>
@@ -681,6 +744,15 @@ export function PackingSlipEditor({
                     ? "All changes are saved"
                     : null}
               </span>
+              <div role="status">
+                {archived ? null : (
+                  <ClashNote<Record<string, string>>
+                    clashes={clashes}
+                    stored={storedBoxes}
+                    names={BOX_NAMES}
+                  />
+                )}
+              </div>
               {error ? (
                 <p className="admin-gate__error" role="alert">
                   {error}

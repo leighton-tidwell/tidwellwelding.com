@@ -49,9 +49,10 @@ The structure:
   say in their hint that the date prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
-  list, and each step must not be saved. A line with a price needs a
-  description, and a quantity cannot be negative; the box says so when Save or
-  Download is pressed.
+  list, and each step must not be saved. A line with anything
+  filled in needs a description, and its quantity must be 0 or a plain number from
+  0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
+  the box says so when Save or Download is pressed.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `show` is the filter picked in a list, and `week` is the
@@ -62,7 +63,8 @@ The structure:
   account can't open shows its opening screen instead, and says so. Parts its
   screen does not use, such as a filter it does not have, go from the address.
   A quote request's status is free text, so that list waits for its requests and
-  then drops a status that none of them has, except "new" and "archived". The
+  then drops a status that no unarchived request has, except "new" and
+  "archived". The
   parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
@@ -86,6 +88,8 @@ The structure:
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
+  If somebody else approves the week first, an open correction closes and the page
+  says that it was not saved.
   Typing that is undone is not unsaved. If the only thing at risk is a save the
   server has not answered yet, the question says it is still being sent. If more
   was typed since, or another form is not saved, it says that part is lost. A save
@@ -97,9 +101,8 @@ The structure:
   so it does not ask. A quote request has none to lose. Archiving a customer
   does not ask and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
-  every screen says "Not saved yet" and to keep the page open, until the server
-  has it. On a screen under 500 pixels high only those three words show; a
-  screen reader still gets the rest. Sending an invite or a sign-in link is not counted. The Time screen
+  every screen says "Not saved yet. Keep this page open." until the server has
+  it. Sending an invite or a sign-in link is not counted. The Time screen
   has its own words for a punch, and says only "Adding your location." while a
   location is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
@@ -107,7 +110,9 @@ The structure:
   someone else closes it while you type in it, the notice takes the focus and
   the page shows what was saved. What was typed is kept out of sight until the
   record is open again, and the notice says so. A status picked but not updated
-  is dropped, and it says that too. It also says when the record can be changed
+  is dropped when the record is archived, and it says that too. On an invoice
+  voided meanwhile it stays in the Status box, and Update status still applies
+  it. The notice also says when the record can be changed
   again. An archived customer has the same notice, but stays editable, with the
   typing in its boxes.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
@@ -144,21 +149,31 @@ The structure:
 - **After a save** the boxes of a job, quote, invoice, packing slip, customer or
   contact show what is stored, except one typed in while it ran. A save sends
   only what was changed (`changedSince`, `useBoxes`), so a page left open shows
-  somebody else's later change and does not save over it. Lines are compared box
+  somebody else's later change and does not save over it. The exception is a tab
+  opened before an update. It sends all its lines, and boxes it did not change,
+  so it can save over what somebody else changed or added since. A line it
+  matches keeps its id. Lines are compared box
   by box (`edited-lines.ts`, `convex/lib/mergeLines.ts`): the browser sends its
   lines and those it started from, and the server puts the difference into the
   lines stored by then. Two people can change different lines, or different boxes
-  of one line. In the same box, the last save wins. A box put back to what is
+  of one line. In the same box the last save wins, but the
+  form says first that somebody else changed it, and to what (`clashes.tsx`,
+  `useClashes`). The same goes for a line they removed: saving puts it back,
+  unless Remove is pressed. If a save was sent before its page could show such a
+  change to a line, the server refuses it, and the note is there for the next
+  try. When somebody else adds or removes lines the page says so, and if the
+  line with the focus went, the line now in its place takes it. A box put back to what is
   stored is no longer an edit, and neither is one that only reads differently,
-  such as 10 for 10.00. Lines sent without ids, by a tab opened before an
-  update, keep the ids of the stored lines they match. A job or contact form
+  such as 10 for 10.00. A job or contact form
   stays open after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left. A line that is back already, such as when the
-  edits were dropped, is not offered. A line comes back with what is stored by
-  then, plus what was typed in it. The empty line of a document with no lines
-  is only on the screen, and is stored once something is typed in it.
+  edits were dropped, is not offered. A line comes back as it is stored by
+  then, plus what was typed in it. One that is no longer stored comes back as it
+  was when removed. The empty line of a document with no lines is only on the
+  screen. It is stored once it has words or a price, or on a packing slip a part
+  number or words.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

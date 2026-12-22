@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { Input, ReadOnlyField, ReadOnlyFields } from "@/components/ds";
@@ -37,11 +38,20 @@ export type DateCheck = {
  */
 export function useDateGate() {
   const [attempt, setAttempt] = useState(0);
+  const firstWrong = useRef<string | null>(null);
+  // The problem is drawn by now, and it is under the box: a focus alone would
+  // leave it behind the bar at the bottom of a phone.
+  useEffect(() => {
+    if (attempt === 0 || !firstWrong.current) return;
+    const box = document.getElementById(firstWrong.current);
+    (box?.closest(".tsws-field") ?? box)?.scrollIntoView({ block: "nearest" });
+  }, [attempt]);
   const ready = useCallback((boxes: DateCheck[]) => {
     const first = boxes.find(
       (box) => box.problem !== null || isUnfinished(box.id),
     );
     if (!first) return true;
+    firstWrong.current = first.id;
     setAttempt((n) => n + 1);
     document.getElementById(first.id)?.focus();
     return false;

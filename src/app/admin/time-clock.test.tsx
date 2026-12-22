@@ -432,13 +432,13 @@ test("time moved off a job by coming off its crew reads as a move, not a closed 
   ).toBeInTheDocument();
 });
 
+const HR_APPROVES = {
+  ...HR,
+  permissions: [...HR.permissions, "time.approve.team"],
+} as Me;
+
 describe("closing a forgotten shift", () => {
   const open = { ...worked, endedAt: undefined };
-  const HR_APPROVES = {
-    ...HR,
-    permissions: [...HR.permissions, "time.approve.team"],
-  } as Me;
-
   test("the end starts blank, so a guess can't be saved by mistake", async () => {
     server.queries["timeClock:week"] = week({
       shifts: [
@@ -512,6 +512,46 @@ describe("closing a forgotten shift", () => {
       server.hold = undefined;
     },
   );
+});
+
+test("no form opens while the week is being approved, and the page says why", async () => {
+  vi.setSystemTime(WEEK + 8 * 24 * HOUR);
+  const user = await openEli(HR_APPROVES);
+  await user.click(screen.getByRole("button", { name: "Previous week" }));
+  await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+  let answer = () => {};
+  server.hold = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await user.click(screen.getByRole("button", { name: "Approve week" }));
+  expect(screen.getByText("Approving the week…")).toHaveRole("status");
+  await user.click(screen.getByRole("button", { name: /Add hours/ }));
+  expect(screen.queryByLabelText(/^Reason/)).toBeNull();
+  answer();
+  expect(await screen.findByText("Week approved.")).toHaveRole("status");
+  server.hold = undefined;
+});
+
+test("a correction still open when somebody else approves the week is said to be lost", async () => {
+  const page = () => (
+    <>
+      <TimeClock token="t" me={HR} />
+      <Questions />
+    </>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+  await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+  await user.type(screen.getByLabelText(/^Reason for/), "Left early");
+  server.queries["timeClock:week"] = week({ approval: { status: "approved" } });
+  rerender(page());
+  expect(screen.getByText(/^Someone else approved this week/)).toHaveRole(
+    "status",
+  );
+  expect(screen.queryByLabelText(/^Reason for/)).toBeNull();
+  expect(screen.getByText("Approved and locked").parentElement).toHaveFocus();
+  expect(hasUnsaved()).toBe(false);
 });
 
 test("Next week stays in reach of the keyboard on this week, and does nothing", async () => {
