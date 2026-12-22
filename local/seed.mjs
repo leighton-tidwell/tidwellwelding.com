@@ -416,6 +416,16 @@ const SHOP = { ok: true, lat: 32.4421, lng: -97.7942, accuracyM: 9 };
 const JOBSITE = { ok: true, lat: 32.3768, lng: -97.7302, accuracyM: 24 };
 const DENIED = { ok: false, reason: "Location permission denied" };
 
+// Before any week is approved: a rate can't change a week already approved.
+await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
+  mutation("timeClock:setPayRate", {
+    token: hrToken,
+    userId: staffIds[email],
+    centsPerHour: dollars * 100,
+    effectiveFrom: now - daysAgo * DAY,
+  }),
+);
+
 for (const week of PAST_WEEKS) {
   const userId = staffIds[week.email];
   const start = weekAgo(week.weeksAgo);
@@ -518,15 +528,6 @@ await mutation("timeClock:recordShift", {
   userId: staffIds["trainee@tidwellwelding.test"],
   entries: [{ kind: "shop", startedAt: now - 13 * HOUR }],
 });
-
-await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
-  mutation("timeClock:setPayRate", {
-    token: hrToken,
-    userId: staffIds[email],
-    centsPerHour: dollars * 100,
-    effectiveFrom: now - daysAgo * DAY,
-  }),
-);
 
 // Billed quotes and billed slips each add an invoice.
 const jobQuotes = JOBS.flatMap((j) => j.quotes ?? []);
