@@ -185,7 +185,7 @@ test("a saved slip left open shows a later change, and does not save over it", a
   );
 });
 
-test("a line added to a slip and saved blank stays, with the focus in it", async () => {
+test("a blank line on a slip keeps the focus through a save, beside a line somebody else adds", async () => {
   const { rerender } = open(null, {});
   fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
   const parts = () => screen.getAllByLabelText(/^Part/);
@@ -199,8 +199,23 @@ test("a line added to a slip and saved blank stays, with the focus in it", async
   await save();
   const sent = h.update.mock.lastCall?.[0] as { lineItems: object[] };
   expect(sent.lineItems).toMatchObject([{ partNumber: "P-1" }]);
-  h.slip = { ...SLIP, invoice: null, lineItems: sent.lineItems };
+  const theirs = {
+    id: "x",
+    partNumber: "P-9",
+    description: "",
+    qty: 1,
+    unit: "ea",
+  };
+  h.slip = {
+    ...SLIP,
+    invoice: null,
+    lineItems: [...sent.lineItems, theirs],
+  };
   rerender(editor({}));
-  expect(parts()).toHaveLength(2);
+  expect(parts().map((box) => (box as HTMLInputElement).value)).toEqual([
+    "P-1",
+    "",
+    "P-9",
+  ]);
   expect(blank).toHaveFocus();
 });
