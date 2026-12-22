@@ -9,7 +9,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Questions } from "./ask";
-import { hasUnsaved, useUnsavedChanges } from "./unsaved-changes";
+import {
+  hasUnsaved,
+  signOutSafely,
+  trackPunch,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useScreens } from "./use-screens";
 import { useWork } from "./use-work";
 
@@ -119,6 +124,34 @@ test("Back goes to the last screen, unless there are edits to keep", async () =>
   answer("Leave without saving");
   await shows({ name: "customers" });
   expect(window.history.state.adminView).toEqual({ name: "customers" });
+
+  // One yes is for one move: edits made after it are asked about again.
+  act(() => form.result.current.markEdited());
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Keep editing");
+  expect(result.current.view).toEqual({ name: "customers" });
+});
+
+test("Sign out asks about a punch and then about edits, and leaves after both", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  let saved = () => {};
+  const punch = trackPunch(
+    () =>
+      new Promise<void>((resolve) => {
+        saved = resolve;
+      }),
+  );
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).not.toHaveBeenCalled();
+  answer("Leave without saving");
+  expect(leave).toHaveBeenCalledTimes(1);
+  saved();
+  await punch;
 });
 
 test("a reload keeps the screen, but only for the person who opened it", () => {
