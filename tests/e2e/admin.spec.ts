@@ -794,7 +794,10 @@ test.describe("jobs", () => {
     const makeQuote = page.getByRole("button", { name: "Make quote" });
     await expect(makeQuote).toBeDisabled({ timeout: 15_000 });
     await page.getByRole("button", { name: "Save as customer" }).click();
-    await makeQuote.click();
+    await expect(makeQuote).toBeEnabled({ timeout: 15_000 });
+    // By keyboard: "Make quote" slides under the pointer here, and a second
+    // click this fast is what the double-click guard drops.
+    await makeQuote.press("Enter");
 
     // Two people for an hour and a half is three hours of labor. The website's
     // own range sits beside the form, and stays off the customer's PDF.
