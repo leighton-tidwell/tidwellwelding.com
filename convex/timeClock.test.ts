@@ -1705,6 +1705,42 @@ describe("time on a job", () => {
     expect(after.edits).toHaveLength(1);
   });
 
+  test.each(["end", "job"] as const)(
+    "a correction is refused when only the %s changed since it was opened",
+    async (changed) => {
+      const t = setup();
+      const { eli, hr, owner } = await crew(t);
+      const jobId = await jobWith(t, [eli]);
+      await t.mutation(api.timeClock.clockIn, { token: eli.token });
+      at(WEEK + 11 * HOUR);
+      await t.mutation(api.timeClock.clockOut, { token: eli.token });
+      const entry = first((await sheetOf(t, hr, eli)).entries);
+      const opened = await shown(t, entry._id);
+      const endedAt = WEEK + 11 * HOUR;
+      await t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...opened,
+        startedAt: entry.startedAt,
+        endedAt: changed === "end" ? WEEK + 10 * HOUR : endedAt,
+        work: changed === "job" ? { kind: "job", jobId } : undefined,
+        reason: "Checked with Eli",
+      });
+      const stale = { token: owner.token, ...opened, reason: "Not worked" };
+      await refused(
+        t.mutation(api.timeClock.editEntry, {
+          ...stale,
+          startedAt: entry.startedAt,
+          endedAt,
+        }),
+        "Someone else changed this time",
+      );
+      await refused(
+        t.mutation(api.timeClock.removeEntry, stale),
+        "Someone else changed this time",
+      );
+    },
+  );
+
   test("a reason has to say something, in 500 characters or fewer", async () => {
     const t = setup();
     const { eli, hr } = await crew(t);

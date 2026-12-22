@@ -178,12 +178,28 @@ describe("correcting someone's time", () => {
   });
 
   test("a form left open sends the time as it was when it opened", async () => {
-    const user = await openEli();
-    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
-    // Someone else saves an earlier start; typing draws the new week.
+    const onJob = {
+      ...worked,
+      kind: "job",
+      jobId: "job",
+      job: { _id: "job", number: "J-0001", title: "Stairs" },
+    };
+    server.queries["timeClock:week"] = week({ entries: [onJob] });
+    const user = userEvent.setup();
+    const { rerender } = render(<TimeClock token="t" me={HR} />);
+    await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+    await user.click(screen.getByRole("button", { name: /^Edit J-0001/ }));
+    // Someone else moves it to shop time, earlier, while the form is open.
     server.queries["timeClock:week"] = week({
-      entries: [{ ...worked, startedAt: WEEK + 6.5 * HOUR }],
+      entries: [
+        {
+          ...worked,
+          startedAt: WEEK + 6.5 * HOUR,
+          endedAt: WEEK + 11 * HOUR,
+        },
+      ],
     });
+    rerender(<TimeClock token="t" me={{ ...HR }} />);
     await user.type(
       screen.getByLabelText(/Reason for the change/),
       "Left early",
@@ -192,7 +208,13 @@ describe("correcting someone's time", () => {
     expect(server.calls).toMatchObject([
       {
         name: "timeClock:editEntry",
-        args: { seen: { startedAt: worked.startedAt } },
+        args: {
+          seen: {
+            startedAt: worked.startedAt,
+            endedAt: worked.endedAt,
+            jobId: "job",
+          },
+        },
       },
     ]);
   });
