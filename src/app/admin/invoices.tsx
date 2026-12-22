@@ -165,7 +165,7 @@ export function InvoiceList({
                   <div className="admin-list__head" aria-hidden="true">
                     <span>Invoice</span>
                     <span>Customer</span>
-                    <span className="admin-list__num">Balance</span>
+                    <span className="admin-list__num">Total</span>
                     <span>Status</span>
                   </div>
                   {shown.map((invoice) => (

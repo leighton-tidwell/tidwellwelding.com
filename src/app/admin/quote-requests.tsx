@@ -168,7 +168,7 @@ export function RequestList({
                         <Money cents={request.dollarsHigh * 100} />
                       </>
                     ) : (
-                      "None"
+                      "No estimate"
                     )}
                   </span>
                   <StatusMark status={request.status} />
