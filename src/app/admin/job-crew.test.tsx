@@ -187,12 +187,21 @@ test("a save that ends while someone types in another form leaves the focus ther
   expect(elsewhere).toHaveFocus();
 });
 
-test("a failed take off keeps the focus on its button to try again", async () => {
-  h.answer = async () => {
-    throw new Error("offline");
-  };
+test("a take off that fails keeps the focus on its button to try again", async () => {
+  let fail = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(new Error("offline"));
+    });
   render(jobPage(false));
   await userEvent.click(takeOff());
+  // A browser takes the focus off a button that is disabled.
+  expect(takeOff()).toBeEnabled();
+  expect(takeOff()).toHaveAttribute("aria-busy", "true");
+  await userEvent.click(takeOff());
+  expect(h.sent).toHaveLength(1);
+
+  fail();
   expect(await screen.findByText(/was not taken off/)).toBeInTheDocument();
   expect(takeOff()).toHaveFocus();
 });
