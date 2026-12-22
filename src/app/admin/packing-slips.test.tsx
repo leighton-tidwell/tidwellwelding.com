@@ -306,7 +306,7 @@ test("a slip says what somebody else changed in the boxes being typed in", () =>
   );
 });
 
-test("a slip's lines are nobody's change as it loads, or as its own save removes the last one", async () => {
+test("a slip says that somebody else changed its lines, but not for its own loading and saves", async () => {
   h.slip = undefined;
   const { rerender } = render(editor({}));
   const has = (...lineItems: object[]) => {
@@ -331,4 +331,8 @@ test("a slip's lines are nobody's change as it loads, or as its own save removes
     has(...sent.lineItems);
   });
   quiet();
+  has();
+  expect(screen.getByText("Someone else added or removed lines.")).toHaveRole(
+    "status",
+  );
 });
