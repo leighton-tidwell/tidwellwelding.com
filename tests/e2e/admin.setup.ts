@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
 import { ADMIN_URL } from "./admin-url";
+import { convexRun } from "./convex-run";
 
 /**
  * Provisions a disposable admin account on the local Convex backend and walks
@@ -16,22 +16,6 @@ const TEST_EMAIL = `e2e-admin-${Date.now()}@tidwellwelding.test`;
 // the run there, and this file is public.
 const TEST_PASSWORD =
   process.env.E2E_ADMIN_PASSWORD ?? "e2e-password-not-a-secret";
-
-function convexRun(fn: string, args: Record<string, unknown>): string {
-  // E2E_CONVEX_FLAGS targets a remote backend, e.g. "--preview-name pr-12".
-  const flags = process.env.E2E_CONVEX_FLAGS?.split(" ").filter(Boolean) ?? [];
-  const out = execFileSync(
-    "npx",
-    ["convex", "run", ...flags, fn, JSON.stringify(args)],
-    {
-      cwd: path.join(__dirname, "..", ".."),
-      encoding: "utf8",
-    },
-  );
-  // `convex run` prints the JSON return value on the last non-empty line.
-  const lines = out.trim().split("\n").filter(Boolean);
-  return JSON.parse(lines[lines.length - 1]!) as string;
-}
 
 setup(
   "provision an admin account through the real setup link",

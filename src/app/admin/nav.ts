@@ -1,5 +1,9 @@
 import type { IconName } from "@/components/ds/icon";
-import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
+import {
+  JOB_READ,
+  type Permission,
+  type Role,
+} from "../../../convex/lib/permissions";
 
 /**
  * Every section the console will have, in the order the nav shows them. This
@@ -14,7 +18,7 @@ import { JOB_READ, type Permission } from "../../../convex/lib/permissions";
 export type SectionId =
   | "today"
   | "jobs"
-  | "businesses"
+  | "requests"
   | "quotes"
   | "invoices"
   | "slips"
@@ -66,20 +70,20 @@ export const SECTIONS: readonly Section[] = [
     needsAny: JOB_READ,
   },
   {
-    id: "businesses",
-    label: "Businesses",
-    icon: "building",
-    group: "contacts",
-    ready: false,
-    needs: ["businesses.read"],
-  },
-  {
-    id: "quotes",
-    label: "Quotes",
+    id: "requests",
+    label: "Quote requests",
     icon: "inbox",
     group: "work",
     ready: true,
     needs: ["quotes.inbox"],
+  },
+  {
+    id: "quotes",
+    label: "Quotes",
+    icon: "file-text",
+    group: "billing",
+    ready: true,
+    needs: ["financials.read"],
   },
   {
     id: "invoices",
@@ -98,16 +102,14 @@ export const SECTIONS: readonly Section[] = [
     // The screen is mostly a creation form, so reading alone isn't enough.
     needs: ["jobs.read.all", "jobs.write"],
   },
-  // Each customer opens its business page (docs/admin-rbac-jobs.md, PR 2).
-  // Retire this slot when the Businesses list replaces it, not alongside.
   {
     id: "customers",
     label: "Customers",
     icon: "book-user",
     group: "contacts",
     ready: true,
-    // The business page leaves out invoices and totals without
-    // financials.read, so reading businesses is enough.
+    // The customer page leaves out quotes, invoices and totals without
+    // financials.read, so reading customers is enough.
     needs: ["businesses.read"],
   },
   {
@@ -162,4 +164,28 @@ export function groupSections(
     ...group,
     sections: sections.filter((section) => section.group === group.id),
   })).filter((group) => group.sections.length > 0);
+}
+
+/** The section each role's console opens on: the one that role works in most.
+ * Employees clock in, HR looks after hours, managers and developers start from
+ * the work, and the owner bills it. */
+const OPENS_ON: Record<Role, SectionId> = {
+  employee: "time",
+  manager: "jobs",
+  hr: "time",
+  owner: "invoices",
+  developer: "jobs",
+};
+
+/** Where this viewer's console opens. An override can hide a role's usual
+ * section; the first one in nav order stands in. Undefined when the account
+ * can see no section at all. */
+export function openingSection(
+  role: Role,
+  sections: readonly Section[],
+): SectionId | undefined {
+  const ids = groupSections(sections).flatMap((g) =>
+    g.sections.map((s) => s.id),
+  );
+  return ids.includes(OPENS_ON[role]) ? OPENS_ON[role] : ids[0];
 }

@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -41,106 +42,6 @@ async function signedIn(t: ReturnType<typeof convexTest>) {
     throw new Error("login failed in test setup");
   return result.token;
 }
-const LINE = {
-  qty: 1,
-  unit: "ea" as const,
-  description: "Ranch gate",
-  rateCents: 100000,
-  taxable: true,
-};
-
-describe("customers", () => {
-  test("a saved customer comes back with its details intact", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-
-    const id = await t.mutation(api.customers.create, {
-      token,
-      name: "Serrano Builds",
-      company: "Serrano Builds LLC",
-      phone: "(817) 555-0142",
-      email: "m@serrano.example",
-    });
-
-    const customer = await t.query(api.customers.get, { token, id });
-    expect(customer?.name).toBe("Serrano Builds");
-    expect(customer?.phone).toBe("(817) 555-0142");
-  });
-
-  test("customers list alphabetically so the picker is predictable", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-
-    for (const name of ["Whitfield Ops", "Boyd Equipment", "McAllen Ranch"]) {
-      await t.mutation(api.customers.create, { token, name });
-    }
-
-    const list = await t.query(api.customers.list, { token });
-    expect(list.map((c) => c.name)).toEqual([
-      "Boyd Equipment",
-      "McAllen Ranch",
-      "Whitfield Ops",
-    ]);
-  });
-
-  test("a customer requires a name", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    await expect(
-      t.mutation(api.customers.create, { token, name: "   " }),
-    ).rejects.toThrow(/name/i);
-  });
-
-  test("updating a customer changes only what was passed", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const id = await t.mutation(api.customers.create, {
-      token,
-      name: "Boyd Equipment",
-      phone: "(817) 555-0100",
-    });
-
-    await t.mutation(api.customers.update, {
-      token,
-      id,
-      phone: "(254) 555-0199",
-    });
-
-    const customer = await t.query(api.customers.get, { token, id });
-    expect(customer?.phone).toBe("(254) 555-0199");
-    expect(customer?.name).toBe("Boyd Equipment");
-  });
-});
-
-describe("customers — access control", () => {
-  test("every customer function refuses an unauthenticated caller", async () => {
-    const t = convexTestWithLimiter();
-    const bad = "not-a-real-session-token";
-
-    await expect(
-      t.mutation(api.customers.create, { token: bad, name: "Nope" }),
-    ).rejects.toThrow();
-    await expect(t.query(api.customers.list, { token: bad })).rejects.toThrow();
-  });
-
-  test("a customer cannot be read with an expired session", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const id = await t.mutation(api.customers.create, { token, name: "Boyd" });
-
-    // Age the session past its expiry.
-    await t.run(async (ctx) => {
-      const session = await ctx.db
-        .query("adminSessions")
-        .withIndex("by_token", (q) => q.eq("token", token))
-        .unique();
-      if (session)
-        await ctx.db.patch(session._id, { expiresAt: Date.now() - 1 });
-    });
-
-    await expect(t.query(api.customers.get, { token, id })).rejects.toThrow();
-  });
-});
 
 describe("invoice numbering", () => {
   test("the first invoice of the day uses the bare date, matching his format", async () => {
@@ -148,12 +49,12 @@ describe("invoice numbering", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
 
     const id = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0), // 26 Aug 2026, midday CT
     });
 
@@ -166,23 +67,23 @@ describe("invoice numbering", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
     const issuedAt = Date.UTC(2026, 7, 26, 17, 0, 0);
 
     const first = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt,
     });
     const second = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt,
     });
     const third = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt,
     });
 
@@ -199,17 +100,17 @@ describe("invoice numbering", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
 
     await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0),
     });
     const next = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt: Date.UTC(2026, 7, 27, 17, 0, 0),
     });
 
@@ -224,10 +125,13 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
 
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
     const invoice = await t.query(api.invoices.get, { token, id });
 
     expect(invoice?.status).toBe("draft");
@@ -244,13 +148,13 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
 
     const issuedAt = Date.UTC(2026, 7, 31, 15);
     const id = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt,
     });
     const invoice = await t.query(api.invoices.get, { token, id });
@@ -263,13 +167,13 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
 
     const issuedAt = Date.UTC(2026, 7, 31, 15);
     const id = await t.mutation(api.invoices.create, {
       token,
-      customerId,
+      for: { customerId },
       issuedAt,
     });
 
@@ -286,9 +190,12 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     await t.mutation(api.invoices.update, {
       token,
@@ -317,19 +224,25 @@ describe("invoices", () => {
     expect(invoice?.totals.balanceCents).toBe(478365);
   });
 
-  test("the invoice carries its customer so the editor needs one read", async () => {
+  test("the invoice carries who it goes to so the editor needs one read", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Serrano Builds",
-      phone: "(817) 555-0142",
+      customer: {
+        kind: "individual",
+        name: "Serrano Builds",
+        phone: "(817) 555-0142",
+      },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     const invoice = await t.query(api.invoices.get, { token, id });
-    expect(invoice?.customer.name).toBe("Serrano Builds");
-    expect(invoice?.customer.phone).toBe("(817) 555-0142");
+    expect(invoice?.sendTo.name).toBe("Serrano Builds");
+    expect(invoice?.sendTo.phone).toBe("(817) 555-0142");
   });
 
   test("status moves through the lifecycle the owner drives by hand", async () => {
@@ -337,9 +250,12 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
     expect((await t.query(api.invoices.get, { token, id }))?.status).toBe(
@@ -357,9 +273,12 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     await expect(
       t.mutation(api.invoices.update, {
@@ -383,9 +302,12 @@ describe("invoices", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     await expect(
       t.mutation(api.invoices.update, {
@@ -403,130 +325,6 @@ describe("invoices", () => {
       }),
     ).rejects.toThrow();
   });
-
-  test("invoices for a customer come back newest first", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const customerId = await t.mutation(api.customers.create, {
-      token,
-      name: "Boyd",
-    });
-
-    const older = await t.mutation(api.invoices.create, {
-      token,
-      customerId,
-      issuedAt: Date.UTC(2026, 7, 20, 17, 0, 0),
-    });
-    const newer = await t.mutation(api.invoices.create, {
-      token,
-      customerId,
-      issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0),
-    });
-
-    const list = await t.query(api.invoices.listForCustomer, {
-      token,
-      customerId,
-    });
-    expect(list.map((i) => i._id)).toEqual([newer, older]);
-  });
-
-  test("the customer view totals only what was actually billed, ignoring voids", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const customerId = await t.mutation(api.customers.create, {
-      token,
-      name: "Boyd",
-    });
-
-    const paid = await t.mutation(api.invoices.create, { token, customerId });
-    await t.mutation(api.invoices.update, {
-      token,
-      id: paid,
-      lineItems: [LINE],
-    });
-    await t.mutation(api.invoices.setStatus, {
-      token,
-      id: paid,
-      status: "paid",
-    });
-
-    const voided = await t.mutation(api.invoices.create, { token, customerId });
-    await t.mutation(api.invoices.update, {
-      token,
-      id: voided,
-      lineItems: [LINE],
-    });
-    await t.mutation(api.invoices.setStatus, {
-      token,
-      id: voided,
-      status: "void",
-    });
-
-    const summary = await t.query(api.customers.summary, {
-      token,
-      id: customerId,
-    });
-    // One $1,000 invoice + 8.25% tax. The voided one must not count.
-    expect(summary.billedCents).toBe(108250);
-    expect(summary.invoiceCount).toBe(2);
-  });
-
-  test("listing can be narrowed to one status", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const customerId = await t.mutation(api.customers.create, {
-      token,
-      name: "Boyd",
-    });
-
-    const draft = await t.mutation(api.invoices.create, { token, customerId });
-    const sent = await t.mutation(api.invoices.create, { token, customerId });
-    await t.mutation(api.invoices.setStatus, {
-      token,
-      id: sent,
-      status: "sent",
-    });
-    const paid = await t.mutation(api.invoices.create, { token, customerId });
-    await t.mutation(api.invoices.setStatus, {
-      token,
-      id: paid,
-      status: "paid",
-    });
-
-    const all = await t.query(api.invoices.list, { token });
-    expect(all).toHaveLength(3);
-
-    const onlySent = await t.query(api.invoices.list, {
-      token,
-      status: "sent",
-    });
-    expect(onlySent.map((row) => row._id)).toEqual([sent]);
-
-    const onlyDrafts = await t.query(api.invoices.list, {
-      token,
-      status: "draft",
-    });
-    expect(onlyDrafts.map((row) => row._id)).toEqual([draft]);
-
-    // An unused status is empty, not an error.
-    expect(await t.query(api.invoices.list, { token, status: "void" })).toEqual(
-      [],
-    );
-  });
-
-  test("deleting an invoice removes it from the list", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const customerId = await t.mutation(api.customers.create, {
-      token,
-      name: "Boyd",
-    });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
-
-    await t.mutation(api.invoices.remove, { token, id });
-
-    expect(await t.query(api.invoices.get, { token, id })).toBeNull();
-  });
 });
 
 describe("invoices — access control", () => {
@@ -535,9 +333,12 @@ describe("invoices — access control", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     const bad = "not-a-real-session-token";
     await expect(t.query(api.invoices.list, { token: bad })).rejects.toThrow();
@@ -545,16 +346,13 @@ describe("invoices — access control", () => {
       t.query(api.invoices.get, { token: bad, id }),
     ).rejects.toThrow();
     await expect(
-      t.mutation(api.invoices.create, { token: bad, customerId }),
+      t.mutation(api.invoices.create, { token: bad, for: { customerId } }),
     ).rejects.toThrow();
     await expect(
       t.mutation(api.invoices.update, { token: bad, id, notes: "hi" }),
     ).rejects.toThrow();
     await expect(
       t.mutation(api.invoices.setStatus, { token: bad, id, status: "paid" }),
-    ).rejects.toThrow();
-    await expect(
-      t.mutation(api.invoices.remove, { token: bad, id }),
     ).rejects.toThrow();
   });
 
@@ -563,9 +361,12 @@ describe("invoices — access control", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    const id = await t.mutation(api.invoices.create, { token, customerId });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
 
     await expect(
       t.mutation(api.invoices.update, {
@@ -589,12 +390,12 @@ describe("invoices — access control", () => {
     const token = await signedIn(t);
     const customerId = await t.mutation(api.customers.create, {
       token,
-      name: "Boyd",
+      customer: { kind: "individual", name: "Boyd" },
     });
-    await t.mutation(api.customers.remove, { token, id: customerId });
+    await t.run((ctx) => ctx.db.delete(customerId));
 
     await expect(
-      t.mutation(api.invoices.create, { token, customerId }),
+      t.mutation(api.invoices.create, { token, for: { customerId } }),
     ).rejects.toThrow(/customer/i);
   });
 });
@@ -613,5 +414,118 @@ describe("shop settings", () => {
     await expect(
       t.query(api.settings.getLaborRateAdmin, { token: "nope" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("invoice dates are held to the shared rules", () => {
+  /** What the server told the caller, or null when it accepted the call. */
+  async function refusal(call: Promise<unknown>): Promise<string | null> {
+    const error = await call.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    if (error === null) return null;
+    expect(error).toBeInstanceOf(ConvexError);
+    return String((error as ConvexError<string>).data);
+  }
+
+  async function invoice(t: ReturnType<typeof convexTest>, token: string) {
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    const issuedAt = Date.UTC(2026, 7, 31, 17);
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+      issuedAt,
+    });
+    return { id, customerId, issuedAt };
+  }
+
+  // Year 5: what a date box sends when someone types "0005".
+  const yearFive = new Date(Date.UTC(2000, 2, 14, 18)).setUTCFullYear(5);
+
+  test("a new invoice cannot be dated in a year nobody could mean", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { customerId } = await invoice(t, token);
+    for (const issuedAt of [yearFive, Date.UTC(2500, 0, 1, 18)]) {
+      expect(
+        await refusal(
+          t.mutation(api.invoices.create, {
+            token,
+            for: { customerId },
+            issuedAt,
+          }),
+        ),
+      ).toBe("Invoice date needs a year from 2000 to 2100.");
+    }
+  });
+
+  test("a due date in a nonsense year is refused and nothing is saved", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { id, issuedAt } = await invoice(t, token);
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: yearFive }),
+      ),
+    ).toBe("Due date needs a year from 2000 to 2100.");
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: 1e300 }),
+      ),
+    ).toBe("Due date is not a date.");
+    expect((await t.query(api.invoices.get, { token, id }))?.dueAt).toBe(
+      issuedAt,
+    );
+
+    // An invoice saved before the rules keeps its dates and can still be
+    // edited: the editor sends back the dates it was given with the real edit.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { issuedAt: yearFive, dueAt: yearFive });
+    });
+    await t.mutation(api.invoices.update, {
+      token,
+      id,
+      issuedAt: yearFive,
+      dueAt: yearFive,
+      customerPo: "Gate repair",
+    });
+    expect((await t.query(api.invoices.get, { token, id }))?.customerPo).toBe(
+      "Gate repair",
+    );
+  });
+
+  test("an invoice cannot be due before the day it is dated", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const { id, issuedAt } = await invoice(t, token);
+    const day = 24 * 60 * 60 * 1000;
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, { token, id, dueAt: issuedAt - day }),
+      ),
+    ).toBe("The due date cannot be before the invoice date.");
+    // Due on receipt, the same day, is fine.
+    await t.mutation(api.invoices.update, { token, id, dueAt: issuedAt });
+    // Moving the invoice date past the due date is the same mistake.
+    expect(
+      await refusal(
+        t.mutation(api.invoices.update, {
+          token,
+          id,
+          issuedAt: issuedAt + 30 * day,
+        }),
+      ),
+    ).toBe("The due date cannot be before the invoice date.");
+    // Moving both together is fine.
+    await t.mutation(api.invoices.update, {
+      token,
+      id,
+      issuedAt: issuedAt + 30 * day,
+      dueAt: issuedAt + 60 * day,
+    });
   });
 });

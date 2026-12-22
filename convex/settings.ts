@@ -68,7 +68,7 @@ export const setLaborRate = internalMutation({
 /**
  * Session-gated wrappers for the admin console. The rate stays invisible to the
  * public site — only a signed-in owner can read or change it, and it is used to
- * prefill hourly invoice lines.
+ * prefill hourly quote and invoice lines.
  */
 export const getLaborRateAdmin = query({
   args: { token: v.string() },

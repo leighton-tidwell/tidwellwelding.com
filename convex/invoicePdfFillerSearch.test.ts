@@ -32,6 +32,7 @@ const { renderInvoicePdf } = await import("./invoicePdf");
 
 function invoiceOf(lines: number): InvoicePdfInput {
   return {
+    kind: "invoice",
     number: "TSWS-000001",
     issuedAt: Date.UTC(2026, 7, 26, 17),
     customer: {

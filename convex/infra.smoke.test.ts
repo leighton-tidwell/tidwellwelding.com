@@ -16,7 +16,7 @@ test("convex-test plumbing: insert and read a quotes row", async () => {
 
   const createdAt = Date.now();
   const id = await t.run(async (ctx) => {
-    return ctx.db.insert("quotes", {
+    return ctx.db.insert("quoteRequests", {
       requestId: "smoke-test-request",
       name: "Smoke Test",
       phone: "555-0100",
@@ -39,7 +39,7 @@ test("convex-test plumbing: insert and read a quotes row", async () => {
 
   const byRequestId = await t.run(async (ctx) =>
     ctx.db
-      .query("quotes")
+      .query("quoteRequests")
       .withIndex("by_requestId", (q) => q.eq("requestId", "smoke-test-request"))
       .unique(),
   );

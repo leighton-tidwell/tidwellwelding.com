@@ -1,15 +1,27 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type QueryCtx, query } from "./_generated/server";
-import { estimateSchema } from "./estimate";
-import { DEFAULT_TAX_BASIS_POINTS, nextInvoiceNumber } from "./invoices";
+import {
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { ensureBusinessForCustomer } from "./lib/businesses";
-import { advanceJob, openLeadJob } from "./lib/jobs";
+import {
+  customerName,
+  insertContact,
+  insertCustomer,
+  loadCustomer,
+  optionalText,
+  setPrimaryContact,
+} from "./lib/customers";
+import { insertJob, titleFromRequest } from "./lib/jobs";
+import { estimateValidator, readEstimate } from "./lib/requestEstimate";
+import { insertShopQuote } from "./lib/shopQuotes";
 import { readLaborRate } from "./settings";
 
 /**
- * Admin-only read side of the quotes inbox.
+ * The website quote requests, as the operator works through them.
  *
  * Deliberately a separate module from quotes.ts: that file is the public
  * submit path, and keeping the operator's read queries out of it means a
@@ -19,52 +31,12 @@ import { readLaborRate } from "./settings";
  *
  * The two mutations at the bottom are the only writes here, and they exist so
  * the inbox is not a dead end: an operator can turn a request into a customer
- * and into an invoice without retyping the contact details or the AI's hours.
- * Both go through requireAccess like everything else in this file.
+ * with a job, and into a draft quote, without retyping the contact details or
+ * the AI's hours.
  */
 
-/** The AI draft as the console renders it. Stored as v.any(), so the shape is
- * enforced here at read time — a row written by an older estimator, or one
- * whose draft was truncated, comes back as null instead of crashing the page. */
-const estimateValidator = v.object({
-  title: v.string(),
-  summary: v.string(),
-  lineItems: v.array(
-    v.object({ task: v.string(), crew: v.number(), hours: v.number() }),
-  ),
-  hoursLow: v.number(),
-  hoursHigh: v.number(),
-  dollarsLow: v.number(),
-  dollarsHigh: v.number(),
-  confidence: v.union(v.literal("high"), v.literal("medium"), v.literal("low")),
-  questions: v.array(v.string()),
-});
-
-/** snake_case on the wire from the model, camelCase everywhere in the app. */
-function readEstimate(raw: unknown): typeof estimateValidator.type | null {
-  if (raw === undefined || raw === null) return null;
-  const parsed = estimateSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const e = parsed.data;
-  return {
-    title: e.title,
-    summary: e.summary,
-    lineItems: e.line_items.map((line) => ({
-      task: line.task,
-      crew: line.crew,
-      hours: line.hours,
-    })),
-    hoursLow: e.hours_low,
-    hoursHigh: e.hours_high,
-    dollarsLow: e.dollars_low,
-    dollarsHigh: e.dollars_high,
-    confidence: e.confidence,
-    questions: e.questions,
-  };
-}
-
 const summaryValidator = v.object({
-  _id: v.id("quotes"),
+  _id: v.id("quoteRequests"),
   requestId: v.string(),
   name: v.string(),
   company: v.optional(v.string()),
@@ -80,9 +52,9 @@ const summaryValidator = v.object({
   /** Absent when the row carries no usable draft. */
   dollarsLow: v.optional(v.number()),
   dollarsHigh: v.optional(v.number()),
-  /** The invoice raised from this quote, so the list can show at a glance
-   * which requests have already been turned into work. */
-  invoiceNumber: v.optional(v.string()),
+  /** The shop's quote for this request, so the list can show at a glance
+   * which ones have been answered. */
+  quoteNumber: v.optional(v.string()),
 });
 
 /**
@@ -96,22 +68,22 @@ export const list = query({
   handler: async (ctx, { token }) => {
     await requireAccess(ctx, token, "quotes.inbox");
     const rows = await ctx.db
-      .query("quotes")
+      .query("quoteRequests")
       .withIndex("by_createdAt")
       .order("desc")
       .collect();
 
-    // One pass over the invoices that came from a quote, rather than a lookup
-    // per row: the inbox renders every quote, and a per-row query would be a
+    // One pass over the quotes that answer a request, rather than a lookup
+    // per row: the inbox renders every request, and a per-row query would be a
     // read per request on every page load.
-    const numberByQuote = new Map<string, string>();
-    for (const invoice of await ctx.db.query("invoices").collect()) {
-      if (invoice.quoteId) numberByQuote.set(invoice.quoteId, invoice.number);
+    const numberByRequest = new Map<string, string>();
+    for (const quote of await ctx.db.query("shopQuotes").collect()) {
+      if (quote.requestId) numberByRequest.set(quote.requestId, quote.number);
     }
 
     return rows.map((row) => {
       const estimate = readEstimate(row.estimate);
-      const invoiceNumber = numberByQuote.get(row._id);
+      const quoteNumber = numberByRequest.get(row._id);
       return {
         _id: row._id,
         requestId: row.requestId,
@@ -131,14 +103,14 @@ export const list = query({
               dollarsHigh: estimate.dollarsHigh,
             }
           : {}),
-        ...(invoiceNumber === undefined ? {} : { invoiceNumber }),
+        ...(quoteNumber === undefined ? {} : { quoteNumber }),
       };
     });
   },
 });
 
 const detailValidator = v.object({
-  _id: v.id("quotes"),
+  _id: v.id("quoteRequests"),
   requestId: v.string(),
   name: v.string(),
   company: v.optional(v.string()),
@@ -180,10 +152,10 @@ const detailValidator = v.object({
     v.object({ _id: v.id("customers"), name: v.string() }),
     v.null(),
   ),
-  /** The invoice raised from this request, if one has been. */
-  invoice: v.union(
+  /** The shop's quote for this request, if one has been made. */
+  quote: v.union(
     v.object({
-      _id: v.id("invoices"),
+      _id: v.id("shopQuotes"),
       number: v.string(),
       status: v.string(),
     }),
@@ -192,15 +164,15 @@ const detailValidator = v.object({
 });
 
 /**
- * One quote with download links for its uploads. The links come from
+ * One request with download links for its uploads. The links come from
  * ctx.storage.getUrl behind requireAccess, so an attachment is never reachable
  * without a live operator session.
  *
- * `files` is always an array. A quote submitted before #17 simply has none,
+ * `files` is always an array. A request submitted before #17 simply has none,
  * which is an ordinary empty inbox item, not an error.
  */
 export const get = query({
-  args: { token: v.string(), id: v.id("quotes") },
+  args: { token: v.string(), id: v.id("quoteRequests") },
   returns: v.union(detailValidator, v.null()),
   handler: async (ctx, { token, id }) => {
     await requireAccess(ctx, token, "quotes.inbox");
@@ -220,7 +192,7 @@ export const get = query({
     }
 
     const customer = row.customerId ? await ctx.db.get(row.customerId) : null;
-    const invoice = await invoiceForQuote(ctx, row._id);
+    const quote = await quoteForRequest(ctx, row._id);
 
     return {
       _id: row._id,
@@ -235,56 +207,110 @@ export const get = query({
       slot: row.slot,
       status: row.status,
       createdAt: row.createdAt,
-      customer: customer ? { _id: customer._id, name: customer.name } : null,
-      invoice: invoice
-        ? {
-            _id: invoice._id,
-            number: invoice.number,
-            status: invoice.status,
-          }
+      customer: customer
+        ? { _id: customer._id, name: customerName(customer) }
+        : null,
+      quote: quote
+        ? { _id: quote._id, number: quote.number, status: quote.status }
         : null,
     };
   },
 });
 
-/* --------------------------------------------------------- quote → work --- */
+/* ------------------------------------------------------- request → work --- */
 
-/** The invoice raised from a quote, or null. There is at most one: both
- * mutations below refuse to make a second. */
-async function invoiceForQuote(
+/** The shop's quote for a request, or null. There is at most one: createQuote
+ * refuses to make a second. */
+async function quoteForRequest(
   ctx: QueryCtx,
-  quoteId: Id<"quotes">,
-): Promise<Doc<"invoices"> | null> {
+  requestId: Id<"quoteRequests">,
+): Promise<Doc<"shopQuotes"> | null> {
   return await ctx.db
-    .query("invoices")
-    .withIndex("by_quote", (q) => q.eq("quoteId", quoteId))
+    .query("shopQuotes")
+    .withIndex("by_request", (q) => q.eq("requestId", requestId))
     .first();
 }
 
-/** Trim and drop blanks, so a quote with an empty company does not save a
- * customer with an empty-string one. */
-function optionalText(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+const digits = (text: string | undefined) => text?.replace(/\D/g, "") ?? "";
+
+/** The person who sent a request, at the company it was linked to: the contact
+ * already on file, matched by email, phone or name, or a new one. */
+async function contactForRequest(
+  ctx: MutationCtx,
+  customer: Doc<"customers">,
+  request: Doc<"quoteRequests">,
+  createdBy: Id<"adminUsers">,
+): Promise<Id<"contacts"> | undefined> {
+  if (customer.kind === "individual") return undefined;
+  const email = request.email?.trim().toLowerCase();
+  const phone = digits(request.phone);
+  const name = request.name.trim().toLowerCase();
+  const people = (
+    await ctx.db
+      .query("contacts")
+      .withIndex("by_customer", (q) => q.eq("customerId", customer._id))
+      .collect()
+  ).filter((contact) => contact.active);
+  // Surest first: an office phone is often shared by several people.
+  const known =
+    people.find((c) => email && c.email?.toLowerCase() === email) ??
+    people.find((c) => c.name.toLowerCase() === name) ??
+    people.find((c) => phone && digits(c.phone) === phone);
+  if (known) return known._id;
+  const contactId = await insertContact(ctx, customer._id, request);
+  if (!customer.primaryContactId) {
+    await setPrimaryContact(ctx, customer, contactId, createdBy);
+  }
+  return contactId;
+}
+
+/** Link a request to its customer and open the lead job for it. A request that
+ * already has a job for this customer keeps it. */
+async function openLeadJob(
+  ctx: MutationCtx,
+  request: Doc<"quoteRequests">,
+  customer: Doc<"customers">,
+  createdBy: Id<"adminUsers">,
+) {
+  const live = request.jobId ? await ctx.db.get(request.jobId) : null;
+  const kept = live?.customerId === customer._id ? live._id : undefined;
+  const jobId =
+    kept ??
+    (await insertJob(ctx, {
+      customerId: customer._id,
+      title: titleFromRequest(request),
+      status: "lead",
+      primaryContactId: await contactForRequest(
+        ctx,
+        customer,
+        request,
+        createdBy,
+      ),
+      siteAddress: optionalText(request.job.location),
+      createdBy,
+    }));
+  await ctx.db.patch(request._id, { customerId: customer._id, jobId });
+  return jobId;
 }
 
 /**
- * Save a quote request as a customer, and remember on the quote which customer
- * it became.
+ * Save a quote request as a customer, and remember on the request which
+ * customer it became. A request from a company saves the company, with the
+ * person who wrote in as its contact.
  *
- * Idempotent: a quote that already points at a live customer returns that one
- * rather than making a second. A same-name customer is never silently merged
- * or silently duplicated either — the mutation stops and reports the match so
- * the console can ask, because "Mike Reyes" who called in March and "Mike
- * Reyes" who called today are not reliably the same person. The operator then
- * either re-calls with that customer's id to link the two, or with
+ * Idempotent: a request that already points at a live customer returns that
+ * one rather than making a second. A same-name customer is never silently
+ * merged or silently duplicated either: the mutation stops and reports the
+ * match so the console can ask, because "Mike Reyes" who called in March and
+ * "Mike Reyes" who called today are not reliably the same person. The operator
+ * then either re-calls with that customer's id to link the two, or with
  * createAnyway to keep them apart.
  */
 export const createCustomerFromQuote = mutation({
   args: {
     token: v.string(),
-    id: v.id("quotes"),
-    /** Link the quote to this existing customer instead of inserting one. */
+    id: v.id("quoteRequests"),
+    /** Link the request to this existing customer instead of inserting one. */
     linkTo: v.optional(v.id("customers")),
     /** Insert a second customer under a name already in the book. */
     createAnyway: v.optional(v.boolean()),
@@ -306,25 +332,24 @@ export const createCustomerFromQuote = mutation({
     // Saving a request as a customer writes a customer, so it needs both.
     await requireAccess(ctx, token, "quotes.inbox");
     const { user } = await requireAccess(ctx, token, "businesses.write");
-    const quote = await ctx.db.get(id);
-    if (!quote) throw new Error("That quote no longer exists");
+    const request = await ctx.db.get(id);
+    if (!request) throw new Error("That quote request no longer exists");
 
     // Already linked, and the customer is still there: nothing to do. This is
     // what makes a double-click or a replayed request harmless.
-    if (quote.customerId && (await ctx.db.get(quote.customerId))) {
-      return { outcome: "linked" as const, customerId: quote.customerId };
+    if (request.customerId && (await ctx.db.get(request.customerId))) {
+      return { outcome: "linked" as const, customerId: request.customerId };
     }
 
     if (linkTo !== undefined) {
-      const chosen = await ctx.db.get(linkTo);
-      if (!chosen) throw new Error("That customer no longer exists");
-      await ctx.db.patch(id, { customerId: chosen._id });
-      await openLeadJob(ctx, quote, chosen, user._id);
+      const chosen = await loadCustomer(ctx, linkTo);
+      await openLeadJob(ctx, request, chosen, user._id);
       return { outcome: "linked" as const, customerId: chosen._id };
     }
 
-    const name = quote.name.trim();
-    if (name === "") throw new Error("That quote has no name to save");
+    const company = optionalText(request.company);
+    const name = company ?? request.name.trim();
+    if (name === "") throw new Error("That request has no name to save");
 
     if (createAnyway !== true) {
       const existing = await ctx.db
@@ -335,104 +360,88 @@ export const createCustomerFromQuote = mutation({
         return {
           outcome: "nameTaken" as const,
           customerId: existing._id,
-          customerName: existing.name,
+          customerName: customerName(existing),
         };
       }
     }
 
-    const now = Date.now();
-    const customerId = await ctx.db.insert("customers", {
-      name,
-      company: optionalText(quote.company),
-      phone: optionalText(quote.phone),
-      email: optionalText(quote.email),
-      // Where this customer came from, so the billing record carries its own
-      // provenance even if the quote is later cleared out.
-      notes: `From quote request ${quote.requestId}`,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const customer = await ctx.db.get(customerId);
-    if (customer) {
-      await ensureBusinessForCustomer(ctx, customer, user._id);
-      await openLeadJob(ctx, quote, customer, user._id);
-    }
-    await ctx.db.patch(id, { customerId });
-    return { outcome: "created" as const, customerId };
+    // Where this customer came from, so the record carries its own provenance
+    // even if the request is later cleared out.
+    const notes = `From quote request ${request.requestId}`;
+    const customer = await insertCustomer(
+      ctx,
+      company
+        ? { kind: "company", name, notes }
+        : {
+            kind: "individual",
+            name,
+            notes,
+            email: request.email,
+            phone: request.phone,
+          },
+      user._id,
+    );
+    await openLeadJob(ctx, request, customer, user._id);
+    return { outcome: "created" as const, customerId: customer._id };
   },
 });
 
 /**
- * Raise a draft invoice from a quote, seeded from the AI's estimate.
+ * Start the shop's quote for a request, seeded from the AI's estimate. It is a
+ * draft: a person finishes it before it goes anywhere.
  *
  * The seeding rule: each estimate line {task, crew, hours} becomes one hourly
- * line — the task as the description, hours × crew as the quantity (two welders
+ * line, the task as the description, hours × crew as the quantity (two welders
  * for three hours is six billable hours), and the shop's labor rate as the
- * rate. Taxable, matching the editor's default for a new line. Nothing else is
- * read from the estimate: its dollar range is the model's own arithmetic, and
- * the only total that ever reaches the database is the one the server computes
- * from these lines.
+ * rate. Nothing else is copied: the estimate's dollar range is the model's own
+ * arithmetic, shown beside the quote as a guide.
  *
- * A quote with no usable draft still gets an invoice, with no lines. An empty
- * invoice the operator prices by hand beats refusing and leaving them to start
- * one from the Invoices tab and retype the customer.
+ * A request with no usable draft still gets a quote, with no lines. An empty
+ * one the operator prices by hand beats refusing and leaving them to start
+ * over somewhere else.
  *
- * Also stamps the quote "quoted". The field has been "new" on every row since
- * it was added, which is why the inbox's status chips never appear; raising an
- * invoice is the one moment in this flow that unambiguously means the request
- * has been dealt with, so it is where the status earns its keep.
+ * Also stamps the request "quoted", since this is the moment that
+ * unambiguously means it has been dealt with.
  */
-export const createInvoiceFromQuote = mutation({
-  args: { token: v.string(), id: v.id("quotes") },
-  returns: v.id("invoices"),
+export const createQuote = mutation({
+  args: { token: v.string(), id: v.id("quoteRequests") },
+  returns: v.id("shopQuotes"),
   handler: async (ctx, { token, id }) => {
-    await requireAccess(ctx, token, "financials.write");
-    const quote = await ctx.db.get(id);
-    if (!quote) throw new Error("That quote no longer exists");
+    const { user } = await requireAccess(ctx, token, "financials.write");
+    await requireAccess(ctx, token, "quotes.inbox");
+    const request = await ctx.db.get(id);
+    if (!request) throw new Error("That quote request no longer exists");
 
     // Idempotent for the same reason the customer mutation is.
-    const already = await invoiceForQuote(ctx, id);
+    const already = await quoteForRequest(ctx, id);
     if (already) return already._id;
 
-    if (!quote.customerId) {
-      throw new Error("Save this request as a customer first");
-    }
-    const customer = await ctx.db.get(quote.customerId);
-    if (!customer) throw new Error("That quote's customer no longer exists");
+    const customer = request.customerId
+      ? await ctx.db.get(request.customerId)
+      : null;
+    if (!customer) throw new Error("Save this request as a customer first");
+    // Its job may have been deleted, or never made on an older request.
+    const jobId = await openLeadJob(ctx, request, customer, user._id);
 
-    const estimate = readEstimate(quote.estimate);
     const laborRate = await readLaborRate(ctx);
     // No rate set yet: seed the lines anyway at zero. The descriptions and
     // hours are the part that is tedious to retype; a rate is one field.
     const rateCents = laborRate === null ? 0 : Math.round(laborRate * 100);
-
-    const lineItems = (estimate?.lineItems ?? []).map((line) => ({
-      qty: line.hours * line.crew,
-      unit: "hr" as const,
-      description: line.task,
-      rateCents,
-      taxable: true,
-    }));
-
-    const now = Date.now();
-    const invoiceId = await ctx.db.insert("invoices", {
-      number: await nextInvoiceNumber(ctx, now),
-      status: "draft",
-      customerId: quote.customerId,
-      quoteId: id,
-      jobId: quote.jobId,
-      jobPo: quote.requestId,
-      issuedAt: now,
-      dueAt: now,
-      lineItems,
-      discountCents: 0,
-      taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
-      paymentsCents: 0,
-      createdAt: now,
-      updatedAt: now,
+    const quoteId = await insertShopQuote(ctx, {
+      customerId: customer._id,
+      jobId,
+      requestId: id,
+      lineItems: (readEstimate(request.estimate)?.lineItems ?? []).map(
+        (line) => ({
+          qty: line.hours * line.crew,
+          unit: "hr" as const,
+          description: line.task,
+          rateCents,
+          taxable: true,
+        }),
+      ),
     });
     await ctx.db.patch(id, { status: "quoted" });
-    await advanceJob(ctx, quote.jobId, ["lead"], "quoted");
-    return invoiceId;
+    return quoteId;
   },
 });

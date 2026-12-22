@@ -1,7 +1,7 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { Permission, Role } from "./lib/permissions";
@@ -72,34 +72,27 @@ async function override(
   );
 }
 
-/** A customer with its business and one contact. */
-async function business(t: T, name = "Bishop Fabrication LLC") {
+/** A company the shop works for, with one contact. */
+async function company(t: T, name = "Bishop Fabrication LLC") {
   return await t.run(async (ctx) => {
     const now = Date.now();
     const customerId = await ctx.db.insert("customers", {
-      name: "Dale Bishop",
-      company: name,
-      phone: "8175550142",
-      createdAt: now,
-      updatedAt: now,
-    });
-    const businessId = await ctx.db.insert("businesses", {
+      kind: "company",
       name,
       status: "active",
-      customerId,
       createdAt: now,
       updatedAt: now,
     });
     const contactId = await ctx.db.insert("contacts", {
-      businessId,
+      customerId,
       name: "Dale Bishop",
       phone: "8175550142",
       active: true,
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.db.patch(businessId, { primaryContactId: contactId });
-    return { customerId, businessId, contactId };
+    await ctx.db.patch(customerId, { primaryContactId: contactId });
+    return { customerId, contactId };
   });
 }
 
@@ -116,11 +109,11 @@ async function shop(t: T) {
     email: "other@example.com",
     name: "Owen Park",
   });
-  const biz = await business(t);
+  const biz = await company(t);
   const create = (title: string, managerId?: Id<"adminUsers">) =>
     t.mutation(api.jobs.create, {
       token: owner.token,
-      businessId: biz.businessId,
+      customerId: biz.customerId,
       title,
       managerId,
     });
@@ -205,6 +198,23 @@ describe("who sees which jobs", () => {
     );
   });
 
+  test("an employee sees no sign-in email in place of a missing name", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      for (const who of [s.owner, s.manager]) {
+        await ctx.db.patch(who.id, { name: undefined });
+      }
+      await ctx.db.patch(s.crewed, { managerId: s.manager.id });
+    });
+    const token = s.employee.token;
+    const page = await t.query(api.jobs.get, { token, id: s.crewed });
+    expect(page?.manager?.name).toBe("Unnamed manager");
+    expect(page?.crew[0]?.assignedByName).toBe("Unnamed owner");
+    const [row] = await t.query(api.jobs.list, { token });
+    expect(row?.managerName).toBe("Unnamed manager");
+  });
+
   test("an employee taken off a job loses it, while the job keeps them as past crew", async () => {
     const t = setup();
     const s = await shop(t);
@@ -239,6 +249,39 @@ describe("who sees which jobs", () => {
     );
   });
 
+  test("what the customer wrote in and who dealt with them before stay in the office", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("quoteRequests", {
+        requestId: "Q-1",
+        name: "Tom Keller",
+        phone: "8175550110",
+        job: { type: "Repair", desc: "Quoted lower elsewhere" },
+        slot: "am",
+        status: "converted",
+        jobId: s.crewed,
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("contactHistory", {
+        subjectType: "job",
+        customerId: s.biz.customerId,
+        jobId: s.crewed,
+        changedAt: Date.now(),
+        changedBy: s.owner.id,
+      });
+    });
+    const page = (token: string) =>
+      t.query(api.jobs.get, { token, id: s.crewed });
+
+    const worker = await page(s.employee.token);
+    expect(worker?.request).toBeNull();
+    expect(worker?.contactHistory).toEqual([]);
+    const manager = await page(s.manager.token);
+    expect(manager?.request?.jobDesc).toBe("Quoted lower elsewhere");
+    expect(manager?.contactHistory).toHaveLength(1);
+  });
+
   test("an employee's job page has the site contact and slips but no dollars", async () => {
     const t = setup();
     const s = await shop(t);
@@ -256,9 +299,9 @@ describe("who sees which jobs", () => {
       assign: false,
       money: false,
       bill: false,
-      openQuote: false,
+      openRequest: false,
       openSlips: false,
-      openBusiness: false,
+      openCustomer: false,
     });
     expect(JSON.stringify(page)).not.toContain("15000");
   });
@@ -276,7 +319,7 @@ describe("who sees which jobs", () => {
       id: s.managed,
     });
     expect(page?.can.money).toBe(false);
-    expect(page?.can.openBusiness).toBe(true);
+    expect(page?.can.openCustomer).toBe(true);
   });
 
   test("HR, the owner and the developer see every job; only the money roles see dollars", async () => {
@@ -305,9 +348,9 @@ describe("who sees which jobs", () => {
       assign: true,
       money: true,
       bill: true,
-      openQuote: true,
+      openRequest: true,
       openSlips: true,
-      openBusiness: true,
+      openCustomer: true,
     });
   });
 
@@ -540,14 +583,16 @@ describe("assigning crew", () => {
 });
 
 describe("creating and editing jobs", () => {
-  test("jobs are numbered J-0001 upward", async () => {
+  test("jobs are numbered by the day, with a count from the second", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 21, 18), toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     const t = setup();
     const s = await shop(t);
     const rows = await t.query(api.jobs.list, { token: s.owner.token });
     expect(rows.map((r) => r.number).sort()).toEqual([
-      "J-0001",
-      "J-0002",
-      "J-0003",
+      "TSWS-J-122126",
+      "TSWS-J-122126-2",
+      "TSWS-J-122126-3",
     ]);
   });
 
@@ -559,7 +604,7 @@ describe("creating and editing jobs", () => {
       await refused(
         t.mutation(api.jobs.create, {
           token: who.token,
-          businessId: s.biz.businessId,
+          customerId: s.biz.customerId,
           title: "Nope",
         }),
       );
@@ -592,8 +637,7 @@ describe("creating and editing jobs", () => {
     await refused(
       t.mutation(api.packingSlips.create, {
         token: s.manager.token,
-        customerId: s.biz.customerId,
-        jobId: s.elsewhere,
+        for: { jobId: s.elsewhere },
       }),
     );
   });
@@ -605,8 +649,7 @@ describe("creating and editing jobs", () => {
     await refused(
       t.mutation(api.invoices.create, {
         token: s.manager.token,
-        customerId: s.biz.customerId,
-        jobId: s.elsewhere,
+        for: { jobId: s.elsewhere },
       }),
     );
   });
@@ -632,18 +675,18 @@ describe("creating and editing jobs", () => {
     await expect(
       t.mutation(api.jobs.create, {
         token: s.owner.token,
-        businessId: s.biz.businessId,
+        customerId: s.biz.customerId,
         title: "  ",
       }),
     ).rejects.toThrow("title");
   });
 
-  test("a job starts with its business's primary contact and logs a change of it", async () => {
+  test("a job starts with its customer's primary contact and logs a change of it", async () => {
     const t = setup();
     const s = await shop(t);
     const second = await t.run((ctx) =>
       ctx.db.insert("contacts", {
-        businessId: s.biz.businessId,
+        customerId: s.biz.customerId,
         name: "Rosa Bishop",
         active: true,
         createdAt: Date.now(),
@@ -673,26 +716,44 @@ describe("creating and editing jobs", () => {
     });
   });
 
-  test("a contact from another business cannot be pinned to the job", async () => {
+  test("the crew and manager pickers never show a sign-in email", async () => {
     const t = setup();
     const s = await shop(t);
-    const other = await business(t, "Keller Ranch");
+    await t.run(async (ctx) => {
+      for (const user of await ctx.db.query("adminUsers").collect()) {
+        await ctx.db.patch(user._id, { name: undefined });
+      }
+    });
+    const { token } = s.owner;
+    const shown = [
+      ...(await t.query(api.jobs.assignable, { token, jobId: s.crewed })),
+      ...(await t.query(api.jobs.managerOptions, { token })),
+    ].map((row) => row.name);
+    expect(shown).toContain("Unnamed owner");
+    expect(shown).toContain("Unnamed manager");
+    expect(shown.join()).not.toContain("@");
+  });
+
+  test("a contact from another customer cannot be pinned to the job", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const other = await company(t, "Keller Ranch");
     await expect(
       t.mutation(api.jobs.update, {
         token: s.owner.token,
         id: s.crewed,
         primaryContactId: other.contactId,
       }),
-    ).rejects.toThrow("another business");
+    ).rejects.toThrow("another customer");
   });
 });
 
 describe("links from quotes, invoices and slips", () => {
-  test("a quote saved as a customer opens a lead job that its invoice and slip join", async () => {
+  test("a website request opens a lead job that its quote, invoice and slip join", async () => {
     const t = setup();
     const owner = await person(t, "owner");
-    const quoteId = await t.run((ctx) =>
-      ctx.db.insert("quotes", {
+    const requestId = await t.run((ctx) =>
+      ctx.db.insert("quoteRequests", {
         requestId: "Q-1",
         name: "Tom Keller",
         phone: "8175550110",
@@ -708,21 +769,32 @@ describe("links from quotes, invoices and slips", () => {
     );
     await t.mutation(api.adminQuotes.createCustomerFromQuote, {
       token: owner.token,
-      id: quoteId,
+      id: requestId,
     });
-    const quote = await t.run((ctx) => ctx.db.get(quoteId));
-    if (!quote?.jobId) throw new Error("no job on the quote");
+    const request = await t.run((ctx) => ctx.db.get(requestId));
+    if (!request?.jobId) throw new Error("no job on the request");
     const job = await t.query(api.jobs.get, {
       token: owner.token,
-      id: quote.jobId,
+      id: request.jobId,
     });
     expect(job?.job.status).toBe("lead");
     expect(job?.job.siteAddress).toBe("Tolar");
-    expect(job?.quote?.requestId).toBe("Q-1");
+    expect(job?.request?.requestId).toBe("Q-1");
 
-    const invoiceId = await t.mutation(api.adminQuotes.createInvoiceFromQuote, {
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
       token: owner.token,
-      id: quoteId,
+      id: requestId,
+    });
+    const quoted = await t.query(api.jobs.get, {
+      token: owner.token,
+      id: request.jobId,
+    });
+    expect(quoted?.job.status).toBe("quoted");
+    expect(quoted?.quotes?.map((q) => q._id)).toEqual([quoteId]);
+
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token: owner.token,
+      quoteId,
     });
     const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
       token: owner.token,
@@ -732,20 +804,20 @@ describe("links from quotes, invoices and slips", () => {
       await ctx.db.get(invoiceId),
       await ctx.db.get(slipId),
     ]);
-    expect(invoice?.jobId).toBe(quote.jobId);
-    expect(slip?.jobId).toBe(quote.jobId);
+    expect(invoice?.jobId).toBe(request.jobId);
+    expect(slip?.jobId).toBe(request.jobId);
     const after = await t.query(api.jobs.get, {
       token: owner.token,
-      id: quote.jobId,
+      id: request.jobId,
     });
-    expect(after?.job.status).toBe("quoted");
+    expect(after?.job.status).toBe("won");
   });
 
-  test("saving the same quote twice opens one job", async () => {
+  test("saving the same request twice opens one job", async () => {
     const t = setup();
     const owner = await person(t, "owner");
     const quoteId = await t.run((ctx) =>
-      ctx.db.insert("quotes", {
+      ctx.db.insert("quoteRequests", {
         requestId: "Q-2",
         name: "Tom Keller",
         phone: "8175550110",
@@ -771,13 +843,11 @@ describe("links from quotes, invoices and slips", () => {
     const s = await shop(t);
     const invoiceId = await t.mutation(api.invoices.create, {
       token: s.owner.token,
-      customerId: s.biz.customerId,
-      jobId: s.crewed,
+      for: { jobId: s.crewed },
     });
     const slipId = await t.mutation(api.packingSlips.create, {
       token: s.owner.token,
-      customerId: s.biz.customerId,
-      jobId: s.crewed,
+      for: { jobId: s.crewed },
     });
     const page = await t.query(api.jobs.get, {
       token: s.owner.token,
@@ -785,203 +855,6 @@ describe("links from quotes, invoices and slips", () => {
     });
     expect(page?.invoices?.map((i) => i._id)).toEqual([invoiceId]);
     expect(page?.packingSlips.map((p) => p._id)).toEqual([slipId]);
-  });
-
-  test("an invoice cannot join a job for another business", async () => {
-    const t = setup();
-    const s = await shop(t);
-    const other = await business(t, "Keller Ranch");
-    await expect(
-      t.mutation(api.invoices.create, {
-        token: s.owner.token,
-        customerId: other.customerId,
-        jobId: s.crewed,
-      }),
-    ).rejects.toThrow("another business");
-  });
-});
-
-/* ------------------------------------------------------------ backfill --- */
-
-/** Rows the way production holds them before jobs: chains and orphans, all
- * with no jobId and no business behind their customer. */
-async function legacyChains(t: T) {
-  return await t.run(async (ctx) => {
-    const now = Date.now();
-    const customerId = await ctx.db.insert("customers", {
-      name: "Dale Bishop",
-      company: "Bishop Fabrication LLC",
-      createdAt: now,
-      updatedAt: now,
-    });
-    const invoice = (
-      number: string,
-      status: "draft" | "sent" | "paid" | "void",
-      quoteId?: Id<"quotes">,
-    ) =>
-      ctx.db.insert("invoices", {
-        number,
-        status,
-        customerId,
-        quoteId,
-        jobPo: `PO ${number}`,
-        issuedAt: now,
-        lineItems: [],
-        discountCents: 0,
-        taxRateBasisPoints: 0,
-        paymentsCents: 0,
-        createdAt: now,
-        updatedAt: now,
-      });
-    const slip = (number: string, invoiceId?: Id<"invoices">) =>
-      ctx.db.insert("packingSlips", {
-        number,
-        customerId,
-        invoiceId,
-        shipToName: "Bishop Fabrication LLC",
-        jobProject: `Project ${number}`,
-        shippedAt: now,
-        lineItems: [],
-        createdAt: now,
-        updatedAt: now,
-      });
-    const quote = (requestId: string, saved: boolean) =>
-      ctx.db.insert("quotes", {
-        requestId,
-        name: "Dale Bishop",
-        phone: "8175550142",
-        job: { type: "Fabrication", desc: `Work for ${requestId}` },
-        slot: "am",
-        status: "quoted",
-        customerId: saved ? customerId : undefined,
-        createdAt: now,
-      });
-
-    // Chain: a quote, its two invoices, and a slip on one of them.
-    const chainQuote = await quote("Q-CHAIN", true);
-    const chainInvoiceA = await invoice("TSWS-A", "paid", chainQuote);
-    const chainInvoiceB = await invoice("TSWS-B", "sent", chainQuote);
-    const chainSlip = await slip("PS-A", chainInvoiceA);
-    // A quote saved as a customer with nothing raised yet.
-    const loneQuote = await quote("Q-LONE", true);
-    // A request never saved as a customer stays in the inbox, with no job.
-    const inboxQuote = await quote("Q-INBOX", false);
-    // An invoice with no quote, and its slip.
-    const pairInvoice = await invoice("TSWS-C", "draft");
-    const pairSlip = await slip("PS-C", pairInvoice);
-    // A slip on its own.
-    const loneSlip = await slip("PS-LONE");
-    // Paid in full, and called off.
-    await invoice("TSWS-PAID", "paid");
-    await invoice("TSWS-VOID", "void");
-    return {
-      customerId,
-      chainQuote,
-      chainInvoiceA,
-      chainInvoiceB,
-      chainSlip,
-      loneQuote,
-      inboxQuote,
-      pairInvoice,
-      pairSlip,
-      loneSlip,
-    };
-  });
-}
-
-async function backfill(t: T, order = ["packingSlips", "invoices", "quotes"]) {
-  let created = 0;
-  for (const table of order as ("quotes" | "invoices" | "packingSlips")[]) {
-    let cursor: string | null = null;
-    for (;;) {
-      const page: { created: number; isDone: boolean; continueCursor: string } =
-        await t.mutation(internal.jobs.backfillFromRecords, {
-          table,
-          paginationOpts: { numItems: 2, cursor },
-        });
-      created += page.created;
-      if (page.isDone) break;
-      cursor = page.continueCursor;
-    }
-  }
-  return created;
-}
-
-describe("jobs backfill", () => {
-  test("one job per chain, one per orphan, none for an unsaved request", async () => {
-    const t = setup();
-    const rows = await legacyChains(t);
-    // Slips first, the worst order: the chain must still end up as one job.
-    expect(await backfill(t)).toBe(6);
-
-    const jobOf = await t.run(async (ctx) => {
-      const get = async (
-        id: Id<"quotes"> | Id<"invoices"> | Id<"packingSlips">,
-      ) => ((await ctx.db.get(id)) as { jobId?: Id<"jobs"> } | null)?.jobId;
-      return {
-        chain: [
-          await get(rows.chainQuote),
-          await get(rows.chainInvoiceA),
-          await get(rows.chainInvoiceB),
-          await get(rows.chainSlip),
-        ],
-        lone: await get(rows.loneQuote),
-        inbox: await get(rows.inboxQuote),
-        pair: [await get(rows.pairInvoice), await get(rows.pairSlip)],
-        loneSlip: await get(rows.loneSlip),
-      };
-    });
-    expect(new Set(jobOf.chain).size).toBe(1);
-    expect(jobOf.chain[0]).toBeDefined();
-    expect(new Set(jobOf.pair).size).toBe(1);
-    expect(jobOf.inbox).toBeUndefined();
-    const distinct = new Set([
-      jobOf.chain[0],
-      jobOf.lone,
-      jobOf.pair[0],
-      jobOf.loneSlip,
-    ]);
-    expect(distinct.size).toBe(4);
-  });
-
-  test("re-running it makes nothing twice", async () => {
-    const t = setup();
-    await legacyChains(t);
-    await backfill(t, ["quotes", "invoices", "packingSlips"]);
-    expect(await backfill(t)).toBe(0);
-    const jobs = await t.run((ctx) => ctx.db.query("jobs").collect());
-    expect(jobs).toHaveLength(6);
-  });
-
-  test("each job gets a business, a title and a status read off its records", async () => {
-    const t = setup();
-    const rows = await legacyChains(t);
-    await backfill(t, ["quotes", "invoices", "packingSlips"]);
-    const jobs = await t.run(async (ctx) => {
-      const all = await ctx.db.query("jobs").collect();
-      const business = await ctx.db
-        .query("businesses")
-        .withIndex("by_customer", (q) => q.eq("customerId", rows.customerId))
-        .unique();
-      return { all, businessId: business?._id };
-    });
-    expect(jobs.businessId).toBeDefined();
-    for (const job of jobs.all) expect(job.businessId).toBe(jobs.businessId);
-    const byTitle = Object.fromEntries(jobs.all.map((j) => [j.title, j]));
-    expect(byTitle["Work for Q-CHAIN"]?.status).toBe("invoiced");
-    expect(byTitle["Work for Q-LONE"]?.status).toBe("quoted");
-    expect(byTitle["Project PS-C"]?.status).toBe("won");
-    expect(byTitle["Project PS-LONE"]?.status).toBe("complete");
-    expect(byTitle["PO TSWS-PAID"]?.status).toBe("closed");
-    expect(byTitle["PO TSWS-VOID"]?.status).toBe("lost");
-  });
-
-  test("bill-tos are untouched", async () => {
-    const t = setup();
-    const rows = await legacyChains(t);
-    await backfill(t);
-    const invoice = await t.run((ctx) => ctx.db.get(rows.chainInvoiceA));
-    expect(invoice?.customerId).toBe(rows.customerId);
   });
 });
 
@@ -996,7 +869,7 @@ describe("a person's current jobs (for the time clock)", () => {
     expect(rows[0]).toMatchObject({
       _id: s.crewed,
       status: "lead",
-      businessName: "Bishop Fabrication LLC",
+      customerName: "Bishop Fabrication LLC",
     });
   });
 
@@ -1056,5 +929,98 @@ describe("a person's current jobs (for the time clock)", () => {
     const s = await shop(t);
     await override(t, s.employee.id, "jobs.read.assigned", "deny", s.owner.id);
     await refused(t.query(api.jobs.assignedTo, { token: s.employee.token }));
+  });
+});
+
+describe("job dates are held to the shared rules", () => {
+  const starts = Date.UTC(2027, 2, 14, 18);
+  const day = 24 * 60 * 60 * 1000;
+
+  test("a job cannot be due before it starts", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const base = { token: s.owner.token, customerId: s.biz.customerId };
+    await refused(
+      t.mutation(api.jobs.create, {
+        ...base,
+        title: "Stair rail",
+        startsAt: starts,
+        dueAt: starts - day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+    const jobId = await t.mutation(api.jobs.create, {
+      ...base,
+      title: "Stair rail",
+      startsAt: starts,
+      dueAt: starts,
+    });
+    await refused(
+      t.mutation(api.jobs.update, {
+        token: s.owner.token,
+        id: jobId,
+        dueAt: starts - day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+    // Moving the start past the due date is the same mistake from the other end.
+    await refused(
+      t.mutation(api.jobs.update, {
+        token: s.owner.token,
+        id: jobId,
+        startsAt: starts + day,
+      }),
+      "The due date cannot be before the start date.",
+    );
+  });
+
+  test("a job date in a year nobody could mean is refused", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const yearFive = new Date(starts).setUTCFullYear(5);
+    await refused(
+      t.mutation(api.jobs.create, {
+        token: s.owner.token,
+        customerId: s.biz.customerId,
+        title: "Stair rail",
+        dueAt: yearFive,
+      }),
+      "Due date needs a year from 2000 to 2100.",
+    );
+    await refused(
+      t.mutation(api.jobs.create, {
+        token: s.owner.token,
+        customerId: s.biz.customerId,
+        title: "Stair rail",
+        startsAt: 1e300,
+      }),
+      "Start date is not a date.",
+    );
+
+    // A job saved before the rules keeps its dates and can still be edited,
+    // and a date can still be cleared.
+    const jobId = await t.mutation(api.jobs.create, {
+      token: s.owner.token,
+      customerId: s.biz.customerId,
+      title: "Stair rail",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(jobId, { startsAt: starts, dueAt: starts - day });
+    });
+    await t.mutation(api.jobs.update, {
+      token: s.owner.token,
+      id: jobId,
+      title: "Stair rail, primed",
+      startsAt: starts,
+      dueAt: starts - day,
+    });
+    await t.mutation(api.jobs.update, {
+      token: s.owner.token,
+      id: jobId,
+      dueAt: null,
+    });
+    const row = await t.run(async (ctx) => ctx.db.get(jobId));
+    expect(row?.title).toBe("Stair rail, primed");
+    expect(row?.dueAt).toBeUndefined();
   });
 });
