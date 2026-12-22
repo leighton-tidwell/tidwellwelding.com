@@ -811,9 +811,7 @@ test("the team list never shows a sign-in email", async () => {
     token: manager.token,
     weekStart: WEEK,
   });
-  expect(team.find((r) => r.userId === eli.id)?.name).toBe(
-    "Name not set (Employee)",
-  );
+  expect(team.find((r) => r.userId === eli.id)?.name).toBe("Unnamed employee");
   expect(JSON.stringify(team)).not.toContain("@example.com");
 });
 
@@ -954,7 +952,7 @@ describe("review fixes", () => {
       userId: eli.id,
       weekStart: WEEK,
     });
-    expect(first(week.approvalHistory).by).toBe("Name not set (Manager)");
+    expect(first(week.approvalHistory).by).toBe("Unnamed manager");
   });
 
   test("nobody corrects, closes or reopens their own time", async () => {

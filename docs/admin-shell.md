@@ -49,10 +49,11 @@ The structure:
   load error.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, the time clock's add, fix and close shift
-  forms, and the job page's reason for taking someone off, new or changed, ask before the nav, Back, Sign out or closing the tab
-  throws away what was typed. Approving a week asks too, if something was
-  typed in one of those forms. The People forms, the pay rate boxes and the
-  reopen reason do not ask.
+  forms, the job page's reason for taking someone off, and the name on the
+  People screen, new or changed, ask before the nav, Back, Sign out or closing
+  the tab throws away what was typed. Approving a week asks too, if something
+  was typed in one of those forms. The other People forms, the pay rate boxes
+  and the reopen reason do not ask.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
   packing slips, timesheet changes (approve, reopen, close shift, add, fix
   and remove hours) and the job page's crew run through `useWork` (`use-work.ts`): a double click does

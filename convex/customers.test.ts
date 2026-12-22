@@ -156,8 +156,8 @@ describe("contacts at a company", () => {
     expect(
       page?.history.map((h) => [h.subjectType, h.jobNumber, h.changedBy]),
     ).toEqual([
-      ["job", job?.number, "Name not set (Owner)"],
-      ["customer", null, "Name not set (Owner)"],
+      ["job", job?.number, "Unnamed owner"],
+      ["customer", null, "Unnamed owner"],
     ]);
   });
 

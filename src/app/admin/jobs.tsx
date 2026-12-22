@@ -621,10 +621,13 @@ function ContactCard({
 
 /** The take-off form, of which only one is open at a time. */
 const TAKE_OFF = Symbol("take off");
+const takeOffForm = (id: Id<"jobAssignments">) => `take-off-form-${id}`;
 
 function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
-  const { busy, error, run } = useWork();
+  // One at a time, form or not, so a failure always has a place to show.
+  const { busy, error, setError, run } = useWork();
+  const [taking, setTaking] = useState<Id<"jobAssignments"> | null>(null);
   // Whose reason is being asked for before they come off.
   const [asking, setAsking] = useState<{
     id: Id<"jobAssignments">;
@@ -645,18 +648,30 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
     cancelled.current = "";
   }, [asking]);
 
-  // Their row and its button go away, so the focus moves to the heading.
-  // A form open for someone else stays, with the reason typed in it.
+  // Their row and its button go away, so the focus moves to the heading. A
+  // form open for someone else stays, and so does the focus of who types in it.
   const tookOff = useCallback((id: Id<"jobAssignments">, name: string) => {
     setAsking((now) => (now?.id === id ? null : now));
     setSaid(`${name} is off this job.`);
-    heading.current?.focus();
+    const form = document.activeElement?.closest("form");
+    if (!form || form.id === takeOffForm(id)) heading.current?.focus();
   }, []);
   // Someone else took them off while the form was open.
   const gone = asking && !crew.some((row) => row._id === asking.id);
   useEffect(() => {
     if (gone) tookOff(asking.id, asking.name);
   }, [gone, asking, tookOff]);
+
+  const takeOff = async (row: Page["crew"][number], reason?: string) => {
+    setSaid("");
+    setTaking(row._id);
+    const done = await run(
+      () => unassign({ token, assignmentId: row._id, reason }),
+      `${row.name} was not taken off. Try again.`,
+    );
+    if (done) tookOff(row._id, row.name);
+    return done;
+  };
 
   return (
     <section className="admin-card" aria-labelledby="job-crew">
@@ -690,23 +705,22 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   <Button
                     variant="quiet"
                     size="sm"
-                    disabled={busy}
+                    disabled={busy && taking !== row._id}
+                    // The one clicked is not disabled: that would drop the
+                    // focus, and a failure has to leave it here to try again.
+                    ariaBusy={busy && taking === row._id}
                     ariaLabel={`Take off ${row.name}`}
                     onClick={() => {
-                      if (row.needsReason) {
-                        // Only one form is open; another one closes here.
-                        if (!mayLeave(TAKE_OFF)) return;
-                        setSaid("");
-                        setAsking({ id: row._id, name: row.name });
+                      if (busy) return;
+                      if (!row.needsReason) {
+                        void takeOff(row);
                         return;
                       }
+                      // Only one form is open; another one closes here.
+                      if (!mayLeave(TAKE_OFF)) return;
                       setSaid("");
-                      void run(
-                        () => unassign({ token, assignmentId: row._id }),
-                        `${row.name} was not taken off. Try again.`,
-                      ).then((done) => {
-                        if (done) tookOff(row._id, row.name);
-                      });
+                      setError("");
+                      setAsking({ id: row._id, name: row.name });
                     }}
                   >
                     Take off
@@ -715,12 +729,14 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
               ) : null}
               {asking?.id === row._id ? (
                 <TakeOffReason
-                  token={token}
-                  assignmentId={row._id}
+                  id={takeOffForm(row._id)}
                   name={row.name}
                   clockedIn={row.needsReason}
-                  onDone={() => tookOff(row._id, row.name)}
+                  busy={busy}
+                  error={error}
+                  onTakeOff={(reason) => takeOff(row, reason)}
                   onCancel={() => {
+                    setError("");
                     cancelled.current = `take-off-${row._id}`;
                     setAsking(null);
                   }}
@@ -733,7 +749,7 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
       <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
-      <FailureNote text={error} />
+      <FailureNote text={asking ? "" : error} />
       {can.assign ? <AssignCrew token={token} jobId={page.job._id} /> : null}
       {pastCrew.length > 0 ? (
         <>
@@ -757,23 +773,24 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
 /** Asked before someone else comes off a job their clock is running on: it
  * moves their time to shop time, and that change says why. */
 function TakeOffReason({
-  token,
-  assignmentId,
+  id,
   name,
   clockedIn,
-  onDone,
+  busy,
+  error,
+  onTakeOff,
   onCancel,
 }: {
-  token: string;
-  assignmentId: Id<"jobAssignments">;
+  id: string;
   name: string;
   /** Live: they may clock out or switch while the reason is being typed. */
   clockedIn: boolean;
-  onDone: () => void;
+  busy: boolean;
+  error: string;
+  /** True when it worked. */
+  onTakeOff: (reason: string) => Promise<boolean>;
   onCancel: () => void;
 }) {
-  const unassign = useMutation(api.jobs.unassign);
-  const { busy, error, run } = useWork();
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const { markEdited, startSave } = useUnsavedChanges(TAKE_OFF);
   const gate = useDateGate();
@@ -787,6 +804,7 @@ function TakeOffReason({
   }, [clockedIn, heading]);
   return (
     <form
+      id={id}
       className="time-edit"
       aria-labelledby="take-off-title"
       noValidate
@@ -795,10 +813,7 @@ function TakeOffReason({
         const problem = clockedIn ? reasonProblem(reason) : null;
         if (!gate.ready([{ id: "take-off-reason", problem }])) return;
         const finishSave = startSave();
-        const work = () => unassign({ token, assignmentId, reason });
-        if (!(await run(work, `${name} was not taken off. Try again.`))) return;
-        finishSave();
-        onDone();
+        if (await onTakeOff(reason)) finishSave();
       }}
     >
       <h3

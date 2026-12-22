@@ -505,6 +505,46 @@ describe("names", () => {
     await refused(rename(hr.token, worker.id, "  "), "Enter a name");
     await refused(rename(hr.token, worker.id, "x".repeat(101)), "under 101");
   });
+
+  test("a name with a hidden or text-turning character is refused, on an invite too", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    for (const name of [
+      "Sam\u202eeoD",
+      "Sam\u200bDoe",
+      "Sam\nDoe",
+      "\u3164",
+      "\u2800",
+    ]) {
+      await refused(
+        t.mutation(api.people.setName, {
+          token: owner.token,
+          userId: owner.id,
+          name,
+        }),
+        "hidden character",
+      );
+      await refused(
+        t.action(api.people.invite, {
+          token: owner.token,
+          name,
+          email: "new@example.com",
+          role: "employee",
+        }),
+        "hidden character",
+      );
+    }
+    await refused(
+      t.action(api.people.invite, {
+        token: owner.token,
+        name: "Sam Doe",
+        title: "Welder\u202e",
+        email: "new@example.com",
+        role: "employee",
+      }),
+      "The title has a hidden character",
+    );
+  });
 });
 
 describe("deactivate and role changes", () => {

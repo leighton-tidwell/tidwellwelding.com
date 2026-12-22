@@ -45,7 +45,7 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 
 - `adminUsers` grows into the user table: `name`, `role`, `status` (`invited`, `active`, `deactivated`), `supervisorId`, `phone`, `title`, `hiredAt`.
 - Creating a user sends a **set-password link** by email (Resend, already wired). The link lasts 72 hours and is single-use; the existing `setupTokens` table gains a `purpose` (`invite`, `reset`). No emailed temporary passwords: a link is safer and does the same job.
-- Names are set at the invite and can be changed on the People screen (`people:setName`, needs `users.manage`): your own, or that of someone below you. The first accounts were made without one. Until it is filled in, screens workers can open say "Name not set" with the role, never the sign-in email (`convex/lib/names.ts`).
+- Names are set at the invite and can be changed on the People screen (`people:setName`, needs `users.manage`): your own, or that of someone below you. A name, title or phone number may not hold control or invisible characters, which could make it read as something else. The first accounts were made without one. Until it is filled in, screens workers can open say "Unnamed" and the role, like "Unnamed owner", never the sign-in email (`convex/lib/names.ts`).
 - HR or the owner can re-send the invite or send a reset at any time. Re-sending burns the older link.
 - Deactivating someone, or changing their role, revokes their sessions immediately.
 - Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at). That includes sending an invite or reset link and setting a password from one; a change made from the CLI or a migration has no actor.

@@ -9,6 +9,12 @@ const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
 }));
+const openMe = async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("button", { name: /me@example.com/ }));
+  return { user, box: screen.getByLabelText(/^Full name/) };
+};
 
 vi.mock("convex/react", () => {
   const send = (fn: FunctionReference<"mutation">) => async (args: unknown) =>
@@ -53,6 +59,36 @@ test("you can fill in the name missing on your own account", async () => {
   expect(await screen.findByText("Name saved.")).toHaveRole("status");
 });
 
+test("without a name, the box says what others see, and an empty one is not sent", async () => {
+  const { user, box } = await openMe();
+  expect(box).toHaveAccessibleDescription(/Others see “Unnamed owner”/);
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  expect(h.sent).toEqual([]);
+  expect(box).toHaveFocus();
+  expect(box).toHaveAccessibleDescription("Enter a name.");
+});
+
+test("a typed name is shown as saved, and leaving before that asks", async () => {
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { user, box } = await openMe();
+  await user.type(box, " Sam Doe ");
+  const back = screen.getByRole("button", { name: /All people/ });
+  await user.click(back);
+  expect(ask).toHaveBeenCalledOnce();
+  expect(box).toHaveValue(" Sam Doe ");
+
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  expect(box).toHaveValue("Sam Doe");
+  expect(screen.getByText("Name saved.")).toBeInTheDocument();
+  await user.type(box, "s");
+  expect(screen.queryByText("Name saved.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  await user.click(back);
+  expect(ask).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText(/^Full name/)).toBeNull();
+  ask.mockRestore();
+});
+
 test("a permission a worker may never be granted can still be denied", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
@@ -68,4 +104,7 @@ test("a permission a worker may never be granted can still be denied", async () 
   // Back to a grant, the choice is cleared rather than kept out of sight.
   await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
   expect(permission).toHaveValue("");
+  expect(screen.getByText(/time.edit.all can only be denied/)).toHaveRole(
+    "status",
+  );
 });

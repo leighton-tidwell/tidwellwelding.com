@@ -48,6 +48,31 @@ import { FROM, resend } from "./quotes";
 
 const MAX_NAME = 100;
 
+/** Control and invisible characters, and those that only look like a space. */
+const HIDDEN =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** Refuses text that would not read as what it is: hidden characters can turn
+ * the line around, or leave a blank where someone's name should be. */
+function refuseHidden(text: string, what: string) {
+  if (HIDDEN.test(text)) {
+    throw new ConvexError(
+      `The ${what} has a hidden character in it. Type it instead of pasting it.`,
+    );
+  }
+}
+
+/** A name as it is stored. */
+function requireName(typed: string, missing: string): string {
+  const name = typed.trim();
+  if (!name) throw new ConvexError(missing);
+  if (name.length > MAX_NAME) {
+    throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
+  }
+  refuseHidden(name, "name");
+  return name;
+}
+
 async function audit(
   ctx: MutationCtx,
   actor: Access | null,
@@ -170,9 +195,10 @@ export const prepareInvite = internalMutation({
   handler: async (ctx, { token, ...args }): Promise<Link> => {
     const actor = await requireAccess(ctx, token, "users.invite");
     const email = args.email.trim().toLowerCase();
-    const name = args.name.trim();
     if (!isEmail(email)) throw new ConvexError("Enter a valid email address.");
-    if (!name) throw new ConvexError("Enter their name.");
+    const name = requireName(args.name, "Enter their name.");
+    refuseHidden(args.title ?? "", "title");
+    refuseHidden(args.phone ?? "", "phone number");
     // Inviting straight into a role above employee is assigning a role.
     if (args.role !== "employee") {
       const refusal = roleChangeRefusal(actor, null, args.role);
@@ -346,11 +372,7 @@ export const setName = mutation({
       userId === actor.user._id
         ? actor.user
         : await requireSubordinate(ctx, actor, userId);
-    const after = name.trim();
-    if (!after) throw new ConvexError("Enter a name.");
-    if (after.length > MAX_NAME) {
-      throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
-    }
+    const after = requireName(name, "Enter a name.");
     if (target.name === after) return;
     await ctx.db.patch(userId, { name: after });
     await audit(ctx, actor, "user.name", userId, target.name, after);

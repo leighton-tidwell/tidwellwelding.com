@@ -5,16 +5,25 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { JobDetail } from "./jobs";
 import { useUnsavedChanges } from "./unsaved-changes";
 
-const h = vi.hoisted(() => ({ page: {} as object, sent: [] as unknown[] }));
+const h = vi.hoisted(() => ({
+  page: {} as object,
+  sent: [] as unknown[],
+  /** What the server does with a change. */
+  answer: async () => {},
+}));
 
 // Only the job page itself has data; the cards inside it stay loading.
 vi.mock("convex/react", () => ({
   useQuery: (_fn: unknown, args: object) => ("id" in args ? h.page : undefined),
-  useMutation: () => async (args: unknown) => void h.sent.push(args),
+  useMutation: () => async (args: unknown) => {
+    h.sent.push(args);
+    await h.answer();
+  },
 }));
 
 beforeEach(() => {
   h.sent = [];
+  h.answer = async () => {};
 });
 afterEach(cleanup);
 
@@ -129,6 +138,63 @@ test("taking off someone else at once keeps the form and the typed reason", asyn
     "status",
   );
   expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+});
+
+test("one take off at a time, and a failure after Cancel still shows", async () => {
+  let fail = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(new Error("offline"));
+    });
+  render(jobPage(true));
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  await user.click(screen.getByRole("button", { name: "Take off job" }));
+  // Not a click that does nothing: the other one cannot be pressed.
+  const other = screen.getByRole("button", { name: "Take off Jo Reyes" });
+  expect(other).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  fail();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Eli Park was not taken off",
+  );
+  expect(other).toBeEnabled();
+  expect(h.sent).toHaveLength(1);
+});
+
+test("a save that ends while someone types in another form leaves the focus there", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  render(
+    <>
+      {jobPage(false)}
+      <form>
+        <input aria-label="Elsewhere" />
+      </form>
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  const elsewhere = screen.getByLabelText("Elsewhere");
+  await user.click(elsewhere);
+  saved();
+  await screen.findByText("Eli Park is off this job.");
+  expect(elsewhere).toHaveFocus();
+});
+
+test("a failed take off keeps the focus on its button to try again", async () => {
+  h.answer = async () => {
+    throw new Error("offline");
+  };
+  render(jobPage(false));
+  await userEvent.click(takeOff());
+  expect(await screen.findByText(/was not taken off/)).toBeInTheDocument();
+  expect(takeOff()).toHaveFocus();
 });
 
 /** Any other form on the job page, with something typed in it. */

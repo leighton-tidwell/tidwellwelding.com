@@ -2420,6 +2420,23 @@
     flex-wrap: wrap;
   }
 
+  .admin-list--people .admin-row,
+  .admin-list--overrides .admin-row {
+    flex-wrap: wrap;
+  }
+
+  .admin-list--overrides .admin-row__main {
+    flex-basis: 100%;
+  }
+
+  .admin-list--overrides .tsws-btn {
+    margin-left: auto;
+  }
+
+  .admin-list--people .admin-row__title,
+  .admin-list--people .admin-row__meta,
+  .admin-list--overrides .admin-row__title,
+  .admin-list--overrides .admin-row__meta,
   .admin-list--time .admin-row__meta,
   .admin-list--contacts .admin-row__title,
   .admin-list--contacts .admin-row__meta {
@@ -2427,6 +2444,7 @@
     overflow-wrap: anywhere;
   }
 
+  .admin-list--people .admin-row__marks,
   .admin-list--time .admin-row__marks {
     order: 1;
     flex-basis: 100%;

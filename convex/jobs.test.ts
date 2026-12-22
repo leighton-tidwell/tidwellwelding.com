@@ -209,10 +209,10 @@ describe("who sees which jobs", () => {
     });
     const token = s.employee.token;
     const page = await t.query(api.jobs.get, { token, id: s.crewed });
-    expect(page?.manager?.name).toBe("Name not set (Manager)");
-    expect(page?.crew[0]?.assignedByName).toBe("Name not set (Owner)");
+    expect(page?.manager?.name).toBe("Unnamed manager");
+    expect(page?.crew[0]?.assignedByName).toBe("Unnamed owner");
     const [row] = await t.query(api.jobs.list, { token });
-    expect(row?.managerName).toBe("Name not set (Manager)");
+    expect(row?.managerName).toBe("Unnamed manager");
   });
 
   test("an employee taken off a job loses it, while the job keeps them as past crew", async () => {
@@ -729,8 +729,8 @@ describe("creating and editing jobs", () => {
       ...(await t.query(api.jobs.assignable, { token, jobId: s.crewed })),
       ...(await t.query(api.jobs.managerOptions, { token })),
     ].map((row) => row.name);
-    expect(shown).toContain("Name not set (Owner)");
-    expect(shown).toContain("Name not set (Manager)");
+    expect(shown).toContain("Unnamed owner");
+    expect(shown).toContain("Unnamed manager");
     expect(shown.join()).not.toContain("@");
   });
 

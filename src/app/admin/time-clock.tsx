@@ -799,7 +799,7 @@ function whatChanged(edit: Week["edits"][number]): string {
   // Still running at the time of the move. It may have ended since, so this
   // says when the move counts from, not that the stretch is open.
   if (moved && sameTimes && !after.endedAt) {
-    return `Moved ${dayTime.format(after.startedAt)}${whichOfTwo(after.startedAt)} onward ${moved}`;
+    return `Moved ${moved}, starting ${dayTime.format(after.startedAt)}${whichOfTwo(after.startedAt)}`;
   }
   if (moved && sameTimes) return `Moved ${times(after)} ${moved}`;
   return `Changed from ${times(before)} to ${times(after)}${moved ? ` · moved ${moved}` : on(workAfter)}`;
@@ -914,7 +914,7 @@ function endProblems(
         ? "The end has to be after the start. Enter a later time."
         : null),
     whichProblem: wrongPick
-      ? "That is before the start. Pick “After the clocks went back”."
+      ? "That is before the start. Pick “After clock change”."
       : end.whichProblem,
   };
 }
@@ -944,8 +944,8 @@ function WhichTime({
       required
       placeholder="Pick one"
       options={[
-        { value: "first", label: "Before the clocks went back" },
-        { value: "second", label: "After the clocks went back" },
+        { value: "first", label: "Before clock change" },
+        { value: "second", label: "After clock change" },
       ]}
       value={time.which}
       onChange={(next) => {

@@ -279,8 +279,8 @@ describe("a time that comes twice, the night the clocks go back", () => {
     expect(which).toHaveAccessibleDescription(/Pick which one/);
     expect(server.calls).toEqual([]);
 
-    await user.selectOptions(which, "Before the clocks went back");
-    await user.selectOptions(which, "After the clocks went back");
+    await user.selectOptions(which, "Before clock change");
+    await user.selectOptions(which, "After clock change");
     await save();
     expect(server.calls).toMatchObject([
       { args: { startedAt: midnight, endedAt: SECOND } },
@@ -291,7 +291,7 @@ describe("a time that comes twice, the night the clocks go back", () => {
   test("a pick is for one time only: another time asks again", async () => {
     const { user, save } = await editTo("2026-11-01T01:30");
     const which = () => screen.getByLabelText(/^Which 1:.. AM was the end/);
-    await user.selectOptions(which(), "Before the clocks went back");
+    await user.selectOptions(which(), "Before clock change");
     fireEvent.change(screen.getByLabelText(/^End/), {
       target: { value: "2026-11-01T01:40" },
     });
@@ -312,15 +312,13 @@ describe("a time that comes twice, the night the clocks go back", () => {
     });
     await user.selectOptions(
       screen.getByLabelText(/^Which 1:.. AM was the start/),
-      "After the clocks went back",
+      "After clock change",
     );
     const which = screen.getByLabelText(/^Which 1:.. AM was the end/);
-    await user.selectOptions(which, "Before the clocks went back");
+    await user.selectOptions(which, "Before clock change");
     await save();
     expect(which).toHaveFocus();
-    expect(which).toHaveAccessibleDescription(
-      /Pick “After the clocks went back”/,
-    );
+    expect(which).toHaveAccessibleDescription(/Pick “After clock change”/);
     expect(server.calls).toEqual([]);
   });
 
@@ -356,7 +354,7 @@ test("time moved off a job by coming off its crew reads as a move, not a closed 
   await openEli();
   expect(
     screen.getByText(
-      /^Moved Mon, Dec 14, 10:00 AM onward from TSWS-J-122126 to Shop time$/,
+      /^Moved from TSWS-J-122126 to Shop time, starting Mon, Dec 14, 10:00 AM$/,
     ),
   ).toBeInTheDocument();
 });
