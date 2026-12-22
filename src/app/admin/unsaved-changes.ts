@@ -7,10 +7,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * It is a set because a customer's page shows two such forms at once. */
 const unsaved = new Set<symbol>();
 
-/** Asks before edits are thrown away. True when it is fine to leave. */
-export function mayLeave(): boolean {
+/** Asks before edits are thrown away. True when it is fine to leave. With a
+ * form, only that one is about to close, so only its edits count. */
+export function mayLeave(only?: symbol): boolean {
   return (
-    unsaved.size === 0 ||
+    (only ? !unsaved.has(only) : unsaved.size === 0) ||
     window.confirm("Your changes are not saved. Leave without saving them?")
   );
 }
@@ -18,12 +19,13 @@ export function mayLeave(): boolean {
 /**
  * Tracks whether a form matches what is stored. Call `markEdited` on every
  * change. `startSave` goes before the request and returns what to call once it
- * worked: if something was typed while it ran, the form stays unsaved.
+ * worked: if something was typed while it ran, the form stays unsaved. A form
+ * that can close on its own passes an `id`, so `mayLeave` can ask about it.
  */
-export function useUnsavedChanges() {
+export function useUnsavedChanges(id?: symbol) {
   const [saved, setSaved] = useState(true);
   const edits = useRef(0);
-  const [form] = useState(() => Symbol("form"));
+  const [form] = useState(() => id ?? Symbol("form"));
 
   const markEdited = useCallback(() => {
     edits.current += 1;

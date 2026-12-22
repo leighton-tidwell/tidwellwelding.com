@@ -2,7 +2,14 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -612,32 +619,51 @@ function ContactCard({
   );
 }
 
+/** The take-off form, of which only one is open at a time. */
+const TAKE_OFF = Symbol("take off");
+
 function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
   const { busy, error, run } = useWork();
   // Whose reason is being asked for before they come off.
-  const [asking, setAsking] = useState<Id<"jobAssignments"> | null>(null);
-  const focusNext = useRef("");
+  const [asking, setAsking] = useState<{
+    id: Id<"jobAssignments">;
+    name: string;
+  } | null>(null);
+  const [said, setSaid] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const cancelled = useRef("");
   const { crew, pastCrew, can } = page;
 
-  // The form's button is gone once it closes, so the focus goes somewhere
-  // that is still there.
+  // After Cancel, the focus goes back to the button once it is there again.
   useEffect(() => {
-    if (asking !== null || !focusNext.current) return;
-    const next = document.getElementById(focusNext.current);
-    (next?.querySelector("button") ?? next)?.focus();
-    focusNext.current = "";
+    if (asking !== null || !cancelled.current) return;
+    document
+      .getElementById(cancelled.current)
+      ?.querySelector("button")
+      ?.focus();
+    cancelled.current = "";
   }, [asking]);
-  const stopAsking = (focusOn: string) => {
-    focusNext.current = focusOn;
-    setAsking(null);
-  };
+
+  // Their row and its button go away, so the focus moves to the heading.
+  // A form open for someone else stays, with the reason typed in it.
+  const tookOff = useCallback((id: Id<"jobAssignments">, name: string) => {
+    setAsking((now) => (now?.id === id ? null : now));
+    setSaid(`${name} is off this job.`);
+    heading.current?.focus();
+  }, []);
+  // Someone else took them off while the form was open.
+  const gone = asking && !crew.some((row) => row._id === asking.id);
+  useEffect(() => {
+    if (gone) tookOff(asking.id, asking.name);
+  }, [gone, asking, tookOff]);
 
   return (
     <section className="admin-card" aria-labelledby="job-crew">
       <h2
         className="admin-card__title adm-focus-start"
         id="job-crew"
+        ref={heading}
         tabIndex={-1}
       >
         Crew
@@ -659,7 +685,7 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   {row.assignedByName ? ` · by ${row.assignedByName}` : ""}
                 </span>
               </span>
-              {row.movable && asking !== row._id ? (
+              {row.movable && asking?.id !== row._id ? (
                 <span id={`take-off-${row._id}`}>
                   <Button
                     variant="quiet"
@@ -669,33 +695,44 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                     onClick={() => {
                       if (row.needsReason) {
                         // Only one form is open; another one closes here.
-                        if (asking === null || mayLeave()) setAsking(row._id);
+                        if (!mayLeave(TAKE_OFF)) return;
+                        setSaid("");
+                        setAsking({ id: row._id, name: row.name });
                         return;
                       }
+                      setSaid("");
                       void run(
                         () => unassign({ token, assignmentId: row._id }),
                         `${row.name} was not taken off. Try again.`,
-                      );
+                      ).then((done) => {
+                        if (done) tookOff(row._id, row.name);
+                      });
                     }}
                   >
                     Take off
                   </Button>
                 </span>
               ) : null}
-              {asking === row._id ? (
+              {asking?.id === row._id ? (
                 <TakeOffReason
                   token={token}
                   assignmentId={row._id}
                   name={row.name}
                   clockedIn={row.needsReason}
-                  onDone={() => stopAsking("job-crew")}
-                  onCancel={() => stopAsking(`take-off-${row._id}`)}
+                  onDone={() => tookOff(row._id, row.name)}
+                  onCancel={() => {
+                    cancelled.current = `take-off-${row._id}`;
+                    setAsking(null);
+                  }}
                 />
               ) : null}
             </li>
           ))}
         </ul>
       )}
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+        {said}
+      </p>
       <FailureNote text={error} />
       {can.assign ? <AssignCrew token={token} jobId={page.job._id} /> : null}
       {pastCrew.length > 0 ? (
@@ -717,8 +754,8 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
   );
 }
 
-/** Asked before someone comes off a job their clock is running on: it moves
- * their time to shop time, and every change to a timesheet says why. */
+/** Asked before someone else comes off a job their clock is running on: it
+ * moves their time to shop time, and that change says why. */
 function TakeOffReason({
   token,
   assignmentId,
@@ -738,9 +775,16 @@ function TakeOffReason({
   const unassign = useMutation(api.jobs.unassign);
   const { busy, error, run } = useWork();
   const heading = useFocusOnOpen<HTMLHeadingElement>();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, startSave } = useUnsavedChanges(TAKE_OFF);
   const gate = useDateGate();
   const [reason, setReason] = useState("");
+  // The reason box goes away when they clock out. Whoever was typing in it
+  // starts again at the heading, not at the top of the page.
+  useEffect(() => {
+    if (!clockedIn && document.activeElement === document.body) {
+      heading.current?.focus();
+    }
+  }, [clockedIn, heading]);
   return (
     <form
       className="time-edit"
@@ -765,10 +809,10 @@ function TakeOffReason({
       >
         Take {name} off this job?
       </h3>
-      <p className="admin-note">
+      <p className="admin-note" role="status">
         {clockedIn
-          ? `${name} is clocked in to it now. They stay clocked in, and from now on their time counts as shop time.`
-          : `${name} is no longer clocked in to it. Their time does not change, so no reason is needed.`}
+          ? `${name} is clocked in to this job. They stay clocked in, but from now on their time counts as shop time.`
+          : `${name} is no longer clocked in to this job. Their time does not change, so no reason is needed.`}
       </p>
       {clockedIn ? (
         <ReasonInput

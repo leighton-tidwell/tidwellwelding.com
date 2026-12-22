@@ -203,13 +203,14 @@ export function roleChangeRefusal(
 /**
  * Why an actor may not set this override on someone of `targetRole`, or null.
  * You can only grant or deny a permission you hold, only to someone below you,
- * and some permissions are never grantable at all.
+ * and some permissions are never grantable at all. Undoing an override follows
+ * the same rules, except that a grant nobody could make now can still go.
  */
 export function overrideRefusal(
   actor: Actor,
   targetRole: Role | null,
   permission: Permission,
-  effect: "grant" | "deny",
+  effect: "grant" | "deny" | "undo",
 ): string | null {
   if (!actor.permissions.has("overrides.manage")) {
     return "You cannot manage overrides.";

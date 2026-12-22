@@ -299,6 +299,38 @@ function InviteCard({
   );
 }
 
+/** Also on your own account: the first accounts were made without a name. */
+function NameCard({ token, person }: { token: string; person: Person }) {
+  const setName = useMutation(api.people.setName);
+  const { run, feedback } = useRun();
+  const [name, setText] = useState(person.name ?? "");
+  return (
+    <section className="admin-card" aria-labelledby="person-name">
+      <h2 className="admin-card__title" id="person-name">
+        Name
+      </h2>
+      <p className="admin-note admin-card__lede">
+        Shown on jobs, timesheets and the record of who changed what.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(
+            () => setName({ token, userId: person.id, name }),
+            "Name saved.",
+          );
+        }}
+      >
+        <Input label="Full name" value={name} onChange={setText} />
+        <div className="admin-actions">
+          <Button type="submit">Save name</Button>
+        </div>
+      </form>
+      {feedback}
+    </section>
+  );
+}
+
 function PersonDetail({
   token,
   me,
@@ -342,10 +374,11 @@ function PersonDetail({
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
   const roles = assignableRoles(actor);
-  const grantable = me.permissions.filter(
-    (p) => !neverGranted(person.role, p as Permission),
-  );
+  // Some permissions a role may never be granted. They can still be denied.
+  const allowed = (effect: string, p: string) =>
+    effect !== "grant" || !neverGranted(person.role, p as Permission);
   const supervisor = people.find((p) => p.id === person.supervisorId);
+  const canRename = can("users.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
   const canSendLink =
@@ -386,6 +419,7 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
+          {canRename ? <NameCard token={token} person={person} /> : null}
           {canChangeRole || canSupervise ? (
             <section className="admin-card" aria-labelledby="person-access">
               <h2 className="admin-card__title" id="person-access">
@@ -485,7 +519,9 @@ function PersonDetail({
                   <Select
                     label="Permission"
                     placeholder="Pick a permission"
-                    options={grantable}
+                    options={me.permissions.filter((p) =>
+                      allowed(rule.effect, p),
+                    )}
                     value={rule.permission}
                     onChange={(permission) =>
                       setRule((r) => ({ ...r, permission }))
@@ -498,7 +534,15 @@ function PersonDetail({
                       { value: "deny", label: "Deny" },
                     ]}
                     value={rule.effect}
-                    onChange={(effect) => setRule((r) => ({ ...r, effect }))}
+                    onChange={(effect) =>
+                      setRule((r) => ({
+                        ...r,
+                        effect,
+                        permission: allowed(effect, r.permission)
+                          ? r.permission
+                          : "",
+                      }))
+                    }
                   />
                   <Input
                     label="Reason"

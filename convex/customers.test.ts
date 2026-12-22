@@ -136,6 +136,31 @@ describe("contacts at a company", () => {
     ]);
   });
 
+  test("a change on a job names the job, and nobody is shown by sign-in email", async () => {
+    const t = setup();
+    const { id: ownerId, token } = await person(t, "owner");
+    const { id } = await kroger(t, token);
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId: id,
+      title: "Dock rail",
+    });
+    await t.mutation(api.jobs.update, {
+      token,
+      id: jobId,
+      primaryContactId: await addPerson(t, token, id, "Luis Ortega"),
+    });
+    await t.run((ctx) => ctx.db.patch(ownerId, { name: undefined }));
+    const job = await t.run((ctx) => ctx.db.get(jobId));
+    const page = await t.query(api.customers.get, { token, id });
+    expect(
+      page?.history.map((h) => [h.subjectType, h.jobNumber, h.changedBy]),
+    ).toEqual([
+      ["job", job?.number, "Name not set (Owner)"],
+      ["customer", null, "Name not set (Owner)"],
+    ]);
+  });
+
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {
     const t = setup();
     const { token } = await person(t, "owner");

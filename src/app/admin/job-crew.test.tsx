@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { JobDetail } from "./jobs";
+import { useUnsavedChanges } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({ page: {} as object, sent: [] as unknown[] }));
 
@@ -17,14 +18,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function jobPage(needsReason: boolean) {
+function jobPage(
+  needsReason: boolean,
+  onIt = ["a1", "a2"],
+  joNeedsReason = needsReason,
+) {
   h.page = {
     job: { _id: "j1", number: "TSWS-J-010127", title: "Gate", status: "lead" },
     can: { assign: true },
     crew: [
       { _id: "a1", name: "Eli Park", from: 0, movable: true, needsReason },
-      { _id: "a2", name: "Jo Reyes", from: 0, movable: true, needsReason },
-    ],
+      {
+        _id: "a2",
+        name: "Jo Reyes",
+        from: 0,
+        movable: true,
+        needsReason: joNeedsReason,
+      },
+    ].filter((row) => onIt.includes(row._id)),
     pastCrew: [],
     contactHistory: [],
     packingSlips: [],
@@ -64,6 +75,28 @@ test("someone clocked in to the job comes off only with a reason", async () => {
     { token: "t", assignmentId: "a1", reason: "Needed at the shop" },
   ]);
   expect(screen.getByRole("heading", { name: "Crew" })).toHaveFocus();
+  expect(screen.getByText("Eli Park is off this job.")).toBeInTheDocument();
+});
+
+test("taking off someone who is not clocked in says so and keeps the focus on the crew", async () => {
+  render(jobPage(false));
+  await userEvent.click(takeOff());
+  expect(h.sent).toEqual([{ token: "t", assignmentId: "a1" }]);
+  expect(await screen.findByText("Eli Park is off this job.")).toHaveRole(
+    "status",
+  );
+  expect(screen.getByRole("heading", { name: "Crew" })).toHaveFocus();
+});
+
+test("if someone else takes them off while the form is open, it closes and says so", async () => {
+  const { rerender } = render(jobPage(true));
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  rerender(jobPage(true, ["a2"]));
+  expect(screen.queryByRole("heading", { name: /^Take Eli/ })).toBeNull();
+  expect(screen.getByText("Eli Park is off this job.")).toHaveRole("status");
+  expect(screen.getByRole("heading", { name: "Crew" })).toHaveFocus();
 });
 
 test("Cancel takes nobody off and goes back to the button", async () => {
@@ -86,12 +119,56 @@ test("starting on someone else asks before a typed reason is lost", async () => 
   expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
 });
 
+test("taking off someone else at once keeps the form and the typed reason", async () => {
+  render(jobPage(true, undefined, false));
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  await user.click(screen.getByRole("button", { name: "Take off Jo Reyes" }));
+  expect(await screen.findByText("Jo Reyes is off this job.")).toHaveRole(
+    "status",
+  );
+  expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+});
+
+/** Any other form on the job page, with something typed in it. */
+function OtherForm() {
+  const { markEdited } = useUnsavedChanges();
+  return (
+    <button type="button" onClick={markEdited}>
+      Edit something else
+    </button>
+  );
+}
+
+test("edits in another form do not make switching ask", async () => {
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  ask.mockClear();
+  render(
+    <>
+      <OtherForm />
+      {jobPage(true)}
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Edit something else" }));
+  await user.click(takeOff());
+  await user.click(screen.getByRole("button", { name: "Take off Jo Reyes" }));
+  expect(ask).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("heading", { name: "Take Jo Reyes off this job?" }),
+  ).toHaveFocus();
+});
+
 test("if they clock out while the form is open, it stops asking for a reason", async () => {
   const { rerender } = render(jobPage(true));
   const user = userEvent.setup();
   await user.click(takeOff());
+  await user.click(screen.getByLabelText(/^Reason/));
   rerender(jobPage(false));
-  expect(screen.getByText(/no longer clocked in/)).toBeInTheDocument();
+  expect(screen.getByText(/no longer clocked in/)).toHaveRole("status");
+  // The box they were typing in is gone, so the focus is not lost with it.
+  expect(screen.getByRole("heading", { name: /^Take Eli/ })).toHaveFocus();
   expect(screen.queryByLabelText(/^Reason/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Take off job" }));
   expect(h.sent).toMatchObject([{ assignmentId: "a1" }]);

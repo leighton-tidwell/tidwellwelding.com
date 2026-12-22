@@ -65,12 +65,23 @@ const dayTime = new Intl.DateTimeFormat("en-US", {
 /** A stretch's end: just the time, or the day too when it ran past midnight. */
 function endTime(startedAt: number, endedAt: number): string {
   const day = (ms: number) => toLocalInput(ms).slice(0, 10);
-  return (day(startedAt) === day(endedAt) ? clock : dayTime).format(endedAt);
+  const format = day(startedAt) === day(endedAt) ? clock : dayTime;
+  return format.format(endedAt) + whichOfTwo(endedAt);
+}
+
+const BEFORE = "before the clocks went back";
+const AFTER = "after the clocks went back";
+
+/** The night the clocks go back, 1:30 AM comes twice, so say which it was. */
+function whichOfTwo(ms: number): string {
+  const twice = repeatedTime(toLocalInput(ms));
+  if (!twice) return "";
+  return ` (${ms < twice.second ? BEFORE : AFTER})`;
 }
 
 /** "Tue, Dec 8, 6:30 AM – 11:30 AM", or `running` in place of a missing end. */
 function span(startedAt: number, endedAt?: number, running = "now"): string {
-  return `${dayTime.format(startedAt)} – ${endedAt ? endTime(startedAt, endedAt) : running}`;
+  return `${dayTime.format(startedAt)}${whichOfTwo(startedAt)} – ${endedAt ? endTime(startedAt, endedAt) : running}`;
 }
 
 /** What a stretch was on, in the words the corrections list uses. */
@@ -562,6 +573,11 @@ function PersonWeek({
                     token={token}
                     userId={userId}
                     name={name}
+                    startedAt={
+                      week.entries.find(
+                        (e) => e.shiftId === shift._id && !e.endedAt,
+                      )?.startedAt ?? null
+                    }
                     onDone={() => closeForm("add-hours", "Shift closed.")}
                     onCancel={() => closeForm("close-shift")}
                   />
@@ -780,6 +796,11 @@ function whatChanged(edit: Week["edits"][number]): string {
     workBefore !== workAfter ? `from ${workBefore} to ${workAfter}` : "";
   const sameTimes =
     before.startedAt === after.startedAt && before.endedAt === after.endedAt;
+  // Still running at the time of the move. It may have ended since, so this
+  // says when the move counts from, not that the stretch is open.
+  if (moved && sameTimes && !after.endedAt) {
+    return `Moved ${dayTime.format(after.startedAt)}${whichOfTwo(after.startedAt)} onward ${moved}`;
+  }
   if (moved && sameTimes) return `Moved ${times(after)} ${moved}`;
   return `Changed from ${times(before)} to ${times(after)}${moved ? ` · moved ${moved}` : on(workAfter)}`;
 }
@@ -877,18 +898,39 @@ function useTypedTime(saved?: number) {
   };
 }
 
+/** What is wrong with an end, and with the pick of which one it was: the time
+ * can be right and only the pick put it before the start. */
+function endProblems(
+  startedAt: number | null,
+  end: ReturnType<typeof useTypedTime>,
+) {
+  const tooSoon = startedAt !== null && end.at !== null && end.at <= startedAt;
+  const wrongPick =
+    tooSoon && end.twice !== null && end.twice.second > startedAt;
+  return {
+    problem:
+      end.problem ??
+      (tooSoon && !wrongPick
+        ? "The end has to be after the start. Enter a later time."
+        : null),
+    whichProblem: wrongPick
+      ? "That is before the start. Pick “After the clocks went back”."
+      : end.whichProblem,
+  };
+}
+
 /** Shown only for a time that came twice: which of the two it was. */
 function WhichTime({
   id,
   time,
-  label,
+  what,
   problem = time.whichProblem,
   onChange,
   reveal,
 }: {
   id: string;
   time: ReturnType<typeof useTypedTime>;
-  label: string;
+  what: "start" | "end";
   problem?: string | null;
   /** Told of a pick, after it is kept. */
   onChange: () => void;
@@ -898,12 +940,12 @@ function WhichTime({
   return (
     <Select
       id={id}
-      label={label}
+      label={`Which ${clock.format(time.twice.first)} was the ${what}?`}
       required
       placeholder="Pick one"
       options={[
-        { value: "first", label: "The first time" },
-        { value: "second", label: "The second time" },
+        { value: "first", label: "Before the clocks went back" },
+        { value: "second", label: "After the clocks went back" },
       ]}
       value={time.which}
       onChange={(next) => {
@@ -972,12 +1014,15 @@ function CloseShift({
   token,
   userId,
   name,
+  startedAt,
   onDone,
   onCancel,
 }: {
   token: string;
   userId: Id<"adminUsers">;
   name: string;
+  /** When the stretch still running began: the end has to be after it. */
+  startedAt: number | null;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -989,13 +1034,15 @@ function CloseShift({
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
 
+  const { problem, whichProblem } = endProblems(startedAt, end);
+
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     setError("");
     const endedAt = end.at;
     const ready = gate.ready([
-      { id: "shift-ended", problem: end.problem },
-      { id: "shift-ended-which", problem: end.whichProblem },
+      { id: "shift-ended", problem },
+      { id: "shift-ended-which", problem: whichProblem },
       { id: "shift-reason", problem: reasonProblem(reason) },
     ]);
     if (!ready || endedAt === null) return;
@@ -1023,13 +1070,14 @@ function CloseShift({
           markEdited();
           end.setText(next);
         }}
-        problem={end.problem}
+        problem={problem}
         reveal={gate.attempt}
       />
       <WhichTime
         id="shift-ended-which"
-        label="Which one was the end?"
+        what="end"
         time={end}
+        problem={whichProblem}
         onChange={markEdited}
         reveal={gate.attempt > 0}
       />
@@ -1122,19 +1170,10 @@ function CorrectTime({
     (outsideWeek
       ? "That day is not in the week you have open. Go to that week first."
       : null);
-  const endsTooSoon =
-    startedAt !== null && endedAt !== null && endedAt <= startedAt;
-  // The typed end can be right and only the pick wrong.
-  const wrongPick =
-    endsTooSoon && end.twice !== null && end.twice.second > startedAt;
-  const endProblem =
-    end.problem ??
-    (endsTooSoon && !wrongPick
-      ? "The end has to be after the start. Enter a later time."
-      : null);
-  const endWhichProblem = wrongPick
-    ? "The first time is before the start. Pick the second time."
-    : end.whichProblem;
+  const { problem: endProblem, whichProblem: endWhichProblem } = endProblems(
+    startedAt,
+    end,
+  );
   const whyProblem = { id: "entry-reason", problem: reasonProblem(reason) };
 
   /** Every box's change: kept, and counted as not saved yet. */
@@ -1289,14 +1328,14 @@ function CorrectTime({
       </div>
       <WhichTime
         id="entry-start-which"
-        label="Which one was the start?"
+        what="start"
         time={start}
         onChange={markEdited}
         reveal={gate.attempt > 0}
       />
       <WhichTime
         id="entry-end-which"
-        label="Which one was the end?"
+        what="end"
         time={end}
         problem={endWhichProblem}
         onChange={markEdited}

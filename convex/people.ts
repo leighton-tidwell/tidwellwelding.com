@@ -29,6 +29,7 @@ import {
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import {
+  neverGranted,
   outranks,
   overrideRefusal,
   permissionValidator,
@@ -44,6 +45,8 @@ import { FROM, resend } from "./quotes";
  * here writes auditLog. Rules about who may do what are in lib/permissions.ts;
  * this file applies them to rows.
  */
+
+const MAX_NAME = 100;
 
 async function audit(
   ctx: MutationCtx,
@@ -332,6 +335,28 @@ export const setActive = mutation({
   },
 });
 
+/** Accounts made before invites asked for a name have none, and the trail says
+ * who did what by name. So this is the one thing here people who manage
+ * accounts may also change on their own account. */
+export const setName = mutation({
+  args: { token: v.string(), userId: v.id("adminUsers"), name: v.string() },
+  handler: async (ctx, { token, userId, name }) => {
+    const actor = await requireAccess(ctx, token, "users.manage");
+    const target =
+      userId === actor.user._id
+        ? actor.user
+        : await requireSubordinate(ctx, actor, userId);
+    const after = name.trim();
+    if (!after) throw new ConvexError("Enter a name.");
+    if (after.length > MAX_NAME) {
+      throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
+    }
+    if (target.name === after) return;
+    await ctx.db.patch(userId, { name: after });
+    await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
 export const setRole = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
   handler: async (ctx, { token, userId, role }) => {
@@ -343,6 +368,23 @@ export const setRole = mutation({
     if (before === role) return;
     await ctx.db.patch(userId, { role });
     await revokeSessions(ctx, userId);
+    // A grant that the old or the new role may not hold does nothing while
+    // that role lasts, so it must not start to work at a later role change.
+    const overrides = await ctx.db
+      .query("permissionOverrides")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of overrides) {
+      if (row.effect !== "grant") continue;
+      if (
+        !neverGranted(before, row.permission) &&
+        !neverGranted(role, row.permission)
+      ) {
+        continue;
+      }
+      await ctx.db.delete(row._id);
+      await audit(ctx, actor, "override.remove", userId, overrideSnapshot(row));
+    }
     await audit(ctx, actor, "user.role", userId, before, role);
   },
 });
@@ -472,7 +514,7 @@ async function assertCanUndo(
     actor,
     targetRole,
     existing.permission,
-    existing.effect,
+    "undo",
   );
   if (refusal) throw new ConvexError(refusal);
   const setter = await ctx.db.get(existing.grantedBy);

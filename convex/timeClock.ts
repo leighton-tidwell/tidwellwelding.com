@@ -531,7 +531,11 @@ export const myJobs = query({
       .withIndex("by_user", (q) => q.eq("userId", user._id))
       .collect();
     const jobs = [];
+    // Someone taken off a job and put back on has a row for each time.
+    const seen = new Set<string>();
     for (const row of rows) {
+      if (seen.has(row.jobId)) continue;
+      seen.add(row.jobId);
       if (!(await canPutTimeOn(ctx, user._id, row.jobId))) continue;
       const job = await jobLabel(ctx, row.jobId);
       if (job) jobs.push(job);
@@ -638,8 +642,7 @@ export const team = query({
       const approval = await approvalOf(ctx, person._id, weekStart);
       rows.push({
         userId: person._id,
-        name: person.name ?? person.email,
-        email: person.email,
+        name: shownName(person),
         role: person.role ?? null,
         now:
           running === null
@@ -732,6 +735,12 @@ export const approveWeek = mutation({
     );
     if (entries.some((e) => e.endedAt === undefined)) {
       refuse("A shift in that week is still open. HR closes it first.");
+    }
+    // Only a clock-out that was forgotten for days makes one this long.
+    if (entries.some((e) => (e.endedAt ?? 0) - e.startedAt > MAX_TYPED_MS)) {
+      refuse(
+        "One stretch in that week is longer than 24 hours. HR corrects it first.",
+      );
     }
     const current = await approvalOf(ctx, userId, weekStart);
     if (current?.status === "approved") return null;

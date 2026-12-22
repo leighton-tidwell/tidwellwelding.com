@@ -302,6 +302,41 @@ describe("approving a week", () => {
     );
   });
 
+  test("a stretch longer than 24 hours has to be corrected before the week is approved", async () => {
+    const t = setup();
+    const { manager, eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    // Forgot to clock out on Monday, and did it on Wednesday.
+    at(WEEK + 55 * HOUR);
+    await signInAgain(t, eli);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(nextWeekStart(WEEK) + HOUR);
+    for (const who of [manager, hr]) await signInAgain(t, who);
+    const approve = () =>
+      t.mutation(api.timeClock.approveWeek, {
+        token: manager.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    await refused(approve(), "longer than 24 hours");
+
+    const sheet = () =>
+      t.query(api.timeClock.week, {
+        token: hr.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, first((await sheet()).entries)._id)),
+      startedAt: WEEK + 7 * HOUR,
+      endedAt: WEEK + 15 * HOUR,
+      reason: "Forgot to clock out on Monday",
+    });
+    await approve();
+    expect((await sheet()).approval?.status).toBe("approved");
+  });
+
   test("nobody approves their own week, and a manager cannot approve outside the team", async () => {
     const t = setup();
     const { manager, outsider } = await crew(t);
@@ -768,6 +803,20 @@ test("the team list says who is working, on break, or out", async () => {
   expect(now(eli.id)).toBe("out");
 });
 
+test("the team list never shows a sign-in email", async () => {
+  const t = setup();
+  const { manager, eli } = await crew(t);
+  await t.run((ctx) => ctx.db.patch(eli.id, { name: undefined }));
+  const team = await t.query(api.timeClock.team, {
+    token: manager.token,
+    weekStart: WEEK,
+  });
+  expect(team.find((r) => r.userId === eli.id)?.name).toBe(
+    "Name not set (Employee)",
+  );
+  expect(JSON.stringify(team)).not.toContain("@example.com");
+});
+
 describe("review fixes", () => {
   const NEXT = nextWeekStart(WEEK);
 
@@ -905,7 +954,7 @@ describe("review fixes", () => {
       userId: eli.id,
       weekStart: WEEK,
     });
-    expect(first(week.approvalHistory).by).toBe("Name not set");
+    expect(first(week.approvalHistory).by).toBe("Name not set (Manager)");
   });
 
   test("nobody corrects, closes or reopens their own time", async () => {
@@ -1236,6 +1285,23 @@ describe("time on a job", () => {
     await jobWith(t, [ana], { number: "J-0002" });
     const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
     expect(jobs.map((j) => j._id)).toEqual([mine]);
+  });
+
+  test("a job someone left and came back to is on the punch card once", async () => {
+    const t = setup();
+    const { eli } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    await endAssignment(t, eli.id);
+    await t.run((ctx) =>
+      ctx.db.insert("jobAssignments", {
+        jobId,
+        userId: eli.id,
+        assignedBy: eli.id,
+        from: Date.now(),
+      }),
+    );
+    const jobs = await t.query(api.timeClock.myJobs, { token: eli.token });
+    expect(jobs.map((j) => j._id)).toEqual([jobId]);
   });
 
   test("back from a break resumes the job, whichever device ends the break", async () => {

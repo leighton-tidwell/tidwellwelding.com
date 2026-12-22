@@ -369,7 +369,7 @@ export const assignable = query({
       if (!(await mayMove(ctx, access, user._id))) continue;
       people.push({
         _id: user._id,
-        name: user.name ?? user.email,
+        name: shownName(user),
         title: user.title ?? null,
       });
     }
@@ -386,7 +386,7 @@ export const managerOptions = query({
     for (const user of await ctx.db.query("adminUsers").collect()) {
       const role = roleOf(user);
       if (!onStaff(user) || role === "employee") continue;
-      people.push({ _id: user._id, name: user.name ?? user.email });
+      people.push({ _id: user._id, name: shownName(user) });
     }
     return people.sort((a, b) => a.name.localeCompare(b.name));
   },
@@ -561,7 +561,8 @@ export const assign = mutation({
 });
 
 /** Take someone off a job. The row stays, closed, as past crew. A reason is
- * required while their clock is running on it: see moveOffJob. */
+ * required to take someone else off while their clock is running on it: see
+ * moveOffJob. */
 export const unassign = mutation({
   args: {
     token: v.string(),
