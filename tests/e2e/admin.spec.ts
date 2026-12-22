@@ -672,7 +672,9 @@ test.describe("packing slips", () => {
     });
     await hr.getByRole("button", { name: "Customers" }).click();
     await hr.getByRole("button", { name }).click();
-    await hr.getByRole("button", { name: number }).click();
+    // By keyboard: the slip can land where the customer was just clicked, and
+    // the double-click guard drops a second click there.
+    await hr.getByRole("button", { name: number }).press("Enter");
     await expect(hr.locator("h1.admin-title")).toHaveText(number);
     await expect(hr.getByText(/For invoice TSWS-\d{6}/)).toBeVisible();
     await expect(hr.getByRole("button", { name: /TSWS-/ })).toHaveCount(0);
