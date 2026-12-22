@@ -105,6 +105,15 @@ async function startCompanyJob(page: Page, company: string, title: string) {
   });
 }
 
+/** Save the open document and wait until it is stored. The totals on screen
+ * change while typing, so seeing one does not mean the save has finished. */
+async function saveChanges(page: Page) {
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("button", { name: "Saved", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+}
+
 const priceLineOne = async (page: Page) => {
   const row = page.getByRole("group", { name: "Line item 1" });
   await row.getByLabel("Qty").fill("2");
@@ -340,7 +349,7 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Qty").fill("1");
     await row.getByLabel("Description of work / materials").fill("Gate work");
     await row.getByLabel("Rate").fill("100.00");
-    await page.getByRole("button", { name: "Save changes" }).click();
+    await saveChanges(page);
 
     // Both survive a round trip through the database. A reload returns to the
     // invoice list, so reopen the invoice before checking the fields.
@@ -502,10 +511,8 @@ test.describe("invoicing, end to end", () => {
     await row.getByLabel("Qty").fill("1");
     await row.getByLabel("Description of work / materials").fill("Gate");
     await row.getByLabel("Rate").fill("1000.00");
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("$1,082.50").first()).toBeVisible({
-      timeout: 20_000,
-    });
+    await saveChanges(page);
+    await expect(page.getByText("$1,082.50").first()).toBeVisible();
 
     // The customer page rolls it up.
     await page.getByRole("button", { name: "Customers" }).click();
@@ -955,7 +962,9 @@ test.describe("jobs", () => {
       .getByLabel("Person", { exact: true })
       .selectOption({ label: name });
     await page.getByRole("button", { name: "Start job" }).click();
-    await page.getByRole("button", { name: "Edit job" }).click();
+    // By keyboard: "Edit job" can land where "Start job" was, and a second
+    // click this fast is what the double-click guard drops.
+    await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
     // Month and day but no year, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
