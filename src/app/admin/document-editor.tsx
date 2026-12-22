@@ -7,6 +7,7 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import DateField, { useDateGate } from "./date-field";
@@ -247,7 +248,7 @@ export default function DocumentEditor({
           <div className="admin-card">
             <h2 className="admin-card__title">Notes</h2>
             <NotesField
-              label="Notes / work performed"
+              label={noun === "quote" ? "Notes" : "Notes / work performed"}
               box={INVOICE_NOTES}
               value={notesEdit ?? doc.notes ?? ""}
               onChange={edit(setNotesEdit)}
@@ -485,7 +486,7 @@ function SendTo({
                 sendTo.email ? (
                   <Email key="email" address={sendTo.email} />
                 ) : null,
-                sendTo.phone,
+                sendTo.phone ? formatPhone(sendTo.phone) : null,
               ]}
             />
           </span>

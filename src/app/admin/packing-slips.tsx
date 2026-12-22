@@ -407,7 +407,7 @@ export function PackingSlipEditor({
                 reveal={dates.attempt}
               />
               {field("Customer PO #", "customerPo")}
-              {field("Job / project #", "jobProject")}
+              {field("Job", "jobProject")}
               {field("Shipped via", "shippedVia")}
               {field("Tracking or freight bill #", "tracking")}
               {field("Total packages", "packages")}

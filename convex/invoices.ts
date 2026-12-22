@@ -267,6 +267,9 @@ export const list = query({
       rows.push({
         ...invoice,
         customerName: customerName(await ctx.db.get(invoice.customerId)),
+        jobTitle: invoice.jobId
+          ? ((await ctx.db.get(invoice.jobId))?.title ?? null)
+          : null,
         totals: totalsFor(invoice),
       });
     }

@@ -164,9 +164,9 @@ const detailValidator = v.object({
 });
 
 /**
- * One request with download links for its uploads. The links come from
- * ctx.storage.getUrl behind requireAccess, so an attachment is never reachable
- * without a live operator session.
+ * One request with download links for its uploads. requireAccess guards who is
+ * given a link. The link itself is a long random address that opens without a
+ * sign-in for as long as the file exists, as it must in the shop's email.
  *
  * `files` is always an array. A request submitted before #17 simply has none,
  * which is an ordinary empty inbox item, not an error.

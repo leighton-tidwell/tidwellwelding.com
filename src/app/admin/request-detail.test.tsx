@@ -120,6 +120,18 @@ describe("RequestDetail — the job and the contact", () => {
   });
 });
 
+test("company and phone each have their own label, with the phone as it prints", () => {
+  render(
+    <RequestDetail
+      request={quote({ company: "Example Mill", phone: "8175550142" })}
+      onBack={() => {}}
+    />,
+  );
+  const cell = (label: string) => screen.getByText(label).parentElement;
+  expect(cell("Company")).toHaveTextContent("Example Mill");
+  expect(cell("Phone")).toHaveTextContent("(817) 555-0142");
+});
+
 describe("RequestDetail — the draft estimate", () => {
   test("shows the dollar range, hours and confidence", () => {
     render(

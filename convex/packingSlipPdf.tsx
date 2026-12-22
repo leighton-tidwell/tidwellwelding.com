@@ -87,7 +87,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
     ],
     [
       ["SHIPPED VIA", input.shippedVia ?? ""],
-      ["JOB / PROJECT #", input.jobProject ?? ""],
+      ["JOB", input.jobProject ?? ""],
     ],
     [
       ["TRACKING / BOL #", input.tracking ?? ""],

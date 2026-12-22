@@ -20,11 +20,11 @@ export type EditorLine = {
 };
 
 const UNIT_OPTIONS: { value: LineUnit; label: string }[] = [
-  { value: "hr", label: "hr — labour by the hour" },
-  { value: "ea", label: "ea — each: parts, equipment, one-offs" },
-  { value: "ft", label: "ft — material by length" },
-  { value: "lb", label: "lb — material by weight" },
-  { value: "lot", label: "lot — flat charge, fuel or travel" },
+  { value: "hr", label: "hr (hours)" },
+  { value: "ea", label: "ea (each)" },
+  { value: "ft", label: "ft (feet)" },
+  { value: "lb", label: "lb (pounds)" },
+  { value: "lot", label: "lot (flat)" },
 ];
 
 export function emptyLine(key: string): EditorLine {

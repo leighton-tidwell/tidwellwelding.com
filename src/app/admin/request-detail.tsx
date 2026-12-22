@@ -4,10 +4,11 @@ import { useEffect, useRef } from "react";
 import { Button, Icon } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
+import { formatPhone } from "../../../convex/emailTemplates";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
-import { Dotted, Email, PageHeader, StatusMark, TitleBlock } from "./shell";
+import { Email, PageHeader, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -324,11 +325,6 @@ export default function RequestDetail({
   onBack: () => void;
   actions?: RequestActions;
 }) {
-  const reach = [
-    request.company,
-    request.phone,
-    request.email ? <Email key="email" address={request.email} /> : null,
-  ];
   // Names the browser listed at submit time that have no stored blob.
   // Requests taken before #17 are all of these; a newer one normally has none.
   const storedNames = new Set(request.files.map((file) => file.name));
@@ -348,14 +344,12 @@ export default function RequestDetail({
         label="Request particulars"
         cells={[
           { label: "From", value: request.name },
-          ...(reach.some(Boolean)
-            ? [
-                {
-                  label: "Contact",
-                  value: <Dotted parts={reach} />,
-                  wide: true,
-                },
-              ]
+          ...(request.company
+            ? [{ label: "Company", value: request.company }]
+            : []),
+          { label: "Phone", value: formatPhone(request.phone) },
+          ...(request.email
+            ? [{ label: "Email", value: <Email address={request.email} /> }]
             : []),
           { label: "Callback", value: request.slot },
           {
@@ -384,7 +378,7 @@ export default function RequestDetail({
                 size="sm"
                 href={`tel:${request.phone.replace(/\D/g, "")}`}
               >
-                <Icon name="phone" /> Call {request.phone}
+                <Icon name="phone" /> Call {formatPhone(request.phone)}
               </Button>
               {request.email ? (
                 <Button

@@ -14,6 +14,7 @@ import DocumentEditor from "./document-editor";
 import { formatDay } from "./figures";
 import {
   countOf,
+  Dotted,
   EmptyState,
   FilterChips,
   LoadingState,
@@ -141,8 +142,13 @@ export function QuoteList({
                       {quote.customerName}
                     </span>
                     <span className="admin-row__meta">
-                      {quote.jobTitle} · valid until{" "}
-                      {formatDay(quote.validUntil)}
+                      {/* The date first: a phone cuts off the end. */}
+                      <Dotted
+                        parts={[
+                          `Valid until ${formatDay(quote.validUntil)}`,
+                          quote.jobTitle,
+                        ]}
+                      />
                     </span>
                   </span>
                   <span className="admin-row__amount">

@@ -186,7 +186,7 @@ export function InvoiceList({
                           {invoice.customerName}
                         </span>
                         <span className="admin-row__meta">
-                          {countOf(invoice.lineItems.length, "line")}
+                          {invoice.jobTitle ?? "No job"}
                         </span>
                       </span>
                       <span className="admin-row__amount">
@@ -302,7 +302,7 @@ export function InvoiceEditor({
       token={token}
       doc={invoice}
       noun="invoice"
-      personNote='The person is whoever is ticked "Send invoices to this person" there. If nobody is, it is the job&#39;s point of contact.'
+      personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
       back={{ label: "All invoices", onClick: onBack }}
       cells={{
         before: [

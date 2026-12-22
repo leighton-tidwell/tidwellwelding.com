@@ -6,6 +6,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
 import {
   invoiceStanding,
   quoteStanding,
@@ -91,7 +92,7 @@ export function CustomerList({
                         customer.kind === "individual"
                           ? "Individual"
                           : customer.contactName,
-                        customer.phone,
+                        customer.phone && formatPhone(customer.phone),
                       ]
                         .filter(Boolean)
                         .join(" · ") || "No contact details"}
@@ -363,7 +364,7 @@ export function CustomerDetail({
           { label: "Status", value: <StatusMark status={customer.status} /> },
           {
             label: "Phone",
-            value: primary?.phone || customer.phone || "None",
+            value: formatPhone(primary?.phone || customer.phone || "None"),
           },
           {
             label: "Email",
@@ -763,7 +764,7 @@ function ContactRow({
                 contact.email ? (
                   <Email key="email" address={contact.email} />
                 ) : null,
-                contact.phone,
+                contact.phone ? formatPhone(contact.phone) : null,
               ]}
             />
           ) : (

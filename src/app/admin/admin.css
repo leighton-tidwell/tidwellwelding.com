@@ -672,6 +672,13 @@
   min-width: 0;
 }
 
+.adm-head__aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-space-2) var(--adm-space-4);
+}
+
 /* Page titles are set in Geist Serif, the one serif in the console. */
 .adm .admin-title {
   margin: 0;

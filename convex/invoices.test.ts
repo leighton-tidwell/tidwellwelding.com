@@ -327,6 +327,27 @@ describe("invoices", () => {
   });
 });
 
+test("the invoice list names the job, or null without one", async () => {
+  const t = convexTestWithLimiter();
+  const token = await signedIn(t);
+  const customerId = await t.mutation(api.customers.create, {
+    token,
+    customer: { kind: "individual", name: "Boyd" },
+  });
+  const jobId = await t.mutation(api.jobs.create, {
+    token,
+    customerId,
+    title: "Gate",
+  });
+  await t.mutation(api.invoices.create, { token, for: { jobId } });
+  await t.mutation(api.invoices.create, { token, for: { customerId } });
+
+  const rows = await t.query(api.invoices.list, { token });
+  expect(rows.map((row) => row.jobTitle)).toEqual(
+    expect.arrayContaining(["Gate", null]),
+  );
+});
+
 describe("invoices — access control", () => {
   test("every invoice function refuses an unauthenticated caller", async () => {
     const t = convexTestWithLimiter();

@@ -14,6 +14,7 @@ import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
 import { dayProblem } from "../../../convex/lib/dates";
 import {
   invoiceStanding,
@@ -467,7 +468,21 @@ export function JobDetail({
         back={back}
         title={job.title}
         meta={customerName}
-        aside={<JobStatusMark status={job.status} />}
+        aside={
+          <>
+            <JobStatusMark status={job.status} />
+            {can.edit && !editing ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                opensOnly
+                onClick={() => setEditing(true)}
+              >
+                Edit job
+              </Button>
+            ) : null}
+          </>
+        }
       />
       <TitleBlock
         label="Job particulars"
@@ -489,11 +504,7 @@ export function JobDetail({
       {/* The contact comes first in the markup so a phone shows who to call
           before the scope and crew; from 1100px the grid puts it beside. */}
       <div className="adm-split">
-        <ContactCard
-          page={page}
-          canEdit={can.edit && !editing}
-          onEdit={() => setEditing(true)}
-        />
+        <ContactCard page={page} />
         <div className="adm-split__main">
           {editing && page.contacts ? (
             <EditJob
@@ -598,16 +609,8 @@ export function JobDetail({
   );
 }
 
-/** The side panel: who to call on site, and the job's edit button. */
-function ContactCard({
-  page,
-  canEdit,
-  onEdit,
-}: {
-  page: Page;
-  canEdit: boolean;
-  onEdit: () => void;
-}) {
+/** The side panel: who to call on site. */
+function ContactCard({ page }: { page: Page }) {
   const c = page.contact;
   return (
     <aside className="adm-split__side admin-card" aria-labelledby="job-contact">
@@ -622,7 +625,7 @@ function ContactCard({
           </Field>
           <Field label="Phone">
             {c.phone ? (
-              <a href={`tel:${c.phone}`}>{c.phone}</a>
+              <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>
             ) : (
               "None on file"
             )}
@@ -638,13 +641,6 @@ function ContactCard({
       ) : (
         <p className="admin-note">No contact on file.</p>
       )}
-      {canEdit ? (
-        <div className="admin-actions admin-actions--stack">
-          <Button variant="secondary" block opensOnly onClick={onEdit}>
-            Edit job
-          </Button>
-        </div>
-      ) : null}
     </aside>
   );
 }
