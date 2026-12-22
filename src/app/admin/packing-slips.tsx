@@ -52,13 +52,6 @@ const qtyId = (line: SlipLine) => `slip-qty-${line.id}`;
 const isBlankLine = (line: SlipLine) =>
   line.partNumber.trim() === "" && line.description.trim() === "";
 
-function qtyProblem(line: SlipLine): string | null {
-  const qty = Number(line.qty);
-  return isBlankLine(line) || (Number.isFinite(qty) && qty >= 0)
-    ? null
-    : "Enter a quantity of zero or more.";
-}
-
 const emptySlipLine = (id: string): SlipLine => ({
   id,
   partNumber: "",
@@ -112,6 +105,13 @@ const isSaved = (stored: SlipLine[]) => (line: SlipLine) =>
   !isBlankLine(line) ||
   stored.some((one) => one.id === line.id && isBlankLine(one));
 
+function qtyProblem(line: SlipLine, stored: SlipLine[]): string | null {
+  const qty = Number(line.qty);
+  return !isSaved(stored)(line) || (Number.isFinite(qty) && qty >= 0)
+    ? null
+    : "Enter a quantity of zero or more.";
+}
+
 /** The lines as they are saved. */
 const savedLines = (lines: SlipLine[], stored: SlipLine[]) =>
   lines.filter(isSaved(stored)).map((line) => ({
@@ -125,7 +125,7 @@ const savedLines = (lines: SlipLine[], stored: SlipLine[]) =>
 const sameLines = (a: SlipLine[], stored: SlipLine[]) =>
   a === stored ||
   // A number that can't be used counts as 0, so it could pass for a saved 0.
-  (a.every((line) => !qtyProblem(line)) &&
+  (a.every((line) => !qtyProblem(line, stored)) &&
     JSON.stringify(savedLines(a, stored)) ===
       JSON.stringify(savedLines(stored, stored)));
 
@@ -358,7 +358,7 @@ export function PackingSlipEditor({
       { id: "slip-ship-date", problem: shipDateProblem },
       ...(form?.lines ?? []).map((line) => ({
         id: qtyId(line),
-        problem: qtyProblem(line),
+        problem: qtyProblem(line, stored?.lines ?? []),
       })),
     ]);
 
@@ -570,7 +570,7 @@ export function PackingSlipEditor({
                           id={qtyId(line)}
                           error={
                             dates.attempt > 0
-                              ? (qtyProblem(line) ?? undefined)
+                              ? (qtyProblem(line, stored.lines) ?? undefined)
                               : undefined
                           }
                           className="admin-slip-qty"

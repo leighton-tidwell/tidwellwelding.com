@@ -120,9 +120,9 @@ function realChanges<Line extends AnyLine>(
 function readsSame(box: string, a: unknown, b: unknown): boolean {
   const [one, two] = [String(a).trim(), String(b).trim()];
   if (one === two) return true;
-  if (one === "" || two === "") return false;
+  // An empty number is saved as 0.
   if (box === "qty") return Number(one) === Number(two);
   if (box !== "rate") return false;
-  const cents = parseMoneyToCents(one);
-  return cents !== null && cents === parseMoneyToCents(two);
+  const cents = parseMoneyToCents(one || "0");
+  return cents !== null && cents === parseMoneyToCents(two || "0");
 }

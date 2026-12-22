@@ -892,6 +892,17 @@ test("undoing a removal does not put back a price somebody else has corrected", 
   expect(hasUnsaved()).toBe(false);
 });
 
+test("clearing a price of 0 is no change over a later price", () => {
+  const free = { ...LINE, rateCents: 0 };
+  const { rerender } = render(invoice({ lineItems: [free] }));
+  const price = screen.getByLabelText(/^(Rate|Price)/);
+  type(price, "");
+  expect(hasUnsaved()).toBe(false);
+  rerender(invoice({ lineItems: [{ ...LINE, rateCents: 1200 }] }));
+  expect(price).toHaveValue("12.00");
+  expect(hasUnsaved()).toBe(false);
+});
+
 test.each([
   ["10 typed over 10.00", ["10"], 1000],
   ["the price somebody else saves too", ["12"], 1200],

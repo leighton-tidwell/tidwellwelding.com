@@ -245,6 +245,14 @@ test("a stored slip line without words stays through a save, and can be removed"
       linesWere: lines,
     }),
   );
+  const qty = screen.getAllByLabelText(/^Qty/)[1] as HTMLElement;
+  for (const value of ["abc", "-1"]) {
+    h.update.mockClear();
+    fireEvent.change(qty, { target: { value } });
+    await save();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(qty).toBeInvalid();
+  }
   fireEvent.click(
     screen.getAllByRole("button", { name: /^Remove/ })[1] as HTMLElement,
   );

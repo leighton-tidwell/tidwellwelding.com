@@ -58,3 +58,31 @@ test("two sent lines with one id are refused, not merged into one", () => {
     linesToStore([post], [post, { ...post, description: "Rail" }], [post]),
   ).toThrow("same id");
 });
+
+test("a form without ids: a part number tells lines without words apart", () => {
+  const part = (partNumber: string, qty: number, id?: string) => ({
+    ...(id ? { id } : {}),
+    partNumber,
+    description: "",
+    qty,
+  });
+  const stored = [part("P1", 1, "a"), part("P2", 1, "b")];
+  expect(linesToStore(stored, [part("P2", 4)], undefined)).toEqual([
+    part("P2", 4, "b"),
+  ]);
+});
+
+test("a form without ids: a line with its words corrected is the same line, if none is gone", () => {
+  type Sent = { id?: string; description: string; rate: number };
+  const stored: Sent[] = [
+    { id: "a", description: "Pots", rate: 10 },
+    { id: "b", description: "Rail", rate: 10 },
+  ];
+  const fixed: Sent = { description: "Posts", rate: 10 };
+  const rail: Sent = { description: "Rail", rate: 10 };
+  const idsFor = (sent: Sent[]) =>
+    linesToStore(stored, sent, undefined).map(({ id }) => id);
+  expect(idsFor([fixed, rail])).toEqual(["a", "b"]);
+  // One is gone: nobody can tell which of the two this was.
+  expect(["a", "b"]).not.toContain(idsFor([fixed])[0]);
+});

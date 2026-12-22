@@ -64,29 +64,52 @@ function changedBoxes<Line extends object>(
   ) as Partial<Line>;
 }
 
+type SentLine = { id?: string; description: string; partNumber?: string };
+
 /**
  * An id for each line of a form that was opened before lines had them. Going by
- * place would give a line the id of another one once a line above it is gone,
- * and somebody else's change with it. So it goes by what the line says: the
- * whole line first, then its words. One that matches nothing is new.
+ * place alone would give a line the id of another one once a line above it is
+ * gone, and somebody else's change with it. So it goes by what the line says:
+ * the whole line first, then its words. With as many lines as before, a line
+ * in the same place with only its words changed is still the same line. One
+ * that matches nothing is new.
  */
-function idsByContent<Line extends { id?: string; description: string }>(
+function idsByContent<Line extends SentLine>(
   stored: readonly Line[],
   sent: readonly Line[],
 ): (Line & { id: string })[] {
-  const sentIds = new Set(sent.map((line) => line.id));
-  const free = withIds(stored).filter((line) => !sentIds.has(line.id));
+  const lines = withIds(stored);
   const ids = sent.map((line) => line.id);
-  const match = (same: (a: Line, b: Line) => boolean) =>
-    sent.forEach((line, i) => {
-      if (ids[i] !== undefined) return;
-      const at = free.findIndex((one) => same(line, one));
-      if (at >= 0) ids[i] = free.splice(at, 1)[0]?.id;
+  /** Pairs the lines that are left and have the same key. */
+  const match = (keyOf: (line: Line, place: number) => string | null) => {
+    const taken = new Set(ids);
+    const free = new Map<string | null, string[]>();
+    lines.forEach((line, i) => {
+      if (taken.has(line.id)) return;
+      const key = keyOf(line, i);
+      const same = free.get(key);
+      if (same) same.push(line.id);
+      else free.set(key, [line.id]);
     });
-  match(
-    (a, b) => Object.keys(changedBoxes(a, { ...b, id: a.id })).length === 0,
+    sent.forEach((line, i) => {
+      const key = keyOf(line, i);
+      if (key !== null) ids[i] ??= free.get(key)?.shift();
+    });
+  };
+  const textOf = (boxes: object) =>
+    JSON.stringify(Object.entries(boxes).sort(([a], [b]) => (a < b ? -1 : 1)));
+  match(({ id: _, ...boxes }) => textOf(boxes));
+  match(({ partNumber = "", description }) =>
+    `${partNumber}${description}`.trim() === ""
+      ? null
+      : textOf({ partNumber, description }),
   );
-  match((a, b) => a.description === b.description);
+  if (sent.length === lines.length) {
+    match(
+      ({ id: _, partNumber: _part, description: _words, ...boxes }, place) =>
+        textOf({ ...boxes, place }),
+    );
+  }
   return sent.map((line, i) => ({
     ...line,
     id: ids[i] ?? `line-${crypto.randomUUID()}`,
@@ -95,7 +118,7 @@ function idsByContent<Line extends { id?: string; description: string }>(
 
 /** The lines to store for a save. Without `linesWere` nobody can tell what was
  * changed, so they replace the stored ones. */
-export function linesToStore<Line extends { id?: string; description: string }>(
+export function linesToStore<Line extends SentLine>(
   stored: readonly Line[],
   sent: readonly Line[],
   linesWere: readonly Line[] | undefined,
