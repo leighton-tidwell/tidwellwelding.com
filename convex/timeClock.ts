@@ -287,26 +287,52 @@ async function assertHasBeenOnJob(
   }
 }
 
+/** The entry a person's clock is running on, when it is time on this job. */
+export async function runningOnJob(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  jobId: Id<"jobs">,
+): Promise<Doc<"timeEntries"> | null> {
+  const shift = await openShiftOf(ctx, userId);
+  const open = shift ? await openEntryOf(ctx, shift._id) : null;
+  return open?.kind === "job" && open.jobId === jobId ? open : null;
+}
+
 /**
  * When someone comes off a job, their running time on it moves to shop time
- * so no more accrues there. Called by jobs:unassign.
+ * so no more accrues there. That changes their timesheet, so when someone else
+ * does it a reason is required and the trail gets a row. Doing it to yourself
+ * is the same as switching to shop time on the punch card, which has neither.
+ * Called by jobs:unassign.
  */
 export async function moveOffJob(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
   jobId: Id<"jobs">,
+  by: { userId: Id<"adminUsers">; reason: string | undefined },
 ): Promise<void> {
-  const shift = await openShiftOf(ctx, userId);
-  if (!shift) return;
-  const open = await openEntryOf(ctx, shift._id);
-  if (open?.kind !== "job" || open.jobId !== jobId) return;
+  const open = await runningOnJob(ctx, userId, jobId);
+  if (!open) return;
   const now = Date.now();
   await ctx.db.patch(open._id, { endedAt: now });
-  await ctx.db.insert("timeEntries", {
-    shiftId: shift._id,
+  const entryId = await ctx.db.insert("timeEntries", {
+    shiftId: open.shiftId,
     userId,
     kind: "shop",
     startedAt: now,
+  });
+  if (by.userId === userId) return;
+  await ctx.db.insert("timeEdits", {
+    entryId,
+    userId,
+    editedBy: by.userId,
+    reason: requireReason(
+      by.reason ?? "",
+      "they are coming off the job while clocked in to it",
+    ),
+    before: { startedAt: now, kind: "job", jobId },
+    after: { startedAt: now, kind: "shop" },
+    at: now,
   });
 }
 
@@ -505,7 +531,11 @@ export const myJobs = query({
       .withIndex("by_user", (q) => q.eq("userId", user._id))
       .collect();
     const jobs = [];
+    // Someone taken off a job and put back on has a row for each time.
+    const seen = new Set<string>();
     for (const row of rows) {
+      if (seen.has(row.jobId)) continue;
+      seen.add(row.jobId);
       if (!(await canPutTimeOn(ctx, user._id, row.jobId))) continue;
       const job = await jobLabel(ctx, row.jobId);
       if (job) jobs.push(job);
@@ -612,8 +642,7 @@ export const team = query({
       const approval = await approvalOf(ctx, person._id, weekStart);
       rows.push({
         userId: person._id,
-        name: person.name ?? person.email,
-        email: person.email,
+        name: shownName(person),
         role: person.role ?? null,
         now:
           running === null
@@ -706,6 +735,12 @@ export const approveWeek = mutation({
     );
     if (entries.some((e) => e.endedAt === undefined)) {
       refuse("A shift in that week is still open. HR closes it first.");
+    }
+    // Only a clock-out that was forgotten for days makes one this long.
+    if (entries.some((e) => (e.endedAt ?? 0) - e.startedAt > MAX_TYPED_MS)) {
+      refuse(
+        "One stretch in that week is longer than 24 hours. HR corrects it first.",
+      );
     }
     const current = await approvalOf(ctx, userId, weekStart);
     if (current?.status === "approved") return null;
@@ -992,6 +1027,14 @@ export const editEntry = mutation({
           jobId: work.kind === "job" ? work.jobId : undefined,
         }
       : before;
+    if (
+      startedAt === entry.startedAt &&
+      endedAt === entry.endedAt &&
+      after.kind === before.kind &&
+      after.jobId === before.jobId
+    ) {
+      refuse("Nothing is different yet. Change the time or the work first.");
+    }
 
     await ctx.db.patch(entry._id, { startedAt, endedAt, ...after });
     await ctx.db.insert("timeEdits", {
@@ -1159,6 +1202,8 @@ export const payrollCsv = query({
         regularMinutes: totals.regularMinutes,
         overtimeMinutes: totals.overtimeMinutes,
         centsPerHour: rateOn(rates, weekStart),
+        approved:
+          (await approvalOf(ctx, person._id, weekStart))?.status === "approved",
       });
     }
     rows.sort((a, b) => a.name.localeCompare(b.name));

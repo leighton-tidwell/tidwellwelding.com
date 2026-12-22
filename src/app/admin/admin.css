@@ -745,6 +745,7 @@
 }
 
 /* Numbers never wrap, so the cell holds the whole one or moves down a row. */
+.adm-tb--figures .adm-tb__cell,
 .adm-tb__cell--mono {
   min-width: max-content;
 }
@@ -763,9 +764,7 @@
 }
 
 .adm-tb--figures .adm-tb__value {
-  overflow: hidden;
   overflow-wrap: normal;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-size: var(--adm-text-stat);
@@ -1022,6 +1021,7 @@
 
 .admin-grid-2 {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-4);
 }
 
@@ -1063,7 +1063,8 @@
   margin-top: var(--adm-space-4);
 }
 
-.admin-actions + .admin-note {
+.admin-actions + .admin-note,
+.admin-grid-2 + .admin-note {
   margin-top: var(--adm-space-3);
 }
 
@@ -1889,10 +1890,15 @@
   border-top: var(--adm-hairline) solid var(--adm-rule);
 }
 
-/* Keeps a box that takes the focus clear of the bar. */
+/* Keeps a box that takes the focus clear of this bar and of the one at the
+ * top. In plain sizes: the tokens are set on .adm, so html can't read them. */
 @media (max-width: 899.98px) {
+  html:has(.adm-side) {
+    scroll-padding-top: 72px;
+  }
+
   html:has(.admin-sticky-total) {
-    scroll-padding-bottom: calc(var(--adm-space-3) * 2 + 3rem);
+    scroll-padding-bottom: calc(24px + 3rem);
   }
 }
 
@@ -2277,6 +2283,7 @@
 
 .time-person {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-4);
   margin: 0;
   border-top-left-radius: 0;
@@ -2356,6 +2363,7 @@
 
 .time-edit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adm-space-3);
   width: 100%;
   padding: var(--adm-space-4);
@@ -2413,10 +2421,31 @@
     flex-wrap: wrap;
   }
 
-  .admin-list--time .admin-row__meta {
-    white-space: normal;
+  .admin-list--people .admin-row,
+  .admin-list--overrides .admin-row {
+    flex-wrap: wrap;
   }
 
+  .admin-list--overrides .admin-row__main {
+    flex-basis: 100%;
+  }
+
+  .admin-list--overrides .tsws-btn {
+    margin-left: auto;
+  }
+
+  .admin-list--people .admin-row__title,
+  .admin-list--people .admin-row__meta,
+  .admin-list--overrides .admin-row__title,
+  .admin-list--overrides .admin-row__meta,
+  .admin-list--time .admin-row__meta,
+  .admin-list--contacts .admin-row__title,
+  .admin-list--contacts .admin-row__meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-list--people .admin-row__marks,
   .admin-list--time .admin-row__marks {
     order: 1;
     flex-basis: 100%;

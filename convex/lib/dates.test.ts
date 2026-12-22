@@ -7,6 +7,7 @@ import {
   dayTimeProblem,
   dayTimeToInstant,
   dayToInstant,
+  repeatedTime,
   requireDate,
   sameDay,
 } from "./dates";
@@ -103,6 +104,24 @@ describe("a date and time typed into a time box", () => {
       "2026-11-01T01:30",
     ]) {
       expect(dayTimeProblem(fine)).toBeNull();
+    }
+  });
+
+  it("names both times a clock reads 1:30 the night the clocks go back", () => {
+    const both = {
+      first: Date.UTC(2026, 10, 1, 6, 30),
+      second: Date.UTC(2026, 10, 1, 7, 30),
+    };
+    expect(repeatedTime("2026-11-01T01:30")).toEqual(both);
+    // The minutes on both sides come once, like the night they go forward.
+    for (const once of [
+      "2026-11-01T00:59",
+      "2026-11-01T02:00",
+      "2027-03-14T01:30",
+      "2027-03-14T03:30",
+      "not a time",
+    ]) {
+      expect(repeatedTime(once)).toBeNull();
     }
   });
 
