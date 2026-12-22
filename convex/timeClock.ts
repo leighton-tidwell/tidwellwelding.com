@@ -16,7 +16,7 @@ import {
   requireWidest,
   statusOf,
 } from "./lib/access";
-import { isArchived } from "./lib/archive";
+import { assertNotArchived, isArchived } from "./lib/archive";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { JOB_READ } from "./lib/permissions";
@@ -275,12 +275,15 @@ async function assertOnJob(
 }
 
 /** For time recorded after the fact (corrections, the seed): the person has
- * been on the job's crew at some point, now or before. */
+ * been on the job's crew at some point, now or before, and the job is not
+ * archived. */
 async function assertHasBeenOnJob(
   ctx: Ctx,
   userId: Id<"adminUsers">,
   jobId: Id<"jobs">,
 ): Promise<void> {
+  const job = await ctx.db.get(jobId);
+  if (job) assertNotArchived(job, "job");
   const rows = await ctx.db
     .query("jobAssignments")
     .withIndex("by_job", (q) => q.eq("jobId", jobId))
@@ -864,8 +867,8 @@ async function workLabel(
   return (await ctx.db.get(side.jobId))?.number ?? "a removed job";
 }
 
-/** Every job a person has been on, now or before: where a correction may
- * move their time. Only for people who correct time. */
+/** Every job a person has been on, now or before, that is not archived: where
+ * a correction may move their time. Only for people who correct time. */
 export const jobsOf = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   handler: async (ctx, { token, userId }) => {
@@ -879,8 +882,10 @@ export const jobsOf = query({
     for (const row of rows) {
       if (seen.has(row.jobId)) continue;
       seen.add(row.jobId);
-      const job = await jobLabel(ctx, row.jobId);
-      if (job) jobs.push(job);
+      const job = await ctx.db.get(row.jobId);
+      if (!job || isArchived(job)) continue;
+      const label = await jobLabel(ctx, row.jobId);
+      if (label) jobs.push(label);
     }
     return jobs.sort((a, b) => a.number.localeCompare(b.number));
   },
@@ -1117,7 +1122,8 @@ export const editEntry = mutation({
       entry._id,
     );
     if (work && entry.kind === "break") refuse("A break stays a break.");
-    if (work?.kind === "job") {
+    // Time already on an archived job may stay there while its hours change.
+    if (work?.kind === "job" && work.jobId !== entry.jobId) {
       await assertHasBeenOnJob(ctx, entry.userId, work.jobId);
     }
     const before = { kind: entry.kind, jobId: entry.jobId };

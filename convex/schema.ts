@@ -221,12 +221,16 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Every change to a person, role, override or supervisor. Append-only.
+  // Every change to a person, role, override or supervisor, and every record
+  // archived, restored or given another invoice status. Append-only.
   auditLog: defineTable({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
+    /** The person it was done to. */
     targetId: v.optional(v.id("adminUsers")),
+    /** The job, quote, invoice, slip or request it was done to. */
+    recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
     at: v.number(),
@@ -381,6 +385,8 @@ export default defineSchema({
     customerId: v.id("customers"),
     /** The quote this bills, when it was made from one. */
     shopQuoteId: v.optional(v.id("shopQuotes")),
+    /** The packing slips whose goods this bills (lib/archive.ts). */
+    packingSlipIds: v.optional(v.array(v.id("packingSlips"))),
     // Optional: an invoice can be raised with no job behind it.
     jobId: v.optional(v.id("jobs")),
     /** The customer's purchase order number, if they gave one. */
@@ -392,8 +398,7 @@ export default defineSchema({
     taxRateBasisPoints: v.number(),
     paymentsCents: v.number(),
     notes: v.optional(v.string()),
-    /** Last generated PDF. Replaced on every regeneration so downloads never
-     * serve a stale file and old blobs do not accumulate. */
+    /** A PDF from before they stopped being stored. Nothing sets it now. */
     pdfStorageId: v.optional(v.id("_storage")),
     createdAt: v.number(),
     updatedAt: v.number(),

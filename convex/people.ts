@@ -72,9 +72,13 @@ const mixesAlphabets = (name: string) =>
   /\p{Script=Latin}/u.test(name) &&
   /[\p{Script=Greek}\p{Script=Cyrillic}]/u.test(name);
 
-/** A name as it is stored: every kind of space becomes a plain one. */
+/** A name as it is stored: look-alike forms of a letter, such as full-width
+ * ones, become the plain letter, and every kind of space a plain one. */
 function requireName(typed: string, missing: string): string {
-  const name = typed.replace(/\p{Zs}+/gu, " ").trim();
+  const name = typed
+    .normalize("NFKC")
+    .replace(/\p{Zs}+/gu, " ")
+    .trim();
   if (!name) throw new ConvexError(missing);
   if (name.length > MAX_NAME) {
     throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);

@@ -2,7 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+
 import { extractText } from "./pdfText";
 import schema from "./schema";
 
@@ -117,35 +117,20 @@ async function seedReferenceInvoice(
 }
 
 describe("invoice PDF generation", () => {
-  test("produces a real PDF stored in Convex and hands back a URL", async () => {
+  test("hands back a real PDF and stores nothing", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
     const id = await seedReferenceInvoice(t, token);
 
-    const url = await t.action(api.invoicePdfAction.generate, { token, id });
-    expect(typeof url).toBe("string");
-    expect(url.length).toBeGreaterThan(0);
-
-    // The stored blob must actually be a PDF, not an error page or empty file.
-    // The assertions run inside t.run because raw bytes cannot cross the
-    // convex-test boundary as a return value.
-    const check = await t.run(async (ctx) => {
-      const invoice = await ctx.db.get(id);
-      if (!invoice?.pdfStorageId) return null;
-      const blob = await ctx.storage.get(invoice.pdfStorageId);
-      if (!blob) return null;
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      return {
-        header: new TextDecoder().decode(bytes.slice(0, 5)),
-        byteLength: bytes.byteLength,
-      };
-    });
-
-    expect(check).not.toBeNull();
-    expect(check!.header).toBe("%PDF-");
+    const pdf = await t.action(api.invoicePdfAction.generate, { token, id });
+    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
     // A one-page invoice is comfortably over 1KB; an empty or truncated file
     // would not be.
-    expect(check!.byteLength).toBeGreaterThan(1000);
+    expect(pdf.byteLength).toBeGreaterThan(1000);
+    const stored = await t.run((ctx) =>
+      ctx.db.system.query("_storage").collect(),
+    );
+    expect(stored).toEqual([]);
   });
 
   test("a quote prints as a quote and an invoice as an invoice, draft or sent", async () => {
@@ -168,19 +153,14 @@ describe("invoice PDF generation", () => {
       validUntil: Date.UTC(2031, 2, 14, 18),
     });
 
-    // Text is read inside t.run because raw bytes cannot cross the
-    // convex-test boundary as a return value.
-    const storedText = (id: Id<"invoices"> | Id<"shopQuotes">) =>
-      t.run(async (ctx) => {
-        const row = await ctx.db.get(id);
-        if (!row?.pdfStorageId) return null;
-        const blob = await ctx.storage.get(row.pdfStorageId);
-        if (!blob) return null;
-        return await extractText(new Uint8Array(await blob.arrayBuffer()));
-      });
-
-    await t.action(api.invoicePdfAction.generateQuote, { token, id: quoteId });
-    const quote = await storedText(quoteId);
+    const quote = await extractText(
+      new Uint8Array(
+        await t.action(api.invoicePdfAction.generateQuote, {
+          token,
+          id: quoteId,
+        }),
+      ),
+    );
     expect(quote).toContain("QUOTE #");
     expect(quote).toContain("VALID UNTIL");
     expect(quote).toContain("Mar 14, 2031");
@@ -194,8 +174,14 @@ describe("invoice PDF generation", () => {
         id: invoiceId,
         status,
       });
-      await t.action(api.invoicePdfAction.generate, { token, id: invoiceId });
-      const invoice = await storedText(invoiceId);
+      const invoice = await extractText(
+        new Uint8Array(
+          await t.action(api.invoicePdfAction.generate, {
+            token,
+            id: invoiceId,
+          }),
+        ),
+      );
       expect(invoice).toContain("INVOICE #");
       expect(invoice).toContain("DUE DATE");
       expect(invoice).toContain("PO 4471");
@@ -214,33 +200,6 @@ describe("invoice PDF generation", () => {
     ).rejects.toThrow();
   });
 
-  test("regenerating replaces the stored file rather than orphaning it", async () => {
-    const t = convexTestWithLimiter();
-    const token = await signedIn(t);
-    const id = await seedReferenceInvoice(t, token);
-
-    await t.action(api.invoicePdfAction.generate, { token, id });
-    const first = await t.run(
-      async (ctx) => (await ctx.db.get(id))?.pdfStorageId,
-    );
-
-    await t.action(api.invoicePdfAction.generate, { token, id });
-    const second = await t.run(
-      async (ctx) => (await ctx.db.get(id))?.pdfStorageId,
-    );
-
-    expect(first).toBeDefined();
-    expect(second).toBeDefined();
-    expect(second).not.toBe(first);
-
-    // The superseded blob must be gone, or every download leaks storage.
-    const oldStillThere = await t.run(async (ctx) => {
-      const blob = await ctx.storage.get(first!);
-      return blob !== null;
-    });
-    expect(oldStillThere).toBe(false);
-  });
-
   test("an invoice with no line items still generates rather than crashing", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
@@ -253,8 +212,8 @@ describe("invoice PDF generation", () => {
       for: { customerId },
     });
 
-    const url = await t.action(api.invoicePdfAction.generate, { token, id });
-    expect(typeof url).toBe("string");
+    const pdf = await t.action(api.invoicePdfAction.generate, { token, id });
+    expect(pdf.byteLength).toBeGreaterThan(1000);
   });
 
   test("fails clearly when the invoice does not exist", async () => {

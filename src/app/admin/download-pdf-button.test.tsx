@@ -8,13 +8,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The component fetches the generated file and hands the browser a blob URL,
- * because a cross-origin href makes the download attribute be ignored. */
+const PDF = new ArrayBuffer(8);
+
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, blob: async () => new Blob(["%PDF-1.7"]) })),
-  );
   vi.stubGlobal("URL", {
     ...URL,
     createObjectURL: vi.fn(() => "blob:generated-url"),
@@ -36,7 +32,7 @@ function deferred<T>() {
 
 describe("DownloadPdfButton — preventing repeat clicks", () => {
   test("a second and third click while generating do not start more work", async () => {
-    const gate = deferred<string>();
+    const gate = deferred<ArrayBuffer>();
     const generate = vi.fn(() => gate.promise);
     const user = userEvent.setup();
     render(<DownloadPdfButton generate={generate} filename="INV-1.pdf" />);
@@ -49,12 +45,12 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
     // The impatient triple-tap must produce exactly one generation.
     expect(generate).toHaveBeenCalledTimes(1);
 
-    gate.resolve("blob:fake-url");
+    gate.resolve(PDF);
     await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
   });
 
   test("the button keeps the focus and says it is busy while the PDF is being built", async () => {
-    const gate = deferred<string>();
+    const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();
     render(
       <DownloadPdfButton generate={() => gate.promise} filename="INV-1.pdf" />,
@@ -67,12 +63,12 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute("aria-busy", "true");
 
-    gate.resolve("blob:fake-url");
+    gate.resolve(PDF);
     await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
   });
 
   test("a fresh download is possible once the first one finishes", async () => {
-    const generate = vi.fn(() => Promise.resolve("blob:fake-url"));
+    const generate = vi.fn(() => Promise.resolve(PDF));
     const user = userEvent.setup();
     render(<DownloadPdfButton generate={generate} filename="INV-1.pdf" />);
 
@@ -87,7 +83,7 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
 
 describe("DownloadPdfButton — when the form still has a problem", () => {
   test("does no work while the check before it says no", async () => {
-    const generate = vi.fn(() => Promise.resolve("blob:fake-url"));
+    const generate = vi.fn(() => Promise.resolve(PDF));
     let ready = false;
     const before = vi.fn(() => ready);
     const user = userEvent.setup();
@@ -115,7 +111,7 @@ describe("DownloadPdfButton — when the form still has a problem", () => {
 
 describe("DownloadPdfButton — telling the owner what is happening", () => {
   test("shows building copy and a spinner while it works", async () => {
-    const gate = deferred<string>();
+    const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();
     render(
       <DownloadPdfButton generate={() => gate.promise} filename="INV-1.pdf" />,
@@ -126,14 +122,14 @@ describe("DownloadPdfButton — telling the owner what is happening", () => {
     expect(screen.getByRole("button")).toHaveTextContent(/building/i);
     expect(document.querySelector(".admin-spinner")).not.toBeNull();
 
-    gate.resolve("blob:fake-url");
+    gate.resolve(PDF);
     await waitFor(() =>
       expect(screen.getByRole("button")).toHaveTextContent(/download/i),
     );
   });
 
   test("announces progress politely for screen readers", async () => {
-    const gate = deferred<string>();
+    const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();
     render(
       <DownloadPdfButton generate={() => gate.promise} filename="INV-1.pdf" />,
@@ -145,12 +141,12 @@ describe("DownloadPdfButton — telling the owner what is happening", () => {
     await user.click(screen.getByRole("button"));
     expect(status).toHaveTextContent(/building/i);
 
-    gate.resolve("blob:fake-url");
+    gate.resolve(PDF);
     await waitFor(() => expect(status).toHaveTextContent(/ready/i));
   });
 
   test("the busy state is exposed to assistive tech, not just visually", async () => {
-    const gate = deferred<string>();
+    const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();
     render(
       <DownloadPdfButton generate={() => gate.promise} filename="INV-1.pdf" />,
@@ -160,7 +156,7 @@ describe("DownloadPdfButton — telling the owner what is happening", () => {
     await user.click(button);
     expect(button).toHaveAttribute("aria-busy", "true");
 
-    gate.resolve("blob:fake-url");
+    gate.resolve(PDF);
     await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
   });
 });
@@ -170,7 +166,7 @@ describe("DownloadPdfButton — when generating fails", () => {
     const generate = vi
       .fn()
       .mockRejectedValueOnce(new Error("network died"))
-      .mockResolvedValueOnce("blob:fake-url");
+      .mockResolvedValueOnce(PDF);
     const user = userEvent.setup();
     render(<DownloadPdfButton generate={generate} filename="INV-1.pdf" />);
 
@@ -215,7 +211,7 @@ describe("DownloadPdfButton — delivering the file", () => {
     const user = userEvent.setup();
     render(
       <DownloadPdfButton
-        generate={() => Promise.resolve("blob:fake-url")}
+        generate={() => Promise.resolve(PDF)}
         filename="TSWS-091426.pdf"
       />,
     );

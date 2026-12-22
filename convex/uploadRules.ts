@@ -20,6 +20,41 @@ const IMAGE_EXTENSIONS = [
 /** Video extensions, for clips that arrive without a video content type. */
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm", ".3gp", ".avi"];
 
+/** Picture types a browser shows as a picture and nothing else. SVG and HTML
+ * are left out on purpose: opened from their link, they can run code. */
+const PICTURE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/heic-sequence",
+  "image/heif-sequence",
+  "image/avif",
+  "image/bmp",
+  "image/tiff",
+];
+
+/** What a file with any other type is stored as: a browser downloads it and
+ * never opens it. */
+const PLAIN_FILE = "application/octet-stream";
+
+/** The content type to upload a file with. */
+export function uploadType(type: string): string {
+  const base = (type.split(";")[0] ?? "").trim().toLowerCase();
+  return PICTURE_TYPES.includes(base) ||
+    base.startsWith("video/") ||
+    base === "application/pdf"
+    ? base
+    : PLAIN_FILE;
+}
+
+/** Whether a stored file has a type uploadType gives. The browser that sent it
+ * picks the type, so the server checks what was stored and not just the
+ * name. */
+export const isSafeType = (type: string) => type === uploadType(type);
+
 export const MAX_UPLOAD_FILES = 10;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_CAD_BYTES = 25 * 1024 * 1024;
@@ -54,7 +89,7 @@ export function fileKind(
   file: { name: string; type?: string },
 ): FileKind | null {
   const name = file.name.toLowerCase();
-  const type = file.type ?? "";
+  const type = uploadType(file.type ?? "");
   if (
     jobType === CNC_TYPE &&
     CAD_EXTENSIONS.some((ext) => name.endsWith(ext))

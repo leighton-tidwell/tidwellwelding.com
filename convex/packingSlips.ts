@@ -1,14 +1,19 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import {
-  internalMutation,
   internalQuery,
   type MutationCtx,
   mutation,
   query,
 } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { assertNotArchived, isArchived, isLive } from "./lib/archive";
+import {
+  assertActiveCustomer,
+  assertNotArchived,
+  assertNotVoid,
+  isArchived,
+  isLive,
+} from "./lib/archive";
 import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
@@ -21,6 +26,12 @@ const lineItemValidator = v.object({
   qty: v.number(),
   unit: v.string(),
 });
+
+/** Writing slips takes seeing them all, as reading one does. */
+async function requireSlipWrite(ctx: MutationCtx, token: string) {
+  await requireAccess(ctx, token, "jobs.write");
+  await requireAccess(ctx, token, "jobs.read.all");
+}
 
 async function insertSlip(
   ctx: MutationCtx,
@@ -53,9 +64,11 @@ export const create = mutation({
   },
   returns: v.id("packingSlips"),
   handler: async (ctx, { token, for: target }) => {
-    await requireAccess(ctx, token, "jobs.write");
+    await requireSlipWrite(ctx, token);
     if ("customerId" in target) {
-      return await insertSlip(ctx, await loadCustomer(ctx, target.customerId));
+      const customer = await loadCustomer(ctx, target.customerId);
+      assertActiveCustomer(customer);
+      return await insertSlip(ctx, customer);
     }
     const job = await loadVisibleJob(ctx, token, target.jobId);
     return await insertSlip(ctx, await loadCustomer(ctx, job.customerId), {
@@ -71,13 +84,15 @@ export const create = mutation({
 export const createFromInvoice = mutation({
   args: { token: v.string(), invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "jobs.write");
+    await requireSlipWrite(ctx, args.token);
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     assertNotArchived(invoice, "invoice");
+    assertNotVoid(invoice);
     const customer = await loadCustomer(ctx, invoice.customerId);
     const job = await jobOf(ctx, invoice);
-    return await insertSlip(ctx, customer, {
+    if (job) assertNotArchived(job, "job");
+    const slipId = await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
       jobId: job?._id,
       jobProject: job?.title,
@@ -93,6 +108,11 @@ export const createFromInvoice = mutation({
           unit: line.unit,
         })),
     });
+    // The invoice now bills this slip's goods.
+    await ctx.db.patch(invoice._id, {
+      packingSlipIds: [...(invoice.packingSlipIds ?? []), slipId],
+    });
+    return slipId;
   },
 });
 
@@ -112,7 +132,7 @@ export const update = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, { token, id, ...fields }) => {
-    await requireAccess(ctx, token, "jobs.write");
+    await requireSlipWrite(ctx, token);
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
     assertNotArchived(slip, "packing slip");
@@ -182,11 +202,11 @@ export const loadForPdf = internalQuery({
     await requireAccess(ctx, token, "jobs.read.all");
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
+    assertNotArchived(slip, "packing slip");
     const customer = await ctx.db.get(slip.customerId);
     const job = await jobOf(ctx, slip);
     const to = customer ? await addressee(ctx, customer, job, "job") : null;
     return {
-      previousStorageId: slip.pdfStorageId,
       input: {
         number: slip.number,
         shippedAt: slip.shippedAt,
@@ -207,22 +227,5 @@ export const loadForPdf = internalQuery({
         notes: slip.notes,
       },
     };
-  },
-});
-
-/** Point the slip at the new file and delete the one it replaces. */
-export const attachPdf = internalMutation({
-  args: {
-    id: v.id("packingSlips"),
-    storageId: v.id("_storage"),
-    previousStorageId: v.optional(v.id("_storage")),
-  },
-  returns: v.null(),
-  handler: async (ctx, { id, storageId, previousStorageId }) => {
-    await ctx.db.patch(id, { pdfStorageId: storageId, updatedAt: Date.now() });
-    if (previousStorageId && previousStorageId !== storageId) {
-      await ctx.storage.delete(previousStorageId);
-    }
-    return null;
   },
 });

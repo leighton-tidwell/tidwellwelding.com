@@ -897,6 +897,20 @@ describe("requestId and stored row", () => {
       expect(await blobExists(t, dxf)).toBe(false);
     });
 
+    test("a web page named like a photo is refused and deleted", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const page = await storeBlob(t, 1024, "text/html");
+      await expectConvexError(
+        t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ storageId: page, name: "gate.jpg" }],
+        }),
+        "gate.jpg is not a file type we can take.",
+      );
+      expect(await blobExists(t, page)).toBe(false);
+    });
+
     // Issue #21: the browser uploads before it calls submitQuote, so every
     // check that throws ahead of the insert used to leave the files behind.
     test("a field the form refuses deletes the uploads, while an accepted submission keeps them", async () => {

@@ -559,6 +559,8 @@ test("a name has to be readable and can't pass for another one", async () => {
   await refused(rename("123"), "Use letters");
   await refused(rename("Sam \u{1d159}"), "Use letters");
   await refused(rename("S\u0430m Doe"), "two alphabets");
+  await rename("\uff33am \u{1d403}oe");
+  expect((await t.run((ctx) => ctx.db.get(owner.id)))?.name).toBe("Sam Doe");
   await rename("Sam\u00a0\u2003O’Doe-Núñez, Jr. (2)");
   const stored = await t.run((ctx) => ctx.db.get(owner.id));
   expect(stored?.name).toBe("Sam O’Doe-Núñez, Jr. (2)");

@@ -5,9 +5,19 @@ import {
   rejectCompetitorFile,
   rejectFile,
   uploadAccept,
+  uploadType,
 } from "./uploadRules";
 
 describe("upload rules", () => {
+  test("a type that can run code in a browser is stored as a plain file", () => {
+    for (const type of ["text/html", "image/svg+xml", "text/xml", ""]) {
+      expect(uploadType(type)).toBe("application/octet-stream");
+    }
+    for (const type of ["image/jpeg", "video/mp4", "application/pdf"]) {
+      expect(uploadType(type)).toBe(type);
+    }
+  });
+
   test("CNC takes drawings, CAD files and photos", () => {
     for (const name of ["a.dxf", "a.DWG", "a.svg", "a.pdf", "a.ai", "a.eps"]) {
       expect(rejectFile(CNC_TYPE, { name, type: "", size: 1000 })).toBeNull();

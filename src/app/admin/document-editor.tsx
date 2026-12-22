@@ -118,7 +118,7 @@ export default function DocumentEditor({
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
-  generate: () => Promise<string>;
+  generate: () => Promise<ArrayBuffer>;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: { label: string; icon: IconName; run: () => Promise<unknown> }[];
   aside?: ReactNode;

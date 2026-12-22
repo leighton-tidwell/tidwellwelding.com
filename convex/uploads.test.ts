@@ -1,0 +1,56 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { setup, type T } from "./testing.setup";
+
+const HOUR = 3_600_000;
+
+let t: T;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  t = setup();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const store = () => t.run((ctx) => ctx.storage.store(new Blob(["x"])));
+const stored = () =>
+  t.run(async (ctx) =>
+    (await ctx.db.system.query("_storage").collect()).map((f) => f._id),
+  );
+const request = (storageId: Id<"_storage">) =>
+  t.run((ctx) =>
+    ctx.db.insert("quoteRequests", {
+      requestId: "Q-26-1001",
+      name: "Dana Whitfield",
+      phone: "555-0101",
+      job: { type: "Repair", desc: "Dock rail" },
+      slot: "Morning",
+      status: "new",
+      createdAt: Date.now(),
+      files: [{ storageId, name: "a.jpg", contentType: "", size: 1 }],
+    }),
+  );
+
+test("a visitor can only have their own fresh uploads thrown away", async () => {
+  const old = await store();
+  vi.setSystemTime(Date.now() + 2 * HOUR);
+  const held = await store();
+  await request(held);
+  const fresh = await store();
+  await t.mutation(internal.uploads.discardFiles, {
+    storageIds: [old, held, fresh],
+  });
+  expect(await stored()).toEqual([old, held]);
+});
+
+test("a day-old file goes unless a record points at it", async () => {
+  await store();
+  const held = await store();
+  await request(held);
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  const fresh = await store();
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toEqual([held, fresh]);
+});

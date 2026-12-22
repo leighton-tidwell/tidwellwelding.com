@@ -517,10 +517,8 @@ export default function RequestDetail({
                         That file is no longer in storage.
                       </p>
                     ) : (
-                      // Reuses the invoice download button: same cross-origin blob
-                      // dance, so the file saves under its real name.
                       <DownloadPdfButton
-                        generate={fileUrlGetter(file.url)}
+                        generate={fetchFile(file.url)}
                         filename={file.name}
                         label="Download"
                         what={file.name}
@@ -545,8 +543,12 @@ export default function RequestDetail({
   );
 }
 
-/** A stable resolver per URL; the download button expects to call for the URL
- * rather than be handed one, because an invoice has to be built first. */
-function fileUrlGetter(url: string): () => Promise<string> {
-  return () => Promise.resolve(url);
+/** Fetch a file the customer sent. The browser ignores a file name on a link to
+ * another site, so the download button needs the file itself. */
+function fetchFile(url: string): () => Promise<Blob> {
+  return async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`file fetch: ${response.status}`);
+    return await response.blob();
+  };
 }

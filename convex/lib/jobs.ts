@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { requireWidest } from "./access";
-import { assertNotArchived } from "./archive";
+import { assertNotArchived, isArchived } from "./archive";
 import { nextNumber } from "./documentNumbers";
 import type { JobStatus } from "./jobStatus";
 import { JOB_READ } from "./permissions";
@@ -64,7 +64,7 @@ export async function advanceJob(
 ) {
   if (!jobId) return;
   const job = await ctx.db.get(jobId);
-  if (job && from.includes(job.status)) {
+  if (job && !isArchived(job) && from.includes(job.status)) {
     await ctx.db.patch(jobId, { status: to, updatedAt: Date.now() });
   }
 }

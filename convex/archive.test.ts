@@ -240,12 +240,162 @@ describe("archiving money records", () => {
         packingSlipId: slip,
       });
     const first = await bill();
-    await expect(bill()).rejects.toThrow("already billed");
+    await expect(bill()).rejects.toThrow("already bills this packing slip");
     await archive({ kind: "invoice", id: first });
     const page = await t.query(api.packingSlips.get, { token, id: slip });
     expect(page?.invoice).toBeNull();
     expect(await bill()).not.toBe(first);
   });
+});
+
+describe("one job of work is billed once", () => {
+  const setStatus = (id: Id<"invoices">, status: "draft" | "void") =>
+    t.mutation(api.invoices.setStatus, { token, id, status });
+
+  test("two invoices for the same packing slip are never both live", async () => {
+    const slip = await t.mutation(api.packingSlips.create, {
+      token,
+      for: { jobId },
+    });
+    const bill = () =>
+      t.mutation(api.invoices.createFromPackingSlip, {
+        token,
+        packingSlipId: slip,
+      });
+    const first = await bill();
+    await archive({ kind: "invoice", id: first });
+    const second = await bill();
+    const refused = "already bills the same packing slip";
+    await expect(restore({ kind: "invoice", id: first })).rejects.toThrow(
+      refused,
+    );
+    await setStatus(second, "void");
+    await restore({ kind: "invoice", id: first });
+    await expect(setStatus(second, "draft")).rejects.toThrow(refused);
+  });
+
+  test("a quote billed again through its packing slip can't be billed a third time", async () => {
+    const { quote, invoice } = await paperwork();
+    const slip = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId: invoice,
+    });
+    await setStatus(invoice, "void");
+    const second = await t.mutation(api.invoices.createFromPackingSlip, {
+      token,
+      packingSlipId: slip,
+    });
+    expect(
+      await t.mutation(api.invoices.createFromQuote, { token, quoteId: quote }),
+    ).toBe(second);
+    await expect(setStatus(invoice, "draft")).rejects.toThrow("already bills");
+  });
+});
+
+test("a void invoice can't be changed or shipped until it is a draft again", async () => {
+  const { invoice } = await paperwork();
+  await t.mutation(api.invoices.setStatus, {
+    token,
+    id: invoice,
+    status: "void",
+  });
+  const edit = () =>
+    t.mutation(api.invoices.update, { token, id: invoice, customerPo: "PO 9" });
+  await expect(edit()).rejects.toThrow("That invoice is void.");
+  await expect(
+    t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId: invoice,
+    }),
+  ).rejects.toThrow("That invoice is void.");
+  await t.mutation(api.invoices.setStatus, {
+    token,
+    id: invoice,
+    status: "draft",
+  });
+  await edit();
+});
+
+test("archiving, restoring and an invoice's status are on the audit log", async () => {
+  const { slip, invoice } = await paperwork();
+  await archive({ kind: "slip", id: slip });
+  await restore({ kind: "slip", id: slip });
+  await t.mutation(api.invoices.setStatus, {
+    token,
+    id: invoice,
+    status: "sent",
+  });
+  const rows = await t.run((ctx) => ctx.db.query("auditLog").collect());
+  expect(
+    rows.filter((r) => r.recordId).map((r) => [r.action, r.recordId]),
+  ).toEqual([
+    ["slip.archive", slip],
+    ["slip.restore", slip],
+    ["invoice.status", invoice],
+  ]);
+  expect(rows.at(-1)).toMatchObject({ before: "draft", after: "sent" });
+});
+
+test("an archived document can't be turned into a PDF", async () => {
+  const { quote, invoice, slip } = await paperwork();
+  await archive({ kind: "invoice", id: invoice });
+  await archive({ kind: "quote", id: quote });
+  await archive({ kind: "slip", id: slip });
+  for (const made of [
+    () => t.action(api.invoicePdfAction.generate, { token, id: invoice }),
+    () => t.action(api.invoicePdfAction.generateQuote, { token, id: quote }),
+    () => t.action(api.packingSlipPdfAction.generate, { token, id: slip }),
+  ]) {
+    await expect(made()).rejects.toThrow("is archived. Restore it first.");
+  }
+});
+
+test("an archived customer gets no new job, invoice or packing slip", async () => {
+  await t.mutation(api.customers.update, {
+    token,
+    id: customerId,
+    status: "archived",
+  });
+  for (const made of [
+    () => t.mutation(api.jobs.create, { token, customerId, title: "Gate" }),
+    () => t.mutation(api.invoices.create, { token, for: { customerId } }),
+    () => t.mutation(api.packingSlips.create, { token, for: { customerId } }),
+  ]) {
+    await expect(made()).rejects.toThrow("That customer is archived.");
+  }
+});
+
+test("someone who can't see every packing slip can't write one", async () => {
+  const { slip } = await paperwork();
+  const worker = await person(t, "employee");
+  await t.mutation(api.people.setOverride, {
+    token,
+    userId: worker.id,
+    permission: "jobs.write",
+    effect: "grant",
+    reason: "Keeps job notes.",
+  });
+  for (const written of [
+    () =>
+      t.mutation(api.packingSlips.create, {
+        token: worker.token,
+        for: { jobId },
+      }),
+    () =>
+      t.mutation(api.packingSlips.update, {
+        token: worker.token,
+        id: slip,
+        shipToName: "Yard",
+      }),
+    () =>
+      t.mutation(api.archive.set, {
+        token: worker.token,
+        record: { kind: "slip", id: slip },
+        archived: true,
+      }),
+  ]) {
+    await expect(written()).rejects.toThrow("do not have access");
+  }
 });
 
 describe("archiving a job", () => {
@@ -260,6 +410,60 @@ describe("archiving a job", () => {
     await expect(
       t.mutation(api.jobs.update, { token, id: jobId, title: "New" }),
     ).rejects.toThrow(refused);
+  });
+
+  test("keeps its status and its crew", async () => {
+    const quote = await t.mutation(api.shopQuotes.create, { token, jobId });
+    const worker = await person(t, "employee");
+    await t.mutation(api.jobs.assign, { token, jobId, userId: worker.id });
+    await archive({ kind: "job", id: jobId });
+    await t.mutation(api.shopQuotes.setStatus, {
+      token,
+      id: quote,
+      status: "accepted",
+    });
+    const [row] = await t.run((ctx) =>
+      ctx.db.query("jobAssignments").collect(),
+    );
+    if (!row) throw new Error("nobody on the job");
+    await expect(
+      t.mutation(api.jobs.unassign, { token, assignmentId: row._id }),
+    ).rejects.toThrow("That job is archived.");
+    const job = await t.run((ctx) => ctx.db.get(jobId));
+    expect(job?.status).toBe("quoted");
+  });
+
+  test("takes no added time, and time already on it can still be corrected", async () => {
+    const worker = await person(t, "employee");
+    await t.mutation(api.jobs.assign, { token, jobId, userId: worker.id });
+    const startedAt = Date.now() - 3 * 3_600_000;
+    const span = { startedAt, endedAt: startedAt + 3_600_000 };
+    const work = { kind: "job" as const, jobId };
+    const add = (fields: { startedAt: number; endedAt: number }) =>
+      t.mutation(api.timeClock.addEntry, {
+        token,
+        userId: worker.id,
+        ...fields,
+        work,
+        reason: "Missed punch.",
+      });
+    const entryId = await add(span);
+    await archive({ kind: "job", id: jobId });
+    expect(
+      await t.query(api.timeClock.jobsOf, { token, userId: worker.id }),
+    ).toEqual([]);
+    await expect(
+      add({ startedAt: span.endedAt, endedAt: span.endedAt + 60_000 }),
+    ).rejects.toThrow("archived");
+    await t.mutation(api.timeClock.editEntry, {
+      token,
+      entryId,
+      seen: { ...span, jobId },
+      startedAt,
+      endedAt: span.endedAt - 60_000,
+      work,
+      reason: "Left early.",
+    });
   });
 
   test("waits for a running clock, then leaves the job picker", async () => {
@@ -285,12 +489,13 @@ describe("archiving around a website request", () => {
     const id = await request({ jobId });
     const first = await t.mutation(api.adminQuotes.createQuote, { token, id });
     await archive({ kind: "quote", id: first });
-    expect(
-      (await t.query(api.adminQuotes.get, { token, id }))?.quote,
-    ).toBeNull();
-    expect(
-      (await t.query(api.adminQuotes.list, { token }))[0]?.quoteNumber,
-    ).toBeUndefined();
+    expect(await t.query(api.adminQuotes.get, { token, id })).toMatchObject({
+      quote: null,
+      status: "new",
+    });
+    const [row] = await t.query(api.adminQuotes.list, { token });
+    expect(row?.quoteNumber).toBeUndefined();
+    expect(row?.status).toBe("new");
 
     const second = await t.mutation(api.adminQuotes.createQuote, { token, id });
     expect(second).not.toBe(first);

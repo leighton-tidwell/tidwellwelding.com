@@ -12,6 +12,7 @@ import type * as adminQuotes from "../adminQuotes.js";
 import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
+import type * as crons from "../crons.js";
 import type * as customers from "../customers.js";
 import type * as emailTemplates from "../emailTemplates.js";
 import type * as estimate from "../estimate.js";
@@ -72,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   archive: typeof archive;
   auth: typeof auth;
   chat: typeof chat;
+  crons: typeof crons;
   customers: typeof customers;
   emailTemplates: typeof emailTemplates;
   estimate: typeof estimate;

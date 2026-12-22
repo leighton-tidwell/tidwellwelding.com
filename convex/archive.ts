@@ -1,13 +1,14 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation } from "./_generated/server";
 import { requireAccess, requireWidest } from "./lib/access";
 import {
-  assertQuoteNotBilledAgain,
+  type ArchivableId,
+  assertNotBilledTwice,
   isArchived,
   liveInvoiceOf,
   liveQuoteFor,
 } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { JOB_READ, type Permission } from "./lib/permissions";
 
 /** Archive a record or restore it. What archiving means is in
@@ -76,7 +77,7 @@ async function assertMayRestore(ctx: MutationCtx, record: RecordRef) {
   if (record.kind === "invoice") {
     const invoice = await ctx.db.get(record.id);
     if (invoice && invoice.status !== "void") {
-      await assertQuoteNotBilledAgain(ctx, invoice);
+      await assertNotBilledTwice(ctx, invoice, invoice._id);
     }
   }
 }
@@ -90,17 +91,26 @@ export const set = mutation({
       // jobs.write says what; the job must also be one the caller can see.
       await requireWidest(ctx, token, JOB_READ, { kind: "job", id: record.id });
     }
-    const id: Id<
-      "quoteRequests" | "jobs" | "shopQuotes" | "invoices" | "packingSlips"
-    > = record.id;
+    // Only people who see every packing slip can open one.
+    if (record.kind === "slip")
+      await requireAccess(ctx, token, "jobs.read.all");
+    const id: ArchivableId = record.id;
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That record no longer exists");
     if (isArchived(existing) === archived) return null;
     if (archived) await assertMayArchive(ctx, record);
     else await assertMayRestore(ctx, record);
+    const archivedAt = archived ? Date.now() : undefined;
     await ctx.db.patch(id, {
-      archivedAt: archived ? Date.now() : undefined,
+      archivedAt,
       archivedBy: archived ? user._id : undefined,
+    });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: `${record.kind}.${archived ? "archive" : "restore"}`,
+      recordId: id,
+      before: { archivedAt: existing.archivedAt },
+      after: { archivedAt },
     });
     return null;
   },

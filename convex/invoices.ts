@@ -3,12 +3,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
+  assertActiveCustomer,
   assertNotArchived,
-  assertQuoteNotBilledAgain,
+  assertNotBilledTwice,
+  assertNotVoid,
   isArchived,
   isLive,
   liveInvoiceOf,
 } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import {
   addressee,
   customerName,
@@ -38,6 +41,7 @@ async function insertInvoice(
       Doc<"invoices">,
       | "jobId"
       | "shopQuoteId"
+      | "packingSlipIds"
       | "customerPo"
       | "issuedAt"
       | "lineItems"
@@ -86,7 +90,7 @@ export const create = mutation({
         issuedAt,
       });
     }
-    await loadCustomer(ctx, target.customerId);
+    assertActiveCustomer(await loadCustomer(ctx, target.customerId));
     return await insertInvoice(ctx, { ...target, issuedAt });
   },
 });
@@ -108,6 +112,8 @@ export const createFromQuote = mutation({
     assertNotArchived(quote, "quote");
     const live = await liveInvoiceOf(ctx, quoteId);
     if (live) return live._id;
+    const job = quote.jobId ? await ctx.db.get(quote.jobId) : null;
+    if (job) assertNotArchived(job, "job");
     if (quote.status === "declined") {
       throw new ConvexError(
         "The customer declined this quote. Mark it accepted before billing it.",
@@ -137,7 +143,9 @@ export const createFromQuote = mutation({
 
 /** Bill what shipped: the slip's customer, PO and lines, rates left at zero
  * for Eric to fill in. The slip then points at this invoice so it can't be
- * billed twice, unless that invoice is voided or archived. */
+ * billed twice. Once that invoice is voided or archived the slip can be billed
+ * again; both then name the slip, and the quote when there is one, so only one
+ * of them can be live. */
 export const createFromPackingSlip = mutation({
   args: { token: v.string(), packingSlipId: v.id("packingSlips") },
   returns: v.id("invoices"),
@@ -146,14 +154,29 @@ export const createFromPackingSlip = mutation({
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
     assertNotArchived(slip, "packing slip");
+    const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
+    if (job) assertNotArchived(job, "job");
     const billed = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
     if (billed && isLive(billed)) {
-      throw new Error("That packing slip is already billed");
+      throw new ConvexError(
+        `Invoice ${billed.number} already bills this packing slip.`,
+      );
     }
     await loadCustomer(ctx, slip.customerId);
+    const bill = {
+      customerId: slip.customerId,
+      shopQuoteId: billed?.shopQuoteId,
+      packingSlipIds: [slip._id],
+    };
+    await assertNotBilledTwice(ctx, bill);
+    if (billed && !billed.packingSlipIds?.includes(slip._id)) {
+      await ctx.db.patch(billed._id, {
+        packingSlipIds: [...(billed.packingSlipIds ?? []), slip._id],
+      });
+    }
 
     const id = await insertInvoice(ctx, {
-      customerId: slip.customerId,
+      ...bill,
       jobId: slip.jobId,
       customerPo: slip.customerPo,
       lineItems: slip.lineItems.map((line) => ({
@@ -187,6 +210,7 @@ export const update = mutation({
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
     assertNotArchived(existing, "invoice");
+    assertNotVoid(existing);
 
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
@@ -231,14 +255,22 @@ export const setStatus = mutation({
     status: invoiceStatusValidator,
   },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.write");
+    const { user } = await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
     assertNotArchived(existing, "invoice");
+    if (existing.status === args.status) return;
     if (existing.status === "void" && args.status !== "void") {
-      await assertQuoteNotBilledAgain(ctx, existing);
+      await assertNotBilledTwice(ctx, existing, existing._id);
     }
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "invoice.status",
+      recordId: args.id,
+      before: existing.status,
+      after: args.status,
+    });
   },
 });
 

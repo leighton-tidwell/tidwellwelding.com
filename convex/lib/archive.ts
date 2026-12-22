@@ -14,6 +14,11 @@ export const archiveFields = {
   archivedBy: v.optional(v.id("adminUsers")),
 };
 
+/** A record archive.set can put away. */
+export type ArchivableId = Id<
+  "quoteRequests" | "jobs" | "shopQuotes" | "invoices" | "packingSlips"
+>;
+
 export function isArchived(record: { archivedAt?: number }): boolean {
   return record.archivedAt !== undefined;
 }
@@ -36,6 +41,22 @@ export function assertNotArchived(
   }
 }
 
+/** Refuse to work on a voided invoice as if it were still owed. */
+export function assertNotVoid(invoice: Doc<"invoices">): void {
+  if (invoice.status === "void") {
+    throw new ConvexError(
+      "That invoice is void. Set its status to Draft before changing it.",
+    );
+  }
+}
+
+/** Refuse to start something new for an archived customer. */
+export function assertActiveCustomer(customer: Doc<"customers">): void {
+  if (customer.status === "archived") {
+    throw new ConvexError("That customer is archived. Restore them first.");
+  }
+}
+
 /** The invoice that bills a quote now. Voiding or archiving one makes room
  * for another. */
 export async function liveInvoiceOf(
@@ -49,17 +70,36 @@ export async function liveInvoiceOf(
   return invoices.find(isLive) ?? null;
 }
 
-/** Refuse to bring an invoice back when its quote has been billed again. */
-export async function assertQuoteNotBilledAgain(
+type Billed = Pick<
+  Doc<"invoices">,
+  "customerId" | "shopQuoteId" | "packingSlipIds"
+>;
+
+/** Refuse a second live invoice for the same work: one that bills the same
+ * quote, or the goods on the same packing slip. `except` is the invoice being
+ * brought back. */
+export async function assertNotBilledTwice(
   ctx: Pick<QueryCtx, "db">,
-  invoice: Doc<"invoices">,
+  bill: Billed,
+  except?: Id<"invoices">,
 ): Promise<void> {
-  if (!invoice.shopQuoteId) return;
-  const live = await liveInvoiceOf(ctx, invoice.shopQuoteId);
-  if (live && live._id !== invoice._id) {
-    throw new ConvexError(
-      `Invoice ${live.number} already bills the same quote. Void or archive it first.`,
-    );
+  const invoices = await ctx.db
+    .query("invoices")
+    .withIndex("by_customer", (q) => q.eq("customerId", bill.customerId))
+    .collect();
+  for (const other of invoices) {
+    if (other._id === except || !isLive(other)) continue;
+    const what =
+      bill.shopQuoteId && other.shopQuoteId === bill.shopQuoteId
+        ? "quote"
+        : bill.packingSlipIds?.some((id) => other.packingSlipIds?.includes(id))
+          ? "packing slip"
+          : null;
+    if (what) {
+      throw new ConvexError(
+        `Invoice ${other.number} already bills the same ${what}. Void or archive it first.`,
+      );
+    }
   }
 }
 

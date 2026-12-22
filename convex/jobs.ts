@@ -16,7 +16,12 @@ import {
   roleOf,
   statusOf,
 } from "./lib/access";
-import { assertNotArchived, isArchived, isLive } from "./lib/archive";
+import {
+  assertActiveCustomer,
+  assertNotArchived,
+  isArchived,
+  isLive,
+} from "./lib/archive";
 import {
   customerName,
   loadCustomer,
@@ -474,6 +479,7 @@ export const create = mutation({
   handler: async (ctx, { token, customerId, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
     const customer = await loadCustomer(ctx, customerId);
+    assertActiveCustomer(customer);
     if (args.managerId) await assertManager(ctx, args.managerId);
     if (args.primaryContactId) {
       await assertContact(ctx, customerId, args.primaryContactId);
@@ -586,6 +592,8 @@ export const unassign = mutation({
       throw new ConvexError("You do not have access to that.");
     }
     if (row.to !== undefined) return;
+    const job = await ctx.db.get(row.jobId);
+    if (job) assertNotArchived(job, "job");
     await ctx.db.patch(assignmentId, {
       to: Date.now(),
       unassignedBy: access.user._id,

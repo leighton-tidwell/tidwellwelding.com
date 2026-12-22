@@ -59,6 +59,12 @@ const summaryValidator = v.object({
   archived: v.boolean(),
 });
 
+/** A request counts as quoted while a quote answers it. Archive that quote and
+ * the request is waiting for one again. */
+function statusNow(row: Doc<"quoteRequests">, hasQuote: boolean): string {
+  return row.status === "quoted" && !hasQuote ? "new" : row.status;
+}
+
 /**
  * Newest first — an inbox is read from the top. Unfiltered on purpose: the
  * console tallies the statuses itself so the filter chips can show counts for
@@ -97,7 +103,7 @@ export const list = query({
         jobType: row.job.type,
         jobDesc: row.job.desc,
         slot: row.slot,
-        status: row.status,
+        status: statusNow(row, quoteNumber !== undefined),
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
@@ -210,7 +216,7 @@ export const get = query({
       files,
       estimate: readEstimate(row.estimate),
       slot: row.slot,
-      status: row.status,
+      status: statusNow(row, quote !== null),
       createdAt: row.createdAt,
       archived: isArchived(row),
       customer: customer

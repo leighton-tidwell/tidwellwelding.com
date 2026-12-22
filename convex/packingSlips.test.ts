@@ -230,7 +230,7 @@ describe("packing slips", () => {
         token,
         packingSlipId: id,
       }),
-    ).rejects.toThrow(/already billed/);
+    ).rejects.toThrow(/already bills this packing slip/);
   });
 
   test("nothing is readable without a session", async () => {

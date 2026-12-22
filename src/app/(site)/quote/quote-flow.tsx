@@ -39,6 +39,7 @@ import {
   rejectCompetitorFile,
   rejectFile,
   uploadAccept,
+  uploadType,
 } from "../../../../convex/uploadRules";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -806,7 +807,7 @@ export default function QuoteFlow() {
         });
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
+          headers: { "Content-Type": uploadType(file.type) },
           body: file,
         });
         if (!res.ok) throw new Error("upload failed");

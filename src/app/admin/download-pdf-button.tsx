@@ -4,8 +4,9 @@ import { useCallback, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
 
 export type DownloadPdfButtonProps = {
-  /** Builds the PDF and resolves with a URL to fetch it from. */
-  generate: () => Promise<string>;
+  /** Resolves with the file: the bytes of a PDF the server built, or a stored
+   * file as it is. */
+  generate: () => Promise<ArrayBuffer | Blob>;
   /** Filename the browser should save as, e.g. "TSWS-091426.pdf". */
   filename: string;
   label?: string;
@@ -47,16 +48,12 @@ export default function DownloadPdfButton({
     setPhase("working");
 
     try {
-      const url = await generate();
-
-      // The storage URL is cross-origin, and a cross-origin href makes the
-      // browser IGNORE the download attribute — the file lands as a UUID.
-      // Fetching the bytes and handing over a same-origin blob URL keeps the
-      // invoice number as the filename.
-      const response = await fetch(url);
-      if (!response.ok)
-        throw new Error(`Fetching the PDF failed: ${response.status}`);
-      const blobUrl = URL.createObjectURL(await response.blob());
+      const made = await generate();
+      const file =
+        made instanceof Blob
+          ? made
+          : new Blob([made], { type: "application/pdf" });
+      const blobUrl = URL.createObjectURL(file);
 
       const anchor = document.createElement("a");
       anchor.href = blobUrl;
