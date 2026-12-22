@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -238,6 +244,104 @@ describe("correcting someone's time", () => {
       { name: "timeClock:editEntry", args: { startedAt, endedAt } },
     ]);
   });
+});
+
+describe("a time that comes twice, the night the clocks go back", () => {
+  // Sun 1 Nov 2026, 1:30 AM: before the clocks went back, and after.
+  const FIRST = Date.parse("2026-11-01T06:30:00Z");
+  const SECOND = Date.parse("2026-11-01T07:30:00Z");
+  const midnight = Date.parse("2026-11-01T05:00:00Z");
+
+  async function editTo(value: string) {
+    vi.setSystemTime(Date.parse("2026-11-01T20:00:00Z"));
+    server.queries["timeClock:week"] = week({
+      entries: [
+        { ...worked, startedAt: midnight, endedAt: midnight + HOUR / 2 },
+      ],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    fireEvent.change(screen.getByLabelText(/^End/), { target: { value } });
+    await user.type(
+      screen.getByLabelText(/Reason for the change/),
+      "Checked with Eli",
+    );
+    const save = () =>
+      user.click(screen.getByRole("button", { name: "Save correction" }));
+    return { user, save };
+  }
+
+  test("it is not saved until someone says which one, then saves that one", async () => {
+    const { user, save } = await editTo("2026-11-01T01:30");
+    await save();
+    const which = screen.getByLabelText(/^Which one was the end/);
+    expect(which).toHaveFocus();
+    expect(which).toHaveAccessibleDescription(/Pick which one/);
+    expect(server.calls).toEqual([]);
+
+    await user.selectOptions(which, "The first time, before they went back");
+    await user.selectOptions(which, "The second time, after they went back");
+    await save();
+    expect(server.calls).toMatchObject([
+      { args: { startedAt: midnight, endedAt: SECOND } },
+    ]);
+    expect(SECOND - FIRST).toBe(HOUR);
+  });
+
+  test("a pick is for one time only: another time asks again", async () => {
+    const { user, save } = await editTo("2026-11-01T01:30");
+    const which = () => screen.getByLabelText(/^Which one was the end/);
+    await user.selectOptions(which(), "The first time, before they went back");
+    fireEvent.change(screen.getByLabelText(/^End/), {
+      target: { value: "2026-11-01T01:40" },
+    });
+    await save();
+    expect(which()).toHaveAccessibleDescription(/Pick which one/);
+    expect(server.calls).toEqual([]);
+    // A time that comes once has nothing to pick.
+    fireEvent.change(screen.getByLabelText(/^End/), {
+      target: { value: "2026-11-01T02:30" },
+    });
+    expect(screen.queryByLabelText(/^Which one/)).toBeNull();
+  });
+
+  test("an end before the start only because of the pick says to change the pick", async () => {
+    const { user, save } = await editTo("2026-11-01T01:45");
+    fireEvent.change(screen.getByLabelText(/^Start/), {
+      target: { value: "2026-11-01T01:30" },
+    });
+    await user.selectOptions(
+      screen.getByLabelText(/^Which one was the start/),
+      "The second time, after they went back",
+    );
+    const which = screen.getByLabelText(/^Which one was the end/);
+    await user.selectOptions(which, "The first time, before they went back");
+    await save();
+    expect(which).toHaveFocus();
+    expect(which).toHaveAccessibleDescription(/Pick the second time/);
+    expect(server.calls).toEqual([]);
+  });
+});
+
+test("time moved off a job by coming off its crew reads as a move, not a closed shift", async () => {
+  server.queries["timeClock:week"] = week({
+    edits: [
+      {
+        entryId: "e",
+        reason: "Needed at the shop",
+        before: { startedAt: WEEK + 10 * HOUR, kind: "job", jobId: "job" },
+        after: { startedAt: WEEK + 10 * HOUR, kind: "shop" },
+        workBefore: "TSWS-J-122126",
+        workAfter: "Shop time",
+        at: WEEK + 10 * HOUR,
+        by: "Owner",
+      },
+    ],
+  });
+  await openEli();
+  expect(
+    screen.getByText(/^Moved .* from TSWS-J-122126 to Shop time$/),
+  ).toBeInTheDocument();
 });
 
 describe("closing a forgotten shift", () => {

@@ -10,8 +10,8 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   assignableRoles,
-  NEVER_GRANTABLE,
   NO_ROLE_LABEL,
+  neverGranted,
   outranks,
   type Permission,
   ROLE_LABELS,
@@ -343,7 +343,7 @@ function PersonDetail({
   const below = person.id !== me.id && outranks(actor.role, person.role);
   const roles = assignableRoles(actor);
   const grantable = me.permissions.filter(
-    (p) => !NEVER_GRANTABLE.includes(p as Permission),
+    (p) => !neverGranted(person.role, p as Permission),
   );
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canChangeRole = can("roles.assign") && below;

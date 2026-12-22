@@ -121,8 +121,20 @@ export function roleRank(role: Role | null): number {
   return role === null ? -1 : ROLES.indexOf(role);
 }
 
-/** Never handed out by override, whoever asks. */
-export const NEVER_GRANTABLE: readonly Permission[] = ["system.developer"];
+/**
+ * Never handed out by override, whoever asks. Workers also never get to change
+ * recorded time: they punch, and the office corrects. An account with no role
+ * is held to the same limit.
+ */
+export function neverGranted(
+  role: Role | null,
+  permission: Permission,
+): boolean {
+  if (permission === "system.developer") return true;
+  return (
+    permission === "time.edit.all" && (role === null || role === "employee")
+  );
+}
 
 export type OverrideRule = {
   permission: Permission;
@@ -141,7 +153,7 @@ export function effectivePermissions(
   );
   const set = new Set<Permission>(ROLE_PERMISSIONS[role]);
   for (const o of live) {
-    if (o.effect === "grant" && !NEVER_GRANTABLE.includes(o.permission)) {
+    if (o.effect === "grant" && !neverGranted(role, o.permission)) {
       set.add(o.permission);
     }
   }
@@ -205,8 +217,10 @@ export function overrideRefusal(
   if (!outranks(actor.role, targetRole)) {
     return "You can only set overrides for someone below you.";
   }
-  if (effect === "grant" && NEVER_GRANTABLE.includes(permission)) {
-    return `${permission} is never granted by override.`;
+  if (effect === "grant" && neverGranted(targetRole, permission)) {
+    return permission === "time.edit.all"
+      ? "Workers cannot be allowed to change recorded time. Change their role instead."
+      : `${permission} is never granted by override.`;
   }
   if (!actor.permissions.has(permission)) {
     return `You do not hold ${permission}, so you cannot ${effect} it.`;

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -42,8 +42,8 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { JobHours } from "./time-clock";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
+import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /**
@@ -615,10 +615,31 @@ function ContactCard({
 function CrewCard({ token, page }: { token: string; page: Page }) {
   const unassign = useMutation(api.jobs.unassign);
   const { busy, error, run } = useWork();
+  // Whose reason is being asked for before they come off.
+  const [asking, setAsking] = useState<Id<"jobAssignments"> | null>(null);
+  const focusNext = useRef("");
   const { crew, pastCrew, can } = page;
+
+  // The form's button is gone once it closes, so the focus goes somewhere
+  // that is still there.
+  useEffect(() => {
+    if (asking !== null || !focusNext.current) return;
+    const next = document.getElementById(focusNext.current);
+    (next?.querySelector("button") ?? next)?.focus();
+    focusNext.current = "";
+  }, [asking]);
+  const stopAsking = (focusOn: string) => {
+    focusNext.current = focusOn;
+    setAsking(null);
+  };
+
   return (
     <section className="admin-card" aria-labelledby="job-crew">
-      <h2 className="admin-card__title" id="job-crew">
+      <h2
+        className="admin-card__title adm-focus-start"
+        id="job-crew"
+        tabIndex={-1}
+      >
         Crew
       </h2>
       {crew.length === 0 ? (
@@ -638,21 +659,38 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                   {row.assignedByName ? ` · by ${row.assignedByName}` : ""}
                 </span>
               </span>
-              {row.movable ? (
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  disabled={busy}
-                  ariaLabel={`Take off ${row.name}`}
-                  onClick={() =>
-                    void run(
-                      () => unassign({ token, assignmentId: row._id }),
-                      `${row.name} was not taken off. Try again.`,
-                    )
-                  }
-                >
-                  Take off
-                </Button>
+              {row.movable && asking !== row._id ? (
+                <span id={`take-off-${row._id}`}>
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    disabled={busy}
+                    ariaLabel={`Take off ${row.name}`}
+                    onClick={() => {
+                      if (row.needsReason) {
+                        // Only one form is open; another one closes here.
+                        if (asking === null || mayLeave()) setAsking(row._id);
+                        return;
+                      }
+                      void run(
+                        () => unassign({ token, assignmentId: row._id }),
+                        `${row.name} was not taken off. Try again.`,
+                      );
+                    }}
+                  >
+                    Take off
+                  </Button>
+                </span>
+              ) : null}
+              {asking === row._id ? (
+                <TakeOffReason
+                  token={token}
+                  assignmentId={row._id}
+                  name={row.name}
+                  clockedIn={row.needsReason}
+                  onDone={() => stopAsking("job-crew")}
+                  onCancel={() => stopAsking(`take-off-${row._id}`)}
+                />
               ) : null}
             </li>
           ))}
@@ -676,6 +714,85 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
         </>
       ) : null}
     </section>
+  );
+}
+
+/** Asked before someone comes off a job their clock is running on: it moves
+ * their time to shop time, and every change to a timesheet says why. */
+function TakeOffReason({
+  token,
+  assignmentId,
+  name,
+  clockedIn,
+  onDone,
+  onCancel,
+}: {
+  token: string;
+  assignmentId: Id<"jobAssignments">;
+  name: string;
+  /** Live: they may clock out or switch while the reason is being typed. */
+  clockedIn: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const unassign = useMutation(api.jobs.unassign);
+  const { busy, error, run } = useWork();
+  const heading = useFocusOnOpen<HTMLHeadingElement>();
+  const { markEdited, startSave } = useUnsavedChanges();
+  const gate = useDateGate();
+  const [reason, setReason] = useState("");
+  return (
+    <form
+      className="time-edit"
+      aria-labelledby="take-off-title"
+      noValidate
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const problem = clockedIn ? reasonProblem(reason) : null;
+        if (!gate.ready([{ id: "take-off-reason", problem }])) return;
+        const finishSave = startSave();
+        const work = () => unassign({ token, assignmentId, reason });
+        if (!(await run(work, `${name} was not taken off. Try again.`))) return;
+        finishSave();
+        onDone();
+      }}
+    >
+      <h3
+        className="adm-subhead adm-focus-start"
+        id="take-off-title"
+        ref={heading}
+        tabIndex={-1}
+      >
+        Take {name} off this job?
+      </h3>
+      <p className="admin-note">
+        {clockedIn
+          ? `${name} is clocked in to it now. They stay clocked in, and from now on their time counts as shop time.`
+          : `${name} is no longer clocked in to it. Their time does not change, so no reason is needed.`}
+      </p>
+      {clockedIn ? (
+        <ReasonInput
+          id="take-off-reason"
+          label="Reason"
+          example="needed at the shop"
+          value={reason}
+          onChange={(next) => {
+            markEdited();
+            setReason(next);
+          }}
+          reveal={gate.attempt > 0}
+        />
+      ) : null}
+      <div className="admin-actions">
+        <Button size="sm" type="submit" ariaBusy={busy}>
+          Take off job
+        </Button>
+        <Button size="sm" variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      <FailureNote text={error} />
+    </form>
   );
 }
 

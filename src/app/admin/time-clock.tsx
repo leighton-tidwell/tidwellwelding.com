@@ -18,6 +18,7 @@ import {
   dayProblem,
   dayTimeProblem,
   dayTimeToInstant,
+  repeatedTime,
 } from "../../../convex/lib/dates";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
@@ -773,7 +774,8 @@ function whatChanged(edit: Week["edits"][number]): string {
   const on = (work: string | undefined) => (work ? ` · ${work}` : "");
   if (!before) return after ? `Added ${times(after)}${on(workAfter)}` : "";
   if (!after) return `Removed ${times(before)}${on(workBefore)}`;
-  if (!before.endedAt) return `Closed ${times(after)}${on(workAfter)}`;
+  if (!before.endedAt && after.endedAt)
+    return `Closed ${times(after)}${on(workAfter)}`;
   const moved =
     workBefore !== workAfter ? `from ${workBefore} to ${workAfter}` : "";
   const sameTimes =
@@ -835,8 +837,84 @@ function toLocalInput(ms: number): string {
   return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
 }
 
-/** Null for anything convex/lib/dates.ts would not call a date and time. */
-const fromLocalInput = dayTimeToInstant;
+const NOT_SAID = "Pick which one. The clocks went back that night.";
+
+/**
+ * A date-and-time box and the instant it stands for. The box holds whole
+ * minutes, so one left alone keeps the seconds of `saved`. On the night the
+ * clocks go back 1:30 AM comes twice, and `which` says which one is meant. A
+ * pick belongs to the time it was made for, so another time asks again.
+ */
+function useTypedTime(saved?: number) {
+  const savedText = saved === undefined ? "" : toLocalInput(saved);
+  const [text, setText] = useState(savedText);
+  const savedTwice = repeatedTime(savedText);
+  const savedWhich =
+    !savedTwice || saved === undefined
+      ? ""
+      : saved < savedTwice.second
+        ? "first"
+        : "second";
+  const [which, setWhich] = useState<"" | "first" | "second">(savedWhich);
+  const twice = repeatedTime(text);
+  const typed = twice ? (which ? twice[which] : null) : dayTimeToInstant(text);
+  const sameMinute =
+    saved !== undefined &&
+    typed !== null &&
+    Math.floor(saved / 60_000) === Math.floor(typed / 60_000);
+  return {
+    text,
+    setText: (next: string) => {
+      setText(next);
+      setWhich(next === savedText ? savedWhich : "");
+    },
+    which,
+    setWhich,
+    twice,
+    at: sameMinute ? saved : typed,
+    problem: dayTimeProblem(text),
+    whichProblem: twice && !which ? NOT_SAID : null,
+  };
+}
+
+/** Shown only for a time that came twice: which of the two it was. */
+function WhichTime({
+  id,
+  time,
+  label,
+  problem = time.whichProblem,
+  onChange,
+  reveal,
+}: {
+  id: string;
+  time: ReturnType<typeof useTypedTime>;
+  label: string;
+  problem?: string | null;
+  /** Told of a pick, after it is kept. */
+  onChange: () => void;
+  reveal: boolean;
+}) {
+  if (!time.twice) return null;
+  return (
+    <Select
+      id={id}
+      label={label}
+      required
+      placeholder="Pick one"
+      options={[
+        { value: "first", label: "The first time, before they went back" },
+        { value: "second", label: "The second time, after they went back" },
+      ]}
+      value={time.which}
+      onChange={(next) => {
+        time.setWhich(next as "first" | "second");
+        onChange();
+      }}
+      hint="The clocks went back that night, so this time came twice."
+      error={reveal ? (problem ?? undefined) : undefined}
+    />
+  );
+}
 
 /** The heading of a form that opens in place. It takes the focus, so a
  * keyboard or screen reader starts at what the form is about. */
@@ -854,11 +932,11 @@ function FormHeading({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-const reasonProblem = (reason: string) =>
+export const reasonProblem = (reason: string) =>
   saysWhy(reason) ? null : "Enter a reason.";
 
 /** The box every change to someone's time has to fill in. */
-function ReasonInput({
+export function ReasonInput({
   id,
   label,
   example,
@@ -905,19 +983,19 @@ function CloseShift({
 }) {
   const close = useMutation(api.timeClock.closeShift);
   // Blank: a made-up time is too easy to save by mistake.
-  const [end, setEnd] = useState("");
+  const end = useTypedTime();
   const [reason, setReason] = useState("");
   const { busy, error, setError, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
-  const endProblem = dayTimeProblem(end);
 
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     setError("");
-    const endedAt = fromLocalInput(end);
+    const endedAt = end.at;
     const ready = gate.ready([
-      { id: "shift-ended", problem: endProblem },
+      { id: "shift-ended", problem: end.problem },
+      { id: "shift-ended-which", problem: end.whichProblem },
       { id: "shift-reason", problem: reasonProblem(reason) },
     ]);
     if (!ready || endedAt === null) return;
@@ -940,13 +1018,20 @@ function CloseShift({
         label="Shift ended"
         withTime
         required
-        value={end}
+        value={end.text}
         onChange={(next) => {
           markEdited();
-          setEnd(next);
+          end.setText(next);
         }}
-        problem={endProblem}
+        problem={end.problem}
         reveal={gate.attempt}
+      />
+      <WhichTime
+        id="shift-ended-which"
+        label="Which one was the end?"
+        time={end}
+        onChange={markEdited}
+        reveal={gate.attempt > 0}
       />
       <ReasonInput
         id="shift-reason"
@@ -1018,42 +1103,38 @@ function CorrectTime({
   // "" is shop time, otherwise a job's id. Breaks stay breaks.
   const [workedOn, setWorkedOn] = useState<string>(entry?.jobId ?? "");
   // A new entry starts blank: a made-up time is too easy to save by mistake.
-  const [start, setStart] = useState(
-    entry ? toLocalInput(entry.startedAt) : "",
-  );
-  const [end, setEnd] = useState(
-    entry?.endedAt ? toLocalInput(entry.endedAt) : "",
-  );
+  const start = useTypedTime(entry?.startedAt);
+  const end = useTypedTime(entry?.endedAt);
   const [reason, setReason] = useState("");
   const [removing, setRemoving] = useState(false);
   const { busy, error, setError, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
 
-  // The boxes hold whole minutes. One left alone keeps the punch's seconds,
-  // and which of the two 1:30s it was on the night the clocks go back.
-  const startedAt =
-    entry && start === toLocalInput(entry.startedAt)
-      ? entry.startedAt
-      : fromLocalInput(start);
-  const endedAt =
-    entry?.endedAt && end === toLocalInput(entry.endedAt)
-      ? entry.endedAt
-      : fromLocalInput(end);
+  const startedAt = start.at;
+  const endedAt = end.at;
   const outsideWeek =
     startedAt !== null &&
     startedAt !== entry?.startedAt &&
     shopWeekStart(startedAt) !== weekStart;
   const startProblem =
-    dayTimeProblem(start) ??
+    start.problem ??
     (outsideWeek
       ? "That day is not in the week you have open. Go to that week first."
       : null);
+  const endsTooSoon =
+    startedAt !== null && endedAt !== null && endedAt <= startedAt;
+  // The typed end can be right and only the pick wrong.
+  const wrongPick =
+    endsTooSoon && end.twice !== null && end.twice.second > startedAt;
   const endProblem =
-    dayTimeProblem(end) ??
-    (startedAt !== null && endedAt !== null && endedAt <= startedAt
+    end.problem ??
+    (endsTooSoon && !wrongPick
       ? "The end has to be after the start. Enter a later time."
       : null);
+  const endWhichProblem = wrongPick
+    ? "The first time is before the start. Pick the second time."
+    : end.whichProblem;
   const whyProblem = { id: "entry-reason", problem: reasonProblem(reason) };
 
   /** Every box's change: kept, and counted as not saved yet. */
@@ -1074,7 +1155,9 @@ function CorrectTime({
     setError("");
     const ready = gate.ready([
       { id: "entry-start", problem: startProblem },
+      { id: "entry-start-which", problem: start.whichProblem },
       { id: "entry-end", problem: endProblem },
+      { id: "entry-end-which", problem: endWhichProblem },
       whyProblem,
     ]);
     if (!ready || loading || startedAt === null || endedAt === null) return;
@@ -1183,8 +1266,8 @@ function CorrectTime({
           label="Start"
           withTime
           required
-          value={start}
-          onChange={changed(setStart)}
+          value={start.text}
+          onChange={changed(start.setText)}
           problem={startProblem}
           reveal={gate.attempt}
         />
@@ -1193,8 +1276,8 @@ function CorrectTime({
           label="End"
           withTime
           required
-          value={end}
-          onChange={changed(setEnd)}
+          value={end.text}
+          onChange={changed(end.setText)}
           problem={endProblem}
           reveal={gate.attempt}
           hint={
@@ -1204,6 +1287,21 @@ function CorrectTime({
           }
         />
       </div>
+      <WhichTime
+        id="entry-start-which"
+        label="Which one was the start?"
+        time={start}
+        onChange={markEdited}
+        reveal={gate.attempt > 0}
+      />
+      <WhichTime
+        id="entry-end-which"
+        label="Which one was the end?"
+        time={end}
+        problem={endWhichProblem}
+        onChange={markEdited}
+        reveal={gate.attempt > 0}
+      />
       <ReasonInput
         id="entry-reason"
         label={entry ? "Reason for the change" : "Reason for adding hours"}
@@ -1267,7 +1365,7 @@ function PayRates({
   const save = async () => {
     setError("");
     const cents = Math.round(Number(dollars) * 100);
-    const effectiveFrom = fromLocalInput(`${from}T00:00`);
+    const effectiveFrom = dayTimeToInstant(`${from}T00:00`);
     const ready = dates.ready([{ id: "rate-starting", problem: fromProblem }]);
     if (!ready || effectiveFrom === null) return;
     if (!Number.isFinite(cents)) {

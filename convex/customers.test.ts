@@ -111,7 +111,7 @@ describe("saving a customer", () => {
 });
 
 describe("contacts at a company", () => {
-  test("changing the primary writes down who did it", async () => {
+  test("changing the primary writes down who did it, by name", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id, primary } = await kroger(t, token);
@@ -131,8 +131,8 @@ describe("contacts at a company", () => {
     expect(page?.customer.primaryContactId).toBe(second);
     // The first contact, then one change. The double click adds nothing.
     expect(page?.history.map((h) => [h.from, h.to, h.changedBy])).toEqual([
-      ["Dana Whitfield", "Luis Ortega", "owner@example.com"],
-      [null, "Dana Whitfield", "owner@example.com"],
+      ["Dana Whitfield", "Luis Ortega", "owner"],
+      [null, "Dana Whitfield", "owner"],
     ]);
   });
 

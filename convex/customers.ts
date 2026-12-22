@@ -207,7 +207,7 @@ export const get = query({
         changedAt: row.changedAt,
         from: nameOf(row.fromContactId),
         to: nameOf(row.toContactId),
-        changedBy: by?.email ?? null,
+        changedBy: by ? (by.name ?? by.email) : null,
       });
     }
 

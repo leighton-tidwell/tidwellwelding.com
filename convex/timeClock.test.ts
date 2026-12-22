@@ -369,6 +369,33 @@ describe("approving a week", () => {
 });
 
 describe("editing time", () => {
+  test("a correction that changes nothing is refused and leaves no trail", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    const sheet = async () =>
+      await t.query(api.timeClock.week, {
+        token: hr.token,
+        userId: eli.id,
+        weekStart: WEEK,
+      });
+    const entry = first((await sheet()).entries);
+    await refused(
+      t.mutation(api.timeClock.editEntry, {
+        token: hr.token,
+        ...(await shown(t, entry._id)),
+        startedAt: entry.startedAt,
+        endedAt: entry.endedAt as number,
+        work: { kind: "shop" },
+        reason: "Checked with Eli",
+      }),
+      "Nothing is different yet",
+    );
+    expect((await sheet()).edits).toEqual([]);
+  });
+
   test("HR edits an entry with a reason, recording before and after", async () => {
     const t = setup();
     const { eli, hr } = await crew(t);
@@ -505,8 +532,34 @@ describe("pay rates and payroll", () => {
     });
     const row = csv.split("\r\n").find((l) => l.includes("eli@example.com"));
     expect(row).toBe(
-      "2026-12-14,employee person,eli@example.com,40.00,5.00,20.00,800.00,150.00,950.00",
+      "2026-12-14,employee person,eli@example.com,40.00,5.00,20.00,800.00,150.00,950.00,no",
     );
+  });
+
+  test("payroll says which weeks were approved, and a reopened week is not", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 8 * 24 * HOUR);
+    await signInAgain(t, hr);
+    const approved = async () => {
+      const csv = await t.query(api.timeClock.payrollCsv, {
+        token: hr.token,
+        weekStart: WEEK,
+      });
+      return csv.split("\r\n").at(-1)?.split(",").at(-1);
+    };
+    const theWeek = { token: hr.token, userId: eli.id, weekStart: WEEK };
+    expect(await approved()).toBe("no");
+    await t.mutation(api.timeClock.approveWeek, theWeek);
+    expect(await approved()).toBe("yes");
+    await t.mutation(api.timeClock.reopenWeek, {
+      ...theWeek,
+      reason: "Friday was missing",
+    });
+    expect(await approved()).toBe("no");
   });
 
   test("managers and employees never see wages", async () => {
@@ -1231,6 +1284,7 @@ describe("time on a job", () => {
     await t.mutation(api.jobs.unassign, {
       token: owner.token,
       assignmentId: row._id,
+      reason: "Needed at the shop",
     });
     const day = await t.query(api.timeClock.myDay, { token: eli.token });
     expect(day.open).toMatchObject({ kind: "shop", job: null });
@@ -1239,6 +1293,81 @@ describe("time on a job", () => {
       jobId,
     });
     expect(hours.totalMinutes).toBe(3 * 60);
+  });
+
+  test("taking someone off a job they are clocked in to needs a reason and leaves a trail", async () => {
+    const t = setup();
+    const { eli, owner } = await crew(t);
+    const jobId = await jobWith(t, [eli]);
+    const crewRow = async () => {
+      const page = await t.query(api.jobs.get, {
+        token: owner.token,
+        id: jobId,
+      });
+      return first(page?.crew ?? []);
+    };
+    const { _id: assignmentId, needsReason } = await crewRow();
+    expect(needsReason).toBe(false);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token, jobId });
+    expect((await crewRow()).needsReason).toBe(true);
+
+    at(WEEK + 10 * HOUR);
+    for (const reason of [undefined, " . "]) {
+      await refused(
+        t.mutation(api.jobs.unassign, {
+          token: owner.token,
+          assignmentId,
+          reason,
+        }),
+        "a reason is required",
+      );
+    }
+    // Refused means nothing moved: still on the crew, still on the job.
+    expect((await crewRow()).needsReason).toBe(true);
+
+    await t.mutation(api.jobs.unassign, {
+      token: owner.token,
+      assignmentId,
+      reason: "Needed at the shop",
+    });
+    const sheet = await t.query(api.timeClock.week, {
+      token: owner.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(sheet.edits).toMatchObject([
+      {
+        reason: "Needed at the shop",
+        by: "owner person",
+        before: { startedAt: WEEK + 10 * HOUR, kind: "job", jobId },
+        after: { startedAt: WEEK + 10 * HOUR, kind: "shop" },
+      },
+    ]);
+  });
+
+  test("a manager who takes themselves off a job just switches to shop time", async () => {
+    const t = setup();
+    const { manager } = await crew(t);
+    const jobId = await jobWith(t, [manager], { managerId: manager.id });
+    await t.mutation(api.timeClock.clockIn, { token: manager.token, jobId });
+    at(WEEK + 8 * HOUR);
+    const page = await t.query(api.jobs.get, {
+      token: manager.token,
+      id: jobId,
+    });
+    const row = first(page?.crew ?? []);
+    expect(row).toMatchObject({ movable: true, needsReason: false });
+    await t.mutation(api.jobs.unassign, {
+      token: manager.token,
+      assignmentId: row._id,
+    });
+    const sheet = await t.query(api.timeClock.week, {
+      token: manager.token,
+      userId: manager.id,
+      weekStart: WEEK,
+    });
+    expect(sheet.entries.map((e) => e.kind)).toEqual(["job", "shop"]);
+    expect(sheet.edits).toEqual([]);
   });
 
   test("a closed or lost job takes no new time and drops off the punch card", async () => {
