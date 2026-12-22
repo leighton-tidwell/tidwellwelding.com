@@ -451,7 +451,7 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     // Where the device was at each punch, or why that is unknown. Captured at
     // the two punches only: a browser cannot follow a locked phone all day.
-    // Optional for shifts recorded by the seed.
+    // Optional for shifts recorded by the seed or added by hand.
     clockInLocation: v.optional(storedPunchLocationValidator),
     clockOutLocation: v.optional(storedPunchLocationValidator),
   })

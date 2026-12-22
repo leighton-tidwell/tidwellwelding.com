@@ -163,7 +163,7 @@ describe("overrides", () => {
         effect: "grant",
         reason: "x",
       }),
-      "do not hold",
+      "do not have",
     );
   });
 
@@ -275,7 +275,7 @@ describe("undoing overrides", () => {
         token: hr.token,
         overrideId: row!.id,
       }),
-      "do not hold",
+      "do not have",
     );
   });
 });

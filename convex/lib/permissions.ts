@@ -101,6 +101,35 @@ export const JOB_READ: readonly Permission[] = [
   "jobs.read.assigned",
 ];
 
+/** What each permission lets someone do, wherever one is shown. */
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  "users.read": "See everyone's accounts",
+  "users.invite": "Invite people",
+  "users.manage": "Rename, reset and deactivate accounts",
+  "roles.assign": "Change people's roles",
+  "overrides.manage": "Set overrides",
+  "supervision.manage": "Set who reports to whom",
+  "wages.read": "See pay rates and payroll",
+  "wages.write": "Set pay rates",
+  "time.own": "Clock in and out",
+  "time.read.team": "See their team's time",
+  "time.read.all": "See everyone's time",
+  "time.approve.team": "Approve their team's weeks",
+  "time.edit.all": "Edit everyone's time",
+  "jobs.read.assigned": "See jobs they are on",
+  "jobs.read.team": "See their team's jobs",
+  "jobs.read.all": "See every job",
+  "jobs.write": "Create and edit jobs",
+  "jobs.assign": "Put people on jobs",
+  "businesses.read": "See customers",
+  "businesses.write": "Create and edit customers",
+  "quotes.inbox": "See website requests",
+  "financials.read": "See quotes and invoices",
+  "financials.write": "Create and edit quotes and invoices",
+  "settings.shop": "Change shop settings",
+  "system.developer": "Developer tools",
+};
+
 /** How an account with no role is labelled wherever roles are shown. */
 export const NO_ROLE_LABEL = "No role";
 
@@ -221,10 +250,10 @@ export function overrideRefusal(
   if (effect === "grant" && neverGranted(targetRole, permission)) {
     return permission === "time.edit.all"
       ? "Workers cannot be allowed to change recorded time. Change their role instead."
-      : `${permission} is never granted by override.`;
+      : `“${PERMISSION_LABELS[permission]}” is never granted by override.`;
   }
   if (!actor.permissions.has(permission)) {
-    return `You do not hold ${permission}, so you cannot ${effect} it.`;
+    return `You do not have “${PERMISSION_LABELS[permission]}” yourself, so you cannot ${effect} it.`;
   }
   return null;
 }
