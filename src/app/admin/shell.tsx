@@ -21,7 +21,7 @@ import { splitMoney } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
-import { useLocationPending, usePunchPending } from "./unsaved-changes";
+import { useTimeSends } from "./unsaved-changes";
 import { useSlow } from "./use-slow";
 
 export { monogram };
@@ -182,12 +182,15 @@ export function AdminShell({
 
 /** Says that a change is still on its way: with no connection it waits here,
  * and only here, until there is one. The Time screen has words of its own for a
- * punch and its location; every other screen says it here. */
+ * punch and its location, so those don't count there. */
 function SlowSave({ onTime }: { onTime: boolean }) {
-  const saving = useConvexConnectionState().inflightMutations > 0;
-  const punching = usePunchPending();
-  const locating = useLocationPending();
-  const slow = useSlow(saving && !(onTime && (punching || locating)));
+  const waiting = useConvexConnectionState().inflightMutations;
+  const timeSends = useTimeSends();
+  const slow = useSlow(waiting > (onTime ? timeSends : 0));
+  // Said once that notice goes, until the next change is sent.
+  const [told, setTold] = useState(false);
+  if (slow && !told) setTold(true);
+  if (told && !slow && waiting > 0) setTold(false);
   return (
     <div className="adm-slow" role="status">
       {slow ? (
@@ -195,6 +198,9 @@ function SlowSave({ onTime }: { onTime: boolean }) {
           Not saved yet. Check your connection, and keep this page open until
           this message goes away.
         </p>
+      ) : told ? (
+        // Not "saved": the server may have refused it, and the form says so.
+        <span className="admin-sr-only">Nothing is waiting to send now.</span>
       ) : null}
     </div>
   );
@@ -518,9 +524,9 @@ export function RecordGone({
   return (
     <>
       <PageHeader title={`${name} not found`} back={back} />
-      <EmptyState title={`There is no such ${noun}`}>
-        The link may be cut short, or the {noun} may have been removed or not be
-        open to your account.
+      <EmptyState title={`This ${noun} can't be shown`}>
+        The link may be cut short, the {noun} may have been removed, or your
+        account may not be allowed to see it.
       </EmptyState>
     </>
   );

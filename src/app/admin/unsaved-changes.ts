@@ -73,6 +73,7 @@ export function startSession() {
   session = Symbol("session");
   ended = false;
   locationsPending = 0;
+  locationsSending = 0;
   countPunch(-punchesPending);
   dropQuestions();
 }
@@ -89,6 +90,9 @@ let punchesPending = 0;
  * comes from the Convex client. */
 let locationsPending = 0;
 
+/** Those of them that are found and on their way to the server. */
+let locationsSending = 0;
+
 const pendingWatchers = new Set<() => void>();
 
 function pendingChanged() {
@@ -103,14 +107,14 @@ function countPunch(change: number) {
   pendingChanged();
 }
 
-function usePending(read: () => boolean): boolean {
+function usePending<T extends boolean | number>(read: () => T, none: T): T {
   return useSyncExternalStore(
     (changed) => {
       pendingWatchers.add(changed);
       return () => pendingWatchers.delete(changed);
     },
     read,
-    () => false,
+    () => none,
   );
 }
 
@@ -118,26 +122,41 @@ const punchPending = () => punchesPending > 0;
 const locationPending = () => locationsPending > 0;
 
 /** Whether a punch is being saved, also one tapped before leaving the screen. */
-export const usePunchPending = () => usePending(punchPending);
+export const usePunchPending = () => usePending(punchPending, false);
 /** Whether a saved punch still waits for its location. */
-export const useLocationPending = () => usePending(locationPending);
+export const useLocationPending = () => usePending(locationPending, false);
+const timeSends = () => punchesPending + locationsSending;
+/** How many punches and locations are on their way to the server. */
+export const useTimeSends = () => usePending(timeSends, 0);
 
-/** Runs the adding of a location. A punch counts without one, so a failure
+/** Finds a location and adds it to its punch. A punch counts without one, so a failure
  * stays quiet: the shift already says that no location came.
  * `mine` is the session at the tap: a punch can be saved after the next person
  * has signed in, who must not be asked about it. */
-export async function trackLocation(mine: symbol, add: () => Promise<unknown>) {
+export async function trackLocation<Where>(
+  mine: symbol,
+  find: Promise<Where>,
+  add: (where: Where) => Promise<unknown>,
+) {
+  let sending = 0;
   if (mine === session) {
     locationsPending += 1;
     pendingChanged();
   }
   try {
-    await add();
+    const where = await find;
+    if (mine === session) {
+      sending = 1;
+      locationsSending += sending;
+      pendingChanged();
+    }
+    await add(where);
   } catch {
     // Nothing to do: see above.
   } finally {
     if (mine === session) {
       locationsPending -= 1;
+      locationsSending -= sending;
       pendingChanged();
     }
   }

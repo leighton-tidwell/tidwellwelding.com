@@ -17,7 +17,12 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
-import { ClosedNotice, RecordForms, RecordHeader } from "./archive";
+import {
+  ClosedNotice,
+  RecordForms,
+  RecordHeader,
+  useReopened,
+} from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import LineItemEditor, {
@@ -148,14 +153,12 @@ export default function DocumentEditor({
   const archived = doc.archivedAt !== undefined;
   // The server refuses changes to it too. Its status can still be put back.
   const isVoid = status.value === "void";
-  const [wasVoid, setWasVoid] = useState(isVoid);
-  const [reopened, setReopened] = useState(false);
-  if (wasVoid !== isVoid) {
-    setWasVoid(isVoid);
-    setReopened(wasVoid);
-  }
-  // An archived one can't be changed, so it shows what is saved.
-  const nextStatus = archived ? status.value : (picked ?? status.value);
+  const [reopened, setReopened] = useReopened(isVoid);
+  // Old news once it is archived, and "restored" is what comes after that.
+  if (archived && reopened) setReopened(false);
+  // An archived one can't be changed, so a pick can't be saved or taken back.
+  if (archived && picked !== null) setPicked(null);
+  const nextStatus = picked ?? status.value;
   const { startSave: startPick } = pick;
   // Nothing picked, so nothing to lose.
   useEffect(() => {
@@ -256,7 +259,7 @@ export default function DocumentEditor({
       />
       <ClosedNotice closed={isVoid && !archived}>
         {isVoid && !archived
-          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status first.`
+          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.`
           : reopened && !archived
             ? `This ${noun} is no longer void.`
             : null}
@@ -458,9 +461,11 @@ export default function DocumentEditor({
                 <span role="status" className="admin-sr-only">
                   {busy
                     ? "Working…"
-                    : saved && picked === null
-                      ? "All changes are saved"
-                      : null}
+                    : !saved
+                      ? null
+                      : picked === null
+                        ? "All changes are saved"
+                        : "Everything else is saved. The status is not updated yet."}
                 </span>
                 {error ? (
                   <p className="admin-gate__error" role="alert">

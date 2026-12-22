@@ -34,13 +34,14 @@ The structure:
   cuts off the end. A filter that matches nothing says so and offers the way
   back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status. An archived record or a void invoice can be read but not
-  typed in (`RecordForms`). A job's status and its Edit job button sit beside the title.
+  PO and status. An archived quote request, job, quote, invoice or packing
+  slip, and a void invoice, can be read but not typed in (`RecordForms`). An
+  archived customer stays editable. A job's status and its Edit job button sit beside the title.
   Phone numbers are shown the way they print, with `formatPhone`.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
-  place of the balance), then "Who this goes to", which shows the name and contact that will
+  place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
   invoice"; an invoice has a due date and "Make packing slip". The date boxes
@@ -58,7 +59,9 @@ The structure:
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
   account can't open shows its opening screen instead. Parts its screen does
-  not use, such as a filter it does not have, go from the address. The parameters are read
+  not use, such as a filter it does not have, go from the address. The quote
+  request list is the exception: it keeps any filter and shows no requests for
+  one it does not know. The parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
@@ -78,13 +81,17 @@ The structure:
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
-  Archiving a record with unsaved edits asks too, and "Archive without saving"
-  drops them. Restoring keeps them, so it does not ask.
+  Archiving a quote request, job, quote, invoice or packing slip with unsaved
+  edits asks too, and "Archive without saving" drops them. Restoring keeps
+  them, so it does not ask. Archiving a customer does not ask and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet" and to keep the page open, until the server
-  has it. With no connection a change waits only in the open page.
-- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
-  a void invoice say so over the page, with what to do to change it again. If
+  has it. Sending an invite or a sign-in link is not counted. The Time screen
+  has its own words for a punch, and says only "Adding your location." while a
+  location is added. With no connection a change waits only in the open page.
+- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record,
+  customers too, and a void invoice say so over the page, with what to do to
+  change it again. If
   someone else closes it while you type in it, the notice takes the focus. It
   also says when the record can be changed again.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes

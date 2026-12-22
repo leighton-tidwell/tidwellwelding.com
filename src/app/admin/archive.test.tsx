@@ -118,6 +118,14 @@ test("a new status takes away why it could not be archived", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("the button does not turn round under someone's focus", () => {
+  const { rerender } = render(header(false));
+  button("Archive")?.focus();
+  rerender(header(true));
+  expect(button("Restore")).not.toHaveFocus();
+  expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
+});
+
 test("someone who may not change the record is not offered it", () => {
   render(header(false, false));
   expect(button("Archive")).toBeNull();

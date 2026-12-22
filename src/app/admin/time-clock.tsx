@@ -318,8 +318,8 @@ function PunchCard({ token }: { token: string }) {
       // phone was at the tap says nothing about that time.
       const where =
         Date.now() - tapped > STALE_LOCATION_MS ? currentLocation() : atTap;
-      void trackLocation(mine, async () =>
-        addLocation({ token, shiftId, punch, location: await where }),
+      void trackLocation(mine, where, (location) =>
+        addLocation({ token, shiftId, punch, location }),
       );
     });
 

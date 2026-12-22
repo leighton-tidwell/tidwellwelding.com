@@ -96,6 +96,9 @@ export function RecordHeader({
               {archived ? <StatusMark status="archived" /> : status}
               {canArchive ? (
                 <Button
+                  // A new button each way. When somebody else turns it round,
+                  // one that kept the focus would undo that on the next Enter.
+                  key={archived ? "restore" : "archive"}
                   variant="secondary"
                   size="sm"
                   ariaBusy={busy}
@@ -124,6 +127,18 @@ export function RecordHeader({
   );
 }
 
+/** Whether a record that was closed on this page is open again, and a way to
+ * stop saying so. */
+export function useReopened(closed: boolean) {
+  const [was, setWas] = useState(closed);
+  const [reopened, setReopened] = useState(false);
+  if (was !== closed) {
+    setWas(closed);
+    setReopened(was);
+  }
+  return [reopened, setReopened] as const;
+}
+
 /** Says why a record can't be changed, or that it can be again. When somebody
  * else did that, the box being typed in turns into text and the focus is lost,
  * so it goes here. Always on the page, so a screen reader hears it change. */
@@ -144,7 +159,11 @@ export function ClosedNotice({
   return (
     <p
       className={
-        closed ? "adm-archived" : children ? "admin-note" : "admin-sr-only"
+        closed
+          ? "adm-archived"
+          : children
+            ? "admin-note adm-reopened"
+            : "admin-sr-only"
       }
       role="status"
       ref={notice}

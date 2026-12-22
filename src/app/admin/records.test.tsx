@@ -281,6 +281,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
   expect(
     screen.getByRole("heading", { level: 1, name: "Job not found" }),
   ).toBeInTheDocument();
+  expect(screen.getByText("This job can't be shown")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "All jobs" }));
   expect(onBack).toHaveBeenCalledOnce();
 });
@@ -391,4 +392,73 @@ test("an archived invoice offers nothing that would change it", () => {
   expect(offered()).toEqual([true, true, true, true]);
   rerender(invoice({ archivedAt: DAY }));
   expect(offered()).toEqual([false, false, false, false]);
+});
+
+test("restoring an invoice does not say again that it is no longer void", () => {
+  const { rerender } = render(invoice({ status: "void", standing: "void" }));
+  rerender(invoice({}));
+  rerender(invoice({ archivedAt: DAY }));
+  rerender(invoice({}));
+  expect(screen.getByText("This invoice is restored.")).toBeInTheDocument();
+  expect(screen.queryByText("This invoice is no longer void.")).toBeNull();
+});
+
+test("a status picked on an invoice somebody else archives is not left unsaved", () => {
+  const { rerender } = render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  expect(hasUnsaved()).toBe(true);
+  rerender(invoice({ archivedAt: DAY }));
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("saving the form with a status only picked says which of them is saved", async () => {
+  render(invoice({}));
+  fireEvent.change(screen.getByLabelText(/^Customer PO/), {
+    target: { value: "PO-1" },
+  });
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  expect(screen.queryByText(/^Everything else is saved/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText(/^Everything else is saved/)).toHaveRole(
+    "status",
+  );
+});
+
+test("a customer somebody else archives says so, and its button does not turn round under the focus", () => {
+  const page = (status: string) => {
+    h.data = {
+      "customers:get": {
+        customer: { _id: "c1", kind: "company", name: "Example Mill", status },
+        contacts: [],
+        history: [],
+        jobs: [],
+        quotes: [],
+        invoices: [],
+        packingSlips: [],
+      },
+    };
+    return (
+      <CustomerDetail
+        token="t"
+        id={"c1" as Id<"customers">}
+        canEdit
+        onBack={nothing}
+        onOpenJob={nothing}
+        onOpenQuote={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+      />
+    );
+  };
+  const { rerender } = render(page("active"));
+  screen.getByRole("button", { name: "Archive" }).focus();
+  rerender(page("archived"));
+  expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
+  screen.getByRole("button", { name: "Restore" }).focus();
+  rerender(page("active"));
+  expect(screen.getByText("This customer is restored.")).toHaveFocus();
 });

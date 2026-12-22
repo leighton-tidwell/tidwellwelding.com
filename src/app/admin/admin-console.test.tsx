@@ -209,6 +209,18 @@ test("a waiting punch does not hide that notice away from the time clock", async
   ).toBeTruthy();
 });
 
+test("says so once nothing waits any more, and stops at the next change", async () => {
+  server.sending = 1;
+  const { rerender } = render(<AdminConsole />);
+  await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 });
+  server.sending = 0;
+  rerender(<AdminConsole />);
+  expect(await screen.findByText(/^Nothing is waiting/)).toBeTruthy();
+  server.sending = 1;
+  rerender(<AdminConsole />);
+  expect(screen.queryByText(/^Nothing is waiting/)).toBeNull();
+});
+
 test("Escape on a question over the phone menu leaves the menu open", async () => {
   // Never saves, so Sign out has something to ask about.
   server.never = true;
@@ -454,6 +466,30 @@ describe("signing out", () => {
       expect(screen.queryByText(/^Not saved yet/)).toBeNull();
       expect(closingTheTabAsks()).toBe(false);
       locationFails();
+    });
+
+    test("another change that waits is not hidden on the time clock", async () => {
+      server.result = "shift-1";
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
+      // The phone is still finding itself, so the one on its way is not that.
+      server.sending = 1;
+      press("Jobs");
+      press("Time");
+      expect(
+        await screen.findByText(/^Not saved yet. Check/, undefined, {
+          timeout: 3_000,
+        }),
+      ).toBeTruthy();
+
+      // Now the location waits, and nothing else.
+      server.never = true;
+      locationFails();
+      await waitFor(() =>
+        expect(screen.queryByText(/^Not saved yet. Check/)).toBeNull(),
+      );
     });
 
     test("says so when it fails after its screen has closed", async () => {

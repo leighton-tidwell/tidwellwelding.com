@@ -782,6 +782,18 @@
   }
 }
 
+/* Zoomed in or on its side, a phone has no height to spare for it. */
+@media (max-height: 499.98px) {
+  .adm-slow {
+    position: static;
+  }
+}
+
+/* Says a record can be changed again, where it said that it could not. */
+.admin-note.adm-reopened {
+  margin-bottom: var(--adm-space-5);
+}
+
 /* Says a record is put away, over its page. */
 .adm-archived {
   margin: 0 0 var(--adm-space-5);
@@ -958,7 +970,7 @@
   }
 }
 
-/* Two rows of three, so no cell is left alone and stretched on a third. */
+/* Three to a row from 1100px. */
 @media (min-width: 1100px) {
   .adm-tb--thirds .adm-tb__cell {
     flex-basis: 30%;
@@ -2134,6 +2146,19 @@
   html:has(.admin-sticky-total) {
     /* Two lines of text on the narrowest phones. */
     scroll-padding-bottom: calc(24px + 5rem);
+  }
+}
+
+/* And clear of "Not saved yet", which sits under that bar while it shows. */
+@media (max-width: 899.98px) and (min-height: 500px) {
+  html:has(.adm-slow p) {
+    scroll-padding-top: 200px;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 500px) {
+  html:has(.adm-slow p) {
+    scroll-padding-top: 96px;
   }
 }
 

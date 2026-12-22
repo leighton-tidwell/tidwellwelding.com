@@ -12,6 +12,7 @@ import {
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
+import { ClosedNotice, useReopened } from "./archive";
 import {
   CustomerFields,
   contactCheck,
@@ -399,6 +400,10 @@ export function CustomerDetail({
           ) : null
         }
       />
+      <ArchivedNotice
+        archived={customer.status === "archived"}
+        canEdit={canEdit}
+      />
       <TitleBlock
         label="Customer particulars"
         cells={[
@@ -435,6 +440,29 @@ export function CustomerDetail({
         <div className="adm-stack">{main}</div>
       )}
     </>
+  );
+}
+
+/** Unlike other archived records, a customer can still be edited. */
+function ArchivedNotice({
+  archived,
+  canEdit,
+}: {
+  archived: boolean;
+  canEdit: boolean;
+}) {
+  const [restored] = useReopened(archived);
+  const wayBack = canEdit
+    ? "Its details can still be changed. To use it again, press Restore."
+    : "Ask someone who can edit it to restore it.";
+  return (
+    <ClosedNotice closed={archived}>
+      {archived
+        ? `This customer is archived. It is off the list, and new work can't be started for it. ${wayBack}`
+        : restored
+          ? "This customer is restored."
+          : null}
+    </ClosedNotice>
   );
 }
 
@@ -557,14 +585,16 @@ function DetailsCard({
   const active = customer.status === "active";
   const changeStatus = async () => {
     setSaid("");
-    await run(async () => {
-      await update({
-        token,
-        id: customer._id,
-        status: active ? "archived" : "active",
-      });
-      setSaid(active ? "Customer archived." : "Customer restored.");
-    }, "Could not change the status. Try again.");
+    // The notice over the page says when it is done.
+    await run(
+      () =>
+        update({
+          token,
+          id: customer._id,
+          status: active ? "archived" : "active",
+        }),
+      "Could not change the status. Try again.",
+    );
   };
 
   return (
@@ -628,6 +658,8 @@ function DetailsCard({
           Save details
         </Button>
         <Button
+          // A new button each way, as in RecordHeader.
+          key={active ? "archive" : "restore"}
           variant="secondary"
           block
           ariaBusy={busy}

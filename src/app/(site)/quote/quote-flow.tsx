@@ -1941,6 +1941,7 @@ export default function QuoteFlow() {
                       display: "flex",
                       flexDirection: "column",
                       gap: 12,
+                      minWidth: 0,
                     }}
                   >
                     <p
@@ -1950,6 +1951,7 @@ export default function QuoteFlow() {
                         lineHeight: 1.55,
                         color: "rgba(255,255,255,.82)",
                         margin: 0,
+                        overflowWrap: "anywhere",
                       }}
                     >
                       These files did not finish uploading:{" "}
