@@ -2658,6 +2658,11 @@
   }
 }
 
+/* Around that form on a crew row, so it can be hidden as one. */
+.adm-take-off {
+  width: 100%;
+}
+
 .adm-email {
   overflow-wrap: break-word;
 }

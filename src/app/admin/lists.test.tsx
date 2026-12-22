@@ -134,3 +134,21 @@ test("a void invoice shows only when asked for", () => {
   rerender(<InvoiceList {...props} show="void" />);
   expect(screen.getByRole("link", { name: /VOIDED/ })).toBeTruthy();
 });
+
+test("a request status that no request has is dropped, once they are loaded", () => {
+  const onShow = vi.fn();
+  h.query = "adminQuotes:list";
+  h.rows = [{ ...ROW, _id: "r1", name: "KEPT", status: "new" }];
+  const list = (show: string) => (
+    <RequestList token="t" show={show} onShow={onShow} onOpen={() => {}} />
+  );
+  const { rerender } = render(list("nonsense"));
+  expect(screen.getByRole("link", { name: /KEPT/ })).toBeTruthy();
+  expect(onShow).toHaveBeenCalledWith("");
+
+  // None new is an answer, not a mistake in the address.
+  onShow.mockClear();
+  h.rows = [];
+  rerender(list("new"));
+  expect(onShow).not.toHaveBeenCalled();
+});

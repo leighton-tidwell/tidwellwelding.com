@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -167,4 +168,17 @@ test("one that failed says so", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The quote was not archived. Try again.",
   );
+});
+
+test("the notice says where unsaved typing went when someone else archives it", () => {
+  const { rerender } = render(header(false));
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  rerender(header(true));
+  expect(screen.getByText(/^This quote is archived/)).toHaveTextContent(
+    /What you typed is not saved. It comes back here/,
+  );
+  form.unmount();
+  rerender(header(true));
+  expect(screen.queryByText(/What you typed/)).toBeNull();
 });

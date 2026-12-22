@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatDay } from "./figures";
@@ -29,7 +29,7 @@ const capitalised = (word: string) =>
  * the Quotes screen (shop-quotes.tsx). */
 export function RequestList({
   token,
-  show,
+  show: asked,
   onShow,
   onOpen,
 }: {
@@ -58,6 +58,16 @@ export function RequestList({
     }
     return [...tally.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [live]);
+
+  // The address can ask for a status that no request has. That is no filter.
+  const known =
+    requests === undefined ||
+    ["", "new", "archived"].includes(asked) ||
+    statuses.some(([name]) => name === asked);
+  const show = known ? asked : "";
+  useEffect(() => {
+    if (!known) onShow("");
+  }, [known, onShow]);
 
   const shown =
     show === ""

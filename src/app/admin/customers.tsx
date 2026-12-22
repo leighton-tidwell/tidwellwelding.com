@@ -20,6 +20,7 @@ import {
   customerChecks,
   EMPTY_CUSTOMER,
   EMPTY_PERSON,
+  isBlankCustomer,
   KindSelect,
   PersonFields,
 } from "./customer-form";
@@ -42,7 +43,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
+import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
@@ -162,16 +163,18 @@ function NewCustomer({
 }) {
   const create = useMutation(api.customers.create);
   const [draft, setDraft] = useState(EMPTY_CUSTOMER);
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: isBlankCustomer(draft),
+  });
   const { busy, error, run } = useWork();
   const gate = useDateGate();
 
   const submit = async () => {
     if (!gate.ready(customerChecks("new-customer", draft))) return;
     await run(async () => {
-      const finish = startSave();
-      const id = await create({ token, customer: customerArgs(draft) });
-      finish();
+      const id = await sendEdits(() =>
+        create({ token, customer: customerArgs(draft) }),
+      );
       onCreated(id);
     }, "The customer was not saved. Try again.");
   };
@@ -551,7 +554,9 @@ function DetailsCard({
   const form = { ...stored, ...edits };
   const { busy, error, run } = useWork();
   const gate = useDateGate();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(form, stored),
+  });
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
     setEdits((prev) => ({ ...prev, [key]: value }));
@@ -567,9 +572,7 @@ function DetailsCard({
     if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
     await run(async () => {
-      const finishSave = startSave();
-      await update({ token, id: customer._id, ...edits });
-      finishSave();
+      await sendEdits(() => update({ token, id: customer._id, ...edits }));
       // Drops only what was sent. A box typed in meanwhile keeps its text.
       setEdits((now) =>
         Object.fromEntries(
@@ -701,7 +704,9 @@ function ContactsCard({
   };
   const { busy, error, run } = useWork();
   const gate = useDateGate();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(form, EMPTY_PERSON),
+  });
   const [said, setSaid] = useState("");
   // Where the focus goes when the button it was on is gone.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -710,9 +715,7 @@ function ContactsCard({
     if (!gate.ready([contactCheck("add-contact", form)])) return;
     setSaid("");
     await run(async () => {
-      const finish = startSave();
-      await add({ token, customerId: customer._id, ...form });
-      finish();
+      await sendEdits(() => add({ token, customerId: customer._id, ...form }));
       // Unless something was typed meanwhile.
       setForm((now) => (now === form ? EMPTY_PERSON : now));
       gate.reset();
@@ -937,33 +940,37 @@ function ContactEditor({
 }) {
   const update = useMutation(api.customers.updateContact);
   const setBilling = useMutation(api.customers.setBillingContact);
-  const [form, setForm] = useState({
+  const [initial] = useState(() => ({
     name: contact.name,
     title: contact.title ?? "",
     email: contact.email ?? "",
     phone: formatPhone(contact.phone ?? ""),
-  });
+  }));
+  const [form, setForm] = useState(initial);
   const wasBilling = customer.billingContactId === contact._id;
   const [billing, setBillingBox] = useState(wasBilling);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, form);
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CONTACT_EDIT);
+  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
+    id: CONTACT_EDIT,
+    same: sameForm(form, initial) && billing === wasBilling,
+  });
   const opened = useFocusOnOpen<HTMLFormElement>();
 
   const save = async () => {
     if (!gate.ready([nameCheck])) return;
     await run(async () => {
-      const finishSave = startSave();
-      await update({ token, id: contact._id, ...form });
-      if (billing !== wasBilling) {
-        await setBilling({
-          token,
-          customerId: customer._id,
-          contactId: billing ? contact._id : null,
-        });
-      }
-      finishSave();
+      await sendEdits(async () => {
+        await update({ token, id: contact._id, ...form });
+        if (billing !== wasBilling) {
+          await setBilling({
+            token,
+            customerId: customer._id,
+            contactId: billing ? contact._id : null,
+          });
+        }
+      });
       onDone();
     }, "The contact was not saved. Try again.");
   };

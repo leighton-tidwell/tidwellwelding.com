@@ -287,3 +287,18 @@ test("Cancel waits for a take off that is being saved", async () => {
   saved();
   expect(await screen.findByText("Eli Park is off this job.")).toBeVisible();
 });
+
+test("a reason typed for a job somebody else archives waits out of sight", async () => {
+  const { rerender } = render(jobPage(true));
+  const user = userEvent.setup();
+  await user.click(takeOff());
+  await user.type(screen.getByLabelText(/^Reason/), "Needed");
+  const page = jobPage(true);
+  const { job } = h.page as { job: object };
+  h.page = { ...h.page, job: { ...job, archivedAt: 1 } };
+  rerender(page);
+  expect(screen.getByLabelText(/^Reason/)).not.toBeVisible();
+  rerender(jobPage(true));
+  expect(screen.getByLabelText(/^Reason/)).toBeVisible();
+  expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+});

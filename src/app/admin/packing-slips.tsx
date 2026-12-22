@@ -26,7 +26,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type SlipLine = {
@@ -95,6 +95,28 @@ function formFrom(slip: Doc<"packingSlips">): Form {
   };
 }
 
+/** The lines as they are saved. */
+const savedLines = (lines: SlipLine[]) =>
+  lines
+    .filter((line) => !isBlankLine(line))
+    .map((line) => ({
+      partNumber: line.partNumber.trim(),
+      description: line.description.trim(),
+      qty: Number(line.qty) || 0,
+      unit: line.unit.trim(),
+    }));
+
+/** Whether what was typed comes down to what is saved. */
+function matches({ lines, ...boxes }: Form, slip: Doc<"packingSlips">) {
+  const { lines: stored, ...rest } = formFrom(slip);
+  return (
+    sameForm(boxes, rest) &&
+    // A number that can't be used counts as 0, so it could pass for a saved 0.
+    lines.every((line) => !qtyProblem(line)) &&
+    JSON.stringify(savedLines(lines)) === JSON.stringify(savedLines(stored))
+  );
+}
+
 export function PackingSlipList({
   token,
   show,
@@ -113,7 +135,9 @@ export function PackingSlipList({
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   const gate = useDateGate();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: customerId === "",
+  });
   const problem = customerId === "" ? "Pick a customer." : null;
   const options = useMemo(
     () =>
@@ -226,12 +250,12 @@ export function PackingSlipList({
                     return;
                   }
                   void run(async () => {
-                    const finishSave = startSave();
-                    const id = await create({
-                      token,
-                      for: { customerId: customerId as Id<"customers"> },
-                    });
-                    finishSave();
+                    const id = await sendEdits(() =>
+                      create({
+                        token,
+                        for: { customerId: customerId as Id<"customers"> },
+                      }),
+                    );
                     onOpen(id);
                   }, "The packing slip was not created. Try again.");
                 }}
@@ -276,10 +300,14 @@ export function PackingSlipEditor({
 
   // Seeded from the server once, then local until saved, like the invoice.
   const [edit, setEdit] = useState<Form | null>(null);
-  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const { saved, markEdited, sendEdits, dropEdits } = useUnsavedChanges({
+    same: !!edit && !!slip && matches(edit, slip),
+  });
   const { busy, error, run } = useWork();
   const dates = useDateGate();
-  const form = edit ?? (slip ? formFrom(slip) : null);
+  const archived = slip?.archivedAt !== undefined;
+  // Archived, it shows what is saved. What was typed waits until it is back.
+  const form = (archived ? null : edit) ?? (slip ? formFrom(slip) : null);
 
   // The ship date is checked once it is changed. One saved before the rules
   // existed is left alone and not sent, so it cannot block the rest.
@@ -322,47 +350,39 @@ export function PackingSlipEditor({
 
   const save = useCallback(async () => {
     if (!form) return;
-    const finishSave = startSave();
     const shippedAt = fromDateInputValue(form.shipDate);
-    await update({
-      token,
-      id,
-      shipToName: form.shipToName.trim(),
-      shipToAddress: form.shipToAddress.trim(),
-      ...(shipDateChanged && shippedAt !== null ? { shippedAt } : {}),
-      customerPo: form.customerPo.trim(),
-      jobProject: form.jobProject.trim(),
-      shippedVia: form.shippedVia.trim(),
-      tracking: form.tracking.trim(),
-      packages: form.packages.trim(),
-      // Untouched notes stay as stored, so a note saved before the box had a
-      // limit cannot block saving the rest of the slip.
-      ...(form.notes === (slip?.notes ?? "")
-        ? {}
-        : { notes: form.notes.trim() }),
-      lineItems: form.lines
-        .filter((line) => !isBlankLine(line))
-        .map((line) => ({
-          partNumber: line.partNumber.trim(),
-          description: line.description.trim(),
-          qty: Number(line.qty) || 0,
-          unit: line.unit.trim(),
-        })),
-    });
-    finishSave();
-  }, [startSave, form, slip, update, token, id, shipDateChanged]);
+    await sendEdits(() =>
+      update({
+        token,
+        id,
+        shipToName: form.shipToName.trim(),
+        shipToAddress: form.shipToAddress.trim(),
+        ...(shipDateChanged && shippedAt !== null ? { shippedAt } : {}),
+        customerPo: form.customerPo.trim(),
+        jobProject: form.jobProject.trim(),
+        shippedVia: form.shippedVia.trim(),
+        tracking: form.tracking.trim(),
+        packages: form.packages.trim(),
+        // Untouched notes stay as stored, so a note saved before the box had a
+        // limit cannot block saving the rest of the slip.
+        ...(form.notes === (slip?.notes ?? "")
+          ? {}
+          : { notes: form.notes.trim() }),
+        lineItems: savedLines(form.lines),
+      }),
+    );
+  }, [sendEdits, form, slip, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {
-    if (canEdit) await save();
+    if (canEdit && !archived) await save();
     return await generatePdf({ token, id });
-  }, [canEdit, save, generatePdf, token, id]);
+  }, [canEdit, archived, save, generatePdf, token, id]);
 
   if (slip === undefined || (slip && !form)) return <LoadingState rows={5} />;
   if (slip === null || !form)
     return <RecordGone noun="packing slip" back={back} />;
 
   const fromInvoice = slip.invoice;
-  const archived = slip.archivedAt !== undefined;
   const notSaved = "The packing slip was not saved. Try again.";
   const field = (
     label: string,
@@ -388,7 +408,7 @@ export function PackingSlipEditor({
         canArchive={canEdit}
         onDiscard={() => {
           setEdit(null);
-          startSave()();
+          dropEdits();
         }}
         back={back}
         title={slip.number}

@@ -12,11 +12,16 @@ import {
 import { Button, ReadOnlyFields } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { PageHeader, StatusMark } from "./shell";
-import { leaveSafely } from "./unsaved-changes";
+import { leaveSafely, useHasUnsaved } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /** The records whose PDF cannot be made while they are archived. */
 const PRINTED = new Set(["quote", "invoice", "packing slip"]);
+
+/** For a record that somebody else closed while it was being changed: its page
+ * shows what is saved, so this says where the typing went. */
+export const HIDDEN_EDITS =
+  " What you typed is not saved. It comes back here once this is open again, unless you leave this page.";
 
 /**
  * The header of one record: its status beside the title, and the button that
@@ -51,6 +56,8 @@ export function RecordHeader({
 } & Omit<ComponentProps<typeof PageHeader>, "aside">) {
   const set = useMutation(api.archive.set);
   const { busy, error, setError, run } = useWork();
+  // Not while this button archives it: that drops them.
+  const hidesEdits = useHasUnsaved() && !busy;
 
   /** Brought back while on screen, by anyone, so it says so where it said
    * "archived". */
@@ -64,11 +71,13 @@ export function RecordHeader({
 
   const press = async () => {
     setRestored(false);
-    const done = await run(
-      () => set({ token, record, archived: !archived }),
+    await run(
+      async () => {
+        await set({ token, record, archived: !archived });
+        if (!archived) onDiscard?.();
+      },
       `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
     );
-    if (done && !archived) onDiscard?.();
   };
   // Restoring keeps what was typed, so only archiving asks about it.
   const pressSafely = () =>
@@ -118,7 +127,7 @@ export function RecordHeader({
       ) : null}
       <ClosedNotice closed={archived}>
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}`
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}`
           : restored
             ? `This ${noun} is restored.`
             : null}

@@ -37,7 +37,11 @@ function open(
     invoice,
     ...(archived ? { archivedAt: SLIP.shippedAt } : {}),
   };
-  render(
+  return render(editor({ mayRead, mayMake, mayEdit }));
+}
+
+function editor({ mayRead = false, mayMake = false, mayEdit = true }) {
+  return (
     <PackingSlipEditor
       token="t"
       id={"s1" as Id<"packingSlips">}
@@ -49,7 +53,7 @@ function open(
       }}
       onOpenInvoice={mayRead ? () => {} : undefined}
       canMakeInvoice={mayMake}
-    />,
+    />
   );
 }
 
@@ -122,4 +126,31 @@ test("starting a slip with no customer says what is missing, on the box", () => 
 
   fireEvent.change(customer, { target: { value: "s1" } });
   expect(hasUnsaved()).toBe(true);
+});
+
+test("typing on a slip somebody else archives waits out of sight until it is back", () => {
+  const { rerender } = open(null, {});
+  const again = (archivedAt?: number) => {
+    h.slip = { ...SLIP, invoice: null, archivedAt };
+    rerender(editor({}));
+  };
+  fireEvent.change(screen.getByLabelText(/^Customer PO/), {
+    target: { value: "PO-2" },
+  });
+  again(SLIP.shippedAt);
+  expect(document.body).not.toHaveTextContent("PO-2");
+  expect(screen.queryByDisplayValue("PO-2")).toBeNull();
+  expect(screen.getByText(/What you typed is not saved/)).toBeTruthy();
+  again();
+  expect(screen.getByLabelText(/^Customer PO/)).toHaveValue("PO-2");
+});
+
+test("adding a blank line to a slip, or undoing a change, leaves nothing unsaved", () => {
+  open(null, {});
+  const po = screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po, { target: { value: "PO-2" } });
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.change(po, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
+  expect(hasUnsaved()).toBe(false);
 });

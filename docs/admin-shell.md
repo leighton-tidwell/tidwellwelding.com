@@ -35,7 +35,8 @@ The structure:
   back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. An archived quote request, job, quote, invoice or packing
-  slip, and a void invoice, can be read but not typed in (`RecordForms`). An
+  slip, and a void invoice, can be read but not typed in (`RecordForms`). A
+  job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
   Phone numbers are shown the way they print, with `formatPhone`.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
@@ -60,13 +61,13 @@ The structure:
   in first, and the server checks every record. A link to a section the
   account can't open shows its opening screen instead. Parts its screen does
   not use, such as a filter it does not have, go from the address. The quote
-  request list is the exception: it keeps any filter and shows no requests for
-  one it does not know. The parameters are read
+  request list drops one that no request has once its requests are loaded. The parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
   browser's history, so Back goes to the last screen and not out to the public
-  site. The new screen's heading takes the focus and names the tab. An open
+  site. The new screen's heading takes the focus and names the tab; until it has
+  loaded, the tab has its section's name. An open
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
@@ -81,6 +82,9 @@ The structure:
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
+  Typing that is undone is not unsaved. If the only thing at risk is a save the
+  server has not answered yet, the question says it is still being sent. A save
+  that lands after its person has left does not pull them to another screen.
   Archiving a quote request, job, quote, invoice or packing slip with unsaved
   edits asks too, and "Archive without saving" drops them. Restoring keeps
   them, so it does not ask. Archiving a customer does not ask and keeps them.
@@ -92,8 +96,10 @@ The structure:
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record,
   customers too, and a void invoice say so over the page, with what to do to
   change it again. If
-  someone else closes it while you type in it, the notice takes the focus. It
-  also says when the record can be changed again.
+  someone else closes it while you type in it, the notice takes the focus and
+  the page shows what was saved. What was typed is kept out of sight until the
+  record is open again, and the notice says so. It also says when the record
+  can be changed again.
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the

@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { recheckQuestions } from "./ask";
 import { hrefOf, type View, viewIn } from "./links";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
@@ -26,7 +32,9 @@ export const sameScreen = (a: View | null, b: View) =>
  * entry carries the `viewer` who made it, so the next person to sign in on this
  * tab never lands on, or goes Back to, someone else's screen. An entry nobody
  * made is a link that was opened. `moved` is true once the person has gone
- * from one screen to another.
+ * from one screen to another. `go` belongs to the screen it was given to: once
+ * they have left that one, it does nothing, so a save that ends late can't pull
+ * them away from what they do now.
  *
  * An address can name anything, so the caller checks `view` before it shows
  * it. nuqs reads and writes the address, but not through its hooks: they write
@@ -41,10 +49,19 @@ export function useScreens(viewer: string) {
       ? null
       : viewIn(window.location.search);
   }, [viewer]);
-  const [{ view, moved }, setScreen] = useState<{
+  const [{ view, moved, visit }, setScreen] = useState<{
     view: View | null;
     moved: boolean;
-  }>(() => ({ view: asked(), moved: false }));
+    visit: number;
+  }>(() => ({ view: asked(), moved: false, visit: 0 }));
+  /** Counts the screens gone to. Null once signed out. */
+  const visitNow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    visitNow.current = visit;
+    return () => {
+      visitNow.current = null;
+    };
+  }, [visit]);
   const shown = useRef<View | null>(view);
   /** The history entry of the screen on show. While the question below is
    * open, the browser may be at another one. */
@@ -66,11 +83,12 @@ export function useScreens(viewer: string) {
   const show = useCallback((next: View | null, at: number) => {
     shown.current = next;
     place.current = at;
-    setScreen({ view: next, moved: true });
+    setScreen((now) => ({ view: next, moved: true, visit: now.visit + 1 }));
   }, []);
 
   const go = useCallback(
     (next: View) => {
+      if (visit !== visitNow.current) return;
       if (sameScreen(shown.current, next)) return;
       leaveSafely(() => {
         const at = place.current + 1;
@@ -84,7 +102,7 @@ export function useScreens(viewer: string) {
         show(next, at);
       });
     },
-    [show, viewer],
+    [show, viewer, visit],
   );
 
   /** Corrects this entry without adding one: another filter on the same list,

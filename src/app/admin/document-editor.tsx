@@ -5,7 +5,6 @@ import {
   type ComponentProps,
   type ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -19,6 +18,7 @@ import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
+  HIDDEN_EDITS,
   RecordForms,
   RecordHeader,
   useReopened,
@@ -34,7 +34,7 @@ import LineItemEditor, {
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
@@ -70,6 +70,15 @@ export type DocumentPatch = {
   notes?: string;
   date?: number;
 };
+
+/** What was typed since the page opened. A box left alone is not in it. */
+type Edits = {
+  lines?: EditorLine[];
+  po?: string;
+  notes?: string;
+  day?: string;
+};
+const NO_EDITS: Edits = {};
 
 type Cells = Parameters<typeof TitleBlock>[0]["cells"];
 
@@ -139,17 +148,14 @@ export default function DocumentEditor({
   const dates = useDateGate();
 
   // Each box shows the saved value until somebody types, then holds its own.
-  const [lines, setLines] = useState<EditorLine[] | null>(null);
-  const [poEdit, setPoEdit] = useState<string | null>(null);
+  const [typed, setTyped] = useState<Edits>({});
   const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
-  const [notesEdit, setNotesEdit] = useState<string | null>(null);
-  const [dateEdit, setDateEdit] = useState<string | null>(null);
-  const { saved, markEdited, startSave } = useUnsavedChanges();
   const { busy, error, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
   const [picked, setPicked] = useState<string | null>(null);
-  const pick = useUnsavedChanges();
-  const [said, setSaid] = useState("");
+  const pick = useUnsavedChanges({ same: picked === null });
+  // What was said about a status, and which. It is old news under another.
+  const [news, setNews] = useState({ text: "", about: "" });
   const archived = doc.archivedAt !== undefined;
   // The server refuses changes to it too. Its status can still be put back.
   const isVoid = status.value === "void";
@@ -158,26 +164,30 @@ export default function DocumentEditor({
   if (archived && reopened) setReopened(false);
   // An archived one can't be changed, so a pick can't be saved or taken back.
   if (archived && picked !== null) setPicked(null);
+  if (archived && news.text) setNews({ text: "", about: "" });
+  const said = news.about === status.value ? news.text : "";
   const nextStatus = picked ?? status.value;
-  const { startSave: startPick } = pick;
-  // Nothing picked, so nothing to lose.
-  useEffect(() => {
-    if (picked === null) startPick()();
-  }, [picked, startPick]);
 
   const job = doc.job;
-  const customerPo = poEdit ?? doc.customerPo ?? "";
+  // While it can't be changed, it shows what is saved: to read a total that
+  // nobody saved as the real one would be worse than not seeing the typing.
+  const closed = archived || isVoid;
+  const edits = closed ? NO_EDITS : typed;
+  const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
-  const day = dateEdit ?? savedDay;
+  const day = edits.day ?? savedDay;
   // Checked only once it is changed. A date saved before the rules existed
   // must not block saving the rest of the form.
   const dateChanged = day !== savedDay;
   const problem = dateChanged ? date.check(day) : null;
 
   const editorLines: EditorLine[] = useMemo(
-    () => lines ?? toEditorLines(doc.lineItems),
-    [lines, doc.lineItems],
+    () => edits.lines ?? toEditorLines(doc.lineItems),
+    [edits.lines, doc.lineItems],
   );
+  const { saved, markEdited, sendEdits, dropEdits } = useUnsavedChanges({
+    same: matches(typed, doc, savedDay),
+  });
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -212,26 +222,24 @@ export default function DocumentEditor({
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
     ]);
 
-  const edit =
-    <T,>(set: (value: T) => void) =>
-    (value: T) => {
-      set(value);
-      markEdited();
-    };
+  const edit = (key: "po" | "notes" | "day") => (value: string) => {
+    setTyped((now) => ({ ...now, [key]: value }));
+    markEdited();
+  };
 
   const saveForm = useCallback(async () => {
-    const finishSave = startSave();
     const picked = dateChanged ? fromDateInputValue(day) : null;
-    await save({
-      lineItems: toSavedLines(editorLines),
-      customerPo: customerPo.trim(),
-      // Untouched notes stay as stored, so a note saved before the box had a
-      // limit cannot block saving the rest of the form.
-      ...(notesEdit === null ? {} : { notes: notesEdit.trim() }),
-      ...(picked === null ? {} : { date: picked }),
-    });
-    finishSave();
-  }, [startSave, save, editorLines, customerPo, notesEdit, day, dateChanged]);
+    await sendEdits(() =>
+      save({
+        lineItems: toSavedLines(editorLines),
+        customerPo: customerPo.trim(),
+        // Untouched notes stay as stored, so a note saved before the box had a
+        // limit cannot block saving the rest of the form.
+        ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
+        ...(picked === null ? {} : { date: picked }),
+      }),
+    );
+  }, [sendEdits, save, editorLines, customerPo, edits.notes, day, dateChanged]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
 
@@ -246,12 +254,9 @@ export default function DocumentEditor({
         canArchive={canArchive}
         status={status.mark}
         onDiscard={() => {
-          setLines(null);
-          setPoEdit(null);
-          setNotesEdit(null);
-          setDateEdit(null);
+          setTyped({});
           setPicked(null);
-          startSave()();
+          dropEdits();
         }}
         back={back}
         title={doc.number}
@@ -259,7 +264,7 @@ export default function DocumentEditor({
       />
       <ClosedNotice closed={isVoid && !archived}>
         {isVoid && !archived
-          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.`
+          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}`
           : reopened && !archived
             ? `This ${noun} is no longer void.`
             : null}
@@ -277,7 +282,7 @@ export default function DocumentEditor({
       <RecordForms closed={archived}>
         <div className="adm-split adm-split--editor">
           <div className="adm-split__main">
-            <RecordForms closed={archived || isVoid}>
+            <RecordForms closed={closed}>
               {job ? (
                 <p className="admin-note admin-origin">
                   For job{" "}
@@ -301,14 +306,14 @@ export default function DocumentEditor({
                     label="Customer PO #"
                     hint="The customer's purchase order number, if they gave one."
                     value={customerPo}
-                    onChange={edit(setPoEdit)}
+                    onChange={edit("po")}
                   />
                   <DateField
                     id={date.id}
                     label={date.label}
                     hint={date.hint}
                     value={day}
-                    onChange={edit(setDateEdit)}
+                    onChange={edit("day")}
                     problem={problem}
                     reveal={dates.attempt}
                   />
@@ -321,9 +326,10 @@ export default function DocumentEditor({
                   lines={editorLines}
                   laborRate={laborRate ?? null}
                   onChange={(change) => {
-                    setLines((now) =>
-                      change(now ?? toEditorLines(doc.lineItems)),
-                    );
+                    setTyped((now) => ({
+                      ...now,
+                      lines: change(now.lines ?? toEditorLines(doc.lineItems)),
+                    }));
                     markEdited();
                   }}
                   reveal={dates.attempt}
@@ -335,8 +341,8 @@ export default function DocumentEditor({
                 <NotesField
                   label={notesLabel}
                   box={INVOICE_NOTES}
-                  value={notesEdit ?? doc.notes ?? ""}
-                  onChange={edit(setNotesEdit)}
+                  value={edits.notes ?? doc.notes ?? ""}
+                  onChange={edit("notes")}
                 />
                 {noun === "quote" ? (
                   <p className="admin-note">
@@ -358,7 +364,7 @@ export default function DocumentEditor({
                 options={status.options}
                 value={nextStatus}
                 onChange={(value) => {
-                  setSaid("");
+                  setNews({ text: "", about: "" });
                   // While another one is being saved, the old one is a pick too.
                   setPicked(value === status.value && !busy ? null : value);
                   pick.markEdited();
@@ -376,16 +382,20 @@ export default function DocumentEditor({
                   ariaBusy={busy}
                   onClick={async () => {
                     if (nextStatus === status.value) {
-                      setSaid("Pick a different status first.");
+                      setNews({
+                        text: "Pick a different status first.",
+                        about: status.value,
+                      });
                       return;
                     }
                     const label = status.options.find(
                       (option) => option.value === nextStatus,
                     )?.label;
                     // Nothing can be changed after this, so what is typed goes first.
-                    const saveFirst = nextStatus === "void" && !saved;
+                    const saveFirst =
+                      nextStatus === "void" && !saved && !closed;
                     if (saveFirst && !ready()) return;
-                    setSaid("");
+                    setNews({ text: "", about: "" });
                     const done = await run(async () => {
                       if (saveFirst) await saveForm();
                       await status.set(nextStatus);
@@ -397,7 +407,10 @@ export default function DocumentEditor({
                     }
                     // Another one may have been picked while this one was saved.
                     setPicked((now) => (now === nextStatus ? null : now));
-                    setSaid(`Status is now ${label}.`);
+                    setNews({
+                      text: `Status is now ${label}.`,
+                      about: nextStatus,
+                    });
                   }}
                 >
                   Update status
@@ -426,12 +439,12 @@ export default function DocumentEditor({
                   before={ready}
                   generate={async () => {
                     // Save first so the PDF can never disagree with the screen.
-                    if (!isVoid) await saveForm();
+                    if (!closed) await saveForm();
                     return await generate();
                   }}
                   filename={`${doc.number}.pdf`}
                 />
-                {isVoid || archived ? null : (
+                {closed ? null : (
                   <Button
                     variant="secondary"
                     ariaBusy={busy}
@@ -450,7 +463,7 @@ export default function DocumentEditor({
                     onClick={() => {
                       if (!ready()) return;
                       void run(async () => {
-                        if (!saved) await saveForm();
+                        if (!saved && !closed) await saveForm();
                         await action.run();
                       }, `"${action.label}" did not finish. Try again.`);
                     }}
@@ -496,6 +509,26 @@ export default function DocumentEditor({
         </span>
       </div>
     </>
+  );
+}
+
+/** Whether what was typed comes down to what is saved. */
+function matches(typed: Edits, doc: PricedDocument, savedDay: string) {
+  const lines = typed.lines ?? [];
+  return (
+    sameForm(
+      {
+        po: typed.po ?? doc.customerPo ?? "",
+        notes: typed.notes ?? doc.notes ?? "",
+        day: typed.day ?? savedDay,
+      },
+      { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
+    ) &&
+    // A number that can't be used counts as 0, so it could pass for a saved 0.
+    lines.every((line) => !lineProblem(line)) &&
+    (!typed.lines ||
+      JSON.stringify(toSavedLines(lines)) ===
+        JSON.stringify(toSavedLines(toEditorLines(doc.lineItems))))
   );
 }
 

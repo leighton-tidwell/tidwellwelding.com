@@ -68,7 +68,7 @@ const RECORDS: ReadonlySet<string> = new Set([
 ] satisfies View["name"][]);
 
 /** What each list can be filtered by. A website request's status is free text,
- * so that list takes any and shows none for one it does not know. */
+ * so any is let through here, and that list drops one that no request has. */
 const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
   jobs: [...JOB_STATUSES, "archived"],
   invoices: [...INVOICE_STATUSES, "overdue", "archived"],

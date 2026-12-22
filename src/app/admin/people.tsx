@@ -36,7 +36,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -298,9 +298,11 @@ function InviteCard({
 }) {
   const invite = useAction(api.people.invite);
   const { run, busy, feedback, clear } = useRun();
-  const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   const [form, setForm] = useState(NO_INVITE);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(form, NO_INVITE),
+  });
   const roles = actor.permissions.has("roles.assign")
     ? assignableRoles(actor)
     : (["employee"] as Role[]);
@@ -322,24 +324,24 @@ function InviteCard({
       { id: "invite-email", problem: emailProblem },
     ]);
     if (!ready) return;
-    const finishSave = startSave();
     const { supervisorId, title, ...who } = form;
-    const sent = await run(
-      () =>
-        invite({
-          token,
-          ...who,
-          title: title || undefined,
-          role: form.role as Role,
-          supervisorId: (supervisorId || undefined) as
-            | Id<"adminUsers">
-            | undefined,
-        }),
-      (r) => emailed(r, "Invite"),
-      "Sending…",
+    const sent = await sendEdits(() =>
+      run(
+        () =>
+          invite({
+            token,
+            ...who,
+            title: title || undefined,
+            role: form.role as Role,
+            supervisorId: (supervisorId || undefined) as
+              | Id<"adminUsers">
+              | undefined,
+          }),
+        (r) => emailed(r, "Invite"),
+        "Sending…",
+      ),
     );
     if (!sent) return;
-    finishSave();
     gate.reset();
     // Unless the next person was typed meanwhile.
     setForm((now) => (now === form ? NO_INVITE : now));
@@ -404,9 +406,11 @@ function InviteCard({
 function NameCard({ token, person }: { token: string; person: Person }) {
   const setName = useMutation(api.people.setName);
   const { run, busy, error, note, clear } = useRun();
-  const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   const [name, setText] = useState(person.name ?? "");
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: name.trim() === (person.name ?? "").trim(),
+  });
   const problem = name.trim() ? null : "Enter a name.";
   return (
     <section className="admin-card" aria-labelledby="person-name">
@@ -421,17 +425,17 @@ function NameCard({ token, person }: { token: string; person: Person }) {
         onSubmit={async (event) => {
           event.preventDefault();
           if (busy || !gate.ready([{ id: "full-name", problem }])) return;
-          const finishSave = startSave();
-          const saved = await run(
-            () => setName({ token, userId: person.id, name }),
-            "Name saved.",
+          const saved = await sendEdits(() =>
+            run(
+              () => setName({ token, userId: person.id, name }),
+              "Name saved.",
+            ),
           );
           if (!saved) {
             // Why it was refused is under the box, so that is where to be.
             document.getElementById("full-name")?.focus();
             return;
           }
-          finishSave();
           // As it was stored, unless more was typed meanwhile.
           setText((now) => (now === name ? name.trim() : now));
         }}
@@ -492,14 +496,12 @@ function PickAndSave({
   onSaved?: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: picked === null,
+  });
   const { run, busy, error, note, clear } = useRun();
-  const { markEdited, startSave } = useUnsavedChanges();
   const [asked, setAsked] = useState(false);
   const next = picked ?? value;
-  // Nothing picked, so nothing to lose.
-  useEffect(() => {
-    if (picked === null) startSave()();
-  }, [picked, startSave]);
   return (
     <div className="adm-stack adm-pick">
       <Select
@@ -533,14 +535,15 @@ function PickAndSave({
               setAsked(true);
               return;
             }
-            const finishSave = startSave();
             const failed = `The ${label.toLowerCase()} was not changed. Try again.`;
-            if (!(await run(() => save(next), done, undefined, failed))) {
+            const saved = await sendEdits(() =>
+              run(() => save(next), done, undefined, failed),
+            );
+            if (!saved) {
               // The old one, picked meanwhile, is still what is stored.
               setPicked((now) => (now === value ? null : now));
               return;
             }
-            finishSave();
             // Unless another one was picked meanwhile.
             setPicked((now) => (now === next ? null : now));
             onSaved?.();
@@ -842,9 +845,11 @@ function OverrideForm({
 }) {
   const setOverride = useMutation(api.people.setOverride);
   const { run, busy, feedback, clear } = useRun();
-  const { markEdited, startSave } = useUnsavedChanges();
   const gate = useDateGate();
   const [rule, setRule] = useState(NO_RULE);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(rule, NO_RULE),
+  });
   // A picked permission that the new effect cannot use, so it was cleared.
   const [cleared, setCleared] = useState<Permission | null>(null);
   // Read once per mount: "today" only has to be right to the day.
@@ -881,24 +886,24 @@ function OverrideForm({
       { id: "override-expires", problem: expiresProblem },
     ]);
     if (!ready) return;
-    const finishSave = startSave();
-    const saved = await run(
-      () =>
-        setOverride({
-          token,
-          userId: person.id,
-          permission: rule.permission as Permission,
-          effect: rule.effect as "grant" | "deny",
-          reason: rule.reason,
-          // To the end of that day at the shop, wherever this is pressed.
-          expiresAt: rule.expires
-            ? (dayTimeToInstant(`${rule.expires}T23:59`) ?? undefined)
-            : undefined,
-        }),
-      "Override saved.",
+    const saved = await sendEdits(() =>
+      run(
+        () =>
+          setOverride({
+            token,
+            userId: person.id,
+            permission: rule.permission as Permission,
+            effect: rule.effect as "grant" | "deny",
+            reason: rule.reason,
+            // To the end of that day at the shop, wherever this is pressed.
+            expiresAt: rule.expires
+              ? (dayTimeToInstant(`${rule.expires}T23:59`) ?? undefined)
+              : undefined,
+          }),
+        "Override saved.",
+      ),
     );
     if (!saved) return;
-    finishSave();
     gate.reset();
     // Unless the next one was started meanwhile.
     setRule((now) => (now === rule ? NO_RULE : now));

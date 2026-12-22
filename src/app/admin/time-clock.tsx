@@ -1112,6 +1112,7 @@ function useTypedTime(saved?: number) {
     Math.floor(saved / 60_000) === Math.floor(typed / 60_000);
   return {
     text,
+    same: text === savedText && which === savedWhich,
     setText: (next: string) => {
       setText(next);
       setWhich(next === savedText ? savedWhich : "");
@@ -1262,7 +1263,10 @@ function CloseShift({
   const end = useTypedTime();
   const [reason, setReason] = useState("");
   const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CORRECTION);
+  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
+    id: CORRECTION,
+    same: end.same && reason.trim() === "",
+  });
   const gate = useDateGate();
 
   const { problem, whichProblem } = endProblems(startedAt, end);
@@ -1277,11 +1281,11 @@ function CloseShift({
       { id: "shift-reason", problem: reasonProblem(reason) },
     ]);
     if (!ready || endedAt === null) return;
-    const finishSave = startSave();
     const work = () => close({ token, userId, endedAt, reason });
-    if (!(await run(work, "The shift was not closed. Try again."))) return;
-    finishSave();
-    onDone();
+    const closed = await sendEdits(() =>
+      run(work, "The shift was not closed. Try again."),
+    );
+    if (closed) onDone();
   };
   return (
     <form
@@ -1404,7 +1408,14 @@ function CorrectTime({
     document.querySelector<HTMLElement>(".time-edit__remove")?.focus();
   }, [removing]);
   const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges(CORRECTION);
+  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
+    id: CORRECTION,
+    same:
+      start.same &&
+      end.same &&
+      workedOn === (entry?.jobId ?? "") &&
+      reason.trim() === "",
+  });
   const gate = useDateGate();
 
   const startedAt = start.at;
@@ -1431,10 +1442,10 @@ function CorrectTime({
   };
 
   const send = async (change: () => Promise<unknown>, done?: () => void) => {
-    const finishSave = startSave();
-    if (!(await run(change, "Nothing was changed. Try again."))) return;
-    finishSave();
-    done?.();
+    const changed = await sendEdits(() =>
+      run(change, "Nothing was changed. Try again."),
+    );
+    if (changed) done?.();
   };
 
   const save = (event: SubmitEvent) => {
@@ -1665,8 +1676,10 @@ function ReopenWeek({
 }) {
   const reopen = useMutation(api.timeClock.reopenWeek);
   const { busy, error, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
   const [reason, setReason] = useState("");
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: reason.trim() === "",
+  });
   const [tried, setTried] = useState(false);
 
   const reopenIt = async (event: SubmitEvent) => {
@@ -1676,11 +1689,11 @@ function ReopenWeek({
       document.getElementById("reopen-reason")?.focus();
       return;
     }
-    const finishSave = startSave();
     const work = () => reopen({ token, userId, weekStart, reason });
-    if (!(await run(work, "The week was not reopened. Try again."))) return;
-    finishSave();
-    onDone();
+    const reopened = await sendEdits(() =>
+      run(work, "The week was not reopened. Try again."),
+    );
+    if (reopened) onDone();
   };
 
   return (
@@ -1723,9 +1736,13 @@ function PayRates({
   const setRate = useMutation(api.timeClock.setPayRate);
   const [dollars, setDollars] = useState("");
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
+  // The day the form began with. It stays on the last one saved.
+  const [firstFrom, setFirstFrom] = useState(from);
   const { busy, error, setError, run } = useWork();
   const [said, setSaid] = useState("");
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: dollars.trim() === "" && from === firstFrom,
+  });
   const dates = useDateGate();
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
@@ -1748,11 +1765,13 @@ function PayRates({
       { id: "rate-starting", problem: fromProblem },
     ]);
     if (!ready || effectiveFrom === null) return;
-    const finishSave = startSave();
     const work = () =>
       setRate({ token, userId, centsPerHour: cents, effectiveFrom });
-    if (!(await run(work, "The rate was not saved. Try again."))) return;
-    finishSave();
+    const saved = await sendEdits(() =>
+      run(work, "The rate was not saved. Try again."),
+    );
+    if (!saved) return;
+    setFirstFrom(from);
     // Unless another one was typed meanwhile.
     setDollars((now) => (now === dollars ? "" : now));
     dates.reset();

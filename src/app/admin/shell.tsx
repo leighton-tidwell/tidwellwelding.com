@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -172,12 +173,26 @@ export function AdminShell({
       ) : null}
       <main className="adm-main" inert={menuOpen}>
         <SlowSave onTime={current === "time"} />
+        <ScreenTitle
+          key={`title ${screenKey}`}
+          name={sections.find(({ id }) => id === current)?.label}
+        />
         <MovedContext value={moved}>
           <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
         </MovedContext>
       </main>
     </div>
   );
+}
+
+/** Names the tab after the section until the screen has a heading of its own.
+ * A record still loading would otherwise go by the name of the last screen. */
+function ScreenTitle({ name }: { name: string | undefined }) {
+  const [first] = useState(name);
+  useLayoutEffect(() => {
+    document.title = first ? `${first} | ${NAME}` : NAME;
+  }, [first]);
+  return null;
 }
 
 /** Says that a change is still on its way: with no connection it waits here,
@@ -315,7 +330,8 @@ export function PageHeader({
   }, [moved]);
 
   // Every render: the title is markup, so its text is only known once drawn.
-  useEffect(() => {
+  // Before Next's announcer, which reads the tab's name out after a Back.
+  useLayoutEffect(() => {
     document.title = `${heading.current?.textContent} | ${NAME}`;
   });
 

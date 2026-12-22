@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -14,11 +15,30 @@ import { ask, dropQuestions, recheckQuestions } from "./ask";
  * It is a set because a customer's page shows two such forms at once. */
 const unsaved = new Set<symbol>();
 
+/** Those of them with a save on its way that has every edit in it. */
+const sending = new Set<symbol>();
+
+const NOT_SAVED = {
+  text: "Your changes are not saved. Leave without saving them?",
+  yes: "Leave without saving",
+  no: "Keep editing",
+};
+/** Leaving does not call a save back, and nothing is left to say if it fails. */
+const STILL_SENDING = {
+  text: "Your changes are still being sent. If you leave now, they may still be saved, but you won't be told if they are not. Leave anyway?",
+  yes: "Leave anyway",
+  no: "Stay here",
+};
+
 /** Whether leaving now would lose edits. With a form, only that one is about to
  * close, so only its edits count. */
 export function hasUnsaved(only?: symbol): boolean {
   return only ? unsaved.has(only) : unsaved.size > 0;
 }
+
+/** Whether all the edits that leaving now would lose are on their way. */
+const allSending = (only?: symbol) =>
+  only ? sending.has(only) : [...unsaved].every((form) => sending.has(form));
 
 /** Runs `leave`, at once if no edits are lost by it, else after asking.
  * `words` is for a step that does more than leave the form, and `stay` runs
@@ -27,10 +47,7 @@ export function leaveSafely(
   leave: () => void,
   {
     only,
-    words = {
-      text: "Your changes are not saved. Leave without saving them?",
-      yes: "Leave without saving",
-    },
+    words,
     stay,
     stillLeaving = () => true,
   }: {
@@ -44,12 +61,16 @@ export function leaveSafely(
     leave();
     return;
   }
+  const onTheirWay = allSending(only);
   ask({
+    ...(onTheirWay ? STILL_SENDING : NOT_SAVED),
     ...words,
-    no: "Keep editing",
     onYes: leave,
     onNo: stay,
-    holds: () => hasUnsaved(only) && stillLeaving(),
+    // A save that failed meanwhile makes the question a different one. It goes
+    // away, so the form can say what went wrong.
+    holds: () =>
+      hasUnsaved(only) && allSending(only) === onTheirWay && stillLeaving(),
   });
 }
 
@@ -121,6 +142,10 @@ function usePending<T extends boolean | number>(read: () => T, none: T): T {
 const punchPending = () => punchesPending > 0;
 const locationPending = () => locationsPending > 0;
 
+const anyUnsaved = () => hasUnsaved();
+/** Whether any form on screen holds edits. */
+export const useHasUnsaved = () => usePending(anyUnsaved, false);
+
 /** Whether a punch is being saved, also one tapped before leaving the screen. */
 export const usePunchPending = () => usePending(punchPending, false);
 /** Whether a saved punch still waits for its location. */
@@ -190,33 +215,86 @@ export function signOutSafely(leave: () => void) {
   });
 }
 
+/** Whether two versions of a form say the same. A space at the end of a box
+ * does not count: it is not saved either. */
+export function sameForm<T extends Record<string, string | boolean>>(
+  a: T,
+  b: T,
+): boolean {
+  const text = (value: string | boolean | undefined) => String(value).trim();
+  return Object.keys(b).every((key) => text(a[key]) === text(b[key]));
+}
+
 /**
  * Tracks whether a form matches what is stored. Call `markEdited` on every
- * change. `startSave` goes before the request and returns what to call once it
- * worked: if something was typed while it ran, the form stays unsaved. A form
- * that other code may close passes an `id`, so `leaveSafely` can ask about it;
- * its own Cancel uses `leaveForm`.
+ * change, and save inside `sendEdits`: if something is typed while that runs,
+ * the form stays unsaved. `dropEdits` is for edits thrown away.
+ *
+ * `same` is whether the form reads as it is stored now, or is still empty.
+ * Then there is nothing to lose, however much was typed on the way. Not while
+ * a save runs, though: what is stored is about to change.
+ *
+ * A form that other code may close passes an `id`, so `leaveSafely` can ask
+ * about it; its own Cancel uses `leaveForm`.
  */
-export function useUnsavedChanges(id?: symbol) {
-  const [saved, setSaved] = useState(true);
+export function useUnsavedChanges({
+  id,
+  same = false,
+}: {
+  id?: symbol;
+  same?: boolean;
+} = {}) {
+  const [edited, setEdited] = useState(false);
+  const [sends, setSends] = useState(0);
   const edits = useRef(0);
+  const running = useRef(0);
   const [form] = useState(() => id ?? Symbol("form"));
+  const saved = !edited || (same && sends === 0);
 
   const markEdited = useCallback(() => {
     edits.current += 1;
     unsaved.add(form);
-    setSaved(false);
+    sending.delete(form);
+    setEdited(true);
+    pendingChanged();
   }, [form]);
 
-  const startSave = useCallback(() => {
-    const at = edits.current;
-    return () => {
-      if (edits.current !== at) return;
-      unsaved.delete(form);
-      setSaved(true);
-      recheckQuestions();
-    };
+  const dropEdits = useCallback(() => {
+    unsaved.delete(form);
+    setEdited(false);
+    pendingChanged();
   }, [form]);
+
+  /** Runs a save and gives back its result. It failed if it throws, or if it
+   * resolves false, as the `run` of useWork does. */
+  const sendEdits = useCallback(
+    async <T>(save: () => Promise<T>): Promise<T> => {
+      const at = edits.current;
+      running.current += 1;
+      if (unsaved.has(form)) sending.add(form);
+      setSends(running.current);
+      try {
+        const result = await save();
+        if (result !== false && edits.current === at) dropEdits();
+        return result;
+      } finally {
+        running.current -= 1;
+        if (running.current === 0) sending.delete(form);
+        setSends(running.current);
+        pendingChanged();
+      }
+    },
+    [form, dropEdits],
+  );
+
+  // After every render, because `same` can turn without a new edit, and an
+  // edit adds the form before it is known whether it reads the same.
+  useLayoutEffect(() => {
+    if (saved === !unsaved.has(form)) return;
+    if (saved) unsaved.delete(form);
+    else unsaved.add(form);
+    pendingChanged();
+  });
 
   useEffect(() => {
     const onUnload = (event: BeforeUnloadEvent) => {
@@ -226,7 +304,8 @@ export function useUnsavedChanges(id?: symbol) {
     return () => {
       window.removeEventListener("beforeunload", onUnload);
       unsaved.delete(form);
-      recheckQuestions();
+      sending.delete(form);
+      pendingChanged();
     };
   }, [form]);
 
@@ -236,5 +315,5 @@ export function useUnsavedChanges(id?: symbol) {
     [form],
   );
 
-  return { saved, markEdited, startSave, leaveForm };
+  return { saved, markEdited, sendEdits, dropEdits, leaveForm };
 }

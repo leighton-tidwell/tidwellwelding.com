@@ -462,3 +462,58 @@ test("a customer somebody else archives says so, and its button does not turn ro
   rerender(page("active"));
   expect(screen.getByText("This customer is restored.")).toHaveFocus();
 });
+
+test.each([
+  ["archives", { archivedAt: DAY }, /^This invoice is archived/],
+  ["voids", { status: "void", standing: "void" }, /^This invoice is void/],
+])(
+  "typing on an invoice somebody else %s waits out of sight until it is open again",
+  (_, closed, notice) => {
+    const stored = { customerPo: "PO-1" };
+    const { rerender } = render(invoice(stored));
+    const po = () => screen.getByLabelText(/^Customer PO/);
+    fireEvent.change(po(), { target: { value: "PO-2" } });
+
+    rerender(invoice({ ...stored, ...closed }));
+    expect(document.body).not.toHaveTextContent("PO-2");
+    expect(document.body).toHaveTextContent("PO-1");
+    expect(screen.getByText(notice)).toHaveTextContent(/What you typed/);
+
+    rerender(invoice(stored));
+    expect(po()).toHaveValue("PO-2");
+    expect(hasUnsaved()).toBe(true);
+  },
+);
+
+test("typing a value back as it was on an invoice leaves nothing unsaved", () => {
+  render(invoice({ customerPo: "PO-1" }));
+  const po = screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po, { target: { value: "PO-2" } });
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.change(po, { target: { value: "PO-1" } });
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a price that can't be used on an invoice is still unsaved", () => {
+  render(
+    invoice({
+      lineItems: [{ qty: 1, description: "Weld", rateCents: 0 }],
+    }),
+  );
+  fireEvent.change(screen.getByLabelText(/^(Rate|Price)/), {
+    target: { value: "abc" },
+  });
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("what was said about a status goes once somebody else changes it", async () => {
+  const { rerender } = render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  rerender(invoice({ status: "sent", standing: "sent" }));
+  expect(await screen.findByText("Status is now Sent.")).toBeTruthy();
+  rerender(invoice({ status: "paid", standing: "paid" }));
+  expect(screen.queryByText("Status is now Sent.")).toBeNull();
+});

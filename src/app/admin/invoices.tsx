@@ -109,7 +109,9 @@ export function InvoiceList({
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
   const gate = useDateGate();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: customerId === "",
+  });
   const problem = customerId === "" ? "Pick a customer." : null;
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
@@ -264,12 +266,12 @@ export function InvoiceList({
                     return;
                   }
                   void run(async () => {
-                    const finishSave = startSave();
-                    const id = await create({
-                      token,
-                      for: { customerId: customerId as Id<"customers"> },
-                    });
-                    finishSave();
+                    const id = await sendEdits(() =>
+                      create({
+                        token,
+                        for: { customerId: customerId as Id<"customers"> },
+                      }),
+                    );
                     onOpen(id);
                   }, "The invoice was not created. Try again.");
                 }}

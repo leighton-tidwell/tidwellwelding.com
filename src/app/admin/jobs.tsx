@@ -25,7 +25,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
-import { RecordForms, RecordHeader } from "./archive";
+import { RecordHeader } from "./archive";
 import {
   CustomerFields,
   type CustomerKind,
@@ -34,6 +34,7 @@ import {
   customerChecks,
   EMPTY_CUSTOMER,
   EMPTY_PERSON,
+  isBlankCustomer,
   KindSelect,
   PersonFields,
 } from "./customer-form";
@@ -57,7 +58,7 @@ import {
   TitleBlock,
 } from "./shell";
 import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
-import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
+import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /**
@@ -232,7 +233,13 @@ function NewJob({
   const [contactId, setContactId] = useState("");
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [title, setTitle] = useState("");
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same:
+      customerId === "" &&
+      title.trim() === "" &&
+      isBlankCustomer(draft) &&
+      sameForm(person, EMPTY_PERSON),
+  });
   const { busy, error, run } = useWork();
   const gate = useDateGate();
 
@@ -284,8 +291,7 @@ function NewJob({
           : []),
     ]);
     if (!ready) return;
-    await run(async () => {
-      const finish = startSave();
+    const create = async () => {
       let customer = customerId as Id<"customers">;
       let pointOfContact: Id<"contacts"> | undefined;
       if (customerId === NEW) {
@@ -306,15 +312,17 @@ function NewJob({
       } else if (kind === "company") {
         pointOfContact = contact as Id<"contacts">;
       }
-      const id = await createJob({
+      return await createJob({
         token,
         customerId: customer,
         primaryContactId: pointOfContact,
         title,
       });
-      finish();
-      onCreated(id);
-    }, "The job was not saved. Try again.");
+    };
+    await run(
+      async () => onCreated(await sendEdits(create)),
+      "The job was not saved. Try again.",
+    );
   };
 
   return (
@@ -538,10 +546,10 @@ export function JobDetail({
       <div className="adm-split">
         <ContactCard page={page} />
         <div className="adm-split__main">
-          {/* Stays, closed, when somebody else archives the job, so what was
-              typed is there again once it is restored. */}
+          {/* Stays, out of sight, when somebody else archives the job, so what
+              was typed is there again once it is restored. */}
           {editing && page.contacts ? (
-            <RecordForms closed={archived}>
+            <div hidden={archived}>
               <EditJob
                 key={fresh}
                 token={token}
@@ -552,7 +560,7 @@ export function JobDetail({
                   closeAndFocus(() => setEditing(false), "edit-job")
                 }
               />
-            </RecordForms>
+            </div>
           ) : null}
 
           <section className="admin-card" aria-labelledby="job-scope">
@@ -812,19 +820,25 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                 </span>
               ) : null}
               {asking?.id === row._id ? (
-                <TakeOffReason
-                  id={takeOffForm(row._id)}
-                  name={row.name}
-                  clockedIn={row.needsReason}
-                  busy={busy && taking?.id === row._id}
-                  error={taking?.id === row._id ? error : ""}
-                  onTakeOff={(reason) => takeOff(row, reason)}
-                  onCancel={() => {
-                    if (taking?.id === row._id) setError("");
-                    cancelled.current = `take-off-${row._id}`;
-                    setAsking(null);
-                  }}
-                />
+                // Out of sight on an archived job, like the job's own form.
+                <div
+                  className="adm-take-off"
+                  hidden={page.job.archivedAt !== undefined}
+                >
+                  <TakeOffReason
+                    id={takeOffForm(row._id)}
+                    name={row.name}
+                    clockedIn={row.needsReason}
+                    busy={busy && taking?.id === row._id}
+                    error={taking?.id === row._id ? error : ""}
+                    onTakeOff={(reason) => takeOff(row, reason)}
+                    onCancel={() => {
+                      if (taking?.id === row._id) setError("");
+                      cancelled.current = `take-off-${row._id}`;
+                      setAsking(null);
+                    }}
+                  />
+                </div>
               ) : null}
             </li>
           ))}
@@ -886,9 +900,12 @@ function TakeOffReason({
   onCancel: () => void;
 }) {
   const heading = useFocusOnOpen<HTMLHeadingElement>();
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges(TAKE_OFF);
   const gate = useDateGate();
   const [reason, setReason] = useState("");
+  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
+    id: TAKE_OFF,
+    same: reason.trim() === "",
+  });
   // The reason box goes away when they clock out. Whoever was typing in it
   // starts again at the heading, not at the top of the page.
   useEffect(() => {
@@ -906,8 +923,7 @@ function TakeOffReason({
         event.preventDefault();
         const problem = clockedIn ? reasonProblem(reason) : null;
         if (!gate.ready([{ id: "take-off-reason", problem }])) return;
-        const finishSave = startSave();
-        if (await onTakeOff(reason)) finishSave();
+        await sendEdits(() => onTakeOff(reason));
       }}
     >
       <h3
@@ -970,7 +986,9 @@ function AssignCrew({
   const assign = useMutation(api.jobs.assign);
   const [userId, setUserId] = useState("");
   const { busy, error, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: userId === "",
+  });
   const gate = useDateGate();
   if (!people || people.length === 0) return null;
   const picked = people.find((p) => p._id === userId);
@@ -983,9 +1001,7 @@ function AssignCrew({
         event.preventDefault();
         if (!gate.ready([{ id: "assign-person", problem }]) || !picked) return;
         void run(async () => {
-          const finish = startSave();
-          await assign({ token, jobId, userId: picked._id });
-          finish();
+          await sendEdits(() => assign({ token, jobId, userId: picked._id }));
           // Unless another person was picked meanwhile.
           setUserId((now) => (now === picked._id ? "" : now));
           gate.reset();
@@ -1303,7 +1319,9 @@ function EditJob({
   const [initial] = useState(() => jobForm(job));
   const [form, setForm] = useState(initial);
   const { busy, error, run } = useWork();
-  const { markEdited, startSave, leaveForm } = useUnsavedChanges();
+  const { markEdited, sendEdits, leaveForm } = useUnsavedChanges({
+    same: sameForm(form, initial),
+  });
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
   // Somebody else saved the job while this form was open.
@@ -1349,28 +1367,28 @@ function EditJob({
     ]);
     if (!ready) return;
     await run(async () => {
-      const finishSave = startSave();
-      await update({
-        token,
-        id: job._id,
-        // An untouched box is not sent, so it cannot undo what somebody else
-        // saved meanwhile. An empty one clears what was there.
-        ...(changed("title") ? { title: form.title } : {}),
-        ...(changed("scope") ? { scope: form.scope } : {}),
-        ...(changed("status") ? { status: form.status as JobStatus } : {}),
-        ...(changed("managerId")
-          ? { managerId: (form.managerId as Id<"adminUsers">) || null }
-          : {}),
-        ...(changed("primaryContactId") && form.primaryContactId
-          ? { primaryContactId: form.primaryContactId as Id<"contacts"> }
-          : {}),
-        ...(changed("siteAddress") ? { siteAddress: form.siteAddress } : {}),
-        ...(startsChanged
-          ? { startsAt: fromDateInputValue(form.startsAt) }
-          : {}),
-        ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
-      });
-      finishSave();
+      await sendEdits(() =>
+        update({
+          token,
+          id: job._id,
+          // An untouched box is not sent, so it cannot undo what somebody else
+          // saved meanwhile. An empty one clears what was there.
+          ...(changed("title") ? { title: form.title } : {}),
+          ...(changed("scope") ? { scope: form.scope } : {}),
+          ...(changed("status") ? { status: form.status as JobStatus } : {}),
+          ...(changed("managerId")
+            ? { managerId: (form.managerId as Id<"adminUsers">) || null }
+            : {}),
+          ...(changed("primaryContactId") && form.primaryContactId
+            ? { primaryContactId: form.primaryContactId as Id<"contacts"> }
+            : {}),
+          ...(changed("siteAddress") ? { siteAddress: form.siteAddress } : {}),
+          ...(startsChanged
+            ? { startsAt: fromDateInputValue(form.startsAt) }
+            : {}),
+          ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
+        }),
+      );
       onDone();
     }, "The job was not saved. Try again.");
   };

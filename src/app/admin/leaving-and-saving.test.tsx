@@ -27,8 +27,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const answer = (name: "Keep editing" | "Leave without saving") =>
-  fireEvent.click(screen.getByRole("button", { name }));
+/** A save that waits to be told how it ends. */
+function pendingSave() {
+  let done = (_: boolean) => {};
+  const answered = new Promise<boolean>((resolve) => {
+    done = resolve;
+  });
+  return {
+    save: () => answered,
+    end: (ok: boolean) => act(async () => done(ok)),
+  };
+}
+
+const answer = (
+  name: "Keep editing" | "Leave without saving" | "Leave anyway" | "Stay here",
+) => fireEvent.click(screen.getByRole("button", { name }));
 
 test("a double click does the work once, and a failed try can be repeated", async () => {
   const { result } = renderHook(() => useWork());
@@ -59,19 +72,22 @@ test("a double click does the work once, and a failed try can be repeated", asyn
   expect(result.current.error).toBe("");
 });
 
-test("text typed while a save runs still counts as not saved", () => {
+test("text typed while a save runs still counts as not saved", async () => {
   const { result, unmount } = renderHook(() => useUnsavedChanges());
   expect(hasUnsaved()).toBe(false);
 
   act(() => result.current.markEdited());
-  const finishFirst = result.current.startSave();
+  const first = pendingSave();
+  act(() => void result.current.sendEdits(first.save));
   act(() => result.current.markEdited());
-  act(() => finishFirst());
+  await first.end(true);
   expect(result.current.saved).toBe(false);
   expect(hasUnsaved()).toBe(true);
 
-  const finishSecond = result.current.startSave();
-  act(() => finishSecond());
+  await act(() => result.current.sendEdits(async () => false));
+  expect(result.current.saved).toBe(false);
+
+  await act(() => result.current.sendEdits(async () => {}));
   expect(result.current.saved).toBe(true);
   expect(hasUnsaved()).toBe(false);
 
@@ -80,12 +96,12 @@ test("text typed while a save runs still counts as not saved", () => {
   expect(hasUnsaved()).toBe(false);
 });
 
-test("saving one form does not forget the edits in the other", () => {
+test("saving one form does not forget the edits in the other", async () => {
   const details = renderHook(() => useUnsavedChanges());
   const contact = renderHook(() => useUnsavedChanges());
   act(() => details.result.current.markEdited());
   act(() => contact.result.current.markEdited());
-  act(() => contact.result.current.startSave()());
+  await act(() => contact.result.current.sendEdits(async () => {}));
   contact.unmount();
   expect(hasUnsaved()).toBe(true);
 });
@@ -213,19 +229,91 @@ test("asking again just after an answer still shows the question", async () => {
   expect(leave).not.toHaveBeenCalled();
 });
 
-test("a question goes away once the save it warned about is done", () => {
+test("a question goes away once the save it warned about is done", async () => {
   render(<Questions />);
   const form = renderHook(() => useUnsavedChanges());
   act(() => form.result.current.markEdited());
-  const finish = form.result.current.startSave();
+  const sent = pendingSave();
+  act(() => void form.result.current.sendEdits(sent.save));
   const leave = vi.fn();
   const stay = vi.fn();
   act(() => leaveSafely(leave, { stay }));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-  act(() => finish());
+  await sent.end(true);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(leave).not.toHaveBeenCalled();
   expect(stay).toHaveBeenCalledTimes(1);
+});
+
+test("leaving while a save runs says so, and asks anew once it failed", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const sent = pendingSave();
+  act(() => void form.result.current.sendEdits(sent.save));
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still being sent/,
+  );
+  answer("Stay here");
+
+  act(() => leaveSafely(leave));
+  await sent.end(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/not saved/);
+  answer("Leave without saving");
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("typing on while a save runs gets the plain question", () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(() => void form.result.current.sendEdits(pendingSave().save));
+  act(() => form.result.current.markEdited());
+  act(() => leaveSafely(() => {}));
+  answer("Keep editing");
+});
+
+test("undoing the typing leaves nothing to ask about, except while a save runs", async () => {
+  const { result, rerender } = renderHook(
+    ({ text }) => useUnsavedChanges({ same: text.trim() === "" }),
+    { initialProps: { text: "" } },
+  );
+  const type = (text: string) => {
+    act(() => result.current.markEdited());
+    rerender({ text });
+  };
+  type("a");
+  expect(hasUnsaved()).toBe(true);
+  type(" ");
+  expect(hasUnsaved()).toBe(false);
+  expect(result.current.saved).toBe(true);
+
+  type("b");
+  const sent = pendingSave();
+  act(() => void result.current.sendEdits(sent.save));
+  type("");
+  expect(hasUnsaved()).toBe(true);
+  await sent.end(false);
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a save that ends after they left does not pull them to its record", () => {
+  window.history.replaceState(null, "", "/admin?screen=jobs");
+  const { result, unmount } = renderHook(() => useScreens("me"));
+  const openRecord = result.current.go;
+  act(() => result.current.go({ name: "customers" }));
+  act(() => openRecord({ name: "job", id: "j1" as Id<"jobs"> }));
+  expect(result.current.view).toEqual({ name: "customers" });
+  expect(viewIn(window.location.search)).toEqual({ name: "customers" });
+
+  const lateAgain = result.current.go;
+  unmount();
+  lateAgain({ name: "people" });
+  expect(viewIn(window.location.search)).toEqual({ name: "customers" });
 });
 
 test("a question puts the focus on the answer that loses nothing", () => {

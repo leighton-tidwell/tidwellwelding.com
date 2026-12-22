@@ -125,3 +125,34 @@ test("dropping the edits starts over with the new details", async () => {
   expect(screen.getByLabelText(/^Title/)).toHaveValue("Gate");
   expect(screen.getByLabelText("Site address")).toHaveValue("9 New Rd");
 });
+
+test("typing in a job somebody else archives waits out of sight until it is restored", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  const title = screen.getByLabelText(/^Title/);
+  await user.type(title, "s");
+  jobIs({ archivedAt: 1 });
+  rerender(detail());
+  expect(title).not.toBeVisible();
+  expect(screen.getByText(/What you typed is not saved/)).toBeTruthy();
+  jobIs({});
+  rerender(detail());
+  expect(title).toBeVisible();
+  expect(title).toHaveValue("Gates");
+});
+
+test("Cancel does not ask once a job's typing is undone", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      {detail()}
+      <Questions />
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  await user.type(screen.getByLabelText(/^Title/), "s{Backspace}");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByLabelText(/^Title/)).toBeNull();
+});

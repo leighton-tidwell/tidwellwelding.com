@@ -4,6 +4,7 @@ import type { FunctionArgs } from "convex/server";
 import { Input, Select } from "@/components/ds";
 import type { api } from "../../../convex/_generated/api";
 import type { DateCheck } from "./date-field";
+import { sameForm } from "./unsaved-changes";
 
 /**
  * The boxes for a new customer, shared by the Customers screen and the new
@@ -24,6 +25,17 @@ export const EMPTY_CUSTOMER = {
   person: EMPTY_PERSON,
 };
 export type CustomerDraft = typeof EMPTY_CUSTOMER;
+
+/** Whether nothing has been filled in yet. */
+export const isBlankCustomer = ({
+  kind,
+  name,
+  address,
+  person,
+}: CustomerDraft) =>
+  kind === EMPTY_CUSTOMER.kind &&
+  sameForm({ name, address }, { name: "", address: "" }) &&
+  sameForm(person, EMPTY_PERSON);
 
 /** Details typed for someone with no name have nowhere to be saved. */
 function personProblem(person: PersonDraft): string | null {
