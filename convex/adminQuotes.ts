@@ -1,12 +1,13 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
+import { type MutationCtx, mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
+import {
+  assertNotArchived,
+  isArchived,
+  isLive,
+  liveQuoteFor,
+} from "./lib/archive";
 import {
   customerName,
   insertContact,
@@ -55,6 +56,7 @@ const summaryValidator = v.object({
   /** The shop's quote for this request, so the list can show at a glance
    * which ones have been answered. */
   quoteNumber: v.optional(v.string()),
+  archived: v.boolean(),
 });
 
 /**
@@ -78,7 +80,8 @@ export const list = query({
     // read per request on every page load.
     const numberByRequest = new Map<string, string>();
     for (const quote of await ctx.db.query("shopQuotes").collect()) {
-      if (quote.requestId) numberByRequest.set(quote.requestId, quote.number);
+      if (quote.requestId && isLive(quote))
+        numberByRequest.set(quote.requestId, quote.number);
     }
 
     return rows.map((row) => {
@@ -97,6 +100,7 @@ export const list = query({
         status: row.status,
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
+        archived: isArchived(row),
         ...(estimate
           ? {
               dollarsLow: estimate.dollarsLow,
@@ -145,6 +149,7 @@ const detailValidator = v.object({
   slot: v.string(),
   status: v.string(),
   createdAt: v.number(),
+  archived: v.boolean(),
   /** The saved customer this request was turned into, if it has been. Null
    * when it has not — or when the linked customer has since been deleted,
    * which reads the same way to the operator: there is nobody to open. */
@@ -192,7 +197,7 @@ export const get = query({
     }
 
     const customer = row.customerId ? await ctx.db.get(row.customerId) : null;
-    const quote = await quoteForRequest(ctx, row._id);
+    const quote = await liveQuoteFor(ctx, row._id);
 
     return {
       _id: row._id,
@@ -207,6 +212,7 @@ export const get = query({
       slot: row.slot,
       status: row.status,
       createdAt: row.createdAt,
+      archived: isArchived(row),
       customer: customer
         ? { _id: customer._id, name: customerName(customer) }
         : null,
@@ -218,18 +224,6 @@ export const get = query({
 });
 
 /* ------------------------------------------------------- request → work --- */
-
-/** The shop's quote for a request, or null. There is at most one: createQuote
- * refuses to make a second. */
-async function quoteForRequest(
-  ctx: QueryCtx,
-  requestId: Id<"quoteRequests">,
-): Promise<Doc<"shopQuotes"> | null> {
-  return await ctx.db
-    .query("shopQuotes")
-    .withIndex("by_request", (q) => q.eq("requestId", requestId))
-    .first();
-}
 
 const digits = (text: string | undefined) => text?.replace(/\D/g, "") ?? "";
 
@@ -265,7 +259,7 @@ async function contactForRequest(
 }
 
 /** Link a request to its customer and open the lead job for it. A request that
- * already has a job for this customer keeps it. */
+ * already has a job for this customer keeps it, unless that job is archived. */
 async function openLeadJob(
   ctx: MutationCtx,
   request: Doc<"quoteRequests">,
@@ -273,7 +267,8 @@ async function openLeadJob(
   createdBy: Id<"adminUsers">,
 ) {
   const live = request.jobId ? await ctx.db.get(request.jobId) : null;
-  const kept = live?.customerId === customer._id ? live._id : undefined;
+  const kept =
+    live?.customerId === customer._id && isLive(live) ? live._id : undefined;
   const jobId =
     kept ??
     (await insertJob(ctx, {
@@ -334,6 +329,7 @@ export const createCustomerFromQuote = mutation({
     const { user } = await requireAccess(ctx, token, "businesses.write");
     const request = await ctx.db.get(id);
     if (!request) throw new Error("That quote request no longer exists");
+    assertNotArchived(request, "quote request");
 
     // Already linked, and the customer is still there: nothing to do. This is
     // what makes a double-click or a replayed request harmless.
@@ -411,9 +407,10 @@ export const createQuote = mutation({
     await requireAccess(ctx, token, "quotes.inbox");
     const request = await ctx.db.get(id);
     if (!request) throw new Error("That quote request no longer exists");
+    assertNotArchived(request, "quote request");
 
     // Idempotent for the same reason the customer mutation is.
-    const already = await quoteForRequest(ctx, id);
+    const already = await liveQuoteFor(ctx, id);
     if (already) return already._id;
 
     const customer = request.customerId

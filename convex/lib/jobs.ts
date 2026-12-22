@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { requireWidest } from "./access";
+import { assertNotArchived } from "./archive";
 import { nextNumber } from "./documentNumbers";
 import type { JobStatus } from "./jobStatus";
 import { JOB_READ } from "./permissions";
@@ -45,6 +46,7 @@ export async function loadVisibleJob(
   await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
   const job = await ctx.db.get(jobId);
   if (!job) throw new Error("That job no longer exists");
+  assertNotArchived(job, "job");
   const { customerId } = job;
   if (!customerId || !(await ctx.db.get(customerId))) {
     throw new Error("That job's customer no longer exists");

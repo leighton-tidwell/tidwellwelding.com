@@ -16,6 +16,7 @@ import {
   requireWidest,
   statusOf,
 } from "./lib/access";
+import { isArchived } from "./lib/archive";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { JOB_READ } from "./lib/permissions";
@@ -240,11 +241,10 @@ async function visiblePeople(ctx: Ctx, access: Access) {
   return team;
 }
 
-/** A job that is closed or went nowhere takes no new time. */
-const TAKES_NO_TIME: ReadonlySet<Doc<"jobs">["status"]> = new Set([
-  "closed",
-  "lost",
-]);
+/** A job that is closed, went nowhere or is archived takes no new time. */
+function takesNoTime(job: Doc<"jobs">): boolean {
+  return job.status === "closed" || job.status === "lost" || isArchived(job);
+}
 
 /** Whether this person may start time on this job now: on its crew, and the
  * job still open for work. */
@@ -254,7 +254,7 @@ async function canPutTimeOn(
   jobId: Id<"jobs">,
 ): Promise<boolean> {
   const job = await ctx.db.get(jobId);
-  if (!job || TAKES_NO_TIME.has(job.status)) return false;
+  if (!job || takesNoTime(job)) return false;
   const crew = await openAssignments(ctx, jobId);
   return crew.some((row) => row.userId === userId);
 }
@@ -266,7 +266,7 @@ async function assertOnJob(
   jobId: Id<"jobs">,
 ): Promise<void> {
   const job = await ctx.db.get(jobId);
-  if (job && TAKES_NO_TIME.has(job.status)) {
+  if (job && takesNoTime(job)) {
     refuse("That job is no longer taking time.");
   }
   if (!(await canPutTimeOn(ctx, userId, jobId))) {

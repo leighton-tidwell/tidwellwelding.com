@@ -16,6 +16,7 @@ import {
   roleOf,
   statusOf,
 } from "./lib/access";
+import { assertNotArchived, isArchived, isLive } from "./lib/archive";
 import {
   customerName,
   loadCustomer,
@@ -101,6 +102,7 @@ export const list = query({
         startsAt: job.startsAt ?? null,
         dueAt: job.dueAt ?? null,
         updatedAt: job.updatedAt,
+        archived: isArchived(job),
       });
     }
     return rows;
@@ -125,7 +127,7 @@ export const assignedTo = query({
         continue;
       }
       const job = await ctx.db.get(row.jobId);
-      if (!job) continue;
+      if (!job || isArchived(job)) continue;
       rows.push({
         _id: job._id,
         number: job.number,
@@ -226,6 +228,7 @@ export const get = query({
         ? await ctx.db
             .query("quoteRequests")
             .withIndex("by_job", (q) => q.eq("jobId", id))
+            .filter((q) => q.eq(q.field("archivedAt"), undefined))
             .first()
         : null;
 
@@ -236,6 +239,7 @@ export const get = query({
             .withIndex("by_job", (q) => q.eq("jobId", id))
             .collect()
         )
+          .filter(isLive)
           .sort((a, b) => b.issuedAt - a.issuedAt)
           .map((quote) => ({
             _id: quote._id,
@@ -253,6 +257,7 @@ export const get = query({
       .collect();
     const invoices = can.money
       ? invoiceDocs
+          .filter(isLive)
           .sort((a, b) => b.issuedAt - a.issuedAt)
           .map((invoice) => ({
             _id: invoice._id,
@@ -341,6 +346,7 @@ export const get = query({
       quotes,
       invoices,
       packingSlips: slips
+        .filter(isLive)
         .sort((a, b) => b.shippedAt - a.shippedAt)
         .map((slip) => ({
           _id: slip._id,
@@ -502,6 +508,7 @@ export const update = mutation({
     await requireWidest(ctx, token, JOB_READ, { kind: "job", id });
     const job = await ctx.db.get(id);
     if (!job) throw new Error("That job no longer exists");
+    assertNotArchived(job, "job");
 
     const patch: Partial<Doc<"jobs">> = {};
     if (args.title !== undefined)
@@ -544,6 +551,8 @@ export const assign = mutation({
     if (!(await mayMove(ctx, access, userId))) {
       throw new ConvexError("You do not have access to that.");
     }
+    const job = await ctx.db.get(jobId);
+    if (job) assertNotArchived(job, "job");
     if (!onStaff(await ctx.db.get(userId))) {
       throw new ConvexError("Pick someone who is still on staff.");
     }

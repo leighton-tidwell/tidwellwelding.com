@@ -373,7 +373,7 @@ describe("who may see a customer", () => {
     }
   });
 
-  test("a voided invoice is listed but not counted as billed", async () => {
+  test("a voided invoice is neither listed nor counted as billed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
@@ -403,7 +403,7 @@ describe("who may see a customer", () => {
       });
     }
     const page = await t.query(api.customers.get, { token, id });
-    expect(page?.invoices).toHaveLength(2);
+    expect(page?.invoices).toHaveLength(1);
     expect(page?.billedCents).toBe(100000);
   });
 });

@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
+import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
@@ -49,6 +50,7 @@ export const update = mutation({
     await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
+    assertNotArchived(existing, "quote");
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "quote");
 
@@ -90,6 +92,7 @@ export const setStatus = mutation({
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
+    assertNotArchived(quote, "quote");
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
@@ -112,11 +115,7 @@ export const get = query({
         ? await ctx.db.get(quote.requestId)
         : null;
     const estimate = readEstimate(request?.estimate);
-    const invoices = await ctx.db
-      .query("invoices")
-      .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", id))
-      .collect();
-    const invoice = invoices.find((i) => i.status !== "void");
+    const invoice = await liveInvoiceOf(ctx, id);
     return {
       ...quote,
       customerName: customerName(customer),
@@ -160,6 +159,7 @@ export const list = query({
         _id: quote._id,
         number: quote.number,
         status: quote.status,
+        archived: isArchived(quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerName: customerName(customer),

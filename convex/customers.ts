@@ -7,6 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
+import { isLive } from "./lib/archive";
 import {
   customerName,
   insertContact,
@@ -54,8 +55,8 @@ async function loadActiveContact(
 /**
  * The customer's quotes, invoices and what they were billed, or nulls for a
  * caller without financials.read: hidden, not empty, so no amount, total or
- * number leaves the server for them. Voided invoices are listed but never
- * counted.
+ * number leaves the server for them. Voided invoices and archived records are
+ * neither listed nor counted.
  */
 async function moneyFor(
   ctx: QueryCtx,
@@ -71,14 +72,16 @@ async function moneyFor(
       .withIndex("by_customer", (q) => q.eq("customerId", customerId))
       .order("desc")
       .collect()
-  ).map((quote) => ({
-    _id: quote._id,
-    number: quote.number,
-    status: quote.status,
-    issuedAt: quote.issuedAt,
-    validUntil: quote.validUntil,
-    amounts: amountsFor(access, quote),
-  }));
+  )
+    .filter(isLive)
+    .map((quote) => ({
+      _id: quote._id,
+      number: quote.number,
+      status: quote.status,
+      issuedAt: quote.issuedAt,
+      validUntil: quote.validUntil,
+      amounts: amountsFor(access, quote),
+    }));
   let billedCents = 0;
   const invoices = [];
   for (const invoice of await ctx.db
@@ -86,8 +89,9 @@ async function moneyFor(
     .withIndex("by_customer", (q) => q.eq("customerId", customerId))
     .order("desc")
     .collect()) {
+    if (!isLive(invoice)) continue;
     const amounts = amountsFor(access, invoice);
-    if (amounts && invoice.status !== "void") billedCents += amounts.totalCents;
+    if (amounts) billedCents += amounts.totalCents;
     invoices.push({
       _id: invoice._id,
       number: invoice.number,
@@ -119,19 +123,24 @@ async function workFor(
     .withIndex("by_customer", (q) => q.eq("customerId", customerId))
     .order("desc")
     .collect();
+  const packingSlips = [];
+  for (const slip of slips.filter(isLive)) {
+    const invoice = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
+    packingSlips.push({
+      _id: slip._id,
+      number: slip.number,
+      shippedAt: slip.shippedAt,
+      invoiced: invoice !== null && isLive(invoice),
+    });
+  }
   return {
-    jobs: jobs.map((job) => ({
+    jobs: jobs.filter(isLive).map((job) => ({
       _id: job._id,
       number: job.number,
       title: job.title,
       status: job.status,
     })),
-    packingSlips: slips.map((slip) => ({
-      _id: slip._id,
-      number: slip.number,
-      shippedAt: slip.shippedAt,
-      invoiced: slip.invoiceId !== undefined,
-    })),
+    packingSlips,
   };
 }
 

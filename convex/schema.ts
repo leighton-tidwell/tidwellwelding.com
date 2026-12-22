@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator } from "./lib/lineItems";
@@ -10,6 +11,7 @@ export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
   // quote is a `shopQuotes` row.
   quoteRequests: defineTable({
+    ...archiveFields,
     requestId: v.string(),
     name: v.string(),
     company: v.optional(v.string()),
@@ -295,6 +297,7 @@ export default defineSchema({
   // a job, and every job belongs to a customer. Who may see one is decided in
   // convex/lib/access.ts.
   jobs: defineTable({
+    ...archiveFields,
     // TSWS-J-MMDDYY, dated the day the job was opened.
     number: v.string(),
     customerId: v.id("customers"),
@@ -338,6 +341,7 @@ export default defineSchema({
   // and totals are always recomputed from the line items server-side; a
   // client-supplied total is never trusted.
   shopQuotes: defineTable({
+    ...archiveFields,
     // TSWS-Q-MMDDYY, then -2 for the second that day.
     number: v.string(),
     // "Expired" is read off validUntil, never stored.
@@ -366,6 +370,7 @@ export default defineSchema({
 
   // A bill. Same money rules as a quote.
   invoices: defineTable({
+    ...archiveFields,
     number: v.string(),
     status: v.union(
       v.literal("draft"),
@@ -402,6 +407,7 @@ export default defineSchema({
 
   // Goes in the box with a delivery: what shipped, no prices.
   packingSlips: defineTable({
+    ...archiveFields,
     number: v.string(),
     customerId: v.id("customers"),
     // The invoice for this shipment, whichever of the two came first.

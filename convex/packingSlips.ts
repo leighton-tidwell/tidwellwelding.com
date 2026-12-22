@@ -8,6 +8,7 @@ import {
   query,
 } from "./_generated/server";
 import { requireAccess } from "./lib/access";
+import { assertNotArchived, isArchived, isLive } from "./lib/archive";
 import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
@@ -73,6 +74,7 @@ export const createFromInvoice = mutation({
     await requireAccess(ctx, args.token, "jobs.write");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
+    assertNotArchived(invoice, "invoice");
     const customer = await loadCustomer(ctx, invoice.customerId);
     const job = await jobOf(ctx, invoice);
     return await insertSlip(ctx, customer, {
@@ -113,6 +115,7 @@ export const update = mutation({
     await requireAccess(ctx, token, "jobs.write");
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
+    assertNotArchived(slip, "packing slip");
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
     // Checked when it changes, so a slip saved before the rule still saves.
     if (
@@ -141,7 +144,11 @@ export const get = query({
     return {
       ...slip,
       customerName: customerName(customer),
-      invoice: invoice ? { _id: invoice._id, number: invoice.number } : null,
+      // A void or archived invoice no longer bills it, so another may.
+      invoice:
+        invoice && isLive(invoice)
+          ? { _id: invoice._id, number: invoice.number }
+          : null,
     };
   },
 });
@@ -161,17 +168,10 @@ export const list = query({
       rows.push({
         ...slip,
         customerName: customerName(customer),
+        archived: isArchived(slip),
       });
     }
     return rows;
-  },
-});
-
-export const remove = mutation({
-  args: { token: v.string(), id: v.id("packingSlips") },
-  handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "jobs.write");
-    await ctx.db.delete(args.id);
   },
 });
 

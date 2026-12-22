@@ -9,6 +9,7 @@
  */
 
 import type * as adminQuotes from "../adminQuotes.js";
+import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
 import type * as customers from "../customers.js";
@@ -25,6 +26,7 @@ import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as jobs from "../jobs.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_archive from "../lib/archive.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_customers from "../lib/customers.js";
 import type * as lib_dates from "../lib/dates.js";
@@ -67,6 +69,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adminQuotes: typeof adminQuotes;
+  archive: typeof archive;
   auth: typeof auth;
   chat: typeof chat;
   customers: typeof customers;
@@ -83,6 +86,7 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   jobs: typeof jobs;
   "lib/access": typeof lib_access;
+  "lib/archive": typeof lib_archive;
   "lib/audit": typeof lib_audit;
   "lib/customers": typeof lib_customers;
   "lib/dates": typeof lib_dates;

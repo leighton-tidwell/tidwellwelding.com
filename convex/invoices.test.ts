@@ -348,6 +348,31 @@ test("the invoice list names the job, or null without one", async () => {
   );
 });
 
+test("the invoice list never names another customer's job", async () => {
+  const t = convexTestWithLimiter();
+  const token = await signedIn(t);
+  const add = (name: string) =>
+    t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name },
+    });
+  const boyd = await add("Boyd");
+  const sutton = await add("Sutton");
+  const theirs = await t.mutation(api.jobs.create, {
+    token,
+    customerId: sutton,
+    title: "Gate",
+  });
+  const id = await t.mutation(api.invoices.create, {
+    token,
+    for: { customerId: boyd },
+  });
+  await t.run((ctx) => ctx.db.patch("invoices", id, { jobId: theirs }));
+
+  const rows = await t.query(api.invoices.list, { token });
+  expect(rows.map((row) => row.jobTitle)).toEqual([null]);
+});
+
 describe("invoices — access control", () => {
   test("every invoice function refuses an unauthenticated caller", async () => {
     const t = convexTestWithLimiter();
