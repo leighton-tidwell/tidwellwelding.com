@@ -16,6 +16,16 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+// jsdom does not open or close a <dialog>.
+HTMLDialogElement.prototype.showModal = function showModal() {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function close(value = "") {
+  this.open = false;
+  this.returnValue = value;
+  this.dispatchEvent(new Event("close"));
+};
+
 // jsdom does not implement IntersectionObserver.
 class MockIntersectionObserver implements IntersectionObserver {
   readonly root: Element | Document | null = null;

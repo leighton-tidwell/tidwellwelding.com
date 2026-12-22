@@ -50,7 +50,7 @@ import {
   TitleBlock,
 } from "./shell";
 import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 /**
@@ -717,10 +717,11 @@ function CrewCard({ token, page }: { token: string; page: Page }) {
                         return;
                       }
                       // Only one form is open; another one closes here.
-                      if (!mayLeave(TAKE_OFF)) return;
-                      setSaid("");
-                      setError("");
-                      setAsking({ id: row._id, name: row.name });
+                      leaveSafely(() => {
+                        setSaid("");
+                        setError("");
+                        setAsking({ id: row._id, name: row.name });
+                      }, TAKE_OFF);
                     }}
                   >
                     Take off

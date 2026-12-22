@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { Questions } from "./ask";
 import { JobDetail } from "./jobs";
 import { useUnsavedChanges } from "./unsaved-changes";
 
@@ -118,13 +119,17 @@ test("Cancel takes nobody off and goes back to the button", async () => {
 });
 
 test("starting on someone else asks before a typed reason is lost", async () => {
-  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-  render(jobPage(true));
+  render(
+    <>
+      {jobPage(true)}
+      <Questions />
+    </>,
+  );
   const user = userEvent.setup();
   await user.click(takeOff());
   await user.type(screen.getByLabelText(/^Reason/), "Needed");
   await user.click(screen.getByRole("button", { name: "Take off Jo Reyes" }));
-  expect(ask).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
 });
 
@@ -217,19 +222,18 @@ function OtherForm() {
 }
 
 test("edits in another form do not make switching ask", async () => {
-  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-  ask.mockClear();
   render(
     <>
       <OtherForm />
       {jobPage(true)}
+      <Questions />
     </>,
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Edit something else" }));
   await user.click(takeOff());
   await user.click(screen.getByRole("button", { name: "Take off Jo Reyes" }));
-  expect(ask).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(
     screen.getByRole("heading", { name: "Take Jo Reyes off this job?" }),
   ).toHaveFocus();

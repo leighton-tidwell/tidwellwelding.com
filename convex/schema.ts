@@ -4,7 +4,7 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
-import { punchLocationValidator } from "./lib/punchLocation";
+import { storedPunchLocationValidator } from "./lib/punchLocation";
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -446,8 +446,8 @@ export default defineSchema({
     // Where the device was at each punch, or why that is unknown. Captured at
     // the two punches only: a browser cannot follow a locked phone all day.
     // Optional for shifts recorded by the seed.
-    clockInLocation: v.optional(punchLocationValidator),
-    clockOutLocation: v.optional(punchLocationValidator),
+    clockInLocation: v.optional(storedPunchLocationValidator),
+    clockOutLocation: v.optional(storedPunchLocationValidator),
   })
     .index("by_user_open", ["userId", "endedAt"])
     .index("by_user_start", ["userId", "startedAt"]),
@@ -489,8 +489,8 @@ export default defineSchema({
           v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
         ),
         jobId: v.optional(v.id("jobs")),
-        clockInLocation: v.optional(punchLocationValidator),
-        clockOutLocation: v.optional(punchLocationValidator),
+        clockInLocation: v.optional(storedPunchLocationValidator),
+        clockOutLocation: v.optional(storedPunchLocationValidator),
       }),
     ),
     after: v.optional(

@@ -1,6 +1,15 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { Questions } from "./ask";
+import { hasUnsaved, useUnsavedChanges } from "./unsaved-changes";
 import { useScreens } from "./use-screens";
 import { useWork } from "./use-work";
 
@@ -9,8 +18,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const answer = (leave: boolean) =>
-  vi.spyOn(window, "confirm").mockReturnValue(leave);
+const answer = (name: "Keep editing" | "Leave without saving") =>
+  fireEvent.click(screen.getByRole("button", { name }));
 
 test("a double click does the work once, and a failed try can be repeated", async () => {
   const { result } = renderHook(() => useWork());
@@ -42,70 +51,74 @@ test("a double click does the work once, and a failed try can be repeated", asyn
 });
 
 test("text typed while a save runs still counts as not saved", () => {
-  const confirm = answer(false);
   const { result, unmount } = renderHook(() => useUnsavedChanges());
-  expect(mayLeave()).toBe(true);
-  expect(confirm).not.toHaveBeenCalled();
+  expect(hasUnsaved()).toBe(false);
 
   act(() => result.current.markEdited());
   const finishFirst = result.current.startSave();
   act(() => result.current.markEdited());
   act(() => finishFirst());
   expect(result.current.saved).toBe(false);
-  expect(mayLeave()).toBe(false);
+  expect(hasUnsaved()).toBe(true);
 
   const finishSecond = result.current.startSave();
   act(() => finishSecond());
   expect(result.current.saved).toBe(true);
-  expect(mayLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 
   act(() => result.current.markEdited());
   unmount();
-  expect(mayLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 });
 
 test("saving one form does not forget the edits in the other", () => {
-  answer(false);
   const details = renderHook(() => useUnsavedChanges());
   const contact = renderHook(() => useUnsavedChanges());
   act(() => details.result.current.markEdited());
   act(() => contact.result.current.markEdited());
   act(() => contact.result.current.startSave()());
   contact.unmount();
-  expect(mayLeave()).toBe(false);
+  expect(hasUnsaved()).toBe(true);
 });
 
-test("Back goes to the last screen, unless there are edits to keep", () => {
+test("Back goes to the last screen, unless there are edits to keep", async () => {
+  render(<Questions />);
   const { result } = renderHook(() =>
     useScreens<{ name: string; id?: string }>("me"),
   );
   const form = renderHook(() => useUnsavedChanges());
-  const back = (to: unknown) =>
-    act(() => {
-      window.dispatchEvent(
-        new PopStateEvent("popstate", {
-          state: { adminView: to, adminViewer: "me" },
-        }),
-      );
-    });
+  const shows = (view: object) =>
+    waitFor(() => expect(result.current.view).toEqual(view));
+  const job = { name: "job", id: "j1" };
 
   act(() => result.current.go({ name: "jobs" }));
-  act(() => result.current.go({ name: "job", id: "j1" }));
-  expect(window.history.state.adminView).toEqual({ name: "job", id: "j1" });
-  back({ name: "jobs" });
-  expect(result.current.view).toEqual({ name: "jobs" });
+  act(() => result.current.go({ name: "customers" }));
+  act(() => result.current.go(job));
+  window.history.back();
+  await shows({ name: "customers" });
+  act(() => result.current.go(job));
 
   act(() => form.result.current.markEdited());
-  const confirm = answer(false);
   act(() => result.current.go({ name: "people" }));
-  back(null);
-  expect(confirm).toHaveBeenCalledTimes(2);
-  expect(result.current.view).toEqual({ name: "jobs" });
-  expect(window.history.state.adminView).toEqual({ name: "jobs" });
+  answer("Keep editing");
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Keep editing");
+  expect(result.current.view).toEqual(job);
+  expect(window.history.state.adminView).toEqual(job);
 
-  confirm.mockReturnValue(true);
-  back(null);
-  expect(result.current.view).toBeNull();
+  // Asking twice for the same thing still leaves one question to answer.
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  act(() => result.current.go({ name: "people" }));
+  answer("Keep editing");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Leave without saving");
+  await shows({ name: "customers" });
+  expect(window.history.state.adminView).toEqual({ name: "customers" });
 });
 
 test("a reload keeps the screen, but only for the person who opened it", () => {

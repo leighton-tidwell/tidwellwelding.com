@@ -30,7 +30,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -114,9 +114,7 @@ export default function People({ token, me }: { token: string; me: Me }) {
         actor={actor}
         person={open}
         people={people}
-        onBack={() => {
-          if (mayLeave()) setOpenId(null);
-        }}
+        onBack={() => leaveSafely(() => setOpenId(null))}
       />
     );
   }

@@ -8,6 +8,7 @@ import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
+import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
@@ -23,7 +24,7 @@ import { RequestInbox, RequestList } from "./quote-requests";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
-import { maySignOut } from "./unsaved-changes";
+import { signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
 import { useScreens } from "./use-screens";
 import "./tokens.css";
@@ -50,18 +51,31 @@ export default function AdminConsole() {
   const logout = useMutation(api.auth.logout);
 
   if (!ready) return <div className="adm adm-blank" />;
-  if (!token) return <LoginScreen onSignedIn={signIn} />;
   return (
-    <Console
-      token={token}
-      onEnded={signOut}
-      onSignOut={() => {
-        // This tab lets go first, so a slow or failed call never keeps the
-        // console on screen. A session the call misses still expires.
-        signOut();
-        logout({ token }).catch(() => {});
-      }}
-    />
+    <>
+      {token ? (
+        <Console
+          token={token}
+          onEnded={signOut}
+          onSignOut={() => {
+            // This tab lets go first, so a slow or failed call never keeps the
+            // console on screen. Convex sends the call again once the server is
+            // back. If the tab closes before that, no copy of the token is left
+            // on the device, and the session expires.
+            signOut();
+            logout({ token }).catch(() => {});
+          }}
+        />
+      ) : (
+        <LoginScreen
+          onSignedIn={(next) => {
+            startSession();
+            signIn(next);
+          }}
+        />
+      )}
+      <Questions />
+    </>
   );
 }
 
@@ -264,9 +278,7 @@ function Screens({
         // is already showing.
         if (home && home.name !== view?.name) go(home);
       }}
-      onSignOut={() => {
-        if (maySignOut()) onSignOut();
-      }}
+      onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
       screenKey={
         view === null

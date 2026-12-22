@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Questions } from "./ask";
 import People, { type Me } from "./people";
 
 const h = vi.hoisted(() => ({
@@ -69,12 +70,12 @@ test("without a name, the box says what others see, and an empty one is not sent
 });
 
 test("a typed name is shown as saved, and leaving before that asks", async () => {
-  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
   const { user, box } = await openMe();
+  render(<Questions />);
   await user.type(box, " Sam Doe ");
   const back = screen.getByRole("button", { name: /All people/ });
   await user.click(back);
-  expect(ask).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(box).toHaveValue(" Sam Doe ");
 
   await user.click(screen.getByRole("button", { name: "Save name" }));
@@ -84,9 +85,8 @@ test("a typed name is shown as saved, and leaving before that asks", async () =>
   expect(screen.queryByText("Name saved.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Save name" }));
   await user.click(back);
-  expect(ask).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByLabelText(/^Full name/)).toBeNull();
-  ask.mockRestore();
 });
 
 test("a permission a worker may never be granted can still be denied", async () => {

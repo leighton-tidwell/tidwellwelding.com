@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Questions } from "./ask";
 import type { Me } from "./people";
 import TimeClock from "./time-clock";
 
@@ -62,7 +63,12 @@ function week(overrides: Record<string, unknown> = {}) {
 
 async function openEli(me = HR) {
   const user = userEvent.setup();
-  render(<TimeClock token="t" me={me} />);
+  render(
+    <>
+      <TimeClock token="t" me={me} />
+      <Questions />
+    </>,
+  );
   await user.click(screen.getByRole("button", { name: /Eli Park/ }));
   return user;
 }
@@ -391,14 +397,15 @@ describe("closing a forgotten shift", () => {
     await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
     const reason = screen.getByLabelText(/Reason for the change/);
     await user.type(reason, "Left early");
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.click(screen.getByRole("button", { name: "Approve week" }));
-    expect(ask).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(reason).toHaveValue("Left early");
     expect(server.calls).toEqual([]);
 
-    ask.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "Approve week" }));
+    await user.click(
+      screen.getByRole("button", { name: "Leave without saving" }),
+    );
     expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
     expect(reason).not.toBeInTheDocument();
   });
@@ -457,6 +464,24 @@ test("the corrections list says the times once when only the job changed, and wh
     ),
   ).toBeInTheDocument();
   expect(screen.getByText(/Clocked in:/)).toBeInTheDocument();
+});
+
+test("a location that came well after its punch says how much later", async () => {
+  const place = { ok: true, lat: 32.4, lng: -97.7, accuracyM: 9 };
+  server.queries["timeClock:week"] = week({
+    shifts: [
+      {
+        _id: "shift",
+        startedAt: worked.startedAt,
+        endedAt: worked.startedAt + 1,
+        clockInLocation: { ...place, addedAfterMs: 250_000 },
+        clockOutLocation: { ...place, addedAfterMs: 8_000 },
+      },
+    ],
+  });
+  await openEli();
+  expect(screen.getAllByText(/after the punch/)).toHaveLength(1);
+  expect(screen.getByText(/, added 4 min after the punch/)).toBeInTheDocument();
 });
 
 test("closing a shift with an end before its start points at the end and sends nothing", async () => {

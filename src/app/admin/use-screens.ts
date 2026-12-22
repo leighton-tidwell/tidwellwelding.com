@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mayLeave } from "./unsaved-changes";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 type Screen = { name: string; id?: string };
 
@@ -42,26 +42,35 @@ export function useScreens<View extends Screen>(viewer: string) {
     (next: View) => {
       const now = shown.current;
       if (now?.name === next.name && now.id === next.id) return;
-      if (!mayLeave()) return;
-      // Next's router adds its own state to this entry, which is what stops it
-      // from reloading the page on Back.
-      window.history.pushState({ adminView: next, adminViewer: viewer }, "");
-      show(next);
+      leaveSafely(() => {
+        // Next's router adds its own state to this entry, which is what stops
+        // it from reloading the page on Back.
+        window.history.pushState({ adminView: next, adminViewer: viewer }, "");
+        show(next);
+      });
     },
     [show, viewer],
   );
 
   useEffect(() => {
+    // Set once they agreed to lose the edits: the next move is that answer.
+    let agreed = false;
     const onPop = (event: PopStateEvent) => {
-      if (mayLeave()) {
+      if (agreed || !hasUnsaved()) {
+        agreed = false;
         show(saved(event.state));
-      } else {
-        // The browser has already moved. Put the screen they stayed on back.
-        window.history.pushState(
-          { adminView: shown.current, adminViewer: viewer },
-          "",
-        );
+        return;
       }
+      // The browser has already moved. Put the screen they are on back while
+      // it asks, and go again if they agree.
+      window.history.pushState(
+        { adminView: shown.current, adminViewer: viewer },
+        "",
+      );
+      leaveSafely(() => {
+        agreed = true;
+        window.history.back();
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

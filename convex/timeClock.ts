@@ -19,7 +19,10 @@ import {
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { JOB_READ } from "./lib/permissions";
-import { punchLocationValidator } from "./lib/punchLocation";
+import {
+  punchLocationValidator,
+  type storedPunchLocationValidator,
+} from "./lib/punchLocation";
 import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
@@ -374,7 +377,8 @@ async function withJobs(ctx: Ctx, entries: Doc<"timeEntries">[]) {
 
 // --- Punching ---------------------------------------------------------------
 
-type PunchLocation = Doc<"shifts">["clockInLocation"];
+type PunchLocation = Infer<typeof punchLocationValidator>;
+type StoredLocation = Infer<typeof storedPunchLocationValidator>;
 
 /** What a shift says until the location of a punch arrives, if it ever does. */
 const NO_LOCATION = "No location sent";
@@ -388,8 +392,7 @@ const LOCATION_WINDOW_MS = 5 * 60_000;
  * punch (nobody loses pay to a dead signal); it is recorded so the manager
  * sees it. Coordinates that cannot exist are refused outright.
  */
-function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
-  if (!location) return { ok: false, reason: NO_LOCATION };
+function punchLocation(location: PunchLocation): PunchLocation {
   if (!location.ok) {
     return { ok: false, reason: location.reason.slice(0, 200) || "Unknown" };
   }
@@ -403,6 +406,16 @@ function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
     accuracyM >= 0;
   if (!valid) refuse("That location is not a real place on the map.");
   return { ok: true, lat, lng, accuracyM };
+}
+
+/** The location of a punch made `now`, or that it is still to come. */
+function locationAt(
+  now: number,
+  location: PunchLocation | undefined,
+): StoredLocation {
+  return location
+    ? punchLocation(location)
+    : { ok: false, reason: NO_LOCATION, waitingSince: now };
 }
 
 export const clockIn = mutation({
@@ -422,7 +435,7 @@ export const clockIn = mutation({
     const shiftId = await ctx.db.insert("shifts", {
       userId: user._id,
       startedAt: now,
-      clockInLocation: punchLocation(location),
+      clockInLocation: locationAt(now, location),
     });
     await ctx.db.insert("timeEntries", {
       shiftId,
@@ -479,7 +492,7 @@ export const clockOut = mutation({
     if (open) await ctx.db.patch(open._id, { endedAt: now });
     await ctx.db.patch(shift._id, {
       endedAt: now,
-      clockOutLocation: punchLocation(location),
+      clockOutLocation: locationAt(now, location),
     });
     return shift._id;
   },
@@ -502,18 +515,19 @@ export const addPunchLocation = mutation({
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await ctx.db.get(shiftId);
     if (shift?.userId !== user._id) refuse("That is not your shift.");
-    const [madeAt, field] =
-      punch === "in"
-        ? [shift.startedAt, "clockInLocation" as const]
-        : [shift.endedAt, "clockOutLocation" as const];
+    const field = punch === "in" ? "clockInLocation" : "clockOutLocation";
     const stored = shift[field];
-    if (!stored || stored.ok || stored.reason !== NO_LOCATION) {
+    if (!stored || stored.ok || stored.waitingSince === undefined) {
       refuse("That punch is not waiting for a location.");
     }
-    if (madeAt === undefined || Date.now() - madeAt > LOCATION_WINDOW_MS) {
+    const addedAfterMs = Date.now() - stored.waitingSince;
+    if (addedAfterMs > LOCATION_WINDOW_MS) {
       refuse("It is too late to add a location to that punch.");
     }
-    await ctx.db.patch(shiftId, { [field]: punchLocation(location) });
+    const sent = punchLocation(location);
+    await ctx.db.patch(shiftId, {
+      [field]: sent.ok ? { ...sent, addedAfterMs } : sent,
+    });
     return null;
   },
 });

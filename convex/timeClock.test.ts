@@ -747,7 +747,7 @@ describe("location at clock in and out", () => {
       userId: eli.id,
       weekStart: WEEK,
     });
-    expect(first(week.shifts).clockInLocation).toEqual({
+    expect(first(week.shifts).clockInLocation).toMatchObject({
       ok: false,
       reason: "No location sent",
     });
@@ -775,6 +775,40 @@ describe("location at clock in and out", () => {
       clockInLocation: { ok: false, reason: "No location sent" },
       clockOutLocation: { ...shop, ok: true },
     });
+    // The timesheet says how late it came. The clock drifts a little here.
+    const out = shift?.clockOutLocation;
+    const late = (out?.ok && out.addedAfterMs) || 0;
+    expect(Math.round(late / 1_000)).toBe(8);
+  });
+
+  test("correcting the time does not give a punch longer to add its location", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    const shiftId = await t.mutation(api.timeClock.clockIn, {
+      token: eli.token,
+    });
+    at(WEEK + 9 * HOUR);
+    await t.mutation(api.timeClock.clockOut, { token: eli.token });
+    at(WEEK + 10 * HOUR);
+    const entry = await t.run((ctx) => ctx.db.query("timeEntries").first());
+    if (!entry) throw new Error("Eli has no entry.");
+    await t.mutation(api.timeClock.editEntry, {
+      token: hr.token,
+      ...(await shown(t, entry._id)),
+      startedAt: entry.startedAt,
+      endedAt: WEEK + 10 * HOUR - MIN,
+      reason: "Stayed later",
+    });
+    await refused(
+      t.mutation(api.timeClock.addPunchLocation, {
+        token: eli.token,
+        shiftId,
+        punch: "out",
+        location: { ...shop, ok: true },
+      }),
+      "too late",
+    );
   });
 
   test("a location can't be added late, twice, early or to another's punch", async () => {

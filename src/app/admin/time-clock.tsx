@@ -30,6 +30,7 @@ import {
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
+import { ask } from "./ask";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { useFocusOnOpen } from "./focus";
@@ -37,7 +38,8 @@ import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
-  mayLeave,
+  currentSession,
+  leaveSafely,
   trackLocation,
   trackPunch,
   usePunchPending,
@@ -211,15 +213,20 @@ function PunchCard({ token }: { token: string }) {
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
+    const mine = currentSession();
     try {
       await trackPunch(fn);
       setPick(null);
     } catch (err) {
       const why = failureText(err);
       setError(why);
-      // The card is gone, so its error text would never be seen.
-      if (!onScreen.current) {
-        window.alert(`Your time clock change was not saved. ${why}`);
+      // The card is gone, so its error text would never be seen. The next
+      // person to sign in on this tab is not told about it.
+      if (!onScreen.current && mine === currentSession()) {
+        ask({
+          text: `Your time clock change was not saved. ${why}`,
+          yes: "OK",
+        });
       }
     }
   };
@@ -265,7 +272,8 @@ function PunchCard({ token }: { token: string }) {
         </p>
         {slow ? (
           <p className="time-punch__saving">
-            Still saving your last tap. Keep this page open until it's saved.
+            Still saving your last tap. Your time counts from when it's saved,
+            so keep this page open until then.
           </p>
         ) : null}
       </div>
@@ -390,12 +398,13 @@ function Timesheets({ token, me }: { token: string; me: Me }) {
 
   // Both close whatever form is open in a person's week, so they ask first.
   const goTo = (week: number) => {
-    if (!mayLeave()) return;
-    setOpenId(null);
-    setWeekStart(week);
+    leaveSafely(() => {
+      setOpenId(null);
+      setWeekStart(week);
+    });
   };
   const toggle = (id: Id<"adminUsers">) => {
-    if (mayLeave()) setOpenId(id === openId ? null : id);
+    leaveSafely(() => setOpenId(id === openId ? null : id));
   };
 
   const download = () => {
@@ -555,10 +564,11 @@ function PersonWeek({
   const canEdit = has("time.edit.all") && userId !== me.id;
 
   const openForm = (form: OpenForm) => {
-    if (!mayLeave()) return;
-    focusNext.current = null;
-    setSaid("");
-    setEditing(form);
+    leaveSafely(() => {
+      focusNext.current = null;
+      setSaid("");
+      setEditing(form);
+    });
   };
   const closeForm = (focusOn: string, done = "") => {
     focusNext.current = focusOn;
@@ -567,8 +577,6 @@ function PersonWeek({
   };
 
   const approveIt = async () => {
-    // Approving locks the week, which would strand a half-typed correction.
-    if (!mayLeave()) return;
     setEditing(null);
     const work = () => approve({ token, userId, weekStart });
     if (!(await run(work, "The week was not approved. Try again."))) return;
@@ -774,7 +782,11 @@ function PersonWeek({
         tabIndex={-1}
       >
         {has("time.approve.team") && userId !== me.id && ended && !locked ? (
-          <Button onClick={approveIt}>
+          <Button
+            // Approving locks the week, which would strand a half-typed
+            // correction, so it asks first.
+            onClick={() => leaveSafely(approveIt)}
+          >
             <Icon name="check" /> Approve week
           </Button>
         ) : null}
@@ -889,15 +901,19 @@ type ShiftLocation = Week["shifts"][number]["clockInLocation"];
 function Where({ location }: { location: ShiftLocation }) {
   if (location === null) return <span>not recorded</span>;
   if (!location.ok) return <TimeMark tone="gps">{location.reason}</TimeMark>;
+  const late = Math.floor((location.addedAfterMs ?? 0) / 60_000);
   const q = `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
   return (
-    <a
-      href={`https://www.google.com/maps?q=${q}`}
-      target="_blank"
-      rel="noreferrer"
-    >
-      Map (±{location.accuracyM} m)
-    </a>
+    <>
+      <a
+        href={`https://www.google.com/maps?q=${q}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Map (±{location.accuracyM} m)
+      </a>
+      {late > 0 ? `, added ${late} min after the punch` : null}
+    </>
   );
 }
 

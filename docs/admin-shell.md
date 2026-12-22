@@ -57,9 +57,18 @@ The structure:
 - **A punch still being saved** (clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons stay off, and after two
-  seconds the card says to keep the page open. Changing screens does not ask:
-  the punch carries on, and a message pops up if it fails. Once a clock in or
+  seconds the card says that the time counts from when it is saved and to keep
+  the page open. Changing screens does not ask:
+  the punch carries on, and a notice says so if it fails. Once a clock in or
   out is saved, only Sign out still asks, while its location is being added.
+  Both are forgotten when somebody else signs in on the tab.
+- **Questions and notices are in the page** (`ask.tsx`), not the browser's own
+  prompts, which a person can mute. Only closing or reloading the tab uses the
+  browser's, because a page can't draw that one.
+- **Signing out with no connection** clears the tab at once, and Convex ends the
+  session on the server when the connection is back. If the tab is closed
+  before that, no copy of the token is left on the device, and the session runs
+  out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
   packing slips, timesheet changes (approve, reopen, close shift, add, fix
   and remove hours) and the job page's crew run through `useWork` (`use-work.ts`): a double click does

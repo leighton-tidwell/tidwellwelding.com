@@ -391,6 +391,24 @@
     visibility 0s;
 }
 
+/* A question over the page (ask.tsx). */
+.adm-ask {
+  width: min(28rem, calc(100vw - 2 * var(--adm-space-4)));
+  margin: auto;
+  padding: var(--adm-space-5);
+  background: var(--adm-surface);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-card);
+}
+
+.adm-ask::backdrop {
+  background: rgba(10, 10, 9, 0.32);
+}
+
+.adm-ask p {
+  margin: 0;
+}
+
 .adm-scrim {
   position: fixed;
   /* Under the top bar (z-index 30): the bar is sticky, so the drawer inside

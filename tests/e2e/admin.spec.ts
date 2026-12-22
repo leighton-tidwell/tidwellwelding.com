@@ -35,6 +35,15 @@ function credentials(): Credentials {
  */
 let cachedSessionToken: string | null = null;
 
+/** Answers the question about unsaved changes by staying. */
+async function keepEditing(page: Page) {
+  const question = page.getByRole("alertdialog", { name: /not saved/ });
+  await expect(question).toBeVisible();
+  const stay = question.getByRole("button", { name: "Keep editing" });
+  await expect(stay).toBeFocused();
+  await stay.click();
+}
+
 async function signIn(page: Page) {
   const { email, password } = credentials();
 
@@ -934,22 +943,15 @@ test.describe("jobs", () => {
     // Totals follow the typing, before anything is saved.
     await expect(page.getByText("$974.25").first()).toBeVisible();
 
-    const asked: string[] = [];
-    let leave = false;
-    page.on("dialog", async (dialog) => {
-      asked.push(dialog.message());
-      await (leave ? dialog.accept() : dialog.dismiss());
-    });
     await page.goBack();
-    await expect.poll(() => asked.length).toBe(1);
-    expect(asked[0]).toContain("not saved");
+    await keepEditing(page);
     await expect(heading).toContainText(/^TSWS-Q-/);
     await expect(
       page.getByLabel("Description of work / materials").first(),
     ).toHaveValue("Guard rail section");
 
-    leave = true;
     await page.goBack();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
     await expect(heading).toContainText("Gate latch");
     // The double click made one quote, not two.
     await expect(page.getByRole("button", { name: /^TSWS-Q-/ })).toHaveCount(1);
@@ -959,17 +961,12 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
-    const asked: string[] = [];
-    page.on("dialog", async (dialog) => {
-      asked.push(dialog.message());
-      await dialog.dismiss();
-    });
     const heading = page.locator("h1.admin-title");
 
     await page.getByRole("button", { name: "Jobs" }).click();
     await page.getByLabel("Job title").fill("Trailer hitch");
     await page.getByRole("button", { name: "Customers" }).click();
-    await expect.poll(() => asked.length).toBe(1);
+    await keepEditing(page);
     await expect(page.getByLabel("Job title")).toHaveValue("Trailer hitch");
     await page.getByLabel("Job title").fill("");
     await startCompanyJob(page, uniqueName("Unsaved"), "Trailer hitch");
@@ -977,11 +974,11 @@ test.describe("jobs", () => {
     // Saved, so leaving the new job's page is free.
     await page.getByRole("button", { name: "Customers" }).click();
     await expect(heading).toHaveText("Customers");
-    expect(asked).toHaveLength(1);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
     await page.getByLabel("Company name").fill("Half a company");
     await page.getByRole("button", { name: "Jobs" }).click();
-    await expect.poll(() => asked.length).toBe(2);
+    await keepEditing(page);
     await expect(heading).toHaveText("Customers");
   });
 
@@ -989,11 +986,6 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
-    const asked: string[] = [];
-    page.on("dialog", async (dialog) => {
-      asked.push(dialog.message());
-      await dialog.dismiss();
-    });
     const heading = page.locator("h1.admin-title");
     const company = uniqueName("Contacts");
     await page.getByRole("button", { name: "Jobs" }).click();
@@ -1006,14 +998,14 @@ test.describe("jobs", () => {
       .getByLabel("Contact name");
     await name.fill("Priya Shah");
     await page.getByRole("button", { name: "Jobs" }).click();
-    await expect.poll(() => asked.length).toBe(1);
+    await keepEditing(page);
     await expect(name).toHaveValue("Priya Shah");
 
     await page.getByRole("button", { name: "Add contact" }).click();
     await expect(name).toHaveValue("");
     await page.getByRole("button", { name: "Jobs" }).click();
     await expect(heading).toHaveText("Jobs");
-    expect(asked).toHaveLength(1);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("a packing slip refuses a quantity below zero", async ({ page }) => {
