@@ -409,3 +409,30 @@ test("a reload keeps the screen, but only for the person who opened it", () => {
   });
   expect(next.current.view).toBeNull();
 });
+
+test("the router hears of Back once the screen has changed, and not while it asks", () => {
+  render(<Questions />);
+  // Next adds its listener before the console opens.
+  const heard: (string | undefined)[] = [];
+  const router = () => heard.push(opened.result.current.view?.name);
+  window.addEventListener("popstate", router);
+  const opened = renderHook(() => useScreens("owner"));
+  act(() => opened.result.current.go({ name: "quotes" }));
+  const back = () => {
+    const state = { adminViewer: "owner", adminAt: 0 };
+    window.history.replaceState(state, "", "/admin?screen=jobs");
+    window.dispatchEvent(new PopStateEvent("popstate", { state }));
+  };
+
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(back);
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(heard).toEqual([]);
+
+  form.unmount();
+  // Not in `act`, which would hold the screen until it ends.
+  back();
+  expect(heard).toEqual(["jobs"]);
+  window.removeEventListener("popstate", router);
+});

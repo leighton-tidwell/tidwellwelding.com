@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
+import { listenFirst } from "@/lib/first-popstate";
 import { recheckQuestions } from "./ask";
 import { hrefOf, type View, viewIn } from "./links";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
@@ -138,7 +140,9 @@ export function useScreens(viewer: string) {
       }
       if (agreed || !hasUnsaved()) {
         agreed = false;
-        show(asked(), at);
+        // Drawn before Next hears of the move, because it reads the tab's name
+        // out then.
+        flushSync(() => show(asked(), at));
         return;
       }
       // The browser has already moved, but the screen stays while it asks. So
@@ -161,9 +165,7 @@ export function useScreens(viewer: string) {
         },
       );
     };
-    // On the way down, so it runs before Next's own listener.
-    window.addEventListener("popstate", onPop, true);
-    return () => window.removeEventListener("popstate", onPop, true);
+    return listenFirst(onPop);
   }, [show, asked]);
 
   return { view, moved, go, settle };

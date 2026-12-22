@@ -927,6 +927,10 @@ test.describe("jobs", () => {
     // Back still walks the screens opened before the refresh.
     await page.goBack();
     await expect(heading).toContainText("Gate hinge");
+    // Next.js reads the tab's name out: this screen's, not the one just left.
+    await expect(page.locator("#__next-route-announcer__")).toHaveText(
+      await page.title(),
+    );
     // From a record, its own section goes back to the list.
     await page.goForward();
     await expect(heading).toHaveText(number);
