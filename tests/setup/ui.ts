@@ -16,14 +16,15 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
-// jsdom does not open or close a <dialog>.
+// jsdom does not open or close a <dialog>. As in a browser, the close event
+// comes a moment after the closing.
 HTMLDialogElement.prototype.showModal = function showModal() {
   this.open = true;
 };
 HTMLDialogElement.prototype.close = function close(value = "") {
   this.open = false;
   this.returnValue = value;
-  this.dispatchEvent(new Event("close"));
+  setTimeout(() => this.dispatchEvent(new Event("close")));
 };
 
 // jsdom does not implement IntersectionObserver.

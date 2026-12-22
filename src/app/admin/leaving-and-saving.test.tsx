@@ -11,6 +11,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Questions } from "./ask";
 import {
   hasUnsaved,
+  leaveSafely,
   signOutSafely,
   trackPunch,
   useUnsavedChanges,
@@ -131,6 +132,35 @@ test("Back goes to the last screen, unless there are edits to keep", async () =>
   await screen.findByRole("alertdialog");
   answer("Keep editing");
   expect(result.current.view).toEqual({ name: "customers" });
+});
+
+test("asking again just after an answer still shows the question", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const leave = vi.fn();
+  // The dialog's close event comes after the second question is asked.
+  const closeEvent = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+  act(() => leaveSafely(leave));
+  answer("Keep editing");
+  act(() => leaveSafely(leave));
+  await closeEvent();
+  const dialog = screen.getByRole<HTMLDialogElement>("alertdialog");
+  expect(dialog).toHaveProperty("open", true);
+
+  // Escape closes the dialog without a button.
+  act(() => {
+    dialog.close();
+    leaveSafely(leave);
+  });
+  await closeEvent();
+  expect(screen.getByRole("alertdialog")).toHaveProperty("open", true);
+  act(() => dialog.close());
+  await closeEvent();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
 });
 
 test("Sign out asks about a punch and then about edits, and leaves after both", async () => {
