@@ -441,14 +441,16 @@ test("Next week stays in reach of the keyboard on this week, and does nothing", 
   const user = userEvent.setup();
   render(<TimeClock token="t" me={HR} />);
   const next = screen.getByRole("button", { name: "Next week" });
-  const here = screen.getByText(/^Week of|Dec 14/).textContent;
+  const here = screen.getByText(
+    /^Week of [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
+  ).textContent;
   await user.click(screen.getByRole("button", { name: "Previous week" }));
   expect(next).not.toHaveAttribute("aria-disabled", "true");
   await user.click(next);
   expect(next).toHaveFocus();
   expect(next).toHaveAttribute("aria-disabled", "true");
   await user.click(next);
-  expect(screen.getByText(/^Week of|Dec 14/).textContent).toBe(here);
+  expect(screen.getByText(/^Week of/).textContent).toBe(here);
 });
 
 describe("adding hours nobody punched", () => {

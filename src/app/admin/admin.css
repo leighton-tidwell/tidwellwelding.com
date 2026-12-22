@@ -33,7 +33,9 @@
   letter-spacing: 0;
 }
 
-.adm a:not(.tsws-btn) {
+/* No heavier than one class, so a link that is a menu item, a row or a way back
+ * keeps the look of its own class below. */
+.adm :where(a:not(.tsws-btn)) {
   border-bottom: 0;
   color: var(--adm-accent-ink);
   text-decoration: underline;

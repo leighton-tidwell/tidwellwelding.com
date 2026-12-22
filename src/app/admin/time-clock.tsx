@@ -547,7 +547,7 @@ function Timesheets({
     <section aria-label="Timesheets">
       <div className="time-week">
         <h2 className="admin-card__title" aria-live="polite">
-          Week of {weekLabel(weekStart)}
+          Week of {formatDay(weekStart)}
         </h2>
         <div className="admin-actions time-week__nav">
           <Button
