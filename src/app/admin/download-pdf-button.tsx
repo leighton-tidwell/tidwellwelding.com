@@ -6,7 +6,7 @@ import { Button, Icon } from "@/components/ds";
 export type DownloadPdfButtonProps = {
   /** Builds the PDF and resolves with a URL to fetch it from. */
   generate: () => Promise<string>;
-  /** Filename the browser should save as, e.g. "TSWS-082626.pdf". */
+  /** Filename the browser should save as, e.g. "TSWS-091426.pdf". */
   filename: string;
   label?: string;
   /** Read out after the label, to tell several buttons on one screen apart. */

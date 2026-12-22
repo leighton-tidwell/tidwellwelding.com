@@ -17,6 +17,7 @@ import {
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
 import { amountsFor } from "./lib/financials";
+import { shownName } from "./lib/names";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -204,10 +205,15 @@ export const get = query({
       history.push({
         _id: row._id,
         subjectType: row.subjectType,
+        // Only for those who may open every job, like the job list below.
+        jobNumber:
+          row.jobId && access.permissions.has("jobs.read.all")
+            ? ((await ctx.db.get(row.jobId))?.number ?? null)
+            : null,
         changedAt: row.changedAt,
         from: nameOf(row.fromContactId),
         to: nameOf(row.toContactId),
-        changedBy: by?.email ?? null,
+        changedBy: by ? shownName(by) : null,
       });
     }
 

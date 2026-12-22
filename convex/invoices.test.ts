@@ -55,11 +55,11 @@ describe("invoice numbering", () => {
     const id = await t.mutation(api.invoices.create, {
       token,
       for: { customerId },
-      issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0), // 26 Aug 2026, midday CT
+      issuedAt: Date.UTC(2026, 8, 14, 17, 0, 0), // 14 Sep 2026, midday CT
     });
 
     const invoice = await t.query(api.invoices.get, { token, id });
-    expect(invoice?.number).toBe("TSWS-082626");
+    expect(invoice?.number).toBe("TSWS-091426");
   });
 
   test("a second invoice the same day gets a -2 suffix, not a collision", async () => {
@@ -69,7 +69,7 @@ describe("invoice numbering", () => {
       token,
       customer: { kind: "individual", name: "Boyd" },
     });
-    const issuedAt = Date.UTC(2026, 7, 26, 17, 0, 0);
+    const issuedAt = Date.UTC(2026, 8, 14, 17, 0, 0);
 
     const first = await t.mutation(api.invoices.create, {
       token,
@@ -92,7 +92,7 @@ describe("invoice numbering", () => {
         async (id) => (await t.query(api.invoices.get, { token, id }))?.number,
       ),
     );
-    expect(numbers).toEqual(["TSWS-082626", "TSWS-082626-2", "TSWS-082626-3"]);
+    expect(numbers).toEqual(["TSWS-091426", "TSWS-091426-2", "TSWS-091426-3"]);
   });
 
   test("a different day starts numbering over", async () => {
@@ -106,7 +106,7 @@ describe("invoice numbering", () => {
     await t.mutation(api.invoices.create, {
       token,
       for: { customerId },
-      issuedAt: Date.UTC(2026, 7, 26, 17, 0, 0),
+      issuedAt: Date.UTC(2026, 8, 14, 17, 0, 0),
     });
     const next = await t.mutation(api.invoices.create, {
       token,
@@ -202,26 +202,26 @@ describe("invoices", () => {
       id,
       lineItems: [
         {
-          qty: 25,
+          qty: 32,
           unit: "hr",
           description: "Labor",
-          rateCents: 17500,
+          rateCents: 16500,
           taxable: true,
         },
         {
           qty: 1,
           unit: "lot",
           description: "Fuel",
-          rateCents: 4408,
+          rateCents: 3815,
           taxable: true,
         },
       ],
     });
 
     const invoice = await t.query(api.invoices.get, { token, id });
-    expect(invoice?.totals.subtotalCents).toBe(441908);
-    expect(invoice?.totals.taxCents).toBe(36457);
-    expect(invoice?.totals.balanceCents).toBe(478365);
+    expect(invoice?.totals.subtotalCents).toBe(531815);
+    expect(invoice?.totals.taxCents).toBe(43875);
+    expect(invoice?.totals.balanceCents).toBe(575690);
   });
 
   test("the invoice carries who it goes to so the editor needs one read", async () => {

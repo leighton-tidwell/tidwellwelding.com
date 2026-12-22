@@ -131,7 +131,7 @@ describe("who may see admin data", () => {
       userId: manager.id,
       permission: "financials.read",
       effect: "grant",
-      reason: "Runs the Bishop contract",
+      reason: "Runs the Ferris contract",
     });
     expect(await t.query(api.invoices.list, { token: manager.token })).toEqual(
       [],
@@ -402,6 +402,148 @@ describe("invites", () => {
       password: PASSWORD,
     });
     await login(t, "employee@example.com");
+  });
+});
+
+describe("a grant saved before the rules forbade it", () => {
+  /** A worker holding a grant nobody could make now, put there directly. */
+  async function leftover(t: T) {
+    const hr = await person(t, "hr");
+    const worker = await person(t, "employee");
+    const overrideId = await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: worker.id,
+        permission: "time.edit.all",
+        effect: "grant",
+        reason: "Set long ago",
+        grantedBy: hr.id,
+        createdAt: Date.now(),
+      }),
+    );
+    return { hr, worker, overrideId };
+  }
+
+  test("can be removed by hand, but not made again", async () => {
+    const t = setup();
+    const { hr, worker, overrideId } = await leftover(t);
+    await t.mutation(api.people.removeOverride, {
+      token: hr.token,
+      overrideId,
+    });
+    expect(await t.run((ctx) => ctx.db.get(overrideId))).toBeNull();
+    await expect(
+      t.mutation(api.people.setOverride, {
+        token: hr.token,
+        userId: worker.id,
+        permission: "time.edit.all",
+        effect: "grant",
+        reason: "Put it back",
+      }),
+    ).rejects.toThrow("Workers cannot be allowed to change recorded time");
+  });
+
+  test("goes when the role changes, with a line in the audit log", async () => {
+    const t = setup();
+    const { hr, worker, overrideId } = await leftover(t);
+    await t.mutation(api.people.setOverride, {
+      token: hr.token,
+      userId: worker.id,
+      permission: "users.read",
+      effect: "grant",
+      reason: "Needs the staff list",
+    });
+    await t.mutation(api.people.setRole, {
+      token: hr.token,
+      userId: worker.id,
+      role: "manager",
+    });
+    expect(await t.run((ctx) => ctx.db.get(overrideId))).toBeNull();
+    // A grant that either role may hold stays.
+    const [row] = (await t.query(api.people.list, { token: hr.token })).filter(
+      (p) => p.id === worker.id,
+    );
+    expect(row?.overrides.map((o) => o.permission)).toEqual(["users.read"]);
+    expect((await audits(t, worker.id)).slice(-2)).toMatchObject([
+      { action: "override.remove", before: { permission: "time.edit.all" } },
+      { action: "user.role", before: "employee", after: "manager" },
+    ]);
+  });
+});
+
+describe("names", () => {
+  test("the owner names their own account and people below them, and the audit log keeps it", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const worker = await person(t, "employee");
+    for (const who of [owner, worker]) {
+      await t.mutation(api.people.setName, {
+        token: owner.token,
+        userId: who.id,
+        name: "  Sam Doe ",
+      });
+      expect((await audits(t, who.id)).at(-1)).toMatchObject({
+        action: "user.name",
+        actorId: owner.id,
+        after: "Sam Doe",
+      });
+    }
+    const me = await t.query(api.people.me, { token: owner.token });
+    expect(me?.name).toBe("Sam Doe");
+  });
+
+  test("a worker cannot rename themselves, and HR cannot rename the owner", async () => {
+    const t = setup();
+    const [owner, hr, worker] = [
+      await person(t, "owner"),
+      await person(t, "hr"),
+      await person(t, "employee"),
+    ];
+    const rename = (token: string, userId: Id<"adminUsers">, name = "X") =>
+      t.mutation(api.people.setName, { token, userId, name });
+    await refused(rename(worker.token, worker.id));
+    await refused(rename(hr.token, owner.id), "below you");
+    await refused(rename(hr.token, worker.id, "  "), "Enter a name");
+    await refused(rename(hr.token, worker.id, "x".repeat(101)), "under 101");
+  });
+
+  test("a name with a hidden or text-turning character is refused, on an invite too", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    for (const name of [
+      "Sam\u202eeoD",
+      "Sam\u200bDoe",
+      "Sam\nDoe",
+      "\u3164",
+      "\u2800",
+    ]) {
+      await refused(
+        t.mutation(api.people.setName, {
+          token: owner.token,
+          userId: owner.id,
+          name,
+        }),
+        "hidden character",
+      );
+      await refused(
+        t.action(api.people.invite, {
+          token: owner.token,
+          name,
+          email: "new@example.com",
+          role: "employee",
+        }),
+        "hidden character",
+      );
+    }
+    await refused(
+      t.action(api.people.invite, {
+        token: owner.token,
+        name: "Sam Doe",
+        title: "Welder\u202e",
+        email: "new@example.com",
+        role: "employee",
+      }),
+      "The title has a hidden character",
+    );
   });
 });
 
@@ -703,7 +845,7 @@ describe("override dates are held to the shared rules", () => {
         userId: manager.id,
         permission: "financials.read",
         effect: "grant",
-        reason: "Runs the Bishop contract",
+        reason: "Runs the Ferris contract",
         expiresAt,
       });
     await refused(set(1e300), "The expiry date is not a date.");

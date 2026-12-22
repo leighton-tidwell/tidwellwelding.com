@@ -148,6 +148,26 @@ export function dayTimeToInstant(value: string): number | null {
   return parts ? shopInstant(...parts) : null;
 }
 
+/**
+ * Both instants a Granbury clock reads "YYYY-MM-DDTHH:MM" on the night the
+ * clocks go back, or null for a time that comes round only once. A form has to
+ * ask which one was meant: the two are an hour of pay apart.
+ */
+export function repeatedTime(
+  value: string,
+): { first: number; second: number } | null {
+  const at = dayTimeToInstant(value);
+  if (at === null) return null;
+  const hour = 60 * 60 * 1000;
+  const reads = (ms: number) => {
+    const { hour: h, minute } = shopWallTime(ms);
+    return `${dayOf(ms)} ${h}:${minute}`;
+  };
+  if (reads(at - hour) === reads(at)) return { first: at - hour, second: at };
+  if (reads(at + hour) === reads(at)) return { first: at, second: at + hour };
+  return null;
+}
+
 /** The calendar day `days` after "YYYY-MM-DD", which must be a real day. */
 export function addDays(day: string, days: number): string {
   const parts = partsOf(day, DAY);

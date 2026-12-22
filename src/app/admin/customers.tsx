@@ -317,6 +317,9 @@ export function CustomerDetail({
                     {row.to ?? "nobody"}
                   </span>
                   <span className="adm-history__meta">
+                    {row.subjectType === "job"
+                      ? `On ${row.jobNumber ?? "a job"} · `
+                      : ""}
                     {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
                   </span>
                 </li>

@@ -202,6 +202,8 @@ export type PayrollRow = {
   regularMinutes: number;
   overtimeMinutes: number;
   centsPerHour: number | null;
+  /** Whether the person's week was approved when this was exported. */
+  approved: boolean;
 };
 
 const hours = (minutes: number) => (minutes / 60).toFixed(2);
@@ -219,6 +221,7 @@ export function payrollCsv(week: string, rows: readonly PayrollRow[]): string {
     "regular_pay",
     "overtime_pay",
     "total_pay",
+    "week_approved",
   ].join(",");
   const lines = rows.map((r) => {
     const money =
@@ -244,6 +247,7 @@ export function payrollCsv(week: string, rows: readonly PayrollRow[]): string {
       hours(r.regularMinutes),
       hours(r.overtimeMinutes),
       ...money,
+      r.approved ? "yes" : "no",
     ].join(",");
   });
   return [header, ...lines].join("\r\n");
