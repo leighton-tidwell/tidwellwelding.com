@@ -92,9 +92,15 @@ describe("LineItemEditor — adding and removing work", () => {
     expect(lastChange().map((l) => l.description)).toEqual(["First", "Third"]);
   });
 
-  test("the last remaining line cannot be removed, so the invoice is never empty", () => {
+  test("removing a line says which one went", async () => {
+    const { user } = setup([LINE(), LINE({ key: "k2" })]);
+    await user.click(row(1).getByRole("button", { name: /remove/i }));
+    expect(screen.getByText("Line 2 removed.")).toHaveRole("status");
+  });
+
+  test("the only line has no Remove, so the invoice is never empty", () => {
     setup([LINE()]);
-    expect(row(0).getByRole("button", { name: /remove/i })).toBeDisabled();
+    expect(row(0).queryByRole("button", { name: /remove/i })).toBeNull();
   });
 });
 

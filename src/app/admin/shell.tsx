@@ -17,6 +17,7 @@ import { NAME } from "@/lib/business";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
+import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
 
@@ -37,6 +38,7 @@ const MovedContext = createContext(false);
 export function AdminShell({
   workspace,
   sections,
+  homes,
   current,
   onNavigate,
   onSignOut,
@@ -46,9 +48,11 @@ export function AdminShell({
 }: {
   workspace: string;
   sections: readonly Section[];
+  /** Where each section's item lands. */
+  homes: Partial<Record<SectionId, View>>;
   /** The lit section; none when no section is open to the viewer. */
   current: SectionId | undefined;
-  onNavigate: (id: SectionId) => void;
+  onNavigate: (to: View) => void;
   onSignOut: () => void;
   /** Whether this screen was reached from another one, from useScreens. */
   moved: boolean;
@@ -74,7 +78,7 @@ export function AdminShell({
     if (!menuOpen) return;
     const target =
       nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
-      nav.current?.querySelector<HTMLElement>("button");
+      nav.current?.querySelector<HTMLElement>("a");
     target?.focus();
     const onKey = (event: KeyboardEvent) => {
       // A question over the menu closes first, and gives the focus back to it.
@@ -117,14 +121,16 @@ export function AdminShell({
               <ul className="adm-nav__list">
                 {group.sections.map((section) => {
                   const on = section.id === current;
+                  const home = homes[section.id];
+                  if (!home) return null;
                   return (
                     <li key={section.id}>
-                      <button
-                        type="button"
+                      <ScreenLink
+                        to={home}
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
-                        onClick={() => {
-                          onNavigate(section.id);
+                        onOpen={() => {
+                          onNavigate(home);
                           if (menuOpen) closeMenu();
                         }}
                       >
@@ -134,7 +140,7 @@ export function AdminShell({
                           strokeWidth={1.75}
                         />
                         <span className="adm-nav__label">{section.label}</span>
-                      </button>
+                      </ScreenLink>
                     </li>
                   );
                 })}
@@ -264,11 +270,13 @@ export function PageHeader({
 }: {
   title: ReactNode;
   meta?: ReactNode;
-  back?: { label: string; onClick: () => void };
+  back?: { label: string; to: View; onOpen: () => void };
   aside?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const moved = useContext(MovedContext);
+  // As it was when this screen opened. A change within it, such as another week
+  // on the first screen, must not pull the focus up here.
+  const [moved] = useState(useContext(MovedContext));
 
   useEffect(() => {
     if (moved) heading.current?.focus();
@@ -282,10 +290,10 @@ export function PageHeader({
   return (
     <div className="adm-head">
       {back ? (
-        <button type="button" className="adm-back" onClick={back.onClick}>
+        <ScreenLink className="adm-back" to={back.to} onOpen={back.onOpen}>
           <Icon name="arrow-left" size={16} strokeWidth={1.75} />
           {back.label}
-        </button>
+        </ScreenLink>
       ) : null}
       <div className="adm-head__row">
         <div className="adm-head__text">
@@ -383,8 +391,8 @@ class ScreenBoundary extends Component<
           title="This screen didn't load"
           onRetry={() => this.setState({ failed: false })}
         >
-          Check the connection, then try again. Signing out and back in clears
-          an expired session.
+          Check the connection, then try again. If you came from a link, part of
+          it may be missing. Signing out and back in clears an expired session.
         </ErrorState>
       );
     }
@@ -412,6 +420,32 @@ export function Email({ address }: { address: string }) {
         </Fragment>
       ))}
     </span>
+  );
+}
+
+/** Shown in place of the rows when a filter leaves none. */
+export function NothingShown({
+  what,
+  show,
+  onShow,
+}: {
+  /** "invoices" */
+  what: string;
+  show: string;
+  onShow: (show: string) => void;
+}) {
+  return show === "" ? (
+    <EmptyState title={`No open ${what}`} />
+  ) : (
+    <EmptyState title="Nothing with that status">
+      <button
+        type="button"
+        className="admin-linkish"
+        onClick={() => onShow("")}
+      >
+        Show all {what}
+      </button>
+    </EmptyState>
   );
 }
 

@@ -6,7 +6,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,6 +25,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
+import { RecordHeader } from "./archive";
 import {
   CustomerFields,
   type CustomerKind,
@@ -39,14 +39,17 @@ import {
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { focusScreenHeading, useFocusOnOpen } from "./focus";
+import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
 import {
   countOf,
   Email,
   EmptyState,
+  FilterChips,
   LoadingState,
   Money,
+  NothingShown,
   PageHeader,
   StatStrip,
   StatusMark,
@@ -78,28 +81,28 @@ function JobStatusMark({ status }: { status: JobStatus }) {
 export function JobList({
   token,
   permissions,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
   permissions: readonly Permission[];
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"jobs">) => void;
 }) {
   const jobs = useQuery(api.jobs.list, { token });
-  const [status, setStatus] = useState<JobStatus | "">("");
   const canCreate = permissions.includes("jobs.write");
 
-  const counts = useMemo(() => {
-    const tally: Partial<Record<JobStatus, number>> = {};
-    for (const job of jobs ?? [])
-      tally[job.status] = (tally[job.status] ?? 0) + 1;
-    return tally;
-  }, [jobs]);
-  const shown = (jobs ?? []).filter(
-    (j) => status === "" || j.status === status,
-  );
-
-  const live = (counts.won ?? 0) + (counts.in_progress ?? 0);
-  const open = (counts.lead ?? 0) + (counts.quoted ?? 0);
+  const kept = (jobs ?? []).filter((job) => !job.archived);
+  const under = (filter: string) => {
+    if (filter === "") return kept;
+    if (filter === "archived") return jobs?.filter((j) => j.archived) ?? [];
+    return kept.filter((job) => job.status === filter);
+  };
+  const count = (filter: string) => under(filter).length;
+  const shown = under(show);
   const list =
     jobs === undefined ? (
       <LoadingState />
@@ -111,40 +114,33 @@ export function JobList({
       </EmptyState>
     ) : (
       <>
-        {/* biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the flex row. */}
-        <div
-          className="admin-filters"
-          role="group"
-          aria-label="Filter by status"
-        >
-          <button
-            type="button"
-            className={`admin-filter${status === "" ? " admin-filter--on" : ""}`}
-            aria-pressed={status === ""}
-            onClick={() => setStatus("")}
-          >
-            All <span className="admin-filter__count">{jobs.length}</span>
-          </button>
-          {JOB_STATUSES.filter((s) => counts[s]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={`admin-filter${status === s ? " admin-filter--on" : ""}`}
-              aria-pressed={status === s}
-              onClick={() => setStatus(s)}
-            >
-              {JOB_STATUS_LABELS[s]}{" "}
-              <span className="admin-filter__count">{counts[s]}</span>
-            </button>
-          ))}
-        </div>
+        <FilterChips
+          label="Filter by status"
+          value={show}
+          onChange={onShow}
+          options={[
+            { value: "", label: "All", count: count("") },
+            ...[
+              ...JOB_STATUSES.map((value) => ({
+                value: value as string,
+                label: JOB_STATUS_LABELS[value],
+              })),
+              { value: "archived", label: "Archived" },
+            ]
+              .map((option) => ({ ...option, count: count(option.value) }))
+              .filter((option) => option.count > 0 || option.value === show),
+          ]}
+        />
+        {shown.length === 0 ? (
+          <NothingShown what="jobs" show={show} onShow={onShow} />
+        ) : null}
         <div className="admin-list admin-list--jobs">
           {shown.map((job) => (
-            <button
+            <ScreenLink
               key={job._id}
-              type="button"
+              to={{ name: "job", id: job._id }}
               className="admin-row"
-              onClick={() => onOpen(job._id)}
+              onOpen={() => onOpen(job._id)}
             >
               <span className="admin-row__id">{job.number}</span>
               <span className="admin-row__main">
@@ -157,7 +153,7 @@ export function JobList({
                 </span>
               </span>
               <JobStatusMark status={job.status} />
-            </button>
+            </ScreenLink>
           ))}
         </div>
       </>
@@ -172,15 +168,21 @@ export function JobList({
             ? canCreate
               ? "Every job the shop is on."
               : "The jobs this account can see."
-            : countOf(jobs.length, "job")
+            : countOf(kept.length, "job")
         }
       />
       {jobs !== undefined && jobs.length > 0 ? (
         <StatStrip
           stats={[
-            { label: "Won or under way", value: live },
-            { label: "Leads and quoted", value: open },
-            { label: "All jobs", value: jobs.length },
+            {
+              label: "Won or under way",
+              value: count("won") + count("in_progress"),
+            },
+            {
+              label: "Leads and quoted",
+              value: count("lead") + count("quoted"),
+            },
+            { label: "All jobs", value: kept.length },
           ]}
         />
       ) : null}
@@ -419,6 +421,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function JobDetail({
   token,
   id,
+  canArchive,
   onBack,
   onOpenInvoice,
   onOpenSlip,
@@ -428,6 +431,7 @@ export function JobDetail({
 }: {
   token: string;
   id: Id<"jobs">;
+  canArchive: boolean;
   onBack: () => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -435,10 +439,18 @@ export function JobDetail({
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
 }) {
-  const page = useQuery(api.jobs.get, { token, id });
+  const loaded = useQuery(api.jobs.get, { token, id });
   const [editing, setEditing] = useState(false);
+  // Counts the times the edit form was started over with the newest details.
+  const [fresh, setFresh] = useState(0);
 
-  const back = { label: "All jobs", onClick: onBack };
+  const back = {
+    label: "All jobs",
+    to: { name: "jobs" as const },
+    onOpen: onBack,
+  };
+  const archived = loaded?.job.archivedAt !== undefined;
+  const page = loaded && archived ? readOnly(loaded) : loaded;
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null)
     return (
@@ -451,35 +463,42 @@ export function JobDetail({
   const { job, customer, manager, request, can } = page;
   const customerName =
     can.openCustomer && customer ? (
-      <button
-        type="button"
+      <ScreenLink
         className="admin-linkish"
-        onClick={() => onOpenCustomer(customer._id)}
+        to={{ name: "customer", id: customer._id }}
+        onOpen={() => onOpenCustomer(customer._id)}
       >
         {customer.name}
-      </button>
+      </ScreenLink>
     ) : (
       (customer?.name ?? "(deleted customer)")
     );
 
   return (
     <>
-      <PageHeader
+      <RecordHeader
+        token={token}
+        record={{ kind: "job", id }}
+        noun="job"
+        archived={archived}
+        canArchive={canArchive}
         back={back}
         title={job.title}
         meta={customerName}
-        aside={
+        status={
           <>
             <JobStatusMark status={job.status} />
             {can.edit && !editing ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                opensOnly
-                onClick={() => setEditing(true)}
-              >
-                Edit job
-              </Button>
+              <span id="edit-job">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  opensOnly
+                  onClick={() => setEditing(true)}
+                >
+                  Edit job
+                </Button>
+              </span>
             ) : null}
           </>
         }
@@ -488,7 +507,7 @@ export function JobDetail({
         label="Job particulars"
         cells={[
           { label: "Job #", value: job.number, mono: true },
-          { label: "Manager", value: manager?.name ?? "Not set" },
+          { label: "Manager", value: manager?.name ?? "Not set", wide: true },
           {
             label: "Starts",
             value: job.startsAt ? formatDay(job.startsAt) : "Not set",
@@ -506,16 +525,14 @@ export function JobDetail({
       <div className="adm-split">
         <ContactCard page={page} />
         <div className="adm-split__main">
-          {editing && page.contacts ? (
+          {editing && !archived && page.contacts ? (
             <EditJob
-              key={job.updatedAt}
+              key={fresh}
               token={token}
               job={job}
               contacts={page.contacts}
-              onDone={() => {
-                setEditing(false);
-                focusScreenHeading();
-              }}
+              onReload={() => setFresh((n) => n + 1)}
+              onDone={() => closeAndFocus(() => setEditing(false), "edit-job")}
             />
           ) : null}
 
@@ -571,13 +588,13 @@ export function JobDetail({
               </p>
               {can.openRequest ? (
                 <div className="admin-actions">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onOpenRequest(request._id)}
+                  <ScreenLink
+                    className="admin-linkish"
+                    to={{ name: "request", id: request._id }}
+                    onOpen={() => onOpenRequest(request._id)}
                   >
                     Open request
-                  </Button>
+                  </ScreenLink>
                 </div>
               ) : null}
             </section>
@@ -607,6 +624,15 @@ export function JobDetail({
       </div>
     </>
   );
+}
+
+/** An archived job: it can be read, and nothing on it can be changed. */
+function readOnly(page: Page): Page {
+  return {
+    ...page,
+    can: { ...page.can, edit: false, assign: false, bill: false },
+    crew: page.crew.map((row) => ({ ...row, movable: false })),
+  };
 }
 
 /** The side panel: who to call on site. */
@@ -988,11 +1014,11 @@ function QuotesSection({
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {quotes.map((quote) => (
-            <button
+            <ScreenLink
               key={quote._id}
-              type="button"
+              to={{ name: "quote", id: quote._id }}
               className="admin-row"
-              onClick={() => onOpenQuote(quote._id)}
+              onOpen={() => onOpenQuote(quote._id)}
             >
               <span className="admin-row__id">{quote.number}</span>
               <span className="admin-row__main">
@@ -1006,7 +1032,7 @@ function QuotesSection({
                 ) : null}
               </span>
               <StatusMark status={quoteStanding(quote, now)} />
-            </button>
+            </ScreenLink>
           ))}
         </div>
       )}
@@ -1069,11 +1095,11 @@ function InvoicesSection({
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {invoices.map((invoice) => (
-            <button
+            <ScreenLink
               key={invoice._id}
-              type="button"
+              to={{ name: "invoice", id: invoice._id }}
               className="admin-row"
-              onClick={() => onOpenInvoice(invoice._id)}
+              onOpen={() => onOpenInvoice(invoice._id)}
             >
               <span className="admin-row__id">{invoice.number}</span>
               <span className="admin-row__main">
@@ -1087,7 +1113,7 @@ function InvoicesSection({
                 ) : null}
               </span>
               <StatusMark status={invoiceStanding(invoice, now)} />
-            </button>
+            </ScreenLink>
           ))}
         </div>
       )}
@@ -1161,14 +1187,14 @@ function SlipsSection({
         <div className="admin-list admin-list--slips">
           {slips.map((slip) =>
             canOpen ? (
-              <button
+              <ScreenLink
                 key={slip._id}
-                type="button"
+                to={{ name: "slip", id: slip._id }}
                 className="admin-row"
-                onClick={() => onOpenSlip(slip._id)}
+                onOpen={() => onOpenSlip(slip._id)}
               >
                 {row(slip)}
-              </button>
+              </ScreenLink>
             ) : (
               <div key={slip._id} className="admin-row">
                 {row(slip)}
@@ -1212,39 +1238,53 @@ function FailureNote({ text }: { text: string }) {
 
 /* ----------------------------------------------------------------- edit --- */
 
+/** What the edit form holds for a job as it is saved now. */
+const jobForm = (job: Doc<"jobs">) => ({
+  title: job.title,
+  scope: job.scope ?? "",
+  status: job.status as string,
+  managerId: (job.managerId ?? "") as string,
+  primaryContactId: (job.primaryContactId ?? "") as string,
+  siteAddress: job.siteAddress ?? "",
+  startsAt: job.startsAt ? toDateInputValue(job.startsAt) : "",
+  dueAt: job.dueAt ? toDateInputValue(job.dueAt) : "",
+});
+
 function EditJob({
   token,
   job,
   contacts,
+  onReload,
   onDone,
 }: {
   token: string;
   job: Doc<"jobs">;
   contacts: { _id: Id<"contacts">; name: string }[];
+  /** Starts the form over with what is saved now. */
+  onReload: () => void;
   onDone: () => void;
 }) {
   const managers = useQuery(api.jobs.managerOptions, { token });
   const update = useMutation(api.jobs.update);
-  const [initial] = useState({
-    title: job.title,
-    scope: job.scope ?? "",
-    status: job.status as string,
-    managerId: (job.managerId ?? "") as string,
-    primaryContactId: (job.primaryContactId ?? "") as string,
-    siteAddress: job.siteAddress ?? "",
-    startsAt: job.startsAt ? toDateInputValue(job.startsAt) : "",
-    dueAt: job.dueAt ? toDateInputValue(job.dueAt) : "",
-  });
+  const [initial] = useState(() => jobForm(job));
   const [form, setForm] = useState(initial);
   const { busy, error, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();
+  // Somebody else saved the job while this form was open.
+  const now = jobForm(job);
+  const elsewhere =
+    !busy &&
+    (Object.keys(now) as (keyof typeof now)[]).some(
+      (key) => now[key] !== initial[key],
+    );
 
   // A date is checked once it is changed. One saved before the rules existed
   // is left alone and not sent, so it cannot block saving the rest of the job.
-  const startsChanged = form.startsAt !== initial.startsAt;
-  const dueChanged = form.dueAt !== initial.dueAt;
+  const changed = (key: keyof typeof form) => form[key] !== initial[key];
+  const startsChanged = changed("startsAt");
+  const dueChanged = changed("dueAt");
   const startsProblem = startsChanged ? dayProblem(form.startsAt) : null;
   const dueProblem =
     startsChanged || dueChanged
@@ -1279,15 +1319,18 @@ function EditJob({
       await update({
         token,
         id: job._id,
-        title: form.title,
-        scope: form.scope,
-        status: form.status as JobStatus,
-        managerId: form.managerId ? (form.managerId as Id<"adminUsers">) : null,
-        primaryContactId: form.primaryContactId
-          ? (form.primaryContactId as Id<"contacts">)
-          : undefined,
-        siteAddress: form.siteAddress,
-        // An empty box clears the date; an untouched one is not sent.
+        // An untouched box is not sent, so it cannot undo what somebody else
+        // saved meanwhile. An empty one clears what was there.
+        ...(changed("title") ? { title: form.title } : {}),
+        ...(changed("scope") ? { scope: form.scope } : {}),
+        ...(changed("status") ? { status: form.status as JobStatus } : {}),
+        ...(changed("managerId")
+          ? { managerId: (form.managerId as Id<"adminUsers">) || null }
+          : {}),
+        ...(changed("primaryContactId") && form.primaryContactId
+          ? { primaryContactId: form.primaryContactId as Id<"contacts"> }
+          : {}),
+        ...(changed("siteAddress") ? { siteAddress: form.siteAddress } : {}),
         ...(startsChanged
           ? { startsAt: fromDateInputValue(form.startsAt) }
           : {}),
@@ -1318,6 +1361,17 @@ function EditJob({
       >
         Edit job
       </h2>
+      <div role="status">
+        {elsewhere ? (
+          <p className="admin-note">
+            This job changed while you were editing it. Saving now changes only
+            the boxes you edited.{" "}
+            <button type="button" className="admin-linkish" onClick={onReload}>
+              Drop my edits and show the new details
+            </button>
+          </p>
+        ) : null}
+      </div>
       <div className="admin-grid-2">
         <Input
           id="job-title"

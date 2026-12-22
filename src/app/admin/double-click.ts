@@ -8,11 +8,13 @@ const GAP_MS = 1000;
 const DRIFT_PX = 8;
 
 const buttonAt = (event: MouseEvent) =>
-  event.target instanceof Element ? event.target.closest("button") : null;
+  event.target instanceof Element
+    ? event.target.closest("button, a[href]")
+    : null;
 
 /**
- * Drops the second click of a double click when a different button has slid
- * under the pointer. "Make invoice" opens the invoice, whose "Make packing
+ * Drops the second click of a double click when a different button or link has
+ * slid under the pointer. "Make invoice" opens the invoice, whose "Make packing
  * slip" sits in the same spot, so one double click would press both. Pressing
  * the same button twice is left to that button; `useWork` covers the screens
  * that use it. A button that only opens something is let through: pressing it

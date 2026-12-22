@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { shopWeekStart } from "../../../convex/lib/timesheet";
+import { hrefOf, type View, viewIn } from "./links";
+
+beforeEach(() => window.history.replaceState(null, "", "/admin"));
+
+const search = (view: View) => new URL(hrefOf(view), "https://x.test").search;
+
+describe("a link to a screen", () => {
+  test.each<View>([
+    { name: "jobs" },
+    { name: "invoices", show: "overdue" },
+    { name: "quote", id: "q1" as Id<"shopQuotes"> },
+    {
+      name: "time",
+      id: "eli" as Id<"adminUsers">,
+      week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
+    },
+  ])("opens the same screen again: $name", (view) => {
+    expect(viewIn(search(view))).toEqual(view);
+  });
+
+  test("keeps the access key of a preview, and drops the last screen's parts", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin?key=abc&screen=time&id=eli&week=2027-03-15",
+    );
+    const link = new URL(hrefOf({ name: "jobs" }), "https://x.test");
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      key: "abc",
+      screen: "jobs",
+    });
+  });
+
+  test("any day of a week finds that week", () => {
+    expect(viewIn("?screen=time&week=2027-03-18")).toEqual(
+      viewIn("?screen=time&week=2027-03-15"),
+    );
+  });
+
+  test.each(["", "?screen=nope", "?screen=job", "?screen=job&id="])(
+    "one that names no screen opens none: %s",
+    (bad) => {
+      expect(viewIn(bad)).toBeNull();
+    },
+  );
+
+  test("a week that is not a date is left out", () => {
+    expect(viewIn("?screen=time&week=soon")).toEqual({ name: "time" });
+  });
+});

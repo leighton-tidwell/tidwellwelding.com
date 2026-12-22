@@ -24,14 +24,17 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { useFocusOnOpen } from "./focus";
+import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import {
   Dotted,
   Email,
   EmptyState,
+  FilterChips,
   LoadingState,
   Money,
+  NothingShown,
   PageHeader,
   StatusMark,
   TitleBlock,
@@ -44,13 +47,21 @@ import { useWork } from "./use-work";
 export function CustomerList({
   token,
   canAdd,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
   canAdd: boolean;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
+  const live = (customers ?? []).filter((c) => c.status !== "archived");
+  const archived = (customers ?? []).filter((c) => c.status === "archived");
+  const shown = show === "archived" ? archived : live;
 
   return (
     <>
@@ -59,7 +70,7 @@ export function CustomerList({
         meta={
           customers === undefined || customers.length === 0
             ? "Everyone the shop works for."
-            : `${customers.length} saved`
+            : `${live.length} saved`
         }
       />
 
@@ -74,37 +85,57 @@ export function CustomerList({
                 : "Customers appear here once someone with edit access adds them."}
             </EmptyState>
           ) : (
-            <div className="admin-list">
-              {customers.map((customer) => (
-                <button
-                  key={customer._id}
-                  type="button"
-                  className="admin-row"
-                  onClick={() => onOpen(customer._id)}
-                >
-                  <span className="admin-row__avatar" aria-hidden="true">
-                    {monogram(customer.name)}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">{customer.name}</span>
-                    <span className="admin-row__meta">
-                      {[
-                        customer.kind === "individual"
-                          ? "Individual"
-                          : customer.contactName,
-                        customer.phone && formatPhone(customer.phone),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "No contact details"}
+            <>
+              {archived.length > 0 || show !== "" ? (
+                <FilterChips
+                  label="Filter customers"
+                  value={show}
+                  onChange={onShow}
+                  options={[
+                    { value: "", label: "All", count: live.length },
+                    {
+                      value: "archived",
+                      label: "Archived",
+                      count: archived.length,
+                    },
+                  ]}
+                />
+              ) : null}
+              {shown.length === 0 ? (
+                <NothingShown what="customers" show={show} onShow={onShow} />
+              ) : null}
+              <div className="admin-list">
+                {shown.map((customer) => (
+                  <ScreenLink
+                    key={customer._id}
+                    to={{ name: "customer", id: customer._id }}
+                    className="admin-row"
+                    onOpen={() => onOpen(customer._id)}
+                  >
+                    <span className="admin-row__avatar" aria-hidden="true">
+                      {monogram(customer.name)}
                     </span>
-                  </span>
-                  {customer.status === "archived" ? (
-                    <StatusMark status="archived" />
-                  ) : null}
-                  <Icon name="chevron-right" className="admin-row__chev" />
-                </button>
-              ))}
-            </div>
+                    <span className="admin-row__main">
+                      <span className="admin-row__title">{customer.name}</span>
+                      <span className="admin-row__meta">
+                        {[
+                          customer.kind === "individual"
+                            ? "Individual"
+                            : customer.contactName,
+                          customer.phone && formatPhone(customer.phone),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "No contact details"}
+                      </span>
+                    </span>
+                    {customer.status === "archived" ? (
+                      <StatusMark status="archived" />
+                    ) : null}
+                    <Icon name="chevron-right" className="admin-row__chev" />
+                  </ScreenLink>
+                ))}
+              </div>
+            </>
           )}
         </div>
         {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
@@ -213,7 +244,11 @@ export function CustomerDetail({
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
-  const back = { label: "All customers", onClick: onBack };
+  const back = {
+    label: "All customers",
+    to: { name: "customers" as const },
+    onOpen: onBack,
+  };
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null)
     return (
@@ -253,6 +288,7 @@ export function CustomerDetail({
                 {JOB_STATUS_LABELS[job.status]}
               </span>
             ),
+            to: { name: "job", id: job._id },
             open: () => onOpenJob(job._id),
           }))}
         />
@@ -270,6 +306,7 @@ export function CustomerDetail({
             meta: `Issued ${formatDay(quote.issuedAt)}`,
             cents: quote.amounts?.totalCents,
             end: <StatusMark status={quoteStanding(quote, now)} />,
+            to: { name: "quote", id: quote._id },
             open: () => onOpenQuote(quote._id),
           }))}
         />
@@ -287,6 +324,7 @@ export function CustomerDetail({
             meta: `Issued ${formatDay(invoice.issuedAt)}`,
             cents: invoice.amounts?.balanceCents,
             end: <StatusMark status={invoiceStanding(invoice, now)} />,
+            to: { name: "invoice", id: invoice._id },
             open: () => onOpenInvoice(invoice._id),
           }))}
         />
@@ -303,6 +341,7 @@ export function CustomerDetail({
             number: slip.number,
             meta: `Shipped ${formatDay(slip.shippedAt)}${slip.invoiced ? " · Invoiced" : ""}`,
             end: <Icon name="chevron-right" className="admin-row__chev" />,
+            to: { name: "slip", id: slip._id },
             open: () => onOpenSlip(slip._id),
           }))}
         />
@@ -416,6 +455,7 @@ function Records({
     meta?: string;
     cents?: number;
     end: ReactNode;
+    to: View;
     open: () => void;
   }[];
 }) {
@@ -431,11 +471,11 @@ function Records({
           className={`admin-list admin-list--${kind}${kind === "invoices" ? " admin-list--inset" : ""}`}
         >
           {rows.map((row) => (
-            <button
+            <ScreenLink
               key={row.key}
-              type="button"
+              to={row.to}
               className="admin-row"
-              onClick={row.open}
+              onOpen={row.open}
             >
               <span className="admin-row__id">{row.number}</span>
               <span className="admin-row__main">
@@ -452,7 +492,7 @@ function Records({
                 </span>
               ) : null}
               {row.end}
-            </button>
+            </ScreenLink>
           ))}
         </div>
       )}
@@ -665,10 +705,12 @@ function ContactsCard({
                   token={token}
                   customer={customer}
                   contact={contact}
-                  onDone={() => {
-                    setEditing(null);
-                    heading.current?.focus();
-                  }}
+                  onDone={() =>
+                    closeAndFocus(
+                      () => setEditing(null),
+                      `contact-${contact._id}`,
+                    )
+                  }
                 />
               </li>
             ) : (
@@ -780,7 +822,7 @@ function ContactRow({
         {!contact.active ? <StatusMark status="inactive" /> : null}
       </span>
       {canEdit ? (
-        <span className="admin-row__actions">
+        <span className="admin-row__actions" id={`contact-${contact._id}`}>
           <Button
             variant="quiet"
             size="sm"

@@ -4,11 +4,14 @@ import { useEffect, useRef } from "react";
 import { Button, Icon } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
+import { RecordForms, RecordHeader } from "./archive";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
-import { Email, PageHeader, StatusMark, TitleBlock } from "./shell";
+import { ScreenLink } from "./links";
+import { Email, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -86,6 +89,7 @@ export type RequestDetailData = {
   estimate: QuoteEstimate | null;
   slot: string;
   status: string;
+  archived: boolean;
   createdAt: number;
   customer: RequestCustomerLink | null;
   quote: RequestQuoteLink | null;
@@ -194,15 +198,18 @@ function WorkCard({
             ) : actions === undefined ? (
               request.customer.name
             ) : (
-              <button
-                type="button"
+              <ScreenLink
                 className="admin-linkish"
-                onClick={() =>
+                to={{
+                  name: "customer",
+                  id: request.customer._id as Id<"customers">,
+                }}
+                onOpen={() =>
                   actions.onOpenCustomer(request.customer?._id ?? "")
                 }
               >
                 {request.customer.name}
-              </button>
+              </ScreenLink>
             )}
           </span>
         </div>
@@ -214,13 +221,16 @@ function WorkCard({
             ) : actions === undefined ? (
               request.quote.number
             ) : (
-              <button
-                type="button"
+              <ScreenLink
                 className="admin-linkish"
-                onClick={() => actions.onOpenQuote(request.quote?._id ?? "")}
+                to={{
+                  name: "quote",
+                  id: request.quote._id as Id<"shopQuotes">,
+                }}
+                onOpen={() => actions.onOpenQuote(request.quote?._id ?? "")}
               >
                 {request.quote.number}
-              </button>
+              </ScreenLink>
             )}
           </span>
         </div>
@@ -248,9 +258,14 @@ function WorkCard({
             <Button
               variant={request.customer === null ? "secondary" : "primary"}
               size="sm"
-              disabled={request.customer === null}
+              ariaDisabled={request.customer === null}
+              ariaDescribedBy={
+                request.customer === null ? "quote-needs" : undefined
+              }
               ariaBusy={busy}
-              onClick={unlessBusy(onCreateQuote)}
+              onClick={unlessBusy(
+                request.customer === null ? undefined : onCreateQuote,
+              )}
             >
               <Icon name="file-text" /> Make quote
             </Button>
@@ -259,7 +274,7 @@ function WorkCard({
       ) : null}
 
       {request.customer === null && conflict === null && onCreateQuote ? (
-        <p className="admin-note">
+        <p className="admin-note" id="quote-needs">
           A quote needs somebody to send it to, so save the customer first. The
           estimate&rsquo;s tasks and hours come across as hourly lines for you
           to check.
@@ -317,10 +332,16 @@ function NameConflict({
 }
 
 export default function RequestDetail({
+  token,
+  id,
+  canArchive,
   request,
   onBack,
   actions,
 }: {
+  token: string;
+  id: Id<"quoteRequests">;
+  canArchive: boolean;
   request: RequestDetailData;
   onBack: () => void;
   actions?: RequestActions;
@@ -334,8 +355,18 @@ export default function RequestDetail({
 
   return (
     <>
-      <PageHeader
-        back={{ label: "All quote requests", onClick: onBack }}
+      <RecordHeader
+        token={token}
+        record={{ kind: "request", id }}
+        noun="request"
+        archived={request.archived}
+        canArchive={canArchive}
+        status={<StatusMark status={request.status} />}
+        back={{
+          label: "All quote requests",
+          to: { name: "requests" },
+          onOpen: onBack,
+        }}
         title={request.requestId}
         meta={`${request.job.type} · ${request.name}`}
       />
@@ -362,7 +393,6 @@ export default function RequestDetail({
               minute: "2-digit",
             })}`,
           },
-          { label: "Status", value: <StatusMark status={request.status} /> },
         ]}
       />
 
@@ -507,7 +537,9 @@ export default function RequestDetail({
             ) : null}
           </div>
         </div>
-        <WorkCard request={request} actions={actions} />
+        <RecordForms archived={request.archived}>
+          <WorkCard request={request} actions={actions} />
+        </RecordForms>
       </div>
     </>
   );

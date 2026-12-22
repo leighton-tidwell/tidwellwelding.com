@@ -56,9 +56,9 @@ test("a quote's line in the list gives its last day first, then the job", () => 
       { ...DOC, _id: "q2", number: "TSWS-Q-2", jobTitle: null },
     ],
   };
-  render(<QuoteList token="t" onOpen={nothing} />);
+  render(<QuoteList token="t" show="" onShow={nothing} onOpen={nothing} />);
   const line = (number: string) =>
-    screen.getByRole("button", { name: new RegExp(number) }).textContent;
+    screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-Q-1")).toMatch(/Valid until Jan 8, 2027.*Gate/);
   expect(line("TSWS-Q-2")).not.toMatch(/null|No job/);
 });
@@ -71,9 +71,9 @@ test("an invoice's line in the list says which job it is for, or that it has non
     ],
     "customers:list": [],
   };
-  render(<InvoiceList token="t" onOpen={nothing} />);
+  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
   const line = (number: string) =>
-    within(screen.getByRole("button", { name: new RegExp(number) }));
+    within(screen.getByRole("link", { name: new RegExp(number) }));
   expect(line("TSWS-1").getByText("Gate")).toBeInTheDocument();
   expect(line("TSWS-2").getByText("No job")).toBeInTheDocument();
 });
@@ -85,6 +85,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
       <InvoiceEditor
         token="t"
         id={"d1" as Id<"invoices">}
+        canArchive
         onBack={nothing}
         onOpenQuote={nothing}
         onOpenSlip={nothing}
@@ -106,6 +107,7 @@ test("a quote's notes are not called work performed, and its phone reads as prin
     <QuoteEditor
       token="t"
       id={"d1" as Id<"shopQuotes">}
+      canArchive
       onBack={nothing}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
@@ -131,6 +133,7 @@ test("Edit job sits in the page header beside the status", () => {
     <JobDetail
       token="t"
       id={"j1" as Id<"jobs">}
+      canArchive
       onBack={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
@@ -164,6 +167,14 @@ test("a customer's phone reads as printed in the list", () => {
       },
     ],
   };
-  render(<CustomerList token="t" canAdd={false} onOpen={nothing} />);
+  render(
+    <CustomerList
+      token="t"
+      canAdd={false}
+      show=""
+      onShow={nothing}
+      onOpen={nothing}
+    />,
+  );
   expect(screen.getByText(/\(817\) 555-0142/)).toBeInTheDocument();
 });

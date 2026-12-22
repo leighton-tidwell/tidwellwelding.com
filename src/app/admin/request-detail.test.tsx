@@ -1,11 +1,32 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Id } from "../../../convex/_generated/dataModel";
 import RequestDetail, {
   formatFileSize,
   type RequestActions,
   type RequestDetailData,
 } from "./request-detail";
+
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+
+/** The request, for someone who may put it away. */
+function Detail(
+  props: Pick<
+    ComponentProps<typeof RequestDetail>,
+    "request" | "onBack" | "actions"
+  >,
+) {
+  return (
+    <RequestDetail
+      token="t"
+      id={"r1" as Id<"quoteRequests">}
+      canArchive
+      {...props}
+    />
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -24,6 +45,7 @@ const BASE: RequestDetailData = {
   estimate: null,
   slot: "Thursday morning",
   status: "new",
+  archived: false,
   createdAt: Date.UTC(2026, 9, 14, 15, 0),
   customer: null,
   quote: null,
@@ -35,7 +57,7 @@ function quote(overrides: Partial<RequestDetailData> = {}): RequestDetailData {
 
 describe("RequestDetail — a quote with nothing attached", () => {
   test("renders without error and says plainly that no files came in", () => {
-    render(<RequestDetail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} onBack={() => {}} />);
 
     expect(screen.getByText("Q-2026-101")).toBeInTheDocument();
     expect(
@@ -49,7 +71,7 @@ describe("RequestDetail — a quote with nothing attached", () => {
 
   test("a pre-#17 quote explains where its listed photos went", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote({ job: { ...BASE.job, photoNames: ["gate.jpg"] } })}
         onBack={() => {}}
       />,
@@ -64,14 +86,14 @@ describe("RequestDetail — a quote with nothing attached", () => {
   });
 
   test("a quote with no AI draft says so instead of showing an empty estimate", () => {
-    render(<RequestDetail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} onBack={() => {}} />);
     expect(screen.getByText(/no ai draft was saved/i)).toBeInTheDocument();
   });
 });
 
 describe("RequestDetail — the job and the contact", () => {
   test("shows the customer's own description and the callback slot", () => {
-    render(<RequestDetail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} onBack={() => {}} />);
 
     expect(
       screen.getByText("Ranch gate, 16 ft, with a walk-through"),
@@ -81,7 +103,7 @@ describe("RequestDetail — the job and the contact", () => {
 
   test("only the job details that were filled in get a row", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote({
           job: { ...BASE.job, material: "A36", thickness: "   " },
         })}
@@ -95,9 +117,7 @@ describe("RequestDetail — the job and the contact", () => {
   });
 
   test("the phone number is a tap-to-call link, and email only appears when given", () => {
-    const { rerender } = render(
-      <RequestDetail request={quote()} onBack={() => {}} />,
-    );
+    const { rerender } = render(<Detail request={quote()} onBack={() => {}} />);
 
     expect(screen.getByRole("link", { name: /call/i })).toHaveAttribute(
       "href",
@@ -108,7 +128,7 @@ describe("RequestDetail — the job and the contact", () => {
     ).not.toBeInTheDocument();
 
     rerender(
-      <RequestDetail
+      <Detail
         request={quote({ email: "m@serrano.example" })}
         onBack={() => {}}
       />,
@@ -122,7 +142,7 @@ describe("RequestDetail — the job and the contact", () => {
 
 test("company and phone each have their own label, with the phone as it prints", () => {
   render(
-    <RequestDetail
+    <Detail
       request={quote({ company: "Example Mill", phone: "8175550142" })}
       onBack={() => {}}
     />,
@@ -135,7 +155,7 @@ test("company and phone each have their own label, with the phone as it prints",
 describe("RequestDetail — the draft estimate", () => {
   test("shows the dollar range, hours and confidence", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote({
           estimate: {
             title: "16 ft ranch gate",
@@ -184,9 +204,7 @@ describe("RequestDetail — attachments", () => {
   ];
 
   test("every upload gets its own download control", () => {
-    render(
-      <RequestDetail request={quote({ files: FILES })} onBack={() => {}} />,
-    );
+    render(<Detail request={quote({ files: FILES })} onBack={() => {}} />);
 
     for (const file of FILES) {
       expect(
@@ -199,7 +217,7 @@ describe("RequestDetail — attachments", () => {
 
   test("a file whose blob is gone says so instead of offering a dead link", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote({ files: [{ ...FILES[0]!, url: null }] })}
         onBack={() => {}}
       />,
@@ -237,9 +255,7 @@ describe("RequestDetail — turning a request into work", () => {
 
   test("an unlinked quote offers the customer step and holds the quote back", async () => {
     const acts = actions();
-    render(
-      <RequestDetail request={quote()} onBack={() => {}} actions={acts} />,
-    );
+    render(<Detail request={quote()} onBack={() => {}} actions={acts} />);
     const user = userEvent.setup();
 
     expect(screen.getByText("Not saved yet")).toBeInTheDocument();
@@ -249,7 +265,7 @@ describe("RequestDetail — turning a request into work", () => {
     const quoteButton = screen.getByRole("button", {
       name: /make quote/i,
     });
-    expect(quoteButton).toBeDisabled();
+    expect(quoteButton).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByRole("button", { name: /save as customer/i }));
     expect(acts.onCreateCustomer).toHaveBeenCalledTimes(1);
@@ -258,7 +274,7 @@ describe("RequestDetail — turning a request into work", () => {
 
   test("someone whose role may not quote or save customers is offered neither", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote()}
         onBack={() => {}}
         actions={actions({
@@ -276,7 +292,7 @@ describe("RequestDetail — turning a request into work", () => {
   test("a saved customer unlocks the quote step", async () => {
     const acts = actions();
     render(
-      <RequestDetail
+      <Detail
         request={quote({ customer: { _id: "c1", name: "Serrano Builds" } })}
         onBack={() => {}}
         actions={acts}
@@ -296,7 +312,7 @@ describe("RequestDetail — turning a request into work", () => {
   test("once both exist, the names link through instead of offering the steps again", async () => {
     const acts = actions();
     render(
-      <RequestDetail
+      <Detail
         request={quote({
           customer: { _id: "c1", name: "Serrano Builds" },
           quote: { _id: "q1", number: "TSWS-Q-101426", status: "draft" },
@@ -311,16 +327,16 @@ describe("RequestDetail — turning a request into work", () => {
       screen.queryByRole("button", { name: /make quote/i }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Serrano Builds" }));
+    await user.click(screen.getByRole("link", { name: "Serrano Builds" }));
     expect(acts.onOpenCustomer).toHaveBeenCalledWith("c1");
-    await user.click(screen.getByRole("button", { name: "TSWS-Q-101426" }));
+    await user.click(screen.getByRole("link", { name: "TSWS-Q-101426" }));
     expect(acts.onOpenQuote).toHaveBeenCalledWith("q1");
   });
 
   test("a name already in the book asks which it is rather than choosing", async () => {
     const acts = actions();
     render(
-      <RequestDetail
+      <Detail
         request={quote()}
         onBack={() => {}}
         actions={{
@@ -347,7 +363,7 @@ describe("RequestDetail — turning a request into work", () => {
   test("while one is running the buttons do nothing but keep the focus, and a failure is said out loud", async () => {
     const acts = actions();
     render(
-      <RequestDetail
+      <Detail
         request={quote()}
         onBack={() => {}}
         actions={{ ...acts, busy: true, error: "Could not save that." }}
@@ -364,7 +380,7 @@ describe("RequestDetail — turning a request into work", () => {
 
   test("with no handlers wired the card still reports what the quote became", () => {
     render(
-      <RequestDetail
+      <Detail
         request={quote({
           customer: { _id: "c1", name: "Serrano Builds" },
           quote: { _id: "q1", number: "TSWS-Q-101426", status: "draft" },

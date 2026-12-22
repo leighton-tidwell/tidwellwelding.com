@@ -1,0 +1,89 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { JobDetail } from "./jobs";
+
+const h = vi.hoisted(() => ({
+  data: {} as Record<string, unknown>,
+  sent: [] as unknown[],
+}));
+vi.mock("convex/react", () => ({
+  useQuery: (fn: FunctionReference<"query">) => h.data[getFunctionName(fn)],
+  useMutation: () => async (args: unknown) => void h.sent.push(args),
+  useAction: () => async () => {},
+}));
+afterEach(cleanup);
+
+const nothing = () => {};
+const jobIs = (over: object) => {
+  h.data = {
+    "jobs:get": {
+      job: {
+        _id: "j1",
+        number: "TSWS-J-1",
+        title: "Gate",
+        status: "lead",
+        siteAddress: "1 Mill Rd",
+        ...over,
+      },
+      can: { edit: true },
+      contact: null,
+      contacts: [],
+      crew: [],
+      pastCrew: [],
+      contactHistory: [],
+      packingSlips: [],
+    },
+  };
+};
+const detail = () => (
+  <JobDetail
+    token="t"
+    id={"j1" as Id<"jobs">}
+    canArchive={false}
+    onBack={nothing}
+    onOpenInvoice={nothing}
+    onOpenSlip={nothing}
+    onOpenRequest={nothing}
+    onOpenQuote={nothing}
+    onOpenCustomer={nothing}
+  />
+);
+
+beforeEach(() => {
+  h.sent = [];
+  jobIs({});
+});
+
+test("saving sends only the edited boxes, so it can't undo what someone else saved", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  const title = screen.getByLabelText(/^Title/);
+  await user.type(title, " two");
+  expect(screen.queryByText(/changed while you were editing/)).toBeNull();
+
+  jobIs({ siteAddress: "9 New Rd" });
+  rerender(detail());
+  expect(
+    screen.getByText(/changed while you were editing/).parentElement,
+  ).toHaveRole("status");
+  expect(title).toHaveValue("Gate two");
+  await user.click(screen.getByRole("button", { name: "Save job" }));
+  expect(h.sent).toEqual([{ token: "t", id: "j1", title: "Gate two" }]);
+});
+
+test("dropping the edits starts over with the new details", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(detail());
+  await user.click(screen.getByRole("button", { name: "Edit job" }));
+  await user.type(screen.getByLabelText(/^Title/), " two");
+  jobIs({ siteAddress: "9 New Rd" });
+  rerender(detail());
+  await user.click(screen.getByRole("button", { name: /^Drop my edits/ }));
+  expect(screen.getByLabelText(/^Title/)).toHaveValue("Gate");
+  expect(screen.getByLabelText("Site address")).toHaveValue("9 New Rd");
+});

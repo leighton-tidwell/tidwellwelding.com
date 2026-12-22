@@ -20,7 +20,9 @@ afterEach(cleanup);
 test("a new company without its names is not sent, and each box says what it needs", async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn();
-  render(<CustomerList token="t" canAdd onOpen={onOpen} />);
+  render(
+    <CustomerList token="t" canAdd show="" onShow={() => {}} onOpen={onOpen} />,
+  );
   const save = screen.getByRole("button", { name: "Save customer" });
   const company = screen.getByLabelText(/^Company name/);
   await user.type(screen.getByLabelText(/^Phone/), "8175550140");

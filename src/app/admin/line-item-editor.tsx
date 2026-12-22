@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input, Select } from "@/components/ds";
 import {
   formatMoney,
@@ -100,7 +100,10 @@ export default function LineItemEditor({
 }: LineItemEditorProps) {
   const addButton = useRef<HTMLSpanElement>(null);
 
-  const remove = (key: string) => {
+  const [said, setSaid] = useState("");
+
+  const remove = (key: string, number: number) => {
+    setSaid(`Line ${number} removed.`);
     onChange((now) =>
       now.length > 1 ? now.filter((line) => line.key !== key) : now,
     );
@@ -197,15 +200,16 @@ export default function LineItemEditor({
               <span className="admin-line-amount">
                 {amount === null ? "—" : formatMoney(amount)}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={lines.length <= 1}
-                onClick={() => remove(line.key)}
-                ariaLabel={`Remove line ${index + 1}`}
-              >
-                <Icon name="x" /> Remove
-              </Button>
+              {lines.length > 1 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => remove(line.key, index + 1)}
+                  ariaLabel={`Remove line ${index + 1}`}
+                >
+                  <Icon name="x" /> Remove
+                </Button>
+              ) : null}
             </div>
           </div>
         );
@@ -214,11 +218,17 @@ export default function LineItemEditor({
       <span ref={addButton}>
         <Button
           variant="secondary"
-          onClick={() => onChange((now) => [...now, emptyLine(newLineKey())])}
+          onClick={() => {
+            setSaid("");
+            onChange((now) => [...now, emptyLine(newLineKey())]);
+          }}
         >
           <Icon name="plus" /> Add line
         </Button>
       </span>
+      <p className="admin-sr-only" role="status">
+        {said}
+      </p>
     </div>
   );
 }

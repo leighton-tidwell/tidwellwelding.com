@@ -1,7 +1,13 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { parseMoneyToCents } from "@/lib/invoice-format";
@@ -10,6 +16,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
+import { RecordForms, RecordHeader } from "./archive";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import LineItemEditor, {
@@ -18,8 +25,9 @@ import LineItemEditor, {
   isBlankLine,
   lineProblem,
 } from "./line-item-editor";
+import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
-import { Dotted, Email, Money, PageHeader, TitleBlock } from "./shell";
+import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
@@ -28,6 +36,7 @@ type SavedLine = Doc<"invoices">["lineItems"][number];
 /** What the form reads off a quote or an invoice. */
 export type PricedDocument = {
   number: string;
+  archivedAt?: number;
   lineItems: SavedLine[];
   customerPo?: string;
   notes?: string;
@@ -67,6 +76,8 @@ export default function DocumentEditor({
   token,
   doc,
   noun,
+  record,
+  canArchive,
   back,
   cells,
   origin,
@@ -84,9 +95,11 @@ export default function DocumentEditor({
   token: string;
   doc: PricedDocument;
   noun: "quote" | "invoice";
-  back: { label: string; onClick: () => void };
+  record: ComponentProps<typeof RecordHeader>["record"];
+  canArchive: boolean;
+  back: { label: string; to: View; onOpen: () => void };
   /** The strip under the title. The PO and job cells are added here. */
-  cells: { before: Cells; after: Cells };
+  cells: Cells;
   /** Where it came from: a website request, a quote. */
   origin?: ReactNode;
   date: {
@@ -98,6 +111,8 @@ export default function DocumentEditor({
   };
   status: {
     value: string;
+    /** How it reads beside the title, such as "overdue" for a sent invoice. */
+    mark: ReactNode;
     options: { value: string; label: string }[];
     set: (value: string) => Promise<unknown>;
   };
@@ -118,16 +133,19 @@ export default function DocumentEditor({
   // Each box shows the saved value until somebody types, then holds its own.
   const [lines, setLines] = useState<EditorLine[] | null>(null);
   const [poEdit, setPoEdit] = useState<string | null>(null);
+  const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
   const [notesEdit, setNotesEdit] = useState<string | null>(null);
   const [dateEdit, setDateEdit] = useState<string | null>(null);
   const { saved, markEdited, startSave } = useUnsavedChanges();
   const { busy, error, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
   const [picked, setPicked] = useState<string | null>(null);
+  const pick = useUnsavedChanges();
   const [said, setSaid] = useState("");
   const nextStatus = picked ?? status.value;
 
   const job = doc.job;
+  const archived = doc.archivedAt !== undefined;
   const customerPo = poEdit ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = dateEdit ?? savedDay;
@@ -185,199 +203,225 @@ export default function DocumentEditor({
 
   return (
     <>
-      <PageHeader back={back} title={doc.number} meta={doc.sendTo.name} />
+      <RecordHeader
+        token={token}
+        record={record}
+        noun={noun}
+        archived={archived}
+        canArchive={canArchive}
+        status={status.mark}
+        back={back}
+        title={doc.number}
+        meta={doc.sendTo.name}
+      />
 
       <TitleBlock
         label={`${noun === "quote" ? "Quote" : "Invoice"} particulars`}
         cells={[
-          ...cells.before,
-          { label: "Job #", value: job?.number ?? "—", mono: true },
-          { label: "Customer PO #", value: customerPo.trim() || "—" },
-          ...cells.after,
+          ...cells,
+          { label: "Job #", value: job?.number ?? "None", mono: true },
+          { label: "Customer PO #", value: customerPo.trim() || "None" },
         ]}
       />
 
-      <div className="adm-split adm-split--editor">
-        <div className="adm-split__main">
-          {job ? (
-            <p className="admin-note admin-origin">
-              For job{" "}
-              <LinkOrText onClick={onOpenJob && (() => onOpenJob(job._id))}>
-                {job.title}
-              </LinkOrText>
-            </p>
-          ) : null}
-          {origin}
+      <RecordForms archived={archived}>
+        <div className="adm-split adm-split--editor">
+          <div className="adm-split__main">
+            {job ? (
+              <p className="admin-note admin-origin">
+                For job{" "}
+                <ScreenLink
+                  className="admin-linkish"
+                  to={{ name: "job", id: job._id }}
+                  onOpen={onOpenJob && (() => onOpenJob(job._id))}
+                >
+                  {job.title}
+                </ScreenLink>
+              </p>
+            ) : null}
+            {origin}
 
-          <div className="admin-card">
-            <h2 className="admin-card__title">
-              {noun === "quote" ? "Quote details" : "Invoice details"}
-            </h2>
-            <div className="admin-grid-2">
-              <Input
-                label="Customer PO #"
-                hint="The customer's purchase order number, if they gave one."
-                value={customerPo}
-                onChange={edit(setPoEdit)}
-              />
-              <DateField
-                id={date.id}
-                label={date.label}
-                hint={date.hint}
-                value={day}
-                onChange={edit(setDateEdit)}
-                problem={problem}
+            <div className="admin-card">
+              <h2 className="admin-card__title">
+                {noun === "quote" ? "Quote details" : "Invoice details"}
+              </h2>
+              <div className="admin-grid-2">
+                <Input
+                  label="Customer PO #"
+                  hint="The customer's purchase order number, if they gave one."
+                  value={customerPo}
+                  onChange={edit(setPoEdit)}
+                />
+                <DateField
+                  id={date.id}
+                  label={date.label}
+                  hint={date.hint}
+                  value={day}
+                  onChange={edit(setDateEdit)}
+                  problem={problem}
+                  reveal={dates.attempt}
+                />
+              </div>
+            </div>
+
+            <div className="admin-card">
+              <h2 className="admin-card__title">Work and materials</h2>
+              <LineItemEditor
+                lines={editorLines}
+                laborRate={laborRate ?? null}
+                onChange={(change) => {
+                  setLines((now) =>
+                    change(now ?? toEditorLines(doc.lineItems)),
+                  );
+                  markEdited();
+                }}
                 reveal={dates.attempt}
               />
             </div>
-          </div>
 
-          <div className="admin-card">
-            <h2 className="admin-card__title">Work and materials</h2>
-            <LineItemEditor
-              lines={editorLines}
-              laborRate={laborRate ?? null}
-              onChange={(change) => {
-                setLines((now) => change(now ?? toEditorLines(doc.lineItems)));
-                markEdited();
-              }}
-              reveal={dates.attempt}
-            />
-          </div>
-
-          <div className="admin-card">
-            <h2 className="admin-card__title">Notes</h2>
-            <NotesField
-              label={noun === "quote" ? "Notes" : "Notes / work performed"}
-              box={INVOICE_NOTES}
-              value={notesEdit ?? doc.notes ?? ""}
-              onChange={edit(setNotesEdit)}
-            />
-            {noun === "quote" ? (
-              <p className="admin-note">
-                Prints on the quote only. An invoice made from it starts with
-                empty notes.
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <aside
-          className="adm-split__side adm-stack"
-          aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
-        >
-          <div className="admin-summary">
-            <Select
-              label="Status"
-              options={status.options}
-              value={nextStatus}
-              onChange={(value) => {
-                setSaid("");
-                setPicked(value === status.value ? null : value);
-              }}
-              hint={
-                nextStatus === status.value
-                  ? undefined
-                  : "Not changed yet. Press Update status."
-              }
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              ariaBusy={busy}
-              onClick={async () => {
-                if (nextStatus === status.value) {
-                  setSaid("Pick a different status first.");
-                  return;
-                }
-                const label = status.options.find(
-                  (option) => option.value === nextStatus,
-                )?.label;
-                setSaid("");
-                const done = await run(
-                  () => status.set(nextStatus),
-                  "The status was not changed. Try again.",
-                );
-                if (!done) return;
-                setPicked(null);
-                setSaid(`Status is now ${label}.`);
-              }}
-            >
-              Update status
-            </Button>
-            <p className={said ? "admin-note" : "admin-sr-only"} role="status">
-              {said}
-            </p>
-            <div className="admin-totals">
-              <TotalRow label="Subtotal" cents={totals.subtotalCents} />
-              <TotalRow
-                label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
-                cents={totals.taxCents}
+            <div className="admin-card">
+              <h2 className="admin-card__title">{notesLabel}</h2>
+              <NotesField
+                label={notesLabel}
+                box={INVOICE_NOTES}
+                value={notesEdit ?? doc.notes ?? ""}
+                onChange={edit(setNotesEdit)}
               />
-              <TotalRow
-                label={totalLabel}
-                cents={totals.balanceCents}
-                balance
-              />
-            </div>
-
-            <div className="admin-actions admin-actions--stack">
-              <DownloadPdfButton
-                before={ready}
-                generate={async () => {
-                  // Save first so the PDF can never disagree with the screen.
-                  await saveForm();
-                  return await generate();
-                }}
-                filename={`${doc.number}.pdf`}
-              />
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  if (ready()) void run(saveForm, notSaved);
-                }}
-              >
-                {saved ? "Saved" : "Save changes"}
-              </Button>
-              {actions.map((action) => (
-                <Button
-                  key={action.label}
-                  variant="secondary"
-                  ariaBusy={busy}
-                  onClick={() => {
-                    if (!ready()) return;
-                    void run(async () => {
-                      if (!saved) await saveForm();
-                      await action.run();
-                    }, `"${action.label}" did not finish. Try again.`);
-                  }}
-                >
-                  <Icon name={action.icon} /> {action.label}
-                </Button>
-              ))}
-              <span role="status" className="admin-sr-only">
-                {saved && !busy ? "All changes are saved" : null}
-              </span>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
+              {noun === "quote" ? (
+                <p className="admin-note">
+                  Prints on the quote only. An invoice made from it starts with
+                  empty notes.
                 </p>
               ) : null}
             </div>
           </div>
 
-          <SendTo
-            noun={noun}
-            sendTo={doc.sendTo}
-            personNote={personNote}
-            onFixPerson={
-              job && onOpenJob ? () => onOpenJob(job._id) : undefined
-            }
-            onFix={onOpenCustomer && (() => onOpenCustomer(doc.customerId))}
-          />
-          {aside}
-        </aside>
-      </div>
+          <aside
+            className="adm-split__side adm-stack"
+            aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
+          >
+            <div className="admin-summary">
+              <Select
+                label="Status"
+                options={status.options}
+                value={nextStatus}
+                onChange={(value) => {
+                  setSaid("");
+                  setPicked(value === status.value ? null : value);
+                  pick.markEdited();
+                  // Back on the saved one, there is nothing to lose.
+                  if (value === status.value) pick.startSave()();
+                }}
+                hint={
+                  nextStatus === status.value
+                    ? undefined
+                    : "Not changed yet. Press Update status."
+                }
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                ariaBusy={busy}
+                onClick={async () => {
+                  if (nextStatus === status.value) {
+                    setSaid("Pick a different status first.");
+                    return;
+                  }
+                  const label = status.options.find(
+                    (option) => option.value === nextStatus,
+                  )?.label;
+                  setSaid("");
+                  const finishPick = pick.startSave();
+                  const done = await run(
+                    () => status.set(nextStatus),
+                    "The status was not changed. Try again.",
+                  );
+                  if (!done) return;
+                  finishPick();
+                  setPicked(null);
+                  setSaid(`Status is now ${label}.`);
+                }}
+              >
+                Update status
+              </Button>
+              <p
+                className={said ? "admin-note" : "admin-sr-only"}
+                role="status"
+              >
+                {said}
+              </p>
+              <div className="admin-totals">
+                <TotalRow label="Subtotal" cents={totals.subtotalCents} />
+                <TotalRow
+                  label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
+                  cents={totals.taxCents}
+                />
+                <TotalRow
+                  label={totalLabel}
+                  cents={totals.balanceCents}
+                  balance
+                />
+              </div>
+
+              <div className="admin-actions admin-actions--stack">
+                <DownloadPdfButton
+                  before={ready}
+                  generate={async () => {
+                    // Save first so the PDF can never disagree with the screen.
+                    await saveForm();
+                    return await generate();
+                  }}
+                  filename={`${doc.number}.pdf`}
+                />
+                <Button
+                  variant="secondary"
+                  ariaBusy={busy}
+                  onClick={() => {
+                    if (ready()) void run(saveForm, notSaved);
+                  }}
+                >
+                  {saved ? "Saved" : "Save changes"}
+                </Button>
+                {actions.map((action) => (
+                  <Button
+                    key={action.label}
+                    variant="secondary"
+                    ariaBusy={busy}
+                    onClick={() => {
+                      if (!ready()) return;
+                      void run(async () => {
+                        if (!saved) await saveForm();
+                        await action.run();
+                      }, `"${action.label}" did not finish. Try again.`);
+                    }}
+                  >
+                    <Icon name={action.icon} /> {action.label}
+                  </Button>
+                ))}
+                <span role="status" className="admin-sr-only">
+                  {busy ? "Working…" : saved ? "All changes are saved" : null}
+                </span>
+                {error ? (
+                  <p className="admin-gate__error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <SendTo
+              noun={noun}
+              sendTo={doc.sendTo}
+              personNote={personNote}
+              job={job?._id}
+              onOpenJob={onOpenJob}
+              customer={doc.customerId}
+              onOpenCustomer={onOpenCustomer}
+            />
+            {aside}
+          </aside>
+        </div>
+      </RecordForms>
 
       <div className="admin-sticky-total">
         <span className="admin-sticky-total__label">{totalLabel}</span>
@@ -415,22 +459,6 @@ function toSavedLines(lines: EditorLine[]): SavedLine[] {
     }));
 }
 
-function LinkOrText({
-  onClick,
-  children,
-}: {
-  onClick?: () => void;
-  children: ReactNode;
-}) {
-  return onClick ? (
-    <button type="button" className="admin-linkish" onClick={onClick}>
-      {children}
-    </button>
-  ) : (
-    children
-  );
-}
-
 function TotalRow({
   label,
   cents,
@@ -460,14 +488,18 @@ function SendTo({
   noun,
   sendTo,
   personNote,
-  onFix,
-  onFixPerson,
+  job,
+  onOpenJob,
+  customer,
+  onOpenCustomer,
 }: {
   noun: string;
   sendTo: Recipient;
   personNote: string;
-  onFixPerson?: () => void;
-  onFix?: () => void;
+  job?: Id<"jobs">;
+  onOpenJob?: (id: Id<"jobs">) => void;
+  customer: Id<"customers">;
+  onOpenCustomer?: (id: Id<"customers">) => void;
 }) {
   const reach = Boolean(sendTo.email || sendTo.phone);
   return (
@@ -497,15 +529,23 @@ function SendTo({
           ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
           : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
       </p>
-      {onFix ? (
-        <button type="button" className="admin-linkish" onClick={onFix}>
+      {onOpenCustomer ? (
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "customer", id: customer }}
+          onOpen={() => onOpenCustomer(customer)}
+        >
           Change it on the customer&rsquo;s page
-        </button>
+        </ScreenLink>
       ) : null}
-      {onFixPerson ? (
-        <button type="button" className="admin-linkish" onClick={onFixPerson}>
+      {job && onOpenJob ? (
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "job", id: job }}
+          onOpen={() => onOpenJob(job)}
+        >
           Change the person on the job
-        </button>
+        </ScreenLink>
       ) : null}
     </section>
   );

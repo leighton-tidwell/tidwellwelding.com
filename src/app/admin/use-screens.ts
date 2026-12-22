@@ -1,48 +1,50 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { recheckQuestions } from "./ask";
+import { hrefOf, type View, viewIn } from "./links";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
-
-export type Screen = { name: string; id?: string; week?: number };
 
 /** What this keeps in each history entry. `adminAt` counts the entries up from
  * the first, so it can tell how far a Back or Forward went. */
-type Entry = { adminView?: unknown; adminViewer?: string; adminAt?: number };
+type Entry = { adminViewer?: string; adminAt?: number };
 
 /** An entry without a count is the page from before the console was opened. */
 const placeOf = (state: Entry | null) => state?.adminAt ?? -1;
 
-export const sameScreen = (a: Screen | null, b: Screen) =>
-  a !== null && a.name === b.name && a.id === b.id && a.week === b.week;
+export const sameScreen = (a: View | null, b: View) =>
+  a !== null && hrefOf(a) === hrefOf(b);
 
 /**
- * Which screen the console shows, with each one in the browser's history. The
- * console is a single page, so without this the browser's Back button leaves
- * for the public site and takes unsaved work with it.
+ * Which screen the console shows, with each one in the address and in the
+ * browser's history. The console is a single page, so without this the
+ * browser's Back button leaves for the public site and takes unsaved work with
+ * it, and no screen could be sent to somebody as a link.
  *
- * `view` is null until a screen is picked: the console then opens on its own
- * first choice. The browser keeps an entry's state through a reload, so a
- * refresh returns to the same screen. Each entry carries the `viewer` who made
- * it, so the next person to sign in on this tab never lands on, or goes Back
- * to, someone else's screen. `moved` is true once the person has gone from one
- * screen to another.
+ * `view` is null when the address names no screen: the console then opens on
+ * its own first choice, and `settle` puts that in the address. Each history
+ * entry carries the `viewer` who made it, so the next person to sign in on this
+ * tab never lands on, or goes Back to, someone else's screen. An entry nobody
+ * made is a link that was opened. `moved` is true once the person has gone
+ * from one screen to another.
  *
- * The saved screen can be out of date (an older release, a changed role), so
- * the caller checks `view` before it shows it. Reads `window`: render it in
- * the browser only.
+ * An address can name anything, so the caller checks `view` before it shows
+ * it. nuqs reads and writes the address, but not through its hooks: they write
+ * history entries of their own, without the count that tells Back from Forward.
+ * Reads `window`: render it in the browser only.
  */
-export function useScreens<View extends Screen>(viewer: string) {
-  const saved = useCallback(
-    (state: Entry | null): View | null =>
-      state?.adminViewer === viewer
-        ? ((state.adminView as View | undefined) ?? null)
-        : null,
-    [viewer],
-  );
+export function useScreens(viewer: string) {
+  const asked = useCallback((): View | null => {
+    const state: Entry | null = window.history.state;
+    const theirs = state?.adminViewer !== undefined;
+    return theirs && state.adminViewer !== viewer
+      ? null
+      : viewIn(window.location.search);
+  }, [viewer]);
   const [{ view, moved }, setScreen] = useState<{
     view: View | null;
     moved: boolean;
-  }>(() => ({ view: saved(window.history.state), moved: false }));
+  }>(() => ({ view: asked(), moved: false }));
   const shown = useRef<View | null>(view);
   /** The history entry of the screen on show. While the question below is
    * open, the browser may be at another one. */
@@ -50,11 +52,14 @@ export function useScreens<View extends Screen>(viewer: string) {
 
   useEffect(() => {
     const state: Entry | null = window.history.state;
-    if (state?.adminAt === undefined) {
-      window.history.replaceState({ ...state, adminAt: 0 }, "");
-    }
-    place.current = placeOf(window.history.state);
-  }, []);
+    const at = state?.adminAt ?? 0;
+    // Marked as theirs from here on, also when it was a link they were sent.
+    window.history.replaceState(
+      { ...state, adminViewer: viewer, adminAt: at },
+      "",
+    );
+    place.current = at;
+  }, [viewer]);
 
   const show = useCallback((next: View | null, at: number) => {
     shown.current = next;
@@ -70,8 +75,9 @@ export function useScreens<View extends Screen>(viewer: string) {
         // Next's router adds its own state to this entry, which is what stops
         // it from reloading the page on Back.
         window.history.pushState(
-          { adminView: next, adminViewer: viewer, adminAt: at },
+          { adminViewer: viewer, adminAt: at },
           "",
+          hrefOf(next),
         );
         show(next, at);
       });
@@ -79,16 +85,40 @@ export function useScreens<View extends Screen>(viewer: string) {
     [show, viewer],
   );
 
+  /** Corrects this entry without adding one: another filter on the same list,
+   * or the screen that opened by itself. Nothing on screen is left by it. */
+  const settle = useCallback(
+    (next: View) => {
+      // While Back is being asked about, the browser is at another entry.
+      if (placeOf(window.history.state) === place.current) {
+        window.history.replaceState(
+          { ...window.history.state, adminViewer: viewer },
+          "",
+          hrefOf(next),
+        );
+      }
+      shown.current = next;
+      setScreen((now) => ({ ...now, view: next }));
+    },
+    [viewer],
+  );
+
   useEffect(() => {
     // Set once they agreed to lose the edits: the next move is that answer.
     let agreed = false;
     const onPop = (event: PopStateEvent) => {
       const at = placeOf(event.state);
-      // They stayed, and the browser is back at the screen it never left.
-      if (at === place.current) return;
+      // The browser is back at the screen it never left: they stayed, or went
+      // Forward again by hand. Then there is nothing left to ask, and a later
+      // Back asks anew.
+      if (at === place.current) {
+        agreed = false;
+        recheckQuestions();
+        return;
+      }
       if (agreed || !hasUnsaved()) {
         agreed = false;
-        show(saved(event.state), at);
+        show(asked(), at);
         return;
       }
       // The browser has already moved, but the screen stays while it asks. So
@@ -107,13 +137,14 @@ export function useScreens<View extends Screen>(viewer: string) {
             const away = place.current - placeOf(window.history.state);
             if (away !== 0) window.history.go(away);
           },
+          stillLeaving: () => placeOf(window.history.state) !== place.current,
         },
       );
     };
     // On the way down, so it runs before Next's own listener.
     window.addEventListener("popstate", onPop, true);
     return () => window.removeEventListener("popstate", onPop, true);
-  }, [show, saved]);
+  }, [show, asked]);
 
-  return { view, moved, go };
+  return { view, moved, go, settle };
 }

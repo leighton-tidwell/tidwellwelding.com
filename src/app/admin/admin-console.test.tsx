@@ -44,6 +44,7 @@ const signedInAs = (token: string) =>
   window.sessionStorage.setItem("tsws_admin_session", token);
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/admin");
   // No permissions, so no section opens and only the shell is on screen.
   server.me = { id: "eli", role: "employee", permissions: [] };
   server.calls = [];
@@ -82,13 +83,96 @@ test("Back from a person returns to the list of people", async () => {
     ],
   };
   render(<AdminConsole />);
-  fireEvent.click(screen.getByRole("button", { name: "People" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Eli Park/ }));
+  fireEvent.click(screen.getByRole("link", { name: "People" }));
+  fireEvent.click(await screen.findByRole("link", { name: /Eli Park/ }));
   expect(await screen.findByRole("heading", { name: "Eli Park" })).toBeTruthy();
 
   window.history.back();
   expect(await screen.findByRole("heading", { name: "People" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Eli Park/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Eli Park/ })).toBeTruthy();
+});
+
+describe("opening a link", () => {
+  const QUOTE = {
+    _creationTime: Date.UTC(2027, 0, 8),
+    customerName: "Example Mill",
+    issuedAt: Date.UTC(2027, 0, 8),
+    validUntil: Date.UTC(2027, 0, 15),
+    status: "draft",
+    standing: "draft",
+    jobTitle: null,
+    totals: { totalCents: 0 },
+    archived: false,
+  };
+  const address = () =>
+    Object.fromEntries(new URLSearchParams(location.search));
+  beforeEach(() => {
+    server.me = {
+      id: "me",
+      role: "owner",
+      permissions: ["financials.read", "users.read"],
+    };
+    server.answers = {
+      "people:list": [],
+      "customers:list": [],
+      "invoices:list": [],
+      "shopQuotes:list": [
+        { ...QUOTE, _id: "q1", number: "TSWS-Q-1" },
+        { ...QUOTE, _id: "q2", number: "TSWS-Q-2", archived: true },
+      ],
+    };
+  });
+
+  test("shows its screen and filter after signing in", async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/admin?screen=quotes&show=archived");
+    server.result = { ok: true, token: "the-token" };
+    render(<AdminConsole />);
+    await userEvent.type(screen.getByLabelText("Email"), "ana@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "a long password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("link", { name: /TSWS-Q-2/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+  });
+
+  test("to a screen this account may not see opens its own first screen", () => {
+    server.me = { id: "me", role: "manager", permissions: ["users.read"] };
+    window.history.replaceState(null, "", "/admin?screen=quote&id=q1");
+    render(<AdminConsole />);
+    expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
+    expect(address()).toEqual({ screen: "people" });
+  });
+
+  test("a filter goes in the address, without another step for Back", async () => {
+    window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");
+    render(<AdminConsole />);
+    const steps = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
+    expect(address()).toEqual({
+      key: "abc",
+      screen: "quotes",
+      show: "archived",
+    });
+    expect(window.history.length).toBe(steps);
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    expect(address()).toEqual({ key: "abc", screen: "quotes" });
+  });
+
+  test("a click with a key held is left to the browser, for a new tab", () => {
+    window.history.replaceState(null, "", "/admin?screen=quotes");
+    render(<AdminConsole />);
+    const link = screen.getByRole("link", { name: "People" });
+    const click = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      metaKey: true,
+    });
+    // jsdom cannot open the tab itself; this only stops it from trying.
+    window.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    act(() => void link.dispatchEvent(click));
+    expect(address()).toEqual({ screen: "quotes" });
+  });
 });
 
 test("Escape on a question over the phone menu leaves the menu open", async () => {
@@ -175,7 +259,10 @@ describe("signing out", () => {
     });
 
     const press = (name: string) =>
-      fireEvent.click(screen.getByRole("button", { name }));
+      fireEvent.click(
+        screen.queryByRole("link", { name }) ??
+          screen.getByRole("button", { name }),
+      );
     const clockOutButton = () =>
       screen.getByRole("button", { name: "Clock out" });
     /** A button keeps the focus while its punch is saved, so it is not off. */
@@ -226,7 +313,7 @@ describe("signing out", () => {
       });
       press("Sign in");
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Time" })).toBeTruthy(),
+        expect(screen.getByRole("link", { name: "Time" })).toBeTruthy(),
       );
       server.result = before;
     };
@@ -367,6 +454,74 @@ describe("signing out", () => {
       );
       press("OK");
       expect(called()).not.toContain("auth:logout");
+    });
+
+    test("a punch that fails with Sign out asked about on Time says to try again", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Sign out");
+      punch.fail(new Error("offline"));
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        "Your time clock change was not saved. Try again.",
+      );
+      press("OK");
+    });
+
+    test("a session that ends by itself drops the question it left open", async () => {
+      const { rerender } = render(<AdminConsole />);
+      holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      server.me = null;
+      rerender(<AdminConsole />);
+      await waitFor(() =>
+        expect(
+          screen.getByRole("heading", { name: "Shop admin" }),
+        ).toHaveFocus(),
+      );
+      expect(question()).toBeNull();
+    });
+
+    test("a second press while a punch is saved says to wait", async () => {
+      render(<AdminConsole />);
+      holdChanges();
+      press("Time");
+      press("Clock out");
+      expect(screen.queryByText(/Your last change is still/)).toBeNull();
+      press("Clock out");
+      expect(
+        screen.getByText(
+          "Your last change is still being saved. Try again after that.",
+        ),
+      ).toBeTruthy();
+    });
+
+    test("picking a job switches nothing until Switch is pressed", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      render(<AdminConsole />);
+      press("Time");
+      press("Switch");
+      const pick = screen.getByLabelText("Switch to");
+      expect(pick).toHaveAccessibleDescription(
+        "You are on that now. Pick another one to switch.",
+      );
+      fireEvent.change(pick, { target: { value: "gate" } });
+      expect(called()).toEqual([]);
+      press("Switch");
+      expect(server.calls).toEqual([
+        {
+          name: "timeClock:switchTo",
+          args: { token: "the-token", kind: "job", jobId: "gate" },
+        },
+      ]);
+      await settled();
     });
 
     test("a punch that changes the buttons moves the focus to what it did", async () => {

@@ -13,12 +13,14 @@ import {
 import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
+import { ScreenLink } from "./links";
 import {
   countOf,
   EmptyState,
   FilterChips,
   LoadingState,
   Money,
+  NothingShown,
   PageHeader,
   Stamp,
   StatStrip,
@@ -74,12 +76,16 @@ function invoiceStats(
 
 export function InvoiceList({
   token,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"invoices">) => void;
 }) {
-  const [status, setStatus] = useState("");
   const invoices = useQuery(api.invoices.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.invoices.create);
@@ -97,12 +103,17 @@ export function InvoiceList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
-  const shown = (invoices ?? []).filter(
-    (invoice) =>
-      status === "" ||
-      invoice.status === status ||
-      invoiceStanding(invoice, now) === status,
-  );
+  const kept = (invoices ?? []).filter((invoice) => !invoice.archived);
+  // Void ones are never money owed, so they show only when asked for.
+  const live = kept.filter((invoice) => invoice.status !== "void");
+  const under = (filter: string) => {
+    if (filter === "") return live;
+    if (filter === "archived") return invoices?.filter((i) => i.archived) ?? [];
+    return kept.filter(
+      (i) => i.status === filter || invoiceStanding(i, now) === filter,
+    );
+  };
+  const shown = under(show);
 
   return (
     <>
@@ -111,12 +122,12 @@ export function InvoiceList({
         meta={
           invoices === undefined || invoices.length === 0
             ? "Every bill the shop sends."
-            : countOf(invoices.length, "invoice")
+            : countOf(live.length, "invoice")
         }
       />
 
       {invoices !== undefined && invoices.length > 0 ? (
-        <StatStrip stats={invoiceStats(invoices, now)} />
+        <StatStrip stats={invoiceStats(live, now)} />
       ) : null}
 
       <div className="adm-split adm-split--list">
@@ -132,35 +143,21 @@ export function InvoiceList({
             <>
               <FilterChips
                 label="Filter invoices by status"
-                value={status}
-                onChange={setStatus}
+                value={show}
+                onChange={onShow}
                 options={[
-                  { value: "", label: "All", count: invoices.length },
-                  ...STATUS_OPTIONS.map((option) => ({
-                    ...option,
-                    count: invoices.filter((i) => i.status === option.value)
-                      .length,
-                  })),
-                  {
-                    value: "overdue",
-                    label: "Overdue",
-                    count: invoices.filter(
-                      (i) => invoiceStanding(i, now) === "overdue",
-                    ).length,
-                  },
-                ]}
+                  { value: "", label: "All" },
+                  ...STATUS_OPTIONS,
+                  { value: "overdue", label: "Overdue" },
+                  { value: "archived", label: "Archived" },
+                ].map((option) => ({
+                  ...option,
+                  count: under(option.value).length,
+                }))}
               />
 
               {shown.length === 0 ? (
-                <EmptyState title="Nothing with that status">
-                  <button
-                    type="button"
-                    className="admin-linkish"
-                    onClick={() => setStatus("")}
-                  >
-                    Show all invoices
-                  </button>
-                </EmptyState>
+                <NothingShown what="invoices" show={show} onShow={onShow} />
               ) : (
                 <div className="admin-list admin-list--invoices">
                   <div className="admin-list__head" aria-hidden="true">
@@ -170,15 +167,15 @@ export function InvoiceList({
                     <span>Status</span>
                   </div>
                   {shown.map((invoice) => (
-                    <button
+                    <ScreenLink
                       key={invoice._id}
-                      type="button"
+                      to={{ name: "invoice", id: invoice._id }}
                       className={
                         invoice.status === "void"
                           ? "admin-row admin-row--void"
                           : "admin-row"
                       }
-                      onClick={() => onOpen(invoice._id)}
+                      onOpen={() => onOpen(invoice._id)}
                     >
                       <span className="admin-row__id">{invoice.number}</span>
                       <span className="admin-row__main">
@@ -193,7 +190,7 @@ export function InvoiceList({
                         <Money cents={invoice.totals.balanceCents} />
                       </span>
                       <StatusMark status={invoiceStanding(invoice, now)} />
-                    </button>
+                    </ScreenLink>
                   ))}
                 </div>
               )}
@@ -264,6 +261,7 @@ export function InvoiceList({
 export function InvoiceEditor({
   token,
   id,
+  canArchive,
   onBack,
   onOpenQuote,
   onOpenSlip,
@@ -272,6 +270,7 @@ export function InvoiceEditor({
 }: {
   token: string;
   id: Id<"invoices">;
+  canArchive: boolean;
   onBack: () => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -290,9 +289,13 @@ export function InvoiceEditor({
   if (invoice === null)
     return (
       <EmptyState title="That invoice is gone">
-        <button type="button" className="admin-linkish" onClick={onBack}>
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "invoices" }}
+          onOpen={onBack}
+        >
           Back to invoices
-        </button>
+        </ScreenLink>
       </EmptyState>
     );
 
@@ -302,42 +305,32 @@ export function InvoiceEditor({
       token={token}
       doc={invoice}
       noun="invoice"
+      record={{ kind: "invoice", id }}
+      canArchive={canArchive}
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
-      back={{ label: "All invoices", onClick: onBack }}
-      cells={{
-        before: [
-          { label: "Bill to", value: invoice.sendTo.name, wide: true },
-          { label: "Issued", value: formatDay(invoice.issuedAt) },
-          {
-            label: "Due",
-            value:
-              invoice.dueAt === undefined
-                ? "On receipt"
-                : formatDay(invoice.dueAt),
-          },
-        ],
-        after: [
-          {
-            label: "Status",
-            value: isSettled(invoice.status) ? (
-              <Stamp status={invoice.status} />
-            ) : (
-              <StatusMark status={invoiceStanding(invoice, now)} />
-            ),
-          },
-        ],
-      }}
+      back={{ label: "All invoices", to: { name: "invoices" }, onOpen: onBack }}
+      cells={[
+        { label: "Bill to", value: invoice.sendTo.name, wide: true },
+        { label: "Issued", value: formatDay(invoice.issuedAt) },
+        {
+          label: "Due",
+          value:
+            invoice.dueAt === undefined
+              ? "On receipt"
+              : formatDay(invoice.dueAt),
+        },
+      ]}
       origin={
         quote ? (
           <p className="admin-note admin-origin">
             Made from quote{" "}
-            <button
-              type="button"
+            <ScreenLink
               className="admin-linkish"
-              onClick={() => onOpenQuote(quote._id)}
+              to={{ name: "quote", id: quote._id }}
+              onOpen={() => onOpenQuote(quote._id)}
             >
               {quote.number}
-            </button>
+            </ScreenLink>
           </p>
         ) : null
       }
@@ -357,6 +350,11 @@ export function InvoiceEditor({
       }}
       status={{
         value: invoice.status,
+        mark: isSettled(invoice.status) ? (
+          <Stamp status={invoice.status} />
+        ) : (
+          <StatusMark status={invoiceStanding(invoice, now)} />
+        ),
         options: STATUS_OPTIONS,
         set: (status) =>
           setStatus({ token, id, status: status as InvoiceStatus }),

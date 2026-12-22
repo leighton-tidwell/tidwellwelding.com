@@ -1,0 +1,132 @@
+"use client";
+
+import {
+  createLoader,
+  createParser,
+  createSerializer,
+  parseAsString,
+  parseAsStringLiteral,
+} from "nuqs/server";
+import type { ComponentProps } from "react";
+import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { shopWeekStart } from "../../../convex/lib/timesheet";
+import type { SectionId } from "./nav";
+
+/** A list's `show` is the filter picked in it; left out, it shows them all. */
+type List = { show?: string };
+
+export type View =
+  | ({ name: "jobs" } & List)
+  | { name: "job"; id: Id<"jobs"> }
+  | ({ name: "invoices" } & List)
+  | { name: "invoice"; id: Id<"invoices"> }
+  | ({ name: "requests" } & List)
+  | { name: "request"; id: Id<"quoteRequests"> }
+  | ({ name: "quotes" } & List)
+  | { name: "quote"; id: Id<"shopQuotes"> }
+  | ({ name: "customers" } & List)
+  | { name: "customer"; id: Id<"customers"> }
+  | ({ name: "slips" } & List)
+  | { name: "slip"; id: Id<"packingSlips"> }
+  | { name: "people"; id?: Id<"adminUsers"> }
+  | { name: "time"; id?: Id<"adminUsers">; week?: number };
+
+/** Which nav section a screen belongs to, so detail screens keep their
+ * section lit. */
+export const SECTION_OF: Record<View["name"], SectionId> = {
+  jobs: "jobs",
+  job: "jobs",
+  invoices: "invoices",
+  invoice: "invoices",
+  requests: "requests",
+  request: "requests",
+  quotes: "quotes",
+  quote: "quotes",
+  customers: "customers",
+  customer: "customers",
+  slips: "slips",
+  slip: "slips",
+  people: "people",
+  time: "time",
+};
+
+/** Screens that show one record, and nothing without it. */
+const RECORDS: ReadonlySet<string> = new Set([
+  "job",
+  "invoice",
+  "request",
+  "quote",
+  "customer",
+  "slip",
+] satisfies View["name"][]);
+
+/** A week as the date of its first day. Any day in it finds the same week. */
+const parseAsWeek = createParser({
+  parse: (value) => {
+    const day = fromDateInputValue(value);
+    return day === null ? null : shopWeekStart(day);
+  },
+  serialize: toDateInputValue,
+});
+
+const params = {
+  screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
+  id: parseAsString,
+  show: parseAsString,
+  week: parseAsWeek,
+};
+const load = createLoader(params);
+const serialize = createSerializer(params);
+
+/** The screen an address asks for, or null when it names none. Whether this
+ * person may open it is for the caller to check. */
+export function viewIn(search: string): View | null {
+  const { screen, id, show, week } = load(new URLSearchParams(search));
+  if (screen === null || (RECORDS.has(screen) && !id)) return null;
+  // The address holds plain text. The server checks that an id is a real one.
+  return {
+    name: screen,
+    ...(id ? { id } : {}),
+    ...(show ? { show } : {}),
+    ...(week === null ? {} : { week }),
+  } as View;
+}
+
+/** The address of a screen. It keeps what else is in the address now, such as
+ * the access key that a preview asks for. Render it in the browser only. */
+export function hrefOf(view: View): string {
+  return serialize(window.location.pathname + window.location.search, {
+    screen: view.name,
+    id: "id" in view ? (view.id ?? null) : null,
+    show: "show" in view ? (view.show ?? null) : null,
+    week: "week" in view ? (view.week ?? null) : null,
+  });
+}
+
+/** Opens a screen in place, and is a real link: it can be copied, or opened in
+ * a new tab with the keys the browser has for that. Without `onOpen` it is
+ * plain text, for a screen this person may not open. */
+export function ScreenLink({
+  to,
+  onOpen,
+  ...rest
+}: { to: View; onOpen?: () => void } & Omit<
+  ComponentProps<"a">,
+  "href" | "onClick"
+>) {
+  if (!onOpen) return rest.children;
+  return (
+    <a
+      {...rest}
+      href={hrefOf(to)}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+          return;
+        }
+        event.preventDefault();
+        onOpen();
+      }}
+    />
+  );
+}

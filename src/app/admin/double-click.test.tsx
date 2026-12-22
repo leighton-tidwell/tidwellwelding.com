@@ -15,6 +15,7 @@ function Buttons({ onPress }: { onPress: (label: string) => void }) {
     <AdminShell
       workspace="Shop"
       sections={[]}
+      homes={{}}
       current={undefined}
       onNavigate={vi.fn()}
       onSignOut={vi.fn()}

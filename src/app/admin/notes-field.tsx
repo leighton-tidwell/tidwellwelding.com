@@ -15,7 +15,8 @@ import {
  * lines of the PDF, the way `maxLength` caps a plain field, and the hint counts
  * lines as they fill. Text that is refused is announced, since nobody who
  * cannot see the box would know it stopped.
- * Characters the PDF font cannot draw are dropped.
+ * Characters the PDF font cannot draw are dropped. The card's heading shows the
+ * same words as `label`, which is therefore only there for screen readers.
  */
 export default function NotesField({
   label,
@@ -34,16 +35,20 @@ export default function NotesField({
   return (
     <>
       <Input
+        className="adm-label-hidden"
         label={label}
         multiline
         rows={box.lines}
         value={value}
         hint={
+          used === box.lines
+            ? `On the last of ${box.lines} printed lines`
+            : `${used} of ${box.lines} printed lines used`
+        }
+        error={
           used > box.lines
             ? `Too long: ${used} lines, and ${box.lines} print. Shorten it to save.`
-            : used === box.lines
-              ? `On the last of ${box.lines} printed lines`
-              : `${used} of ${box.lines} printed lines used`
+            : undefined
         }
         onChange={(typed) => {
           const next = printableNote(typed);

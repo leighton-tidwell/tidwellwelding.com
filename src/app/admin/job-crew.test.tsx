@@ -55,6 +55,7 @@ function jobPage(
     <JobDetail
       token="t"
       id={"j1" as Id<"jobs">}
+      canArchive={false}
       onBack={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}

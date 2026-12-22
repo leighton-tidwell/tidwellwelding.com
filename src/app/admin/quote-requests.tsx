@@ -4,6 +4,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { formatDay } from "./figures";
+import { ScreenLink } from "./links";
 import RequestDetail from "./request-detail";
 import {
   countOf,
@@ -11,6 +13,7 @@ import {
   FilterChips,
   LoadingState,
   Money,
+  NothingShown,
   PageHeader,
   StatStrip,
   StatusMark,
@@ -21,35 +24,43 @@ import { useWork } from "./use-work";
  * the Quotes screen (shop-quotes.tsx). */
 export function RequestList({
   token,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"quoteRequests">) => void;
 }) {
   const requests = useQuery(api.adminQuotes.list, { token });
-  const [status, setStatus] = useState("");
+  const { live, archived } = useMemo(
+    () => ({
+      live: (requests ?? []).filter((request) => !request.archived),
+      archived: (requests ?? []).filter((request) => request.archived),
+    }),
+    [requests],
+  );
 
   // Statuses on requests are free-form strings set by the submit path, not a
   // fixed union like invoices', so the chips are built from what is actually
   // in the inbox instead of a hard-coded list that could go stale.
   const statuses = useMemo(() => {
     const tally = new Map<string, number>();
-    for (const request of requests ?? []) {
+    for (const request of live) {
       tally.set(request.status, (tally.get(request.status) ?? 0) + 1);
     }
     return [...tally.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [requests]);
+  }, [live]);
 
-  const shown = useMemo(
-    () =>
-      status === ""
-        ? (requests ?? [])
-        : (requests ?? []).filter((request) => request.status === status),
-    [requests, status],
-  );
-  const newCount = (requests ?? []).filter(
-    (request) => request.status === "new",
-  ).length;
+  const shown =
+    show === ""
+      ? live
+      : show === "archived"
+        ? archived
+        : live.filter((request) => request.status === show);
+  const newCount = live.filter((request) => request.status === "new").length;
 
   return (
     <>
@@ -58,7 +69,7 @@ export function RequestList({
         meta={
           requests === undefined || requests.length === 0
             ? "Requests from the website's quote form."
-            : `${countOf(requests.length, "request")} from the website`
+            : `${countOf(live.length, "request")} from the website`
         }
       />
 
@@ -72,11 +83,10 @@ export function RequestList({
             },
             {
               label: "Quoted",
-              value: requests.filter(
-                (request) => request.quoteNumber !== undefined,
-              ).length,
+              value: live.filter((request) => request.quoteNumber !== undefined)
+                .length,
             },
-            { label: "All requests", value: requests.length },
+            { label: "All requests", value: live.length },
           ]}
         />
       ) : null}
@@ -90,69 +100,82 @@ export function RequestList({
         </EmptyState>
       ) : (
         <>
-          {statuses.length > 1 ? (
+          {statuses.length > 1 || archived.length > 0 || show !== "" ? (
             <FilterChips
               label="Filter quote requests by status"
-              value={status}
-              onChange={setStatus}
+              value={show}
+              onChange={onShow}
               options={[
-                { value: "", label: "All", count: requests.length },
+                { value: "", label: "All", count: live.length },
                 ...statuses.map(([name, count]) => ({
                   value: name,
                   label: name,
                   count,
                 })),
+                ...(archived.length > 0
+                  ? [
+                      {
+                        value: "archived",
+                        label: "archived",
+                        count: archived.length,
+                      },
+                    ]
+                  : []),
               ]}
             />
           ) : null}
 
-          <div className="admin-list admin-list--requests">
-            <div className="admin-list__head" aria-hidden="true">
-              <span>Came in</span>
-              <span>From</span>
-              <span className="admin-list__num">Estimate</span>
-              <span>Status</span>
+          {shown.length === 0 ? (
+            <NothingShown what="quote requests" show={show} onShow={onShow} />
+          ) : (
+            <div className="admin-list admin-list--requests">
+              <div className="admin-list__head" aria-hidden="true">
+                <span>Came in</span>
+                <span>From</span>
+                <span className="admin-list__num">Estimate</span>
+                <span>Status</span>
+              </div>
+              {shown.map((request) => (
+                <ScreenLink
+                  key={request._id}
+                  to={{ name: "request", id: request._id }}
+                  className="admin-row"
+                  onOpen={() => onOpen(request._id)}
+                >
+                  <span className="admin-row__id">
+                    {formatDay(request.createdAt)}
+                  </span>
+                  <span className="admin-row__main">
+                    <span className="admin-row__title">
+                      {request.name}
+                      {request.company ? ` · ${request.company}` : ""}
+                    </span>
+                    <span className="admin-row__meta">
+                      {request.jobType} · {request.slot}
+                      {request.fileCount > 0
+                        ? ` · ${countOf(request.fileCount, "file")}`
+                        : ""}
+                      {request.quoteNumber !== undefined
+                        ? ` · ${request.quoteNumber}`
+                        : ""}
+                    </span>
+                  </span>
+                  <span className="admin-row__amount">
+                    {request.dollarsLow !== undefined &&
+                    request.dollarsHigh !== undefined ? (
+                      <>
+                        <Money cents={request.dollarsLow * 100} />–
+                        <Money cents={request.dollarsHigh * 100} />
+                      </>
+                    ) : (
+                      "None"
+                    )}
+                  </span>
+                  <StatusMark status={request.status} />
+                </ScreenLink>
+              ))}
             </div>
-            {shown.map((request) => (
-              <button
-                key={request._id}
-                type="button"
-                className="admin-row"
-                onClick={() => onOpen(request._id)}
-              >
-                <span className="admin-row__id">
-                  {new Date(request.createdAt).toLocaleDateString("en-US")}
-                </span>
-                <span className="admin-row__main">
-                  <span className="admin-row__title">
-                    {request.name}
-                    {request.company ? ` · ${request.company}` : ""}
-                  </span>
-                  <span className="admin-row__meta">
-                    {request.jobType} · {request.slot}
-                    {request.fileCount > 0
-                      ? ` · ${countOf(request.fileCount, "file")}`
-                      : ""}
-                    {request.quoteNumber !== undefined
-                      ? ` · ${request.quoteNumber}`
-                      : ""}
-                  </span>
-                </span>
-                <span className="admin-row__amount">
-                  {request.dollarsLow !== undefined &&
-                  request.dollarsHigh !== undefined ? (
-                    <>
-                      <Money cents={request.dollarsLow * 100} />–
-                      <Money cents={request.dollarsHigh * 100} />
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </span>
-                <StatusMark status={request.status} />
-              </button>
-            ))}
-          </div>
+          )}
         </>
       )}
     </>
@@ -165,6 +188,7 @@ export function RequestList({
 export function RequestInbox({
   token,
   id,
+  canArchive,
   canSaveCustomer,
   canMakeQuote,
   onBack,
@@ -173,6 +197,7 @@ export function RequestInbox({
 }: {
   token: string;
   id: Id<"quoteRequests">;
+  canArchive: boolean;
   canSaveCustomer: boolean;
   canMakeQuote: boolean;
   onBack: () => void;
@@ -221,13 +246,20 @@ export function RequestInbox({
   if (request === null)
     return (
       <EmptyState title="That request is gone">
-        <button type="button" className="admin-linkish" onClick={onBack}>
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "requests" }}
+          onOpen={onBack}
+        >
           Back to quote requests
-        </button>
+        </ScreenLink>
       </EmptyState>
     );
   return (
     <RequestDetail
+      token={token}
+      id={id}
+      canArchive={canArchive}
       request={request}
       onBack={onBack}
       actions={{

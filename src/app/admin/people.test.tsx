@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -28,7 +28,7 @@ function People({ token, me }: { token: string; me: Me }) {
 const openMe = async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /me@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /me@example.com/ }));
   return { user, box: screen.getByLabelText(/^Full name/) };
 };
 
@@ -70,7 +70,7 @@ afterEach(cleanup);
 test("you can fill in the name missing on your own account", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /me@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /me@example.com/ }));
   await user.type(screen.getByLabelText(/^Full name/), "Sam Doe{Enter}");
   expect(h.sent).toEqual([
     {
@@ -94,7 +94,7 @@ test("a typed name is shown as saved, and leaving before that asks", async () =>
   const { user, box } = await openMe();
   render(<Questions />);
   await user.type(box, " Sam Doe ");
-  const back = screen.getByRole("button", { name: /All people/ });
+  const back = screen.getByRole("link", { name: /All people/ });
   await user.click(back);
   await user.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(box).toHaveValue(" Sam Doe ");
@@ -113,10 +113,10 @@ test("a typed name is shown as saved, and leaving before that asks", async () =>
 test("a permission a worker may never be granted can still be denied", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /eli@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
   const permission = screen.getByLabelText(/^Permission/);
   const offered = () =>
-    within(permission).queryByRole("option", { name: "time.edit.all" });
+    within(permission).queryByRole("option", { name: "Edit everyone's time" });
   expect(offered()).toBeNull();
 
   await user.selectOptions(screen.getByLabelText(/^Effect/), "deny");
@@ -125,15 +125,15 @@ test("a permission a worker may never be granted can still be denied", async () 
   // Back to a grant, the choice is cleared rather than kept out of sight.
   await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
   expect(permission).toHaveValue("");
-  expect(screen.getByText(/time.edit.all can only be denied/)).toHaveRole(
-    "status",
-  );
+  expect(
+    screen.getByText(/“Edit everyone's time” can only be denied/),
+  ).toHaveRole("status");
 });
 
 test("stepping through the roles changes nothing until the button is pressed", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /eli@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
   const role = screen.getByLabelText("Role");
   const change = screen.getByRole("button", { name: "Change role" });
   await user.click(change);
@@ -164,4 +164,72 @@ test("an invite with nothing filled in says what each box needs and is not sent"
   expect(name).toHaveAccessibleDescription("Enter their name.");
   expect(email).toHaveAccessibleDescription("Enter a valid email address.");
   expect(h.sent).toEqual([]);
+});
+
+test("a role picked and not saved is asked about before leaving", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <People token="t" me={ME} />
+      <Questions />
+    </>,
+  );
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("link", { name: "All people" }));
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
+
+  // Back at what is stored, there is nothing to lose.
+  await user.selectOptions(role, "employee");
+  await user.click(screen.getByRole("link", { name: "All people" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("link", { name: /eli@example.com/ })).toBeTruthy();
+});
+
+test("an override with nothing filled in says what each box needs and is not sent", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.click(screen.getByRole("button", { name: "Save override" }));
+  const permission = screen.getByLabelText(/^Permission/);
+  expect(permission).toHaveFocus();
+  expect(permission).toHaveAccessibleDescription("Pick a permission.");
+  expect(screen.getByLabelText(/^Reason/)).toHaveAccessibleDescription(
+    /Say why this override is needed/,
+  );
+  expect(h.sent).toEqual([]);
+});
+
+test("two quick presses on Send invite send one", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  const send = screen.getByRole("button", { name: "Send invite" });
+  // Both before the screen is drawn again.
+  await act(async () => {
+    send.click();
+    send.click();
+  });
+  expect(h.sent).toHaveLength(1);
+});
+
+test("giving someone your own role says so where it can still be read", async () => {
+  const manager = { ...ME, role: "manager" } as Me;
+  const page = () => (
+    <div className="adm">
+      <People token="t" me={manager} />
+    </div>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.selectOptions(screen.getByLabelText("Role"), "manager");
+  h.people = h.people.map((p) => ({ ...p, role: "manager" }));
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  rerender(page());
+  expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
+  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });

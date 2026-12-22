@@ -41,6 +41,7 @@ import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
   currentSession,
   leaveSafely,
+  sessionEnded,
   trackLocation,
   trackPunch,
   useLocationPending,
@@ -58,19 +59,27 @@ import { useWork } from "./use-work";
 type Week = FunctionReturnType<typeof api.timeClock.week>;
 type Entry = Week["entries"][number];
 
-const clock = new Intl.DateTimeFormat("en-US", {
-  timeZone: SHOP_TIME_ZONE,
-  hour: "numeric",
-  minute: "2-digit",
+/** Keeps "AM" and "PM" on the line of their time. */
+const unbroken = (format: Intl.DateTimeFormat) => ({
+  format: (ms: number) => format.format(ms).replace(/\s(?=[AP]M)/g, "\u00a0"),
 });
-const dayTime = new Intl.DateTimeFormat("en-US", {
-  timeZone: SHOP_TIME_ZONE,
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const clock = unbroken(
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: SHOP_TIME_ZONE,
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+);
+const dayTime = unbroken(
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: SHOP_TIME_ZONE,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+);
 
 /** A stretch's end: just the time, or the day too when it ran past midnight. */
 function endTime(startedAt: number, endedAt: number): string {
@@ -228,9 +237,14 @@ function PunchCard({ token }: { token: string }) {
   const busy = usePunchPending();
   const slow = useSlow(busy);
   const locating = useSlow(useLocationPending());
-  // A pick that differs from the default below: the job ("" for shop time)
-  // to clock in to, or to go back to from a break. Cleared after each punch.
+  // A pick that differs from the default below: the job ("" for shop time) to
+  // clock in to, switch to, or go back to from a break. Cleared once a punch
+  // used it.
   const [pick, setPick] = useState<string | null>(null);
+  // Something was pressed that could not be done: a punch while the last one
+  // was still being saved, or a switch to what they are already on.
+  const [tooEarly, setTooEarly] = useState(false);
+  const [samePick, setSamePick] = useState(false);
   const onScreen = useRef(false);
   useEffect(() => {
     onScreen.current = true;
@@ -256,7 +270,11 @@ function PunchCard({ token }: { token: string }) {
 
   const act = async (fn: () => Promise<unknown>) => {
     // The buttons keep the focus while a punch is sent, so they can be pressed.
-    if (busy) return;
+    if (busy) {
+      setTooEarly(true);
+      return;
+    }
+    setTooEarly(false);
     setError("");
     punched.current = true;
     const mine = currentSession();
@@ -271,17 +289,26 @@ function PunchCard({ token }: { token: string }) {
           throw err;
         }
       });
-      setPick(null);
+      // One made while this was being saved is for the next punch.
+      setPick((now) => (now === pick ? null : now));
     } catch (err) {
       punched.current = false;
       setError(failureText(err));
       // The card is gone or behind a question, so its error text could go
       // unseen. The next person to sign in on this tab is not told about it.
       if ((covered || !onScreen.current) && mine === currentSession()) {
+        const next = onScreen.current
+          ? "Try again."
+          : "Open Time and try again.";
+        const afterwards =
+          "A time clock change was not saved. Open Time to check.";
         ask({
-          text: `Your time clock change was not saved. ${failureText(err, "Open Time and try again.")}`,
+          // Whoever reads it after a sign-out may be somebody else.
+          text: sessionEnded()
+            ? afterwards
+            : `Your time clock change was not saved. ${failureText(err, next)}`,
           yes: "OK",
-          afterwards: "A time clock change was not saved. Open Time to check.",
+          afterwards,
         });
       }
     }
@@ -357,15 +384,32 @@ function PunchCard({ token }: { token: string }) {
             ]}
             value={target}
             onChange={(next) => {
-              if (!open || onBreak) {
-                setPick(next);
-                return;
-              }
-              if (next !== workingOn) {
-                void act(() => switchTo({ token, ...workOn(next) }));
-              }
+              setSamePick(false);
+              setPick(next);
             }}
+            error={
+              samePick && target === workingOn
+                ? "You are on that now. Pick another one to switch."
+                : undefined
+            }
           />
+          {/* Its own button: stepping through the list with a keyboard would
+              otherwise switch at every step. */}
+          {open && !onBreak ? (
+            <Button
+              variant="secondary"
+              ariaBusy={busy}
+              onClick={() => {
+                if (target === workingOn) {
+                  setSamePick(true);
+                  return;
+                }
+                void act(() => switchTo({ token, ...workOn(target) }));
+              }}
+            >
+              Switch
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {day.longOpenShift ? (
@@ -431,6 +475,9 @@ function PunchCard({ token }: { token: string }) {
             tapped. Keep this page open until this message goes away.
           </p>
         ) : null}
+        {busy && tooEarly ? (
+          <p>Your last change is still being saved. Try again after that.</p>
+        ) : null}
         {locating ? <p>Adding your location.</p> : null}
       </div>
       {error ? (
@@ -478,6 +525,7 @@ function Timesheets({
     canExport ? { token, weekStart } : "skip",
   );
 
+  const latest = weekStart >= thisWeek;
   const goTo = (next: number) => {
     if (next <= thisWeek) onOpen({ week: next });
   };
@@ -498,7 +546,9 @@ function Timesheets({
   return (
     <section aria-label="Timesheets">
       <div className="time-week">
-        <h2 className="admin-card__title">Week of {weekLabel(weekStart)}</h2>
+        <h2 className="admin-card__title" aria-live="polite">
+          Week of {weekLabel(weekStart)}
+        </h2>
         <div className="admin-actions time-week__nav">
           <Button
             variant="secondary"
@@ -512,7 +562,8 @@ function Timesheets({
             variant="secondary"
             size="sm"
             ariaLabel="Next week"
-            ariaDisabled={weekStart >= thisWeek}
+            ariaDisabled={latest}
+            ariaDescribedBy={latest ? "latest-week" : undefined}
             onClick={() => goTo(nextWeekStart(weekStart))}
           >
             <Icon name="chevron-right" />
@@ -521,12 +572,19 @@ function Timesheets({
             <Button
               variant="secondary"
               size="sm"
-              disabled={!csv}
+              ariaDisabled={!csv}
+              ariaDescribedBy={csv ? undefined : "payroll-loading"}
               onClick={download}
             >
               <Icon name="file-text" /> Payroll CSV
             </Button>
           ) : null}
+          <span id="latest-week" hidden>
+            This is the current week.
+          </span>
+          <span id="payroll-loading" hidden>
+            The payroll file is still loading.
+          </span>
         </div>
       </div>
 
@@ -620,7 +678,7 @@ function PersonWeek({
   const week = useQuery(api.timeClock.week, { token, userId, weekStart });
   const approve = useMutation(api.timeClock.approveWeek);
   const reopen = useMutation(api.timeClock.reopenWeek);
-  const { error, run } = useWork();
+  const { busy, error, run } = useWork();
   const [reopenReason, setReopenReason] = useState("");
   const [reopenTried, setReopenTried] = useState(false);
   const [editing, setEditing] = useState<OpenForm | null>(null);
@@ -865,6 +923,7 @@ function PersonWeek({
       >
         {has("time.approve.team") && userId !== me.id && ended && !locked ? (
           <Button
+            ariaBusy={busy}
             // Approving locks the week, which would strand a half-typed
             // correction, so it asks first.
             onClick={() =>
@@ -894,7 +953,7 @@ function PersonWeek({
             reveal={reopenTried}
           />
           <div className="admin-actions">
-            <Button variant="secondary" onClick={reopenIt}>
+            <Button variant="secondary" ariaBusy={busy} onClick={reopenIt}>
               Reopen week
             </Button>
           </div>
@@ -1256,7 +1315,14 @@ function CloseShift({
         <Button size="sm" type="submit" ariaBusy={busy}>
           Close shift
         </Button>
-        <Button size="sm" variant="quiet" onClick={onCancel}>
+        <Button
+          size="sm"
+          variant="quiet"
+          ariaBusy={busy}
+          onClick={() => {
+            if (!busy) onCancel();
+          }}
+        >
           Cancel
         </Button>
       </div>
@@ -1423,7 +1489,10 @@ function CorrectTime({
           <Button
             size="sm"
             variant="quiet"
+            ariaBusy={busy}
             onClick={() => {
+              // It is on its way out, so it can no longer be kept.
+              if (busy) return;
               setError("");
               kept.current = true;
               setRemoving(false);
@@ -1529,7 +1598,14 @@ function CorrectTime({
         <Button size="sm" type="submit" ariaBusy={busy || loading}>
           {entry ? "Save correction" : "Add hours"}
         </Button>
-        <Button size="sm" variant="quiet" onClick={onCancel}>
+        <Button
+          size="sm"
+          variant="quiet"
+          ariaBusy={busy}
+          onClick={() => {
+            if (!busy) onCancel();
+          }}
+        >
           Cancel
         </Button>
         {entry ? (
@@ -1572,32 +1648,37 @@ function PayRates({
   const setRate = useMutation(api.timeClock.setPayRate);
   const [dollars, setDollars] = useState("");
   const [from, setFrom] = useState(() => toLocalInput(Date.now()).slice(0, 10));
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useWork();
+  const [said, setSaid] = useState("");
   const dates = useDateGate();
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
 
+  const cents = Math.round(Number(dollars) * 100);
   const rateProblem =
-    dollars.trim() && Number.isFinite(Number(dollars)) && Number(dollars) > 0
+    // Less than a cent would be saved as nothing at all.
+    dollars.trim() && Number.isFinite(cents) && cents >= 1
       ? null
       : "Enter dollars per hour, like 28.50.";
 
-  const save = async () => {
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (busy) return;
     setError("");
-    const cents = Math.round(Number(dollars) * 100);
+    setSaid("");
     const effectiveFrom = dayTimeToInstant(`${from}T00:00`);
     const ready = dates.ready([
       { id: "rate-dollars", problem: rateProblem },
       { id: "rate-starting", problem: fromProblem },
     ]);
     if (!ready || effectiveFrom === null) return;
-    try {
-      await setRate({ token, userId, centsPerHour: cents, effectiveFrom });
-      setDollars("");
-      dates.reset();
-    } catch (err) {
-      setError(failureText(err));
-    }
+    const work = () =>
+      setRate({ token, userId, centsPerHour: cents, effectiveFrom });
+    if (!(await run(work, "The rate was not saved. Try again."))) return;
+    // Unless another one was typed meanwhile.
+    setDollars((now) => (now === dollars ? "" : now));
+    dates.reset();
+    setSaid("Rate saved.");
   };
 
   return (
@@ -1618,14 +1699,22 @@ function PayRates({
         </ul>
       )}
       {canWrite ? (
-        <div className="admin-grid-2">
+        <form
+          className="admin-grid-2"
+          aria-label="New pay rate"
+          noValidate
+          onSubmit={save}
+        >
           <Input
             id="rate-dollars"
             label="New hourly rate ($)"
             required
             error={dates.attempt > 0 ? (rateProblem ?? undefined) : undefined}
             value={dollars}
-            onChange={setDollars}
+            onChange={(next) => {
+              setSaid("");
+              setDollars(next);
+            }}
             inputMode="decimal"
           />
           <DateField
@@ -1639,12 +1728,15 @@ function PayRates({
             reveal={dates.attempt}
           />
           <div className="admin-actions">
-            <Button size="sm" onClick={save}>
+            <Button size="sm" type="submit" ariaBusy={busy}>
               Set rate
             </Button>
           </div>
-        </div>
+        </form>
       ) : null}
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+        {said}
+      </p>
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}

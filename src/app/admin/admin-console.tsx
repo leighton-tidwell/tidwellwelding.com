@@ -8,10 +8,11 @@ import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
-import { dropQuestions, Questions } from "./ask";
+import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
+import { SECTION_OF, type View } from "./links";
 import {
   openingSection,
   type Section,
@@ -24,27 +25,11 @@ import { RequestInbox, RequestList } from "./quote-requests";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
-import { signOutSafely, startSession } from "./unsaved-changes";
+import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
 import { sameScreen, useScreens } from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
-
-type View =
-  | { name: "jobs" }
-  | { name: "job"; id: Id<"jobs"> }
-  | { name: "invoices" }
-  | { name: "requests" }
-  | { name: "request"; id: Id<"quoteRequests"> }
-  | { name: "quotes" }
-  | { name: "quote"; id: Id<"shopQuotes"> }
-  | { name: "customers" }
-  | { name: "customer"; id: Id<"customers"> }
-  | { name: "invoice"; id: Id<"invoices"> }
-  | { name: "slips" }
-  | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people"; id?: Id<"adminUsers"> }
-  | { name: "time"; id?: Id<"adminUsers">; week?: number };
 
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
@@ -59,8 +44,7 @@ export default function AdminConsole() {
         <Console
           token={token}
           onEnded={() => {
-            // A question is about the screen that is going away.
-            dropQuestions();
+            endSession();
             setLeft(true);
             signOut();
           }}
@@ -69,6 +53,7 @@ export default function AdminConsole() {
             // console on screen. Convex sends the call again once the server is
             // back. If the tab closes before that, no copy of the token is left
             // on the device, and the session expires.
+            endSession();
             setLeft(true);
             signOut();
             logout({ token }).catch(() => {});
@@ -188,25 +173,6 @@ function LoginScreen({
 
 /* -------------------------------------------------------------- console --- */
 
-/** Which nav section a screen belongs to, so detail screens keep their
- * section lit. */
-const SECTION_OF: Record<View["name"], SectionId> = {
-  jobs: "jobs",
-  job: "jobs",
-  invoices: "invoices",
-  invoice: "invoices",
-  requests: "requests",
-  request: "requests",
-  quotes: "quotes",
-  quote: "quotes",
-  customers: "customers",
-  customer: "customers",
-  slips: "slips",
-  slip: "slips",
-  people: "people",
-  time: "time",
-};
-
 /** Where each section's nav item lands. A section with no screen yet is never
  * visible (see nav.ts), so it needs no entry. */
 const HOME_OF: Partial<Record<SectionId, View>> = {
@@ -220,14 +186,13 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   time: { name: "time" },
 };
 
-/** Whether this account can still open a screen. One restored by a refresh may
- * be from an older release or from before a role change. */
+/** Whether this account may open a screen. The address may be a link from
+ * someone who sees more, or from before a role change. */
 function mayOpen(
   view: View,
   sections: Section[],
   can: (permission: Permission) => boolean,
 ): boolean {
-  if (!Object.hasOwn(SECTION_OF, view.name)) return false;
   const section = SECTION_OF[view.name];
   // Reading slips takes less than the nav item asks for: HR opens them from a
   // customer.
@@ -266,7 +231,7 @@ function Screens({
   me: Me;
   onSignOut: () => void;
 }) {
-  const { view: picked, moved, go } = useScreens<View>(me.id);
+  const { view: picked, moved, go, settle } = useScreens(me.id);
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
@@ -279,6 +244,19 @@ function Screens({
     picked && mayOpen(picked, sections, can)
       ? picked
       : ((opening && HOME_OF[opening]) ?? null);
+
+  // The address always says what is on screen, so it can be copied from there.
+  useEffect(() => {
+    if (view && !sameScreen(picked, view)) settle(view);
+  }, [picked, view, settle]);
+
+  /** What a list needs to keep its filter in the address. */
+  const filtered = (
+    name: "jobs" | "requests" | "quotes" | "invoices" | "slips" | "customers",
+  ) => ({
+    show: (view && "show" in view && view.show) || "",
+    onShow: (show: string) => settle({ name, show: show || undefined }),
+  });
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
@@ -295,12 +273,8 @@ function Screens({
       workspace={NAME}
       sections={sections}
       current={view ? SECTION_OF[view.name] : undefined}
-      onNavigate={(id) => {
-        const home = HOME_OF[id];
-        // The opening screen is not in `picked`, so `go` cannot tell that it
-        // is already showing.
-        if (home && !sameScreen(view, home)) go(home);
-      }}
+      homes={HOME_OF}
+      onNavigate={go}
       onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
       screenKey={
@@ -318,12 +292,18 @@ function Screens({
         </EmptyState>
       )}
       {view?.name === "jobs" && (
-        <JobList token={token} permissions={me.permissions} onOpen={openJob} />
+        <JobList
+          token={token}
+          permissions={me.permissions}
+          onOpen={openJob}
+          {...filtered("jobs")}
+        />
       )}
       {view?.name === "job" && (
         <JobDetail
           token={token}
           id={view.id}
+          canArchive={can("jobs.write")}
           onBack={() => go({ name: "jobs" })}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
@@ -350,7 +330,11 @@ function Screens({
         />
       )}
       {view?.name === "requests" && (
-        <RequestList token={token} onOpen={openRequest} />
+        <RequestList
+          token={token}
+          onOpen={openRequest}
+          {...filtered("requests")}
+        />
       )}
       {view?.name === "request" && (
         <RequestInbox
@@ -358,6 +342,7 @@ function Screens({
           id={view.id}
           canSaveCustomer={can("businesses.write")}
           canMakeQuote={can("financials.write")}
+          canArchive={can("quotes.inbox")}
           onBack={() => go({ name: "requests" })}
           onOpenCustomer={openCustomer}
           onOpenQuote={openQuote}
@@ -366,6 +351,7 @@ function Screens({
       {view?.name === "quotes" && (
         <QuoteList
           token={token}
+          {...filtered("quotes")}
           onOpen={openQuote}
           onOpenJobs={readJob ? () => go({ name: "jobs" }) : undefined}
         />
@@ -374,6 +360,7 @@ function Screens({
         <QuoteEditor
           token={token}
           id={view.id}
+          canArchive={can("financials.write")}
           onBack={() => go({ name: "quotes" })}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
@@ -382,12 +369,17 @@ function Screens({
         />
       )}
       {view?.name === "invoices" && (
-        <InvoiceList token={token} onOpen={openInvoice} />
+        <InvoiceList
+          token={token}
+          onOpen={openInvoice}
+          {...filtered("invoices")}
+        />
       )}
       {view?.name === "invoice" && (
         <InvoiceEditor
           token={token}
           id={view.id}
+          canArchive={can("financials.write")}
           onBack={() => go({ name: "invoices" })}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
@@ -398,6 +390,7 @@ function Screens({
       {view?.name === "customers" && (
         <CustomerList
           token={token}
+          {...filtered("customers")}
           canAdd={can("businesses.write")}
           onOpen={openCustomer}
         />
@@ -415,12 +408,17 @@ function Screens({
         />
       )}
       {view?.name === "slips" && (
-        <PackingSlipList token={token} onOpen={openSlip} />
+        <PackingSlipList
+          token={token}
+          onOpen={openSlip}
+          {...filtered("slips")}
+        />
       )}
       {view?.name === "slip" && (
         <PackingSlipEditor
           token={token}
           id={view.id}
+          canArchive={can("jobs.write")}
           onBack={() => go({ name: "slips" })}
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}

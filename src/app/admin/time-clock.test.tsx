@@ -122,7 +122,7 @@ describe("correcting someone's time", () => {
   test("Edit names its entry, opens at the form's heading, and Cancel goes back to it", async () => {
     const user = await openEli();
     const edit = screen.getByRole("button", {
-      name: /^Edit Shop time, Mon, Dec 14, 7:00 AM/,
+      name: /^Edit Shop time, Mon, Dec 14, 7:00\sAM/,
     });
     await user.click(edit);
     expect(
@@ -173,7 +173,7 @@ describe("correcting someone's time", () => {
     expect(server.calls).toEqual([]);
     expect(
       screen.getByRole("heading", {
-        name: /Remove Shop time, Mon, Dec 14, 7:00 AM – 11:30 AM, from Eli Park’s timesheet/,
+        name: /Remove Shop time, Mon, Dec 14, 7:00\sAM – 11:30\sAM, from Eli Park’s timesheet/,
       }),
     ).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Keep it" }));
@@ -359,7 +359,7 @@ describe("a time that comes twice, the night the clocks go back", () => {
     await openEli();
     expect(
       screen.getByRole("button", {
-        name: /1:30 AM \(before clock change\) – 1:30 AM \(after clock change\)/,
+        name: /1:30\sAM \(before clock change\) – 1:30\sAM \(after clock change\)/,
       }),
     ).toBeInTheDocument();
   });
@@ -383,7 +383,7 @@ test("time moved off a job by coming off its crew reads as a move, not a closed 
   await openEli();
   expect(
     screen.getByText(
-      /^Moved from TSWS-J-122126 to Shop time, starting Mon, Dec 14, 10:00 AM$/,
+      /^Moved from TSWS-J-122126 to Shop time, starting Mon, Dec 14, 10:00\sAM$/,
     ),
   ).toBeInTheDocument();
 });
@@ -500,7 +500,7 @@ test("the corrections list says the times once when only the job changed, and wh
   await openEli();
   expect(
     screen.getByText(
-      /^Moved Mon, Dec 14, 7:00 AM – 11:30 AM from Shop time to TSWS-J-121426$/,
+      /^Moved Mon, Dec 14, 7:00\sAM – 11:30\sAM from Shop time to TSWS-J-121426$/,
     ),
   ).toBeInTheDocument();
   expect(screen.getByText(/Clocked in:/)).toBeInTheDocument();
@@ -541,4 +541,49 @@ test("closing a shift with an end before its start points at the end and sends n
   expect(end).toHaveFocus();
   expect(end).toHaveAccessibleDescription(/has to be after the start/);
   expect(server.calls).toEqual([]);
+});
+
+test("a correction saved before the jobs have loaded sends nothing", async () => {
+  server.queries["timeClock:jobsOf"] = undefined;
+  const user = await openEli();
+  await user.click(screen.getByRole("button", { name: /^Edit/ }));
+  await user.type(screen.getByLabelText(/^Reason/), "Forgot to switch");
+  await user.click(screen.getByRole("button", { name: "Save correction" }));
+  expect(server.calls).toEqual([]);
+});
+
+describe("setting a pay rate", () => {
+  const PAYROLL = {
+    id: "hr",
+    permissions: ["time.read.all", "wages.read", "wages.write"],
+  } as unknown as Me;
+  beforeEach(() => {
+    server.queries["timeClock:payRates"] = [];
+  });
+
+  test.each(["", "abc", "0.001", "-5"])(
+    "%j is refused, on the box",
+    async (typed) => {
+      const user = await openEli(PAYROLL);
+      const rate = screen.getByLabelText(/^New hourly rate/);
+      if (typed) await user.type(rate, typed);
+      await user.click(screen.getByRole("button", { name: "Set rate" }));
+      expect(rate).toHaveFocus();
+      expect(rate).toHaveAccessibleDescription(
+        "Enter dollars per hour, like 28.50.",
+      );
+      expect(server.calls).toEqual([]);
+    },
+  );
+
+  test("Enter in the box saves it in cents, and says so", async () => {
+    const user = await openEli(PAYROLL);
+    const rate = screen.getByLabelText(/^New hourly rate/);
+    await user.type(rate, "28.50{Enter}");
+    expect(await screen.findByText("Rate saved.")).toHaveRole("status");
+    expect(server.calls).toMatchObject([
+      { name: "timeClock:setPayRate", args: { centsPerHour: 2850 } },
+    ]);
+    expect(rate).toHaveValue("");
+  });
 });

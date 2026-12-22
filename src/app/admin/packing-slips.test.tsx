@@ -36,6 +36,7 @@ function open(
     <PackingSlipEditor
       token="t"
       id={"s1" as Id<"packingSlips">}
+      canArchive={false}
       onBack={() => {}}
       onOpenInvoice={mayRead ? () => {} : undefined}
       canMakeInvoice={mayMake}
@@ -46,12 +47,12 @@ function open(
 test("the invoice behind a slip is a link only for someone who may read it", () => {
   const invoice = { _id: "i1", number: "TSWS-010127" };
   open(invoice, { mayRead: true });
-  expect(screen.getByRole("button", { name: "TSWS-010127" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "TSWS-010127" })).toBeTruthy();
   cleanup();
 
   open(invoice, {});
   expect(screen.getByText(/TSWS-010127/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "TSWS-010127" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "TSWS-010127" })).toBeNull();
 });
 
 test("making an invoice from a slip is offered only to someone who may make one", () => {
@@ -84,9 +85,11 @@ test("two quick presses on Add line add two, and removing one keeps the focus in
 
 test("starting a slip with no customer says what is missing, on the box", () => {
   // Read both as the slips and as the customers to pick from.
-  h.slip = [{ ...SLIP, name: "Example Mill" }];
+  h.slip = [{ ...SLIP, name: "Example Mill", status: "active" }];
   const onOpen = vi.fn();
-  render(<PackingSlipList token="t" onOpen={onOpen} />);
+  render(
+    <PackingSlipList token="t" show="" onShow={() => {}} onOpen={onOpen} />,
+  );
   fireEvent.click(screen.getByRole("button", { name: /Create/ }));
   const customer = screen.getByLabelText(/^Customer/);
   expect(customer).toHaveFocus();

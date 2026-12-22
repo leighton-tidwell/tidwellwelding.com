@@ -58,6 +58,7 @@ describe("NotesField", () => {
     expect(
       screen.getByText(/Too long: 4 lines, and 2 print/),
     ).toBeInTheDocument();
+    expect(field).toBeInvalid();
 
     await user.type(field, "{Backspace}");
 

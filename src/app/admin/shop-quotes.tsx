@@ -12,6 +12,7 @@ import {
 } from "../../../convex/lib/documentStatus";
 import DocumentEditor from "./document-editor";
 import { formatDay } from "./figures";
+import { ScreenLink } from "./links";
 import {
   countOf,
   Dotted,
@@ -19,6 +20,7 @@ import {
   FilterChips,
   LoadingState,
   Money,
+  NothingShown,
   PageHeader,
   StatStrip,
   StatusMark,
@@ -35,15 +37,19 @@ const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
  * requests screen. */
 export function QuoteList({
   token,
+  show,
+  onShow,
   onOpen,
   onOpenJobs,
 }: {
   token: string;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"shopQuotes">) => void;
   onOpenJobs?: () => void;
 }) {
   const quotes = useQuery(api.shopQuotes.list, { token });
-  const [filter, setFilter] = useState("");
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
 
@@ -51,12 +57,18 @@ export function QuoteList({
     ...quote,
     standing: quoteStanding(quote, now),
   }));
-  const count = (standing: string) =>
-    rows.filter((row) => row.standing === standing).length;
-  const waiting = rows
-    .filter((row) => row.standing === "sent")
-    .reduce((total, row) => total + row.totals.balanceCents, 0);
-  const shown = rows.filter((row) => filter === "" || row.standing === filter);
+  const live = rows.filter((row) => !row.archived);
+  const under = (filter: string) => {
+    if (filter === "") return live;
+    if (filter === "archived") return rows.filter((row) => row.archived);
+    return live.filter((row) => row.standing === filter);
+  };
+  const count = (filter: string) => under(filter).length;
+  const waiting = under("sent").reduce(
+    (total, row) => total + row.totals.balanceCents,
+    0,
+  );
+  const shown = under(show);
 
   return (
     <>
@@ -65,7 +77,7 @@ export function QuoteList({
         meta={
           rows.length === 0
             ? "Every price the shop gives a customer."
-            : countOf(rows.length, "quote")
+            : countOf(live.length, "quote")
         }
       />
 
@@ -75,13 +87,13 @@ export function QuoteList({
         <EmptyState title="No quotes yet">
           Start here if they want a price first. Open a job and press New quote.{" "}
           {onOpenJobs ? (
-            <button
-              type="button"
+            <ScreenLink
               className="admin-linkish"
-              onClick={onOpenJobs}
+              to={{ name: "jobs" }}
+              onOpen={onOpenJobs}
             >
               Go to jobs
-            </button>
+            </ScreenLink>
           ) : null}
         </EmptyState>
       ) : (
@@ -100,27 +112,17 @@ export function QuoteList({
           />
           <FilterChips
             label="Filter quotes by status"
-            value={filter}
-            onChange={setFilter}
+            value={show}
+            onChange={onShow}
             options={[
-              { value: "", label: "All", count: rows.length },
-              ...STATUS_OPTIONS.map((option) => ({
-                ...option,
-                count: count(option.value),
-              })),
-              { value: "expired", label: "Expired", count: count("expired") },
-            ]}
+              { value: "", label: "All" },
+              ...STATUS_OPTIONS,
+              { value: "expired", label: "Expired" },
+              { value: "archived", label: "Archived" },
+            ].map((option) => ({ ...option, count: count(option.value) }))}
           />
           {shown.length === 0 ? (
-            <EmptyState title="Nothing with that status">
-              <button
-                type="button"
-                className="admin-linkish"
-                onClick={() => setFilter("")}
-              >
-                Show all quotes
-              </button>
-            </EmptyState>
+            <NothingShown what="quotes" show={show} onShow={onShow} />
           ) : (
             <div className="admin-list admin-list--invoices">
               <div className="admin-list__head" aria-hidden="true">
@@ -130,11 +132,11 @@ export function QuoteList({
                 <span>Status</span>
               </div>
               {shown.map((quote) => (
-                <button
+                <ScreenLink
                   key={quote._id}
-                  type="button"
+                  to={{ name: "quote", id: quote._id }}
                   className="admin-row"
-                  onClick={() => onOpen(quote._id)}
+                  onOpen={() => onOpen(quote._id)}
                 >
                   <span className="admin-row__id">{quote.number}</span>
                   <span className="admin-row__main">
@@ -155,7 +157,7 @@ export function QuoteList({
                     <Money cents={quote.totals.balanceCents} />
                   </span>
                   <StatusMark status={quote.standing} />
-                </button>
+                </ScreenLink>
               ))}
             </div>
           )}
@@ -168,6 +170,7 @@ export function QuoteList({
 export function QuoteEditor({
   token,
   id,
+  canArchive,
   onBack,
   onOpenInvoice,
   onOpenRequest,
@@ -176,6 +179,7 @@ export function QuoteEditor({
 }: {
   token: string;
   id: Id<"shopQuotes">;
+  canArchive: boolean;
   onBack: () => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
@@ -193,9 +197,13 @@ export function QuoteEditor({
   if (quote === null)
     return (
       <EmptyState title="That quote is gone">
-        <button type="button" className="admin-linkish" onClick={onBack}>
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "quotes" }}
+          onOpen={onBack}
+        >
           Back to quotes
-        </button>
+        </ScreenLink>
       </EmptyState>
     );
 
@@ -205,32 +213,26 @@ export function QuoteEditor({
       token={token}
       doc={quote}
       noun="quote"
+      record={{ kind: "quote", id }}
+      canArchive={canArchive}
       personNote="The person is this job's point of contact."
-      back={{ label: "All quotes", onClick: onBack }}
-      cells={{
-        before: [
-          { label: "Quote for", value: quote.sendTo.name, wide: true },
-          { label: "Quote date", value: formatDay(quote.issuedAt) },
-          { label: "Valid until", value: formatDay(quote.validUntil) },
-        ],
-        after: [
-          {
-            label: "Status",
-            value: <StatusMark status={quoteStanding(quote, now)} />,
-          },
-        ],
-      }}
+      back={{ label: "All quotes", to: { name: "quotes" }, onOpen: onBack }}
+      cells={[
+        { label: "Quote for", value: quote.sendTo.name, wide: true },
+        { label: "Quote date", value: formatDay(quote.issuedAt) },
+        { label: "Valid until", value: formatDay(quote.validUntil) },
+      ]}
       origin={
         request ? (
           <p className="admin-note admin-origin">
             From website request{" "}
-            <button
-              type="button"
+            <ScreenLink
               className="admin-linkish"
-              onClick={() => onOpenRequest(request._id)}
+              to={{ name: "request", id: request._id }}
+              onOpen={() => onOpenRequest(request._id)}
             >
               {request.requestId}
-            </button>
+            </ScreenLink>
           </p>
         ) : null
       }
@@ -250,6 +252,7 @@ export function QuoteEditor({
       }}
       status={{
         value: quote.status,
+        mark: <StatusMark status={quoteStanding(quote, now)} />,
         options: STATUS_OPTIONS,
         set: (status) =>
           setStatus({ token, id, status: status as QuoteStatus }),

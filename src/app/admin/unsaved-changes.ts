@@ -22,7 +22,7 @@ export function hasUnsaved(only?: symbol): boolean {
 
 /** Runs `leave`, at once if no edits are lost by it, else after asking.
  * `words` is for a step that does more than leave the form, and `stay` runs
- * when they do not go. */
+ * when they do not go. `stillLeaving` turning false drops the question. */
 export function leaveSafely(
   leave: () => void,
   {
@@ -32,10 +32,12 @@ export function leaveSafely(
       yes: "Leave without saving",
     },
     stay,
+    stillLeaving = () => true,
   }: {
     only?: symbol;
     words?: { text: string; yes: string };
     stay?: () => void;
+    stillLeaving?: () => boolean;
   } = {},
 ) {
   if (!hasUnsaved(only)) {
@@ -47,18 +49,29 @@ export function leaveSafely(
     no: "Keep editing",
     onYes: leave,
     onNo: stay,
-    holds: () => hasUnsaved(only),
+    holds: () => hasUnsaved(only) && stillLeaving(),
   });
 }
 
 /** Stands for one person's time signed in on this tab. */
 let session = Symbol("session");
+let ended = false;
 export const currentSession = () => session;
+/** Whether that person has signed out, with nobody signed in since. */
+export const sessionEnded = () => ended;
+
+/** For when they sign out or are signed out. A question is about the screen
+ * that is going away, so it goes too. */
+export function endSession() {
+  ended = true;
+  dropQuestions();
+}
 
 /** Starts the next person clean: what the last one had on its way by now must
  * not switch off their punch buttons or question them. */
 export function startSession() {
   session = Symbol("session");
+  ended = false;
   locationsPending = 0;
   countPunch(-punchesPending);
   dropQuestions();

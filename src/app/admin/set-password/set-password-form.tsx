@@ -2,7 +2,7 @@
 
 import { useMutation } from "convex/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../../convex/_generated/api";
@@ -17,19 +17,34 @@ export default function SetPasswordForm({ token }: { token: string }) {
   const [password, setPassword_] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The form that had the focus is gone, so its answer takes it.
+  useEffect(() => {
+    if (done) heading.current?.focus();
+  }, [done]);
+
+  const passwordProblem =
+    password.length < MIN_LENGTH
+      ? `Use at least ${MIN_LENGTH} characters.`
+      : "";
+  const confirmProblem = !confirm
+    ? "Enter the same password again."
+    : password !== confirm
+      ? "Those two passwords do not match."
+      : "";
 
   const submit = async () => {
     if (busy) return;
     setError("");
 
-    if (password.length < MIN_LENGTH) {
-      setError(`Use at least ${MIN_LENGTH} characters.`);
-      return;
-    }
-    if (password !== confirm) {
-      setError("Those two passwords do not match.");
+    if (passwordProblem || confirmProblem) {
+      setTried(true);
+      document
+        .getElementById(passwordProblem ? "new-password" : "confirm-password")
+        ?.focus();
       return;
     }
 
@@ -58,7 +73,9 @@ export default function SetPasswordForm({ token }: { token: string }) {
             </span>
             {NAME}
           </p>
-          <h1 className="admin-gate__title">You are set</h1>
+          <h1 className="admin-gate__title" ref={heading} tabIndex={-1}>
+            You are set
+          </h1>
           <p className="admin-gate__sub">
             Your password is saved. This link will not work again.
           </p>
@@ -74,6 +91,7 @@ export default function SetPasswordForm({ token }: { token: string }) {
     <div className="adm admin-gate">
       <form
         className="admin-gate__plate"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -92,7 +110,10 @@ export default function SetPasswordForm({ token }: { token: string }) {
 
         <div className="admin-gate__fields">
           <Input
+            id="new-password"
             label="New password"
+            required
+            error={(tried && passwordProblem) || undefined}
             type="password"
             value={password}
             onChange={setPassword_}
@@ -100,7 +121,10 @@ export default function SetPasswordForm({ token }: { token: string }) {
             hint={`At least ${MIN_LENGTH} characters.`}
           />
           <Input
+            id="confirm-password"
             label="Confirm password"
+            required
+            error={(tried && confirmProblem) || undefined}
             type="password"
             value={confirm}
             onChange={setConfirm}
