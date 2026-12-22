@@ -345,9 +345,7 @@ describe("QuoteFlow", () => {
     // The chosen slot is read back in the confirmation copy.
     expect(confirmation.textContent).toMatch(/at your slot: .*· Morning/);
     expect(
-      screen.getByText(
-        "A copy went to eric@tidwellwelding.com. Check your email for the recap.",
-      ),
+      screen.getByText("A copy went to eric@tidwellwelding.com."),
     ).toBeInTheDocument();
 
     // Confirmation links: back home and to the work log — never to /admin.
@@ -412,6 +410,26 @@ describe("QuoteFlow", () => {
     // draft of this job.
     expect(
       screen.getByText(/We could not reach the estimator/),
+    ).toBeInTheDocument();
+  });
+
+  test("someone who gave an email is told to look for the recap", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<QuoteFlow />);
+    await fillStep1(user);
+    await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+    await user.type(screen.getByLabelText(/^Phone/), "8175550100");
+    await user.type(screen.getByLabelText(/^Email/), "jane@example.com");
+    await user.click(screen.getByRole("button", { name: "Run the estimate" }));
+    const send = await screen.findByRole("button", {
+      name: "Send the request",
+    });
+    await user.click(container.querySelector<HTMLElement>(".qf-slot")!);
+    await user.click(send);
+    expect(
+      await screen.findByText(
+        "A copy went to eric@tidwellwelding.com. Check your email for the recap.",
+      ),
     ).toBeInTheDocument();
   });
 
