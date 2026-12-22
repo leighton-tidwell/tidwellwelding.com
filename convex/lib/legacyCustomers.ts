@@ -113,6 +113,7 @@ function isUntouchedCopy(
     copy !== undefined &&
     other === undefined &&
     copy.title === undefined &&
+    copy.updatedAt === copy.createdAt &&
     [customer.name.trim(), tidy(customer.contact)].includes(copy.name.trim()) &&
     [undefined, tidy(customer.email)].includes(tidy(copy.email)) &&
     [undefined, tidy(customer.phone)].includes(tidy(copy.phone))
@@ -210,6 +211,15 @@ export async function upgradeCustomer(
     .collect();
   const { person } = plan;
   const [only] = people;
+  // The old contact box held a job title or somebody's name. A name already on
+  // file is that contact, so it is not this person's title.
+  if (
+    person?.title &&
+    !untouched &&
+    people.some((one) => plain(one.name) === plain(person.title ?? ""))
+  ) {
+    person.title = undefined;
+  }
   const same = people.find(
     (one) => person && plain(one.name) === plain(person.name),
   );
@@ -228,7 +238,7 @@ export async function upgradeCustomer(
       title: person.title,
       phone: only.phone ?? person.phone,
     });
-  } else if (person && same && !same.title) {
+  } else if (person?.title && same && !same.title) {
     await ctx.db.patch(same._id, { title: person.title });
   } else if (
     person &&

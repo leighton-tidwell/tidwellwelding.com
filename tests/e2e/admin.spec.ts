@@ -856,6 +856,36 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: /^TSWS-Q-/ })).toHaveCount(1);
   });
 
+  test("a half-typed customer or job is not lost silently, and a saved one never asks", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const asked: string[] = [];
+    page.on("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await dialog.dismiss();
+    });
+    const heading = page.locator("h1.admin-title");
+
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await page.getByLabel("Job title").fill("Trailer hitch");
+    await page.getByRole("button", { name: "Customers" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await expect(page.getByLabel("Job title")).toHaveValue("Trailer hitch");
+    await page.getByLabel("Job title").fill("");
+    await startCompanyJob(page, uniqueName("Unsaved"), "Trailer hitch");
+    await expect(heading).toContainText("Trailer hitch");
+    // Saved, so leaving the new job's page is free.
+    await page.getByRole("button", { name: "Customers" }).click();
+    await expect(heading).toHaveText("Customers");
+    expect(asked).toHaveLength(1);
+
+    await page.getByLabel("Company name").fill("Half a company");
+    await page.getByRole("button", { name: "Jobs" }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    await expect(heading).toHaveText("Customers");
+  });
+
   test("a packing slip refuses a quantity below zero", async ({ page }) => {
     await signIn(page);
     await page.getByRole("button", { name: "Jobs" }).click();

@@ -207,6 +207,7 @@ function NewJob({
   const [contactId, setContactId] = useState("");
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [title, setTitle] = useState("");
+  const { markEdited, startSave } = useUnsavedChanges();
   const { busy, error, setError, run } = useWork();
 
   const saved = customerId !== "" && customerId !== NEW;
@@ -251,6 +252,7 @@ function NewJob({
       return;
     }
     await run(async () => {
+      const finish = startSave();
       let customer = customerId as Id<"customers">;
       let pointOfContact: Id<"contacts"> | undefined;
       if (customerId === NEW) {
@@ -271,14 +273,14 @@ function NewJob({
       } else if (kind === "company") {
         pointOfContact = contact as Id<"contacts">;
       }
-      onCreated(
-        await createJob({
-          token,
-          customerId: customer,
-          primaryContactId: pointOfContact,
-          title,
-        }),
-      );
+      const id = await createJob({
+        token,
+        customerId: customer,
+        primaryContactId: pointOfContact,
+        title,
+      });
+      finish();
+      onCreated(id);
     }, "The job was not saved. Try again.");
   };
 
@@ -287,6 +289,7 @@ function NewJob({
       className="admin-card adm-split__side"
       aria-labelledby="new-job"
       noValidate
+      onChange={markEdited}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

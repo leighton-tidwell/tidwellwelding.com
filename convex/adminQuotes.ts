@@ -266,7 +266,7 @@ async function contactForRequest(
 }
 
 /** Link a request to its customer and open the lead job for it. A request that
- * already has a job keeps it. */
+ * already has a job for this customer keeps it. */
 async function openLeadJob(
   ctx: MutationCtx,
   request: Doc<"quoteRequests">,
@@ -274,8 +274,9 @@ async function openLeadJob(
   createdBy: Id<"adminUsers">,
 ) {
   const live = request.jobId ? await ctx.db.get(request.jobId) : null;
+  const kept = live?.customerId === customer._id ? live._id : undefined;
   const jobId =
-    live?._id ??
+    kept ??
     (await insertJob(ctx, {
       customerId: customer._id,
       title: titleFromRequest(request),

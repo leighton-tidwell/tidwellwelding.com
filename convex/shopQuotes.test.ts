@@ -47,6 +47,34 @@ const jobStatus = (t: T, id: Id<"jobs">) =>
 const get = (t: T, token: string, id: Id<"shopQuotes">) =>
   t.query(api.shopQuotes.get, { token, id });
 
+/** A second customer's job, with their own contact and site address. */
+const strangersJob = (t: ReturnType<typeof setup>) =>
+  t.run(async (ctx) => {
+    const other = await ctx.db.insert("customers", {
+      kind: "company",
+      name: "Someone Else",
+      status: "active",
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const contact = await ctx.db.insert("contacts", {
+      customerId: other,
+      name: "Their Buyer",
+      active: true,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const job = (await ctx.db.query("jobs").first())!;
+    const { _id, _creationTime, ...copy } = job;
+    return await ctx.db.insert("jobs", {
+      ...copy,
+      number: "TSWS-J-010126",
+      customerId: other,
+      primaryContactId: contact,
+      siteAddress: "77 Stranger Lane",
+    });
+  });
+
 describe("a shop quote", () => {
   test("starts on its job as a draft good for a week, and makes a lead a quoted job", async () => {
     const t = setup();
@@ -244,31 +272,27 @@ describe("billing a quote", () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await quoted(t, token);
-    const otherJob = await t.run(async (ctx) => {
-      const other = await ctx.db.insert("customers", {
-        kind: "company",
-        name: "Someone Else",
-        status: "active",
-        createdAt: 0,
-        updatedAt: 0,
-      });
-      const contact = await ctx.db.insert("contacts", {
-        customerId: other,
-        name: "Their Buyer",
-        active: true,
-        createdAt: 0,
-        updatedAt: 0,
-      });
-      const job = (await ctx.db.query("jobs").first())!;
-      const { _id, _creationTime, ...copy } = job;
-      return await ctx.db.insert("jobs", {
-        ...copy,
-        number: "TSWS-J-010126",
-        customerId: other,
-        primaryContactId: contact,
-      });
-    });
+    const otherJob = await strangersJob(t);
     await t.run((ctx) => ctx.db.patch(id, { jobId: otherJob }));
     expect((await get(t, token, id))?.sendTo.contact).toBe("Dana Whitfield");
+  });
+
+  test("a packing slip never ships to another customer's job site", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: id,
+    });
+    const otherJob = await strangersJob(t);
+    await t.run((ctx) => ctx.db.patch(invoiceId, { jobId: otherJob }));
+    const slipId = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId,
+    });
+    const slip = await t.query(api.packingSlips.get, { token, id: slipId });
+    expect(slip?.jobId).toBeUndefined();
+    expect(slip?.shipToAddress).not.toBe("77 Stranger Lane");
   });
 });

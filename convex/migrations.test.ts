@@ -548,7 +548,12 @@ describe("the move to jobs and quotes", () => {
   const oldCompany = (
     t: T,
     customer: Partial<Doc<"customers">>,
-    people: { name: string; title?: string; phone?: string }[],
+    people: {
+      name: string;
+      title?: string;
+      phone?: string;
+      updatedAt?: number;
+    }[],
   ) =>
     t.run(async (ctx) => {
       const customerId = await ctx.db.insert("customers", {
@@ -570,8 +575,8 @@ describe("the move to jobs and quotes", () => {
           await ctx.db.insert("contacts", {
             businessId,
             active: true,
-            ...one,
             ...STAMP,
+            ...one,
           }),
         );
       }
@@ -605,8 +610,38 @@ describe("the move to jobs and quotes", () => {
       "Kit Lane",
       "Ana Ortiz",
     ]);
-    expect(customers[0].notes).toBe("Contact: Wendy Hale, Kit Lane");
+    expect(customers[0].notes).toBe("Contact: Wendy Hale");
     expect(customers[0].phone).toBe("4695550186");
+    expect(report.look).toHaveLength(1);
+  });
+
+  test("a name in the contact box is never written down as a job title", async () => {
+    const t = setup();
+    await oldCompany(t, { contact: "Kit Lane" }, [
+      { name: "Wendy Hale" },
+      { name: "Kit Lane" },
+    ]);
+    const report = await migrate(t);
+    const { contacts } = await everything(t);
+    expect(contacts.map((c: Doc<"contacts">) => [c.name, c.title])).toEqual([
+      ["Wendy Hale", undefined],
+      ["Kit Lane", undefined],
+    ]);
+    // Both people are on file, so there is nothing left to ask.
+    expect(report.look).toEqual([]);
+  });
+
+  test("a contact somebody renamed keeps the name they typed", async () => {
+    const t = setup();
+    await oldCompany(t, { contact: "Kit Lane" }, [
+      { name: "Kit Lane", updatedAt: AT + 1 },
+    ]);
+    const report = await migrate(t);
+    const { contacts, customers } = await everything(t);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0].name).toBe("Kit Lane");
+    expect(contacts[0]).not.toHaveProperty("title");
+    expect(customers[0].notes).toBe("Contact: Wendy Hale");
     expect(report.look).toHaveLength(1);
   });
 

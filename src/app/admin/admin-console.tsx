@@ -61,6 +61,11 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // After Sign out the tab would still name the last record that was open.
+  useEffect(() => {
+    document.title = `Admin | ${NAME}`;
+  }, []);
+
   const submit = async () => {
     if (busy) return;
     setBusy(true);

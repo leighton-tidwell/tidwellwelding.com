@@ -44,9 +44,9 @@ The structure:
   browser's history, so Back goes to the last screen and not out to the
   public site. The new screen's heading takes the focus and names the tab.
   A reload opens the first section again.
-- **Unsaved edits** (`unsaved-changes.ts`). Forms that change a saved record
-  ask before the nav, Back, Sign out or closing the tab throws edits away.
-  Forms that start a new record do not.
+- **Unsaved edits** (`unsaved-changes.ts`). Forms ask before the nav, Back,
+  Sign out or closing the tab throws away what was typed. That covers a
+  saved record being changed, and a new customer or job being started.
 - **Buttons that save or create** run through `useWork` (`use-work.ts`): a
   double click does the work once, and a failure shows as text beside the
   button.

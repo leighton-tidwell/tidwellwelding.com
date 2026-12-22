@@ -118,6 +118,7 @@ function NewCustomer({
 }) {
   const create = useMutation(api.customers.create);
   const [draft, setDraft] = useState(EMPTY_CUSTOMER);
+  const { markEdited, startSave } = useUnsavedChanges();
   const { busy, error, setError, run } = useWork();
 
   const submit = async () => {
@@ -126,11 +127,12 @@ function NewCustomer({
       setError(problem);
       return;
     }
-    await run(
-      async () =>
-        onCreated(await create({ token, customer: customerArgs(draft) })),
-      "The customer was not saved. Try again.",
-    );
+    await run(async () => {
+      const finish = startSave();
+      const id = await create({ token, customer: customerArgs(draft) });
+      finish();
+      onCreated(id);
+    }, "The customer was not saved. Try again.");
   };
 
   return (
@@ -138,6 +140,7 @@ function NewCustomer({
       className="admin-card adm-split__side"
       aria-labelledby="new-customer"
       noValidate
+      onChange={markEdited}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

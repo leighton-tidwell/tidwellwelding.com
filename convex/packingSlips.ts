@@ -74,10 +74,12 @@ export const createFromInvoice = mutation({
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     const customer = await loadCustomer(ctx, invoice.customerId);
-    const job = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
+    const linked = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
+    // Another customer's job must never put its site on this customer's slip.
+    const job = linked?.customerId === customer._id ? linked : null;
     return await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
-      jobId: invoice.jobId,
+      jobId: job?._id,
       jobProject: job?.title,
       // The goods go to the work, which may not be where the bill goes.
       ...(job?.siteAddress ? { shipToAddress: job.siteAddress } : {}),

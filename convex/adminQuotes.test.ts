@@ -360,6 +360,31 @@ describe("adminQuotes — turning a quote into a customer", () => {
     });
   });
 
+  test("a request never takes over another customer's job", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const theirs = await insertQuote(t, { name: "Tom Birch" });
+    await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+      token,
+      id: theirs,
+    });
+    const theirJob = await t.run(
+      async (ctx) => (await ctx.db.get(theirs))?.jobId,
+    );
+    const id = await insertQuote(t);
+    await t.run((ctx) => ctx.db.patch(id, { jobId: theirJob }));
+    const { customerId } = await t.mutation(
+      api.adminQuotes.createCustomerFromQuote,
+      { token, id },
+    );
+    const job = await t.run(async (ctx) => {
+      const jobId = (await ctx.db.get(id))?.jobId;
+      return jobId ? await ctx.db.get(jobId) : null;
+    });
+    expect(job?._id).not.toBe(theirJob);
+    expect(job?.customerId).toBe(customerId);
+  });
+
   test("a request with no company saves the person, with no contact to keep in step", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
