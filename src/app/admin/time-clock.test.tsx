@@ -41,6 +41,8 @@ const server = vi.hoisted(() => ({
   queries: {} as Record<string, unknown>,
   calls: [] as { name: string; args: Record<string, unknown> }[],
   failure: null as Error | null,
+  /** What an answer waits for. */
+  hold: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("convex/react", () => ({
@@ -49,6 +51,7 @@ vi.mock("convex/react", () => ({
   useMutation:
     (fn: FunctionReference<"mutation">) =>
     async (args: Record<string, unknown>) => {
+      await server.hold;
       if (server.failure) throw server.failure;
       server.calls.push({ name: getFunctionName(fn), args });
       return null;
@@ -483,6 +486,32 @@ describe("closing a forgotten shift", () => {
     expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
     expect(reason).not.toBeInTheDocument();
   });
+
+  test.each([
+    ["Edit", /^Edit Shop time/],
+    ["Add hours", /Add hours/],
+  ])(
+    "%s takes no typing while the week is being approved, and does again if that fails",
+    async (_, open) => {
+      vi.setSystemTime(WEEK + 8 * 24 * HOUR);
+      const user = await openEli(HR_APPROVES);
+      await user.click(screen.getByRole("button", { name: "Previous week" }));
+      await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+      await user.click(screen.getByRole("button", { name: open }));
+      const form = screen.getByLabelText(/^Reason/).closest("form");
+      expect(form).not.toHaveAttribute("inert");
+      let answer = () => {};
+      server.hold = new Promise((resolve) => {
+        answer = resolve;
+      });
+      server.failure = new Error("offline");
+      await user.click(screen.getByRole("button", { name: "Approve week" }));
+      expect(form).toHaveAttribute("inert");
+      answer();
+      await waitFor(() => expect(form).not.toHaveAttribute("inert"));
+      server.hold = undefined;
+    },
+  );
 });
 
 test("Next week stays in reach of the keyboard on this week, and does nothing", async () => {

@@ -1,36 +1,128 @@
+"use client";
+
+import { useLayoutEffect, useRef } from "react";
+import { parseMoneyToCents } from "@/lib/invoice-format";
 import { mergeLines } from "../../../convex/lib/mergeLines";
 
 /** Changed lines, with the stored ones that they were changed from. */
 export type EditedLines<Line> = { was: Line[]; now: Line[] };
 
+type AnyLine = { id: string };
+
 /** The lines to show: the changes over whatever is stored by now, so a line
- * that somebody else saved meanwhile is there too. */
-export const shownLines = <Line extends { id: string }>(
+ * that somebody else saved meanwhile is there too. Without any, there is
+ * `blank` to start in. */
+export function shownLines<Line extends AnyLine>(
   edited: EditedLines<Line> | undefined,
   stored: Line[],
-): Line[] => (edited ? mergeLines(edited.was, edited.now, stored) : stored);
+  blank: Line,
+): Line[] {
+  const lines = edited ? merged(edited, stored) : stored;
+  return lines.length > 0 ? lines : [blank];
+}
 
 /** One more change to the lines on show. */
-export const changeLines = <Line extends { id: string }>(
+export function changeLines<Line extends AnyLine>(
   edited: EditedLines<Line> | undefined,
   stored: Line[],
+  blank: Line,
   change: (lines: Line[]) => Line[],
-): EditedLines<Line> => ({
-  was: stored,
-  now: change(shownLines(edited, stored)),
-});
+): EditedLines<Line> {
+  const shown = shownLines(edited, stored, blank);
+  return { was: seenLines(edited, stored, shown), now: change(shown) };
+}
 
-/** What is left to save once the lines `sent` are stored. `then` is what was
- * edited when they were sent, and `edited` what is now. A blank line is not
- * stored, but it stays on screen: somebody may be about to type in it. */
+/** The stored lines, as this person has seen them. A line that is off the
+ * screen keeps the version it was removed from, so undoing that is not a change
+ * to a price that somebody else has corrected since. */
+const seenLines = <Line extends AnyLine>(
+  edited: EditedLines<Line> | undefined,
+  stored: Line[],
+  shown: Line[],
+) =>
+  stored.map((line) =>
+    byId(shown, line.id) ? line : (byId(edited?.was ?? [], line.id) ?? line),
+  );
+
+/** What is left to save once the lines on `screen` are stored. `then` is what
+ * was edited when they were sent, and `edited` what is now. A line that was not
+ * `sent`, being blank, stays: somebody may be about to type in it. */
 export function linesAfterSave<Line>(
   edited: EditedLines<Line> | undefined,
   then: EditedLines<Line> | undefined,
-  sent: Line[],
-  isBlank: (line: Line) => boolean,
+  screen: Line[],
+  sent: (line: Line) => boolean,
 ): EditedLines<Line> | undefined {
   if (!edited || !then) return edited;
-  const was = sent.filter((line) => !isBlank(line));
+  const was = screen.filter(sent);
   if (edited !== then) return { was, now: edited.now };
-  return was.length === sent.length ? undefined : { was, now: sent };
+  return was.length === screen.length ? undefined : { was, now: screen };
+}
+
+/**
+ * Starts the changes over from the `stored` lines each time those change. So
+ * a box that somebody else has saved with the same value is no change any more,
+ * and can't come back over what is saved after that. It waits for a running
+ * save, whose `linesAfterSave` needs what was sent.
+ */
+export function useFreshLines<Line extends AnyLine>(
+  stored: Line[] | undefined,
+  sending: boolean,
+  startOver: (next: (edited: EditedLines<Line>) => EditedLines<Line>) => void,
+) {
+  const latest = useRef(startOver);
+  const from = useRef(stored);
+  useLayoutEffect(() => {
+    latest.current = startOver;
+  });
+  useLayoutEffect(() => {
+    if (!stored || sending || from.current === stored) return;
+    from.current = stored;
+    latest.current((edited) => {
+      const now = merged(edited, stored);
+      return { was: seenLines(edited, stored, now), now };
+    });
+  }, [stored, sending]);
+}
+
+const byId = <Line extends AnyLine>(lines: Line[], id: string) =>
+  lines.find((line) => line.id === id);
+
+const merged = <Line extends AnyLine>(
+  edited: EditedLines<Line>,
+  stored: Line[],
+) => mergeLines(edited.was, realChanges(edited, stored), stored);
+
+/** The changed lines without the boxes that only look changed, such as 10 typed
+ * over 10.00, once what is stored in them is something else: that is what the
+ * form called saved. */
+function realChanges<Line extends AnyLine>(
+  { was, now }: EditedLines<Line>,
+  stored: Line[],
+): Line[] {
+  return now.map((line) => {
+    const before = byId(was, line.id);
+    if (!before) return line;
+    const saved = byId(stored, line.id);
+    const boxes = Object.keys(line) as (keyof Line & string)[];
+    const back = boxes.filter(
+      (box) =>
+        line[box] !== before[box] &&
+        saved?.[box] !== before[box] &&
+        readsSame(box, line[box], before[box]),
+    );
+    return back.length === 0
+      ? line
+      : { ...line, ...Object.fromEntries(back.map((b) => [b, before[b]])) };
+  });
+}
+
+function readsSame(box: string, a: unknown, b: unknown): boolean {
+  const [one, two] = [String(a).trim(), String(b).trim()];
+  if (one === two) return true;
+  if (one === "" || two === "") return false;
+  if (box === "qty") return Number(one) === Number(two);
+  if (box !== "rate") return false;
+  const cents = parseMoneyToCents(one);
+  return cents !== null && cents === parseMoneyToCents(two);
 }

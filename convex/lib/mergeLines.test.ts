@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mergeLines } from "./mergeLines";
+import { linesToStore, mergeLines } from "./mergeLines";
 
 const line = (id: string, text = id, qty = 1) => ({ id, text, qty });
 const ids = (lines: { id: string }[]) => lines.map(({ id }) => id).join(" ");
@@ -26,4 +26,35 @@ test("lines that both of them added are all kept, next to where they were added"
   const theirs = [line("a"), line("b"), line("end")];
   expect(ids(mergeLines(was, mine, theirs))).toBe("top a mid mid2 b end");
   expect(ids(mergeLines([], [line("x")], [line("y")]))).toBe("y x");
+});
+
+test("a form from before lines had ids keeps each line's own id", () => {
+  const priced = (description: string, rate: number, id?: string) => ({
+    ...(id ? { id } : {}),
+    description,
+    rate,
+  });
+  const stored = [
+    priced("Post", 1, "a"),
+    priced("Rail", 2, "b"),
+    priced("Rail", 3, "c"),
+  ];
+  const kept = linesToStore(
+    stored,
+    [priced("Gate", 9), priced("Rail", 3), priced("Rail", 5)],
+    undefined,
+  );
+  expect(kept.slice(1)).toEqual([
+    priced("Rail", 3, "c"),
+    priced("Rail", 5, "b"),
+  ]);
+  // The new line must not pass for the one that was removed.
+  expect(["a", "b", "c", "seed-0", undefined]).not.toContain(kept[0]?.id);
+});
+
+test("two sent lines with one id are refused, not merged into one", () => {
+  const post = { id: "a", description: "Post" };
+  expect(() =>
+    linesToStore([post], [post, { ...post, description: "Rail" }], [post]),
+  ).toThrow("same id");
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 
 /**
@@ -25,6 +25,10 @@ export function useBoxes<T extends Record<string, string | boolean>>(
     same: sameForm(form, stored),
   });
 
+  useStaleEdits(edits, stored, sending, (stale) =>
+    keep(without(newest.current, stale)),
+  );
+
   const set = <K extends keyof T>(box: K, value: T[K]) => {
     const { [box]: _, ...rest } = newest.current;
     // Changed back to what is stored, it is no edit. While a save runs, though,
@@ -47,6 +51,47 @@ export function useBoxes<T extends Record<string, string | boolean>>(
 
   return { form, edits, set, save, leaveForm };
 }
+
+/**
+ * Drops an edit that reads as what was stored, once something else is stored:
+ * a space typed at the end, or a value that somebody else has saved too. The
+ * form called such a box saved, so it can't come back as a change over what
+ * another person saves next. While a save runs nothing is dropped: what is
+ * stored then changes because of this form.
+ */
+export function useStaleEdits<T extends Record<string, string | boolean>>(
+  edits: Partial<T>,
+  stored: T,
+  sending: boolean,
+  drop: (boxes: (keyof T)[]) => void,
+) {
+  // Each edit that read as stored when it was last drawn, with both values.
+  const matched = useRef(new Map<keyof T, { edit: unknown; was: unknown }>());
+  useLayoutEffect(() => {
+    if (sending) return;
+    const boxes = (Object.keys(stored) as (keyof T)[]).filter(
+      (box) => edits[box] !== undefined,
+    );
+    const stale = boxes.filter((box) => {
+      const before = matched.current.get(box);
+      return before?.edit === edits[box] && before?.was !== stored[box];
+    });
+    matched.current = new Map(
+      boxes
+        .filter(
+          (box) => String(edits[box]).trim() === String(stored[box]).trim(),
+        )
+        .map((box) => [box, { edit: edits[box], was: stored[box] }]),
+    );
+    if (stale.length > 0) drop(stale);
+  });
+}
+
+/** The edits without those of some boxes. */
+export const without = <T extends object>(edits: T, boxes: PropertyKey[]): T =>
+  Object.fromEntries(
+    Object.entries(edits).filter(([box]) => !boxes.includes(box)),
+  ) as T;
 
 /** For a form that stays open after a save, because of what was typed in it
  * while that ran. */

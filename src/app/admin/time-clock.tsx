@@ -755,6 +755,7 @@ function PersonWeek({
                     token={token}
                     userId={userId}
                     name={name}
+                    inert={busy}
                     startedAt={
                       week.entries.find(
                         (e) => e.shiftId === shift._id && !e.endedAt,
@@ -816,6 +817,7 @@ function PersonWeek({
                   name={name}
                   weekStart={weekStart}
                   entry={entry}
+                  inert={busy}
                   onSaved={() =>
                     closeForm(`entry-${entry._id}`, "Correction saved.")
                   }
@@ -881,6 +883,7 @@ function PersonWeek({
             userId={userId}
             name={name}
             weekStart={weekStart}
+            inert={busy}
             onSaved={() => closeForm("add-hours", "Hours added.")}
             onCancel={() => closeForm("add-hours")}
           />
@@ -1258,6 +1261,7 @@ function CloseShift({
   userId,
   name,
   startedAt,
+  inert,
   onDone,
   onCancel,
 }: {
@@ -1266,6 +1270,8 @@ function CloseShift({
   name: string;
   /** When the stretch still running began: the end has to be after it. */
   startedAt: number | null;
+  /** While the week is being approved, which closes this form. */
+  inert: boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -1302,6 +1308,7 @@ function CloseShift({
     <form
       className="time-edit"
       aria-labelledby="close-shift-title"
+      inert={inert}
       noValidate
       onSubmit={save}
     >
@@ -1370,6 +1377,7 @@ function CorrectTime({
   name,
   weekStart,
   entry: current,
+  inert,
   onSaved,
   onRemoved,
   onCancel,
@@ -1380,6 +1388,8 @@ function CorrectTime({
   /** The week on screen: time started in another one would vanish from view. */
   weekStart: number;
   entry?: Entry;
+  /** While the week is being approved, which closes this form. */
+  inert: boolean;
   onSaved: () => void;
   onRemoved?: () => void;
   onCancel: () => void;
@@ -1497,6 +1507,7 @@ function CorrectTime({
       <fieldset
         className="adm-plain-group time-edit time-edit--ask"
         aria-labelledby="remove-title"
+        inert={inert}
       >
         <FormHeading id="remove-title">
           Remove {workOf(entry)}, {span(entry.startedAt, entry.endedAt)}, from{" "}
@@ -1550,6 +1561,7 @@ function CorrectTime({
     <form
       className="time-edit"
       aria-labelledby="entry-title"
+      inert={inert}
       noValidate
       onSubmit={save}
     >

@@ -17,6 +17,7 @@ import {
   type EditedLines,
   linesAfterSave,
   shownLines,
+  useFreshLines,
 } from "./edited-lines";
 import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
@@ -34,6 +35,7 @@ import {
   TitleBlock,
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { useStaleEdits, without } from "./use-boxes";
 import { useWork } from "./use-work";
 
 type SlipLine = {
@@ -82,8 +84,7 @@ type Boxes = Omit<Form, "lines">;
 /** What was typed and is not saved yet, without the boxes left alone. */
 type Edits = Partial<Boxes> & { lines?: EditedLines<SlipLine> };
 
-/** Without lines, there is one blank one to start in, with the id `firstId`. */
-function formFrom(slip: Doc<"packingSlips">, firstId: string): Form {
+function formFrom(slip: Doc<"packingSlips">): Form {
   return {
     shipToName: slip.shipToName,
     shipToAddress: slip.shipToAddress ?? "",
@@ -94,43 +95,50 @@ function formFrom(slip: Doc<"packingSlips">, firstId: string): Form {
     tracking: slip.tracking ?? "",
     packages: slip.packages ?? "",
     notes: slip.notes ?? "",
-    lines:
-      slip.lineItems.length > 0
-        ? withIds(slip.lineItems).map((line) => ({
-            id: line.id,
-            partNumber: line.partNumber,
-            description: line.description,
-            qty: String(line.qty),
-            unit: line.unit,
-          }))
-        : [emptySlipLine(firstId)],
+    lines: withIds(slip.lineItems).map((line) => ({
+      id: line.id,
+      partNumber: line.partNumber,
+      description: line.description,
+      qty: String(line.qty),
+      unit: line.unit,
+    })),
   };
 }
 
+/** Whether a line is saved. A blank one is not, unless it is `stored` as one,
+ * as a slip made from an invoice can have: that one stays until somebody
+ * removes it. */
+const isSaved = (stored: SlipLine[]) => (line: SlipLine) =>
+  !isBlankLine(line) ||
+  stored.some((one) => one.id === line.id && isBlankLine(one));
+
 /** The lines as they are saved. */
-const savedLines = (lines: SlipLine[]) =>
-  lines
-    .filter((line) => !isBlankLine(line))
-    .map((line) => ({
-      id: line.id,
-      partNumber: line.partNumber.trim(),
-      description: line.description.trim(),
-      qty: Number(line.qty) || 0,
-      unit: line.unit.trim(),
-    }));
+const savedLines = (lines: SlipLine[], stored: SlipLine[]) =>
+  lines.filter(isSaved(stored)).map((line) => ({
+    id: line.id,
+    partNumber: line.partNumber.trim(),
+    description: line.description.trim(),
+    qty: Number(line.qty) || 0,
+    unit: line.unit.trim(),
+  }));
 
 const sameLines = (a: SlipLine[], stored: SlipLine[]) =>
   a === stored ||
   // A number that can't be used counts as 0, so it could pass for a saved 0.
   (a.every((line) => !qtyProblem(line)) &&
-    JSON.stringify(savedLines(a)) === JSON.stringify(savedLines(stored)));
+    JSON.stringify(savedLines(a, stored)) ===
+      JSON.stringify(savedLines(stored, stored)));
 
 /** The form with what was typed in it. */
-function withEdits(stored: Form, { lines, ...boxes }: Edits): Form {
+function withEdits(
+  stored: Form,
+  { lines, ...boxes }: Edits,
+  blank: SlipLine,
+): Form {
   return {
     ...stored,
     ...boxes,
-    lines: shownLines(lines, stored.lines),
+    lines: shownLines(lines, stored.lines, blank),
   };
 }
 
@@ -324,20 +332,17 @@ export function PackingSlipEditor({
 
   // Each box shows the saved value until somebody types, like the invoice.
   const [typed, setTyped] = useState<Edits>({});
-  const [firstId] = useState(newLineId);
-  const stored = useMemo(
-    () => (slip ? formFrom(slip, firstId) : null),
-    [slip, firstId],
-  );
+  const [blank, setBlank] = useState(() => emptySlipLine(newLineId()));
+  const stored = useMemo(() => (slip ? formFrom(slip) : null), [slip]);
   const { saved, sending, markEdited, sendEdits, dropEdits } =
     useUnsavedChanges({
-      same: !!stored && matches(withEdits(stored, typed), stored),
+      same: !!stored && matches(withEdits(stored, typed, blank), stored),
     });
   const { busy, error, run } = useWork();
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
-  const form = stored && withEdits(stored, archived ? {} : typed);
+  const form = stored && withEdits(stored, archived ? {} : typed, blank);
 
   // The ship date is checked once it is changed. One saved before the rules
   // existed is left alone and not sent, so it cannot block the rest.
@@ -357,6 +362,15 @@ export function PackingSlipEditor({
       })),
     ]);
 
+  const { lines: typedLines, ...typedBoxes } = typed;
+  const { lines: storedLines, ...storedBoxes } = stored ?? {};
+  useStaleEdits(typedBoxes, storedBoxes, sending, (stale) =>
+    setTyped((now) => without(now, stale)),
+  );
+  useFreshLines<SlipLine>(storedLines, sending, (next) =>
+    setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
+  );
+
   const set = (box: keyof Boxes) => (value: string) => {
     // Typed back to what is stored, it is no edit. While a save runs, though,
     // what is stored is about to change.
@@ -373,8 +387,11 @@ export function PackingSlipEditor({
     if (!stored) return;
     setTyped((now) => ({
       ...now,
-      lines: changeLines(now.lines, stored.lines, next),
+      lines: changeLines(now.lines, stored.lines, blank, next),
     }));
+    // The next one to start in is another line: this one may be removed, and
+    // brought back beside it.
+    if (form?.lines.includes(blank)) setBlank(emptySlipLine(newLineId()));
     markEdited();
   };
   const setLine = (id: string, patch: Partial<SlipLine>) =>
@@ -398,16 +415,19 @@ export function PackingSlipEditor({
       ...(sameLines(form.lines, stored.lines)
         ? {}
         : {
-            lineItems: savedLines(form.lines),
-            linesWere: savedLines(stored.lines),
+            lineItems: savedLines(form.lines, stored.lines),
+            linesWere: savedLines(stored.lines, stored.lines),
           }),
     };
     if (Object.keys(patch).length === 0) return;
-    await sendEdits(() => update({ token, id, ...patch }));
-    setTyped((now) => ({
-      ...changedSince(now, typed),
-      lines: linesAfterSave(now.lines, typed.lines, form.lines, isBlankLine),
-    }));
+    const sent = isSaved(stored.lines);
+    await sendEdits(async () => {
+      await update({ token, id, ...patch });
+      setTyped((now) => ({
+        ...changedSince(now, typed),
+        lines: linesAfterSave(now.lines, typed.lines, form.lines, sent),
+      }));
+    });
   }, [sendEdits, form, stored, typed, update, token, id, shipDateChanged]);
 
   const download = useCallback(async () => {

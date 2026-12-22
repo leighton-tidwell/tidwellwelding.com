@@ -219,3 +219,41 @@ test("a blank line on a slip keeps the focus through a save, beside a line someb
   ]);
   expect(blank).toHaveFocus();
 });
+
+test("a stored slip line without words stays through a save, and can be removed", async () => {
+  const line = (id: string, description: string) => ({
+    id,
+    partNumber: "",
+    description,
+    qty: 1,
+    unit: "ea",
+  });
+  const lines = [line("a", "Post"), line("b", "")];
+  h.slip = { ...SLIP, invoice: null, lineItems: lines };
+  render(editor({}));
+  expect(hasUnsaved()).toBe(false);
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  const words = screen.getAllByLabelText(/^Description/)[0] as HTMLElement;
+  fireEvent.change(words, { target: { value: "Post, tall" } });
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      lineItems: [line("a", "Post, tall"), line("b", "")],
+      linesWere: lines,
+    }),
+  );
+  fireEvent.click(
+    screen.getAllByRole("button", { name: /^Remove/ })[1] as HTMLElement,
+  );
+  expect(hasUnsaved()).toBe(true);
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      linesWere: lines,
+      lineItems: [expect.objectContaining({ id: "a" })],
+    }),
+  );
+});

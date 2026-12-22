@@ -870,3 +870,101 @@ test("the invoices don't ask for a first customer while the customers are still 
   rerender(list([]));
   expect(screen.getByText(/^Add a customer first/)).toBeVisible();
 });
+
+const LINE = {
+  id: "a",
+  qty: 1,
+  unit: "ea",
+  description: "Post",
+  rateCents: 1000,
+  taxable: false,
+};
+const removeButtons = () => screen.getAllByRole("button", { name: /^Remove/ });
+const RAIL = { ...LINE, id: "b", description: "Rail" };
+
+test("undoing a removal does not put back a price somebody else has corrected", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  fireEvent.click(removeButtons()[0] as HTMLElement);
+  rerender(invoice({ lineItems: [{ ...LINE, rateCents: 1200 }, RAIL] }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+  const prices = screen.getAllByLabelText(/^(Rate|Price)/);
+  expect(prices[0]).toHaveValue("12.00");
+  expect(hasUnsaved()).toBe(false);
+});
+
+test.each([
+  ["10 typed over 10.00", ["10"], 1000],
+  ["the price somebody else saves too", ["12"], 1200],
+])("%s is no change over a later price", (_, typed, saved) => {
+  const { rerender } = render(invoice({ lineItems: [LINE] }));
+  const price = screen.getByLabelText(/^(Rate|Price)/);
+  for (const value of typed) fireEvent.change(price, { target: { value } });
+  rerender(invoice({ lineItems: [{ ...LINE, rateCents: saved }] }));
+  expect(hasUnsaved()).toBe(false);
+  rerender(invoice({ lineItems: [{ ...LINE, rateCents: 1500 }] }));
+  expect(price).toHaveValue("15.00");
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a price put back while a save goes through is still a change", async () => {
+  const { rerender } = render(invoice({ lineItems: [LINE] }));
+  const price = screen.getByLabelText(/^(Rate|Price)/);
+  const end = holdSaves();
+  type(price, "12");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  type(price, "10.00");
+  await act(async () => {
+    rerender(invoice({ lineItems: [{ ...LINE, rateCents: 1200 }] }));
+    await end();
+  });
+  expect(price).toHaveValue("10.00");
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("a PO that reads as saved is no change over a later one", () => {
+  const { rerender } = render(invoice({ customerPo: "PO-1" }));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1 ");
+  expect(hasUnsaved()).toBe(false);
+  rerender(invoice({ customerPo: "PO-2" }));
+  expect(po).toHaveValue("PO-2");
+});
+
+test("a customer's name put back during a save that fails is no change over a later one", async () => {
+  const { rerender } = render(customerPage({ name: "Example Mill" }));
+  const name = screen.getByLabelText(/^(Company|Customer) name|^Name/);
+  let fail = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(new Error("offline"));
+    });
+  type(name, "Example Mill 2");
+  fireEvent.click(
+    screen.getByRole("button", { name: /^Save (details|customer)/ }),
+  );
+  type(name, "Example Mill");
+  await act(async () => fail());
+  h.answer = async () => {};
+  expect(hasUnsaved()).toBe(false);
+  rerender(customerPage({ name: "Example Works" }));
+  expect(name).toHaveValue("Example Works");
+});
+
+test("the blank line to start in makes way for a line somebody else adds", () => {
+  const { rerender } = render(invoice({ lineItems: [] }));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  const texts = () =>
+    screen
+      .getAllByLabelText(/^Description/)
+      .map((box) => (box as HTMLTextAreaElement).value);
+  type(screen.getByLabelText(/^Description/), "Gate");
+  rerender(invoice({ lineItems: [LINE] }));
+  expect(texts()).toEqual(["Post", "Gate"]);
+
+  // Removed, and the other one gone too: a new blank, and Undo is still there.
+  fireEvent.click(removeButtons()[1] as HTMLElement);
+  rerender(invoice({ lineItems: [] }));
+  expect(texts()).toEqual([""]);
+  fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+  expect(texts()).toContain("Gate");
+});

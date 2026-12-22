@@ -148,12 +148,17 @@ The structure:
   by box (`edited-lines.ts`, `convex/lib/mergeLines.ts`): the browser sends its
   lines and those it started from, and the server puts the difference into the
   lines stored by then. Two people can change different lines, or different boxes
-  of one line. In the same box, the last save wins. A job or contact form stays
-  open after a save if something was typed while it ran.
+  of one line. In the same box, the last save wins. A box put back to what is
+  stored is no longer an edit, and neither is one that only reads differently,
+  such as 10 for 10.00. Lines sent without ids, by a tab opened before an
+  update, keep the ids of the stored lines they match. A job or contact form
+  stays open after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left. A line that is back already, such as when the
-  edits were dropped, is not offered.
+  edits were dropped, is not offered. A line comes back with what is stored by
+  then, plus what was typed in it. The empty line of a document with no lines
+  is only on the screen, and is stored once something is typed in it.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

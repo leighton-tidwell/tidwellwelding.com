@@ -31,6 +31,7 @@ import {
   type EditedLines,
   linesAfterSave,
   shownLines,
+  useFreshLines,
 } from "./edited-lines";
 import LineItemEditor, {
   type EditorLine,
@@ -43,6 +44,7 @@ import NotesField from "./notes-field";
 import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { useStaleEdits, without } from "./use-boxes";
 import { useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
@@ -197,17 +199,19 @@ export default function DocumentEditor({
   const dateChanged = day !== savedDay;
   const problem = dateChanged ? date.check(day) : null;
 
-  const [firstId] = useState(newLineId);
   const storedLines = useMemo(
-    () => toEditorLines(doc.lineItems, firstId),
-    [doc.lineItems, firstId],
+    () => toEditorLines(doc.lineItems),
+    [doc.lineItems],
   );
+  const [blank, setBlank] = useState(() => emptyLine(newLineId()));
   const editorLines = useMemo(
-    () => shownLines(edits.lines, storedLines),
-    [edits.lines, storedLines],
+    () => shownLines(edits.lines, storedLines, blank),
+    [edits.lines, storedLines, blank],
   );
   const { saved, sending, markEdited, sendEdits, dropEdits } =
-    useUnsavedChanges({ same: matches(typed, doc, savedDay, storedLines) });
+    useUnsavedChanges({
+      same: matches(typed, doc, savedDay, storedLines, blank),
+    });
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -247,6 +251,12 @@ export default function DocumentEditor({
     notes: doc.notes ?? "",
     day: savedDay,
   };
+  useStaleEdits(typed, stored, sending, (stale) =>
+    setTyped((now) => without(now, stale)),
+  );
+  useFreshLines<EditorLine>(storedLines, sending, (next) =>
+    setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
+  );
   const edit = (key: keyof typeof stored) => (value: string) => {
     // While a save runs, what is stored is about to change.
     const back = value === stored[key] && !sending;
@@ -268,11 +278,18 @@ export default function DocumentEditor({
       ...(picked === null ? {} : { date: picked }),
     };
     if (Object.keys(patch).length === 0) return;
-    await sendEdits(() => save(patch));
-    setTyped((now) => ({
-      ...changedSince(now, edits),
-      lines: linesAfterSave(now.lines, edits.lines, editorLines, isBlankLine),
-    }));
+    await sendEdits(async () => {
+      await save(patch);
+      setTyped((now) => ({
+        ...changedSince(now, edits),
+        lines: linesAfterSave(
+          now.lines,
+          edits.lines,
+          editorLines,
+          (line) => !isBlankLine(line),
+        ),
+      }));
+    });
   }, [sendEdits, save, editorLines, storedLines, edits, day, dateChanged]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
@@ -364,8 +381,13 @@ export default function DocumentEditor({
                   onChange={(change) => {
                     setTyped((now) => ({
                       ...now,
-                      lines: changeLines(now.lines, storedLines, change),
+                      lines: changeLines(now.lines, storedLines, blank, change),
                     }));
+                    // The next one to start in is another line: this one may
+                    // be removed, and brought back beside it.
+                    if (editorLines.includes(blank)) {
+                      setBlank(emptyLine(newLineId()));
+                    }
                     markEdited();
                   }}
                   reveal={dates.attempt}
@@ -558,6 +580,7 @@ function matches(
   doc: PricedDocument,
   savedDay: string,
   storedLines: EditorLine[],
+  blank: EditorLine,
 ) {
   return (
     sameForm(
@@ -567,7 +590,7 @@ function matches(
         day: typed.day ?? savedDay,
       },
       { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
-    ) && sameLines(shownLines(typed.lines, storedLines), storedLines)
+    ) && sameLines(shownLines(typed.lines, storedLines, blank), storedLines)
   );
 }
 
@@ -577,9 +600,7 @@ const sameLines = (a: EditorLine[], stored: EditorLine[]) =>
   (a.every((line) => !lineProblem(line)) &&
     JSON.stringify(toSavedLines(a)) === JSON.stringify(toSavedLines(stored)));
 
-/** Without any, there is one blank line to start in, with the id `firstId`. */
-function toEditorLines(lineItems: SavedLine[], firstId: string): EditorLine[] {
-  if (lineItems.length === 0) return [emptyLine(firstId)];
+function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
   return withIds(lineItems).map((line) => ({
     id: line.id,
     qty: String(line.qty),
