@@ -17,7 +17,6 @@ import {
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
 import { amountsFor } from "./lib/financials";
-import { upgradeCustomer } from "./lib/legacyCustomers";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -147,7 +146,7 @@ export const list = query({
       rows.push({
         _id: customer._id,
         name: customerName(customer),
-        kind: customer.kind ?? "company",
+        kind: customer.kind,
         status: customer.status ?? "active",
         primaryContactId: customer.primaryContactId ?? null,
         contactName: primary?.name ?? null,
@@ -215,7 +214,7 @@ export const get = query({
     return {
       customer: {
         _id: customer._id,
-        kind: customer.kind ?? "company",
+        kind: customer.kind,
         name: customerName(customer),
         address: customer.address,
         email: customer.email,
@@ -281,8 +280,7 @@ export const update = mutation({
   },
   handler: async (ctx, { token, id, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
-    // An old row keeps its name in another field, so it is moved first.
-    await upgradeCustomer(ctx, await loadCustomer(ctx, id));
+    await loadCustomer(ctx, id);
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
@@ -305,7 +303,6 @@ export const addContact = mutation({
   returns: v.id("contacts"),
   handler: async (ctx, { token, customerId, makePrimary, ...contact }) => {
     const { user } = await requireAccess(ctx, token, "businesses.write");
-    await upgradeCustomer(ctx, await loadCustomer(ctx, customerId));
     const customer = await loadCustomer(ctx, customerId);
     if (customer.kind === "individual") {
       throw new ConvexError("Only a company has contacts.");
@@ -344,9 +341,7 @@ export const setContactActive = mutation({
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "businesses.write");
     const contact = await loadContact(ctx, args.id);
-    const customer = contact.customerId
-      ? await ctx.db.get(contact.customerId)
-      : null;
+    const customer = await ctx.db.get(contact.customerId);
     if (!args.active && customer?.primaryContactId === contact._id) {
       throw new ConvexError(
         "Make someone else primary before deactivating this contact.",

@@ -102,13 +102,7 @@ async function requestIdTaken(
     .query("quoteRequests")
     .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
     .first();
-  if (existing) return true;
-  // The old table holds every earlier id until the migration has moved it.
-  const old = await ctx.db
-    .query("quotes")
-    .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
-    .first();
-  return old !== null;
+  return existing !== null;
 }
 
 /**

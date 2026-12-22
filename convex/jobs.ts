@@ -42,12 +42,6 @@ import { moveOffJob } from "./timeClock";
 
 type Ctx = Pick<QueryCtx, "db">;
 
-/** Every job has a customer once the migration has run. Until then a job from
- * before it is still listed, without a name. */
-async function customerOf(ctx: Ctx, job: Doc<"jobs">) {
-  return job.customerId ? await ctx.db.get(job.customerId) : null;
-}
-
 const nameOf = (user: Doc<"adminUsers"> | null) =>
   user ? (user.name ?? user.email) : null;
 
@@ -99,7 +93,7 @@ export const list = query({
         number: job.number,
         title: job.title,
         status: job.status,
-        customerName: customerName(await customerOf(ctx, job)),
+        customerName: customerName(await ctx.db.get(job.customerId)),
         managerName: nameOf(manager),
         crew,
         siteAddress: job.siteAddress ?? null,
@@ -136,7 +130,7 @@ export const assignedTo = query({
         number: job.number,
         title: job.title,
         status: job.status,
-        customerName: customerName(await customerOf(ctx, job)),
+        customerName: customerName(await ctx.db.get(job.customerId)),
         siteAddress: job.siteAddress ?? null,
         from: row.from,
       });
@@ -196,7 +190,7 @@ export const get = query({
       openCustomer: has("businesses.read"),
     };
 
-    const customer = await customerOf(ctx, job);
+    const customer = await ctx.db.get(job.customerId);
     const manager = job.managerId ? await ctx.db.get(job.managerId) : null;
     const contactDoc = job.primaryContactId
       ? await ctx.db.get(job.primaryContactId)
@@ -282,14 +276,10 @@ export const get = query({
     }
 
     // What the edit form offers. Only for callers who may edit.
-    // A job the migration has not reached names no customer, and a search for
-    // "no customer" would offer everyone's contacts.
-    const people = job.customerId
-      ? await ctx.db
-          .query("contacts")
-          .withIndex("by_customer", (q) => q.eq("customerId", job.customerId))
-          .collect()
-      : [];
+    const people = await ctx.db
+      .query("contacts")
+      .withIndex("by_customer", (q) => q.eq("customerId", job.customerId))
+      .collect();
     const contacts = can.edit
       ? people
           .filter((c) => c.active || c._id === job.primaryContactId)
@@ -515,7 +505,6 @@ export const update = mutation({
       args.primaryContactId !== undefined &&
       args.primaryContactId !== job.primaryContactId
     ) {
-      if (!job.customerId) throw new Error("That job has no customer");
       await assertContact(ctx, job.customerId, args.primaryContactId);
       patch.primaryContactId = args.primaryContactId;
       await ctx.db.insert("contactHistory", {

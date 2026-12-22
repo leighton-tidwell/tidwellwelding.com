@@ -953,24 +953,16 @@ describe("time on a job", () => {
     return await t.run(async (ctx) => {
       const now = Date.now();
       const customerId = await ctx.db.insert("customers", {
-        name: "Dale Bishop",
-        company: "Bishop Fabrication LLC",
-        phone: "8175550142",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const businessId = await ctx.db.insert("businesses", {
+        kind: "company",
         name: "Bishop Fabrication LLC",
-        status: "active",
-        customerId,
+        phone: "8175550142",
         createdAt: now,
         updatedAt: now,
       });
       const number = opts.number ?? "J-0001";
       const jobId = await ctx.db.insert("jobs", {
-        seq: Number(number.slice(2)),
         number,
-        businessId,
+        customerId,
         title: "Mezzanine stair stringers",
         status: opts.status ?? "in_progress",
         managerId: opts.managerId,
