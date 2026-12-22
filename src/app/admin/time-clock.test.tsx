@@ -54,9 +54,9 @@ function week(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function openEli() {
+async function openEli(me = HR) {
   const user = userEvent.setup();
-  render(<TimeClock token="t" me={HR} />);
+  render(<TimeClock token="t" me={me} />);
   await user.click(screen.getByRole("button", { name: /Eli Park/ }));
   return user;
 }
@@ -190,6 +190,51 @@ describe("correcting someone's time", () => {
     expect(server.calls).toMatchObject([
       { name: "timeClock:editEntry", args: { startedAt, endedAt } },
     ]);
+  });
+});
+
+describe("closing a forgotten shift", () => {
+  const open = { ...worked, endedAt: undefined };
+  const HR_APPROVES = {
+    ...HR,
+    permissions: [...HR.permissions, "time.approve.team"],
+  } as Me;
+
+  test("the end starts blank, so a guess can't be saved by mistake", async () => {
+    server.queries["timeClock:week"] = week({
+      shifts: [
+        { _id: "shift", startedAt: open.startedAt, clockInLocation: null },
+      ],
+      entries: [open],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: "Close shift" }));
+    const end = screen.getByLabelText(/^Shift ended/);
+    expect(end).toHaveValue("");
+    await user.type(screen.getByLabelText(/^Reason/), "Forgot to clock out");
+    await user.click(screen.getByRole("button", { name: "Close shift" }));
+    expect(end).toHaveFocus();
+    expect(server.calls).toEqual([]);
+  });
+
+  test("approving asks before it throws away a half-typed correction", async () => {
+    vi.setSystemTime(WEEK + 8 * 24 * HOUR);
+    const user = await openEli(HR_APPROVES);
+    await user.click(screen.getByRole("button", { name: "Previous week" }));
+    await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    const reason = screen.getByLabelText(/Reason for the change/);
+    await user.type(reason, "Left early");
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(screen.getByRole("button", { name: "Approve week" }));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(reason).toHaveValue("Left early");
+    expect(server.calls).toEqual([]);
+
+    ask.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Approve week" }));
+    expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
+    expect(reason).not.toBeInTheDocument();
   });
 });
 

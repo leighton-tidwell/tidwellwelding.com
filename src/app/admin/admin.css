@@ -2369,6 +2369,20 @@
   gap: var(--adm-space-2);
 }
 
+/* A question to answer, so it reads as a sentence and not as a label. */
+.adm .time-edit--ask .adm-subhead {
+  margin-top: 0;
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-body);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--adm-ink);
+}
+
+.time-entry__length {
+  white-space: nowrap;
+}
+
 /* Away from Save, so neither is hit for the other. */
 .time-edit__remove {
   margin-left: auto;
@@ -2397,6 +2411,10 @@
 
   .admin-list--time .admin-row {
     flex-wrap: wrap;
+  }
+
+  .admin-list--time .admin-row__meta {
+    white-space: normal;
   }
 
   .admin-list--time .admin-row__marks {

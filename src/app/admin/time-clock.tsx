@@ -505,6 +505,9 @@ function PersonWeek({
   };
 
   const approveIt = async () => {
+    // Approving locks the week, which would strand a half-typed correction.
+    if (!mayLeave()) return;
+    setEditing(null);
     const work = () => approve({ token, userId, weekStart });
     if (!(await run(work, "The week was not approved. Try again."))) return;
     focusNext.current = "week-approval";
@@ -558,7 +561,6 @@ function PersonWeek({
                     token={token}
                     userId={userId}
                     name={name}
-                    since={shift.startedAt}
                     onDone={() => closeForm("add-hours", "Shift closed.")}
                     onCancel={() => closeForm("close-shift")}
                   />
@@ -627,9 +629,19 @@ function PersonWeek({
                     ) : null}
                     <span className="time-entry__when">
                       {span(entry.startedAt, entry.endedAt)}
-                      {entry.endedAt
-                        ? ` · ${hoursAndMinutes(Math.round((entry.endedAt - entry.startedAt) / 60_000))}`
-                        : ""}
+                      {entry.endedAt ? (
+                        <>
+                          {" "}
+                          <span className="time-entry__length">
+                            ·{" "}
+                            {hoursAndMinutes(
+                              Math.round(
+                                (entry.endedAt - entry.startedAt) / 60_000,
+                              ),
+                            )}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   </span>
                   {canEdit && !locked && entry.endedAt ? (
@@ -720,6 +732,11 @@ function PersonWeek({
           </div>
         </div>
       ) : null}
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
       {week.approvalHistory.length ? (
         <div className="time-edits">
           <h3 className="adm-subhead">Approval history</h3>
@@ -742,11 +759,6 @@ function PersonWeek({
       ) : null}
       {has("wages.read") ? (
         <PayRates token={token} me={me} userId={userId} />
-      ) : null}
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
       ) : null}
     </section>
   );
@@ -882,21 +894,18 @@ function CloseShift({
   token,
   userId,
   name,
-  since,
   onDone,
   onCancel,
 }: {
   token: string;
   userId: Id<"adminUsers">;
   name: string;
-  since: number;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const close = useMutation(api.timeClock.closeShift);
-  const [end, setEnd] = useState(() =>
-    toLocalInput(since + 8 * 60 * 60 * 1000),
-  );
+  // Blank: a made-up time is too easy to save by mistake.
+  const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
   const { busy, error, run } = useWork();
   const { markEdited, startSave } = useUnsavedChanges();
@@ -1079,7 +1088,7 @@ function CorrectTime({
   if (entry && removing) {
     return (
       <fieldset
-        className="adm-plain-group time-edit"
+        className="adm-plain-group time-edit time-edit--ask"
         aria-labelledby="remove-title"
       >
         <FormHeading id="remove-title">
@@ -1210,7 +1219,7 @@ function CorrectTime({
               setRemoving(true);
             }}
           >
-            Remove these hours
+            {isBreak ? "Remove this break" : "Remove these hours"}
           </Button>
         ) : null}
       </div>

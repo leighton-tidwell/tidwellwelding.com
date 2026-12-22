@@ -750,7 +750,8 @@ type WorkSide = NonNullable<Doc<"timeEdits">["before"]>;
 
 async function personName(ctx: Ctx, userId: Id<"adminUsers">) {
   const user = await ctx.db.get(userId);
-  return user?.name ?? user?.email ?? "(removed)";
+  // Never the sign-in email: workers read these names too.
+  return user ? (user.name ?? "Name not set") : "(removed)";
 }
 
 /** What one side of a correction was on: a job's number, "Shop time" or
@@ -1027,6 +1028,9 @@ export const closeShift = mutation({
     if (endedAt <= entry.startedAt)
       refuse("An entry has to end after it starts.");
     if (endedAt > Date.now()) refuse("A shift cannot end in the future.");
+    if (endedAt - entry.startedAt > MAX_TYPED_MS) {
+      refuse("One entry can be 24 hours at most. Check the day it ended.");
+    }
     await assertWeeksOpen(ctx, userId, entry.startedAt, endedAt);
     await ctx.db.patch(entry._id, { endedAt });
     const { startedAt, kind, jobId } = entry;

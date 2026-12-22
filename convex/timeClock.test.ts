@@ -804,6 +804,49 @@ describe("review fixes", () => {
     );
   });
 
+  test("closing a shift can't make one entry longer than 24 hours", async () => {
+    const t = setup();
+    const { eli, hr } = await crew(t);
+    at(WEEK + 7 * HOUR);
+    await t.mutation(api.timeClock.clockIn, { token: eli.token });
+    at(WEEK + 72 * HOUR);
+    await signInAgain(t, hr);
+    const close = (endedAt: number) =>
+      t.mutation(api.timeClock.closeShift, {
+        token: hr.token,
+        userId: eli.id,
+        endedAt,
+        reason: "Forgot to clock out",
+      });
+    await refused(close(WEEK + 31 * HOUR + MIN), "24 hours");
+    await close(WEEK + 31 * HOUR);
+    const week = await t.query(api.timeClock.week, {
+      token: hr.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.entries).endedAt).toBe(WEEK + 31 * HOUR);
+  });
+
+  test("the approval history never shows a sign-in email", async () => {
+    const t = setup();
+    const { manager, eli } = await crew(t);
+    at(NEXT + HOUR);
+    for (const who of [manager, eli]) await signInAgain(t, who);
+    await t.run((ctx) => ctx.db.patch(manager.id, { name: undefined }));
+    await t.mutation(api.timeClock.approveWeek, {
+      token: manager.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    const week = await t.query(api.timeClock.week, {
+      token: eli.token,
+      userId: eli.id,
+      weekStart: WEEK,
+    });
+    expect(first(week.approvalHistory).by).toBe("Name not set");
+  });
+
   test("nobody corrects, closes or reopens their own time", async () => {
     const t = setup();
     const { manager, hr, owner } = await crew(t);
