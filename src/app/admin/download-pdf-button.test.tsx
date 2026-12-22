@@ -215,13 +215,13 @@ describe("DownloadPdfButton — delivering the file", () => {
     render(
       <DownloadPdfButton
         generate={() => Promise.resolve("blob:fake-url")}
-        filename="TSWS-082626.pdf"
+        filename="TSWS-091426.pdf"
       />,
     );
 
     await user.click(screen.getByRole("button"));
 
-    await waitFor(() => expect(clicks).toEqual(["TSWS-082626.pdf"]));
+    await waitFor(() => expect(clicks).toEqual(["TSWS-091426.pdf"]));
     vi.restoreAllMocks();
   });
 });
