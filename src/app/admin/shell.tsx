@@ -221,7 +221,10 @@ export function TitleBlock({
             .filter(Boolean)
             .join(" ")}
         >
-          <dt className="adm-tb__label">{cell.label}</dt>
+          <dt className="adm-tb__label">
+            {/* The # stays with its word when a narrow cell wraps. */}
+            {cell.label.replace(" #", "\u00a0#")}
+          </dt>
           <dd className="adm-tb__value">{cell.value}</dd>
         </div>
       ))}

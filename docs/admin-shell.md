@@ -29,8 +29,11 @@ The structure:
   at the rail's edge.
 - **List screens.** Each opens with a band of figures (Outstanding, Overdue,
   In draft, Paid), then a ledger whose columns line up under a header.
+  Under the customer, a quote gives its last day and then its job, because a
+  phone cuts off the end; an invoice gives its job, or "No job".
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status.
+  PO and status. A job's status and its Edit job button sit beside the title.
+  Phone numbers are shown the way they print, with `formatPhone`.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions, then "Who this goes to", which shows the name and contact that will
