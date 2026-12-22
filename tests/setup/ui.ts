@@ -17,9 +17,11 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 // jsdom does not open or close a <dialog>. As in a browser, the close event
-// comes a moment after the closing.
+// comes a moment after the closing, and opening focuses the first thing inside
+// that can take it, a negative tabindex included.
 HTMLDialogElement.prototype.showModal = function showModal() {
   this.open = true;
+  this.querySelector<HTMLElement>("button, input, [tabindex]")?.focus();
 };
 HTMLDialogElement.prototype.close = function close(value = "") {
   this.open = false;

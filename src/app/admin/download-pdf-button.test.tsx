@@ -63,6 +63,8 @@ describe("DownloadPdfButton — preventing repeat clicks", () => {
     const button = screen.getByRole("button");
     await user.click(button);
     expect(button).toHaveFocus();
+    // A browser takes the focus from a disabled button; jsdom does not.
+    expect(button).toBeEnabled();
     expect(button).toHaveAttribute("aria-busy", "true");
 
     gate.resolve("blob:fake-url");

@@ -140,7 +140,9 @@ function QuestionDialog({ question }: { question: Question }) {
         id="adm-ask-text"
         className="adm-focus-start"
         ref={words}
-        tabIndex={-1}
+        // Only on a notice: in a question a browser would pick the words, as the
+        // first thing that can take the focus, and not the safe answer.
+        tabIndex={no === undefined ? -1 : undefined}
       >
         {text}
       </p>

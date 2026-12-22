@@ -130,7 +130,7 @@ async function markPaid(page: Page) {
 async function startCompanyJob(page: Page, company: string, title: string) {
   await page.getByLabel("Job title").fill(title);
   await page
-    .getByLabel("Company", { exact: true })
+    .getByRole("combobox", { name: "Company", exact: true })
     .selectOption({ label: "Add a new company" });
   await page.getByLabel("Company name").fill(company);
   await page.getByLabel("Contact name").fill("Dana Whitfield");
@@ -1053,7 +1053,7 @@ test.describe("jobs", () => {
       .getByLabel("Company or individual?")
       .selectOption({ label: "An individual" });
     await page
-      .getByLabel("Person", { exact: true })
+      .getByRole("combobox", { name: "Person", exact: true })
       .selectOption({ label: name });
     await page.getByRole("button", { name: "Start job" }).click();
     // By keyboard: "Edit job" can land where "Start job" was, and a second
@@ -1088,7 +1088,7 @@ test.describe("time clock", () => {
       .getByRole("textbox", { name: "Email", exact: true })
       .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
     await page
-      .getByLabel("Role", { exact: true })
+      .getByRole("combobox", { name: "Role", exact: true })
       .selectOption({ label: "Employee" });
     await page.getByRole("button", { name: "Send invite" }).click();
     await expect(

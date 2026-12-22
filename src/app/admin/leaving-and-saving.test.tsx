@@ -211,6 +211,12 @@ test("a question goes away once the save it warned about is done", () => {
   expect(stay).toHaveBeenCalledTimes(1);
 });
 
+test("a question puts the focus on the answer that loses nothing", () => {
+  render(<Questions />);
+  act(() => ask({ text: "Leave?", yes: "Leave", no: "Stay" }));
+  expect(screen.getByRole("button", { name: "Stay" })).toHaveFocus();
+});
+
 test("a notice takes the focus on its words, so a stray Enter can't close it", () => {
   render(<Questions />);
   act(() => ask({ text: "It was not saved.", yes: "OK" }));
