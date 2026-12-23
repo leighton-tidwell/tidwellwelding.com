@@ -1850,3 +1850,19 @@ test.each(["Update the status", "About this download"])(
     expect(screen.getByRole("group", { name })).toBeVisible();
   },
 );
+
+test("a removed line says which one it was when they removed another like it", () => {
+  const lines = [LINE, RAIL, { ...LINE, id: "l3" }];
+  const { rerender } = render(invoice({ lineItems: lines }));
+  for (const _ of lines) fireEvent.click(removeButtons()[0] as HTMLElement);
+  rerender(
+    invoice({
+      lineItems: lines.map((line) =>
+        line.id === "l3" ? { ...line, qty: 5 } : line,
+      ),
+    }),
+  );
+  expect(
+    screen.getByText(/changed “Post” \(saved line 3\), which you removed\./),
+  ).toBeVisible();
+});

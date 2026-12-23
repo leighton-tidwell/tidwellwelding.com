@@ -164,6 +164,21 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       );
     });
 
+    test("a refusal tells lines with the same words apart by their saved numbers", async () => {
+      const { make, save } = await start();
+      const was = [make("a", "Post"), make("b", "Rail"), make("c", "Post")];
+      await save(was);
+      const changed = (qty: number) => [
+        make("a", "Post"),
+        { ...make("b", "Rail"), qty },
+        { ...make("c", "Post"), qty },
+      ];
+      await save(changed(3), was);
+      await expect(save(changed(7), was)).rejects.toThrow(
+        "too: “Rail”, “Post” (saved line 3). Check them",
+      );
+    });
+
     test("a refusal says when a line has no words, or was removed", async () => {
       const { make, save } = await start();
       const was = [make("a", "Post"), make("b", ""), make("c", "")];

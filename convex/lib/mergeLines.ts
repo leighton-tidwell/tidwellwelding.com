@@ -186,15 +186,25 @@ export function linesToStore<Line extends SentLine>(
     const [was, theirs] = [withIds(linesWere), withIds(stored)];
     const clashes = clashesIn(was, mine, theirs);
     if (clashes.size > 0) {
-      const names = was.flatMap((line) => {
-        if (!clashes.has(line.id)) return [];
-        // By the words on the page of the one who saves. Not by a number: a new
-        // blank line is not sent, so counting here can give another one.
+      // By the words on the page of the one who saves. Not by the number there:
+      // a new blank line is not sent, so counting here can give another one.
+      const called = was.map((line) => {
         const here = mine.find(({ id }) => id === line.id);
+        return {
+          line,
+          words: (here && nameOf(here)) || nameOf(line),
+          without: here ? "a line without a description" : "a line you removed",
+        };
+      });
+      const names = called.flatMap(({ line, words, without }) => {
+        if (!clashes.has(line.id)) return [];
+        // Lines with the same words also get their number among the saved ones.
+        const alike = called.filter((one) => one.words === words).length > 1;
+        const at = theirs.findIndex(({ id }) => id === line.id) + 1;
         return [
-          (here && nameOf(here)) ||
-            nameOf(line) ||
-            (here ? "a line without a description" : "a line you removed"),
+          words && alike && at > 0
+            ? `${words} (saved line ${at})`
+            : words || without,
         ];
       });
       const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
