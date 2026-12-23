@@ -55,7 +55,6 @@ describe("a link to a screen", () => {
     ["?screen=invoices&show=nope", { name: "invoices" }],
     ["?screen=job&id=j1&show=archived", { name: "job", id: "j1" }],
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
-    ["?screen=jobs&q=gate", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);
   });

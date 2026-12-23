@@ -13,13 +13,13 @@ Status: spec, agreed 2026-11-24. Built in the PRs listed at the end. Anything ma
 
 Fixed roles, defined in code (`convex/lib/permissions.ts`). A role is a named set of permissions; the set lives in code so it is reviewed and tested like any other logic.
 
-| Role      | Who                      | Sees and does                                                                                                                                       |
-| --------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Developer | Leighton                 | Everything, plus system tools. Super admin. Only a developer can grant this role.                                                                   |
-| Owner     | Eric                     | Everything in the business, including all money: quote pricing, invoices, payments, wages.                                                          |
+| Role      | Who                      | Sees and does                                                                                                                                                  |
+| --------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Developer | Leighton                 | Everything, plus system tools. Super admin. Only a developer can grant this role.                                                                              |
+| Owner     | Eric                     | Everything in the business, including all money: quote pricing, invoices, payments, wages.                                                                     |
 | HR        | Office / people admin    | People: create, invite, deactivate, set role (up to HR), set supervisors, wages, every timesheet and its edits; resources (add, edit, delete). No job dollars. |
-| Manager   | Crew lead                | Jobs they manage or that their reports are on; assign their reports; see and approve their reports' time. No dollars or wages.                      |
-| Employee  | Welder, fabricator, etc. | Jobs assigned to them (scope, drawings, files, site contact, notes); their own clock and timesheet. No dollars, website request or contact history. |
+| Manager   | Crew lead                | Jobs they manage or that their reports are on; assign their reports; see and approve their reports' time. No dollars or wages.                                 |
+| Employee  | Welder, fabricator, etc. | Jobs assigned to them (scope, drawings, files, site contact, notes); their own clock and timesheet. No dollars, website request or contact history.            |
 
 Money is its own permission (`financials.read` / `financials.write`). Only Owner and Developer hold it by default, so it can later be granted to one trusted manager through an override without inventing a role.
 

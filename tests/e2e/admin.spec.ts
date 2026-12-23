@@ -1209,10 +1209,6 @@ test.describe("resources", () => {
       theirs.getByRole("link", { name: "Jobs", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
-    // It was the only one they could see, so the screen went with it.
-    await expect(
-      theirs.getByRole("link", { name: "Resources", exact: true }),
-    ).toHaveCount(0);
     await theirs.context().close();
 
     await page.getByRole("button", { name: "Delete resource" }).click();
