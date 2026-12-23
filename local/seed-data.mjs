@@ -26,11 +26,12 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
+//   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
 // can't be made through any function (createAdminUser always sets one).
-// Uploaded quote files and generated PDFs need real blobs in
-// storage. Quote requests all show as received today, since their created
+// Uploaded quote files, generated PDFs, and resource videos, PDFs, captions
+// and covers need real blobs in storage. Quote requests all show as received today, since their created
 // time can't be set. AI chat, contact messages and failed quotes have no admin
 // screen.
 
@@ -912,5 +913,35 @@ export const PAST_WEEKS = [
     weeksAgo: 1,
     days: [0, 1, 2, 3, 4],
     punches: ordinaryDay,
+  },
+];
+
+// How-to links for the Resources screen. `people` are role accounts from
+// local/owner.mjs, so two people in one role see different lists. Videos and
+// PDFs are files, so those are added by hand.
+export const RESOURCES = [
+  {
+    name: "How do I stay safe when it is hot?",
+    description: "Water, rest and shade, and the signs of heat illness.",
+    topic: "Other",
+    url: "https://www.osha.gov/heat",
+    roles: ["employee", "manager"],
+    people: [],
+  },
+  {
+    name: "What does a welding symbol mean?",
+    description: "",
+    topic: "Jobs and quotes",
+    url: "https://en.wikipedia.org/wiki/Welding_symbol",
+    roles: [],
+    people: ["fitter@tidwellwelding.test"],
+  },
+  {
+    name: "How do I write a clear quote?",
+    description: "What to put in, and what to leave for the job itself.",
+    topic: "Jobs and quotes",
+    url: "https://www.sba.gov/business-guide",
+    roles: [],
+    people: [],
   },
 ];

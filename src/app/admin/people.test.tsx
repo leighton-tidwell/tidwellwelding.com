@@ -1,24 +1,45 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import People, { type Me } from "./people";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { Questions } from "./ask";
+import PeopleScreen, { type Me } from "./people";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
+  /** How long the server takes over a change. */
+  answer: async () => {},
 }));
+/** The screen, with whose page is open kept the way the console keeps it. */
+function People({ token, me }: { token: string; me: Me }) {
+  const [open, setOpen] = useState<Id<"adminUsers">>();
+  return (
+    <PeopleScreen
+      token={token}
+      me={me}
+      openId={open}
+      onOpen={(id) => leaveSafely(() => setOpen(id))}
+      onGone={() => setOpen(undefined)}
+    />
+  );
+}
 const openMe = async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /me@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /me@example.com/ }));
   return { user, box: screen.getByLabelText(/^Full name/) };
 };
 
 vi.mock("convex/react", () => {
-  const send = (fn: FunctionReference<"mutation">) => async (args: unknown) =>
-    void h.sent.push({ name: getFunctionName(fn), args });
+  const send = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
+    h.sent.push({ name: getFunctionName(fn), args });
+    await h.answer();
+  };
   return { useQuery: () => h.people, useMutation: send, useAction: send };
 });
 
@@ -33,11 +54,18 @@ const account = {
 const ME = {
   id: "me",
   role: "owner",
-  permissions: ["overrides.manage", "time.edit.all", "users.manage"],
+  permissions: [
+    "overrides.manage",
+    "roles.assign",
+    "time.edit.all",
+    "users.invite",
+    "users.manage",
+  ],
 } as unknown as Me;
 
 beforeEach(() => {
   h.sent = [];
+  h.answer = async () => {};
   h.people = [
     { ...account, id: "me", email: "me@example.com", role: "owner" },
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
@@ -48,7 +76,7 @@ afterEach(cleanup);
 test("you can fill in the name missing on your own account", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /me@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /me@example.com/ }));
   await user.type(screen.getByLabelText(/^Full name/), "Sam Doe{Enter}");
   expect(h.sent).toEqual([
     {
@@ -69,12 +97,12 @@ test("without a name, the box says what others see, and an empty one is not sent
 });
 
 test("a typed name is shown as saved, and leaving before that asks", async () => {
-  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
   const { user, box } = await openMe();
+  render(<Questions />);
   await user.type(box, " Sam Doe ");
-  const back = screen.getByRole("button", { name: /All people/ });
+  const back = screen.getByRole("link", { name: /All people/ });
   await user.click(back);
-  expect(ask).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(box).toHaveValue(" Sam Doe ");
 
   await user.click(screen.getByRole("button", { name: "Save name" }));
@@ -84,18 +112,17 @@ test("a typed name is shown as saved, and leaving before that asks", async () =>
   expect(screen.queryByText("Name saved.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Save name" }));
   await user.click(back);
-  expect(ask).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByLabelText(/^Full name/)).toBeNull();
-  ask.mockRestore();
 });
 
 test("a permission a worker may never be granted can still be denied", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
-  await user.click(screen.getByRole("button", { name: /eli@example.com/ }));
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
   const permission = screen.getByLabelText(/^Permission/);
   const offered = () =>
-    within(permission).queryByRole("option", { name: "time.edit.all" });
+    within(permission).queryByRole("option", { name: "Edit everyone's time" });
   expect(offered()).toBeNull();
 
   await user.selectOptions(screen.getByLabelText(/^Effect/), "deny");
@@ -104,7 +131,178 @@ test("a permission a worker may never be granted can still be denied", async () 
   // Back to a grant, the choice is cleared rather than kept out of sight.
   await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
   expect(permission).toHaveValue("");
-  expect(screen.getByText(/time.edit.all can only be denied/)).toHaveRole(
-    "status",
+  expect(
+    screen.getByText(/“Edit everyone's time” can only be denied/),
+  ).toHaveRole("status");
+});
+
+test("stepping through the roles changes nothing until the button is pressed", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  const change = screen.getByRole("button", { name: "Change role" });
+  await user.click(change);
+  expect(role).toHaveAccessibleDescription("Pick a different role first.");
+
+  await user.selectOptions(role, "manager");
+  expect(h.sent).toEqual([]);
+  expect(role).toHaveAccessibleDescription(/Not changed yet/);
+
+  await user.click(change);
+  expect(h.sent).toEqual([
+    {
+      name: "people:setRole",
+      args: { token: "t", userId: "eli", role: "manager" },
+    },
+  ]);
+  expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
+});
+
+test("an invite with nothing filled in says what each box needs and is not sent", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  const name = screen.getByLabelText(/^Name/);
+  const email = screen.getByLabelText(/^Email/);
+  await user.type(email, "ana@");
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  expect(name).toHaveFocus();
+  expect(name).toHaveAccessibleDescription("Enter their name.");
+  expect(email).toHaveAccessibleDescription("Enter a valid email address.");
+  expect(h.sent).toEqual([]);
+});
+
+test("a role picked and not saved is asked about before leaving", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <People token="t" me={ME} />
+      <Questions />
+    </>,
   );
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("link", { name: "All people" }));
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
+
+  // Back at what is stored, there is nothing to lose.
+  await user.selectOptions(role, "employee");
+  await user.click(screen.getByRole("link", { name: "All people" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("link", { name: /eli@example.com/ })).toBeTruthy();
+});
+
+test("an override with nothing filled in says what each box needs and is not sent", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.click(screen.getByRole("button", { name: "Save override" }));
+  const permission = screen.getByLabelText(/^Permission/);
+  expect(permission).toHaveFocus();
+  expect(permission).toHaveAccessibleDescription("Pick a permission.");
+  expect(screen.getByLabelText(/^Reason/)).toHaveAccessibleDescription(
+    /Say why this override is needed/,
+  );
+  expect(h.sent).toEqual([]);
+});
+
+test("two quick presses on Send invite send one", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  const send = screen.getByRole("button", { name: "Send invite" });
+  // Both before the screen is drawn again.
+  await act(async () => {
+    send.click();
+    send.click();
+  });
+  expect(h.sent).toHaveLength(1);
+});
+
+test("giving someone your own role says so where it can still be read", async () => {
+  const manager = { ...ME, role: "manager" } as Me;
+  const page = () => (
+    <div className="adm">
+      <People token="t" me={manager} />
+    </div>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.selectOptions(screen.getByLabelText("Role"), "manager");
+  h.people = h.people.map((p) => ({ ...p, role: "manager" }));
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  rerender(page());
+  expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
+  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("two people with the same name can be told apart as supervisors", async () => {
+  const twin = { ...account, name: "Jo Reyes", role: "manager" };
+  h.people = [
+    ...h.people,
+    { ...twin, id: "jo1", email: "jo1@example.com" },
+    { ...twin, id: "jo2", email: "jo2@example.com" },
+  ];
+  const user = userEvent.setup();
+  const me = {
+    ...ME,
+    permissions: [...ME.permissions, "supervision.manage"],
+  } as Me;
+  render(<People token="t" me={me} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const offered = within(
+    screen.getAllByLabelText(/^Supervisor/).at(-1) as HTMLElement,
+  );
+  expect(offered.getByRole("option", { name: /jo1@/ })).toBeTruthy();
+  expect(offered.getByRole("option", { name: /jo2@/ })).toBeTruthy();
+});
+
+test("going back to the old role while the new one is saved is kept as a choice", async () => {
+  let saved = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      saved = resolve;
+    });
+  const user = userEvent.setup();
+  const { rerender } = render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  await user.selectOptions(role, "employee");
+  h.people = [
+    h.people[0] as object,
+    { ...account, id: "eli", email: "eli@example.com", role: "manager" },
+  ];
+  await act(async () => saved());
+  rerender(<People token="t" me={ME} />);
+  expect(role).toHaveValue("employee");
+  expect(role).toHaveAccessibleDescription(/Not changed yet/);
+});
+
+test("going back to the old role while a save fails leaves nothing unsaved", async () => {
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "manager");
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  await user.selectOptions(role, "employee");
+  expect(hasUnsaved()).toBe(true);
+  await act(async () => refuse(new Error("offline")));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The role was not changed. Try again.",
+  );
+  expect(role).toHaveValue("employee");
+  expect(role).toBeValid();
+  expect(hasUnsaved()).toBe(false);
 });

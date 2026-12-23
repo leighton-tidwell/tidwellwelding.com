@@ -57,19 +57,31 @@ describe("visibleSections", () => {
       "Customers",
       "People",
       "Time",
+      "Resources",
     ]);
   });
 
   it("gives HR jobs, customers, People and the time clock, with no money screens", () => {
-    expect(labelsFor("hr")).toEqual(["Jobs", "Customers", "People", "Time"]);
+    expect(labelsFor("hr")).toEqual([
+      "Jobs",
+      "Customers",
+      "People",
+      "Time",
+      "Resources",
+    ]);
   });
 
   it("gives a manager jobs, customers and the time clock, with money left out", () => {
-    expect(labelsFor("manager")).toEqual(["Jobs", "Customers", "Time"]);
+    expect(labelsFor("manager")).toEqual([
+      "Jobs",
+      "Customers",
+      "Time",
+      "Resources",
+    ]);
   });
 
   it("gives an employee the jobs they are on and their own time clock", () => {
-    expect(labelsFor("employee")).toEqual(["Jobs", "Time"]);
+    expect(labelsFor("employee")).toEqual(["Jobs", "Time", "Resources"]);
   });
 
   it("shows a section with needsAny when any one of those is held", () => {

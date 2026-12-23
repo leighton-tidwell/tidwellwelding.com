@@ -30,6 +30,16 @@ export async function loadCustomer(
   return customer;
 }
 
+/** The job a quote, invoice or slip is for. Null when that job belongs to
+ * somebody else, so one customer's paper never names another's work. */
+export async function jobOf(
+  ctx: Ctx,
+  document: { customerId: Id<"customers">; jobId?: Id<"jobs"> },
+): Promise<Doc<"jobs"> | null> {
+  const job = document.jobId ? await ctx.db.get(document.jobId) : null;
+  return job?.customerId === document.customerId ? job : null;
+}
+
 export type NewContact = {
   name: string;
   title?: string;
@@ -55,6 +65,23 @@ export async function insertContact(
   });
 }
 
+/** Two contacts as a history row keeps them: with their names of now, so that
+ * renaming one later does not change what the row says. */
+export async function changeOf(
+  ctx: Ctx,
+  fromContactId: Id<"contacts"> | undefined,
+  toContactId: Id<"contacts"> | undefined,
+) {
+  const nameOf = async (id: Id<"contacts"> | undefined) =>
+    id ? (await ctx.db.get(id))?.name : undefined;
+  return {
+    fromContactId,
+    toContactId,
+    fromName: await nameOf(fromContactId),
+    toName: await nameOf(toContactId),
+  };
+}
+
 /** Point a customer at a new primary contact and log the change. A no-op when
  * it already is the primary, so a double-click writes one history row. */
 export async function setPrimaryContact(
@@ -68,8 +95,7 @@ export async function setPrimaryContact(
   await ctx.db.insert("contactHistory", {
     subjectType: "customer",
     customerId: customer._id,
-    fromContactId: customer.primaryContactId,
-    toContactId: contactId,
+    ...(await changeOf(ctx, customer.primaryContactId, contactId)),
     changedBy,
     changedAt: now,
   });
@@ -156,6 +182,7 @@ export async function addressee(
   }
   return {
     name: customerName(customer),
+    individual: customer.kind === "individual",
     address: customer.address,
     contactId: contact?._id ?? null,
     contact: contact?.name,

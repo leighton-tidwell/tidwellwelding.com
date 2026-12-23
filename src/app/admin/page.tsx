@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { NAME } from "@/lib/business";
 import AdminConsole from "./admin-console";
 
 export const metadata: Metadata = {
-  title: "Admin | TSWS",
+  title: `Admin | ${NAME}`,
   robots: { index: false, follow: false },
 };
 
