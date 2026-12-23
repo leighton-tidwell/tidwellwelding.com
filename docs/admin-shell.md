@@ -25,16 +25,17 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 The structure:
 
 - **Sidebar.** A workspace badge, then sections under mono headings (Work,
-  Billing, Contacts, Team, Admin). The current section has a short accent bar
+  Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
   at the rail's edge.
-- **List screens.** A ledger whose columns line up under a header. All but
-  Customers and Packing slips open with a band of figures above it (on
+- **List screens.** A ledger whose columns line up under a header. Resources is
+  a plain list under topic headings instead. All but Customers, Packing slips
+  and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
   gives its last day and an invoice its due date, then the job, because a phone
   cuts off the end. A filter that matches nothing says so and offers the way
   back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status. An archived quote request, job, quote, invoice or packing
+  PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
@@ -58,8 +59,8 @@ The structure:
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `show` is the filter picked in a list, and `week` is the
-  Monday of a week on Time. For example,
+  record or person, `show` is the filter picked in a list, `week` is the Monday of a week
+  on Time, and `q` is what Resources is searched for. For example,
   `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
@@ -83,11 +84,27 @@ The structure:
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
   its list (`RecordGone`). The two look the same on purpose.
+- **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
+  list by topic, with a search once there are six, or when the address already
+  holds one. The address follows every key, so a reload keeps the search. After
+  50 keys in ten seconds it waits for a pause, because Safari refuses more than
+  100 changes in that time; a reload in that pause loses the last letters. The
+  way back from a resource keeps the search too. One form adds and edits. Its
+  files are sent when it is saved, not as they are picked, with one progress bar
+  and a Cancel; a save that fails afterwards does not send them again. Every box
+  is locked meanwhile, since what is typed then would not be saved, and leaving
+  asks first, since it cancels the upload. Convex ends
+  an upload after two minutes, so the form says that a big video needs a fast
+  connection. People it is shared with who are not offered any more, such as
+  somebody deactivated, stay in the form with the reason and can be taken off. A cover
+  is made into a JPG no wider than 1280px in the browser, which also drops where
+  a photo was taken. A captions file has to start with `WEBVTT`; only the
+  browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, and the People screen's invite, name, role, supervisor and
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
@@ -139,7 +156,7 @@ The structure:
   before that, no copy of the token is left on the device, and the session runs
   out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, timesheet changes (approve, reopen, close shift, add, fix and
+  packing slips, resources, timesheet changes (approve, reopen, close shift, add, fix and
   remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
   a double click does the work once, and a failure shows as text beside the
   button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps

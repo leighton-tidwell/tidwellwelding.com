@@ -17,6 +17,7 @@ import {
   signOutSafely,
   startSession,
   trackPunch,
+  trackUpload,
   useUnsavedChanges,
 } from "./unsaved-changes";
 import { useScreens } from "./use-screens";
@@ -24,6 +25,7 @@ import { useWork } from "./use-work";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -267,6 +269,23 @@ test("leaving while a save runs says so, and asks anew once it failed", async ()
   expect(leave).toHaveBeenCalledTimes(1);
 });
 
+test("leaving during an upload says it stops, and the question goes once it is done", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const { save, end } = pendingSave();
+  const sent = trackUpload(save);
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still uploading.*the upload is cancelled and nothing is saved/,
+  );
+  await end(true);
+  await sent;
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+});
+
 test("typing on while a save runs says that only some of it is on its way", () => {
   render(<Questions />);
   const form = renderHook(() => useUnsavedChanges());
@@ -453,4 +472,41 @@ test("leaving during a save of typing already undone says it is still being sent
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
     /still being sent/,
   );
+});
+
+test("the address follows a search at every key, and a long burst once it pauses", () => {
+  vi.useFakeTimers();
+  window.history.replaceState(null, "", "/admin?view=resources");
+  const { result } = renderHook(() => useScreens("me"));
+  const written = vi.spyOn(window.history, "replaceState");
+  const type = (q: string) =>
+    act(() =>
+      result.current.settle({ name: "resources", q }, { typing: true }),
+    );
+  for (const q of ["w", "we", "weld"]) {
+    type(q);
+    expect(viewIn(window.location.search)).toEqual({ name: "resources", q });
+  }
+  // More than Safari allows in ten seconds.
+  for (let i = 1; i <= 150; i++) type("x".repeat((i % 9) + 1));
+  type("clock in");
+  expect(result.current.view).toEqual({ name: "resources", q: "clock in" });
+  expect(written).toHaveBeenCalledTimes(50);
+  act(() => vi.advanceTimersByTime(300));
+  expect(written).toHaveBeenCalledTimes(51);
+  expect(viewIn(window.location.search)).toEqual(result.current.view);
+
+  // Opening one before the pause still leaves the last search to go Back to.
+  type("clock out");
+  const pushed = vi.spyOn(window.history, "pushState");
+  pushed.mockImplementationOnce(() => {
+    expect(viewIn(window.location.search)).toEqual({
+      name: "resources",
+      q: "clock out",
+    });
+  });
+  act(() => result.current.go({ name: "newResource" }));
+  expect(pushed).toHaveBeenCalledTimes(1);
+  act(() => vi.advanceTimersByTime(300));
+  expect(written).toHaveBeenCalledTimes(52);
 });

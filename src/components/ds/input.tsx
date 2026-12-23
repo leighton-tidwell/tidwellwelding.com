@@ -17,6 +17,8 @@ export type InputProps = {
   /** The id of a note elsewhere that is about this box too. */
   describedBy?: string;
   error?: ReactNode;
+  /** Keeps the hint under an error, for a hint that helps to put it right. */
+  keepHint?: boolean;
   required?: boolean;
   size?: "sm" | "md" | "lg";
   /** Renders a textarea. */
@@ -59,6 +61,7 @@ export default function Input({
   hint,
   describedBy,
   error,
+  keepHint = false,
   required = false,
   size = "md",
   multiline = false,
@@ -99,6 +102,8 @@ export default function Input({
     );
   }
 
+  const hintShown = Boolean(hint) && (!error || keepHint);
+
   const controlClasses = [
     "tsws-control",
     focused ? "tsws-control--focused" : null,
@@ -122,7 +127,8 @@ export default function Input({
     "aria-invalid": error ? true : undefined,
     "aria-describedby":
       [
-        error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : null,
+        error ? `${fieldId}-error` : null,
+        hintShown ? `${fieldId}-hint` : null,
         describedBy,
       ]
         .filter(Boolean)
@@ -175,7 +181,8 @@ export default function Input({
         <div className="tsws-field__error" id={`${fieldId}-error`} role="alert">
           {error}
         </div>
-      ) : hint ? (
+      ) : null}
+      {hintShown ? (
         <div className="tsws-field__hint" id={`${fieldId}-hint`}>
           {hint}
         </div>

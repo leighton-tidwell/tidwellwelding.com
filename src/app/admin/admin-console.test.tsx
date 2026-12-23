@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
@@ -168,6 +169,41 @@ describe("opening a link", () => {
       await waitFor(() => expect(address()).toEqual(left));
     },
   );
+
+  test("the way back from a resource keeps the search it was found with, also after a reload", async () => {
+    server.me = { ...(server.me as object), seesResources: true };
+    const gate = {
+      id: "r1",
+      name: "Weld a gate",
+      description: "",
+      kind: "link",
+    };
+    server.answers = {
+      "resources:list": {
+        canManage: false,
+        rows: [{ ...gate, topic: "Jobs and quotes", sharedWith: null }],
+      },
+      "resources:get": { ...gate, url: "https://example.com", manage: null },
+    };
+    window.history.replaceState(null, "", "/admin?screen=resources&q=weld");
+    const before = render(<AdminConsole />);
+    fireEvent.click(screen.getByRole("link", { name: /Weld a gate/ }));
+    before.unmount();
+    render(<AdminConsole />);
+    const back = within(screen.getByRole("main")).getByRole("link", {
+      name: "Resources",
+    });
+    fireEvent.click(back);
+    expect(address()).toEqual({ screen: "resources", q: "weld" });
+
+    // A held key would ask for more changes than Safari allows.
+    const written = vi.spyOn(window.history, "replaceState");
+    const box = screen.getByLabelText("What do you need to do?");
+    for (let i = 0; i < 150; i++) {
+      fireEvent.change(box, { target: { value: "gate".repeat((i % 2) + 1) } });
+    }
+    expect(written.mock.calls.length).toBeLessThan(100);
+  });
 
   test("a filter goes in the address, without another step for Back", async () => {
     window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");

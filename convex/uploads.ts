@@ -35,33 +35,39 @@ const DAY_MS = 24 * HOUR_MS;
 const PAGE = 200;
 
 /** Drop uploads a quote refused so they do not sit in storage. The ids come
- * from the visitor's browser, so a file that is not a fresh upload, or that a
- * request already holds, stays. */
+ * from the visitor's browser, so a file that is not a fresh upload, or that any
+ * record already holds, stays. */
 export const discardFiles = internalMutation({
   args: { storageIds: v.array(v.id("_storage")) },
   returns: v.null(),
   handler: async (ctx, { storageIds }) => {
     const since = Date.now() - HOUR_MS;
-    const recent = await ctx.db
-      .query("quoteRequests")
-      .withIndex("by_createdAt", (q) => q.gte("createdAt", since))
-      .collect();
-    const held = new Set(
-      recent.flatMap((row) => (row.files ?? []).map((f) => f.storageId)),
+    const files = (await storedFiles(ctx, storageIds)).filter(
+      (file) => file._creationTime >= since,
     );
-    for (const id of new Set(storageIds)) {
-      const file = await ctx.db.system.get(id);
-      if (file && file._creationTime >= since && !held.has(id)) {
-        await ctx.storage.delete(id);
-      }
+    const inUse = await filesInUse(ctx, files);
+    for (const { _id } of files) {
+      if (!inUse.has(_id)) await ctx.storage.delete(_id);
     }
     return null;
   },
 });
 
+/** What storage knows about these files, oldest first, without those that are
+ * gone. */
+export async function storedFiles(ctx: MutationCtx, ids: Id<"_storage">[]) {
+  const files = await Promise.all(
+    [...new Set(ids)].map((id) => ctx.db.system.get(id)),
+  );
+  return files
+    .filter((file) => file !== null)
+    .sort((a, b) => a._creationTime - b._creationTime);
+}
+
 /** Which of these files, oldest first, a record points at. Read by index, so
- * the work does not grow with the records. */
-async function filesInUse(
+ * the work does not grow with the records; resources are few, so all of them
+ * are read. */
+export async function filesInUse(
   ctx: MutationCtx,
   files: { _id: Id<"_storage">; _creationTime: number }[],
 ): Promise<Set<Id<"_storage">>> {
@@ -86,12 +92,16 @@ async function filesInUse(
       if (row) inUse.add(_id);
     }
   }
+  for await (const { file, captions, cover } of ctx.db.query("resources")) {
+    for (const id of [file, captions, cover]) if (id) inUse.add(id);
+  }
   return inUse;
 }
 
 /** Delete files nothing points at a day after they arrived: a visitor sent
- * them and never finished the quote form. Runs daily (crons.ts), a page at a
- * time, over the last week and a day, so a few missed runs lose nothing. Pass
+ * them and never finished the quote form, or somebody sent them from the
+ * resource form and never saved it. Runs daily (crons.ts), a page at a time,
+ * over the last week and a day, so a few missed runs lose nothing. Pass
  * `after: 0` to go through every file there is. */
 export const deleteAbandoned = internalMutation({
   args: { after: v.optional(v.number()) },

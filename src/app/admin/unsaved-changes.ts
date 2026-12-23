@@ -41,6 +41,26 @@ const LEAVE: Words = {
   },
 };
 
+/** Files on their way. Leaving their form stops them. */
+let uploads = 0;
+
+const LEAVE_UPLOAD = {
+  text: "Your file is still uploading. If you leave now, the upload is cancelled and nothing is saved. Leave anyway?",
+  yes: "Leave anyway",
+};
+
+/** Sends files, and has leaving say that it would stop them. */
+export async function trackUpload<T>(send: () => Promise<T>): Promise<T> {
+  uploads += 1;
+  pendingChanged();
+  try {
+    return await send();
+  } finally {
+    uploads -= 1;
+    pendingChanged();
+  }
+}
+
 /** Whether leaving now would lose edits. With a form, only that one is about to
  * close, so only its edits count. */
 export function hasUnsaved(only?: symbol): boolean {
@@ -48,7 +68,8 @@ export function hasUnsaved(only?: symbol): boolean {
 }
 
 /** How much of what leaving now would lose is on its way. */
-function onTheirWay(only?: symbol): OnTheirWay {
+function onTheirWay(only?: symbol): OnTheirWay | "upload" {
+  if (uploads > 0) return "upload";
   const forms = only ? [only] : [...unsaved];
   if (forms.every((form) => sending.has(form))) return "all";
   return forms.some((form) => saving.has(form)) ? "some" : "none";
@@ -77,7 +98,7 @@ export function leaveSafely(
   }
   const asked = onTheirWay(only);
   ask({
-    ...words[asked],
+    ...(asked === "upload" ? LEAVE_UPLOAD : words[asked]),
     no: asked === "none" ? "Keep editing" : "Stay here",
     onYes: leave,
     onNo: stay,

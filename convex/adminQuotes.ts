@@ -143,7 +143,6 @@ const detailValidator = v.object({
   }),
   files: v.array(
     v.object({
-      storageId: v.id("_storage"),
       name: v.string(),
       contentType: v.string(),
       size: v.number(),
@@ -195,7 +194,6 @@ export const get = query({
     const files = [];
     for (const file of row.files ?? []) {
       files.push({
-        storageId: file.storageId,
         name: file.name,
         contentType: file.contentType,
         size: file.size,

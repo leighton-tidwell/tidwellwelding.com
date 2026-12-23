@@ -1133,6 +1133,111 @@ test.describe("jobs", () => {
   });
 });
 
+test.describe("resources", () => {
+  test("a video is added, shared with managers only, played in parts and deleted for good", async ({
+    page,
+    context,
+    browser,
+    request,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Resources", exact: true }).click();
+    await page.getByRole("button", { name: "Add resource" }).click();
+    const name = uniqueName("How do I weld a gate?");
+    const video = Buffer.alloc(300_000, "tidwell");
+    await page.getByRole("textbox", { name: "Name" }).fill(name);
+    await page.getByLabel("Topic").selectOption("Jobs and quotes");
+    await page.getByLabel("Video file").setInputFiles({
+      name: "gate.mp4",
+      mimeType: "video/mp4",
+      buffer: video,
+    });
+    await page.getByLabel("Captions file").setInputFiles({
+      name: "gate.vtt",
+      mimeType: "",
+      buffer: Buffer.from("WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n"),
+    });
+    await page.getByText("Managers", { exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Managers", exact: true }),
+    ).toBeChecked();
+    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?pass=/);
+    await page.getByRole("button", { name: "Add resource" }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible({
+      timeout: 20_000,
+    });
+    const link = page.url();
+    const address = (await asked).url();
+
+    // A phone's player asks for a video in parts, and plays nothing without.
+    const part = await request.get(address, {
+      headers: { Range: "bytes=7-13" },
+    });
+    expect(part.status()).toBe(206);
+    expect(part.headers()["content-range"]).toBe("bytes 7-13/300000");
+    expect(await part.text()).toBe("tidwell");
+    const captions = await request.get(address.replace("/file?", "/captions?"));
+    expect(await captions.text()).toContain("Hello");
+
+    const manager = await addStaff(context, "manager");
+    const theirs = await (await browser.newContext()).newPage();
+    await theirs.goto(ADMIN_URL);
+    await theirs.getByLabel("Email").fill(manager.email);
+    await theirs.getByLabel("Password").fill(manager.password);
+    await theirs.getByRole("button", { name: "Sign in" }).click();
+    await theirs.getByRole("link", { name: "Resources", exact: true }).click();
+    await expect(theirs.getByRole("link", { name })).toBeVisible();
+    await expect(
+      theirs.getByRole("button", { name: "Add resource" }),
+    ).toHaveCount(0);
+    await theirs.getByRole("link", { name }).click();
+    await expect(theirs.getByRole("heading", { name })).toBeVisible();
+
+    // Taken off the managers, it closes while they look at it.
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByText("Managers", { exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Managers", exact: true }),
+    ).not.toBeChecked();
+    // The manager has no name, so the form lists a long email, and repeats it
+    // in the line below once picked. Both have to wrap.
+    const person = page.getByText(manager.email).first();
+    await person.click();
+    await expect(page.getByText(/can see this, plus/)).toContainText(
+      manager.email,
+    );
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    if (wide) await page.setViewportSize(wide);
+    await person.click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByText("Only people who can manage resources", { exact: true }),
+    ).toBeVisible();
+    await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
+    await theirs.goto(link);
+    await expect(
+      theirs.getByRole("link", { name: "Jobs", exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
+    await theirs.context().close();
+
+    await page.getByRole("button", { name: "Delete resource" }).click();
+    const gone = page.getByRole("button", { name: "Delete permanently" });
+    await expect(gone).toHaveAttribute("aria-disabled", "true");
+    await page
+      .getByLabel("Type the resource's name to delete it")
+      .fill(name.toLowerCase());
+    await gone.click();
+    await expect(page.getByText(`“${name}” was deleted.`)).toBeVisible();
+    await expect(page.getByRole("link", { name })).toHaveCount(0);
+    expect((await request.get(address)).status()).toBe(404);
+  });
+});
+
 test.describe("time clock", () => {
   test("hours are added, billed to a job and removed, each with a reason", async ({
     page,

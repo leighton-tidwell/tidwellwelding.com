@@ -4,8 +4,9 @@ import type { ArchivableId } from "./archive";
 
 /**
  * One row in auditLog. Every change to a person, role, override, supervisor,
- * link or password writes one, and so does archiving or restoring a record and
- * changing an invoice's status (docs/admin-rbac-jobs.md). actorId is left out
+ * link or password writes one, and so does archiving or restoring a record,
+ * changing an invoice's status, and adding, changing or deleting a resource
+ * (docs/admin-rbac-jobs.md). actorId is left out
  * for changes made by a migration or the CLI, where nobody is signed in.
  */
 export async function writeAudit(
@@ -15,7 +16,10 @@ export async function writeAudit(
     action: string;
     before?: unknown;
     after?: unknown;
-  } & ({ targetId: Id<"adminUsers"> } | { recordId: ArchivableId }),
+  } & (
+    | { targetId: Id<"adminUsers"> }
+    | { recordId: ArchivableId | Id<"resources"> }
+  ),
 ): Promise<void> {
   await ctx.db.insert("auditLog", { ...entry, at: Date.now() });
 }
