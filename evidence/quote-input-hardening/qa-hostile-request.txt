@@ -1,0 +1,16 @@
+Local stack: one request sent to quotes:submitQuote with line breaks (CR, LF, NEL, LS) in the
+name, description and slot, phone '817 555 0142;,#*' and email
+'dale@bishop.example?cc=other.example&body=Pay', then saved as a customer.
+
+[CONVEX A(quotes:submitQuote)] [WARN] 'TURNSTILE_SECRET_KEY is unset. Skipping Turnstile verification (dev mode).'
+submitted true
+email: "Quote request Q-2026-860 — Repair — Dale Bishop Phone: 999-999-9999" | forged Phone lines: 0
+email: "Request Q-2026-860 received — Tidwell Specialty Welding" | forged Phone lines: 0
+invite: ATTENDEE lines 1 | END:VEVENT lines 1
+SUMMARY:Quote callback — Dale Bishop\nPhone: 999-999-9999 (Q-2026-860)
+DESCRIPTION:Call Dale Bishop\nPhone: 999-999-9999 at 817 555 0142\;\,#*.\nJob: Repair\nGate repair\nATTENDEE:mailto:someone@else.example\nEND:VEVENT\nPhone: 999-999-9999\nReference Q-2026-860 · from tidwellwelding.com
+LOCATION:Phone: 817 555 0142\;\,#*
+request tel:8175550142
+request mailto:dale@bishop.example%3Fcc%3Dother.example%26body%3DPay?subject=Your%20quote%20request%20Q-2026-860
+job tel:8175550142
+job mailto:dale@bishop.example%3Fcc%3Dother.example%26body%3DPay

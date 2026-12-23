@@ -140,6 +140,15 @@ describe("RequestDetail — the job and the contact", () => {
   });
 });
 
+test("a request's call link leaves out an extension and still shows it", () => {
+  render(
+    <Detail request={quote({ phone: "817-555-0142 x5" })} onBack={() => {}} />,
+  );
+  expect(
+    screen.getByRole("link", { name: "Call 817-555-0142 x5" }),
+  ).toHaveAttribute("href", "tel:8175550142");
+});
+
 test("company and phone each have their own label, with the phone as it prints", () => {
   render(
     <Detail
