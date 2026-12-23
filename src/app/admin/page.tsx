@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { matchesAdminKey } from "@/lib/admin-key";
 import { NAME } from "@/lib/business";
 import AdminConsole from "./admin-console";
 
@@ -28,7 +29,8 @@ export default async function AdminPage({
   const accessKey = process.env.ADMIN_ACCESS_KEY;
   if (accessKey) {
     const { key } = await searchParams;
-    if (key !== accessKey) notFound();
+    // Constant-time compare: a plain !== returns at the first wrong character.
+    if (!matchesAdminKey(key ?? "", accessKey)) notFound();
   }
   return <AdminConsole />;
 }
