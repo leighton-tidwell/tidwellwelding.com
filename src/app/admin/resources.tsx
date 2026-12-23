@@ -38,7 +38,7 @@ const lengthOf = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 const seenBy = ({ roles, people }: NonNullable<Row["sharedWith"]>) =>
-  [...roles, ...people].join(", ") || "Owners, developers and HR only";
+  [...roles, ...people].join(", ") || "Only people who can manage resources";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -174,9 +174,11 @@ const KIND_ICONS = {
 } as const;
 
 function Cover({ row, files }: { row: Row; files: Files }) {
-  const [broken, setBroken] = useState(false);
+  // Which address failed: a new pass gives a new one, and that may load.
+  const [broken, setBroken] = useState<string>();
   const address = files.addressOf(row.id, "cover");
-  if (!row.hasCover || broken || files.failed) {
+  const isBroken = address !== undefined && address === broken;
+  if (!row.hasCover || isBroken || files.failed) {
     return (
       <span className="adm-resource__icon" aria-hidden="true">
         <Icon name={KIND_ICONS[row.kind]} />
@@ -191,7 +193,7 @@ function Cover({ row, files }: { row: Row; files: Files }) {
           alt=""
           width={160}
           height={90}
-          onError={() => setBroken(true)}
+          onError={() => setBroken(address)}
         />
       ) : null}
     </span>
@@ -284,7 +286,7 @@ export function ResourcePage({
               {seenBy(page.manage.sharedWith)}
             </p>
             <p className="admin-note">
-              Owners, developers and HR can always see every resource.
+              Anyone who can manage resources can always see every resource.
             </p>
             <div className="admin-actions">
               <Button variant="quiet" harmless onClick={() => setAsking(true)}>

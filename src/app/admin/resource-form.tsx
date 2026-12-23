@@ -27,15 +27,27 @@ import { useWork } from "./use-work";
 
 type Resource = NonNullable<FunctionReturnType<typeof api.resources.get>>;
 type People = FunctionReturnType<typeof api.resources.people>;
+type Listed = NonNullable<Resource["manage"]>["people"][number];
 type Part = "file" | "captions" | "cover";
 
 const roleBox = (role: Role) => `role:${role}`;
 const personBox = (id: string) => `person:${id}`;
 const everyone = (role: Role) => `${ROLE_LABELS[role]}s`;
 
+/** Why somebody it is shared with is not offered any more. */
+const whyListed = ({ role, deactivated }: Listed) =>
+  deactivated
+    ? "Deactivated"
+    : role
+      ? "Already sees every resource"
+      : "Has no role";
+
 /** What is stored, as the form's boxes. The three for files hold which file
  * was picked, so nothing is stored in them. */
-function boxesOf(resource: Resource | null, people: People) {
+function boxesOf(
+  resource: Resource | null,
+  people: { id: Id<"adminUsers"> }[],
+) {
   const manage = resource?.manage;
   return {
     kind: resource?.kind ?? "video",
@@ -56,7 +68,7 @@ function boxesOf(resource: Resource | null, people: People) {
       ]),
       ...people.map(({ id }) => [
         personBox(id),
-        manage?.people.includes(id) ?? false,
+        manage?.people.some((person) => person.id === id) ?? false,
       ]),
     ]),
   } as Record<string, string | boolean>;
@@ -65,7 +77,7 @@ function boxesOf(resource: Resource | null, people: People) {
 /** Who will see it, in a sentence. */
 function audience(roles: Role[], names: string[]) {
   if (roles.length + names.length === 0) {
-    return "Only owners, developers and HR can see this.";
+    return "Only people who can manage resources can see this.";
   }
   const who = listed.format([
     ...roles.map((role) => `all ${everyone(role).toLowerCase()}`),
@@ -73,7 +85,7 @@ function audience(roles: Role[], names: string[]) {
   ]);
   const later =
     roles.length > 0 ? " Anyone given this role later will see it too." : "";
-  return `${who.charAt(0).toUpperCase()}${who.slice(1)} can see this, plus owners, developers and HR.${later}`;
+  return `${who.charAt(0).toUpperCase()}${who.slice(1)} can see this, plus anyone who can manage resources.${later}`;
 }
 
 /** Adds a resource, or changes `resource`. Its type can't change once saved. */
@@ -91,13 +103,26 @@ export function ResourceForm({
   const uploadUrl = useMutation(api.resources.uploadUrl);
   const create = useMutation(api.resources.create);
   const update = useMutation(api.resources.update);
-  const stored = boxesOf(resource, people);
+  const noLongerOffered = (resource?.manage?.people ?? []).filter(
+    (person) => !people.some(({ id }) => id === person.id),
+  );
+  const everybody = [...people, ...noLongerOffered];
+  const stored = boxesOf(resource, everybody);
   const { form, set, save, clashes, noteId, describedBy } = useBoxes(stored);
   const { busy, error, run } = useWork();
   const gate = useDateGate();
 
   const [picks, setPicks] = useState<Partial<Record<Part, Blob>>>({});
   const [refusals, setRefusals] = useState<Partial<Record<Part, string>>>({});
+  /** The file last picked for each part. Reading one takes a moment, and what
+   * comes of an earlier one is not used. */
+  const latest = useRef<Partial<Record<Part, File>>>({});
+  const [reading, setReading] = useState(0);
+  /** Whether the form was sent while a picked file was still being read. */
+  const [asked, setAsked] = useState(false);
+  const waiting = asked && reading > 0;
+  /** What is typed now would not be in what is being saved. */
+  const locked = busy || waiting;
   /** The share sent so far, or null when no file is on its way. */
   const [sent, setSent] = useState<number | null>(null);
   const upload = useRef<AbortController>(null);
@@ -108,13 +133,17 @@ export function ResourceForm({
   const text = (box: string) => String(form[box]);
   const kind = text("kind") as ResourceKind;
   const roles = SHAREABLE_ROLES.filter((role) => form[roleBox(role)]);
-  const named = people.filter(
-    ({ id, role }) => form[personBox(id)] && !roles.includes(role),
-  );
+  const named = [
+    ...people.filter(
+      ({ id, role }) => form[personBox(id)] && !roles.includes(role),
+    ),
+    ...noLongerOffered.filter(({ id }) => form[personBox(id)]),
+  ];
 
   const box = (name: string) => ({
     id: `resource-${name}`,
     value: text(name),
+    disabled: locked,
     onChange: (value: string) => set(name, value),
     describedBy: describedBy(name),
   });
@@ -137,7 +166,11 @@ export function ResourceForm({
     what: ResourceFile,
     picked: File | undefined,
   ) => {
+    latest.current[part] = picked;
+    setReading((now) => now + 1);
     const read = picked ? await readPick(what, picked) : null;
+    setReading((now) => now - 1);
+    if (latest.current[part] !== picked) return;
     const file = read && "file" in read ? read.file : undefined;
     const refusal =
       read && "refusal" in read ? `Not uploaded. ${read.refusal}` : undefined;
@@ -190,7 +223,19 @@ export function ResourceForm({
     ) as Partial<Record<Part, Id<"_storage">>>;
   };
 
+  /** The one that sends the form, which stays when boxes and Cancel go. */
+  const focusSubmit = () =>
+    document
+      .querySelector<HTMLElement>(".adm-resource-form [type=submit]")
+      ?.focus();
+
   const submit = async () => {
+    if (busy) return;
+    if (reading > 0) {
+      setAsked(true);
+      focusSubmit();
+      return;
+    }
     if (
       !gate.ready([
         { id: "resource-name", problem: nameProblem },
@@ -202,12 +247,13 @@ export function ResourceForm({
       ])
     )
       return;
+    // A box that locks would drop the focus.
+    focusSubmit();
     let id = resource?.id;
     const done = await run(
       () =>
         save(async () => {
           const files = await sendPicks();
-          const listedBefore = resource?.manage?.people ?? [];
           const args = {
             token,
             name: text("name"),
@@ -215,15 +261,9 @@ export function ResourceForm({
             topic: text("topic") as ResourceTopic,
             credit: text("credit"),
             roles,
-            people: [
-              ...people
-                .filter((person) => form[personBox(person.id)])
-                .map((person) => person.id),
-              // Not offered now, such as somebody deactivated: left as it was.
-              ...listedBefore.filter(
-                (person) => !people.some(({ id }) => id === person),
-              ),
-            ],
+            people: everybody
+              .filter((person) => form[personBox(person.id)])
+              .map((person) => person.id),
             url: kind === "link" ? text("url") : undefined,
             file: files.file,
             seconds:
@@ -245,6 +285,11 @@ export function ResourceForm({
     );
     if (done && id) onSaved(id);
   };
+  useEffect(() => {
+    if (!asked || reading > 0) return;
+    setAsked(false);
+    void submit();
+  });
 
   const fileBox = (
     part: Part,
@@ -267,7 +312,7 @@ export function ResourceForm({
       error={
         refusals[part] ?? (part === "file" ? shownIfTried(fileProblem) : null)
       }
-      disabled={busy}
+      disabled={locked}
       onPick={(file) => void pick(part, what, file)}
     />
   );
@@ -283,7 +328,7 @@ export function ResourceForm({
     url: "Web address",
     ...Object.fromEntries([
       ...SHAREABLE_ROLES.map((role) => [roleBox(role), everyone(role)]),
-      ...people.map(({ id, name }) => [personBox(id), name]),
+      ...everybody.map(({ id, name }) => [personBox(id), name]),
     ]),
   };
 
@@ -306,8 +351,8 @@ export function ResourceForm({
               label: RESOURCE_KIND_LABELS[value],
             }))}
             {...box("kind")}
-            disabled={busy}
             onChange={(value) => {
+              latest.current = {};
               setPicks({});
               setRefusals({});
               for (const part of ["file", "captions", "cover"]) set(part, "");
@@ -366,7 +411,7 @@ export function ResourceForm({
               "file",
               "video",
               resource ? "Replace the video" : "Video file",
-              `An MP4 video, ${limit("video")}.${stays}`,
+              `An MP4 video, ${limit("video")}. It has to upload within two minutes, so a big one needs a fast connection or a smaller file.${stays}`,
               !resource,
             )}
             {fileBox(
@@ -379,6 +424,7 @@ export function ResourceForm({
               <Checkbox
                 label="Remove the captions"
                 checked={Boolean(form.noCaptions)}
+                disabled={locked}
                 onChange={(on) => set("noCaptions", on)}
               />
             ) : null}
@@ -394,6 +440,7 @@ export function ResourceForm({
               <Checkbox
                 label="Remove the cover picture"
                 checked={Boolean(form.noCover)}
+                disabled={locked}
                 onChange={(on) => set("noCover", on)}
               />
             ) : null}
@@ -410,7 +457,7 @@ export function ResourceForm({
       <fieldset className="adm-plain-group adm-audience">
         <legend className="adm-section-title">Who can see it</legend>
         <p className="admin-note">
-          Owners, developers and HR can always see every resource.
+          Anyone who can manage resources can always see every resource.
         </p>
         <h3 className="adm-subhead">Roles</h3>
         {SHAREABLE_ROLES.map((role) => (
@@ -419,10 +466,11 @@ export function ResourceForm({
             label={everyone(role)}
             describedBy={describedBy(roleBox(role))}
             checked={Boolean(form[roleBox(role)])}
+            disabled={locked}
             onChange={(on) => set(roleBox(role), on)}
           />
         ))}
-        {people.length > 0 ? <h3 className="adm-subhead">People</h3> : null}
+        {everybody.length > 0 ? <h3 className="adm-subhead">People</h3> : null}
         {people.map(({ id, name, role }) => {
           const covered = roles.includes(role);
           return (
@@ -440,11 +488,26 @@ export function ResourceForm({
               }
               describedBy={describedBy(personBox(id))}
               checked={covered || Boolean(form[personBox(id)])}
-              disabled={covered}
+              disabled={covered || locked}
               onChange={(on) => set(personBox(id), on)}
             />
           );
         })}
+        {noLongerOffered.map((person) => (
+          <Checkbox
+            key={person.id}
+            label={
+              <>
+                {person.name}{" "}
+                <span className="admin-note">{whyListed(person)}</span>
+              </>
+            }
+            describedBy={describedBy(personBox(person.id))}
+            checked={Boolean(form[personBox(person.id)])}
+            disabled={locked}
+            onChange={(on) => set(personBox(person.id), on)}
+          />
+        ))}
         <p className="adm-audience__sum" role="status">
           {audience(
             roles,
@@ -466,15 +529,13 @@ export function ResourceForm({
           onCancel={() => {
             upload.current?.abort();
             // Its button goes, so the one that starts it again takes the focus.
-            document
-              .querySelector<HTMLElement>(".adm-resource-form [type=submit]")
-              ?.focus();
+            focusSubmit();
           }}
         />
       ) : null}
       <div className="admin-actions">
-        <Button type="submit" ariaBusy={busy}>
-          {busy
+        <Button type="submit" ariaBusy={locked}>
+          {locked
             ? sent === null
               ? "Saving…"
               : "Uploading…"

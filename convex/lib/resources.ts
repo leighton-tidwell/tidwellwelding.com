@@ -43,7 +43,8 @@ const MB = 1_000_000;
 
 /** The files a resource can have. `type` is what a browser is told a file is,
  * whatever its upload said, so a file can't open as a web page. The video
- * limit stays under the 100 MiB that a Convex HTTP action may send. */
+ * limit stays under the 100 MiB that a Convex HTTP action may send. Convex also
+ * ends an upload after two minutes, so a big video needs a fast connection. */
 export const RESOURCE_FILES = {
   video: {
     type: "video/mp4",
@@ -101,6 +102,18 @@ export function webAddress(text: string): string | null {
   return safe ? url.href : null;
 }
 
+/** A name without what a keyboard may change in it: a phone types curly quotes
+ * and long dashes, and an accent can be stored in two ways. */
+const plain = (name: string) =>
+  name
+    .replace(/[\u2018\u2019\u201b\u2032`\u00b4]/g, "'")
+    .replace(/[\u201c-\u201f\u2033]/g, '"')
+    .replace(/[-\u2010-\u2015\u2212]+/g, "-")
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
 /** Whether the name typed to delete a resource is its name. */
 export const isTypedName = (typed: string, name: string): boolean =>
-  typed.trim().toLowerCase() === name.trim().toLowerCase();
+  plain(typed) === plain(name);

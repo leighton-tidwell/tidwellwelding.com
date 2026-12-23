@@ -29,6 +29,7 @@ import {
   rejectCompetitorFile,
   rejectFile,
 } from "./uploadRules";
+import { filesInUse, storedFiles } from "./uploads";
 
 const OWNER_EMAIL = "eric@tidwellwelding.com";
 export const FROM = "TSWS Website <quotes@tidwellwelding.com>";
@@ -156,6 +157,16 @@ export const insertQuote = internalMutation({
   },
   returns: v.object({ id: v.id("quoteRequests"), requestId: v.string() }),
   handler: async (ctx, args) => {
+    // The ids come from the visitor's browser, and the form uploads its files
+    // again for each try, so one that a record holds is not this visitor's.
+    const uploads = await storedFiles(
+      ctx,
+      (args.files ?? []).map((file) => file.storageId),
+    );
+    const inUse = await filesInUse(ctx, uploads);
+    if (uploads.some(({ _id }) => inUse.has(_id))) {
+      throw new ConvexError("A file did not upload. Try again.");
+    }
     const requestId = await claimRequestId(ctx, args.requestId);
     const id = await ctx.db.insert("quoteRequests", {
       ...args,

@@ -1,8 +1,16 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
@@ -16,26 +24,38 @@ const h = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   sent: [] as { name: string; args: Record<string, unknown> }[],
   failure: null as Error | null,
+  pass: "p1",
+  passes: 0,
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) => h.answers[getFunctionName(fn)],
   useMutation: (fn: FunctionReference<"mutation">) => {
     const name = getFunctionName(fn);
-    return async (args: Record<string, unknown>) => {
-      if (name === "resources:openFiles") {
-        return { site: "https://files.test", pass: "p1" };
-      }
-      if (name === "resources:uploadUrl") return "https://upload.test";
-      h.sent.push({ name, args });
-      if (h.failure) throw h.failure;
-      return "new1";
-    };
+    // The same function on every render, as Convex gives.
+    return useCallback(
+      async (args: Record<string, unknown>) => {
+        if (name === "resources:openFiles") {
+          h.passes++;
+          return { site: "https://files.test", pass: h.pass };
+        }
+        if (name === "resources:uploadUrl") return "https://upload.test";
+        h.sent.push({ name, args });
+        if (h.failure) throw h.failure;
+        return "new1";
+      },
+      [name],
+    );
   },
 }));
 
-/** The browser's upload, which answers in the way `status` says. */
-const uploads = { status: 200, sent: [] as string[] };
+/** The browser's upload, which answers in the way `status` says, or not at all
+ * when it is null. */
+const uploads = {
+  status: 200 as number | null,
+  sent: [] as string[],
+  aborted: 0,
+};
 class FakeUpload {
   upload = { onprogress: null };
   status = 0;
@@ -43,13 +63,18 @@ class FakeUpload {
   type = "";
   onload = () => {};
   onerror = () => {};
+  onabort = () => {};
   open() {}
-  abort() {}
+  abort() {
+    uploads.aborted++;
+    this.onabort();
+  }
   setRequestHeader(_: string, value: string) {
     this.type = value;
   }
   send() {
     uploads.sent.push(this.type);
+    if (uploads.status === null) return;
     this.status = uploads.status;
     this.response = { storageId: `file${uploads.sent.length}` };
     queueMicrotask(uploads.status ? this.onload : this.onerror);
@@ -79,7 +104,10 @@ const guide = {
   manage: {
     sharedWith: { roles: ["Employees"], people: [] },
     roles: ["employee"],
-    people: ["left"],
+    people: [
+      { id: "lee", name: "Lee Park", role: "employee", deactivated: true },
+      { id: "ana", name: "Ana Ruiz", role: "hr", deactivated: false },
+    ],
     updatedAt: 7,
   },
 };
@@ -87,6 +115,8 @@ const guide = {
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
+  h.pass = "p1";
+  h.passes = 0;
   h.answers = {
     "resources:people": [
       { id: "sam", name: "Sam Rivera", role: "employee" },
@@ -96,12 +126,15 @@ beforeEach(() => {
   };
   uploads.status = 200;
   uploads.sent = [];
+  uploads.aborted = 0;
   vi.stubGlobal("XMLHttpRequest", FakeUpload);
   URL.createObjectURL = () => "blob:x";
   URL.revokeObjectURL = () => {};
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -134,9 +167,38 @@ describe("the list", () => {
     expect(screen.queryByText("Time clock")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  test("a cover that did not load is tried again at its next address", async () => {
+    show([{ ...row("How do I clock in?"), hasCover: true }]);
+    const cover = () => document.querySelector("img");
+    await vi.waitFor(() => expect(cover()?.src).toContain("pass=p1"));
+    fireEvent.error(cover()!);
+    expect(cover()).toBeNull();
+    h.pass = "p2";
+    fireEvent(document, new Event("visibilitychange"));
+    await vi.waitFor(() => expect(cover()?.src).toContain("pass=p2"));
+  });
+
+  test("an open page renews its pass every 20 minutes, and a closed one stops", async () => {
+    vi.useFakeTimers();
+    show([row("How do I clock in?")]);
+    expect(h.passes).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(20 * 60_000));
+    expect(h.passes).toBe(2);
+    cleanup();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(h.passes).toBe(2);
+  });
 });
 
 describe("adding", () => {
+  const mp4 = () => new File(["x"], "weld.mp4", { type: "video/mp4" });
+  /** Everything a video needs, but not yet sent. */
+  const fillVideo = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(screen.getByLabelText(/^Name/), "How do I weld?");
+    await user.selectOptions(screen.getByLabelText(/^Topic/), "Other");
+    await user.upload(screen.getByLabelText(/^Video file/), mp4());
+  };
   const start = async () => {
     const user = userEvent.setup({ applyAccept: false });
     const onSaved = vi.fn();
@@ -154,13 +216,100 @@ describe("adding", () => {
     );
   });
 
-  test("a wrong file is refused before it is sent", async () => {
-    const { user } = await start();
-    const file = screen.getByLabelText(/^Video file/);
-    await user.upload(file, new File(["x"], "a.mov", { type: "video/mov" }));
-    expect(file).toHaveAccessibleDescription(
-      "Not uploaded. Choose an MP4 video.",
+  test("a wrong file is refused, and the form is not sent without it", async () => {
+    const { user, add } = await start();
+    await fillVideo(user);
+    const captions = screen.getByLabelText(/^Captions file/);
+    await user.upload(captions, new File(["x"], "a.txt"));
+    await user.click(add);
+    expect(captions).toHaveFocus();
+    expect(captions).toHaveAccessibleDescription(
+      "Not uploaded. Choose a captions file that ends in .vtt.",
     );
+    expect(uploads.sent).toEqual([]);
+    expect(h.sent).toEqual([]);
+  });
+
+  test("every box is locked while files are on their way, and Cancel opens them", async () => {
+    const { user, add } = await start();
+    await fillVideo(user);
+    uploads.status = null;
+    await user.type(screen.getByLabelText(/^Name/), "{Enter}");
+    const cancel = await screen.findByRole("button", { name: "Cancel upload" });
+    const boxes = [
+      ...document.querySelectorAll(
+        ".adm-resource-form :is(input, select, textarea)",
+      ),
+    ];
+    expect(boxes.length).toBeGreaterThan(8);
+    for (const box of boxes) expect(box).toBeDisabled();
+    // Enter was pressed in a box, which can't keep the focus.
+    expect(add).toHaveFocus();
+
+    await user.click(cancel);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Upload cancelled. Nothing was saved.",
+    );
+    for (const box of boxes) expect(box).toBeEnabled();
+    expect(h.sent).toEqual([]);
+  });
+
+  test("leaving the form stops its upload", async () => {
+    const { user, add } = await start();
+    await fillVideo(user);
+    uploads.status = null;
+    await user.click(add);
+    await screen.findByRole("button", { name: "Cancel upload" });
+    expect(uploads.aborted).toBe(0);
+    cleanup();
+    expect(uploads.aborted).toBe(1);
+  });
+
+  test("a video that did not arrive says that a big one needs a fast connection", async () => {
+    const { user, add } = await start();
+    expect(screen.getByLabelText(/^Video file/)).toHaveAccessibleDescription(
+      /needs a fast connection or a smaller file/,
+    );
+    await fillVideo(user);
+    uploads.status = 0;
+    await user.click(add);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A big video needs a fast connection or a smaller file.",
+    );
+  });
+
+  test("a cover still being read when the form is sent goes with it", async () => {
+    let read = (_: unknown) => {};
+    vi.stubGlobal(
+      "createImageBitmap",
+      () =>
+        new Promise((done) => {
+          read = done;
+        }),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
+      done(new Blob(["jpg"])),
+    );
+    // jsdom loads no video, so its length is never known.
+    vi.spyOn(HTMLMediaElement.prototype, "src", "set").mockImplementation(
+      function (this: HTMLMediaElement) {
+        this.onerror?.("");
+      },
+    );
+    const { user, onSaved, add } = await start();
+    await fillVideo(user);
+    await user.upload(
+      screen.getByLabelText(/^Cover picture/),
+      new File(["x"], "a.png", { type: "image/png" }),
+    );
+    await user.click(add);
+    expect(screen.getByLabelText(/^Name/)).toBeDisabled();
+    expect(uploads.sent).toEqual([]);
+    await act(async () => read({ width: 100, height: 50 }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(uploads.sent).toEqual(["video/mp4", "image/jpeg"]);
+    expect(h.sent[0]?.args).toMatchObject({ file: "file1", cover: "file2" });
   });
 
   test("a dropped connection keeps the form, and a retry sends no file twice", async () => {
@@ -196,11 +345,13 @@ describe("adding", () => {
   test("the summary says who will see it, and a role covers its people", async () => {
     const { user } = await start();
     const summary = () =>
-      screen.getByText(/plus owners|^Only owners/).textContent;
-    expect(summary()).toBe("Only owners, developers and HR can see this.");
+      screen.getByText(/, plus anyone|^Only people/).textContent;
+    expect(summary()).toBe(
+      "Only people who can manage resources can see this.",
+    );
     await user.click(screen.getByLabelText(/^Sam Rivera/));
     expect(summary()).toBe(
-      "Sam Rivera can see this, plus owners, developers and HR.",
+      "Sam Rivera can see this, plus anyone who can manage resources.",
     );
     await user.click(screen.getByLabelText("Managers"));
     expect(summary()).toMatch(/^All managers and Sam Rivera can see this/);
@@ -210,11 +361,16 @@ describe("adding", () => {
   });
 });
 
-test("an edit sends the version it began from, and leaves files and people it does not show", async () => {
-  const user = userEvent.setup();
+const edit = () => {
+  const user = userEvent.setup({ applyAccept: false });
   render(
     <EditResource token="t" id="r1" onBack={() => {}} onOpen={() => {}} />,
   );
+  return user;
+};
+
+test("an edit sends the version it began from, and leaves the files it does not show", async () => {
+  const user = edit();
   await user.click(screen.getByLabelText("Remove the captions"));
   await user.click(screen.getByLabelText(/^Kit Vale/));
   await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -223,10 +379,40 @@ test("an edit sends the version it began from, and leaves files and people it do
     seen: 7,
     captions: null,
     roles: ["employee"],
-    people: ["kit", "left"],
+    people: ["kit", "lee", "ana"],
   });
   expect(args.file).toBeUndefined();
   expect(args.cover).toBeUndefined();
+});
+
+test("people who are no longer offered show with the reason, and can be taken off", async () => {
+  const user = edit();
+  const lee = screen.getByLabelText("Lee Park Deactivated");
+  expect(lee).toBeChecked();
+  expect(
+    screen.getByLabelText("Ana Ruiz Already sees every resource"),
+  ).toBeChecked();
+  expect(
+    screen.getByText(/^All employees, Lee Park, and Ana Ruiz can see this/),
+  ).toBeInTheDocument();
+  await user.click(lee);
+  expect(
+    screen.getByText(/^All employees and Ana Ruiz can see this/),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(h.sent[0]?.args.people).toEqual(["ana"]);
+});
+
+test("a replacement that was refused is not passed over when the rest is saved", async () => {
+  const user = edit();
+  const file = screen.getByLabelText(/^Replace the video/);
+  await user.upload(file, new File(["x"], "a.mov", { type: "video/mov" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(file).toHaveFocus();
+  expect(file).toHaveAccessibleDescription(
+    "Not uploaded. Choose an MP4 video.",
+  );
+  expect(h.sent).toEqual([]);
 });
 
 describe("one resource", () => {

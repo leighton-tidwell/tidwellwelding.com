@@ -1201,14 +1201,18 @@ test.describe("resources", () => {
     ).not.toBeChecked();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
-      page.getByText("Owners, developers and HR only", { exact: true }),
+      page.getByText("Only people who can manage resources", { exact: true }),
     ).toBeVisible();
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
     await theirs.goto(link);
     await expect(
-      theirs.getByRole("link", { name: "Resources", exact: true }).first(),
+      theirs.getByRole("link", { name: "Jobs", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
+    // It was the only one they could see, so the screen went with it.
+    await expect(
+      theirs.getByRole("link", { name: "Resources", exact: true }),
+    ).toHaveCount(0);
     await theirs.context().close();
 
     await page.getByRole("button", { name: "Delete", exact: true }).click();

@@ -86,7 +86,11 @@ The structure:
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
   list by topic, with a search once there are six. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
-  and a Cancel; a save that fails afterwards does not send them again. A cover
+  and a Cancel; a save that fails afterwards does not send them again. Every box
+  is locked meanwhile, since what is typed then would not be saved. Convex ends
+  an upload after two minutes, so the form says that a big video needs a fast
+  connection. People it is shared with who are not offered any more, such as
+  somebody deactivated, stay in the form with the reason and can be taken off. A cover
   is made into a JPG no wider than 1280px in the browser, which also drops where
   a photo was taken. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,

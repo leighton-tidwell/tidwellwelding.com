@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { isTypedName } from "./lib/resources";
 import { person, setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -63,7 +64,9 @@ const link = (
     url: "https://example.com/clock",
     ...form,
   });
-const video = async (form: { roles?: "employee"[] } = {}) => {
+const video = async (
+  form: { roles?: "employee"[]; description?: string; credit?: string } = {},
+) => {
   const files = {
     file: await upload("video/mp4", "the video"),
     captions: await upload("text/vtt", "WEBVTT"),
@@ -154,6 +157,51 @@ test("people who see everything anyway are not offered to share with", async () 
   expect(offered.map(({ role }) => role)).toEqual(["employee", "manager"]);
 });
 
+test("someone deactivated is not offered, but is still shown where they are listed", async () => {
+  const id = await link({ people: [worker.id, manager.id] });
+  await t.run(async (ctx) => {
+    await ctx.db.patch(worker.id, { status: "deactivated" });
+    await ctx.db.patch(manager.id, { role: "hr" });
+  });
+  expect(await t.query(api.resources.people, { token: hr.token })).toEqual([]);
+  const page = await t.query(api.resources.get, { token: hr.token, id });
+  expect(page?.manage?.people).toEqual([
+    { id: worker.id, name: "employee", role: "employee", deactivated: true },
+    { id: manager.id, name: "manager", role: "hr", deactivated: false },
+  ]);
+});
+
+test("nobody can use the public quote form on the files of a resource", async () => {
+  const { id, file, captions } = await video({ roles: ["employee"] });
+  const page = await t.query(api.resources.get, { token: worker.token, id });
+  for (const secret of [file, captions]) {
+    expect(JSON.stringify(page)).not.toContain(secret);
+  }
+  const sessionId = "session-for-the-quote-form";
+  const submit = () =>
+    t.action(api.quotes.submitQuote, {
+      name: "Dana Whitfield",
+      phone: "555-555-0101",
+      job: { type: "Repair", desc: "Dock rail" },
+      slot: "Morning",
+      sessionId,
+      files: [{ storageId: file, name: "weld.mp4" }],
+    });
+  // Refused before it gets to the files: they would be thrown away.
+  await expect(submit()).rejects.toThrow("Verification failed");
+  await t.run((ctx) =>
+    ctx.db.insert("verifiedSessions", {
+      sessionId,
+      expiresAt: Date.now() + HOUR,
+    }),
+  );
+  await expect(submit()).rejects.toThrow("A file did not upload");
+  expect(await stored()).toEqual([file, captions]);
+  expect(await t.run((ctx) => ctx.db.query("quoteRequests").collect())).toEqual(
+    [],
+  );
+});
+
 test("a link opens only over https", async () => {
   for (const url of [
     "javascript:alert(1)",
@@ -208,6 +256,7 @@ test("a resource takes no file that is another record's, old, or of the wrong ty
 test("a change made over somebody else's is refused, and a replaced file is deleted", async () => {
   const { id, file, captions } = await video();
   const page = () => t.query(api.resources.get, { token: hr.token, id });
+  const before = (await page())?.files;
   const seen = (await page())?.manage?.updatedAt ?? 0;
   const save = (form: object) =>
     t.mutation(api.resources.update, {
@@ -224,6 +273,8 @@ test("a change made over somebody else's is refused, and a replaced file is dele
   expect(await stored()).not.toContain(file);
   expect(await stored()).toEqual(expect.arrayContaining([next, captions]));
   expect(await page()).toMatchObject({ seconds: 30, hasCaptions: true });
+  // The page of someone watching takes this for a sign to load it again.
+  expect((await page())?.files).not.toBe(before);
 
   await expect(save({ name: "Mine" })).rejects.toThrow(
     "Someone else has just changed this resource",
@@ -247,6 +298,69 @@ test("deleting takes the name, removes the files, and says who did it", async ()
     recordId: id,
     before: { name: FORM.name, roles: ["employee"] },
   });
+});
+
+test("captions that are taken off are deleted, and the video stays", async () => {
+  const { id, file } = await video({
+    description: "At the kiosk",
+    credit: "Us",
+  });
+  const page = () => t.query(api.resources.get, { token: hr.token, id });
+  const seen = (await page())?.manage?.updatedAt ?? 0;
+  await t.mutation(api.resources.update, {
+    token: hr.token,
+    id,
+    seen,
+    ...FORM,
+    captions: null,
+  });
+  expect(await stored()).toEqual([file]);
+  expect((await page())?.hasCaptions).toBe(false);
+  // What was there before can be read back.
+  const [created, updated] = await audits();
+  const was = { description: "At the kiosk", credit: "Us", file };
+  expect(created?.after).toMatchObject({ ...was, kind: "video" });
+  expect(updated?.before).toMatchObject({
+    ...was,
+    captions: expect.any(String),
+  });
+  expect(updated?.after).not.toHaveProperty("captions");
+});
+
+test("a file that is already gone stops neither a replacement nor a delete", async () => {
+  const { id, file, captions } = await video();
+  await t.run((ctx) => ctx.storage.delete(file));
+  const page = await t.query(api.resources.get, { token: hr.token, id });
+  const next = await upload("video/mp4", "a better one");
+  await t.mutation(api.resources.update, {
+    token: hr.token,
+    id,
+    seen: page?.manage?.updatedAt ?? 0,
+    ...FORM,
+    file: next,
+  });
+  expect(await stored()).toEqual([captions, next]);
+  await t.run((ctx) => ctx.storage.delete(captions));
+  await t.mutation(api.resources.remove, {
+    token: hr.token,
+    id,
+    typedName: FORM.name,
+  });
+  expect(await stored()).toEqual([]);
+});
+
+test("a typed name matches however the keyboard writes it", () => {
+  const name = "What’s the “big” café gate – 9 ft?";
+  for (const typed of [
+    name,
+    `What's the "big" café gate - 9 ft?`,
+    "what‘s  the „big‟ cafe\u0301 gate -- 9\u00a0ft? ",
+  ]) {
+    expect(isTypedName(typed, name)).toBe(true);
+  }
+  for (const typed of ["", "Whats the big café gate 9 ft?"]) {
+    expect(isTypedName(typed, name)).toBe(false);
+  }
 });
 
 /** Opens a file's address as a browser does. */
@@ -279,6 +393,9 @@ test("a file opens only for someone who can see its resource", async () => {
   expect(seen.headers.get("Content-Range")).toBe("bytes 0-2/9");
   // Never what the upload called itself.
   expect(seen.headers.get("Content-Type")).toBe("video/mp4");
+  expect(seen.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  // Captions load from the admin's address only with this.
+  expect(seen.headers.get("Access-Control-Allow-Origin")).toBe("*");
   expect(asked).toEqual(["bytes=0-2"]);
 
   for (const path of [`${id}/file`, "nonsense/file"]) {
@@ -288,6 +405,35 @@ test("a file opens only for someone who can see its resource", async () => {
   expect((await t.fetch(`/resources/${id}/file?pass=guess`)).status).toBe(404);
   expect((await t.fetch(`/resources/${id}/file`)).status).toBe(404);
   expect(asked).toHaveLength(1);
+});
+
+test("a player that asks past the end of a video is told so", async () => {
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */9" },
+      }),
+  );
+  const { id } = await video({ roles: ["employee"] });
+  const answer = await open(worker, `${id}/file`, { Range: "bytes=50-" });
+  expect(answer.status).toBe(416);
+  expect(answer.headers.get("Content-Range")).toBe("bytes */9");
+});
+
+test("an open page keeps the same address working past the hour", async () => {
+  vi.stubGlobal("fetch", async () => new Response("the video"));
+  const { id } = await video({ roles: ["employee"] });
+  const passOf = async () =>
+    (await t.mutation(api.resources.openFiles, { token: worker.token })).pass;
+  const start = Date.now();
+  const first = await passOf();
+  vi.setSystemTime(start + 40 * 60_000);
+  expect(await passOf()).toBe(first);
+  vi.setSystemTime(start + 70 * 60_000);
+  const answer = await t.fetch(`/resources/${id}/file?pass=${first}`);
+  expect(answer.status).toBe(200);
 });
 
 test("a file's address stops working after an hour, and when its person signs out", async () => {

@@ -102,6 +102,33 @@ async function sharedWith(ctx: QueryCtx, resource: Doc<"resources">) {
   };
 }
 
+/** Everybody it is shared with by name, also those `people` no longer offers,
+ * so the form can show them and take them off. */
+async function listedPeople(ctx: QueryCtx, resource: Doc<"resources">) {
+  const users = await Promise.all(resource.people.map((id) => ctx.db.get(id)));
+  return users.flatMap((user) =>
+    user
+      ? [
+          {
+            id: user._id,
+            name: shownName(user),
+            role: roleOf(user),
+            deactivated: statusOf(user) === "deactivated",
+          },
+        ]
+      : [],
+  );
+}
+
+async function uploadTimes(ctx: QueryCtx, resource: Doc<"resources">) {
+  const files = await Promise.all(
+    [resource.file, resource.captions, resource.cover].map((id) =>
+      id ? ctx.db.system.get(id) : null,
+    ),
+  );
+  return files.map((file) => file?._creationTime).join();
+}
+
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
@@ -135,13 +162,14 @@ export const get = query({
       ...shown(resource),
       credit: resource.credit ?? "",
       hasCaptions: resource.captions !== undefined,
-      // Changes when a file is replaced, so the page asks for the new one.
-      files: [resource.file, resource.captions, resource.cover].join(),
+      // Changes when a file is replaced, so the page asks for the new one. Not
+      // the ids: whoever has the id of a file can name it to other functions.
+      files: await uploadTimes(ctx, resource),
       manage: canManage
         ? {
             sharedWith: await sharedWith(ctx, resource),
             roles: resource.roles,
-            people: resource.people,
+            people: await listedPeople(ctx, resource),
             updatedAt: resource.updatedAt,
           }
         : null,
@@ -174,7 +202,9 @@ export const people = query({
 /** Where this person's browser gets files from, and the pass it shows there.
  * A video player can't send a sign-in, so the pass goes in the address. It
  * stands for this sign-in: it opens only what this person can see at that
- * moment, and ends with the sign-in or within the hour (http.ts). */
+ * moment (http.ts), and ends with the sign-in. It lasts an hour, and an open
+ * page keeps making the same one last longer, so that a playing video keeps its
+ * address. That is up to 12 hours, when the sign-in ends. */
 export const openFiles = mutation({
   args: { token: v.string() },
   returns: v.object({ site: v.string(), pass: v.string() }),
@@ -343,15 +373,27 @@ const filesOf = (resource: Partial<Doc<"resources">>) =>
     (id) => id !== undefined,
   );
 
-/** What the change history keeps: enough to say what it was and who saw it. */
+/** Deletes stored files. One that is already gone must not stop the resource
+ * from being changed or deleted. */
+async function deleteFiles(ctx: MutationCtx, ids: Id<"_storage">[]) {
+  for (const id of ids) {
+    if (await ctx.db.system.get(id)) await ctx.storage.delete(id);
+  }
+}
+
+/** What the change history keeps: everything a person can change. */
 const forAudit = (
   resource: Pick<Doc<"resources">, "name" | "topic" | "roles" | "people"> &
     Partial<Doc<"resources">>,
 ) => ({
   name: resource.name,
+  description: resource.description,
+  topic: resource.topic,
+  credit: resource.credit,
   url: resource.url,
   file: resource.file,
-  topic: resource.topic,
+  captions: resource.captions,
+  cover: resource.cover,
   roles: resource.roles,
   people: resource.people,
 });
@@ -404,9 +446,10 @@ export const update = mutation({
     const fields = await checked(ctx, old.kind, form, old);
     await ctx.db.patch(id, fields);
     const kept = new Set(filesOf(fields));
-    for (const file of filesOf(old)) {
-      if (!kept.has(file)) await ctx.storage.delete(file);
-    }
+    await deleteFiles(
+      ctx,
+      filesOf(old).filter((file) => !kept.has(file)),
+    );
     await writeAudit(ctx, {
       actorId: user._id,
       action: "resource.updated",
@@ -433,7 +476,7 @@ export const remove = mutation({
         `Not deleted. Its name is now “${resource.name}”. Type that to delete it.`,
       );
     }
-    for (const file of filesOf(resource)) await ctx.storage.delete(file);
+    await deleteFiles(ctx, filesOf(resource));
     await ctx.db.delete(id);
     await writeAudit(ctx, {
       actorId: user._id,

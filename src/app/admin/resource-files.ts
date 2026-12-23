@@ -114,8 +114,10 @@ export function secondsOf(file: Blob): Promise<number | undefined> {
   });
 }
 
-const DROPPED =
-  "Not uploaded. The connection dropped. Your other details are still here.";
+const dropped = (what: ResourceFile) =>
+  what === "video"
+    ? "Not uploaded. The connection dropped or was too slow. A big video needs a fast connection or a smaller file. Your other details are still here."
+    : "Not uploaded. The connection dropped. Your other details are still here.";
 
 /** Sends a file to where `uploadUrl` says and gives back its id. Not `fetch`,
  * which can't tell how much has been sent. */
@@ -136,12 +138,12 @@ export function sendFile(
     request.setRequestHeader("Content-Type", RESOURCE_FILES[what].type);
     request.responseType = "json";
     request.upload.onprogress = ({ loaded }) => onSent(loaded);
-    request.onerror = wrong(DROPPED);
+    request.onerror = wrong(dropped(what));
     request.onabort = wrong("Upload cancelled. Nothing was saved.");
     request.onload = () => {
       const id: unknown = request.response?.storageId;
       if (request.status !== 200 || typeof id !== "string") {
-        wrong(DROPPED)();
+        wrong(dropped(what))();
         return;
       }
       signal.removeEventListener("abort", cancel);
