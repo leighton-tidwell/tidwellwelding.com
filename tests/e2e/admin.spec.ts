@@ -1157,7 +1157,10 @@ test.describe("resources", () => {
       mimeType: "",
       buffer: Buffer.from("WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n"),
     });
-    await page.getByLabel("Managers").check();
+    await page.getByText("Managers", { exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Managers", exact: true }),
+    ).toBeChecked();
     const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?pass=/);
     await page.getByRole("button", { name: "Add resource" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible({
@@ -1192,7 +1195,10 @@ test.describe("resources", () => {
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await page.getByLabel("Managers").uncheck();
+    await page.getByText("Managers", { exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Managers", exact: true }),
+    ).not.toBeChecked();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
       page.getByText("Only owners, developers and HR", { exact: true }),
