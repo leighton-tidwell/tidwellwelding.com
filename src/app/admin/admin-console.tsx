@@ -276,6 +276,10 @@ function Screens({
   // The name of a resource they just deleted, until they leave the list.
   const [deleted, setDeleted] = useState("");
   if (deleted && view?.name !== "resources") setDeleted("");
+  // What Resources was last searched for, for the way back from one of them.
+  const [searched, setSearched] = useState("");
+  if (view?.name === "resources" && (view.q ?? "") !== searched)
+    setSearched(view.q ?? "");
 
   // The address always says what is on screen, so it can be copied from there.
   useEffect(() => {
@@ -298,7 +302,8 @@ function Screens({
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
-  const backToResources = () => go({ name: "resources" });
+  const backToResources = () =>
+    go({ name: "resources", q: searched || undefined });
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
@@ -501,17 +506,19 @@ function Screens({
         <ResourcePage
           token={token}
           id={view.id}
+          search={searched}
           onBack={backToResources}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
             setDeleted(name);
-            backToResources();
+            go({ name: "resources" });
           }}
         />
       )}
       {view?.name === "newResource" && (
         <NewResource
           token={token}
+          search={searched}
           onBack={backToResources}
           onSaved={openResource}
         />
@@ -520,6 +527,7 @@ function Screens({
         <EditResource
           token={token}
           id={view.id}
+          search={searched}
           onBack={backToResources}
           onOpen={openResource}
         />

@@ -436,6 +436,22 @@ test("a player that asks past the end of a video is told so", async () => {
   expect(answer.headers.get("Content-Range")).toBe("bytes */9");
 });
 
+test("a piece that ends past the last byte ends at it", async () => {
+  // Storage repeats back whatever end it was asked for.
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const asked = new Headers(init.headers).get("Range")?.slice(6);
+    return new Response("the video", {
+      status: 206,
+      headers: { "Content-Range": `bytes ${asked}/9` },
+    });
+  });
+  const { id } = await video({ roles: ["employee"] });
+  for (const Range of ["bytes=0-999999", "bytes=0-"]) {
+    const answer = await open(worker, `${id}/file`, { Range });
+    expect(answer.headers.get("Content-Range")).toBe("bytes 0-8/9");
+  }
+});
+
 test("a piece that storage can't give is answered with the whole file", async () => {
   const asked: (string | null)[] = [];
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {

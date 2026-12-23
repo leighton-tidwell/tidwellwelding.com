@@ -102,8 +102,16 @@ export function useScreens(viewer: string) {
       shown.current ? hrefOf(shown.current) : undefined,
     );
     place.current = at;
-    return () => clearTimeout(waiting.current);
-  }, [viewer]);
+    // A reload before the pause must not lose what they typed.
+    const onHide = () => {
+      if (waiting.current !== undefined) write();
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      clearTimeout(waiting.current);
+    };
+  }, [viewer, write]);
 
   const show = useCallback((next: View | null, at: number) => {
     shown.current = next;

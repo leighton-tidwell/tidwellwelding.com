@@ -3179,6 +3179,8 @@
   padding: var(--adm-space-3) var(--adm-space-4);
   background: var(--adm-sunken);
   border-radius: 5px;
+  /* It repeats the picked emails, which must not push a phone sideways. */
+  overflow-wrap: anywhere;
 }
 
 .adm-upload {

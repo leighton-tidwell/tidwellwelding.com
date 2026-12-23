@@ -1199,10 +1199,18 @@ test.describe("resources", () => {
     await expect(page.getByText(manager.email)).toBeVisible();
     const wide = page.viewportSize();
     await page.setViewportSize({ width: 320, height: 700 });
+    // Picked, the line that sums up who can see it repeats the email.
+    await page.getByText(manager.email).click();
+    await expect(page.getByText(/can see this, plus/)).toContainText(
+      manager.email,
+    );
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
     if (wide) await page.setViewportSize(wide);
+    await page.getByRole("checkbox", { name: manager.email }).uncheck({
+      force: true,
+    });
     await page.getByText("Managers", { exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),

@@ -252,7 +252,9 @@ describe("adding", () => {
   const start = async () => {
     const user = userEvent.setup({ applyAccept: false });
     const onSaved = vi.fn();
-    render(<NewResource token="t" onBack={() => {}} onSaved={onSaved} />);
+    render(
+      <NewResource token="t" search="" onBack={() => {}} onSaved={onSaved} />,
+    );
     return { user, onSaved, add: screen.getByRole("button", { name: /^Add/ }) };
   };
 
@@ -519,7 +521,13 @@ describe("adding", () => {
 const edit = () => {
   const user = userEvent.setup({ applyAccept: false });
   render(
-    <EditResource token="t" id="r1" onBack={() => {}} onOpen={() => {}} />,
+    <EditResource
+      token="t"
+      id="r1"
+      search=""
+      onBack={() => {}}
+      onOpen={() => {}}
+    />,
   );
   return user;
 };
@@ -587,6 +595,7 @@ describe("one resource", () => {
       <ResourcePage
         token="t"
         id="r1"
+        search=""
         onBack={() => {}}
         onEdit={() => {}}
         onDeleted={onDeleted}

@@ -59,8 +59,10 @@ http.route({
       return new Response(null, { status: 416, headers });
     }
     const inOrder = piece && (!piece[2] || Number(piece[2]) >= start);
+    // Storage repeats an end past the last byte as if it had sent that much.
+    const end = Math.min(Number(piece?.[2] || Infinity), found.size - 1);
     const file = await fetch(found.url, {
-      headers: inOrder ? { Range: range } : {},
+      headers: inOrder ? { Range: `bytes=${start}-${end}` } : {},
     });
     if (!file.ok) return notFound();
     for (const name of ["Accept-Ranges", "Content-Length", "Content-Range"]) {

@@ -216,17 +216,19 @@ function Cover({ row, files }: { row: Row; files: Files }) {
 
 /* ----------------------------------------------------------------- page --- */
 
-type Leave = { onBack: () => void };
+/** The way back to the list, as they had searched it. */
+type Leave = { search: string; onBack: () => void };
 
-const backTo = (onBack: () => void) => ({
+const backTo = ({ search, onBack }: Leave) => ({
   label: "Resources",
-  to: { name: "resources" as const },
+  to: { name: "resources" as const, q: search || undefined },
   onOpen: onBack,
 });
 
 export function ResourcePage({
   token,
   id,
+  search,
   onBack,
   onEdit,
   onDeleted,
@@ -245,13 +247,14 @@ export function ResourcePage({
   const page = resource ?? (asking ? last.current : null);
 
   if (resource === undefined) return <LoadingState rows={4} />;
-  if (!page) return <RecordGone noun="resource" back={backTo(onBack)} />;
+  if (!page)
+    return <RecordGone noun="resource" back={backTo({ search, onBack })} />;
 
   return (
     <>
       <PageHeader
         title={page.name}
-        back={backTo(onBack)}
+        back={backTo({ search, onBack })}
         aside={
           page.manage ? (
             <Button
@@ -599,13 +602,14 @@ function DeleteDialog({
 
 export function NewResource({
   token,
+  search,
   onBack,
   onSaved,
 }: Leave & { token: string; onSaved: (id: Id<"resources">) => void }) {
   const people = useQuery(api.resources.people, { token });
   return (
     <>
-      <PageHeader title="Add resource" back={backTo(onBack)} />
+      <PageHeader title="Add resource" back={backTo({ search, onBack })} />
       {people ? (
         <ResourceForm
           token={token}
@@ -623,6 +627,7 @@ export function NewResource({
 export function EditResource({
   token,
   id,
+  search,
   onBack,
   onOpen,
 }: Leave & {
@@ -636,7 +641,7 @@ export function EditResource({
     return <LoadingState rows={4} />;
   }
   if (!resource?.manage) {
-    return <RecordGone noun="resource" back={backTo(onBack)} />;
+    return <RecordGone noun="resource" back={backTo({ search, onBack })} />;
   }
   return (
     <>

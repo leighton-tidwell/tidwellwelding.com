@@ -506,3 +506,20 @@ test("the address follows a search once the typing pauses, and Back finds it", (
   act(() => vi.advanceTimersByTime(300));
   expect(written).toHaveBeenCalledTimes(2);
 });
+
+test("a reload before the typing pauses keeps the whole search", () => {
+  vi.useFakeTimers();
+  window.history.replaceState(null, "", "/admin?screen=resources");
+  const { result } = renderHook(() => useScreens("me"));
+  act(() =>
+    result.current.settle(
+      { name: "resources", q: "welding" },
+      { typing: true },
+    ),
+  );
+  window.dispatchEvent(new Event("pagehide"));
+  expect(viewIn(window.location.search)).toEqual({
+    name: "resources",
+    q: "welding",
+  });
+});

@@ -87,7 +87,8 @@ The structure:
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
   list by topic, with a search once there are six, or when the address already
   holds one. While somebody types in it, the address waits for a pause: Safari
-  refuses more than 100 changes in ten seconds. One form adds and edits. Its
+  refuses more than 100 changes in ten seconds. Closing or reloading the page
+  writes it at once, and the way back from a resource keeps the search. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
   is locked meanwhile, since what is typed then would not be saved, and leaving
