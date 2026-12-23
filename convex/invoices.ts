@@ -186,7 +186,9 @@ export const createFromPackingSlip = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
-    await requireJobScope(ctx, args.token, slip.jobId);
+    if (slip.jobId) await requireJobScope(ctx, args.token, slip.jobId);
+    // On no job, only people who see every packing slip can open it.
+    else await requireAccess(ctx, args.token, "jobs.read.all");
     assertNotArchived(slip, "packing slip");
     const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
     if (job) assertNotArchived(job, "job");

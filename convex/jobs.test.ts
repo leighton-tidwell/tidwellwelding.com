@@ -671,6 +671,26 @@ describe("creating and editing jobs", () => {
     expect(billed?.invoiceId).toBe(invoiceId);
   });
 
+  test("billing a slip on no job needs every job in the caller's scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+    const packingSlipId = await t.mutation(api.packingSlips.create, {
+      token: s.owner.token,
+      for: { customerId: s.biz.customerId },
+    });
+    const bill = () =>
+      t.mutation(api.invoices.createFromPackingSlip, {
+        token: s.manager.token,
+        packingSlipId,
+      });
+    await refused(bill());
+    await override(t, s.manager.id, "jobs.read.all", "grant", s.owner.id);
+    const invoiceId = await bill();
+    const slip = await t.run((ctx) => ctx.db.get(packingSlipId));
+    expect(slip?.invoiceId).toBe(invoiceId);
+  });
+
   test("billing a quote needs the quote's job in the caller's scope", async () => {
     const t = setup();
     const s = await shop(t);
@@ -774,39 +794,72 @@ describe("creating and editing jobs", () => {
     });
   });
 
-  test("quoting a website request needs the job it already has in scope", async () => {
-    const t = setup();
-    const s = await shop(t);
-    for (const p of ["financials.write", "quotes.inbox"] as const) {
-      await override(t, s.manager.id, p, "grant", s.owner.id);
+  describe("quoting a website request", () => {
+    /** The shop, with a manager who may answer requests, and a call that has
+     * them quote a new request that names `jobId`. */
+    async function inbox(t: T) {
+      const s = await shop(t);
+      for (const p of ["financials.write", "quotes.inbox"] as const) {
+        await override(t, s.manager.id, p, "grant", s.owner.id);
+      }
+      const quoteRequestOn = async (jobId?: Id<"jobs">) => {
+        const id = await t.run((ctx) =>
+          ctx.db.insert("quoteRequests", {
+            requestId: "TSWS-TEST",
+            name: "Wade Ferris",
+            phone: "8175550142",
+            job: { type: "Repair", desc: "Cracked bracket" },
+            slot: "Morning",
+            status: "new",
+            customerId: s.biz.customerId,
+            jobId,
+            createdAt: Date.now(),
+          }),
+        );
+        const quoteId = await t.mutation(api.adminQuotes.createQuote, {
+          token: s.manager.token,
+          id,
+        });
+        return (await t.run((ctx) => ctx.db.get(quoteId)))?.jobId;
+      };
+      return { ...s, quoteRequestOn };
     }
-    const quoteRequestOn = async (jobId?: Id<"jobs">) => {
-      const id = await t.run((ctx) =>
-        ctx.db.insert("quoteRequests", {
-          requestId: "TSWS-TEST",
-          name: "Wade Ferris",
-          phone: "8175550142",
-          job: { type: "Repair", desc: "Cracked bracket" },
-          slot: "Morning",
-          status: "new",
-          customerId: s.biz.customerId,
-          jobId,
-          createdAt: Date.now(),
-        }),
-      );
-      return t.mutation(api.adminQuotes.createQuote, {
-        token: s.manager.token,
-        id,
-      });
-    };
-    await refused(quoteRequestOn(s.elsewhere));
-    const jobOfQuote = async (jobId?: Id<"jobs">) => {
-      const quoteId = await quoteRequestOn(jobId);
-      return (await t.run((ctx) => ctx.db.get(quoteId)))?.jobId;
-    };
-    expect(await jobOfQuote(s.managed)).toBe(s.managed);
-    // With no job yet, it opens a lead job of its own.
-    expect(await jobOfQuote()).toBeDefined();
+
+    test("needs the job it already has in scope", async () => {
+      const t = setup();
+      const s = await inbox(t);
+      await refused(s.quoteRequestOn(s.elsewhere));
+      expect(await s.quoteRequestOn(s.managed)).toBe(s.managed);
+      // With no job, or one that is gone, it opens a lead job of its own.
+      expect(await s.quoteRequestOn()).toBeDefined();
+      await t.run((ctx) => ctx.db.delete(s.elsewhere));
+      expect(await s.quoteRequestOn(s.elsewhere)).not.toBe(s.elsewhere);
+    });
+
+    test("needs that job in scope when it is archived", async () => {
+      const t = setup();
+      const s = await inbox(t);
+      for (const id of [s.elsewhere, s.managed]) {
+        await t.mutation(api.archive.set, {
+          token: s.owner.token,
+          record: { kind: "job", id },
+          archived: true,
+        });
+      }
+      await refused(s.quoteRequestOn(s.elsewhere));
+      expect(await s.quoteRequestOn(s.managed)).not.toBe(s.managed);
+    });
+
+    test("needs that job in scope when it is another customer's", async () => {
+      const t = setup();
+      const s = await inbox(t);
+      const { customerId } = await company(t, "Orchard Gate Co");
+      for (const id of [s.elsewhere, s.managed]) {
+        await t.run((ctx) => ctx.db.patch(id, { customerId }));
+      }
+      await refused(s.quoteRequestOn(s.elsewhere));
+      expect(await s.quoteRequestOn(s.managed)).not.toBe(s.managed);
+    });
   });
 
   test("a packing slip from an invoice needs the invoice to be readable", async () => {

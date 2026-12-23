@@ -423,11 +423,13 @@ export const createQuote = mutation({
       ? await ctx.db.get(request.customerId)
       : null;
     if (!customer) throw new Error("Save this request as a customer first");
+    // The job the request names is checked even when it is archived or another
+    // customer's, since the request is about to be moved off it.
+    if (request.jobId && (await ctx.db.get(request.jobId))) {
+      await requireJobScope(ctx, token, request.jobId);
+    }
     // Its job may have been deleted, or never made on an older request.
     const jobId = await openLeadJob(ctx, request, customer, user._id);
-    // A job just opened for this quote has no crew yet, so only one that was
-    // already there is checked.
-    if (jobId === request.jobId) await requireJobScope(ctx, token, jobId);
 
     const laborRate = await readLaborRate(ctx);
     // No rate set yet: seed the lines anyway at zero. The descriptions and
