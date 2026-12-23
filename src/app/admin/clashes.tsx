@@ -258,10 +258,17 @@ export function useLineNews<Line extends AnyLine>({
     numbersOf((clash) => clash === "removed"),
   ];
   /** A removed line by its words. The numbers on screen have moved up since, so
-   * one without words gets its number among the saved ones, and says so. */
-  const removedName = (line: Line) =>
-    nameOf(line) ||
-    `saved line ${(stored?.findIndex(({ id }) => id === line.id) ?? 0) + 1}`;
+   * one without words gets its number among the saved ones, and says so. It gets
+   * that number too when they removed another line with the same words. */
+  const removedName = (line: Line) => {
+    const name = nameOf(line);
+    const at = `saved line ${(stored?.findIndex(({ id }) => id === line.id) ?? 0) + 1}`;
+    if (!name) return at;
+    const same = (edited?.was ?? []).filter(
+      (one) => !lines.some(({ id }) => id === one.id) && nameOf(one) === name,
+    );
+    return same.length > 1 ? `${name} (${at})` : name;
+  };
   const what = [
     changedAt.length > 0 ? `changed ${lineNumbers(changedAt)}` : "",
     removedAt.length > 0 ? `removed ${lineNumbers(removedAt)}` : "",
