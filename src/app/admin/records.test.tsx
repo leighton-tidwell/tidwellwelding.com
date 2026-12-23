@@ -1268,7 +1268,9 @@ test("a phone number stored by one's own refused save is not somebody else's", a
   await act(async () => {
     fireEvent.click(form.getByRole("button", { name: "Save contact" }));
   });
-  expect(h.sent.map(([name]) => name)).toEqual(["customers:updateContact"]);
+  expect(h.sent).toMatchObject([
+    ["customers:updateContact", { billing: { on: true } }],
+  ]);
   expect(form.getByRole("alert")).toBeVisible();
   expect(screen.queryByText(/Someone else/)).toBeNull();
 });
@@ -1280,7 +1282,7 @@ const pickStatus = (value: string) => {
   });
 };
 
-test("why a status was refused is said under Update status, not by Save", async () => {
+test("why a status or the save before it was refused is said by its own button", async () => {
   h.answer = async () => {
     throw new Error("no");
   };
@@ -1290,16 +1292,13 @@ test("why a status was refused is said under Update status, not by Save", async 
   expect(reason.parentElement).toContainElement(
     screen.getByLabelText("Status"),
   );
-});
-
-test("voiding an invoice stops when the typing can't be saved first", async () => {
-  h.answer = async () => {
-    throw new Error("no");
-  };
-  render(invoice({}));
+  // Void saves what is typed first, and stops when that is refused.
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
   await pickStatus("void");
-  expect(h.sent.map(([name]) => name)).toEqual(["invoices:update"]);
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "invoices:setStatus",
+    "invoices:update",
+  ]);
   expect(screen.getByRole("alert").closest(".adm-save-news")).not.toBeNull();
 });
 
