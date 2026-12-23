@@ -174,13 +174,15 @@ export function isLongOpenShift(
 
 export type PayRate = { centsPerHour: number; effectiveFrom: number };
 
-/** The rate in effect at `at`: the latest one that had started by then. */
+/** The rate in effect at `at`: the latest one that had started by then. Pass
+ * them in the order they were set: of two that start together, the second is a
+ * correction of the first. */
 export function rateOn(rates: readonly PayRate[], at: number): number | null {
   let best: PayRate | null = null;
   for (const r of rates) {
     if (
       r.effectiveFrom <= at &&
-      (!best || r.effectiveFrom > best.effectiveFrom)
+      (!best || r.effectiveFrom >= best.effectiveFrom)
     )
       best = r;
   }

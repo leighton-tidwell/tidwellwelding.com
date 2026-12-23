@@ -193,6 +193,26 @@ describe("the reference invoice", () => {
     expect(text).toContain("Cantilever Gate");
   });
 
+  it("leaves out the boxes a person paying for their own job has no use for", async () => {
+    const { customerPo, ...rest } = REFERENCE;
+    const customer = { ...REFERENCE.customer, individual: true };
+    const text = await extractText(
+      await renderInvoicePdf({ ...rest, customer }),
+    );
+    expect(text).not.toContain("ATTN");
+    expect(text).not.toContain("CUSTOMER PO #");
+    for (const kept of ["BILL TO", "PHONE", "EMAIL", "DATE", "DUE DATE"]) {
+      expect(text).toContain(kept);
+    }
+    // One they did give is printed.
+    const withPo = await renderInvoicePdf({
+      ...rest,
+      customer,
+      customerPo: "PO-77",
+    });
+    expect(await extractText(withPo)).toContain("PO-77");
+  });
+
   it("carries the business details from src/lib/business.ts", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
@@ -580,6 +600,28 @@ describe("multiple pages", () => {
 });
 
 describe("edge cases", () => {
+  it("calls money paid over the total a credit, without a minus sign", async () => {
+    const bytes = await renderInvoicePdf({
+      ...REFERENCE,
+      lineItems: manyLines(1),
+      taxRateBasisPoints: 0,
+      paymentsCents: 7500,
+    });
+    const text = await extractText(bytes);
+    expect(text).toMatch(/CREDIT\s*\$25\.00/);
+    expect(text).not.toContain("BALANCE DUE");
+  });
+
+  it("heads a void invoice VOID and does not ask for payment", async () => {
+    const text = await extractText(
+      await renderInvoicePdf({ ...REFERENCE, voided: true }),
+    );
+    expect(text).toContain("VOID INVOICE");
+    expect(text).toContain("NOTHING DUE");
+    expect(text).not.toContain("BALANCE DUE");
+    expect(text).not.toContain("Make checks payable");
+  });
+
   it("renders an invoice with no line items at all", async () => {
     const bytes = await renderInvoicePdf({ ...REFERENCE, lineItems: [] });
 
@@ -637,6 +679,22 @@ describe("edge cases", () => {
 
     expect(text).toContain("-$50.00");
     expect(text).toContain("-$2,500.00");
+  });
+
+  it("prints a paid invoice as paid in full", async () => {
+    const lineItems = [
+      {
+        qty: 1,
+        unit: "ea" as const,
+        description: "Gate",
+        rateCents: 43210,
+        taxable: false,
+      },
+    ];
+    const runs = await extractTextRuns(
+      await renderInvoicePdf({ ...REFERENCE, lineItems, paid: true }),
+    );
+    expect(runs).toContain("-$432.10");
   });
 
   it("never prints a negative zero", async () => {

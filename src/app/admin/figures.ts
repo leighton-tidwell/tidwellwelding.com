@@ -25,6 +25,24 @@ export function isSettled(status: InvoiceStatus): status is "paid" | "void" {
   return status === "paid" || status === "void";
 }
 
+/** Keeps "AM" and "PM" on the line of their time. */
+export const unbroken = (format: Intl.DateTimeFormat) => ({
+  format: (ms: number) => format.format(ms).replace(/\s(?=[AP]M)/g, "\u00a0"),
+});
+
+const clock = unbroken(
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: SHOP_TIME_ZONE,
+    hour: "numeric",
+    minute: "2-digit",
+  }),
+);
+
+/** "1:34 PM" at the shop. */
+export function formatClock(ms: number): string {
+  return clock.format(ms);
+}
+
 /** "Nov 24, 2026": dates in a title block or on the paper preview. */
 export function formatDay(ms: number): string {
   return new Date(ms).toLocaleDateString("en-US", {

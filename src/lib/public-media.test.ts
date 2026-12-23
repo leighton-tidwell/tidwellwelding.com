@@ -27,6 +27,9 @@ test("photos and videos on the site carry no hidden camera data", () => {
     );
   expect(media.length).toBeGreaterThan(0);
   const tagged = media.filter((file) => {
+    // A TIFF keeps its camera data with no marker to look for, and browsers
+    // don't show one anyway.
+    if (/\.tiff?$/i.test(file)) return true;
     const bytes = readFileSync(file);
     return HIDDEN_DATA.some((marker) => bytes.includes(marker, 0, "latin1"));
   });

@@ -29,6 +29,7 @@ import {
   PAY_RATES,
   PEOPLE,
   QUOTE_REQUESTS,
+  RESOURCES,
 } from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
@@ -161,6 +162,16 @@ for (const { user, expiresInDays, ...rule } of PEOPLE.overrides) {
   });
 }
 
+for (const { people, ...resource } of RESOURCES) {
+  await mutation("resources:create", {
+    token,
+    kind: "link",
+    credit: "",
+    ...resource,
+    people: people.map((email) => userId[email]),
+  });
+}
+
 await mutation("settings:setLaborRate", { rate: 95 });
 
 // Runs each over items, a few at a time. Each preview call is a `convex run`
@@ -208,10 +219,10 @@ const payablesId = await mutation("customers:addContact", {
   phone: "8175550143",
   email: "ap@ferrisfab.test",
 });
-await mutation("customers:setBillingContact", {
+await mutation("customers:updateContact", {
   token,
-  customerId: customerId.ferris,
-  contactId: payablesId,
+  id: payablesId,
+  billing: { on: true, was: null },
 });
 
 // A buyer who left Brazos (inactive, kept for history) and an archived account.
@@ -416,6 +427,16 @@ const SHOP = { ok: true, lat: 32.4421, lng: -97.7942, accuracyM: 9 };
 const JOBSITE = { ok: true, lat: 32.3768, lng: -97.7302, accuracyM: 24 };
 const DENIED = { ok: false, reason: "Location permission denied" };
 
+// Before any week is approved: a rate can't change a week already approved.
+await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
+  mutation("timeClock:setPayRate", {
+    token: hrToken,
+    userId: staffIds[email],
+    centsPerHour: dollars * 100,
+    effectiveFrom: now - daysAgo * DAY,
+  }),
+);
+
 for (const week of PAST_WEEKS) {
   const userId = staffIds[week.email];
   const start = weekAgo(week.weeksAgo);
@@ -519,15 +540,6 @@ await mutation("timeClock:recordShift", {
   entries: [{ kind: "shop", startedAt: now - 13 * HOUR }],
 });
 
-await inBatches(PAY_RATES, ({ email, dollars, daysAgo }) =>
-  mutation("timeClock:setPayRate", {
-    token: hrToken,
-    userId: staffIds[email],
-    centsPerHour: dollars * 100,
-    effectiveFrom: now - daysAgo * DAY,
-  }),
-);
-
 // Billed quotes and billed slips each add an invoice.
 const jobQuotes = JOBS.flatMap((j) => j.quotes ?? []);
 const invoiceCount =
@@ -542,5 +554,6 @@ console.log(
     `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
     `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
+    `${RESOURCES.length} resources, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );

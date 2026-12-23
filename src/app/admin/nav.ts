@@ -25,7 +25,8 @@ export type SectionId =
   | "customers"
   | "people"
   | "time"
-  | "settings";
+  | "settings"
+  | "resources";
 
 /** Headings the sidebar and the drawer group sections under, in order. */
 export const GROUPS = [
@@ -34,6 +35,7 @@ export const GROUPS = [
   { id: "contacts", label: "Contacts" },
   { id: "team", label: "Team" },
   { id: "admin", label: "Admin" },
+  { id: "help", label: "Help" },
 ] as const;
 
 export type GroupId = (typeof GROUPS)[number]["id"];
@@ -138,6 +140,15 @@ export const SECTIONS: readonly Section[] = [
     group: "admin",
     ready: false,
     needs: ["settings.shop"],
+  },
+  {
+    // The console leaves it out for someone with nothing in it to see.
+    id: "resources",
+    label: "Resources",
+    icon: "play",
+    group: "help",
+    ready: true,
+    needs: [],
   },
 ];
 

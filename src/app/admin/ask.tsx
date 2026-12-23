@@ -1,0 +1,170 @@
+"use client";
+
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Button } from "@/components/ds";
+import { focusScreenHeading } from "./focus";
+
+/** A question or a notice over the page. Without `no`, it only informs. */
+type Question = {
+  text: string;
+  yes: string;
+  no?: string;
+  onYes?: () => void;
+  /** Runs on a no, and when the question is dropped unanswered. */
+  onNo?: () => void;
+  /** What a notice says instead once the session it was about has ended,
+   * because the next person at this device may be the one who reads it. */
+  afterwards?: string;
+  /** Whether what it says is still so. Without this it stands until answered. */
+  holds?: () => boolean;
+};
+
+/** Waiting to be answered, the oldest on screen. */
+let waiting: readonly Question[] = [];
+const watchers = new Set<() => void>();
+/** What had the focus before the first of the questions now open. */
+let asker: HTMLElement | null = null;
+
+function setWaiting(next: readonly Question[]) {
+  waiting = next;
+  for (const changed of watchers) changed();
+}
+
+/**
+ * Asks in the page instead of with `window.confirm`: a browser can mute its
+ * own prompts, and then the button that asked would silently do nothing.
+ * Asking the same thing again replaces the first, so it is never asked twice.
+ */
+export function ask(question: Question) {
+  const focused = document.activeElement;
+  if (!asker && focused instanceof HTMLElement && focused !== document.body) {
+    asker = focused;
+  }
+  const same = waiting.find((q) => q.text === question.text);
+  setWaiting([
+    ...waiting.filter((q) => q !== same),
+    // The first one is still owed its answer.
+    { ...question, onNo: question.onNo ?? same?.onNo },
+  ]);
+}
+
+/** What gets the focus back once nothing is over the page, or null when nothing
+ * is. */
+export const focusUnderneath = () => (isAsking() ? asker : null);
+
+/** For when that is gone: gives the focus to this instead. */
+export function returnFocusTo(next: HTMLElement | null) {
+  asker = next;
+}
+
+/** Whether anything is over the page now. */
+export const isAsking = () => waiting.length > 0;
+
+function keepOnly(keep: (question: Question) => boolean) {
+  const dropped = waiting.filter((q) => !keep(q));
+  if (dropped.length === 0) return;
+  setWaiting(waiting.filter(keep));
+  for (const question of dropped) question.onNo?.();
+}
+
+/** For when a session starts or ends: drops the questions. A notice stays until
+ * it is read, in words that suit whoever reads it. */
+export function dropQuestions() {
+  keepOnly((q) => q.no === undefined);
+  if (waiting.some((q) => q.afterwards)) {
+    setWaiting(
+      waiting.map(({ afterwards, ...q }) =>
+        afterwards ? { ...q, text: afterwards } : q,
+      ),
+    );
+  }
+}
+
+/** Drops the questions whose reason has ended, such as a save that finished
+ * while its form was being asked about. */
+export const recheckQuestions = () => keepOnly((q) => q.holds?.() ?? true);
+
+/** Shows what `ask` was given. The console renders it once, over any screen. */
+export function Questions() {
+  const question = useSyncExternalStore(
+    (changed) => {
+      watchers.add(changed);
+      return () => watchers.delete(changed);
+    },
+    () => waiting[0],
+    () => undefined,
+  );
+  useEffect(() => {
+    if (question) return;
+    // The browser gives the focus back itself after one question it closed,
+    // but not after two in a row, nor after one that was dropped.
+    if (asker && document.activeElement === document.body) {
+      if (asker.isConnected) asker.focus();
+      // It is gone, or hidden, like a section in the phone menu now closed.
+      if (document.activeElement === document.body) focusScreenHeading();
+    }
+    asker = null;
+  }, [question]);
+  return question ? (
+    <QuestionDialog key={question.text} question={question} />
+  ) : null;
+}
+
+function QuestionDialog({ question }: { question: Question }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const words = useRef<HTMLParagraphElement>(null);
+  // Also when the same thing is asked again just as the dialog closed.
+  useEffect(() => {
+    if (dialog.current?.open !== false) return;
+    dialog.current.showModal();
+    // A notice opens by itself, maybe while they type. With the focus on its
+    // button, the next space or Enter would close it unread.
+    if (question.no === undefined) words.current?.focus();
+  }, [question]);
+  const { text, yes, no, onYes, onNo } = question;
+
+  // Not left to the close event: it comes a moment later, and by then the same
+  // thing may be asked again and must not be taken as answered.
+  function answer(agreed: boolean) {
+    if (!waiting.includes(question)) return;
+    setWaiting(waiting.filter((q) => q !== question));
+    // This gives the focus back, so it goes before `onYes`, which may move it.
+    dialog.current?.close();
+    if (agreed) onYes?.();
+    else onNo?.();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="adm adm-ask"
+      role="alertdialog"
+      aria-labelledby="adm-ask-text"
+      // Escape closes it too, which is a no.
+      onClose={(event) => {
+        if (!event.currentTarget.open) answer(false);
+      }}
+    >
+      <p
+        id="adm-ask-text"
+        className="adm-focus-start"
+        ref={words}
+        // Only on a notice: in a question a browser would pick the words, as the
+        // first thing that can take the focus, and not the safe answer.
+        tabIndex={no === undefined ? -1 : undefined}
+      >
+        {text}
+      </p>
+      {/* The safe answer is first, so it is the one that gets the focus. */}
+      <div className="admin-actions">
+        {no ? <Button onClick={() => answer(false)}>{no}</Button> : null}
+        <Button
+          variant={no ? "secondary" : "primary"}
+          onClick={() => answer(true)}
+        >
+          {yes}
+        </Button>
+      </div>
+    </dialog>
+  );
+}

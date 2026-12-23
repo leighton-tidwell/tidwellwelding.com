@@ -1,13 +1,23 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { PackingSlipEditor } from "./packing-slips";
+import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
+import { hasUnsaved } from "./unsaved-changes";
 
-const h = vi.hoisted(() => ({ slip: {} as object }));
+const h = vi.hoisted(() => ({
+  slip: {} as object | undefined,
+  update: vi.fn(async (_: object) => {}),
+}));
 
 vi.mock("convex/react", () => ({
   useQuery: () => h.slip,
-  useMutation: () => vi.fn(),
+  useMutation: () => h.update,
   useAction: () => vi.fn(),
 }));
 
@@ -17,35 +27,49 @@ const SLIP = {
   _id: "s1",
   number: "TSWS-PS-010127",
   customerName: "Example Mill",
+  shipToName: "Example Mill",
   shippedAt: Date.UTC(2027, 0, 1, 18),
   lineItems: [],
 };
 
 function open(
   invoice: { _id: string; number: string } | null,
-  { mayRead = false, mayMake = false },
+  { mayRead = false, mayMake = false, mayEdit = true, archived = false },
 ) {
-  h.slip = { ...SLIP, invoice };
-  render(
+  h.slip = {
+    ...SLIP,
+    invoice,
+    ...(archived ? { archivedAt: SLIP.shippedAt } : {}),
+  };
+  return render(editor({ mayRead, mayMake, mayEdit }));
+}
+
+function editor({ mayRead = false, mayMake = false, mayEdit = true }) {
+  return (
     <PackingSlipEditor
       token="t"
       id={"s1" as Id<"packingSlips">}
-      onBack={() => {}}
+      canEdit={mayEdit}
+      back={{
+        label: "Packing slips",
+        to: { name: "slips" },
+        onOpen: () => {},
+      }}
       onOpenInvoice={mayRead ? () => {} : undefined}
       canMakeInvoice={mayMake}
-    />,
+    />
   );
 }
 
 test("the invoice behind a slip is a link only for someone who may read it", () => {
   const invoice = { _id: "i1", number: "TSWS-010127" };
   open(invoice, { mayRead: true });
-  expect(screen.getByRole("button", { name: "TSWS-010127" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "TSWS-010127" })).toBeTruthy();
   cleanup();
 
   open(invoice, {});
   expect(screen.getByText(/TSWS-010127/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "TSWS-010127" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "TSWS-010127" })).toBeNull();
 });
 
 test("making an invoice from a slip is offered only to someone who may make one", () => {
@@ -56,4 +80,290 @@ test("making an invoice from a slip is offered only to someone who may make one"
   // Reading invoices is not enough: the server would refuse to make one.
   open(null, { mayRead: true });
   expect(screen.queryByRole("button", { name: /Make invoice/ })).toBeNull();
+});
+
+test("someone who may only read a slip gets its text and no buttons to change it", () => {
+  open(null, { mayEdit: false });
+  expect(screen.queryByRole("button", { name: /^(Save|Archive)/ })).toBeNull();
+  for (const box of screen.queryAllByRole("textbox"))
+    expect(box).toHaveAttribute("readonly");
+});
+
+test("an archived slip offers only Restore", () => {
+  open(null, { mayRead: true, mayMake: true, archived: true });
+  expect(
+    screen.queryByRole("button", { name: /^(Add line|Save|Make invoice)/ }),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Restore" })).toBeEnabled();
+});
+
+test("two quick presses on Add line add two, and removing one keeps the focus in the form", () => {
+  open(null, {});
+  const lines = () => screen.getAllByRole("button", { name: /^Remove/ });
+  const add = screen.getByRole("button", { name: /Add line/ });
+  // Both before the screen is drawn again.
+  act(() => {
+    add.click();
+    add.click();
+  });
+  expect(lines()).toHaveLength(3);
+  // Blank lines are not saved, so the total leaves them out.
+  expect(screen.getByText("0 lines")).toBeTruthy();
+
+  fireEvent.click(lines()[2] as HTMLElement);
+  expect(lines()).toHaveLength(2);
+  expect(screen.getAllByRole("group", { name: /line/i }).at(-1)).toHaveFocus();
+});
+
+test("starting a slip with no customer says what is missing, on the box", () => {
+  // Read both as the slips and as the customers to pick from.
+  h.slip = [{ ...SLIP, name: "Example Mill", status: "active" }];
+  const onOpen = vi.fn();
+  render(
+    <PackingSlipList token="t" show="" onShow={() => {}} onOpen={onOpen} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Create/ }));
+  const customer = screen.getByLabelText(/^Customer/);
+  expect(customer).toHaveFocus();
+  expect(customer).toHaveAccessibleDescription("Pick a customer.");
+  expect(onOpen).not.toHaveBeenCalled();
+
+  fireEvent.change(customer, { target: { value: "s1" } });
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("typing on a slip somebody else archives waits out of sight until it is back", () => {
+  const { rerender } = open(null, {});
+  const again = (archivedAt?: number) => {
+    h.slip = { ...SLIP, invoice: null, archivedAt };
+    rerender(editor({}));
+  };
+  fireEvent.change(screen.getByLabelText(/^Customer PO/), {
+    target: { value: "PO-2" },
+  });
+  again(SLIP.shippedAt);
+  expect(document.body).not.toHaveTextContent("PO-2");
+  expect(screen.queryByDisplayValue("PO-2")).toBeNull();
+  expect(screen.getByText(/What you typed is not saved/)).toBeTruthy();
+  again();
+  expect(screen.getByLabelText(/^Customer PO/)).toHaveValue("PO-2");
+});
+
+test("adding a blank line to a slip, or undoing a change, leaves nothing unsaved", () => {
+  open(null, {});
+  const po = screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po, { target: { value: "PO-2" } });
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.change(po, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a saved slip left open shows a later change, and does not save over it", async () => {
+  const { rerender } = open(null, {});
+  const stored = (over: object) => {
+    h.slip = { ...SLIP, invoice: null, ...over };
+    rerender(editor({}));
+  };
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  const po = () => screen.getByLabelText(/^Customer PO/);
+  fireEvent.change(po(), { target: { value: "PO-2" } });
+  await save();
+  stored({ customerPo: "PO-2" });
+  stored({ customerPo: "PO-3" });
+  expect(po()).toHaveValue("PO-3");
+  fireEvent.change(screen.getByLabelText(/^Tracking/), {
+    target: { value: "T-1" },
+  });
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    // Only what was typed, so nothing else can be put back.
+    { token: "t", id: "s1", tracking: "T-1", were: { tracking: undefined } },
+  );
+});
+
+test("a blank line on a slip keeps the focus through a save, beside a line somebody else adds", async () => {
+  const { rerender } = open(null, {});
+  fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
+  const parts = () => screen.getAllByLabelText(/^Part/);
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  fireEvent.change(parts()[0] as HTMLElement, { target: { value: "P-1" } });
+  fireEvent.change(screen.getAllByLabelText(/^Qty/)[0] as HTMLElement, {
+    target: { value: "4" },
+  });
+  const blank = parts()[1] as HTMLElement;
+  blank.focus();
+  await save();
+  const sent = h.update.mock.lastCall?.[0] as { lineItems: object[] };
+  expect(sent.lineItems).toMatchObject([{ partNumber: "P-1" }]);
+  const theirs = {
+    id: "x",
+    partNumber: "P-9",
+    description: "",
+    qty: 1,
+    unit: "ea",
+  };
+  h.slip = {
+    ...SLIP,
+    invoice: null,
+    lineItems: [...sent.lineItems, theirs],
+  };
+  rerender(editor({}));
+  expect(parts().map((box) => (box as HTMLInputElement).value)).toEqual([
+    "P-1",
+    "",
+    "P-9",
+  ]);
+  expect(blank).toHaveFocus();
+});
+
+test("a stored slip line without words stays through a save, and can be removed", async () => {
+  const line = (id: string, description: string) => ({
+    id,
+    partNumber: "",
+    description,
+    qty: 1,
+    unit: "ea",
+  });
+  const lines = [line("a", "Post"), line("b", "")];
+  h.slip = { ...SLIP, invoice: null, lineItems: lines };
+  render(editor({}));
+  expect(hasUnsaved()).toBe(false);
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    });
+  const words = screen.getAllByLabelText(/^Description/)[0] as HTMLElement;
+  fireEvent.change(words, { target: { value: "Post, tall" } });
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      lineItems: [line("a", "Post, tall"), line("b", "")],
+      linesWere: lines,
+    }),
+  );
+  const qty = screen.getAllByLabelText(/^Qty/)[1] as HTMLElement;
+  for (const value of ["abc", "-1"]) {
+    h.update.mockClear();
+    fireEvent.change(qty, { target: { value } });
+    await save();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(qty).toBeInvalid();
+  }
+  fireEvent.click(
+    screen.getAllByRole("button", { name: /^Remove/ })[1] as HTMLElement,
+  );
+  expect(hasUnsaved()).toBe(true);
+  await save();
+  expect(h.update).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      linesWere: lines,
+      lineItems: [expect.objectContaining({ id: "a" })],
+    }),
+  );
+});
+
+test("a slip line with only a quantity is not dropped without a word", async () => {
+  open(null, {});
+  h.update.mockClear();
+  fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "7" } });
+  expect(hasUnsaved()).toBe(true);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  });
+  expect(h.update).not.toHaveBeenCalled();
+  const words = screen.getByLabelText(/^Description/);
+  expect(words).toHaveFocus();
+  expect(words).toHaveAccessibleDescription(/^Say what this line is for/);
+});
+
+test("a slip says what somebody else changed in the boxes being typed in", () => {
+  const line = { id: "a", partNumber: "", description: "Post", unit: "ea" };
+  const slip = (over: object, qty: number) => {
+    h.slip = {
+      ...SLIP,
+      invoice: null,
+      lineItems: [{ ...line, qty }],
+      ...over,
+    };
+    return editor({});
+  };
+  const { rerender } = render(slip({}, 1));
+  fireEvent.change(screen.getByLabelText(/^Customer PO/), {
+    target: { value: "PO-2" },
+  });
+  fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "2" } });
+  rerender(slip({ customerPo: "PO-9" }, 5));
+  expect(screen.getByText(/Customer PO # to “PO-9”/)).toBeVisible();
+  expect(screen.getByRole("group", { name: "Line item 1" })).toHaveTextContent(
+    "Someone else changed Qty to 5 while you were editing.",
+  );
+});
+
+test("a slip says that somebody else changed its lines, but not for its own loading and saves", async () => {
+  h.slip = undefined;
+  const { rerender } = render(editor({}));
+  const has = (...lineItems: object[]) => {
+    h.slip = { ...SLIP, invoice: null, lineItems };
+    rerender(editor({}));
+  };
+  const quiet = () => expect(screen.queryByText(/^Someone else/)).toBeNull();
+  has({ id: "a", partNumber: "", description: "Post", qty: 1, unit: "ea" });
+  quiet();
+  fireEvent.click(screen.getByRole("button", { name: "Remove line 1" }));
+  // What it stored is on the page by the time a save ends.
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    has();
+  });
+  quiet();
+  fireEvent.change(screen.getByLabelText(/^Part/), { target: { value: "P" } });
+  fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "2" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    const sent = h.update.mock.lastCall?.[0] as { lineItems: object[] };
+    has(...sent.lineItems);
+  });
+  quiet();
+  has();
+  expect(
+    screen.getByText("Someone else added or removed lines.").parentElement,
+  ).toHaveRole("status");
+});
+
+test("a slip sends a line as it was, once, though Download PDF is pressed too", async () => {
+  const line = { id: "a", partNumber: "", description: "Post", qty: 1 };
+  const was = [{ ...line, unit: "ea " }];
+  h.slip = { ...SLIP, invoice: null, lineItems: was };
+  render(editor({}));
+  let through = () => {};
+  h.update.mockClear();
+  h.update.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        through = resolve;
+      }),
+  );
+  fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "2" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  });
+  const download = screen.getByRole("button", { name: "Download PDF" });
+  expect(download).toHaveAttribute("aria-disabled", "true");
+  await act(async () => {
+    fireEvent.click(download);
+  });
+  expect(h.update).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      lineItems: [{ ...line, qty: 2, unit: "ea" }],
+      linesWere: was,
+    }),
+  );
+  await act(async () => through());
 });
