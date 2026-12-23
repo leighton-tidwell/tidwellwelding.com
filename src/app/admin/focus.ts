@@ -42,3 +42,36 @@ export function focusScreenHeading() {
     .querySelector<HTMLElement>(".adm :is(.admin-title, .admin-gate__title)")
     ?.focus();
 }
+
+/**
+ * For the element that says why something failed: brings it into view, since
+ * the button pressed can be at the edge of the screen. `notes` is what the page
+ * says about somebody else's changes. Those can come after the failure, and the
+ * ones under the lines push it down, so it is brought back then.
+ */
+export function useFailureInView<T extends HTMLElement>(
+  failure: string,
+  notes = "",
+) {
+  const box = useRef<T>(null);
+  const shown = useRef("");
+  // Where the person was when it failed, and what that box held.
+  const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
+  useEffect(() => {
+    const isNew = failure !== shown.current;
+    shown.current = failure;
+    const at = document.activeElement;
+    const value = at && "value" in at ? at.value : undefined;
+    if (isNew) failedAt.current = { at, value };
+    // It must not pull the page from under somebody who is typing again by
+    // then. Enter in a box leaves the focus there: that is not typing.
+    const typing =
+      at?.matches("input, textarea, select") &&
+      (at !== failedAt.current?.at || value !== failedAt.current?.value);
+    if (failure && (isNew || (notes && !typing))) {
+      // Once the notes have their place on the page.
+      setTimeout(() => box.current?.scrollIntoView({ block: "nearest" }), 50);
+    }
+  }, [failure, notes]);
+  return box;
+}

@@ -575,6 +575,7 @@ export default function DocumentEditor({
                     return await generate();
                   }}
                   filename={`${doc.number}.pdf`}
+                  notes={clashes.join() + (lineNews ?? "")}
                 />
                 {closed ? null : (
                   <Button

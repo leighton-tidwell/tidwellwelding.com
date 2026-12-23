@@ -170,7 +170,9 @@ The structure:
   changes while its save runs is judged when that ends: after a save that went
   through, its own value is not somebody else's, and after one that failed, the
   note names what they stored. The note is beside the Save button (`SaveNews`),
-  and so is the reason a save failed, which the page scrolls to. While a save of a quote,
+  and so is the reason a save failed. Download PDF saves first, and says under
+  itself why that failed. The page scrolls to either reason, and back to it when
+  a note that comes later moves it (`useFailureInView`). While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
   Download PDF then says to wait. When somebody else adds or removes lines the

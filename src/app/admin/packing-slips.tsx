@@ -729,6 +729,7 @@ export function PackingSlipEditor({
                 before={ready}
                 generate={download}
                 filename={`${slip.number}.pdf`}
+                notes={clashes.join() + (news.summary ?? "")}
               />
               {canEdit && !archived ? (
                 <Button

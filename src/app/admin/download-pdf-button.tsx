@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import { failureText } from "./failure-text";
+import { useFailureInView } from "./focus";
 
 export type DownloadPdfButtonProps = {
   /** Resolves with the file: the bytes of a PDF the server built, or a stored
@@ -20,6 +21,9 @@ export type DownloadPdfButtonProps = {
   before?: () => boolean;
   /** Whether other work, such as a save, has to end first. A press says so. */
   busy?: boolean;
+  /** What the page says about somebody else's changes, which can move the
+   * reason a save failed. */
+  notes?: string | null;
 };
 
 type Phase = "idle" | "waiting" | "working" | "ready" | "failed";
@@ -37,10 +41,15 @@ export default function DownloadPdfButton({
   what,
   before,
   busy = false,
+  notes,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
+  const failure = useFailureInView<HTMLParagraphElement>(
+    phase === "failed" ? problem : "",
+    notes ?? "",
+  );
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
@@ -138,7 +147,7 @@ export default function DownloadPdfButton({
       </div>
 
       {phase === "failed" ? (
-        <p role="alert" className="admin-gate__error">
+        <p role="alert" className="admin-gate__error" ref={failure}>
           {problem}
         </p>
       ) : null}

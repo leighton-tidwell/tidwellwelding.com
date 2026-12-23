@@ -3,14 +3,13 @@
 import {
   type FocusEvent,
   type RefObject,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { Clash } from "../../../convex/lib/mergeLines";
 import { type EditedLines, lineClashes, removedClashes } from "./edited-lines";
-import { cannotFocus } from "./focus";
+import { cannotFocus, useFailureInView } from "./focus";
 
 /** What a person is told when somebody else changes what they are editing. A
  * save sent before they could see that is refused. The next one puts theirs in
@@ -65,8 +64,7 @@ function Changed({ changes }: { changes: Change[] }) {
 
 /**
  * Goes by the Save button: why a save failed, then what somebody else did to
- * the same boxes. It comes into view when a save fails, since the button can be
- * at the edge of the screen.
+ * the same boxes. It comes into view when a save fails (`useFailureInView`).
  */
 export function SaveNews<T extends Record<string, string | boolean>>({
   error,
@@ -88,28 +86,10 @@ export function SaveNews<T extends Record<string, string | boolean>>({
   /** `summary` from `useLineNews`. */
   lines?: string | null;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const shown = useRef("");
-  // Where the person was when the save failed, and what that box held.
-  const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
-  const news = clashes.join();
-  useEffect(() => {
-    const isNew = error !== shown.current;
-    shown.current = error;
-    const at = document.activeElement;
-    const value = at && "value" in at ? at.value : undefined;
-    if (isNew) failedAt.current = { at, value };
-    // The notes can come after the error, and those under the lines push it
-    // down. That must not pull the page from under somebody who is typing
-    // again by then. Enter in a box leaves the focus there: that is not typing.
-    const typing =
-      at?.matches("input, textarea, select") &&
-      (at !== failedAt.current?.at || value !== failedAt.current?.value);
-    if (error && (isNew || ((news || lines) && !typing))) {
-      // Once the notes have their place on the page.
-      setTimeout(() => box.current?.scrollIntoView({ block: "nearest" }), 50);
-    }
-  }, [error, news, lines]);
+  const box = useFailureInView<HTMLDivElement>(
+    error,
+    clashes.join() + (lines ?? ""),
+  );
 
   return (
     <div className="adm-save-news" ref={box}>

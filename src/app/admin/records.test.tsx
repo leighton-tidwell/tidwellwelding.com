@@ -1213,24 +1213,30 @@ test("a refused save comes into view with its reason", async () => {
   seen.mockRestore();
 });
 
-test("a refused save stays in view when a note under a line comes after it", async () => {
-  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
-  h.answer = async () => {
-    throw new Error("no");
-  };
-  const { rerender } = render(invoice({ lineItems: [LINE] }));
-  const [text] = screen.getAllByLabelText(/^Description/);
-  type(text as HTMLElement, "Mine");
-  // Enter in the box saves, and leaves the focus there.
-  text?.focus();
-  await saveInvoice();
-  const news = screen.getByRole("alert").parentElement;
-  await waitFor(() => expect(seen.mock.contexts).toContain(news));
-  seen.mockClear();
-  rerender(invoice({ lineItems: [{ ...LINE, description: "Theirs" }] }));
-  await waitFor(() => expect(seen.mock.contexts).toContain(news));
-  seen.mockRestore();
-});
+test.each(["Save changes", "Download PDF"])(
+  "%s: a refused save stays in view when a note under a line comes after it",
+  async (button) => {
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    h.answer = async () => {
+      throw new Error("no");
+    };
+    const { rerender } = render(invoice({ lineItems: [LINE] }));
+    const [text] = screen.getAllByLabelText(/^Description/);
+    type(text as HTMLElement, "Mine");
+    // Enter in the box saves, and leaves the focus there.
+    text?.focus();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await screen.findByRole("alert");
+    // The reason itself, or the box around it and the notes.
+    const alert = screen.getByRole("alert");
+    const news = button === "Download PDF" ? alert : alert.parentElement;
+    await waitFor(() => expect(seen.mock.contexts).toContain(news));
+    seen.mockClear();
+    rerender(invoice({ lineItems: [{ ...LINE, description: "Theirs" }] }));
+    await waitFor(() => expect(seen.mock.contexts).toContain(news));
+    seen.mockRestore();
+  },
+);
 
 test("a status somebody else sets after one was picked is said, and a second press replaces it", async () => {
   const { rerender } = render(invoice({}));
