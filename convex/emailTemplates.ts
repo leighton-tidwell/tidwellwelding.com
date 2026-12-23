@@ -10,10 +10,16 @@ export function esc(input: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** Strip control characters and line breaks so user text is safe in a subject. */
+/** Invisible marks that change text direction, so text can read as something
+ * other than what was typed. */
+export const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** Strip control characters, line breaks and direction marks so user text is
+ * safe in a subject. */
 export function headerSafe(input: string, max = 80): string {
   return (
     input
+      .replace(DIRECTION_MARKS, "")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point.
       .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
       .trim()
@@ -22,29 +28,40 @@ export function headerSafe(input: string, max = 80): string {
 }
 
 /** Text on one line, each line break as " / ", so that nothing typed into the
- * quote form can pass for a line of its own in a plain-text email. NEL is the
- * one line break that `\s` leaves out. */
+ * quote form can pass for a line of its own in a plain-text email. Blank lines,
+ * also at the start and end, are left out. */
 const oneLine = (input: string): string =>
-  input.replace(/[\s\u0085]*[\r\n\v\f\u0085\u2028\u2029][\s\u0085]*/g, " / ");
+  input
+    .split(/[\r\n\v\f\u0085\u2028\u2029]/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" / ");
 
 export function isEmail(input: string): boolean {
   return input.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input);
 }
 
-/** An extension at the end of a phone number: "ext 12", "extension 12", "x12"
- * or "#12". */
-const EXTENSION = /(?:ext(?:ension|n)?|x|#)[\s.:=]*\d{1,7}\D*$/i;
+/** An extension at the end of a phone number: "ext 12", "extension 12", "x12",
+ * "#12", ", 12" or ";12". */
+const EXTENSION = /(?:ext(?:ension|n)?|[x#,;])[\s.:=]*\d+\D*$/i;
 
-/** The phone without its extension, or as given when it has none. Fewer than 7
- * digits before the mark is not a number on its own ("817x555x0142"). */
+/** A number with a country code other than 1: "+52 55 1234 5678". */
+const FOREIGN = /^[^\d+]*\+\D*[02-9]/;
+
+/** The phone without its extension, or as given when it has none. Too few
+ * digits before the mark is not a number on its own ("817x555x0142"): fewer
+ * than 7 after any leading US 1, or 10 with another country's code. */
 function withoutExtension(phone: string): string {
   const number = phone.replace(EXTENSION, "");
-  return number.replace(/\D/g, "").length < 7 ? phone : number;
+  const digits = number.replace(/\D/g, "").replace(/^1/, "");
+  return digits.length < (FOREIGN.test(phone) ? 10 : 7) ? phone : number;
 }
 
-/** The digits to dial, without an extension or a leading US 1. */
+/** The digits to dial, without an extension or a leading US 1. Another
+ * country's number keeps its "+", which it cannot be dialed without. */
 export function phoneDigits(phone: string): string {
   const digits = withoutExtension(phone).replace(/\D/g, "");
+  if (FOREIGN.test(phone)) return `+${digits}`;
   return digits.length === 11 && digits.startsWith("1")
     ? digits.slice(1)
     : digits;

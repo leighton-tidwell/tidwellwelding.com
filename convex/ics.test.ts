@@ -43,6 +43,17 @@ describe("callback invite", () => {
     expect(text).toContain("One\\nSTATUS:CANCELLED\\nTwo\\nThree\\nReference");
   });
 
+  test("text direction marks are dropped", () => {
+    const DIRECTION_MARKS =
+      "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069";
+    const text = invite({
+      name: `Dale${DIRECTION_MARKS} Bishop`,
+      phone: `${DIRECTION_MARKS}8175550142`,
+    });
+    expect(text).toContain("SUMMARY:Quote callback — Dale Bishop (Q-1001)");
+    expect(text).toContain("LOCATION:Phone: 8175550142");
+  });
+
   test("control characters are dropped and tabs kept", () => {
     const description = invite({ desc: "Weld\u0000 two\u001b\ttabs\u007f" })
       .split("\r\n")
