@@ -1195,26 +1195,24 @@ test.describe("resources", () => {
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
-    // The manager has no name, so the form lists a long email. It has to wrap.
-    await expect(page.getByText(manager.email)).toBeVisible();
-    const wide = page.viewportSize();
-    await page.setViewportSize({ width: 320, height: 700 });
-    // Picked, the line that sums up who can see it repeats the email.
-    await page.getByText(manager.email).click();
-    await expect(page.getByText(/can see this, plus/)).toContainText(
-      manager.email,
-    );
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(320);
-    if (wide) await page.setViewportSize(wide);
-    await page.getByRole("checkbox", { name: manager.email }).uncheck({
-      force: true,
-    });
     await page.getByText("Managers", { exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),
     ).not.toBeChecked();
+    // The manager has no name, so the form lists a long email, and repeats it
+    // in the line below once picked. Both have to wrap.
+    const person = page.getByText(manager.email).first();
+    await person.click();
+    await expect(page.getByText(/can see this, plus/)).toContainText(
+      manager.email,
+    );
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    if (wide) await page.setViewportSize(wide);
+    await person.click();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
       page.getByText("Only people who can manage resources", { exact: true }),
