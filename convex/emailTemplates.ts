@@ -12,7 +12,8 @@ export function esc(input: string): string {
 
 /** Invisible marks that change text direction, so text can read as something
  * other than what was typed. */
-export const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+export const DIRECTION_MARKS =
+  /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** Strip control characters, line breaks and direction marks so user text is
  * safe in a subject. */
@@ -50,18 +51,22 @@ const FOREIGN = /^[^\d+]*\+\D*[02-9]/;
 
 /** The phone without its extension, or as given when it has none. Too few
  * digits before the mark is not a number on its own ("817x555x0142"): fewer
- * than 7 after any leading US 1, or 10 with another country's code. */
+ * than 7 after any leading US 1, or 9 with another country's code. */
 function withoutExtension(phone: string): string {
   const number = phone.replace(EXTENSION, "");
   const digits = number.replace(/\D/g, "").replace(/^1/, "");
-  return digits.length < (FOREIGN.test(phone) ? 10 : 7) ? phone : number;
+  return digits.length < (FOREIGN.test(phone) ? 9 : 7) ? phone : number;
 }
 
 /** The digits to dial, without an extension or a leading US 1. Another
- * country's number keeps its "+", which it cannot be dialed without. */
+ * country's number keeps its "+", which it cannot be dialed without, and loses
+ * the "(0)" that is only dialed inside that country. */
 export function phoneDigits(phone: string): string {
-  const digits = withoutExtension(phone).replace(/\D/g, "");
-  if (FOREIGN.test(phone)) return `+${digits}`;
+  const number = withoutExtension(phone);
+  if (FOREIGN.test(phone)) {
+    return `+${number.replace(/\(\s*0\s*\)/, "").replace(/\D/g, "")}`;
+  }
+  const digits = number.replace(/\D/g, "");
   return digits.length === 11 && digits.startsWith("1")
     ? digits.slice(1)
     : digits;
@@ -73,9 +78,10 @@ export function telHref(phone: string): string {
   return `tel:${phoneDigits(phone)}`;
 }
 
-/** The phone as printed. One with an extension stays as it was typed. */
+/** The phone as printed. One with an extension or another country's code stays
+ * as it was typed. */
 export function formatPhone(phone: string): string {
-  if (withoutExtension(phone) !== phone) return phone;
+  if (FOREIGN.test(phone) || withoutExtension(phone) !== phone) return phone;
   const d = phoneDigits(phone);
   if (d.length !== 10) return phone;
   return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
@@ -254,10 +260,11 @@ export function buildOwnerEmail(q: QuotePayload): {
 } {
   const subject = `Quote request ${q.requestId} — ${headerSafe(q.job.type, 40)} — ${headerSafe(q.name, 40)}`;
   const digits = phoneDigits(q.phone);
-  const telHtml =
-    digits.length === 10
-      ? `<p style="margin: 10px 0 0;"><a href="tel:+1${digits}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
-      : "";
+  // A number without a country code is called as a US one, if it is whole.
+  const dial = /^\d{10}$/.test(digits) ? `+1${digits}` : digits;
+  const telHtml = dial.startsWith("+")
+    ? `<p style="margin: 10px 0 0;"><a href="tel:${dial}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
+    : "";
   const html = wrap(
     `<h2 style="font-size: 20px; margin: 0; color: #000000;">Quote request ${esc(q.requestId)}</h2>` +
       `<p style="font-size: 14px; margin: 6px 0 0; color: #000000;">Callback slot: <strong>${esc(q.slot)}</strong></p>` +

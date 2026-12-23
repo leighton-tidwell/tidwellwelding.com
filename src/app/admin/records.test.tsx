@@ -220,6 +220,10 @@ test.each([
   ["+44 20 7946 0958 ext 12", "tel:+442079460958"],
   // Ten digits, but not a US number.
   ["+45 55 50 01 00", "tel:+4555500100"],
+  // Nine digits, so ten characters with the plus.
+  ["+376 312 345", "tel:+376312345"],
+  ["+376 312 345 ext 4", "tel:+376312345"],
+  ["+44 (0)20 7946 0958", "tel:+442079460958"],
 ])(
   "a job's contact with the phone %s is called on %s",
   (phone, href, shown = phone) => {
