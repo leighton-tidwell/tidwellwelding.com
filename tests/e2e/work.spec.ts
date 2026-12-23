@@ -61,62 +61,62 @@ test("TikTok row mounts lazily without breaking layout", async ({ page }) => {
   await page.goto("/work", { timeout: 60_000 });
 
   // Scroll the TikTok wall toward the viewport; the IntersectionObserver
-  // (or the idle callback) mounts the three tiles.
+  // (or the 4-second timer) mounts the three tiles.
   await page.locator("h2", { hasText: "watch the" }).scrollIntoViewIfNeeded();
 
-  // The page ships three official TikTok blockquote embeds, mounted lazily
-  // by an IntersectionObserver; TikTok's embed.js then upgrades each
-  // blockquote to an iframe. What the upgraded iframe renders (and whether
-  // TikTok serves content to a headless browser at all) is third-party
-  // behavior we don't own — assert only our contract: three tiles mount
-  // (blockquote, upgraded iframe, or self-hosted <video> fallback), inside
-  // portrait plates we lay out, without breaking the page.
-  const TILE_SELECTOR = [
-    "blockquote.tiktok-embed",
-    'iframe[src*="tiktok.com/embed"]',
-    'video[src*="/media/tiktok-clip-"]',
-  ].join(", ");
+  // The page ships three TikTok player iframes, mounted lazily by an
+  // IntersectionObserver or a 4-second timer. What the player renders inside
+  // the frame (and whether TikTok serves content to a headless browser at
+  // all) is third-party behavior we don't own. Assert only our contract:
+  // three player frames mount, each one a portrait box with real size,
+  // inside its own plate, without breaking the page.
+  const tiles = page.locator('.tt-wall iframe[src*="tiktok.com/player/"]');
+  await expect(tiles).toHaveCount(3, { timeout: 20_000 });
 
-  await expect
-    .poll(() => page.locator(TILE_SELECTOR).count(), { timeout: 20_000 })
-    .toBeGreaterThanOrEqual(3);
-
-  // Each tile sits in one of our three chamfered plates: rendered, portrait.
-  // (Mid-upgrade a hidden blockquote can coexist with its injected iframe,
-  // so count unique plates, not tile elements.)
-  const plates = await page.evaluate((selector) => {
-    const tiles = document.querySelectorAll(selector);
-    const unique = new Set<Element>();
-    for (const el of tiles) {
-      unique.add(el.closest("div[style*='clip-path']") ?? el.parentElement!);
-    }
-    return [...unique].map((plate) => {
-      const box = plate.getBoundingClientRect();
-      return { width: box.width, height: box.height };
-    });
-  }, TILE_SELECTOR);
-  expect(plates).toHaveLength(3);
-  for (const plate of plates) {
-    expect(plate.width).toBeGreaterThan(0);
-    expect(plate.height).toBeGreaterThan(plate.width); // portrait tile
-  }
-
-  // Self-hosted clips (if that's what shipped) must measure portrait too.
-  const clips = page.locator("video[src*='/media/tiktok-clip-']");
-  if ((await clips.count()) > 0) {
-    const boxes = await clips.evaluateAll((els) =>
-      els.map((el) => {
-        const box = el.getBoundingClientRect();
-        return { width: box.width, height: box.height };
-      }),
-    );
-    for (const box of boxes) {
-      expect(box.width).toBeGreaterThan(0);
-      expect(box.height).toBeGreaterThan(box.width); // portrait tile
-    }
+  const boxes = await tiles.evaluateAll((frames) =>
+    frames.map((frame) => {
+      const tile = frame.getBoundingClientRect();
+      const plate = frame.closest(".tt-plate")?.getBoundingClientRect();
+      return {
+        width: tile.width,
+        height: tile.height,
+        plateWidth: plate?.width ?? 0,
+      };
+    }),
+  );
+  for (const box of boxes) {
+    expect(box.width).toBeGreaterThan(200);
+    expect(box.height).toBeGreaterThan(box.width); // portrait tile
+    expect(box.plateWidth).toBeGreaterThanOrEqual(box.width);
   }
 
   // The page never scrolls horizontally once the tiles are in.
+  const overflowPx = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflowPx).toBeLessThanOrEqual(1);
+});
+
+test("on a 320px phone the TikTok player gets the plate's width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/work", { timeout: 60_000 });
+  await page.locator("h2", { hasText: "watch the" }).scrollIntoViewIfNeeded();
+
+  const player = page.locator('.tt-wall iframe[src*="tiktok.com/player/"]');
+  await expect(player).toHaveCount(3, { timeout: 20_000 });
+
+  // The plate trims its side padding from 16px to 8px here. Padding set inline
+  // would beat that rule without any error, so measure what is left.
+  const gap = await player.first().evaluate((frame) => {
+    const plate = frame.closest(".tt-plate")?.getBoundingClientRect();
+    return frame.getBoundingClientRect().left - (plate?.left ?? 0);
+  });
+  expect(gap).toBeLessThanOrEqual(10);
+
   const overflowPx = await page.evaluate(
     () =>
       document.documentElement.scrollWidth -

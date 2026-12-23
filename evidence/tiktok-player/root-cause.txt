@@ -1,0 +1,10 @@
+# Root cause check, 2026-12-21T07:54Z. Final status code after redirects, then URL.
+200  https://www.tiktok.com/embed.js
+404  https://lf16-tiktok-web.ttwstatic.com/obj/tiktok-web/tiktok/falcon/embed/embed_lib_v1.0.15.js
+404  https://lf16-tiktok-web.ttwstatic.com/obj/tiktok-web/tiktok/falcon/embed/embed_lib_v1.0.15.css
+200  https://www.tiktok.com/player/v1/7470163669494566186?description=1&music_info=1&rel=0
+200  https://www.tiktok.com/player/v1/7253502143955471658?description=1&music_info=1&rel=0
+200  https://www.tiktok.com/player/v1/7343271323164069166?description=1&music_info=1&rel=0
+# File names that embed.js itself asks for:
+lf16-tiktok-common.ttwstatic.com
+lf16-tiktok-web.ttwstatic.com
