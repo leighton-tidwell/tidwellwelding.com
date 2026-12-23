@@ -1,9 +1,0 @@
-
- RUN  v5.1.2 <worktree>/tw-sec-quote
-
-
- Test Files  2 passed (2)
-      Tests  5 passed (5)
-   Start at  23:12:26
-   Duration  431ms (environment 79%, setup 16%, import 1%, transform 1%, tests 1%, worker 1%)
-
