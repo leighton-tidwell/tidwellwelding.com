@@ -10,6 +10,7 @@ import { type Access, requireAccess } from "./lib/access";
 import { isLive } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
+  changeOf,
   customerName,
   insertContact,
   insertCustomer,
@@ -223,8 +224,8 @@ export const get = query({
             ? ((await ctx.db.get(row.jobId))?.number ?? null)
             : null,
         changedAt: row.changedAt,
-        from: nameOf(row.fromContactId),
-        to: nameOf(row.toContactId),
+        from: row.fromName ?? nameOf(row.fromContactId),
+        to: row.toName ?? nameOf(row.toContactId),
         changedBy: by ? shownName(by) : null,
       });
     }
@@ -371,8 +372,7 @@ async function setBilling(
     subjectType: "customer",
     purpose: "invoice",
     customerId: customer._id,
-    fromContactId: customer.billingContactId,
-    toContactId: billingContactId,
+    ...(await changeOf(ctx, customer.billingContactId, billingContactId)),
     changedBy,
     changedAt,
   });

@@ -14,6 +14,7 @@ import {
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import { ClosedNotice, useReopened } from "./archive";
 import { SaveNews } from "./clashes";
+import { ContactChanges } from "./contact-history";
 import {
   CustomerFields,
   contactCheck,
@@ -368,26 +369,19 @@ export function CustomerDetail({
           {history.length === 0 ? (
             <p className="admin-note">No changes yet.</p>
           ) : (
-            <ol className="adm-history">
-              {history.map((row) => (
-                <li key={row._id} className="adm-history__item">
-                  <span className="adm-history__change">
-                    {row.purpose === "invoice"
-                      ? `${row.from ?? "Each job's contact"} → ${row.to ?? "each job's contact"}`
-                      : `${row.from ? `${row.from} → ` : "Set to "}${row.to ?? "nobody"}`}
-                  </span>
-                  <span className="adm-history__meta">
-                    {row.purpose === "invoice"
-                      ? "Gets the invoices"
-                      : row.subjectType === "job"
-                        ? `On ${row.jobNumber ?? "a job"}`
-                        : "Primary contact"}
-                    {" · "}
-                    {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <ContactChanges
+              rows={history.map((row) => ({
+                ...row,
+                ...(row.purpose === "invoice"
+                  ? { about: "Gets the invoices", none: "each job's contact" }
+                  : {
+                      about:
+                        row.subjectType === "job"
+                          ? `Contact on ${row.jobNumber ?? "a job"}`
+                          : "Primary contact",
+                    }),
+              }))}
+            />
           )}
         </section>
       ) : null}
@@ -929,7 +923,11 @@ function ContactRow({
                 contact.email ? (
                   <Email key="email" address={contact.email} />
                 ) : null,
-                contact.phone ? formatPhone(contact.phone) : null,
+                contact.phone ? (
+                  <span key="phone" className="adm-nowrap">
+                    {formatPhone(contact.phone)}
+                  </span>
+                ) : null,
               ]}
             />
           ) : (

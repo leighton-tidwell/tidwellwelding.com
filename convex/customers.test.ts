@@ -203,6 +203,22 @@ describe("contacts at a company", () => {
       ["invoice", null, "Priya Shah", "owner"],
       [null, null, "Dana Whitfield", "owner"],
     ]);
+
+    // A new name is no change of who it was.
+    await t.mutation(api.customers.updateContact, {
+      token,
+      id: priya,
+      name: "Priya Rao",
+    });
+    const renamed = await t.query(api.customers.get, { token, id });
+    expect(renamed?.history[1]?.from).toBe("Priya Shah");
+    // A row from before names were kept shows today's.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("contactHistory").collect())
+        await ctx.db.patch(row._id, { fromName: undefined, toName: undefined });
+    });
+    const old = await t.query(api.customers.get, { token, id });
+    expect(old?.history[1]?.from).toBe("Priya Rao");
   });
 
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {

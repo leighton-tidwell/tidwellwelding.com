@@ -64,6 +64,15 @@ test("the history says who got the invoices before and after, apart from the pri
       { ...row, _id: "h3", from: "Sam Ortiz", to: null },
       { ...row, _id: "h2", from: null, to: "Sam Ortiz" },
       { ...row, _id: "h1", purpose: null, from: null, to: "Jo Reyes" },
+      {
+        ...row,
+        _id: "h0",
+        subjectType: "job",
+        jobNumber: "TSWS-J-010827",
+        purpose: null,
+        from: "Jo Reyes",
+        to: "Sam Ortiz",
+      },
     ],
     jobs: [],
     quotes: [],
@@ -90,13 +99,20 @@ test("the history says who got the invoices before and after, apart from the pri
       .map((item) => [...item.children].map((part) => part.textContent)),
   ).toEqual([
     [
-      "Sam Ortiz → each job's contact",
+      "Sam Ortiz →to each job's contact",
       expect.stringMatching(/^Gets the invoices · .* · Rae Holt$/),
     ],
     [
-      "Each job's contact → Sam Ortiz",
+      "Each job's contact →to Sam Ortiz",
       expect.stringMatching(/^Gets the invoices · /),
     ],
     ["Set to Jo Reyes", expect.stringMatching(/^Primary contact · /)],
+    [
+      "Jo Reyes →to Sam Ortiz",
+      expect.stringMatching(/^Contact on TSWS-J-010827 · /),
+    ],
   ]);
+  // The arrow is a picture, and "to" is what is read out.
+  for (const arrow of within(history).getAllByText("→"))
+    expect(arrow).toHaveAttribute("aria-hidden", "true");
 });
