@@ -1,7 +1,7 @@
-Checks on b794025, which has main 593ed05 merged in.
+Checks on 2ba8c8b, which has main 593ed05 merged in.
 
 $ make lint
-Checked 292 files in 97ms. No fixes applied.
+Checked 292 files in 94ms. No fixes applied.
 exit 0
 
 $ make typecheck
@@ -9,16 +9,24 @@ exit 0
 
 $ make test
  Test Files  72 passed (72)
-      Tests  1345 passed (1345)
+      Tests  1353 passed (1353)
 exit 0
 
 $ make fail-first
-fail-first: ok, 3 new tests fail on main and pass here
+fail-first: ok, 11 new tests fail on main and pass here
 exit 0
 
-$ vitest run convex/jobs.test.ts -t "billing a|learns nothing"
+$ vitest run convex/jobs.test.ts -t "billing a|learns nothing|refuses a (quote|invoice)|already has in scope|to be readable"
  ✓ |convex| convex/jobs.test.ts > creating and editing jobs > billing a slip needs the slip's job in the caller's scope 140ms
- ✓ |convex| convex/jobs.test.ts > creating and editing jobs > billing a quote needs the quote's job in the caller's scope 149ms
- ✓ |convex| convex/jobs.test.ts > creating and editing jobs > someone who may not assign learns nothing about an assignment that is gone 109ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > billing a quote needs the quote's job in the caller's scope 146ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a quote edit 106ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a quote status change 108ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a quote archive 116ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a invoice edit 107ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a invoice status change 111ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a quote or invoice on a job outside the caller's scope > refuses a invoice archive 352ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > quoting a website request needs the job it already has in scope 315ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > a packing slip from an invoice needs the invoice to be readable 605ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > someone who may not assign learns nothing about an assignment that is gone 330ms
  Test Files  1 passed (1)
-      Tests  3 passed | 43 skipped (46)
+      Tests  11 passed | 43 skipped (54)
