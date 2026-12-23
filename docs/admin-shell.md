@@ -25,7 +25,7 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 The structure:
 
 - **Sidebar.** A workspace badge, then sections under mono headings (Work,
-  Billing, Contacts, Team, Admin). The current section has a short accent bar
+  Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
   at the rail's edge.
 - **List screens.** A ledger whose columns line up under a header. All but
   Customers and Packing slips open with a band of figures above it (on
@@ -83,11 +83,17 @@ The structure:
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
   its list (`RecordGone`). The two look the same on purpose.
+- **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
+  list by topic, with a search once there are six. One form adds and edits. Its
+  files are sent when it is saved, not as they are picked, with one progress bar
+  and a Cancel; a save that fails afterwards does not send them again. A cover
+  is made into a JPG no wider than 1280px in the browser, which also drops where
+  a photo was taken. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, and the People screen's invite, name, role, supervisor and
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
   override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.

@@ -38,7 +38,7 @@ const lengthOf = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 const seenBy = ({ roles, people }: NonNullable<Row["sharedWith"]>) =>
-  [...roles, ...people].join(", ") || "Only owners, developers and HR";
+  [...roles, ...people].join(", ") || "Owners, developers and HR only";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -120,7 +120,7 @@ export function ResourceList({
             </EmptyState>
           ) : null}
           {topics.map(({ topic, rows: inTopic }) => (
-            <section className="adm-stack" key={topic}>
+            <section className="adm-stack adm-resource-topic" key={topic}>
               {rows.length > 1 ? (
                 <h2 className="adm-subhead">{topic}</h2>
               ) : null}
@@ -366,7 +366,6 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
         >
           {resource.hasCaptions ? (
             <track
-              default
               kind="captions"
               srcLang="en"
               label="English"
@@ -451,11 +450,11 @@ function DeleteDialog({
         </h2>
         <p id="delete-resource-what">
           This deletes the resource and its files for everyone. It can't be
-          undone.
+          undone. The name to type:
         </p>
+        <p className="adm-copyable">{name}</p>
         <Input
           label="Type the resource's name to delete it"
-          hint={<span className="adm-copyable">{name}</span>}
           value={typed}
           onChange={setTyped}
           autoComplete="off"

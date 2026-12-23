@@ -28,13 +28,7 @@ afterEach(() => {
 
 /** An upload, with what storage writes down about it. */
 const upload = (type: string, text = "x") =>
-  t.run(async (ctx) => {
-    const id = await ctx.storage.store(new Blob([text], { type }));
-    // convex-test leaves the type out, and real storage does not.
-    // biome-ignore lint/suspicious/noExplicitAny: system tables can't be patched through the typed database
-    await (ctx.db as any).patch(id, { contentType: type });
-    return id;
-  });
+  t.run((ctx) => ctx.storage.store(new Blob([text], { type })));
 const stored = () =>
   t.run(async (ctx) =>
     (await ctx.db.system.query("_storage").collect()).map((f) => f._id),

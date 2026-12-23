@@ -3047,6 +3047,11 @@
   }
 }
 
+/* The gap of the grid they sit in is enough below them. */
+.adm :is(.adm-resource-topic, .adm-audience) > .adm-subhead {
+  margin: var(--adm-space-3) 0 0;
+}
+
 .adm-resource-page,
 .adm-resource-form {
   max-width: 960px;
@@ -3126,7 +3131,9 @@
   accent-color: var(--adm-accent);
 }
 
-.adm-copyable {
+.adm .adm-copyable {
+  margin: 0;
+  font-weight: 500;
   overflow-wrap: anywhere;
   user-select: all;
 }

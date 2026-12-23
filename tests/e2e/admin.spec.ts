@@ -1145,7 +1145,7 @@ test.describe("resources", () => {
     await page.getByRole("button", { name: "Add resource" }).click();
     const name = uniqueName("How do I weld a gate?");
     const video = Buffer.alloc(300_000, "tidwell");
-    await page.getByLabel("Name").fill(name);
+    await page.getByRole("textbox", { name: "Name" }).fill(name);
     await page.getByLabel("Topic").selectOption("Jobs and quotes");
     await page.getByLabel("Video file").setInputFiles({
       name: "gate.mp4",
@@ -1201,7 +1201,7 @@ test.describe("resources", () => {
     ).not.toBeChecked();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
-      page.getByText("Only owners, developers and HR", { exact: true }),
+      page.getByText("Owners, developers and HR only", { exact: true }),
     ).toBeVisible();
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
     await theirs.goto(link);
