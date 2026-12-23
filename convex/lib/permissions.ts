@@ -43,6 +43,7 @@ export const PERMISSIONS = [
   "quotes.inbox",
   "financials.read",
   "financials.write",
+  "resources.manage",
   "settings.shop",
   "system.developer",
 ] as const;
@@ -82,6 +83,7 @@ const HR: Permission[] = [
   "jobs.read.team",
   "jobs.read.all",
   "businesses.read",
+  "resources.manage",
 ];
 
 const OWNER: Permission[] = PERMISSIONS.filter((p) => p !== "system.developer");
@@ -126,6 +128,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "quotes.inbox": "See website requests",
   "financials.read": "See quotes and invoices",
   "financials.write": "Create and edit quotes and invoices",
+  "resources.manage": "Add, edit and delete resources",
   "settings.shop": "Change shop settings",
   "system.developer": "Developer tools",
 };

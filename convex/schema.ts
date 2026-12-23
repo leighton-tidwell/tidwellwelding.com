@@ -6,6 +6,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
+import { RESOURCE_TOPICS } from "./lib/resources";
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -229,7 +230,7 @@ export default defineSchema({
     action: v.string(),
     /** The person it was done to. */
     targetId: v.optional(v.id("adminUsers")),
-    /** The job, quote, invoice, slip or request it was done to. */
+    /** The job, quote, invoice, slip, request or resource it was done to. */
     recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
@@ -243,9 +244,34 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     expiresAt: v.number(),
     createdAt: v.number(),
+    /** Opens the files of resources for this sign-in (resources:openFiles). */
+    filePass: v.optional(v.object({ pass: v.string(), expiresAt: v.number() })),
   })
     .index("by_token", ["token"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_file_pass", ["filePass.pass"]),
+
+  // How-to videos, PDFs and links for the crew. Deleted for good, not archived.
+  resources: defineTable({
+    kind: v.union(v.literal("video"), v.literal("pdf"), v.literal("link")),
+    name: v.string(),
+    description: v.optional(v.string()),
+    topic: v.union(...RESOURCE_TOPICS.map((t) => v.literal(t))),
+    /** The video or PDF. `filesInUse` (uploads.ts) knows all three files. */
+    file: v.optional(v.id("_storage")),
+    captions: v.optional(v.id("_storage")),
+    cover: v.optional(v.id("_storage")),
+    url: v.optional(v.string()),
+    /** How long the video runs. */
+    seconds: v.optional(v.number()),
+    /** Whose music or pictures it uses. */
+    credit: v.optional(v.string()),
+    // Who sees it, besides everyone with `resources.manage`.
+    roles: v.array(roleValidator),
+    people: v.array(v.id("adminUsers")),
+    createdBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
 
   // Who Eric works for: a company, or one person paying for their own job.
   // Everything that bills or ships to them points here, so a corrected address

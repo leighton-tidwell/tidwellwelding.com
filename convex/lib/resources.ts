@@ -1,0 +1,106 @@
+import type { Role } from "./permissions";
+import { ROLE_PERMISSIONS, ROLES } from "./permissions";
+
+/**
+ * How-to videos, PDFs and links on the Resources screen. Pure: the admin's form
+ * and the server read the same rules here.
+ */
+
+export const RESOURCE_KINDS = ["video", "pdf", "link"] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+
+export const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
+  video: "Video",
+  pdf: "PDF",
+  link: "Link",
+};
+
+/** The headings on the list, in its order. */
+export const RESOURCE_TOPICS = [
+  "Time clock",
+  "Jobs and quotes",
+  "Quote requests",
+  "Billing",
+  "Jobs and billing",
+  "Other",
+] as const;
+export type ResourceTopic = (typeof RESOURCE_TOPICS)[number];
+
+/** Roles a resource can be shared with. The others look after resources, so
+ * they see every one. */
+export const SHAREABLE_ROLES: readonly Role[] = ROLES.filter(
+  (role) => !ROLE_PERMISSIONS[role].includes("resources.manage"),
+);
+
+export const RESOURCE_MAX = {
+  name: 120,
+  description: 1000,
+  credit: 300,
+  url: 2000,
+} as const;
+
+const MB = 1_000_000;
+
+/** The files a resource can have. `type` is what a browser is told a file is,
+ * whatever its upload said, so a file can't open as a web page. The video
+ * limit stays under the 100 MiB that a Convex HTTP action may send. */
+export const RESOURCE_FILES = {
+  video: {
+    type: "video/mp4",
+    max: 100 * MB,
+    accept: ".mp4,video/mp4",
+    wrong: "Choose an MP4 video.",
+  },
+  pdf: {
+    type: "application/pdf",
+    max: 25 * MB,
+    accept: ".pdf,application/pdf",
+    wrong: "Choose a PDF.",
+  },
+  captions: {
+    type: "text/vtt; charset=utf-8",
+    max: MB,
+    accept: ".vtt,text/vtt",
+    wrong: "Choose a captions file that ends in .vtt.",
+  },
+  cover: {
+    type: "image/jpeg",
+    max: 2 * MB,
+    accept: ".jpg,.jpeg,image/jpeg",
+    wrong: "Choose a JPG picture.",
+  },
+} as const;
+export type ResourceFile = keyof typeof RESOURCE_FILES;
+
+/** Why a file can't be used, or null. */
+export function fileRefusal(
+  what: ResourceFile,
+  file: { size: number; type: string },
+): string | null {
+  const rule = RESOURCE_FILES[what];
+  if (file.type.split(";")[0] !== rule.type.split(";")[0]) return rule.wrong;
+  if (file.size === 0) return "This file is empty.";
+  if (file.size > rule.max) {
+    return `This file is ${Math.ceil(file.size / MB)} MB. The limit is ${rule.max / MB} MB.`;
+  }
+  return null;
+}
+
+/** A web address as it is stored, or null when it is not a safe one to open.
+ * "example.com" is taken as https://example.com. */
+export function webAddress(text: string): string | null {
+  const typed = text.trim();
+  const full = /^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`;
+  if (!URL.canParse(full)) return null;
+  const url = new URL(full);
+  const safe =
+    url.protocol === "https:" &&
+    url.hostname.includes(".") &&
+    !url.username &&
+    !url.password;
+  return safe ? url.href : null;
+}
+
+/** Whether the name typed to delete a resource is its name. */
+export const isTypedName = (typed: string, name: string): boolean =>
+  typed.trim().toLowerCase() === name.trim().toLowerCase();

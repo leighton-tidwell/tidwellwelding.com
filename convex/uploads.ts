@@ -61,7 +61,7 @@ export const discardFiles = internalMutation({
 
 /** Which of these files, oldest first, a record points at. Read by index, so
  * the work does not grow with the records. */
-async function filesInUse(
+export async function filesInUse(
   ctx: MutationCtx,
   files: { _id: Id<"_storage">; _creationTime: number }[],
 ): Promise<Set<Id<"_storage">>> {
@@ -85,6 +85,10 @@ async function filesInUse(
         .first();
       if (row) inUse.add(_id);
     }
+  }
+  // There are few resources, so all of them are read.
+  for await (const { file, captions, cover } of ctx.db.query("resources")) {
+    for (const id of [file, captions, cover]) if (id) inUse.add(id);
   }
   return inUse;
 }

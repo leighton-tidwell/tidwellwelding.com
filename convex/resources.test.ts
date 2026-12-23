@@ -1,0 +1,317 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { person, setup, type T } from "./testing.setup";
+
+const HOUR = 3_600_000;
+
+type Person = Awaited<ReturnType<typeof person>>;
+
+let t: T;
+let hr: Person;
+let manager: Person;
+let worker: Person;
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.stubEnv("CONVEX_SITE_URL", "https://files.example.com");
+  t = setup();
+  hr = await person(t, "hr");
+  manager = await person(t, "manager");
+  worker = await person(t, "employee");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+/** An upload, with what storage writes down about it. */
+const upload = (type: string, text = "x") =>
+  t.run(async (ctx) => {
+    const id = await ctx.storage.store(new Blob([text], { type }));
+    // convex-test leaves the type out, and real storage does not.
+    // biome-ignore lint/suspicious/noExplicitAny: system tables can't be patched through the typed database
+    await (ctx.db as any).patch(id, { contentType: type });
+    return id;
+  });
+const stored = () =>
+  t.run(async (ctx) =>
+    (await ctx.db.system.query("_storage").collect()).map((f) => f._id),
+  );
+const audits = () =>
+  t.run(async (ctx) =>
+    (await ctx.db.query("auditLog").collect()).filter((row) =>
+      row.action.startsWith("resource."),
+    ),
+  );
+
+const FORM = {
+  name: "How do I clock in and out?",
+  description: "",
+  topic: "Time clock" as const,
+  credit: "",
+  roles: [],
+  people: [],
+};
+const link = (
+  form: Partial<{
+    name: string;
+    url: string;
+    roles: ("employee" | "manager" | "hr")[];
+    people: Id<"adminUsers">[];
+  }> = {},
+) =>
+  t.mutation(api.resources.create, {
+    token: hr.token,
+    kind: "link",
+    ...FORM,
+    url: "https://example.com/clock",
+    ...form,
+  });
+const video = async (form: { roles?: "employee"[] } = {}) => {
+  const files = {
+    file: await upload("video/mp4", "the video"),
+    captions: await upload("text/vtt", "WEBVTT"),
+  };
+  const id = await t.mutation(api.resources.create, {
+    token: hr.token,
+    kind: "video",
+    ...FORM,
+    ...files,
+    seconds: 56.7,
+    ...form,
+  });
+  return { id, ...files };
+};
+
+const namesFor = async ({ token }: Person) =>
+  (await t.query(api.resources.list, { token })).rows.map(({ name }) => name);
+const meSees = async ({ token }: Person) =>
+  (await t.query(api.people.me, { token }))?.seesResources;
+
+test("a person sees a resource through their role, their name, or not at all", async () => {
+  await link({ name: "For the crew", roles: ["employee"] });
+  await link({ name: "For one manager", people: [manager.id] });
+  const hidden = await link({ name: "For nobody" });
+
+  expect(await namesFor(worker)).toEqual(["For the crew"]);
+  expect(await namesFor(manager)).toEqual(["For one manager"]);
+  expect(await namesFor(hr)).toEqual([
+    "For nobody",
+    "For one manager",
+    "For the crew",
+  ]);
+
+  // Hidden reads the same as never there.
+  const get = (id: string) =>
+    t.query(api.resources.get, { token: worker.token, id });
+  expect(await get(hidden)).toBeNull();
+  expect(await get("nonsense")).toBeNull();
+});
+
+test("who a resource is shared with is told only to those who look after them", async () => {
+  const id = await link({ roles: ["employee"], people: [manager.id] });
+  const { rows } = await t.query(api.resources.list, { token: worker.token });
+  expect(rows[0]?.sharedWith).toBeNull();
+  const page = await t.query(api.resources.get, { token: worker.token, id });
+  expect(page?.manage).toBeNull();
+  const theirs = await t.query(api.resources.get, { token: hr.token, id });
+  expect(theirs?.manage?.sharedWith).toEqual({
+    roles: ["Employees"],
+    people: ["manager"],
+  });
+});
+
+test("the screen is there only for someone it has something for", async () => {
+  expect(await meSees(hr)).toBe(true);
+  expect(await meSees(worker)).toBe(false);
+  await link({ people: [worker.id] });
+  expect(await meSees(worker)).toBe(true);
+  expect(await meSees(manager)).toBe(false);
+});
+
+test("only those who look after resources can add, change or delete one", async () => {
+  const id = await link({ roles: ["employee", "manager"] });
+  for (const { token } of [worker, manager]) {
+    const refused = "You do not have access to that.";
+    const url = "https://example.com";
+    await expect(
+      t.mutation(api.resources.create, { token, kind: "link", ...FORM, url }),
+    ).rejects.toThrow(refused);
+    await expect(
+      t.mutation(api.resources.update, { token, id, seen: 0, ...FORM, url }),
+    ).rejects.toThrow(refused);
+    await expect(
+      t.mutation(api.resources.remove, { token, id, typedName: FORM.name }),
+    ).rejects.toThrow(refused);
+    await expect(t.query(api.resources.people, { token })).rejects.toThrow(
+      refused,
+    );
+    await expect(
+      t.mutation(api.resources.uploadUrl, { token }),
+    ).rejects.toThrow(refused);
+  }
+});
+
+test("people who see everything anyway are not offered to share with", async () => {
+  await person(t, "owner");
+  const offered = await t.query(api.resources.people, { token: hr.token });
+  expect(offered.map(({ role }) => role)).toEqual(["employee", "manager"]);
+});
+
+test("a link opens only over https", async () => {
+  for (const url of [
+    "javascript:alert(1)",
+    "http://example.com",
+    "https://user:pass@example.com",
+    "",
+  ]) {
+    await expect(link({ url })).rejects.toThrow("Enter a web address");
+  }
+  const id = await link({ url: "example.com/how" });
+  const page = await t.query(api.resources.get, { token: hr.token, id });
+  expect(page?.url).toBe("https://example.com/how");
+});
+
+test("a resource takes no file that is another record's, old, or of the wrong type", async () => {
+  const add = (file: Id<"_storage">) =>
+    t.mutation(api.resources.create, {
+      token: hr.token,
+      kind: "pdf",
+      ...FORM,
+      file,
+    });
+  const held = await upload("application/pdf");
+  await t.run((ctx) =>
+    ctx.db.insert("quoteRequests", {
+      requestId: "Q-26-1001",
+      name: "Dana Whitfield",
+      phone: "555-0101",
+      job: { type: "Repair", desc: "Dock rail" },
+      slot: "Morning",
+      status: "new",
+      createdAt: Date.now(),
+      files: [{ storageId: held, name: "a.pdf", contentType: "", size: 1 }],
+    }),
+  );
+  await expect(add(held)).rejects.toThrow("Choose the file again");
+  await expect(add(await upload("text/html"))).rejects.toThrow("Choose a PDF");
+  const old = await upload("application/pdf");
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  const { token } = await t
+    .mutation(api.auth.login, {
+      email: "hr@example.com",
+      password: "a-long-enough-password",
+    })
+    .then((result) =>
+      result.ok && result.token ? { token: result.token } : hr,
+    );
+  hr = { ...hr, token };
+  await expect(add(old)).rejects.toThrow("Choose the file again");
+});
+
+test("a change made over somebody else's is refused, and a replaced file is deleted", async () => {
+  const { id, file, captions } = await video();
+  const page = () => t.query(api.resources.get, { token: hr.token, id });
+  const seen = (await page())?.manage?.updatedAt ?? 0;
+  const save = (form: object) =>
+    t.mutation(api.resources.update, {
+      token: hr.token,
+      id,
+      seen,
+      ...FORM,
+      ...form,
+    });
+
+  vi.setSystemTime(Date.now() + 1000);
+  const next = await upload("video/mp4", "a better one");
+  await save({ file: next, seconds: 30 });
+  expect(await stored()).not.toContain(file);
+  expect(await stored()).toEqual(expect.arrayContaining([next, captions]));
+  expect(await page()).toMatchObject({ seconds: 30, hasCaptions: true });
+
+  await expect(save({ name: "Mine" })).rejects.toThrow(
+    "Someone else has just changed this resource",
+  );
+});
+
+test("deleting takes the name, removes the files, and says who did it", async () => {
+  const { id, file, captions } = await video({ roles: ["employee"] });
+  const remove = (typedName: string) =>
+    t.mutation(api.resources.remove, { token: hr.token, id, typedName });
+
+  await expect(remove("How do I clock in")).rejects.toThrow("Not deleted");
+  expect(await stored()).toEqual([file, captions]);
+
+  await remove(" how do i CLOCK in and out? ");
+  expect(await stored()).toEqual([]);
+  expect(await t.query(api.resources.get, { token: hr.token, id })).toBeNull();
+  expect((await audits()).at(-1)).toMatchObject({
+    actorId: hr.id,
+    action: "resource.deleted",
+    recordId: id,
+    before: { name: FORM.name, roles: ["employee"] },
+  });
+});
+
+/** Opens a file's address as a browser does. */
+async function open(who: Person, path: string, headers = {}) {
+  const { pass, site } = await t.mutation(api.resources.openFiles, {
+    token: who.token,
+  });
+  expect(site).toBe("https://files.example.com");
+  return await t.fetch(`/resources/${path}?pass=${pass}`, { headers });
+}
+
+test("a file opens only for someone who can see its resource", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    asked.push(new Headers(init.headers).get("Range") ?? "all");
+    return new Response("the", {
+      status: 206,
+      headers: {
+        "Content-Type": "text/html",
+        "Content-Range": "bytes 0-2/9",
+        "Content-Length": "3",
+      },
+    });
+  });
+  const { id } = await video({ roles: ["employee"] });
+
+  const seen = await open(worker, `${id}/file`, { Range: "bytes=0-2" });
+  expect(seen.status).toBe(206);
+  expect(await seen.text()).toBe("the");
+  expect(seen.headers.get("Content-Range")).toBe("bytes 0-2/9");
+  // Never what the upload called itself.
+  expect(seen.headers.get("Content-Type")).toBe("video/mp4");
+  expect(asked).toEqual(["bytes=0-2"]);
+
+  for (const path of [`${id}/file`, "nonsense/file"]) {
+    expect((await open(manager, path)).status).toBe(404);
+  }
+  expect((await open(worker, `${id}/cover`)).status).toBe(404);
+  expect((await t.fetch(`/resources/${id}/file?pass=guess`)).status).toBe(404);
+  expect((await t.fetch(`/resources/${id}/file`)).status).toBe(404);
+  expect(asked).toHaveLength(1);
+});
+
+test("a file's address stops working after an hour, and when its person signs out", async () => {
+  vi.stubGlobal("fetch", async () => new Response("the video"));
+  const { id } = await video({ roles: ["employee"] });
+  const passOf = async () =>
+    (await t.mutation(api.resources.openFiles, { token: worker.token })).pass;
+  const status = async (pass: string) =>
+    (await t.fetch(`/resources/${id}/file?pass=${pass}`)).status;
+
+  const first = await passOf();
+  expect(await status(first)).toBe(200);
+  vi.setSystemTime(Date.now() + HOUR + 1000);
+  expect(await status(first)).toBe(404);
+
+  const second = await passOf();
+  expect(second).not.toBe(first);
+  expect(await status(second)).toBe(200);
+  await t.mutation(api.auth.logout, { token: worker.token });
+  expect(await status(second)).toBe(404);
+});

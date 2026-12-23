@@ -39,6 +39,7 @@ import {
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { hasResources } from "./resources";
 
 /**
  * People: accounts, roles, supervisors and per-user overrides. Every change
@@ -146,6 +147,8 @@ export const me = query({
       name: access.user.name ?? null,
       role: access.role,
       permissions: [...access.permissions].sort(),
+      /** Whether the Resources screen has anything for them. */
+      seesResources: await hasResources(ctx, access),
     };
   },
 });
