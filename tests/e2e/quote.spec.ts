@@ -59,6 +59,14 @@ test("quote happy path: job → contact → estimate → slot → confirmation",
     page.getByText(/An AI drafted these numbers from your description/),
   ).toBeVisible();
 
+  // A 320px phone reads this step without scrolling sideways.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  if (size) await page.setViewportSize(size);
+
   // ---- Pick a callback slot and submit ---------------------------------
   const slot = page.locator(".qf-slot").first();
   await slot.click();
@@ -89,9 +97,7 @@ test("quote happy path: job → contact → estimate → slot → confirmation",
     })
     .toEqual([true]);
   await expect(
-    page.getByText(
-      "A copy went to eric@tidwellwelding.com. Check your email for the recap.",
-    ),
+    page.getByText("A copy went to eric@tidwellwelding.com.", { exact: true }),
   ).toBeVisible();
   // The admin console is not publicly linked; the secondary CTA
   // points at the job log instead.

@@ -1,8 +1,17 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Input } from "@/components/ds";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Input, ReadOnlyField, ReadOnlyFields } from "@/components/ds";
+import { fromDateInputValue } from "@/lib/invoice-dates";
 import { MAX_DAY, MIN_DAY } from "../../../convex/lib/dates";
+import { formatDay } from "./figures";
 
 /**
  * A browser hands back "" for a date that is half typed ("03/__/2027"), the
@@ -29,16 +38,27 @@ export type DateCheck = {
  */
 export function useDateGate() {
   const [attempt, setAttempt] = useState(0);
+  const firstWrong = useRef<string | null>(null);
+  // The problem is drawn by now, and it is under the box: a focus alone would
+  // leave it behind the bar at the bottom of a phone.
+  useEffect(() => {
+    if (attempt === 0 || !firstWrong.current) return;
+    const box = document.getElementById(firstWrong.current);
+    (box?.closest(".tsws-field") ?? box)?.scrollIntoView({ block: "nearest" });
+  }, [attempt]);
   const ready = useCallback((boxes: DateCheck[]) => {
     const first = boxes.find(
       (box) => box.problem !== null || isUnfinished(box.id),
     );
     if (!first) return true;
+    firstWrong.current = first.id;
     setAttempt((n) => n + 1);
     document.getElementById(first.id)?.focus();
     return false;
   }, []);
-  return { attempt, ready };
+  /** For a form that stays open, empty, after it saved. */
+  const reset = useCallback(() => setAttempt(0), []);
+  return { attempt, ready, reset };
 }
 
 export type DateFieldProps = {
@@ -53,6 +73,8 @@ export type DateFieldProps = {
    * problem, so the problem shows without waiting for the box to be left. */
   reveal?: number;
   hint?: ReactNode;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   /** A date and a time ("datetime-local") instead of a date alone. */
   withTime?: boolean;
   /** Earliest and latest the picker offers. Defaults to the app's year range. */
@@ -77,6 +99,7 @@ export default function DateField({
   problem,
   reveal = 0,
   hint,
+  describedBy,
   withTime = false,
   min,
   max,
@@ -90,6 +113,11 @@ export default function DateField({
     if (reveal > 0) setUnfinished(isUnfinished(id));
   }, [reveal, id]);
 
+  const day = withTime ? null : fromDateInputValue(value);
+  if (useContext(ReadOnlyFields) && day !== null) {
+    return <ReadOnlyField label={label}>{formatDay(day)}</ReadOnlyField>;
+  }
+
   const shown = unfinished
     ? withTime
       ? "Enter a full date and time."
@@ -99,6 +127,7 @@ export default function DateField({
   return (
     <Input
       id={id}
+      describedBy={describedBy}
       label={label}
       type={withTime ? "datetime-local" : "date"}
       value={value}

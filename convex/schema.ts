@@ -1,15 +1,17 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
-import { lineItemValidator } from "./lib/lineItems";
+import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
-import { punchLocationValidator } from "./lib/punchLocation";
+import { storedPunchLocationValidator } from "./lib/punchLocation";
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
   // quote is a `shopQuotes` row.
   quoteRequests: defineTable({
+    ...archiveFields,
     requestId: v.string(),
     name: v.string(),
     company: v.optional(v.string()),
@@ -219,12 +221,16 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Every change to a person, role, override or supervisor. Append-only.
+  // Every change to a person, role, override or supervisor, and every record
+  // archived, restored or given another invoice status. Append-only.
   auditLog: defineTable({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
+    /** The person it was done to. */
     targetId: v.optional(v.id("adminUsers")),
+    /** The job, quote, invoice, slip or request it was done to. */
+    recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
     at: v.number(),
@@ -295,6 +301,7 @@ export default defineSchema({
   // a job, and every job belongs to a customer. Who may see one is decided in
   // convex/lib/access.ts.
   jobs: defineTable({
+    ...archiveFields,
     // TSWS-J-MMDDYY, dated the day the job was opened.
     number: v.string(),
     customerId: v.id("customers"),
@@ -338,6 +345,7 @@ export default defineSchema({
   // and totals are always recomputed from the line items server-side; a
   // client-supplied total is never trusted.
   shopQuotes: defineTable({
+    ...archiveFields,
     // TSWS-Q-MMDDYY, then -2 for the second that day.
     number: v.string(),
     // "Expired" is read off validUntil, never stored.
@@ -362,10 +370,12 @@ export default defineSchema({
     .index("by_job", ["jobId", "createdAt"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_request", ["requestId"])
+    .index("by_pdf", ["pdfStorageId"])
     .index("by_createdAt", ["createdAt"]),
 
   // A bill. Same money rules as a quote.
   invoices: defineTable({
+    ...archiveFields,
     number: v.string(),
     status: v.union(
       v.literal("draft"),
@@ -376,6 +386,11 @@ export default defineSchema({
     customerId: v.id("customers"),
     /** The quote this bills, when it was made from one. */
     shopQuoteId: v.optional(v.id("shopQuotes")),
+    /** The packing slips whose goods this bills (lib/archive.ts). */
+    packingSlipIds: v.optional(v.array(v.id("packingSlips"))),
+    /** The packing slip this was made to bill. Slips made from this invoice
+     * are only in packingSlipIds. */
+    fromPackingSlipId: v.optional(v.id("packingSlips")),
     // Optional: an invoice can be raised with no job behind it.
     jobId: v.optional(v.id("jobs")),
     /** The customer's purchase order number, if they gave one. */
@@ -387,8 +402,7 @@ export default defineSchema({
     taxRateBasisPoints: v.number(),
     paymentsCents: v.number(),
     notes: v.optional(v.string()),
-    /** Last generated PDF. Replaced on every regeneration so downloads never
-     * serve a stale file and old blobs do not accumulate. */
+    /** A PDF from before they stopped being stored. Nothing sets it now. */
     pdfStorageId: v.optional(v.id("_storage")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -398,10 +412,12 @@ export default defineSchema({
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_shop_quote", ["shopQuoteId"])
     .index("by_job", ["jobId"])
+    .index("by_pdf", ["pdfStorageId"])
     .index("by_createdAt", ["createdAt"]),
 
   // Goes in the box with a delivery: what shipped, no prices.
   packingSlips: defineTable({
+    ...archiveFields,
     number: v.string(),
     customerId: v.id("customers"),
     // The invoice for this shipment, whichever of the two came first.
@@ -417,14 +433,7 @@ export default defineSchema({
     shippedVia: v.optional(v.string()),
     tracking: v.optional(v.string()),
     packages: v.optional(v.string()),
-    lineItems: v.array(
-      v.object({
-        partNumber: v.string(),
-        description: v.string(),
-        qty: v.number(),
-        unit: v.string(),
-      }),
-    ),
+    lineItems: v.array(slipLineValidator),
     notes: v.optional(v.string()),
     pdfStorageId: v.optional(v.id("_storage")),
     createdAt: v.number(),
@@ -433,6 +442,7 @@ export default defineSchema({
     .index("by_number", ["number"])
     .index("by_invoice", ["invoiceId"])
     .index("by_job", ["jobId"])
+    .index("by_pdf", ["pdfStorageId"])
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 
@@ -445,9 +455,9 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     // Where the device was at each punch, or why that is unknown. Captured at
     // the two punches only: a browser cannot follow a locked phone all day.
-    // Optional for shifts recorded by the seed.
-    clockInLocation: v.optional(punchLocationValidator),
-    clockOutLocation: v.optional(punchLocationValidator),
+    // Optional for shifts recorded by the seed or added by hand.
+    clockInLocation: v.optional(storedPunchLocationValidator),
+    clockOutLocation: v.optional(storedPunchLocationValidator),
   })
     .index("by_user_open", ["userId", "endedAt"])
     .index("by_user_start", ["userId", "startedAt"]),
@@ -489,8 +499,8 @@ export default defineSchema({
           v.union(v.literal("shop"), v.literal("job"), v.literal("break")),
         ),
         jobId: v.optional(v.id("jobs")),
-        clockInLocation: v.optional(punchLocationValidator),
-        clockOutLocation: v.optional(punchLocationValidator),
+        clockInLocation: v.optional(storedPunchLocationValidator),
+        clockOutLocation: v.optional(storedPunchLocationValidator),
       }),
     ),
     after: v.optional(

@@ -1,0 +1,785 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import AdminConsole from "./admin-console";
+import { startSession, trackPunch } from "./unsaved-changes";
+
+/** What the server answers, and what it was asked to change. */
+const server = vi.hoisted(() => ({
+  me: null as unknown,
+  /** Answers for the time clock, by query name. */
+  answers: {} as Record<string, unknown>,
+  calls: [] as { name: string; args: unknown }[],
+  failure: null as Error | null,
+  never: false,
+  /** Holds every change back until it settles. */
+  wait: null as Promise<void> | null,
+  /** What a change returns. */
+  result: null as unknown,
+  /** How many changes are on their way. */
+  sending: 0,
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (fn: FunctionReference<"query">) =>
+    server.answers[getFunctionName(fn)] ?? server.me,
+  useAction: () => async () => null,
+  useMutation: (fn: FunctionReference<"mutation">) => async (args: unknown) => {
+    server.calls.push({ name: getFunctionName(fn), args });
+    if (server.failure) throw server.failure;
+    if (server.never) return new Promise(() => {});
+    await server.wait;
+    return server.result;
+  },
+  useConvexConnectionState: () => ({ inflightMutations: server.sending }),
+}));
+
+const signedInAs = (token: string) =>
+  window.sessionStorage.setItem("tsws_admin_session", token);
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/admin");
+  // No permissions, so no section opens and only the shell is on screen.
+  server.me = { id: "eli", role: "employee", permissions: [] };
+  server.calls = [];
+  server.failure = null;
+  server.never = false;
+  server.wait = null;
+  server.result = null;
+  server.sending = 0;
+  server.answers = {};
+  signedInAs("the-token");
+});
+
+afterEach(() => {
+  cleanup();
+  // Forgets a punch or question the test left open, as a new sign-in does.
+  startSession();
+  window.sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("Back from a person returns to the list of people", async () => {
+  server.me = { id: "me", role: "owner", permissions: ["users.read"] };
+  server.answers = {
+    "people:list": [
+      {
+        id: "eli",
+        email: "eli@example.com",
+        role: "employee",
+        name: "Eli Park",
+        title: null,
+        status: "active",
+        supervisorId: null,
+        linkExpiresAt: null,
+        overrides: [],
+      },
+    ],
+  };
+  render(<AdminConsole />);
+  fireEvent.click(screen.getByRole("link", { name: "People" }));
+  fireEvent.click(await screen.findByRole("link", { name: /Eli Park/ }));
+  expect(await screen.findByRole("heading", { name: "Eli Park" })).toBeTruthy();
+
+  window.history.back();
+  expect(await screen.findByRole("heading", { name: "People" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Eli Park/ })).toBeTruthy();
+});
+
+describe("opening a link", () => {
+  const QUOTE = {
+    _creationTime: Date.UTC(2027, 0, 8),
+    customerName: "Example Mill",
+    issuedAt: Date.UTC(2027, 0, 8),
+    validUntil: Date.UTC(2027, 0, 15),
+    status: "draft",
+    standing: "draft",
+    jobTitle: null,
+    totals: { totalCents: 0 },
+    archived: false,
+  };
+  const address = () =>
+    Object.fromEntries(new URLSearchParams(location.search));
+  beforeEach(() => {
+    server.me = {
+      id: "me",
+      role: "owner",
+      permissions: ["financials.read", "users.read"],
+    };
+    server.answers = {
+      "people:list": [],
+      "customers:list": [],
+      "invoices:list": [],
+      "shopQuotes:list": [
+        { ...QUOTE, _id: "q1", number: "TSWS-Q-1" },
+        { ...QUOTE, _id: "q2", number: "TSWS-Q-2", archived: true },
+      ],
+    };
+  });
+
+  test("shows its screen and filter after signing in", async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/admin?screen=quotes&show=archived");
+    server.result = { ok: true, token: "the-token" };
+    render(<AdminConsole />);
+    await userEvent.type(screen.getByLabelText("Email"), "ana@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "a long password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("link", { name: /TSWS-Q-2/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+  });
+
+  test("to a screen this account may not see opens its own first screen", () => {
+    server.me = {
+      id: "me",
+      role: "manager",
+      permissions: ["users.read", "time.own"],
+    };
+    window.history.replaceState(null, "", "/admin?screen=quote&id=q1");
+    render(<AdminConsole />);
+    expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
+    expect(address()).toEqual({ screen: "people" });
+    // Without a word it would look as if the link was wrong.
+    const why = () => screen.queryByText(/^Your account can't open that page/);
+    expect(why()).toHaveRole("status");
+    fireEvent.click(screen.getByRole("link", { name: "Time" }));
+    expect(why()).toBeNull();
+  });
+
+  test.each([
+    ["screen=quotes&id=q1&show=nope", { screen: "quotes" }],
+    ["screen=people&id=nobody", { screen: "people" }],
+  ])(
+    "what its screen does not use goes from the address: %s",
+    async (search, left) => {
+      window.history.replaceState(null, "", `/admin?${search}`);
+      render(<AdminConsole />);
+      await waitFor(() => expect(address()).toEqual(left));
+    },
+  );
+
+  test("a filter goes in the address, without another step for Back", async () => {
+    window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");
+    render(<AdminConsole />);
+    const steps = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
+    expect(address()).toEqual({
+      key: "abc",
+      screen: "quotes",
+      show: "archived",
+    });
+    expect(window.history.length).toBe(steps);
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    expect(address()).toEqual({ key: "abc", screen: "quotes" });
+  });
+
+  test("a click with a key held is left to the browser, for a new tab", () => {
+    window.history.replaceState(null, "", "/admin?screen=quotes");
+    render(<AdminConsole />);
+    const link = screen.getByRole("link", { name: "People" });
+    const click = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      metaKey: true,
+    });
+    // jsdom cannot open the tab itself; this only stops it from trying.
+    window.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    act(() => void link.dispatchEvent(click));
+    expect(address()).toEqual({ screen: "quotes" });
+  });
+});
+
+test("a change still on its way after two seconds says so on any screen", async () => {
+  server.sending = 1;
+  render(<AdminConsole />);
+  expect(screen.queryByText(/^Not saved yet/)).toBeNull();
+  expect(
+    await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 }),
+  ).toBeTruthy();
+});
+
+test("a waiting punch does not hide that notice away from the time clock", async () => {
+  server.sending = 1;
+  void trackPunch(() => new Promise(() => {}));
+  render(<AdminConsole />);
+  expect(
+    await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 }),
+  ).toBeTruthy();
+});
+
+test("says so once nothing waits any more, and stops at the next change", async () => {
+  server.sending = 1;
+  const { rerender } = render(<AdminConsole />);
+  await screen.findByText(/^Not saved yet/, undefined, { timeout: 3_000 });
+  server.sending = 0;
+  rerender(<AdminConsole />);
+  expect(await screen.findByText(/^Nothing is waiting/)).toBeTruthy();
+  server.sending = 1;
+  rerender(<AdminConsole />);
+  expect(screen.queryByText(/^Nothing is waiting/)).toBeNull();
+});
+
+test("Escape on a question over the phone menu leaves the menu open", async () => {
+  // Never saves, so Sign out has something to ask about.
+  server.never = true;
+  render(<AdminConsole />);
+  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(menu);
+  void trackPunch(() => new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  const question = await screen.findByRole<HTMLDialogElement>("alertdialog");
+
+  // A browser sends the page the key, then closes the dialog.
+  fireEvent.keyDown(question, { key: "Escape" });
+  act(() => question.close());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(menu).toHaveAttribute("aria-expanded", "true");
+  await userEvent.keyboard("{Escape}");
+  expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+describe("signing out", () => {
+  test("ends the session on the server, not only in this tab", async () => {
+    render(<AdminConsole />);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(server.calls).toEqual([
+      { name: "auth:logout", args: { token: "the-token" } },
+    ]);
+    // The button that had the focus is gone.
+    expect(screen.getByRole("heading", { name: "Shop admin" })).toHaveFocus();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  test("still leaves the console when the server cannot be reached", async () => {
+    server.failure = new Error("offline");
+    render(<AdminConsole />);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(server.calls).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  test("does not wait for a server that never answers", async () => {
+    server.never = true;
+    render(<AdminConsole />);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(server.calls).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  describe("with a clock out on its way", () => {
+    let locationFails = () => {};
+    beforeEach(() => {
+      server.me = {
+        id: "eli",
+        role: "employee",
+        permissions: ["time.own", "jobs.read.assigned"],
+      };
+      const since = Date.now() - 3_600_000;
+      server.answers = {
+        "jobs:list": [],
+        "timeClock:myJobs": [],
+        "timeClock:myDay": {
+          open: { kind: "shop", job: null, since, shiftStartedAt: since },
+          resume: null,
+          longOpenShift: false,
+          todayWorkedMinutes: 60,
+          todayBreakMinutes: 0,
+          weekWorkedMinutes: 60,
+        },
+      };
+      vi.stubGlobal("navigator", {
+        ...window.navigator,
+        geolocation: {
+          getCurrentPosition: (_ok: unknown, failed: (e: object) => void) => {
+            locationFails = () => failed({ code: 3, TIMEOUT: 3 });
+          },
+        },
+      });
+    });
+
+    const press = (name: string) =>
+      fireEvent.click(
+        screen.queryByRole("link", { name }) ??
+          screen.getByRole("button", { name }),
+      );
+    const clockOutButton = () =>
+      screen.getByRole("button", { name: "Clock out" });
+    /** A button keeps the focus while its punch is saved, so it is not off. */
+    const waits = (button: HTMLElement) =>
+      button.getAttribute("aria-busy") === "true";
+    const closingTheTabAsks = () =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const called = () => server.calls.map((call) => call.name);
+
+    test("sends it at once and adds the location when it comes", async () => {
+      server.result = "shift-1";
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      expect(server.calls).toEqual([
+        { name: "timeClock:clockOut", args: { token: "the-token" } },
+      ]);
+
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
+      locationFails();
+      await waitFor(() => expect(server.calls).toHaveLength(2));
+      expect(server.calls[1]).toEqual({
+        name: "timeClock:addPunchLocation",
+        args: {
+          token: "the-token",
+          shiftId: "shift-1",
+          punch: "out",
+          location: { ok: false, reason: "Location timed out" },
+        },
+      });
+    });
+
+    const question = () => screen.queryByRole("alertdialog");
+    /** Leaves with the punch or location still on its way. */
+    const leaveAnyway = () => {
+      press("Sign out");
+      press("Sign out anyway");
+      expect(question()).toBeNull();
+    };
+    const nextSignsIn = async () => {
+      const before = server.result;
+      server.result = { ok: true, token: "next-token" };
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "ana@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "a long password" },
+      });
+      press("Sign in");
+      await waitFor(() =>
+        expect(screen.getByRole("link", { name: "Time" })).toBeTruthy(),
+      );
+      server.result = before;
+    };
+    /** Holds the next changes back until what it returns is called. */
+    const holdChanges = () => {
+      const settle = { ok: () => {}, fail: (_: Error) => {} };
+      server.wait = new Promise<void>((resolve, reject) => {
+        settle.ok = resolve;
+        settle.fail = reject;
+      });
+      return settle;
+    };
+    /** Lets a change that just settled be counted off. */
+    const settled = () => act(() => new Promise((r) => setTimeout(r)));
+
+    test("clocking in sends its location as the clock in's", async () => {
+      server.result = "shift-1";
+      server.answers["timeClock:myDay"] = {
+        ...(server.answers["timeClock:myDay"] as object),
+        open: null,
+      };
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock in");
+      await waitFor(() =>
+        expect(waits(screen.getByRole("button", { name: "Clock in" }))).toBe(
+          false,
+        ),
+      );
+      locationFails();
+      await waitFor(() => expect(server.calls).toHaveLength(2));
+      expect(server.calls[1]).toMatchObject({
+        name: "timeClock:addPunchLocation",
+        args: { shiftId: "shift-1", punch: "in" },
+      });
+    });
+
+    test("the next person on the tab does not wait for the last one's punch", async () => {
+      server.never = true;
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      leaveAnyway();
+
+      server.never = false;
+      await nextSignsIn();
+      press("Time");
+      expect(waits(clockOutButton())).toBe(false);
+      expect(closingTheTabAsks()).toBe(false);
+      press("Sign out");
+      expect(question()).toBeNull();
+    });
+
+    test("Sign out asks before leaving a location behind, closing the tab doesn't", async () => {
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
+      expect(closingTheTabAsks()).toBe(false);
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/^Your time is saved/);
+      press("Stay signed in");
+      expect(called()).not.toContain("auth:logout");
+
+      locationFails();
+      await waitFor(() =>
+        expect(called()).toContain("timeClock:addPunchLocation"),
+      );
+      // Lets the finished call be counted off.
+      await new Promise((resolve) => setTimeout(resolve));
+      press("Sign out");
+      expect(question()).toBeNull();
+      expect(called()).toContain("auth:logout");
+    });
+
+    test("asks from any screen until it is saved, and can't be tapped again", async () => {
+      let arrive = () => {};
+      server.wait = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      press("Jobs");
+      expect(question()).toBeNull();
+      expect(closingTheTabAsks()).toBe(true);
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      press("Stay signed in");
+      expect(called()).toEqual(["timeClock:clockOut"]);
+
+      press("Time");
+      expect(waits(clockOutButton())).toBe(true);
+      press("Clock out");
+      expect(called()).toEqual(["timeClock:clockOut"]);
+      expect(
+        await screen.findByText(/^Not saved yet/, undefined, {
+          timeout: 3_000,
+        }),
+      ).toBeTruthy();
+
+      arrive();
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
+      expect(screen.queryByText(/^Not saved yet/)).toBeNull();
+      expect(closingTheTabAsks()).toBe(false);
+      locationFails();
+    });
+
+    test("another change that waits is not hidden on the time clock", async () => {
+      server.result = "shift-1";
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      await waitFor(() => expect(waits(clockOutButton())).toBe(false));
+      // The phone is still finding itself, so the one on its way is not that.
+      server.sending = 1;
+      press("Jobs");
+      press("Time");
+      expect(
+        await screen.findByText(/^Not saved yet/, undefined, {
+          timeout: 3_000,
+        }),
+      ).toBeTruthy();
+
+      // Now the location waits, and nothing else.
+      server.never = true;
+      locationFails();
+      await waitFor(() =>
+        expect(screen.queryByText(/^Not saved yet/)).toBeNull(),
+      );
+    });
+
+    test("says so when it fails after its screen has closed", async () => {
+      server.failure = new Error("offline");
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      press("Jobs");
+      expect(await screen.findByRole("alertdialog")).toHaveAccessibleName(
+        /not saved/,
+      );
+      press("OK");
+      expect(question()).toBeNull();
+      expect(called()).toEqual(["timeClock:clockOut"]);
+    });
+
+    test("a punch that fails while Sign out asks about it says so instead", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Jobs");
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      punch.fail(new Error("offline"));
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        "Your time clock change was not saved. Open Time and try again.",
+      );
+      expect(screen.queryByRole("button", { name: /Sign out anyway/ })).toBe(
+        null,
+      );
+      press("OK");
+      expect(called()).not.toContain("auth:logout");
+    });
+
+    test("a punch that fails with Sign out asked about on Time says to try again", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Sign out");
+      punch.fail(new Error("offline"));
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        "Your time clock change was not saved. Try again.",
+      );
+      press("OK");
+    });
+
+    test("a session that ends by itself drops the question it left open", async () => {
+      const { rerender } = render(<AdminConsole />);
+      holdChanges();
+      press("Time");
+      press("Clock out");
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      server.me = null;
+      rerender(<AdminConsole />);
+      await waitFor(() =>
+        expect(
+          screen.getByRole("heading", { name: "Shop admin" }),
+        ).toHaveFocus(),
+      );
+      expect(question()).toBeNull();
+    });
+
+    test("a second press while a punch is saved says to wait", async () => {
+      render(<AdminConsole />);
+      holdChanges();
+      press("Time");
+      press("Clock out");
+      expect(screen.queryByText(/Your last change is still/)).toBeNull();
+      press("Clock out");
+      expect(
+        screen.getByText(
+          "Your last change is still being saved. Try again after that.",
+        ),
+      ).toBeTruthy();
+    });
+
+    test("picking a job switches nothing until Switch is pressed", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      render(<AdminConsole />);
+      press("Time");
+      press("Switch");
+      const pick = screen.getByLabelText("Switch to");
+      expect(pick).toHaveAccessibleDescription(
+        "You are on that now. Pick another one to switch.",
+      );
+      fireEvent.change(pick, { target: { value: "gate" } });
+      expect(called()).toEqual([]);
+      press("Switch");
+      expect(server.calls).toEqual([
+        {
+          name: "timeClock:switchTo",
+          args: { token: "the-token", kind: "job", jobId: "gate" },
+        },
+      ]);
+      await settled();
+    });
+
+    test("a punch takes away the word that you are on that already", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      render(<AdminConsole />);
+      press("Time");
+      press("Switch");
+      press("Start break");
+      await settled();
+      expect(
+        screen.getByLabelText("Switch to"),
+      ).not.toHaveAccessibleDescription(/You are on that now/);
+    });
+
+    test("a shift that began on another day says which day", () => {
+      const since = Date.now() - 86_400_000;
+      server.answers["timeClock:myDay"] = {
+        ...(server.answers["timeClock:myDay"] as object),
+        open: { kind: "shop", job: null, since, shiftStartedAt: since },
+      };
+      render(<AdminConsole />);
+      press("Time");
+      const day = new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        timeZone: "America/Chicago",
+      }).format(since);
+      expect(screen.getByText(/^Clocked in since/)).toHaveTextContent(day);
+    });
+
+    test("a job picked while a punch is being saved stays picked", async () => {
+      server.answers["timeClock:myJobs"] = [
+        { _id: "gate", number: "TSWS-J-1", title: "Gate" },
+      ];
+      const punch = holdChanges();
+      render(<AdminConsole />);
+      press("Time");
+      press("Start break");
+      fireEvent.change(screen.getByLabelText("Switch to"), {
+        target: { value: "gate" },
+      });
+      punch.ok();
+      await settled();
+      expect(screen.getByLabelText("Switch to")).toHaveValue("gate");
+    });
+
+    test("no location is sent for a punch that is saved after signing out", async () => {
+      const punch = holdChanges();
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      leaveAnyway();
+      punch.ok();
+      locationFails();
+      await settled();
+      expect(called()).toContain("timeClock:clockOut");
+      expect(called()).not.toContain("timeClock:addPunchLocation");
+    });
+
+    test("a punch that changes the buttons moves the focus to what it did", async () => {
+      const { rerender } = render(<AdminConsole />);
+      press("Time");
+      const day = server.answers["timeClock:myDay"] as { open: object };
+      clockOutButton().focus();
+      press("Clock out");
+      server.answers["timeClock:myDay"] = { ...day, open: null };
+      await settled();
+      rerender(<AdminConsole />);
+      await waitFor(() =>
+        expect(screen.getByText(/not clocked in/i)).toHaveFocus(),
+      );
+    });
+
+    test("a location that takes a while says so", async () => {
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      expect(
+        await screen.findByText("Adding your location.", undefined, {
+          timeout: 3_000,
+        }),
+      ).toBeTruthy();
+      locationFails();
+      await settled();
+      expect(screen.queryByText("Adding your location.")).toBeNull();
+    });
+
+    test("the last one's punch ending does not stop Sign out asking about the next one's", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+      holdChanges();
+      press("Time");
+      press("Clock out");
+
+      first.ok();
+      await settled();
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/still being saved/);
+    });
+
+    test("the last one's failed punch is not told to the next one", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+
+      first.fail(new Error("offline"));
+      await settled();
+      expect(question()).toBeNull();
+    });
+
+    test("the last one's punch saved after they left does not hold up the next one", async () => {
+      render(<AdminConsole />);
+      const first = holdChanges();
+      press("Time");
+      press("Clock out");
+      server.wait = null;
+      leaveAnyway();
+      await nextSignsIn();
+
+      // Its location is still on its way when the next one leaves.
+      first.ok();
+      await settled();
+      press("Sign out");
+      expect(question()).toBeNull();
+    });
+
+    test("a punch saved long after the tap reads the location again", async () => {
+      render(<AdminConsole />);
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      const atTap = locationFails;
+      const later = Date.now() + 5 * 60_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      punch.ok();
+      await settled();
+      expect(locationFails).not.toBe(atTap);
+
+      // Where the phone was at the tap is not sent, only where it is now.
+      atTap();
+      await settled();
+      expect(called()).not.toContain("timeClock:addPunchLocation");
+      locationFails();
+      await settled();
+      expect(called()).toContain("timeClock:addPunchLocation");
+    });
+
+    test("the next one is not asked about the last one's location", async () => {
+      render(<AdminConsole />);
+      press("Time");
+      press("Clock out");
+      await settled();
+      const lastOnes = locationFails;
+      leaveAnyway();
+      await nextSignsIn();
+      press("Time");
+      press("Clock out");
+      await settled();
+
+      // The last one's ending must not count the next one's off either.
+      lastOnes();
+      await settled();
+      press("Sign out");
+      expect(question()).toHaveAccessibleName(/^Your time is saved/);
+      press("Stay signed in");
+      locationFails();
+      await settled();
+      press("Sign out");
+      expect(question()).toBeNull();
+    });
+  });
+});

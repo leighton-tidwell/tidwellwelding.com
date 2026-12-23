@@ -24,6 +24,7 @@ import { buildCallbackIcs } from "./ics";
 import { assertSessionId, limitQuoteSubmit } from "./rateLimits";
 import { verifyTurnstile } from "./turnstile";
 import {
+  isSafeType,
   MAX_UPLOAD_FILES,
   rejectCompetitorFile,
   rejectFile,
@@ -436,8 +437,9 @@ async function runSubmit(
         break;
       }
       const file = { name, type: meta.contentType, size: meta.size };
-      problem =
-        upload.kind === "competitor"
+      problem = !isSafeType(meta.contentType)
+        ? `${name} is not a file type we can take. If it should be, reload the page and add it again.`
+        : upload.kind === "competitor"
           ? rejectCompetitorFile(file)
           : rejectFile(args.job.type, file);
       files.push({

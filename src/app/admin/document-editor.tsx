@@ -1,32 +1,60 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
-import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
+import { withIds } from "../../../convex/lib/mergeLines";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
+import {
+  ClosedNotice,
+  HIDDEN_EDITS,
+  RecordForms,
+  RecordHeader,
+  useReopened,
+} from "./archive";
+import { SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
+import {
+  changeLines,
+  type EditedLines,
+  linesAfterSave,
+  shownLines,
+  useFreshLines,
+} from "./edited-lines";
 import LineItemEditor, {
   type EditorLine,
   emptyLine,
   isBlankLine,
+  isUncounted,
   lineProblem,
+  toSavedLines,
 } from "./line-item-editor";
+import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
-import { Money, PageHeader, TitleBlock } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
-import { useWork } from "./use-work";
+import { newLineId } from "./removed-lines";
+import { Dotted, Email, Money, TitleBlock } from "./shell";
+import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { useClashes, useStaleEdits, without } from "./use-boxes";
+import { buttonState, useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
 
 /** What the form reads off a quote or an invoice. */
 export type PricedDocument = {
   number: string;
+  archivedAt?: number;
   lineItems: SavedLine[];
   customerPo?: string;
   notes?: string;
@@ -47,13 +75,27 @@ type Recipient = {
   phone?: string;
 };
 
-/** The fields a save sends. `date` is there only when it was changed. */
+/** The fields a save sends: those that were changed. Sending the others too
+ * could put back what somebody else has changed since. */
 export type DocumentPatch = {
-  lineItems: SavedLine[];
-  customerPo: string;
+  lineItems?: SavedLine[];
+  linesWere?: SavedLine[];
+  customerPo?: string;
   notes?: string;
   date?: number;
+  /** What the boxes sent said when they were last drawn. */
+  were?: { customerPo?: string; notes?: string; date?: number };
 };
+
+/** What was typed and is not saved yet. A box left alone, or typed back to what
+ * is stored, is not in it. */
+type Edits = {
+  lines?: EditedLines<EditorLine>;
+  po?: string;
+  notes?: string;
+  day?: string;
+};
+const NO_EDITS: Edits = {};
 
 type Cells = Parameters<typeof TitleBlock>[0]["cells"];
 
@@ -66,6 +108,8 @@ export default function DocumentEditor({
   token,
   doc,
   noun,
+  record,
+  canArchive,
   back,
   cells,
   origin,
@@ -83,9 +127,11 @@ export default function DocumentEditor({
   token: string;
   doc: PricedDocument;
   noun: "quote" | "invoice";
-  back: { label: string; onClick: () => void };
+  record: ComponentProps<typeof RecordHeader>["record"];
+  canArchive: boolean;
+  back: { label: string; to: View; onOpen: () => void };
   /** The strip under the title. The PO and job cells are added here. */
-  cells: { before: Cells; after: Cells };
+  cells: Cells;
   /** Where it came from: a website request, a quote. */
   origin?: ReactNode;
   date: {
@@ -97,12 +143,16 @@ export default function DocumentEditor({
   };
   status: {
     value: string;
+    /** How it reads beside the title, such as "overdue" for a sent invoice. */
+    mark: ReactNode;
     options: { value: string; label: string }[];
+    /** What the saved status means for the rest of the screen. */
+    hint?: string;
     set: (value: string) => Promise<unknown>;
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
-  generate: () => Promise<string>;
+  generate: () => Promise<ArrayBuffer>;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: { label: string; icon: IconName; run: () => Promise<unknown> }[];
   aside?: ReactNode;
@@ -115,29 +165,70 @@ export default function DocumentEditor({
   const dates = useDateGate();
 
   // Each box shows the saved value until somebody types, then holds its own.
-  const [lines, setLines] = useState<EditorLine[] | null>(null);
-  const [poEdit, setPoEdit] = useState<string | null>(null);
-  const [notesEdit, setNotesEdit] = useState<string | null>(null);
-  const [dateEdit, setDateEdit] = useState<string | null>(null);
-  const { saved, markEdited, startSave } = useUnsavedChanges();
-  const { busy, error, run } = useWork();
+  const [typed, setTyped] = useState<Edits>({});
+  const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
+  const { busy, doing, error, run } = useWork();
+  // Picked but not saved. Arrowing through the list must not mark it paid.
+  const [picked, setPicked] = useState<string | null>(null);
+  // What was saved at the time, to tell when somebody else changes it.
+  const [pickedFrom, setPickedFrom] = useState(status.value);
+  const pick = useUnsavedChanges({ same: picked === null });
+  // What was said about a status, and which. It is old news under another.
+  const [news, setNews] = useState({ text: "", about: "" });
+  const archived = doc.archivedAt !== undefined;
+  // The server refuses changes to it too. Its status can still be put back.
+  const isVoid = status.value === "void";
+  const [reopened, setReopened] = useReopened(isVoid);
+  // Old news once it is archived, and "restored" is what comes after that.
+  if (archived && reopened) setReopened(false);
+  // An archived one can't be changed, so a pick can't be saved or taken back.
+  const [pickLost, setPickLost] = useState(false);
+  if (archived && picked !== null) {
+    setPicked(null);
+    setPickLost(picked !== status.value);
+  }
+  if (!archived && pickLost) setPickLost(false);
+  if (archived && news.text) setNews({ text: "", about: "" });
+  const said = news.about === status.value ? news.text : "";
+  const nextStatus = picked ?? status.value;
+  const labelOf = (value: string) =>
+    status.options.find((option) => option.value === value)?.label;
+  // While one is being saved, a change of the saved one can be this person's.
+  const statusClash =
+    !busy && nextStatus !== status.value && pickedFrom !== status.value
+      ? `Someone else has set the status to ${labelOf(status.value)}. Update status puts yours in its place.`
+      : "";
 
   const job = doc.job;
-  const customerPo = poEdit ?? doc.customerPo ?? "";
+  // While it can't be changed, it shows what is saved: to read a total that
+  // nobody saved as the real one would be worse than not seeing the typing.
+  const closed = archived || isVoid;
+  const edits = closed ? NO_EDITS : typed;
+  const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
-  const day = dateEdit ?? savedDay;
+  const day = edits.day ?? savedDay;
   // Checked only once it is changed. A date saved before the rules existed
   // must not block saving the rest of the form.
   const dateChanged = day !== savedDay;
   const problem = dateChanged ? date.check(day) : null;
 
-  const editorLines: EditorLine[] = useMemo(
-    () => lines ?? toEditorLines(doc.lineItems),
-    [lines, doc.lineItems],
+  const storedLines = useMemo(
+    () => toEditorLines(doc.lineItems),
+    [doc.lineItems],
   );
+  const [blank, setBlank] = useState(() => emptyLine(newLineId()));
+  const editorLines = useMemo(
+    () => shownLines(edits.lines, storedLines, blank),
+    [edits.lines, storedLines, blank],
+  );
+  const { saved, sending, markEdited, sendEdits, dropEdits } =
+    useUnsavedChanges({
+      same: matches(typed, doc, savedDay, storedLines, blank),
+    });
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
+  const paid = status.value === "paid";
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
@@ -145,246 +236,464 @@ export default function DocumentEditor({
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
+        paid,
       }),
-    [editorLines, doc.discountCents, doc.taxRateBasisPoints, doc.paymentsCents],
+    [
+      editorLines,
+      doc.discountCents,
+      doc.taxRateBasisPoints,
+      doc.paymentsCents,
+      paid,
+    ],
   );
 
+  // Nothing is due on a void one, as its PDF says.
+  const balance =
+    totals.balanceCents < 0 && !isVoid
+      ? { label: "Credit", cents: -totals.balanceCents }
+      : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
+
+  const uncounted = editorLines.flatMap((line, i) =>
+    isUncounted(line) ? [i + 1] : [],
+  );
+  const [lineNews, setLineNews] = useState<string | null>(null);
+
+  /** Not while a save runs, either: a second one, sent before the first has
+   * shown here, would pass for somebody else's change and be refused. */
   const ready = () =>
+    !sending &&
     dates.ready([
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
     ]);
 
-  const edit =
-    <T,>(set: (value: T) => void) =>
-    (value: T) => {
-      set(value);
-      markEdited();
-    };
+  const stored = {
+    po: doc.customerPo ?? "",
+    notes: doc.notes ?? "",
+    day: savedDay,
+  };
+  useStaleEdits(typed, stored, sending, (stale) =>
+    setTyped((now) => without(now, stale)),
+  );
+  const { po, notes, day: typedDay } = typed;
+  const { clashes, noteId, describedBy, sends } = useClashes(
+    { po, notes, day: typedDay },
+    stored,
+    sending,
+  );
+  useFreshLines<EditorLine>(storedLines, sending, (next) =>
+    setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
+  );
+  const edit = (key: keyof typeof stored) => (value: string) => {
+    // While a save runs, what is stored is about to change.
+    const back = value === stored[key] && !sending;
+    setTyped((now) => ({ ...now, [key]: back ? undefined : value }));
+    markEdited();
+  };
 
   const saveForm = useCallback(async () => {
-    const finishSave = startSave();
     const picked = dateChanged ? fromDateInputValue(day) : null;
-    await save({
-      lineItems: toSavedLines(editorLines),
-      customerPo: customerPo.trim(),
-      // Untouched notes stay as stored, so a note saved before the box had a
-      // limit cannot block saving the rest of the form.
-      ...(notesEdit === null ? {} : { notes: notesEdit.trim() }),
+    const patch: DocumentPatch = {
+      ...(sameLines(editorLines, storedLines)
+        ? {}
+        : {
+            lineItems: toSavedLines(editorLines),
+            // As they are, not tidied: the server compares them.
+            linesWere: withIds(doc.lineItems),
+          }),
+      ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
+      ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
       ...(picked === null ? {} : { date: picked }),
+    };
+    if (Object.keys(patch).length === 0) return;
+    patch.were = {
+      ...(patch.customerPo === undefined ? {} : { customerPo: doc.customerPo }),
+      ...(patch.notes === undefined ? {} : { notes: doc.notes }),
+      ...(patch.date === undefined ? {} : { date: date.saved }),
+    };
+    await sendEdits(async () => {
+      await sends(edits, () => save(patch));
+      setTyped((now) => ({
+        ...changedSince(now, edits),
+        lines: linesAfterSave(
+          now.lines,
+          edits.lines,
+          editorLines,
+          (line) => !isBlankLine(line),
+        ),
+      }));
     });
-    finishSave();
-  }, [startSave, save, editorLines, customerPo, notesEdit, day, dateChanged]);
+  }, [
+    sendEdits,
+    sends,
+    save,
+    editorLines,
+    storedLines,
+    doc.lineItems,
+    doc.customerPo,
+    doc.notes,
+    date.saved,
+    edits,
+    day,
+    dateChanged,
+  ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
+  // The PDF button saves too, without `run`.
+  const working = busy || sending;
+  const button = (name: string) => buttonState(name, { doing, working });
 
   return (
     <>
-      <PageHeader back={back} title={doc.number} meta={doc.sendTo.name} />
+      <RecordHeader
+        answers={status.value}
+        token={token}
+        record={record}
+        noun={noun}
+        archived={archived}
+        canArchive={canArchive}
+        lost={pickLost ? " The status you picked was not updated." : ""}
+        status={status.mark}
+        onDiscard={() => {
+          setTyped({});
+          setPicked(null);
+          setPickLost(false);
+          dropEdits();
+        }}
+        back={back}
+        title={doc.number}
+        meta={doc.sendTo.name}
+      />
+      <ClosedNotice closed={isVoid && !archived}>
+        {isVoid && !archived
+          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}`
+          : reopened && !archived
+            ? `This ${noun} is no longer void.`
+            : null}
+      </ClosedNotice>
 
       <TitleBlock
         label={`${noun === "quote" ? "Quote" : "Invoice"} particulars`}
         cells={[
-          ...cells.before,
-          { label: "Job #", value: job?.number ?? "—", mono: true },
-          { label: "Customer PO #", value: customerPo.trim() || "—" },
-          ...cells.after,
+          ...cells,
+          { label: "Job #", value: job?.number ?? "None", mono: true },
+          { label: "Customer PO #", value: customerPo.trim() || "None" },
         ]}
       />
 
-      <div className="adm-split adm-split--editor">
-        <div className="adm-split__main">
-          {job ? (
-            <p className="admin-note admin-origin">
-              For job{" "}
-              <LinkOrText onClick={onOpenJob && (() => onOpenJob(job._id))}>
-                {job.title}
-              </LinkOrText>
-            </p>
-          ) : null}
-          {origin}
-
-          <div className="admin-card">
-            <h2 className="admin-card__title">
-              {noun === "quote" ? "Quote details" : "Invoice details"}
-            </h2>
-            <div className="admin-grid-2">
-              <Input
-                label="Customer PO #"
-                hint="The customer's purchase order number, if they gave one."
-                value={customerPo}
-                onChange={edit(setPoEdit)}
-              />
-              <DateField
-                id={date.id}
-                label={date.label}
-                hint={date.hint}
-                value={day}
-                onChange={edit(setDateEdit)}
-                problem={problem}
-                reveal={dates.attempt}
-              />
-            </div>
-          </div>
-
-          <div className="admin-card">
-            <h2 className="admin-card__title">Work and materials</h2>
-            <LineItemEditor
-              lines={editorLines}
-              laborRate={laborRate ?? null}
-              onChange={edit(setLines)}
-              reveal={dates.attempt}
-            />
-          </div>
-
-          <div className="admin-card">
-            <h2 className="admin-card__title">Notes</h2>
-            <NotesField
-              label="Notes / work performed"
-              box={INVOICE_NOTES}
-              value={notesEdit ?? doc.notes ?? ""}
-              onChange={edit(setNotesEdit)}
-            />
-          </div>
-        </div>
-
-        <aside
-          className="adm-split__side adm-stack"
-          aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
-        >
-          <div className="admin-summary">
-            <Select
-              label="Status"
-              options={status.options}
-              value={status.value}
-              onChange={(value) =>
-                void run(
-                  () => status.set(value),
-                  "The status was not changed. Try again.",
-                )
-              }
-            />
-            <div className="admin-totals">
-              <TotalRow label="Subtotal" cents={totals.subtotalCents} />
-              <TotalRow
-                label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
-                cents={totals.taxCents}
-              />
-              <TotalRow
-                label={totalLabel}
-                cents={totals.balanceCents}
-                balance
-              />
-            </div>
-
-            <div className="admin-actions admin-actions--stack">
-              <DownloadPdfButton
-                before={ready}
-                generate={async () => {
-                  // Save first so the PDF can never disagree with the screen.
-                  await saveForm();
-                  return await generate();
-                }}
-                filename={`${doc.number}.pdf`}
-              />
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  if (ready()) void run(saveForm, notSaved);
-                }}
-              >
-                {saved ? "Saved" : "Save changes"}
-              </Button>
-              {actions.map((action) => (
-                <Button
-                  key={action.label}
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!ready()) return;
-                    void run(async () => {
-                      if (!saved) await saveForm();
-                      await action.run();
-                    }, `"${action.label}" did not finish. Try again.`);
-                  }}
-                >
-                  <Icon name={action.icon} /> {action.label}
-                </Button>
-              ))}
-              <span role="status" className="admin-sr-only">
-                {saved && !busy ? "All changes are saved" : null}
-              </span>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
+      <RecordForms closed={archived}>
+        <div className="adm-split adm-split--editor">
+          <div className="adm-split__main">
+            <RecordForms closed={closed}>
+              {job ? (
+                <p className="admin-note admin-origin">
+                  For job{" "}
+                  <ScreenLink
+                    className="admin-linkish"
+                    to={{ name: "job", id: job._id }}
+                    onOpen={onOpenJob && (() => onOpenJob(job._id))}
+                  >
+                    {job.title}
+                  </ScreenLink>
                 </p>
               ) : null}
-            </div>
+              {origin}
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">
+                  {noun === "quote" ? "Quote details" : "Invoice details"}
+                </h2>
+                <div className="admin-grid-2">
+                  <Input
+                    label="Customer PO #"
+                    hint="The customer's purchase order number, if they gave one."
+                    value={customerPo}
+                    onChange={edit("po")}
+                    describedBy={describedBy("po")}
+                  />
+                  <DateField
+                    id={date.id}
+                    label={date.label}
+                    hint={date.hint}
+                    value={day}
+                    onChange={edit("day")}
+                    describedBy={describedBy("day")}
+                    problem={problem}
+                    reveal={dates.attempt}
+                  />
+                </div>
+              </div>
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">Work and materials</h2>
+                <LineItemEditor
+                  lines={editorLines}
+                  stored={storedLines}
+                  edited={edits.lines}
+                  laborRate={laborRate ?? null}
+                  onChange={(change) => {
+                    setTyped((now) => ({
+                      ...now,
+                      lines: changeLines(now.lines, storedLines, blank, change),
+                    }));
+                    // The next one to start in is another line: this one may
+                    // be removed, and brought back beside it.
+                    if (editorLines.includes(blank)) {
+                      setBlank(emptyLine(newLineId()));
+                    }
+                    markEdited();
+                  }}
+                  reveal={dates.attempt}
+                  onNews={setLineNews}
+                />
+              </div>
+
+              <div className="admin-card">
+                <h2 className="admin-card__title">{notesLabel}</h2>
+                <NotesField
+                  label={notesLabel}
+                  box={INVOICE_NOTES}
+                  value={edits.notes ?? doc.notes ?? ""}
+                  onChange={edit("notes")}
+                  describedBy={describedBy("notes")}
+                />
+                {noun === "quote" ? (
+                  <p className="admin-note">
+                    Prints on the quote only. An invoice made from it starts
+                    with empty notes.
+                  </p>
+                ) : null}
+              </div>
+            </RecordForms>
           </div>
 
-          <SendTo
-            noun={noun}
-            sendTo={doc.sendTo}
-            personNote={personNote}
-            onFixPerson={
-              job && onOpenJob ? () => onOpenJob(job._id) : undefined
-            }
-            onFix={onOpenCustomer && (() => onOpenCustomer(doc.customerId))}
-          />
-          {aside}
-        </aside>
-      </div>
+          <aside
+            className="adm-split__side adm-stack"
+            aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
+          >
+            <div className="admin-summary">
+              <Select
+                label="Status"
+                options={status.options}
+                value={nextStatus}
+                onChange={(value) => {
+                  setNews({ text: "", about: "" });
+                  // While another one is being saved, the old one is a pick too.
+                  setPicked(value === status.value && !busy ? null : value);
+                  setPickedFrom(status.value);
+                  pick.markEdited();
+                }}
+                hint={
+                  nextStatus === status.value
+                    ? status.hint
+                    : "Not changed yet. Press Update status."
+                }
+              />
+              {archived ? null : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  {...button("status")}
+                  onClick={async () => {
+                    if (working) return;
+                    if (nextStatus === status.value) {
+                      setNews({
+                        text: "Pick a different status first.",
+                        about: status.value,
+                      });
+                      return;
+                    }
+                    // Nothing can be changed after this, so what is typed goes first.
+                    const saveFirst =
+                      nextStatus === "void" && !saved && !closed;
+                    if (saveFirst && !ready()) return;
+                    setNews({ text: "", about: "" });
+                    const change = async () => {
+                      if (saveFirst) await saveForm();
+                      await status.set(nextStatus);
+                    };
+                    const done = await run(
+                      () => pick.sendEdits(change),
+                      "The status was not changed. Try again.",
+                      "status",
+                    );
+                    if (!done) {
+                      // The old one, picked meanwhile, is still what is stored.
+                      setPicked((now) => (now === status.value ? null : now));
+                      return;
+                    }
+                    // Another one may have been picked while this one was saved.
+                    setPicked((now) => (now === nextStatus ? null : now));
+                    setPickedFrom(nextStatus);
+                    setNews({
+                      text: `Status is now ${labelOf(nextStatus)}.`,
+                      about: nextStatus,
+                    });
+                  }}
+                >
+                  Update status
+                </Button>
+              )}
+              <p
+                className={
+                  statusClash
+                    ? "admin-clash"
+                    : said
+                      ? "admin-note"
+                      : "admin-sr-only"
+                }
+                role="status"
+              >
+                {statusClash || said}
+              </p>
+              <div className="admin-totals">
+                <TotalRow label="Subtotal" cents={totals.subtotalCents} />
+                <TotalRow
+                  label={`Tax rate ${(doc.taxRateBasisPoints / 100).toFixed(2)}%`}
+                  cents={totals.taxCents}
+                />
+                {totals.paymentsCents > 0 ? (
+                  <TotalRow label="Payments" cents={-totals.paymentsCents} />
+                ) : null}
+                <TotalRow label={balance.label} cents={balance.cents} balance />
+                {uncounted.length > 0 ? (
+                  <p className="admin-note">
+                    {uncounted.length > 1
+                      ? `Lines ${uncounted.join(", ")} are not in the total: their quantity or price can't be used.`
+                      : `Line ${uncounted[0]} is not in the total: its quantity or price can't be used.`}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="admin-actions admin-actions--stack">
+                <DownloadPdfButton
+                  busy={working}
+                  before={ready}
+                  generate={async () => {
+                    // Save first so the PDF can never disagree with the screen.
+                    if (!saved && !closed) await saveForm();
+                    return await generate();
+                  }}
+                  filename={`${doc.number}.pdf`}
+                  notes={clashes.join() + (lineNews ?? "")}
+                />
+                {closed ? null : (
+                  <Button
+                    variant="secondary"
+                    {...button("save")}
+                    onClick={() => {
+                      if (ready()) void run(saveForm, notSaved, "save");
+                    }}
+                  >
+                    {saved ? "Saved" : "Save changes"}
+                  </Button>
+                )}
+                {(archived ? [] : actions).map((action) => (
+                  <Button
+                    key={action.label}
+                    variant="secondary"
+                    {...button(action.label)}
+                    onClick={() => {
+                      if (!ready()) return;
+                      void run(
+                        async () => {
+                          if (!saved && !closed) await saveForm();
+                          await action.run();
+                        },
+                        `"${action.label}" did not finish. Try again.`,
+                        action.label,
+                      );
+                    }}
+                  >
+                    <Icon name={action.icon} /> {action.label}
+                  </Button>
+                ))}
+                <span role="status" className="admin-sr-only">
+                  {busy
+                    ? "Working…"
+                    : !saved || archived
+                      ? null
+                      : picked === null
+                        ? "All changes are saved"
+                        : "Everything else is saved. The status is not updated yet."}
+                </span>
+                <SaveNews
+                  error={error}
+                  noteId={noteId}
+                  clashes={closed ? [] : clashes}
+                  stored={stored}
+                  names={{
+                    po: "Customer PO #",
+                    notes: notesLabel,
+                    day: date.label,
+                  }}
+                  lines={lineNews}
+                />
+              </div>
+            </div>
+
+            <SendTo
+              noun={noun}
+              sendTo={doc.sendTo}
+              personNote={personNote}
+              job={job?._id}
+              onOpenJob={onOpenJob}
+              customer={doc.customerId}
+              onOpenCustomer={onOpenCustomer}
+            />
+            {aside}
+          </aside>
+        </div>
+      </RecordForms>
 
       <div className="admin-sticky-total">
-        <span className="admin-sticky-total__label">{totalLabel}</span>
+        <span className="admin-sticky-total__label">
+          {balance.label}
+          {uncounted.length > 0 ? ", incomplete" : ""}
+        </span>
         <span className="admin-sticky-total__value">
-          <Money cents={totals.balanceCents} />
+          <Money cents={balance.cents} />
         </span>
       </div>
     </>
   );
 }
 
+/** Whether what was typed comes down to what is saved. */
+function matches(
+  typed: Edits,
+  doc: PricedDocument,
+  savedDay: string,
+  storedLines: EditorLine[],
+  blank: EditorLine,
+) {
+  return (
+    sameForm(
+      {
+        po: typed.po ?? doc.customerPo ?? "",
+        notes: typed.notes ?? doc.notes ?? "",
+        day: typed.day ?? savedDay,
+      },
+      { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
+    ) && sameLines(shownLines(typed.lines, storedLines, blank), storedLines)
+  );
+}
+
+const sameLines = (a: EditorLine[], stored: EditorLine[]) =>
+  a === stored ||
+  // A number that can't be used counts as 0, so it could pass for a saved 0.
+  (a.every((line) => !lineProblem(line)) &&
+    JSON.stringify(toSavedLines(a)) === JSON.stringify(toSavedLines(stored)));
+
 function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
-  if (lineItems.length === 0) return [emptyLine("seed-0")];
-  return lineItems.map((line, i) => ({
-    key: `seed-${i}`,
+  return withIds(lineItems).map((line) => ({
+    id: line.id,
     qty: String(line.qty),
     unit: line.unit,
     description: line.description,
     rate: (line.rateCents / 100).toFixed(2),
     taxable: line.taxable,
   }));
-}
-
-/** The lines worth saving. A number that cannot be used counts as 0; the form
- * refuses to save one (`lineProblem`), so that only shows in the totals. */
-function toSavedLines(lines: EditorLine[]): SavedLine[] {
-  return lines
-    .filter((line) => !isBlankLine(line))
-    .map((line) => ({
-      qty: Math.max(Number(line.qty) || 0, 0),
-      unit: line.unit,
-      description: line.description.trim(),
-      rateCents: parseMoneyToCents(line.rate) ?? 0,
-      taxable: line.taxable,
-    }));
-}
-
-function LinkOrText({
-  onClick,
-  children,
-}: {
-  onClick?: () => void;
-  children: ReactNode;
-}) {
-  return onClick ? (
-    <button type="button" className="admin-linkish" onClick={onClick}>
-      {children}
-    </button>
-  ) : (
-    children
-  );
 }
 
 function TotalRow({
@@ -416,16 +725,20 @@ function SendTo({
   noun,
   sendTo,
   personNote,
-  onFix,
-  onFixPerson,
+  job,
+  onOpenJob,
+  customer,
+  onOpenCustomer,
 }: {
   noun: string;
   sendTo: Recipient;
   personNote: string;
-  onFixPerson?: () => void;
-  onFix?: () => void;
+  job?: Id<"jobs">;
+  onOpenJob?: (id: Id<"jobs">) => void;
+  customer: Id<"customers">;
+  onOpenCustomer?: (id: Id<"customers">) => void;
 }) {
-  const reach = [sendTo.email, sendTo.phone].filter(Boolean).join(" · ");
+  const reach = Boolean(sendTo.email || sendTo.phone);
   return (
     <section className="admin-card" aria-labelledby="send-to">
       <h2 className="admin-card__title" id="send-to">
@@ -435,22 +748,45 @@ function SendTo({
         <strong>{sendTo.name}</strong>
         {sendTo.contact ? <span>Attn: {sendTo.contact}</span> : null}
         {sendTo.address ? <span>{sendTo.address}</span> : null}
-        {reach ? <span>{reach}</span> : null}
+        {reach ? (
+          <span>
+            <Dotted
+              parts={[
+                sendTo.email ? (
+                  <Email key="email" address={sendTo.email} />
+                ) : null,
+                sendTo.phone ? (
+                  <span key="phone" className="adm-nowrap">
+                    {formatPhone(sendTo.phone)}
+                  </span>
+                ) : null,
+              ]}
+            />
+          </span>
+        ) : null}
       </p>
       <p className="admin-note">
         {sendTo.address || reach
           ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
           : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
       </p>
-      {onFix ? (
-        <button type="button" className="admin-linkish" onClick={onFix}>
+      {onOpenCustomer ? (
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "customer", id: customer }}
+          onOpen={() => onOpenCustomer(customer)}
+        >
           Change it on the customer&rsquo;s page
-        </button>
+        </ScreenLink>
       ) : null}
-      {onFixPerson ? (
-        <button type="button" className="admin-linkish" onClick={onFixPerson}>
+      {job && onOpenJob ? (
+        <ScreenLink
+          className="admin-linkish"
+          to={{ name: "job", id: job }}
+          onOpen={() => onOpenJob(job)}
+        >
           Change the person on the job
-        </button>
+        </ScreenLink>
       ) : null}
     </section>
   );

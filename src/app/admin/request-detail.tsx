@@ -2,12 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import { Button, Icon } from "@/components/ds";
-import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
+import { RecordForms, RecordHeader } from "./archive";
 import DownloadPdfButton from "./download-pdf-button";
-import { formatDay } from "./figures";
+import { formatClock, formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
-import { PageHeader, StatusMark, TitleBlock } from "./shell";
+import { ScreenLink } from "./links";
+import { Email, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -85,6 +88,7 @@ export type RequestDetailData = {
   estimate: QuoteEstimate | null;
   slot: string;
   status: string;
+  archived: boolean;
   createdAt: number;
   customer: RequestCustomerLink | null;
   quote: RequestQuoteLink | null;
@@ -146,6 +150,10 @@ function WorkCard({
 }) {
   const conflict = actions?.nameConflict ?? null;
   const busy = actions?.busy === true;
+  // The buttons keep the focus while one works, so they can still be pressed.
+  const unlessBusy = (act: (() => void) | undefined) => () => {
+    if (!busy) act?.();
+  };
   const onCreateCustomer =
     request.customer === null ? actions?.onCreateCustomer : undefined;
   const onCreateQuote =
@@ -189,15 +197,18 @@ function WorkCard({
             ) : actions === undefined ? (
               request.customer.name
             ) : (
-              <button
-                type="button"
+              <ScreenLink
                 className="admin-linkish"
-                onClick={() =>
+                to={{
+                  name: "customer",
+                  id: request.customer._id as Id<"customers">,
+                }}
+                onOpen={() =>
                   actions.onOpenCustomer(request.customer?._id ?? "")
                 }
               >
                 {request.customer.name}
-              </button>
+              </ScreenLink>
             )}
           </span>
         </div>
@@ -209,13 +220,16 @@ function WorkCard({
             ) : actions === undefined ? (
               request.quote.number
             ) : (
-              <button
-                type="button"
+              <ScreenLink
                 className="admin-linkish"
-                onClick={() => actions.onOpenQuote(request.quote?._id ?? "")}
+                to={{
+                  name: "quote",
+                  id: request.quote._id as Id<"shopQuotes">,
+                }}
+                onOpen={() => actions.onOpenQuote(request.quote?._id ?? "")}
               >
                 {request.quote.number}
-              </button>
+              </ScreenLink>
             )}
           </span>
         </div>
@@ -225,13 +239,17 @@ function WorkCard({
         <NameConflict
           name={conflict.customerName}
           busy={busy}
-          onSame={() => actions?.onLinkExistingCustomer?.()}
-          onDifferent={() => actions?.onCreateSeparateCustomer?.()}
+          onSame={unlessBusy(() => actions?.onLinkExistingCustomer?.())}
+          onDifferent={unlessBusy(() => actions?.onCreateSeparateCustomer?.())}
         />
       ) : onCreateCustomer || onCreateQuote ? (
         <div className="admin-actions">
           {onCreateCustomer ? (
-            <Button size="sm" disabled={busy} onClick={onCreateCustomer}>
+            <Button
+              size="sm"
+              ariaBusy={busy}
+              onClick={unlessBusy(onCreateCustomer)}
+            >
               <Icon name="user" /> Save as customer
             </Button>
           ) : null}
@@ -239,8 +257,14 @@ function WorkCard({
             <Button
               variant={request.customer === null ? "secondary" : "primary"}
               size="sm"
-              disabled={busy || request.customer === null}
-              onClick={onCreateQuote}
+              ariaDisabled={request.customer === null}
+              ariaDescribedBy={
+                request.customer === null ? "quote-needs" : undefined
+              }
+              ariaBusy={busy}
+              onClick={unlessBusy(
+                request.customer === null ? undefined : onCreateQuote,
+              )}
             >
               <Icon name="file-text" /> Make quote
             </Button>
@@ -249,7 +273,7 @@ function WorkCard({
       ) : null}
 
       {request.customer === null && conflict === null && onCreateQuote ? (
-        <p className="admin-note">
+        <p className="admin-note" id="quote-needs">
           A quote needs somebody to send it to, so save the customer first. The
           estimate&rsquo;s tasks and hours come across as hourly lines for you
           to check.
@@ -290,13 +314,13 @@ function NameConflict({
         one with the same name?
       </p>
       <div className="admin-actions">
-        <Button size="sm" disabled={busy} onClick={onSame}>
+        <Button size="sm" ariaBusy={busy} onClick={onSame}>
           <Icon name="user" /> Same customer, link them
         </Button>
         <Button
           variant="secondary"
           size="sm"
-          disabled={busy}
+          ariaBusy={busy}
           onClick={onDifferent}
         >
           <Icon name="plus" /> Different, save a separate one
@@ -306,18 +330,27 @@ function NameConflict({
   );
 }
 
+const CONFIDENCE = {
+  high: "High confidence",
+  medium: "Medium confidence",
+  low: "Low confidence",
+};
+
 export default function RequestDetail({
+  token,
+  id,
+  canArchive,
   request,
   onBack,
   actions,
 }: {
+  token: string;
+  id: Id<"quoteRequests">;
+  canArchive: boolean;
   request: RequestDetailData;
   onBack: () => void;
   actions?: RequestActions;
 }) {
-  const contact = [request.company, request.phone, request.email]
-    .filter(Boolean)
-    .join(" · ");
   // Names the browser listed at submit time that have no stored blob.
   // Requests taken before #17 are all of these; a newer one normally has none.
   const storedNames = new Set(request.files.map((file) => file.name));
@@ -327,62 +360,80 @@ export default function RequestDetail({
 
   return (
     <>
-      <PageHeader
-        back={{ label: "All quote requests", onClick: onBack }}
+      <RecordHeader
+        token={token}
+        record={{ kind: "request", id }}
+        noun="request"
+        archived={request.archived}
+        canArchive={canArchive}
+        status={<StatusMark status={request.status} />}
+        back={{
+          label: "All quote requests",
+          to: { name: "requests" },
+          onOpen: onBack,
+        }}
         title={request.requestId}
         meta={`${request.job.type} · ${request.name}`}
       />
 
       <TitleBlock
         label="Request particulars"
+        className="adm-tb--thirds"
         cells={[
           { label: "From", value: request.name },
-          ...(contact
-            ? [{ label: "Contact", value: contact, wide: true }]
+          ...(request.company
+            ? [{ label: "Company", value: request.company }]
+            : []),
+          { label: "Phone", value: formatPhone(request.phone) },
+          ...(request.email
+            ? [
+                {
+                  label: "Email",
+                  value: <Email address={request.email} />,
+                  wide: true,
+                },
+              ]
             : []),
           { label: "Callback", value: request.slot },
           {
             label: "Came in",
-            value: `${formatDay(request.createdAt)}, ${new Date(
-              request.createdAt,
-            ).toLocaleTimeString("en-US", {
-              timeZone: SHOP_TIME_ZONE,
-              hour: "numeric",
-              minute: "2-digit",
-            })}`,
+            value: `${formatDay(request.createdAt)}, ${formatClock(request.createdAt)}`,
           },
-          { label: "Status", value: <StatusMark status={request.status} /> },
         ]}
       />
 
-      <div className="adm-split adm-split--editor">
-        <div className="adm-split__main">
-          <div className="admin-card">
-            <h2 className="admin-card__title">Get back to {request.name}</h2>
-            <div className="admin-actions admin-actions--flush">
-              {/* Digits only: a tel: href with the display formatting in it is
+      <div className="adm-split adm-split--lead">
+        {/* In the order a phone shows them: call them, turn it into work, then
+            the rest. From 1100px the grid puts the work card beside. */}
+        <div className="admin-card adm-split__lead">
+          <h2 className="admin-card__title">Get back to {request.name}</h2>
+          <div className="admin-actions admin-actions--flush adm-reach">
+            {/* Digits only: a tel: href with the display formatting in it is
               not reliably dialable. */}
+            <Button
+              variant="secondary"
+              size="sm"
+              href={`tel:${request.phone.replace(/\D/g, "")}`}
+            >
+              <Icon name="phone" /> Call {formatPhone(request.phone)}
+            </Button>
+            {request.email ? (
               <Button
                 variant="secondary"
                 size="sm"
-                href={`tel:${request.phone.replace(/\D/g, "")}`}
+                href={`mailto:${request.email}?subject=${encodeURIComponent(
+                  `Your quote request ${request.requestId}`,
+                )}`}
               >
-                <Icon name="phone" /> Call {request.phone}
+                <Icon name="mail" /> Email back
               </Button>
-              {request.email ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  href={`mailto:${request.email}?subject=${encodeURIComponent(
-                    `Your quote request ${request.requestId}`,
-                  )}`}
-                >
-                  <Icon name="mail" /> Email back
-                </Button>
-              ) : null}
-            </div>
+            ) : null}
           </div>
-
+        </div>
+        <RecordForms closed={request.archived}>
+          <WorkCard request={request} actions={actions} />
+        </RecordForms>
+        <div className="adm-split__main">
           <div className="admin-card">
             <h2 className="admin-card__title">The job</h2>
             <p className="admin-quote-desc">{request.job.desc}</p>
@@ -408,7 +459,7 @@ export default function RequestDetail({
                     {formatMoney(request.estimate.dollarsHigh * 100)}
                   </p>
                   <span className="adm-tag">
-                    {request.estimate.confidence} confidence
+                    {CONFIDENCE[request.estimate.confidence]}
                   </span>
                 </div>
                 <p className="admin-estimate__title">
@@ -447,7 +498,7 @@ export default function RequestDetail({
           <div className="admin-card">
             <h2 className="admin-card__title">Files</h2>
             {request.files.length === 0 ? (
-              <p className="admin-note">
+              <p className="admin-note adm-file-names">
                 {unstoredNames.length > 0
                   ? `This request listed ${unstoredNames.join(", ")}, but it came in before the site kept uploaded files. Ask for them again if you need them.`
                   : "No photos, video or drawings came with this request."}
@@ -462,7 +513,7 @@ export default function RequestDetail({
                         {file.competitor ? (
                           <>
                             {" "}
-                            <span className="adm-tag">competitor quote</span>
+                            <span className="adm-tag">Competitor quote</span>
                           </>
                         ) : null}
                       </span>
@@ -476,10 +527,8 @@ export default function RequestDetail({
                         That file is no longer in storage.
                       </p>
                     ) : (
-                      // Reuses the invoice download button: same cross-origin blob
-                      // dance, so the file saves under its real name.
                       <DownloadPdfButton
-                        generate={fileUrlGetter(file.url)}
+                        generate={fetchFile(file.url)}
                         filename={file.name}
                         label="Download"
                         what={file.name}
@@ -496,14 +545,17 @@ export default function RequestDetail({
             ) : null}
           </div>
         </div>
-        <WorkCard request={request} actions={actions} />
       </div>
     </>
   );
 }
 
-/** A stable resolver per URL; the download button expects to call for the URL
- * rather than be handed one, because an invoice has to be built first. */
-function fileUrlGetter(url: string): () => Promise<string> {
-  return () => Promise.resolve(url);
+/** Fetch a file the customer sent. The browser ignores a file name on a link to
+ * another site, so the download button needs the file itself. */
+function fetchFile(url: string): () => Promise<Blob> {
+  return async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`file fetch: ${response.status}`);
+    return await response.blob();
+  };
 }

@@ -5,13 +5,17 @@ import {
   type CSSProperties,
   type HTMLInputTypeAttribute,
   type ReactNode,
+  useContext,
   useId,
   useState,
 } from "react";
+import { ReadOnlyField, ReadOnlyFields } from "./read-only";
 
 export type InputProps = {
   label?: ReactNode;
   hint?: ReactNode;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   error?: ReactNode;
   required?: boolean;
   size?: "sm" | "md" | "lg";
@@ -53,6 +57,7 @@ export type InputProps = {
 export default function Input({
   label,
   hint,
+  describedBy,
   error,
   required = false,
   size = "md",
@@ -79,6 +84,20 @@ export default function Input({
   const autoId = useId();
   const fieldId = id ?? autoId;
   const [focused, setFocused] = useState(false);
+  const readOnly = useContext(ReadOnlyFields);
+
+  if (readOnly) {
+    return (
+      <ReadOnlyField label={label} className={className}>
+        {value ? (
+          <>
+            {adornment}
+            {value}
+          </>
+        ) : null}
+      </ReadOnlyField>
+    );
+  }
 
   const controlClasses = [
     "tsws-control",
@@ -101,11 +120,13 @@ export default function Input({
     value,
     defaultValue,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": error
-      ? `${fieldId}-error`
-      : hint
-        ? `${fieldId}-hint`
-        : undefined,
+    "aria-describedby":
+      [
+        error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : null,
+        describedBy,
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined,
     onFocus: () => setFocused(true),
     onBlur: () => {
       setFocused(false);

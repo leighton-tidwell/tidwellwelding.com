@@ -16,10 +16,15 @@ import {
   requireWidest,
   statusOf,
 } from "./lib/access";
+import { assertNotArchived, isArchived } from "./lib/archive";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
+import { isPayRate } from "./lib/payRate";
 import { JOB_READ } from "./lib/permissions";
-import { punchLocationValidator } from "./lib/punchLocation";
+import {
+  punchLocationValidator,
+  type storedPunchLocationValidator,
+} from "./lib/punchLocation";
 import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
@@ -237,11 +242,10 @@ async function visiblePeople(ctx: Ctx, access: Access) {
   return team;
 }
 
-/** A job that is closed or went nowhere takes no new time. */
-const TAKES_NO_TIME: ReadonlySet<Doc<"jobs">["status"]> = new Set([
-  "closed",
-  "lost",
-]);
+/** A job that is closed, went nowhere or is archived takes no new time. */
+function takesNoTime(job: Doc<"jobs">): boolean {
+  return job.status === "closed" || job.status === "lost" || isArchived(job);
+}
 
 /** Whether this person may start time on this job now: on its crew, and the
  * job still open for work. */
@@ -251,7 +255,7 @@ async function canPutTimeOn(
   jobId: Id<"jobs">,
 ): Promise<boolean> {
   const job = await ctx.db.get(jobId);
-  if (!job || TAKES_NO_TIME.has(job.status)) return false;
+  if (!job || takesNoTime(job)) return false;
   const crew = await openAssignments(ctx, jobId);
   return crew.some((row) => row.userId === userId);
 }
@@ -263,7 +267,7 @@ async function assertOnJob(
   jobId: Id<"jobs">,
 ): Promise<void> {
   const job = await ctx.db.get(jobId);
-  if (job && TAKES_NO_TIME.has(job.status)) {
+  if (job && takesNoTime(job)) {
     refuse("That job is no longer taking time.");
   }
   if (!(await canPutTimeOn(ctx, userId, jobId))) {
@@ -272,12 +276,15 @@ async function assertOnJob(
 }
 
 /** For time recorded after the fact (corrections, the seed): the person has
- * been on the job's crew at some point, now or before. */
+ * been on the job's crew at some point, now or before, and the job is not
+ * archived. */
 async function assertHasBeenOnJob(
   ctx: Ctx,
   userId: Id<"adminUsers">,
   jobId: Id<"jobs">,
 ): Promise<void> {
+  const job = await ctx.db.get(jobId);
+  if (job) assertNotArchived(job, "job");
   const rows = await ctx.db
     .query("jobAssignments")
     .withIndex("by_job", (q) => q.eq("jobId", jobId))
@@ -374,15 +381,22 @@ async function withJobs(ctx: Ctx, entries: Doc<"timeEntries">[]) {
 
 // --- Punching ---------------------------------------------------------------
 
-type PunchLocation = Doc<"shifts">["clockInLocation"];
+type PunchLocation = Infer<typeof punchLocationValidator>;
+type StoredLocation = Infer<typeof storedPunchLocationValidator>;
+
+/** What a shift says until the location of a punch arrives, if it ever does. */
+const NO_LOCATION = "No location sent";
+
+/** How long after a punch its location may still be added. Time enough to
+ * answer the browser's permission question, too short to add one from home. */
+const LOCATION_WINDOW_MS = 5 * 60_000;
 
 /**
  * The location to store for a punch. Missing or failed GPS never blocks a
  * punch (nobody loses pay to a dead signal); it is recorded so the manager
  * sees it. Coordinates that cannot exist are refused outright.
  */
-function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
-  if (!location) return { ok: false, reason: "No location sent" };
+function punchLocation(location: PunchLocation): PunchLocation {
   if (!location.ok) {
     return { ok: false, reason: location.reason.slice(0, 200) || "Unknown" };
   }
@@ -396,6 +410,16 @@ function punchLocation(location: PunchLocation): NonNullable<PunchLocation> {
     accuracyM >= 0;
   if (!valid) refuse("That location is not a real place on the map.");
   return { ok: true, lat, lng, accuracyM };
+}
+
+/** The location of a punch made `now`, or that it is still to come. */
+function locationAt(
+  now: number,
+  location: PunchLocation | undefined,
+): StoredLocation {
+  return location
+    ? punchLocation(location)
+    : { ok: false, reason: NO_LOCATION, waitingSince: now };
 }
 
 export const clockIn = mutation({
@@ -415,7 +439,7 @@ export const clockIn = mutation({
     const shiftId = await ctx.db.insert("shifts", {
       userId: user._id,
       startedAt: now,
-      clockInLocation: punchLocation(location),
+      clockInLocation: locationAt(now, location),
     });
     await ctx.db.insert("timeEntries", {
       shiftId,
@@ -462,7 +486,7 @@ export const switchTo = mutation({
 
 export const clockOut = mutation({
   args: { token: v.string(), location: v.optional(punchLocationValidator) },
-  returns: v.null(),
+  returns: v.id("shifts"),
   handler: async (ctx, { token, location }) => {
     const { user } = await requireAccess(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
@@ -472,7 +496,41 @@ export const clockOut = mutation({
     if (open) await ctx.db.patch(open._id, { endedAt: now });
     await ctx.db.patch(shift._id, {
       endedAt: now,
-      clockOutLocation: punchLocation(location),
+      clockOutLocation: locationAt(now, location),
+    });
+    return shift._id;
+  },
+});
+
+/**
+ * Adds where a punch was made. The punch card saves the punch first and sends
+ * this after, so a slow location can't lose the punch or change its time.
+ * Fills only a location still missing, on the caller's own recent punch.
+ */
+export const addPunchLocation = mutation({
+  args: {
+    token: v.string(),
+    shiftId: v.id("shifts"),
+    punch: v.union(v.literal("in"), v.literal("out")),
+    location: punchLocationValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, shiftId, punch, location }) => {
+    const { user } = await requireAccess(ctx, token, "time.own");
+    const shift = await ctx.db.get(shiftId);
+    if (shift?.userId !== user._id) refuse("That is not your shift.");
+    const field = punch === "in" ? "clockInLocation" : "clockOutLocation";
+    const stored = shift[field];
+    if (!stored || stored.ok || stored.waitingSince === undefined) {
+      refuse("That punch is not waiting for a location.");
+    }
+    const addedAfterMs = Date.now() - stored.waitingSince;
+    if (addedAfterMs > LOCATION_WINDOW_MS) {
+      refuse("It is too late to add a location to that punch.");
+    }
+    const sent = punchLocation(location);
+    await ctx.db.patch(shiftId, {
+      [field]: sent.ok ? { ...sent, addedAfterMs } : sent,
     });
     return null;
   },
@@ -742,6 +800,15 @@ export const approveWeek = mutation({
         "One stretch in that week is longer than 24 hours. HR corrects it first.",
       );
     }
+    // Switching jobs splits a forgotten shift into stretches that each look
+    // possible.
+    for (const shiftId of new Set(entries.map((e) => e.shiftId))) {
+      if ((await workedMs(ctx, shiftId)) > MAX_TYPED_MS) {
+        refuse(
+          "One shift in that week has more than 24 hours of work. HR corrects it first.",
+        );
+      }
+    }
     const current = await approvalOf(ctx, userId, weekStart);
     if (current?.status === "approved") return null;
     await ctx.db.insert("timesheetApprovals", {
@@ -801,8 +868,8 @@ async function workLabel(
   return (await ctx.db.get(side.jobId))?.number ?? "a removed job";
 }
 
-/** Every job a person has been on, now or before: where a correction may
- * move their time. Only for people who correct time. */
+/** Every job a person has been on, now or before, that is not archived: where
+ * a correction may move their time. Only for people who correct time. */
 export const jobsOf = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   handler: async (ctx, { token, userId }) => {
@@ -816,8 +883,10 @@ export const jobsOf = query({
     for (const row of rows) {
       if (seen.has(row.jobId)) continue;
       seen.add(row.jobId);
-      const job = await jobLabel(ctx, row.jobId);
-      if (job) jobs.push(job);
+      const job = await ctx.db.get(row.jobId);
+      if (!job || isArchived(job)) continue;
+      const label = await jobLabel(ctx, row.jobId);
+      if (label) jobs.push(label);
     }
     return jobs.sort((a, b) => a.number.localeCompare(b.number));
   },
@@ -862,6 +931,19 @@ function assertUnchanged(
   }
 }
 
+/** Worked time in a shift, breaks aside. A stretch still running counts up to
+ * now. */
+async function workedMs(ctx: Ctx, shiftId: Id<"shifts">): Promise<number> {
+  const now = Date.now();
+  const entries = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_shift", (q) => q.eq("shiftId", shiftId))
+    .collect();
+  return entries
+    .filter((e) => e.kind !== "break")
+    .reduce((sum, e) => sum + (e.endedAt ?? now) - e.startedAt, 0);
+}
+
 /** Refuse times a typed-in entry could not have. */
 function requireSpan(startedAt: number, endedAt: number): void {
   requireDate(startedAt, "The start time");
@@ -875,8 +957,9 @@ function requireSpan(startedAt: number, endedAt: number): void {
 
 /**
  * Hours nobody punched, put in by hand: a forgotten clock-in, a day worked
- * with no phone. It is a shift of its own with no punch locations, and the
- * trail records who added it and why.
+ * with no phone. It is a shift of its own with no punch locations. A break
+ * goes into the gap it left in a shift, since a break on its own means
+ * nothing. The trail records who added it and why.
  */
 export const addEntry = mutation({
   args: {
@@ -884,7 +967,7 @@ export const addEntry = mutation({
     userId: v.id("adminUsers"),
     startedAt: v.number(),
     endedAt: v.number(),
-    work: correctedWork,
+    work: v.union(correctedWork, v.object({ kind: v.literal("break") })),
     reason: v.string(),
   },
   returns: v.id("timeEntries"),
@@ -903,11 +986,16 @@ export const addEntry = mutation({
     );
     if (work.kind === "job") await assertHasBeenOnJob(ctx, userId, work.jobId);
 
-    const shiftId = await ctx.db.insert("shifts", {
-      userId,
-      startedAt,
-      endedAt,
-    });
+    const around =
+      work.kind === "break"
+        ? await shiftAround(ctx, userId, startedAt, endedAt)
+        : null;
+    if (work.kind === "break" && !around) {
+      refuse("A break has to fall inside a shift, between two times worked.");
+    }
+    const shiftId =
+      around?._id ??
+      (await ctx.db.insert("shifts", { userId, startedAt, endedAt }));
     const entryId = await ctx.db.insert("timeEntries", {
       shiftId,
       userId,
@@ -926,6 +1014,24 @@ export const addEntry = mutation({
     return entryId;
   },
 });
+
+/** The person's shift that starts before this time and ends after it. */
+async function shiftAround(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  startedAt: number,
+  endedAt: number,
+): Promise<Doc<"shifts"> | null> {
+  // A person's shifts never overlap, so only the last one before it can.
+  const shift = await ctx.db
+    .query("shifts")
+    .withIndex("by_user_start", (q) =>
+      q.eq("userId", userId).lt("startedAt", startedAt),
+    )
+    .order("desc")
+    .first();
+  return shift && (shift.endedAt ?? Date.now()) > endedAt ? shift : null;
+}
 
 /** Take out time that was never worked. The trail keeps what it said. */
 export const removeEntry = mutation({
@@ -1017,7 +1123,8 @@ export const editEntry = mutation({
       entry._id,
     );
     if (work && entry.kind === "break") refuse("A break stays a break.");
-    if (work?.kind === "job") {
+    // Time already on an archived job may stay there while its hours change.
+    if (work?.kind === "job" && work.jobId !== entry.jobId) {
       await assertHasBeenOnJob(ctx, entry.userId, work.jobId);
     }
     const before = { kind: entry.kind, jobId: entry.jobId };
@@ -1036,7 +1143,13 @@ export const editEntry = mutation({
       refuse("Nothing is different yet. Change the time or the work first.");
     }
 
+    const workedBefore = await workedMs(ctx, entry.shiftId);
     await ctx.db.patch(entry._id, { startedAt, endedAt, ...after });
+    const worked = await workedMs(ctx, entry.shiftId);
+    // One already too long can still be corrected step by step.
+    if (worked > MAX_TYPED_MS && worked > workedBefore) {
+      refuse("That would put more than 24 hours of work in one shift.");
+    }
     await ctx.db.insert("timeEdits", {
       entryId,
       userId: entry.userId,
@@ -1107,6 +1220,11 @@ export const closeShift = mutation({
     }
     await assertWeeksOpen(ctx, userId, entry.startedAt, endedAt);
     await ctx.db.patch(entry._id, { endedAt });
+    if ((await workedMs(ctx, shift._id)) > MAX_TYPED_MS) {
+      refuse(
+        "That would put more than 24 hours of work in one shift. Correct its earlier times first, or check the day it ended.",
+      );
+    }
     const { startedAt, kind, jobId } = entry;
     await ctx.db.insert("timeEdits", {
       entryId: entry._id,
@@ -1124,21 +1242,25 @@ export const closeShift = mutation({
 
 // --- Pay --------------------------------------------------------------------
 
+/** A person's rates in the order they were set, which `rateOn` relies on. */
+const ratesOf = (ctx: Ctx, userId: Id<"adminUsers">) =>
+  ctx.db
+    .query("payRates")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+
 export const payRates = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   handler: async (ctx, { token, userId }) => {
     await requireAccess(ctx, token, "wages.read");
-    const rates = await ctx.db
-      .query("payRates")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+    const rates = await ratesOf(ctx, userId);
     return rates
       .map(({ centsPerHour, effectiveFrom, setAt }) => ({
         centsPerHour,
         effectiveFrom,
         setAt,
       }))
-      .sort((a, b) => b.effectiveFrom - a.effectiveFrom);
+      .sort((a, b) => b.effectiveFrom - a.effectiveFrom || b.setAt - a.setAt);
   },
 });
 
@@ -1153,8 +1275,8 @@ export const setPayRate = mutation({
   handler: async (ctx, { token, userId, centsPerHour, effectiveFrom }) => {
     const access = await requireAccess(ctx, token, "wages.write");
     if (userId === access.user._id) refuse("Nobody sets their own pay rate.");
-    if (!Number.isInteger(centsPerHour) || centsPerHour <= 0) {
-      refuse("A pay rate must be a positive amount in whole cents.");
+    if (!isPayRate(centsPerHour)) {
+      refuse("A pay rate must be from one cent to $1,000 an hour.");
     }
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
     requireDate(effectiveFrom, "The start date");
@@ -1162,6 +1284,24 @@ export const setPayRate = mutation({
     // a date mid-week takes effect from the next Monday.
     const weekOf = shopWeekStart(effectiveFrom);
     const from = weekOf === effectiveFrom ? weekOf : nextWeekStart(weekOf);
+    const rates = await ratesOf(ctx, userId);
+    const next = [...rates, { centsPerHour, effectiveFrom: from }];
+    const approvals = await ctx.db
+      .query("timesheetApprovals")
+      .withIndex("by_user_week", (q) =>
+        q.eq("userId", userId).gte("weekStart", from),
+      )
+      .collect();
+    for (const week of new Set(approvals.map((a) => a.weekStart))) {
+      const was = rateOn(rates, week);
+      // Filling in a rate nobody had set changes no pay that was approved.
+      if (was === null || was === rateOn(next, week)) continue;
+      if ((await approvalOf(ctx, userId, week))?.status === "approved") {
+        refuse(
+          "That would change the pay for a week that is already approved. Reopen the week first, or pick a later start.",
+        );
+      }
+    }
     await ctx.db.insert("payRates", {
       userId,
       centsPerHour,
@@ -1192,12 +1332,9 @@ export const payrollCsv = query({
       );
       const totals = weekTotals(entries, weekStart, now);
       if (totals.workedMinutes === 0) continue;
-      const rates = await ctx.db
-        .query("payRates")
-        .withIndex("by_user", (q) => q.eq("userId", person._id))
-        .collect();
+      const rates = await ratesOf(ctx, person._id);
       rows.push({
-        name: person.name ?? person.email,
+        name: shownName(person),
         email: person.email,
         regularMinutes: totals.regularMinutes,
         overtimeMinutes: totals.overtimeMinutes,

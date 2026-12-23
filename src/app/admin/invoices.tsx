@@ -10,19 +10,25 @@ import {
   type InvoiceStatus,
   invoiceStanding,
 } from "../../../convex/lib/documentStatus";
+import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
+import { ScreenLink } from "./links";
 import {
-  countOf,
+  countShown,
+  Dotted,
   EmptyState,
   FilterChips,
+  Filtered,
   LoadingState,
   Money,
   PageHeader,
+  RecordGone,
   Stamp,
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
@@ -30,6 +36,20 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "sent", label: "Sent" },
   { value: "paid", label: "Paid" },
   { value: "void", label: "Void" },
+];
+
+/** Whether it has gone to the customer and stands. */
+const isBilled = (status: InvoiceStatus) =>
+  status === "sent" || status === "paid";
+
+const FILTERS = [
+  { value: "", label: "All" },
+  ...STATUS_OPTIONS.flatMap((option) =>
+    option.value === "sent"
+      ? [option, { value: "overdue", label: "Overdue" }]
+      : [option],
+  ),
+  { value: "archived", label: "Archived" },
 ];
 
 /** The figures over the invoice list. "Outstanding" is what has been sent
@@ -73,17 +93,26 @@ function invoiceStats(
 
 export function InvoiceList({
   token,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"invoices">) => void;
 }) {
-  const [status, setStatus] = useState("");
   const invoices = useQuery(api.invoices.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.invoices.create);
   const { busy, error, run } = useWork();
   const [customerId, setCustomerId] = useState("");
+  const gate = useDateGate();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: customerId === "",
+  });
+  const problem = customerId === "" ? "Pick a customer." : null;
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
 
@@ -94,12 +123,17 @@ export function InvoiceList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
-  const shown = (invoices ?? []).filter(
-    (invoice) =>
-      status === "" ||
-      invoice.status === status ||
-      invoiceStanding(invoice, now) === status,
-  );
+  const kept = (invoices ?? []).filter((invoice) => !invoice.archived);
+  // Void ones are never money owed, so they show only when asked for.
+  const live = kept.filter((invoice) => invoice.status !== "void");
+  const under = (filter: string) => {
+    if (filter === "") return live;
+    if (filter === "archived") return invoices?.filter((i) => i.archived) ?? [];
+    return kept.filter(
+      (i) => i.status === filter || invoiceStanding(i, now) === filter,
+    );
+  };
+  const shown = under(show);
 
   return (
     <>
@@ -108,65 +142,15 @@ export function InvoiceList({
         meta={
           invoices === undefined || invoices.length === 0
             ? "Every bill the shop sends."
-            : countOf(invoices.length, "invoice")
+            : countShown(show, live.length, under("archived").length, "invoice")
         }
       />
 
       {invoices !== undefined && invoices.length > 0 ? (
-        <StatStrip stats={invoiceStats(invoices, now)} />
+        <StatStrip stats={invoiceStats(live, now)} />
       ) : null}
 
       <div className="adm-split adm-split--list">
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-invoice"
-        >
-          <h2 className="admin-card__title" id="new-invoice">
-            Start a new invoice
-          </h2>
-          <p className="admin-note admin-card__lede">
-            For work on a job, start from the job or its quote instead, so the
-            invoice shows up there.
-          </p>
-          {customerOptions.length === 0 ? (
-            <p className="admin-note">
-              Add a customer first, then bill them here.
-            </p>
-          ) : (
-            <div className="admin-start">
-              <Select
-                label="Customer"
-                options={customerOptions}
-                placeholder="Pick a customer"
-                value={customerId}
-                onChange={setCustomerId}
-              />
-              <Button
-                disabled={!customerId || busy}
-                onClick={() =>
-                  void run(
-                    async () =>
-                      onOpen(
-                        await create({
-                          token,
-                          for: { customerId: customerId as Id<"customers"> },
-                        }),
-                      ),
-                    "The invoice was not created. Try again.",
-                  )
-                }
-              >
-                <Icon name="plus" /> Create invoice
-              </Button>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </section>
-
         <div className="adm-split__main">
           {invoices === undefined ? (
             <LoadingState />
@@ -179,53 +163,37 @@ export function InvoiceList({
             <>
               <FilterChips
                 label="Filter invoices by status"
-                value={status}
-                onChange={setStatus}
-                options={[
-                  { value: "", label: "All", count: invoices.length },
-                  ...STATUS_OPTIONS.map((option) => ({
-                    ...option,
-                    count: invoices.filter((i) => i.status === option.value)
-                      .length,
-                  })),
-                  {
-                    value: "overdue",
-                    label: "Overdue",
-                    count: invoices.filter(
-                      (i) => invoiceStanding(i, now) === "overdue",
-                    ).length,
-                  },
-                ]}
+                value={show}
+                onChange={onShow}
+                options={FILTERS.map((option) => ({
+                  ...option,
+                  count: under(option.value).length,
+                }))}
               />
 
-              {shown.length === 0 ? (
-                <EmptyState title="Nothing with that status">
-                  <button
-                    type="button"
-                    className="admin-linkish"
-                    onClick={() => setStatus("")}
-                  >
-                    Show all invoices
-                  </button>
-                </EmptyState>
-              ) : (
+              <Filtered
+                what="invoices"
+                show={show}
+                onShow={onShow}
+                empty={shown.length === 0}
+              >
                 <div className="admin-list admin-list--invoices">
                   <div className="admin-list__head" aria-hidden="true">
                     <span>Invoice</span>
                     <span>Customer</span>
-                    <span className="admin-list__num">Balance</span>
+                    <span className="admin-list__num">Total</span>
                     <span>Status</span>
                   </div>
                   {shown.map((invoice) => (
-                    <button
+                    <ScreenLink
                       key={invoice._id}
-                      type="button"
+                      to={{ name: "invoice", id: invoice._id }}
                       className={
                         invoice.status === "void"
                           ? "admin-row admin-row--void"
                           : "admin-row"
                       }
-                      onClick={() => onOpen(invoice._id)}
+                      onOpen={() => onOpen(invoice._id)}
                     >
                       <span className="admin-row__id">{invoice.number}</span>
                       <span className="admin-row__main">
@@ -233,20 +201,91 @@ export function InvoiceList({
                           {invoice.customerName}
                         </span>
                         <span className="admin-row__meta">
-                          {countOf(invoice.lineItems.length, "line")}
+                          <Dotted
+                            parts={[
+                              invoice.dueAt === undefined
+                                ? "Due on receipt"
+                                : `Due ${formatDay(invoice.dueAt)}`,
+                              invoice.jobTitle ?? "No job",
+                            ]}
+                          />
                         </span>
                       </span>
                       <span className="admin-row__amount">
-                        <Money cents={invoice.totals.balanceCents} />
+                        <Money cents={invoice.totals.totalCents} />
                       </span>
-                      <StatusMark status={invoiceStanding(invoice, now)} />
-                    </button>
+                      <StatusMark
+                        status={
+                          invoice.archived
+                            ? "archived"
+                            : invoiceStanding(invoice, now)
+                        }
+                      />
+                    </ScreenLink>
                   ))}
                 </div>
-              )}
+              </Filtered>
             </>
           )}
         </div>
+
+        <section
+          className="admin-card adm-split__side"
+          aria-labelledby="new-invoice"
+        >
+          <h2 className="admin-card__title" id="new-invoice">
+            Start a new invoice
+          </h2>
+          <p className="admin-note admin-card__lede">
+            For work on a job, start from the job or its quote instead, so the
+            invoice shows up there.
+          </p>
+          {customers === undefined ? null : customerOptions.length === 0 ? (
+            <p className="admin-note">
+              Add a customer first, then bill them here.
+            </p>
+          ) : (
+            <div className="admin-start">
+              <Select
+                id="new-invoice-customer"
+                required
+                error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+                label="Customer"
+                options={customerOptions}
+                placeholder="Pick a customer"
+                value={customerId}
+                onChange={(next) => {
+                  setCustomerId(next);
+                  markEdited();
+                }}
+              />
+              <Button
+                ariaBusy={busy}
+                onClick={() => {
+                  if (!gate.ready([{ id: "new-invoice-customer", problem }])) {
+                    return;
+                  }
+                  void run(async () => {
+                    const id = await sendEdits(() =>
+                      create({
+                        token,
+                        for: { customerId: customerId as Id<"customers"> },
+                      }),
+                    );
+                    onOpen(id);
+                  }, "The invoice was not created. Try again.");
+                }}
+              >
+                <Icon name="plus" /> Create invoice
+              </Button>
+              {error ? (
+                <p className="admin-gate__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </section>
       </div>
     </>
   );
@@ -255,6 +294,8 @@ export function InvoiceList({
 export function InvoiceEditor({
   token,
   id,
+  canArchive,
+  canMakeSlip,
   onBack,
   onOpenQuote,
   onOpenSlip,
@@ -263,6 +304,8 @@ export function InvoiceEditor({
 }: {
   token: string;
   id: Id<"invoices">;
+  canArchive: boolean;
+  canMakeSlip: boolean;
   onBack: () => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -278,14 +321,12 @@ export function InvoiceEditor({
   const makeSlip = useMutation(api.packingSlips.createFromInvoice);
 
   if (invoice === undefined) return <LoadingState rows={5} />;
-  if (invoice === null)
-    return (
-      <EmptyState title="That invoice is gone">
-        <button type="button" className="admin-linkish" onClick={onBack}>
-          Back to invoices
-        </button>
-      </EmptyState>
-    );
+  const back = {
+    label: "All invoices",
+    to: { name: "invoices" } as const,
+    onOpen: onBack,
+  };
+  if (invoice === null) return <RecordGone noun="invoice" back={back} />;
 
   const quote = invoice.quote;
   return (
@@ -293,42 +334,38 @@ export function InvoiceEditor({
       token={token}
       doc={invoice}
       noun="invoice"
-      personNote='The person is whoever is ticked "Send invoices to this person" there. If nobody is, it is the job&#39;s point of contact.'
-      back={{ label: "All invoices", onClick: onBack }}
-      cells={{
-        before: [
-          { label: "Bill to", value: invoice.sendTo.name, wide: true },
-          { label: "Issued", value: formatDay(invoice.issuedAt) },
-          {
-            label: "Due",
-            value:
-              invoice.dueAt === undefined
-                ? "On receipt"
-                : formatDay(invoice.dueAt),
-          },
-        ],
-        after: [
-          {
-            label: "Status",
-            value: isSettled(invoice.status) ? (
-              <Stamp status={invoice.status} />
-            ) : (
-              <StatusMark status={invoiceStanding(invoice, now)} />
-            ),
-          },
-        ],
-      }}
+      record={{ kind: "invoice", id }}
+      // A bill that went out stays on the books until it is void.
+      canArchive={
+        canArchive &&
+        (invoice.archivedAt !== undefined ||
+          invoice.status === "draft" ||
+          invoice.status === "void")
+      }
+      personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
+      back={back}
+      cells={[
+        { label: "Bill to", value: invoice.sendTo.name, wide: true },
+        { label: "Issued", value: formatDay(invoice.issuedAt) },
+        {
+          label: "Due",
+          value:
+            invoice.dueAt === undefined
+              ? "On receipt"
+              : formatDay(invoice.dueAt),
+        },
+      ]}
       origin={
         quote ? (
           <p className="admin-note admin-origin">
             Made from quote{" "}
-            <button
-              type="button"
+            <ScreenLink
               className="admin-linkish"
-              onClick={() => onOpenQuote(quote._id)}
+              to={{ name: "quote", id: quote._id }}
+              onOpen={() => onOpenQuote(quote._id)}
             >
               {quote.number}
-            </button>
+            </ScreenLink>
           </p>
         ) : null
       }
@@ -348,27 +385,46 @@ export function InvoiceEditor({
       }}
       status={{
         value: invoice.status,
+        mark: isSettled(invoice.status) ? (
+          <Stamp status={invoice.status} />
+        ) : (
+          <StatusMark status={invoiceStanding(invoice, now)} />
+        ),
         options: STATUS_OPTIONS,
+        hint: isBilled(invoice.status)
+          ? "To take this off the lists, set the status to Void."
+          : undefined,
         set: (status) =>
-          setStatus({ token, id, status: status as InvoiceStatus }),
+          setStatus({
+            token,
+            id,
+            status: status as InvoiceStatus,
+            was: invoice.status,
+          }),
       }}
       totalLabel="Balance due"
-      save={({ date, ...patch }) =>
+      save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
         update({
           token,
           id,
           ...patch,
           ...(date === undefined ? {} : { dueAt: date }),
+          were: { ...were, dueAt: dateWas },
         })
       }
       generate={() => generatePdf({ token, id })}
-      actions={[
-        {
-          label: "Make packing slip",
-          icon: "truck",
-          run: async () => onOpenSlip(await makeSlip({ token, invoiceId: id })),
-        },
-      ]}
+      actions={
+        canMakeSlip && invoice.status !== "void"
+          ? [
+              {
+                label: "Make packing slip",
+                icon: "truck",
+                run: async () =>
+                  onOpenSlip(await makeSlip({ token, invoiceId: id })),
+              },
+            ]
+          : []
+      }
       onOpenJob={onOpenJob}
       onOpenCustomer={onOpenCustomer}
     />

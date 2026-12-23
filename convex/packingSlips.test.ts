@@ -175,7 +175,7 @@ describe("packing slips", () => {
         id,
         lineItems: [{ partNumber: "x", description: "", qty: -1, unit: "ea" }],
       }),
-    ).rejects.toThrow(/zero or more/);
+    ).rejects.toThrow(/Line quantity must be/);
   });
 
   test("billing a slip makes an invoice of what shipped, once", async () => {
@@ -230,7 +230,7 @@ describe("packing slips", () => {
         token,
         packingSlipId: id,
       }),
-    ).rejects.toThrow(/already billed/);
+    ).rejects.toThrow(/already bills this packing slip/);
   });
 
   test("nothing is readable without a session", async () => {

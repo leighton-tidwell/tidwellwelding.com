@@ -15,6 +15,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { EMAIL } from "@/lib/business";
 
 const MOCK_ESTIMATE = {
   title: "Excavator bucket crack repair",
@@ -81,10 +82,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { keepAnswers } from "./answers";
 import QuoteFlow from "./quote-flow";
 
 afterEach(() => {
   cleanup();
+  keepAnswers(null);
   vi.unstubAllGlobals();
 });
 
@@ -258,6 +261,34 @@ describe("QuoteFlow", () => {
     expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
   });
 
+  test("a look at another page keeps the answers, and a sent request forgets them", async () => {
+    const user = userEvent.setup();
+    const typed = "Cracked bucket ear on a 320 excavator.";
+    const { unmount } = render(<QuoteFlow />);
+    await fillStep1Fields(user);
+    unmount();
+
+    const { container, unmount: leave } = render(<QuoteFlow />);
+    expect(screen.getByLabelText(/^Job type/)).toHaveValue("Pipe welding");
+    expect(screen.getByLabelText(/What needs welding/)).toHaveValue(typed);
+    await user.click(screen.getByRole("button", { name: "Send the details" }));
+    await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+    await user.type(screen.getByLabelText(/^Phone/), "(817) 555-0100");
+    await user.click(screen.getByRole("button", { name: "Run the estimate" }));
+    const send = await screen.findByRole(
+      "button",
+      { name: "Send the request" },
+      { timeout: 4000 },
+    );
+    await user.click(container.querySelector(".qf-slot") as HTMLElement);
+    await user.click(send);
+    await screen.findByText(/Q-2026-777/);
+    leave();
+
+    render(<QuoteFlow />);
+    expect(screen.getByLabelText(/What needs welding/)).toHaveValue("");
+  });
+
   test("full flow: estimate renders, slot gates submit, step 4 shows the returned requestId", async () => {
     const user = userEvent.setup();
     const { container } = render(<QuoteFlow />);
@@ -344,11 +375,7 @@ describe("QuoteFlow", () => {
     expect(confirmation).toBeInTheDocument();
     // The chosen slot is read back in the confirmation copy.
     expect(confirmation.textContent).toMatch(/at your slot: .*· Morning/);
-    expect(
-      screen.getByText(
-        "A copy went to eric@tidwellwelding.com. Check your email for the recap.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`A copy went to ${EMAIL}.`)).toBeInTheDocument();
 
     // Confirmation links: back home and to the work log — never to /admin.
     expect(
@@ -413,6 +440,30 @@ describe("QuoteFlow", () => {
     expect(
       screen.getByText(/We could not reach the estimator/),
     ).toBeInTheDocument();
+  });
+
+  test("only someone who gave an email is told to look for the recap", async () => {
+    const user = userEvent.setup();
+    const sentAs = async (email: string) => {
+      const { container } = render(<QuoteFlow />);
+      await fillStep1(user);
+      await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+      await user.type(screen.getByLabelText(/^Phone/), "8175550100");
+      if (email) await user.type(screen.getByLabelText(/^Email/), email);
+      await user.click(
+        screen.getByRole("button", { name: "Run the estimate" }),
+      );
+      const send = await screen.findByRole("button", {
+        name: "Send the request",
+      });
+      await user.click(container.querySelector<HTMLElement>(".qf-slot")!);
+      await user.click(send);
+      const copy = (await screen.findByText(/^A copy went to/)).textContent;
+      cleanup();
+      return copy;
+    };
+    expect(await sentAs("jane@example.com")).toMatch(/Check your email/);
+    expect(await sentAs("")).not.toMatch(/Check your email/);
   });
 
   describe("verification gating (issue #6)", () => {

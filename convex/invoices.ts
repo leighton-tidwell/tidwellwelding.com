@@ -1,10 +1,27 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { type MutationCtx, mutation, query } from "./_generated/server";
+import {
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
 import { requireAccess } from "./lib/access";
+import {
+  assertActiveCustomer,
+  assertNotArchived,
+  assertNotBilledTwice,
+  assertNotVoid,
+  isArchived,
+  isLive,
+  liveInvoiceOf,
+} from "./lib/archive";
+import { writeAudit } from "./lib/audit";
+import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import {
   addressee,
   customerName,
+  jobOf,
   loadCustomer,
   optionalText,
 } from "./lib/customers";
@@ -19,6 +36,7 @@ import {
   LINE_UNITS,
   lineItemValidator,
 } from "./lib/lineItems";
+import { linesToStore } from "./lib/mergeLines";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -30,6 +48,8 @@ async function insertInvoice(
       Doc<"invoices">,
       | "jobId"
       | "shopQuoteId"
+      | "packingSlipIds"
+      | "fromPackingSlipId"
       | "customerPo"
       | "issuedAt"
       | "lineItems"
@@ -78,7 +98,7 @@ export const create = mutation({
         issuedAt,
       });
     }
-    await loadCustomer(ctx, target.customerId);
+    assertActiveCustomer(await loadCustomer(ctx, target.customerId));
     return await insertInvoice(ctx, { ...target, issuedAt });
   },
 });
@@ -88,7 +108,9 @@ export const create = mutation({
  * same job. The notes stay behind, since a quote's are about the offer.
  * Billing it means the customer said yes, so a draft or sent quote is marked
  * accepted. One live invoice per quote: asking again opens the one there is,
- * and only voiding it makes room for another.
+ * and only voiding or archiving it makes room for another. One made from a
+ * packing slip may bill a part, with no prices yet, so it is not passed off as
+ * the quote's own.
  */
 export const createFromQuote = mutation({
   args: { token: v.string(), quoteId: v.id("shopQuotes") },
@@ -97,12 +119,16 @@ export const createFromQuote = mutation({
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
-    const existing = await ctx.db
-      .query("invoices")
-      .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", quoteId))
-      .collect();
-    const live = existing.find((invoice) => invoice.status !== "void");
+    assertNotArchived(quote, "quote");
+    const live = await liveInvoiceOf(ctx, quoteId);
+    if (live?.fromPackingSlipId) {
+      throw new ConvexError(
+        `Invoice ${live.number} bills what shipped on this quote, not all of it. Void or archive it before billing the whole quote.`,
+      );
+    }
     if (live) return live._id;
+    const job = quote.jobId ? await ctx.db.get(quote.jobId) : null;
+    if (job) assertNotArchived(job, "job");
     if (quote.status === "declined") {
       throw new ConvexError(
         "The customer declined this quote. Mark it accepted before billing it.",
@@ -130,9 +156,27 @@ export const createFromQuote = mutation({
   },
 });
 
+/** The slip an invoice was made from, or null. An invoice from before it kept
+ * that is still named by its slip, which is older than the invoice; a slip made
+ * from the invoice is newer. */
+async function sourceSlip(
+  ctx: Pick<QueryCtx, "db">,
+  invoice: Doc<"invoices">,
+): Promise<Id<"packingSlips"> | null> {
+  if (invoice.fromPackingSlipId) return invoice.fromPackingSlipId;
+  const slips = await ctx.db
+    .query("packingSlips")
+    .withIndex("by_invoice", (q) => q.eq("invoiceId", invoice._id))
+    .collect();
+  const source = slips.find((s) => s._creationTime < invoice._creationTime);
+  return source?._id ?? null;
+}
+
 /** Bill what shipped: the slip's customer, PO and lines, rates left at zero
  * for Eric to fill in. The slip then points at this invoice so it can't be
- * billed twice. */
+ * billed twice. Once that invoice is voided or archived the slip can be billed
+ * again; both then name the slip, and the quote when there is one, so only one
+ * of them can be live. */
 export const createFromPackingSlip = mutation({
   args: { token: v.string(), packingSlipId: v.id("packingSlips") },
   returns: v.id("invoices"),
@@ -140,11 +184,45 @@ export const createFromPackingSlip = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
-    if (slip.invoiceId) throw new Error("That packing slip is already billed");
+    assertNotArchived(slip, "packing slip");
+    const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
+    if (job) assertNotArchived(job, "job");
+    const billed = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
+    if (billed && isLive(billed)) {
+      throw new ConvexError(
+        `Invoice ${billed.number} already bills this packing slip.`,
+      );
+    }
     await loadCustomer(ctx, slip.customerId);
+    const source = billed && (await sourceSlip(ctx, billed));
+    const bill = {
+      customerId: slip.customerId,
+      shopQuoteId: billed?.shopQuoteId,
+      fromPackingSlipId: slip._id,
+      // A slip made from an invoice that itself billed a slip holds the same
+      // goods as that one, so billing either bills both.
+      packingSlipIds: [
+        ...new Set([
+          ...(source ? [source, ...(billed?.packingSlipIds ?? [])] : []),
+          slip._id,
+        ]),
+      ],
+    };
+    await assertNotBilledTwice(ctx, bill);
+    if (billed) {
+      await ctx.db.patch(billed._id, {
+        fromPackingSlipId: source ?? undefined,
+        packingSlipIds: [
+          ...new Set([
+            ...(billed.packingSlipIds ?? []),
+            ...bill.packingSlipIds,
+          ]),
+        ],
+      });
+    }
 
     const id = await insertInvoice(ctx, {
-      customerId: slip.customerId,
+      ...bill,
       jobId: slip.jobId,
       customerPo: slip.customerPo,
       lineItems: slip.lineItems.map((line) => ({
@@ -160,26 +238,37 @@ export const createFromPackingSlip = mutation({
   },
 });
 
+const boxes = {
+  customerPo: v.optional(v.string()),
+  issuedAt: v.optional(v.number()),
+  dueAt: v.optional(v.number()),
+  discountCents: v.optional(v.number()),
+  taxRateBasisPoints: v.optional(v.number()),
+  paymentsCents: v.optional(v.number()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("invoices"),
-    customerPo: v.optional(v.string()),
-    issuedAt: v.optional(v.number()),
-    dueAt: v.optional(v.number()),
+    ...boxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(boxes)),
     lineItems: v.optional(v.array(lineItemValidator)),
-    discountCents: v.optional(v.number()),
-    taxRateBasisPoints: v.optional(v.number()),
-    paymentsCents: v.optional(v.number()),
-    notes: v.optional(v.string()),
+    /** The lines as they were before they were changed. */
+    linesWere: v.optional(v.array(lineItemValidator)),
   },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    assertNotArchived(existing, "invoice");
+    assertNotVoid(existing);
 
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
+    assertSeen(keysOf(boxes), existing, args, args.were);
     // A date is checked when it changes. The editor sends back what it was
     // given, and an invoice saved before these rules must still save.
     const issuedChanged =
@@ -200,12 +289,38 @@ export const update = mutation({
       });
     }
 
-    const { token: _token, id, customerPo, ...rest } = args;
+    const {
+      token: _token,
+      id,
+      customerPo,
+      linesWere,
+      were: _were,
+      ...rest
+    } = args;
+    // Convex reads undefined as "remove", so only what was sent goes in.
+    const changes = Object.fromEntries(
+      Object.entries(rest).filter(([, value]) => value !== undefined),
+    );
+    if (args.lineItems) {
+      changes.lineItems = linesToStore(
+        existing.lineItems,
+        args.lineItems,
+        linesWere,
+      );
+    }
+    // Paid means the whole total came in, so more work added to a paid invoice
+    // would look paid for too.
+    if (
+      existing.status === "paid" &&
+      totalsFor({ ...existing, ...changes }).totalCents !==
+        totalsFor(existing).totalCents
+    ) {
+      throw new ConvexError(
+        "This invoice is paid, so its total can't change. Set its status back to Sent first, or bill the extra work on a new invoice.",
+      );
+    }
     await ctx.db.patch(id, {
-      // Convex reads undefined as "remove", so only what was sent goes in.
-      ...Object.fromEntries(
-        Object.entries(rest).filter(([, value]) => value !== undefined),
-      ),
+      ...changes,
       ...(customerPo === undefined
         ? {}
         : { customerPo: optionalText(customerPo) }),
@@ -219,26 +334,42 @@ export const setStatus = mutation({
     token: v.string(),
     id: v.id("invoices"),
     status: invoiceStatusValidator,
+    /** What the page showed as saved. Tabs from before this don't send it. */
+    was: v.optional(invoiceStatusValidator),
   },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.write");
+    const { user } = await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    assertNotArchived(existing, "invoice");
+    if (existing.status === args.status) return;
+    assertStatusSeen(existing.status, args.was);
+    if (existing.status === "void" && args.status !== "void") {
+      await assertNotBilledTwice(ctx, existing, existing._id);
+    }
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "invoice.status",
+      recordId: args.id,
+      before: existing.status,
+      after: args.status,
+    });
   },
 });
 
 /** One read gives the editor everything: the invoice, who it goes to, and
  * totals computed on the server so the browser never decides what is owed. */
 export const get = query({
-  args: { token: v.string(), id: v.id("invoices") },
+  args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "financials.read");
-    const invoice = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("invoices", args.id);
+    const invoice = id && (await ctx.db.get(id));
     if (!invoice) return null;
     const customer = await ctx.db.get(invoice.customerId);
     if (!customer) throw new Error("That invoice's customer no longer exists");
-    const job = invoice.jobId ? await ctx.db.get(invoice.jobId) : null;
+    const job = await jobOf(ctx, invoice);
     const quote = invoice.shopQuoteId
       ? await ctx.db.get(invoice.shopQuoteId)
       : null;
@@ -266,6 +397,8 @@ export const list = query({
       rows.push({
         ...invoice,
         customerName: customerName(await ctx.db.get(invoice.customerId)),
+        jobTitle: (await jobOf(ctx, invoice))?.title ?? null,
+        archived: isArchived(invoice),
         totals: totalsFor(invoice),
       });
     }

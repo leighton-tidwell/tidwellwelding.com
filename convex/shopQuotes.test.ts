@@ -134,6 +134,21 @@ describe("a shop quote", () => {
     expect(await jobStatus(t, jobId)).toBe("in_progress");
   });
 
+  test("a status picked before somebody else's change can't replace it unseen", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId } = await quoted(t, token);
+    const set = (status: "sent" | "accepted", was: "draft" | "sent") =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status, was });
+    await set("sent", "draft");
+    await expect(set("accepted", "draft")).rejects.toThrow(
+      "Someone else has just set it to Sent.",
+    );
+    expect(await jobStatus(t, jobId)).not.toBe("won");
+    await set("accepted", "sent");
+    expect(await jobStatus(t, jobId)).toBe("won");
+  });
+
   test("only the money roles can read or write one", async () => {
     const t = setup();
     const owner = await person(t, "owner");
@@ -188,7 +203,7 @@ describe("billing a quote", () => {
       id: invoiceId,
       lineItems: [],
     });
-    expect((await get(t, token, id))?.lineItems).toEqual(LINES);
+    expect((await get(t, token, id))?.lineItems).toMatchObject(LINES);
   });
 
   test("one live invoice per quote, and voiding it makes room for another", async () => {
@@ -274,7 +289,11 @@ describe("billing a quote", () => {
     const { id } = await quoted(t, token);
     const otherJob = await strangersJob(t);
     await t.run((ctx) => ctx.db.patch(id, { jobId: otherJob }));
-    expect((await get(t, token, id))?.sendTo.contact).toBe("Dana Whitfield");
+    const quote = await get(t, token, id);
+    expect(quote?.sendTo.contact).toBe("Dana Whitfield");
+    expect(quote?.job).toBeNull();
+    const rows = await t.query(api.shopQuotes.list, { token });
+    expect(JSON.stringify(rows)).not.toContain("TSWS-J-010126");
   });
 
   test("a packing slip never ships to another customer's job site", async () => {

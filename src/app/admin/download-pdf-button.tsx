@@ -2,10 +2,13 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
+import { failureText } from "./failure-text";
+import { useFailureInView } from "./focus";
 
 export type DownloadPdfButtonProps = {
-  /** Builds the PDF and resolves with a URL to fetch it from. */
-  generate: () => Promise<string>;
+  /** Resolves with the file: the bytes of a PDF the server built, or a stored
+   * file as it is. */
+  generate: () => Promise<ArrayBuffer | Blob>;
   /** Filename the browser should save as, e.g. "TSWS-091426.pdf". */
   filename: string;
   label?: string;
@@ -16,9 +19,14 @@ export type DownloadPdfButtonProps = {
    * still has a problem and is already showing it.
    */
   before?: () => boolean;
+  /** Whether other work, such as a save, has to end first. A press says so. */
+  busy?: boolean;
+  /** What the page says about somebody else's changes, which can move the
+   * reason a save failed. */
+  notes?: string | null;
 };
 
-type Phase = "idle" | "working" | "ready" | "failed";
+type Phase = "idle" | "waiting" | "working" | "ready" | "failed";
 
 /**
  * Generating an invoice PDF is a server round trip that takes a moment. Without
@@ -32,12 +40,23 @@ export default function DownloadPdfButton({
   label = "Download PDF",
   what,
   before,
+  busy = false,
+  notes,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
+  const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
+  const failure = useFailureInView<HTMLParagraphElement>(
+    phase === "failed" ? problem : "",
+    notes ?? "",
+  );
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
+    if (busy) {
+      setPhase("waiting");
+      return;
+    }
     if (before && !before()) {
       // The form says what is wrong; an old failure note would only confuse.
       setPhase("idle");
@@ -47,16 +66,12 @@ export default function DownloadPdfButton({
     setPhase("working");
 
     try {
-      const url = await generate();
-
-      // The storage URL is cross-origin, and a cross-origin href makes the
-      // browser IGNORE the download attribute — the file lands as a UUID.
-      // Fetching the bytes and handing over a same-origin blob URL keeps the
-      // invoice number as the filename.
-      const response = await fetch(url);
-      if (!response.ok)
-        throw new Error(`Fetching the PDF failed: ${response.status}`);
-      const blobUrl = URL.createObjectURL(await response.blob());
+      const made = await generate();
+      const file =
+        made instanceof Blob
+          ? made
+          : new Blob([made], { type: "application/pdf" });
+      const blobUrl = URL.createObjectURL(file);
 
       const anchor = document.createElement("a");
       anchor.href = blobUrl;
@@ -70,18 +85,30 @@ export default function DownloadPdfButton({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
 
       setPhase("ready");
-    } catch {
+    } catch (err) {
+      // The save that runs first can be refused, with a reason to read.
+      setProblem(
+        failureText(
+          err,
+          "We could not build that PDF. Check your connection and try again.",
+        ),
+      );
       setPhase("failed");
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename, before]);
+  }, [generate, filename, before, busy]);
 
   const working = phase === "working";
+  const waiting = phase === "waiting";
 
   return (
     <div className="admin-download">
-      <Button onClick={handleClick} disabled={working} ariaBusy={working}>
+      <Button
+        onClick={handleClick}
+        ariaBusy={working}
+        ariaDisabled={busy && !working}
+      >
         {working ? (
           <>
             <span className="admin-spinner" aria-hidden="true" /> Building the
@@ -100,15 +127,28 @@ export default function DownloadPdfButton({
         )}
       </Button>
 
-      {/* Progress for screen readers. Polite so it never interrupts typing. */}
-      <span role="status" aria-live="polite" className="admin-sr-only">
-        {phase === "working" ? "Building the PDF" : null}
-        {phase === "ready" ? "Your PDF is ready and downloading" : null}
-      </span>
+      <div role="status" className="admin-live">
+        {/* The button shows these two, so they are for screen readers only. */}
+        {working ? (
+          <span className="admin-sr-only">Building the PDF</span>
+        ) : null}
+        {phase === "ready" ? (
+          <span className="admin-sr-only">
+            Your PDF is ready and downloading
+          </span>
+        ) : null}
+        {waiting ? (
+          <p className="admin-note">
+            {busy
+              ? "Wait for that to finish, then press again for the PDF."
+              : "Press again for the PDF."}
+          </p>
+        ) : null}
+      </div>
 
       {phase === "failed" ? (
-        <p role="alert" className="admin-gate__error">
-          We could not build that PDF. Check your connection and try again.
+        <p role="alert" className="admin-gate__error" ref={failure}>
+          {problem}
         </p>
       ) : null}
     </div>

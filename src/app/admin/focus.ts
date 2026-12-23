@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 
 /** For something that opens in place, such as a form's heading: it takes the
  * focus, so a keyboard or screen reader starts there and not at the button
@@ -11,8 +12,66 @@ export function useFocusOnOpen<T extends HTMLElement>() {
   return opened;
 }
 
+/** Whether this can no longer hold the focus. A browser lets go of a hidden or
+ * disabled control only when it next draws the page, so until then it still
+ * counts as focused. */
+export const cannotFocus = (at: Element | null) =>
+  !at?.isConnected ||
+  at === document.body ||
+  at.matches(":disabled") ||
+  at.closest("[hidden]") !== null;
+
+/** For when the page around the focus has changed size: brings what has it
+ * back from behind the bars at the top and bottom (scroll-padding, admin.css). */
+export function keepFocusInView() {
+  const at = document.activeElement;
+  if (at && at !== document.body) at.scrollIntoView({ block: "nearest" });
+}
+
+/** Closes such a form and gives the focus back to the button that opened it,
+ * which is drawn again only once the form is gone. `id` is what holds it. */
+export function closeAndFocus(close: () => void, id: string) {
+  flushSync(close);
+  document.getElementById(id)?.querySelector("button")?.focus();
+}
+
 /** For after such a form closes: back to the top of the screen, whose heading
  * says where the person is. */
 export function focusScreenHeading() {
-  document.querySelector<HTMLElement>(".adm .admin-title")?.focus();
+  document
+    .querySelector<HTMLElement>(".adm :is(.admin-title, .admin-gate__title)")
+    ?.focus();
+}
+
+/**
+ * For the element that says why something failed: brings it into view, since
+ * the button pressed can be at the edge of the screen. `notes` is what the page
+ * says about somebody else's changes. Those can come after the failure, and the
+ * ones under the lines push it down, so it is brought back then.
+ */
+export function useFailureInView<T extends HTMLElement>(
+  failure: string,
+  notes = "",
+) {
+  const box = useRef<T>(null);
+  const shown = useRef("");
+  // Where the person was when it failed, and what that box held.
+  const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
+  useEffect(() => {
+    const isNew = failure !== shown.current;
+    shown.current = failure;
+    const at = document.activeElement;
+    const value = at && "value" in at ? at.value : undefined;
+    if (isNew) failedAt.current = { at, value };
+    // It must not pull the page from under somebody who is typing again by
+    // then. Enter in a box leaves the focus there: that is not typing.
+    const typing =
+      at?.matches("input, textarea, select") &&
+      (at !== failedAt.current?.at || value !== failedAt.current?.value);
+    if (failure && (isNew || (notes && !typing))) {
+      // Once the notes have their place on the page.
+      setTimeout(() => box.current?.scrollIntoView({ block: "nearest" }), 50);
+    }
+  }, [failure, notes]);
+  return box;
 }

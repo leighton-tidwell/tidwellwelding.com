@@ -1,6 +1,24 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { ask, Questions } from "./ask";
+import { type View, viewIn } from "./links";
+import {
+  hasUnsaved,
+  leaveSafely,
+  signOutSafely,
+  startSession,
+  trackPunch,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useScreens } from "./use-screens";
 import { useWork } from "./use-work";
 
@@ -9,8 +27,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const answer = (leave: boolean) =>
-  vi.spyOn(window, "confirm").mockReturnValue(leave);
+/** A save that waits to be told how it ends. */
+function pendingSave() {
+  let done = (_: boolean) => {};
+  const answered = new Promise<boolean>((resolve) => {
+    done = resolve;
+  });
+  return {
+    save: () => answered,
+    end: (ok: boolean) => act(async () => done(ok)),
+  };
+}
+
+const answer = (
+  name: "Keep editing" | "Leave without saving" | "Leave anyway" | "Stay here",
+) => fireEvent.click(screen.getByRole("button", { name }));
 
 test("a double click does the work once, and a failed try can be repeated", async () => {
   const { result } = renderHook(() => useWork());
@@ -41,76 +72,333 @@ test("a double click does the work once, and a failed try can be repeated", asyn
   expect(result.current.error).toBe("");
 });
 
-test("text typed while a save runs still counts as not saved", () => {
-  const confirm = answer(false);
+test("text typed while a save runs still counts as not saved", async () => {
   const { result, unmount } = renderHook(() => useUnsavedChanges());
-  expect(mayLeave()).toBe(true);
-  expect(confirm).not.toHaveBeenCalled();
+  expect(hasUnsaved()).toBe(false);
 
   act(() => result.current.markEdited());
-  const finishFirst = result.current.startSave();
+  const first = pendingSave();
+  act(() => void result.current.sendEdits(first.save));
   act(() => result.current.markEdited());
-  act(() => finishFirst());
+  await first.end(true);
   expect(result.current.saved).toBe(false);
-  expect(mayLeave()).toBe(false);
+  expect(hasUnsaved()).toBe(true);
 
-  const finishSecond = result.current.startSave();
-  act(() => finishSecond());
+  await act(() => result.current.sendEdits(async () => false));
+  expect(result.current.saved).toBe(false);
+
+  await act(() => result.current.sendEdits(async () => {}));
   expect(result.current.saved).toBe(true);
-  expect(mayLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 
   act(() => result.current.markEdited());
   unmount();
-  expect(mayLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 });
 
-test("saving one form does not forget the edits in the other", () => {
-  answer(false);
+test("saving one form does not forget the edits in the other", async () => {
   const details = renderHook(() => useUnsavedChanges());
   const contact = renderHook(() => useUnsavedChanges());
   act(() => details.result.current.markEdited());
   act(() => contact.result.current.markEdited());
-  act(() => contact.result.current.startSave()());
+  await act(() => contact.result.current.sendEdits(async () => {}));
   contact.unmount();
-  expect(mayLeave()).toBe(false);
+  expect(hasUnsaved()).toBe(true);
 });
 
-test("Back goes to the last screen, unless there are edits to keep", () => {
-  const { result } = renderHook(() =>
-    useScreens<{ name: string; id?: string }>("me"),
-  );
+test("Back goes to the last screen, unless there are edits to keep", async () => {
+  render(<Questions />);
+  const { result } = renderHook(() => useScreens("me"));
   const form = renderHook(() => useUnsavedChanges());
-  const back = (to: unknown) =>
-    act(() => {
-      window.dispatchEvent(
-        new PopStateEvent("popstate", {
-          state: { adminView: to, adminViewer: "me" },
-        }),
-      );
-    });
+  const shows = (view: object) =>
+    waitFor(() => expect(result.current.view).toEqual(view));
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
 
   act(() => result.current.go({ name: "jobs" }));
-  act(() => result.current.go({ name: "job", id: "j1" }));
-  expect(window.history.state.adminView).toEqual({ name: "job", id: "j1" });
-  back({ name: "jobs" });
-  expect(result.current.view).toEqual({ name: "jobs" });
+  act(() => result.current.go({ name: "customers" }));
+  act(() => result.current.go(job));
+  window.history.back();
+  await shows({ name: "customers" });
+  act(() => result.current.go(job));
 
   act(() => form.result.current.markEdited());
-  const confirm = answer(false);
   act(() => result.current.go({ name: "people" }));
-  back(null);
-  expect(confirm).toHaveBeenCalledTimes(2);
-  expect(result.current.view).toEqual({ name: "jobs" });
-  expect(window.history.state.adminView).toEqual({ name: "jobs" });
+  answer("Keep editing");
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Keep editing");
+  await waitFor(() => expect(viewIn(window.location.search)).toEqual(job));
+  expect(result.current.view).toEqual(job);
 
-  confirm.mockReturnValue(true);
-  back(null);
-  expect(result.current.view).toBeNull();
+  // Asking twice for the same thing still leaves one question to answer.
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  act(() => result.current.go({ name: "people" }));
+  answer("Keep editing");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(viewIn(window.location.search)).toEqual(job));
+
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Leave without saving");
+  await shows({ name: "customers" });
+  expect(viewIn(window.location.search)).toEqual({ name: "customers" });
+
+  // One yes is for one move: edits made after it are asked about again.
+  act(() => form.result.current.markEdited());
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Keep editing");
+  expect(result.current.view).toEqual({ name: "customers" });
+});
+
+test("staying after Back or Forward leaves the history as it was", async () => {
+  render(<Questions />);
+  const { result } = renderHook(() => useScreens("me"));
+  const form = renderHook(() => useUnsavedChanges());
+  const at = (view: object) =>
+    waitFor(() => expect(viewIn(window.location.search)).toEqual(view));
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
+  act(() => result.current.go({ name: "jobs" }));
+  act(() => result.current.go(job));
+  act(() => result.current.go({ name: "invoices" }));
+  window.history.back();
+  await waitFor(() => expect(result.current.view).toEqual(job));
+  act(() => form.result.current.markEdited());
+
+  // Forward asks each time, so the entry ahead is still there.
+  for (const _ of [1, 2]) {
+    window.history.forward();
+    await screen.findByRole("alertdialog");
+    answer("Keep editing");
+    await at(job);
+    expect(result.current.view).toEqual(job);
+  }
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  answer("Leave without saving");
+  await waitFor(() => expect(result.current.view).toEqual({ name: "jobs" }));
+  await at({ name: "jobs" });
+});
+
+test("Back, then Forward to the same screen, takes the question away", async () => {
+  render(<Questions />);
+  const { result } = renderHook(() => useScreens("me"));
+  const form = renderHook(() => useUnsavedChanges());
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
+  act(() => result.current.go({ name: "jobs" }));
+  act(() => result.current.go(job));
+  act(() => form.result.current.markEdited());
+
+  for (const _ of [1, 2]) {
+    window.history.back();
+    await screen.findByRole("alertdialog");
+    window.history.forward();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(viewIn(window.location.search)).toEqual(job);
+    expect(result.current.view).toEqual(job);
+  }
+});
+
+test("asking again just after an answer still shows the question", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const leave = vi.fn();
+  // The dialog's close event comes after the second question is asked.
+  const closeEvent = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+  act(() => leaveSafely(leave));
+  answer("Keep editing");
+  act(() => leaveSafely(leave));
+  await closeEvent();
+  const dialog = screen.getByRole<HTMLDialogElement>("alertdialog");
+  expect(dialog).toHaveProperty("open", true);
+
+  // Escape closes the dialog without a button.
+  act(() => {
+    dialog.close();
+    leaveSafely(leave);
+  });
+  await closeEvent();
+  expect(screen.getByRole("alertdialog")).toHaveProperty("open", true);
+  act(() => dialog.close());
+  await closeEvent();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+});
+
+test("a question goes away once the save it warned about is done", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const sent = pendingSave();
+  act(() => void form.result.current.sendEdits(sent.save));
+  const leave = vi.fn();
+  const stay = vi.fn();
+  act(() => leaveSafely(leave, { stay }));
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  await sent.end(true);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+  expect(stay).toHaveBeenCalledTimes(1);
+});
+
+test("leaving while a save runs says so, and asks anew once it failed", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const sent = pendingSave();
+  act(() => void form.result.current.sendEdits(sent.save));
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still being sent/,
+  );
+  answer("Stay here");
+
+  act(() => leaveSafely(leave));
+  await sent.end(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/not saved/);
+  answer("Leave without saving");
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("typing on while a save runs says that only some of it is on its way", () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(() => void form.result.current.sendEdits(pendingSave().save));
+  act(() => form.result.current.markEdited());
+  act(() => leaveSafely(() => {}));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Some of your changes are not saved, and others are still being sent/,
+  );
+  answer("Stay here");
+});
+
+test("undoing the typing leaves nothing to ask about, except while a save runs", async () => {
+  const { result, rerender } = renderHook(
+    ({ text }) => useUnsavedChanges({ same: text.trim() === "" }),
+    { initialProps: { text: "" } },
+  );
+  const type = (text: string) => {
+    act(() => result.current.markEdited());
+    rerender({ text });
+  };
+  type("a");
+  expect(hasUnsaved()).toBe(true);
+  type(" ");
+  expect(hasUnsaved()).toBe(false);
+  expect(result.current.saved).toBe(true);
+
+  type("b");
+  const sent = pendingSave();
+  act(() => void result.current.sendEdits(sent.save));
+  type("");
+  expect(hasUnsaved()).toBe(true);
+  await sent.end(false);
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a save that ends after they left does not pull them to its record", () => {
+  window.history.replaceState(null, "", "/admin?screen=jobs");
+  const { result, unmount } = renderHook(() => useScreens("me"));
+  const openRecord = result.current.go;
+  act(() => result.current.go({ name: "customers" }));
+  act(() => openRecord({ name: "job", id: "j1" as Id<"jobs"> }));
+  expect(result.current.view).toEqual({ name: "customers" });
+  expect(viewIn(window.location.search)).toEqual({ name: "customers" });
+
+  const lateAgain = result.current.go;
+  unmount();
+  lateAgain({ name: "people" });
+  expect(viewIn(window.location.search)).toEqual({ name: "customers" });
+});
+
+test("a question puts the focus on the answer that loses nothing", () => {
+  render(<Questions />);
+  act(() => ask({ text: "Leave?", yes: "Leave", no: "Keep editing" }));
+  expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+  answer("Keep editing");
+});
+
+test("a notice takes the focus on its words, so a stray Enter can't close it", () => {
+  render(<Questions />);
+  act(() => ask({ text: "It was not saved.", yes: "OK" }));
+  expect(screen.getByText("It was not saved.")).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a new session drops the questions and keeps the notices, in general words", () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  act(() =>
+    ask({ text: "Yours failed.", yes: "OK", afterwards: "One failed." }),
+  );
+  act(() => startSession());
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName("One failed.");
+  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
+});
+
+test("Sign out asks about a punch and then about edits, and leaves after both", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  let saved = () => {};
+  const punch = trackPunch(
+    () =>
+      new Promise<void>((resolve) => {
+        saved = resolve;
+      }),
+  );
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).not.toHaveBeenCalled();
+  answer("Leave without saving");
+  expect(leave).toHaveBeenCalledTimes(1);
+  saved();
+  await punch;
+});
+
+test("the focus goes back to the button after two questions in a row", async () => {
+  render(
+    <>
+      <button type="button">Sign out</button>
+      <Questions />
+    </>,
+  );
+  const button = screen.getByRole("button", { name: "Sign out" });
+  button.focus();
+  const second = () => ask({ text: "Second?", yes: "Yes", no: "No" });
+  act(() => ask({ text: "First?", yes: "Go on", no: "Stay", onYes: second }));
+  fireEvent.click(screen.getByRole("button", { name: "Go on" }));
+  fireEvent.click(await screen.findByRole("button", { name: "No" }));
+  await waitFor(() => expect(button).toHaveFocus());
+});
+
+test("a question about a form goes away when the form closes", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(() => leaveSafely(() => {}));
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  form.unmount();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
 test("a reload keeps the screen, but only for the person who opened it", () => {
-  const open = (viewer: string) =>
-    renderHook(() => useScreens<{ name: string }>(viewer)).result;
+  const open = (viewer: string) => renderHook(() => useScreens(viewer)).result;
   const first = open("owner");
   act(() => first.current.go({ name: "quotes" }));
 
@@ -123,4 +411,46 @@ test("a reload keeps the screen, but only for the person who opened it", () => {
     );
   });
   expect(next.current.view).toBeNull();
+});
+
+test("the router hears of Back once the screen has changed, and not while it asks", () => {
+  render(<Questions />);
+  // Next adds its listener before the console opens.
+  const heard: (string | undefined)[] = [];
+  const router = () => heard.push(opened.result.current.view?.name);
+  window.addEventListener("popstate", router);
+  const opened = renderHook(() => useScreens("owner"));
+  act(() => opened.result.current.go({ name: "quotes" }));
+  const back = () => {
+    const state = { adminViewer: "owner", adminAt: 0 };
+    window.history.replaceState(state, "", "/admin?screen=jobs");
+    window.dispatchEvent(new PopStateEvent("popstate", { state }));
+  };
+
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  act(back);
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+  expect(heard).toEqual([]);
+
+  form.unmount();
+  // Not in `act`, which would hold the screen until it ends.
+  back();
+  expect(heard).toEqual(["jobs"]);
+  window.removeEventListener("popstate", router);
+});
+
+test("leaving during a save of typing already undone says it is still being sent", () => {
+  render(<Questions />);
+  const { result, rerender } = renderHook(
+    ({ same }) => useUnsavedChanges({ same }),
+    { initialProps: { same: false } },
+  );
+  act(() => result.current.markEdited());
+  rerender({ same: true });
+  act(() => void result.current.sendEdits(pendingSave().save));
+  act(() => leaveSafely(() => {}));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still being sent/,
+  );
 });

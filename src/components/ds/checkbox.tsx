@@ -9,6 +9,8 @@ import {
 
 export type CheckboxProps = {
   label?: ReactNode;
+  /** The id of a note elsewhere that is about this box. */
+  describedBy?: string;
   checked?: boolean;
   defaultChecked?: boolean;
   onChange?: (checked: boolean, event: ChangeEvent<HTMLInputElement>) => void;
@@ -21,6 +23,7 @@ export type CheckboxProps = {
 
 export default function Checkbox({
   label,
+  describedBy,
   checked,
   defaultChecked = false,
   onChange,
@@ -46,6 +49,7 @@ export default function Checkbox({
     <label className={classes} style={style}>
       <input
         type="checkbox"
+        aria-describedby={describedBy}
         checked={checked}
         defaultChecked={checked === undefined ? defaultChecked : undefined}
         disabled={disabled}

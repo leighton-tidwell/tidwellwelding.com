@@ -1,17 +1,29 @@
 "use client";
 
-import { useRef } from "react";
-import { Button, Checkbox, Icon, Input, Select } from "@/components/ds";
+import { useContext, useEffect } from "react";
+import {
+  Button,
+  Checkbox,
+  Icon,
+  Input,
+  ReadOnlyFields,
+  Select,
+} from "@/components/ds";
 import {
   formatMoney,
   type LineUnit,
   parseMoneyToCents,
 } from "@/lib/invoice-format";
+import { lineAmountCents } from "../../../convex/invoiceMath";
+import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
+import { useLineNews } from "./clashes";
+import type { EditedLines } from "./edited-lines";
+import { newLineId, useRemovedLines } from "./removed-lines";
 
 /** A line as the form holds it: every numeric field stays a string while the
  * owner is typing, so a half-typed "1." is never coerced into nonsense. */
 export type EditorLine = {
-  key: string;
+  id: string;
   qty: string;
   unit: LineUnit;
   description: string;
@@ -20,16 +32,16 @@ export type EditorLine = {
 };
 
 const UNIT_OPTIONS: { value: LineUnit; label: string }[] = [
-  { value: "hr", label: "hr — labour by the hour" },
-  { value: "ea", label: "ea — each: parts, equipment, one-offs" },
-  { value: "ft", label: "ft — material by length" },
-  { value: "lb", label: "lb — material by weight" },
-  { value: "lot", label: "lot — flat charge, fuel or travel" },
+  { value: "hr", label: "hr (hours)" },
+  { value: "ea", label: "ea (each)" },
+  { value: "ft", label: "ft (feet)" },
+  { value: "lb", label: "lb (pounds)" },
+  { value: "lot", label: "lot (flat)" },
 ];
 
-export function emptyLine(key: string): EditorLine {
+export function emptyLine(id: string): EditorLine {
   return {
-    key,
+    id,
     qty: "1",
     unit: "ea",
     description: "",
@@ -38,33 +50,63 @@ export function emptyLine(key: string): EditorLine {
   };
 }
 
-/** A row with neither words nor a rate is a blank, and is not saved. */
+/** A row nobody has filled in is a blank, and is not saved. One with only a
+ * quantity or a unit is not blank: `lineProblem` asks what it is for, so it is
+ * not dropped without a word. */
 export function isBlankLine(line: EditorLine): boolean {
-  return line.description.trim() === "" && line.rate.trim() === "";
+  const { qty, unit, taxable } = emptyLine(line.id);
+  return (
+    line.description.trim() === "" &&
+    line.rate.trim() === "" &&
+    ["", qty].includes(line.qty.trim()) &&
+    line.unit === unit &&
+    line.taxable === taxable
+  );
 }
 
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
-  `line-${line.key}-${box}`;
+  `line-${line.id}-${box}`;
+
+/** What is typed as a price in cents, or null when it can't be used. An empty one
+ * is no price yet. */
+function priceOf(text: string): number | null {
+  const cents = text.trim() === "" ? 0 : parseMoneyToCents(text);
+  return cents === null || cents < 0 ? null : cents;
+}
+
+/** Whether the total leaves this line out, as its numbers can't be used. */
+export const isUncounted = (line: EditorLine) =>
+  !isBlankLine(line) &&
+  (quantityProblem(line.qty) !== null || priceOf(line.rate) === null);
+
+/** The lines worth saving. One that is not counted has 0 for the number that
+ * can't be used: the form refuses to save it (`lineProblem`). */
+export const toSavedLines = (lines: EditorLine[]) =>
+  lines
+    .filter((line) => !isBlankLine(line))
+    .map((line) => ({
+      id: line.id,
+      qty: quantityOf(line.qty),
+      unit: line.unit,
+      description: line.description.trim(),
+      rateCents: priceOf(line.rate) ?? 0,
+      taxable: line.taxable,
+    }));
 
 /** Why this line cannot be saved, and the id of the box to fix, or null. */
 export function lineProblem(
   line: EditorLine,
 ): { id: string; problem: string } | null {
   if (isBlankLine(line)) return null;
-  const qty = Number(line.qty);
-  if (!Number.isFinite(qty) || qty < 0) {
-    return {
-      id: boxId(line, "qty"),
-      problem: "Enter a quantity of zero or more.",
-    };
-  }
+  const qty = quantityProblem(line.qty);
+  if (qty) return { id: boxId(line, "qty"), problem: qty };
   if (line.description.trim() === "") {
     return {
       id: boxId(line, "desc"),
-      problem: "Say what this price is for, or remove the line.",
+      problem: "Say what this line is for, or remove the line.",
     };
   }
-  if (line.rate.trim() !== "" && parseMoneyToCents(line.rate) === null) {
+  if (priceOf(line.rate) === null) {
     return { id: boxId(line, "rate"), problem: "Enter a price, like 95.00." };
   }
   return null;
@@ -72,38 +114,46 @@ export function lineProblem(
 
 /** The amount for a line, or null when the numbers are not yet usable. */
 function lineAmountCentsOrNull(line: EditorLine): number | null {
-  const qty = Number(line.qty);
-  const rateCents = parseMoneyToCents(line.rate);
-  if (!Number.isFinite(qty) || qty < 0 || rateCents === null) return null;
-  return Math.round(qty * rateCents);
+  if (line.rate.trim() === "" || isUncounted(line)) return null;
+  const [saved] = toSavedLines([line]);
+  return saved ? lineAmountCents(saved) : null;
 }
 
 export type LineItemEditorProps = {
   lines: EditorLine[];
-  onChange: (lines: EditorLine[]) => void;
+  /** The lines as they are saved, and what was changed in them. */
+  stored: EditorLine[];
+  edited: EditedLines<EditorLine> | undefined;
+  /** Gets how to change the lines, not the new lines: two quick presses must
+   * each work on what the one before left, not on what was last drawn. */
+  onChange: (change: (lines: EditorLine[]) => EditorLine[]) => void;
   /** The configured shop rate, used only to prefill a new hourly line. */
   laborRate: number | null;
   /** Above 0 once a save was refused, so each line shows what is wrong. */
   reveal?: number;
+  /** Told what somebody else did to the lines being edited, null for nothing. */
+  onNews?: (summary: string | null) => void;
 };
 
 export default function LineItemEditor({
   lines,
+  stored,
+  edited,
   onChange,
   laborRate,
   reveal = 0,
+  onNews,
 }: LineItemEditorProps) {
-  const addButton = useRef<HTMLSpanElement>(null);
-
-  const remove = (index: number) => {
-    onChange(lines.filter((_, i) => i !== index));
-    // The button that was pressed goes with its line.
-    addButton.current?.querySelector("button")?.focus();
-  };
+  const { remove, list, note } = useRemovedLines(lines, stored, onChange);
+  const news = useLineNews({ lines, stored, edited, list });
+  const { summary } = news;
+  useEffect(() => onNews?.(summary), [onNews, summary]);
+  const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
-    onChange(
-      lines.map((line, i) => (i === index ? { ...line, ...patch } : line)),
+    const id = lines[index]?.id;
+    onChange((now) =>
+      now.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
   };
 
@@ -128,18 +178,24 @@ export default function LineItemEditor({
   };
 
   return (
-    <div className="admin-lines">
+    <div className="admin-lines" ref={list} {...news.holder}>
       {lines.map((line, index) => {
         const amount = lineAmountCentsOrNull(line);
-        const problem = reveal > 0 ? lineProblem(line) : null;
+        // One saved before the limits existed says so at once: nobody has typed
+        // it, and it is missing from the total.
+        const old = stored.find(({ id }) => id === line.id);
+        const tell = reveal > 0 || (!closed && old && isUncounted(old));
+        const problem = tell ? lineProblem(line) : null;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
         return (
           // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
           <div
-            key={line.key}
+            key={line.id}
             role="group"
+            tabIndex={-1}
             aria-label={`Line item ${index + 1}`}
+            aria-describedby={news.describedBy(line.id)}
             className="admin-line"
           >
             <div className="admin-line-grid">
@@ -154,7 +210,7 @@ export default function LineItemEditor({
               />
               <Select
                 label="Unit"
-                id={`line-${line.key}-unit`}
+                id={`line-${line.id}-unit`}
                 value={line.unit}
                 options={UNIT_OPTIONS}
                 onChange={(value) => handleUnitChange(index, value as LineUnit)}
@@ -189,28 +245,35 @@ export default function LineItemEditor({
               <span className="admin-line-amount">
                 {amount === null ? "—" : formatMoney(amount)}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={lines.length <= 1}
-                onClick={() => remove(index)}
-                ariaLabel={`Remove line ${index + 1}`}
-              >
-                <Icon name="x" /> Remove
-              </Button>
+              {lines.length > 1 || !isBlankLine(line) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  harmless
+                  onClick={() => remove(line, index)}
+                  ariaLabel={`Remove line ${index + 1}`}
+                >
+                  <Icon name="x" /> Remove
+                </Button>
+              ) : null}
             </div>
+            {news.under(line.id)}
           </div>
         );
       })}
 
-      <span ref={addButton}>
-        <Button
-          variant="secondary"
-          onClick={() => onChange([...lines, emptyLine(`line-${Date.now()}`)])}
-        >
-          <Icon name="plus" /> Add line
-        </Button>
-      </span>
+      {note}
+      {news.status}
+      {closed ? null : (
+        <span>
+          <Button
+            variant="secondary"
+            onClick={() => onChange((now) => [...now, emptyLine(newLineId())])}
+          >
+            <Icon name="plus" /> Add line
+          </Button>
+        </span>
+      )}
     </div>
   );
 }

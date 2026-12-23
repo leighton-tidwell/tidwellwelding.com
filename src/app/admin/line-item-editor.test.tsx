@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 // This project runs vitest with globals disabled, so RTL's automatic cleanup
@@ -13,7 +14,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 
 const LINE = (over: Partial<EditorLine> = {}): EditorLine => ({
-  key: "k1",
+  id: "k1",
   qty: "1",
   unit: "ea",
   description: "Ranch gate",
@@ -30,13 +31,40 @@ function setup(
   const view = render(
     <LineItemEditor
       lines={lines}
+      stored={lines}
+      edited={undefined}
       onChange={onChange}
       laborRate={175}
       {...props}
     />,
   );
-  const lastChange = () => onChange.mock.calls.at(-1)![0] as EditorLine[];
+  const lastChange = () =>
+    onChange.mock.calls.at(-1)![0](lines) as EditorLine[];
   return { onChange, lastChange, view, user: userEvent.setup() };
+}
+
+/** The editor in a form that keeps its lines. */
+function Form() {
+  const [lines, setLines] = useState(
+    ["First", "Second", "Third"].map((description) =>
+      LINE({ id: description, description }),
+    ),
+  );
+  const [first] = useState(lines);
+  return (
+    <>
+      <LineItemEditor
+        lines={lines}
+        stored={first}
+        edited={undefined}
+        onChange={setLines}
+        laborRate={175}
+      />
+      <button type="button" onClick={() => setLines(first)}>
+        Drop edits
+      </button>
+    </>
+  );
 }
 
 /** Query inside one line's group so a multi-row form is never ambiguous. */
@@ -48,6 +76,9 @@ describe("lineProblem", () => {
   test.each([
     [{ qty: "-1" }, "line-k1-qty"],
     [{ qty: "two" }, "line-k1-qty"],
+    [{ qty: "" }, "line-k1-qty"],
+    [{ qty: "1e999" }, "line-k1-qty"],
+    [{ qty: "7", description: "", rate: "" }, "line-k1-desc"],
     [{ description: " " }, "line-k1-desc"],
     [{ rate: "95.00.1" }, "line-k1-rate"],
   ])("%o points at the box to fix", (over, id) => {
@@ -60,9 +91,9 @@ describe("lineProblem", () => {
   });
 
   test("the problem shows in the box itself once a save was tried", () => {
-    setup([LINE({ qty: "-1" })], { reveal: 1 });
+    setup([LINE({ qty: "2 ea" })], { reveal: 1 });
     expect(row(0).getByLabelText("Qty")).toHaveAccessibleDescription(
-      "Enter a quantity of zero or more.",
+      "Enter 0, or a number from 0.0001 to 1,000,000 without commas or units.",
     );
   });
 });
@@ -80,9 +111,9 @@ describe("LineItemEditor — adding and removing work", () => {
 
   test("removing a line drops the one that was clicked, not the last one", async () => {
     const lines = [
-      LINE({ key: "a", description: "First" }),
-      LINE({ key: "b", description: "Second" }),
-      LINE({ key: "c", description: "Third" }),
+      LINE({ id: "a", description: "First" }),
+      LINE({ id: "b", description: "Second" }),
+      LINE({ id: "c", description: "Third" }),
     ];
     const { lastChange, user } = setup(lines);
 
@@ -91,9 +122,63 @@ describe("LineItemEditor — adding and removing work", () => {
     expect(lastChange().map((l) => l.description)).toEqual(["First", "Third"]);
   });
 
-  test("the last remaining line cannot be removed, so the invoice is never empty", () => {
-    setup([LINE()]);
-    expect(row(0).getByRole("button", { name: /remove/i })).toBeDisabled();
+  test("removing a line says which one went", async () => {
+    render(<Form />);
+    await userEvent.click(row(1).getByRole("button", { name: /remove/i }));
+    expect(screen.getByText("Removed line 2: Second.")).toHaveRole("status");
+  });
+
+  test("a line that came back when the edits were dropped can't be put back twice", async () => {
+    render(<Form />);
+    const user = userEvent.setup();
+    const removeSecond = () =>
+      user.click(row(1).getByRole("button", { name: /remove/i }));
+    await removeSecond();
+    await user.click(screen.getByRole("button", { name: "Drop edits" }));
+    expect(screen.queryByRole("button", { name: "Undo remove" })).toBeNull();
+
+    await removeSecond();
+    expect(screen.getByText("Removed line 2: Second.")).toHaveRole("status");
+    await user.click(screen.getByRole("button", { name: "Undo remove" }));
+    expect(screen.getAllByRole("group", { name: /line item/i })).toHaveLength(
+      3,
+    );
+  });
+
+  test("Undo puts removed lines back where they were, the last one first", async () => {
+    render(<Form />);
+    const user = userEvent.setup();
+    const shown = () =>
+      screen
+        .getAllByLabelText(/^Description/)
+        .map((box) => (box as HTMLTextAreaElement).value);
+    const undo = () => screen.getByRole("button", { name: "Undo remove" });
+
+    await user.click(row(1).getByRole("button", { name: /remove/i }));
+    await user.click(row(1).getByRole("button", { name: /remove/i }));
+    expect(shown()).toEqual(["First"]);
+    expect(
+      screen.getByText("Removed line 2: Third. 2 removed so far."),
+    ).toHaveRole("status");
+    await user.click(undo());
+    expect(shown()).toEqual(["First", "Third"]);
+    expect(screen.getByText("Line 2 is back. 1 left to undo.")).toHaveRole(
+      "status",
+    );
+    await user.click(undo());
+    expect(shown()).toEqual(["First", "Second", "Third"]);
+    expect(screen.queryByRole("button", { name: "Undo remove" })).toBeNull();
+    expect(screen.getAllByRole("group")[1]).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+
+  test("the only line can be removed, unless nobody has filled it in", () => {
+    const { view } = setup([LINE()]);
+    expect(row(0).getByRole("button", { name: /remove/i })).toBeVisible();
+    view.unmount();
+    setup([LINE({ description: "", rate: "" })]);
+    expect(row(0).queryByRole("button", { name: /remove/i })).toBeNull();
   });
 });
 
@@ -119,8 +204,8 @@ describe("LineItemEditor — the hourly rate prefill", () => {
     // Eric negotiated $200/hr on this job; the second labour line should
     // follow what he just typed, not the shop default.
     const { lastChange, user } = setup([
-      LINE({ key: "a", unit: "hr", rate: "200" }),
-      LINE({ key: "b", unit: "ea", rate: "" }),
+      LINE({ id: "a", unit: "hr", rate: "200" }),
+      LINE({ id: "b", unit: "ea", rate: "" }),
     ]);
 
     await user.selectOptions(row(1).getByLabelText(/unit/i), "hr");
@@ -141,7 +226,7 @@ describe("LineItemEditor — the hourly rate prefill", () => {
 
 describe("LineItemEditor — the tax toggle", () => {
   test("each line's taxable flag can be turned off independently", async () => {
-    const lines = [LINE({ key: "a" }), LINE({ key: "b" })];
+    const lines = [LINE({ id: "a" }), LINE({ id: "b" })];
     const { lastChange, user } = setup(lines);
 
     await user.click(row(0).getByRole("checkbox", { name: /tax/i }));
@@ -183,7 +268,7 @@ describe("LineItemEditor — built for a phone", () => {
   });
 
   test("every line is a labelled group so screen readers can navigate rows", () => {
-    setup([LINE({ key: "a" }), LINE({ key: "b" })]);
+    setup([LINE({ id: "a" }), LINE({ id: "b" })]);
     const rows = screen.getAllByRole("group", { name: /line item/i });
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveAccessibleName("Line item 1");

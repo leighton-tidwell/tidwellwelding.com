@@ -2,50 +2,77 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { formatPhone } from "../../../convex/emailTemplates";
 import {
   invoiceStanding,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
+import { ClosedNotice, useReopened } from "./archive";
+import { SaveNews } from "./clashes";
 import {
   CustomerFields,
+  contactCheck,
   customerArgs,
-  customerProblem,
+  customerChecks,
   EMPTY_CUSTOMER,
   EMPTY_PERSON,
+  isBlankCustomer,
   KindSelect,
   PersonFields,
 } from "./customer-form";
+import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { useFocusOnOpen } from "./focus";
+import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import {
+  countShown,
+  Dotted,
+  Email,
   EmptyState,
+  FilterChips,
+  Filtered,
   LoadingState,
   Money,
   PageHeader,
+  RecordGone,
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
-import { useWork } from "./use-work";
+import {
+  changedSince,
+  leaveSafely,
+  sameForm,
+  useUnsavedChanges,
+} from "./unsaved-changes";
+import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
+import { buttonState, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
 export function CustomerList({
   token,
   canAdd,
+  show,
+  onShow,
   onOpen,
 }: {
   token: string;
   canAdd: boolean;
+  /** The filter picked, "" for none. */
+  show: string;
+  onShow: (show: string) => void;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
+  const live = (customers ?? []).filter((c) => c.status !== "archived");
+  const archived = (customers ?? []).filter((c) => c.status === "archived");
+  const shown = show === "archived" ? archived : live;
 
   return (
     <>
@@ -54,13 +81,13 @@ export function CustomerList({
         meta={
           customers === undefined || customers.length === 0
             ? "Everyone the shop works for."
-            : `${customers.length} saved`
+            : show === "archived"
+              ? countShown(show, live.length, archived.length, "customer")
+              : `${live.length} saved`
         }
       />
 
       <div className={canAdd ? "adm-split adm-split--list" : "adm-stack"}>
-        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
-
         <div className="adm-split__main">
           {customers === undefined ? (
             <LoadingState />
@@ -71,39 +98,64 @@ export function CustomerList({
                 : "Customers appear here once someone with edit access adds them."}
             </EmptyState>
           ) : (
-            <div className="admin-list">
-              {customers.map((customer) => (
-                <button
-                  key={customer._id}
-                  type="button"
-                  className="admin-row"
-                  onClick={() => onOpen(customer._id)}
-                >
-                  <span className="admin-row__avatar" aria-hidden="true">
-                    {monogram(customer.name)}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">{customer.name}</span>
-                    <span className="admin-row__meta">
-                      {[
-                        customer.kind === "individual"
-                          ? "Individual"
-                          : customer.contactName,
-                        customer.phone,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "No contact details"}
-                    </span>
-                  </span>
-                  {customer.status === "archived" ? (
-                    <StatusMark status="archived" />
-                  ) : null}
-                  <Icon name="chevron-right" className="admin-row__chev" />
-                </button>
-              ))}
-            </div>
+            <>
+              <FilterChips
+                label="Filter customers"
+                value={show}
+                onChange={onShow}
+                options={[
+                  { value: "", label: "All", count: live.length },
+                  {
+                    value: "archived",
+                    label: "Archived",
+                    count: archived.length,
+                  },
+                ]}
+              />
+              <Filtered
+                what="customers"
+                show={show}
+                onShow={onShow}
+                empty={shown.length === 0}
+              >
+                <div className="admin-list">
+                  {shown.map((customer) => (
+                    <ScreenLink
+                      key={customer._id}
+                      to={{ name: "customer", id: customer._id }}
+                      className="admin-row"
+                      onOpen={() => onOpen(customer._id)}
+                    >
+                      <span className="admin-row__avatar" aria-hidden="true">
+                        {monogram(customer.name)}
+                      </span>
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">
+                          {customer.name}
+                        </span>
+                        <span className="admin-row__meta">
+                          {[
+                            customer.kind === "individual"
+                              ? "Individual"
+                              : customer.contactName,
+                            customer.phone && formatPhone(customer.phone),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "No contact details"}
+                        </span>
+                      </span>
+                      {customer.status === "archived" ? (
+                        <StatusMark status="archived" />
+                      ) : null}
+                      <Icon name="chevron-right" className="admin-row__chev" />
+                    </ScreenLink>
+                  ))}
+                </div>
+              </Filtered>
+            </>
           )}
         </div>
+        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
       </div>
     </>
   );
@@ -118,19 +170,18 @@ function NewCustomer({
 }) {
   const create = useMutation(api.customers.create);
   const [draft, setDraft] = useState(EMPTY_CUSTOMER);
-  const { markEdited, startSave } = useUnsavedChanges();
-  const { busy, error, setError, run } = useWork();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: isBlankCustomer(draft),
+  });
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
 
   const submit = async () => {
-    const problem = customerProblem(draft);
-    if (problem) {
-      setError(problem);
-      return;
-    }
+    if (!gate.ready(customerChecks("new-customer", draft))) return;
     await run(async () => {
-      const finish = startSave();
-      const id = await create({ token, customer: customerArgs(draft) });
-      finish();
+      const id = await sendEdits(() =>
+        create({ token, customer: customerArgs(draft) }),
+      );
       onCreated(id);
     }, "The customer was not saved. Try again.");
   };
@@ -155,9 +206,14 @@ function NewCustomer({
           onChange={(kind) => setDraft({ ...draft, kind })}
         />
       </div>
-      <CustomerFields value={draft} onChange={setDraft} />
+      <CustomerFields
+        id="new-customer"
+        reveal={gate.attempt}
+        value={draft}
+        onChange={setDraft}
+      />
       <div className="admin-actions">
-        <Button type="submit" block disabled={busy}>
+        <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Save customer
         </Button>
       </div>
@@ -207,19 +263,18 @@ export function CustomerDetail({
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
-  const back = { label: "All customers", onClick: onBack };
+  const back = {
+    label: "All customers",
+    to: { name: "customers" as const },
+    onOpen: onBack,
+  };
   if (page === undefined) return <LoadingState rows={4} />;
-  if (page === null)
-    return (
-      <>
-        <PageHeader back={back} title="Customer" />
-        <EmptyState title="That customer no longer exists" />
-      </>
-    );
+  if (page === null) return <RecordGone noun="customer" back={back} />;
 
   const { customer, contacts, history, billedCents } = page;
   const company = customer.kind === "company";
   const primary = contacts.find((c) => c._id === customer.primaryContactId);
+  const email = primary?.email || customer.email;
   const main = (
     <div className="adm-split__main">
       {company ? (
@@ -246,6 +301,7 @@ export function CustomerDetail({
                 {JOB_STATUS_LABELS[job.status]}
               </span>
             ),
+            to: { name: "job", id: job._id },
             open: () => onOpenJob(job._id),
           }))}
         />
@@ -263,6 +319,7 @@ export function CustomerDetail({
             meta: `Issued ${formatDay(quote.issuedAt)}`,
             cents: quote.amounts?.totalCents,
             end: <StatusMark status={quoteStanding(quote, now)} />,
+            to: { name: "quote", id: quote._id },
             open: () => onOpenQuote(quote._id),
           }))}
         />
@@ -278,8 +335,9 @@ export function CustomerDetail({
             key: invoice._id,
             number: invoice.number,
             meta: `Issued ${formatDay(invoice.issuedAt)}`,
-            cents: invoice.amounts?.balanceCents,
+            cents: invoice.amounts?.totalCents,
             end: <StatusMark status={invoiceStanding(invoice, now)} />,
+            to: { name: "invoice", id: invoice._id },
             open: () => onOpenInvoice(invoice._id),
           }))}
         />
@@ -296,6 +354,7 @@ export function CustomerDetail({
             number: slip.number,
             meta: `Shipped ${formatDay(slip.shippedAt)}${slip.invoiced ? " · Invoiced" : ""}`,
             end: <Icon name="chevron-right" className="admin-row__chev" />,
+            to: { name: "slip", id: slip._id },
             open: () => onOpenSlip(slip._id),
           }))}
         />
@@ -351,17 +410,21 @@ export function CustomerDetail({
           ) : null
         }
       />
+      <ArchivedNotice
+        archived={customer.status === "archived"}
+        canEdit={canEdit}
+      />
       <TitleBlock
         label="Customer particulars"
         cells={[
           { label: "Status", value: <StatusMark status={customer.status} /> },
           {
             label: "Phone",
-            value: primary?.phone || customer.phone || "None",
+            value: formatPhone(primary?.phone || customer.phone || "None"),
           },
           {
             label: "Email",
-            value: primary?.email || customer.email || "None",
+            value: email ? <Email address={email} /> : "None",
             wide: true,
           },
           { label: "Address", value: customer.address || "None", wide: true },
@@ -390,6 +453,29 @@ export function CustomerDetail({
   );
 }
 
+/** Unlike other archived records, a customer can still be edited. */
+function ArchivedNotice({
+  archived,
+  canEdit,
+}: {
+  archived: boolean;
+  canEdit: boolean;
+}) {
+  const [restored] = useReopened(archived);
+  const wayBack = canEdit
+    ? "Its details can still be changed. To use it again, press Restore at the bottom of Details."
+    : "Ask someone who can edit it to restore it.";
+  return (
+    <ClosedNotice closed={archived}>
+      {archived
+        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}`
+        : restored
+          ? "This customer is restored."
+          : null}
+    </ClosedNotice>
+  );
+}
+
 /** One list of things belonging to the customer, each row opening its page. */
 function Records({
   id,
@@ -409,6 +495,7 @@ function Records({
     meta?: string;
     cents?: number;
     end: ReactNode;
+    to: View;
     open: () => void;
   }[];
 }) {
@@ -424,11 +511,11 @@ function Records({
           className={`admin-list admin-list--${kind}${kind === "invoices" ? " admin-list--inset" : ""}`}
         >
           {rows.map((row) => (
-            <button
+            <ScreenLink
               key={row.key}
-              type="button"
+              to={row.to}
               className="admin-row"
-              onClick={row.open}
+              onOpen={row.open}
             >
               <span className="admin-row__id">{row.number}</span>
               <span className="admin-row__main">
@@ -445,7 +532,7 @@ function Records({
                 </span>
               ) : null}
               {row.end}
-            </button>
+            </ScreenLink>
           ))}
         </div>
       )}
@@ -465,55 +552,91 @@ function DetailsCard({
     name: customer.name,
     address: customer.address ?? "",
     email: customer.email ?? "",
-    phone: customer.phone ?? "",
+    phone: formatPhone(customer.phone ?? ""),
     notes: customer.notes ?? "",
   };
-  // Each box shows the stored value until somebody types in it, so a save from
-  // another screen shows here and is not written over with old text.
-  const [edits, setEdits] = useState<Partial<typeof stored>>({});
-  const form = { ...stored, ...edits };
-  const { busy, error, setError, run } = useWork();
-  const { saved, markEdited, startSave } = useUnsavedChanges();
+  const {
+    form,
+    set: setBox,
+    save: saveBoxes,
+    clashes,
+    noteId,
+    describedBy,
+  } = useBoxes(stored);
+  const { busy, doing, error, run } = useWork();
+  const stateOf = (name: string) => buttonState(name, { doing, working: busy });
+  const gate = useDateGate();
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
-    setEdits((prev) => ({ ...prev, [key]: value }));
-    markEdited();
+    setBox(key, value);
+    // "Details saved." is no longer true of what is in the boxes.
+    setSaid("");
+    setTurned(false);
   };
   const company = customer.kind === "company";
+  const nameProblem =
+    form.name.trim() === "" ? "A customer needs a name." : null;
 
   const save = async () => {
-    if (form.name.trim() === "") {
-      setError("A customer needs a name.");
-      return;
-    }
+    if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
-    await run(async () => {
-      const finishSave = startSave();
-      await update({ token, id: customer._id, ...edits });
-      finishSave();
-      // Drops only what was sent. A box typed in meanwhile keeps its text.
-      setEdits((now) =>
-        Object.fromEntries(
-          Object.entries(now).filter(
-            ([key, value]) => edits[key as keyof typeof stored] !== value,
-          ),
-        ),
-      );
-      setSaid("Details saved.");
-    }, "The details were not saved. Try again.");
+    setTurned(false);
+    await run(
+      async () => {
+        const all = await saveBoxes((edits) =>
+          update({
+            token,
+            id: customer._id,
+            ...edits,
+            were: wereIn(
+              customer,
+              Object.keys(edits) as (keyof typeof edits)[],
+            ),
+          }),
+        );
+        setSaid(all ? "Details saved." : SAVED_BEFORE);
+      },
+      "The details were not saved. Try again.",
+      "save",
+    );
   };
 
   const active = customer.status === "active";
+  // When somebody else turns the button round, it is a new one, as in
+  // RecordHeader. Their own press keeps it, and the focus with it: the notice
+  // is far up the page, and a screen reader reads it out from there.
+  const [button, setButton] = useState({ active, id: 0 });
+  // Not `busy`: that can end in the same draw as the new status comes in.
+  const [own, setOwn] = useState(false);
+  // Said under the button too, for the eyes: the notice may be out of view.
+  // Not a live region, because the notice is read out already.
+  const [turned, setTurned] = useState(false);
+  if (button.active !== active) {
+    setButton({ active, id: own ? button.id : button.id + 1 });
+    setOwn(false);
+    setTurned(own);
+  }
   const changeStatus = async () => {
     setSaid("");
-    await run(async () => {
-      await update({
-        token,
-        id: customer._id,
-        status: active ? "archived" : "active",
-      });
-      setSaid(active ? "Customer archived." : "Customer restored.");
-    }, "Could not change the status. Try again.");
+    setTurned(false);
+    // The notice over the page says when it is done.
+    await run(
+      async () => {
+        setOwn(true);
+        try {
+          await update({
+            token,
+            id: customer._id,
+            status: active ? "archived" : "active",
+          });
+        } catch (err) {
+          setOwn(false);
+          throw err;
+        }
+      },
+      "Could not change the status. Try again.",
+      "status",
+    );
   };
 
   return (
@@ -531,10 +654,13 @@ function DetailsCard({
       </h2>
       <div className="admin-fields">
         <Input
+          id="customer-name"
+          error={gate.attempt > 0 ? (nameProblem ?? undefined) : undefined}
           label={company ? "Company name" : "Name"}
           hint="Prints at the top of their quotes, invoices and packing slips."
           value={form.name}
           onChange={set("name")}
+          describedBy={describedBy("name")}
           required
         />
         <Input
@@ -542,6 +668,7 @@ function DetailsCard({
           hint="Prints under the name."
           value={form.address}
           onChange={set("address")}
+          describedBy={describedBy("address")}
         />
         <Input
           label={company ? "Main phone" : "Phone"}
@@ -550,6 +677,7 @@ function DetailsCard({
           }
           value={form.phone}
           onChange={set("phone")}
+          describedBy={describedBy("phone")}
           inputMode="tel"
         />
         <Input
@@ -559,6 +687,7 @@ function DetailsCard({
           }
           value={form.email}
           onChange={set("email")}
+          describedBy={describedBy("email")}
           inputMode="email"
         />
         <Input
@@ -568,28 +697,50 @@ function DetailsCard({
           rows={3}
           value={form.notes}
           onChange={set("notes")}
+          describedBy={describedBy("notes")}
         />
       </div>
       <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block disabled={busy}>
+        <Button type="submit" block {...stateOf("save")}>
           Save details
         </Button>
         <Button
+          key={`status-${button.id}`}
           variant="secondary"
           block
-          disabled={busy}
+          {...stateOf("status")}
           onClick={() => void changeStatus()}
         >
           {active ? "Archive" : "Restore"}
         </Button>
       </div>
+      {turned ? (
+        <p className="admin-note">
+          This customer is {active ? "restored" : "archived"}.
+        </p>
+      ) : null}
       <p className="admin-note" role="status">
-        {saved ? said : ""}
+        {said}
       </p>
-      <FormError text={error} />
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          name: company ? "Company name" : "Name",
+          address: company ? "Company address" : "Address",
+          email: company ? "Main email" : "Email",
+          phone: company ? "Main phone" : "Phone",
+          notes: "Notes",
+        }}
+      />
     </form>
   );
 }
+
+/** The open contact form, so opening another one can ask about it. */
+const CONTACT_EDIT = Symbol("contact edit");
 
 function ContactsCard({
   token,
@@ -605,23 +756,29 @@ function ContactsCard({
   const add = useMutation(api.customers.addContact);
   const [form, setForm] = useState(EMPTY_PERSON);
   const [editing, setEditing] = useState<Id<"contacts"> | null>(null);
-  const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+  // The one open now, for a save that ends after another was opened.
+  const openNow = useRef(editing);
+  const edit = (contactId: Id<"contacts"> | null) => {
+    openNow.current = contactId;
+    setEditing(contactId);
+  };
+  const { busy, error, run } = useWork();
+  const gate = useDateGate();
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(form, EMPTY_PERSON),
+  });
   const [said, setSaid] = useState("");
   // Where the focus goes when the button it was on is gone.
   const heading = useRef<HTMLHeadingElement>(null);
 
   const submit = async () => {
-    if (form.name.trim() === "") {
-      setError("Add the contact's name.");
-      return;
-    }
+    if (!gate.ready([contactCheck("add-contact", form)])) return;
     setSaid("");
     await run(async () => {
-      const finish = startSave();
-      await add({ token, customerId: customer._id, ...form });
-      finish();
-      setForm(EMPTY_PERSON);
+      await sendEdits(() => add({ token, customerId: customer._id, ...form }));
+      // Unless something was typed meanwhile.
+      setForm((now) => (now === form ? EMPTY_PERSON : now));
+      gate.reset();
       setSaid(`${form.name.trim()} added.`);
     }, "The contact was not saved. Try again.");
   };
@@ -656,8 +813,8 @@ function ContactsCard({
                   customer={customer}
                   contact={contact}
                   onDone={() => {
-                    setEditing(null);
-                    heading.current?.focus();
+                    if (openNow.current !== contact._id) return;
+                    closeAndFocus(() => edit(null), `contact-${contact._id}`);
                   }}
                 />
               </li>
@@ -668,7 +825,10 @@ function ContactsCard({
                 customer={customer}
                 contact={contact}
                 canEdit={canEdit}
-                onEdit={() => setEditing(contact._id)}
+                onEdit={() =>
+                  // Only one is open; another one closes here.
+                  leaveSafely(() => edit(contact._id), { only: CONTACT_EDIT })
+                }
                 busy={busy}
                 onChange={change}
               />
@@ -690,15 +850,24 @@ function ContactsCard({
           <h3 className="adm-subhead" id="customer-add-contact">
             Add a contact
           </h3>
-          <PersonFields value={form} onChange={setForm} />
+          <PersonFields
+            id="add-contact"
+            nameProblem={
+              gate.attempt > 0
+                ? contactCheck("add-contact", form).problem
+                : null
+            }
+            value={form}
+            onChange={setForm}
+          />
           <div className="admin-actions">
-            <Button type="submit" variant="secondary" disabled={busy}>
+            <Button type="submit" variant="secondary" ariaBusy={busy}>
               <Icon name="plus" /> Add contact
             </Button>
           </div>
         </form>
       ) : null}
-      <p className="admin-sr-only" role="status">
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
       <FormError text={error} />
@@ -739,8 +908,18 @@ function ContactRow({
           {contact.title ? ` · ${contact.title}` : ""}
         </span>
         <span className="admin-row__meta">
-          {[contact.email, contact.phone].filter(Boolean).join(" · ") ||
-            "No email or phone"}
+          {contact.email || contact.phone ? (
+            <Dotted
+              parts={[
+                contact.email ? (
+                  <Email key="email" address={contact.email} />
+                ) : null,
+                contact.phone ? formatPhone(contact.phone) : null,
+              ]}
+            />
+          ) : (
+            "No email or phone"
+          )}
         </span>
       </span>
       <span className="admin-row__marks">
@@ -751,7 +930,7 @@ function ContactRow({
         {!contact.active ? <StatusMark status="inactive" /> : null}
       </span>
       {canEdit ? (
-        <span className="admin-row__actions">
+        <span className="admin-row__actions" id={`contact-${contact._id}`}>
           <Button
             variant="quiet"
             size="sm"
@@ -764,7 +943,7 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
-              disabled={busy}
+              ariaBusy={busy}
               ariaLabel={`Make primary: ${contact.name}`}
               onClick={() =>
                 void onChange(
@@ -785,7 +964,7 @@ function ContactRow({
             <Button
               variant="quiet"
               size="sm"
-              disabled={busy}
+              ariaBusy={busy}
               ariaLabel={`${contact.active ? "Deactivate" : "Reactivate"} ${contact.name}`}
               onClick={() =>
                 void onChange(
@@ -821,35 +1000,65 @@ function ContactEditor({
 }) {
   const update = useMutation(api.customers.updateContact);
   const setBilling = useMutation(api.customers.setBillingContact);
-  const [form, setForm] = useState({
+  const stored = {
     name: contact.name,
     title: contact.title ?? "",
     email: contact.email ?? "",
-    phone: contact.phone ?? "",
-  });
-  const wasBilling = customer.billingContactId === contact._id;
-  const [billing, setBillingBox] = useState(wasBilling);
-  const { busy, error, setError, run } = useWork();
-  const { markEdited, startSave } = useUnsavedChanges();
+    phone: formatPhone(contact.phone ?? ""),
+    billing: customer.billingContactId === contact._id,
+  };
+  const {
+    form,
+    set,
+    save: saveBoxes,
+    leaveForm,
+    clashes,
+    noteId,
+    describedBy,
+    edits,
+  } = useBoxes(stored, CONTACT_EDIT);
+  const { billing, ...person } = form;
+  const { busy, error, run } = useWork();
+  const [said, setSaid] = useState("");
+  const gate = useDateGate();
+  const nameCheck = contactCheck(`edit-contact-${contact._id}`, person);
   const opened = useFocusOnOpen<HTMLFormElement>();
 
-  const save = async () => {
-    if (form.name.trim() === "") {
-      setError("Add the contact's name.");
-      return;
+  // Someone inactive has no tick, so one made before can't be saved, and would
+  // keep the form open.
+  const tickLost = !contact.active && !busy && edits.billing !== undefined;
+  useEffect(() => {
+    if (!tickLost) return;
+    set("billing", stored.billing);
+    if (edits.billing) {
+      setSaid(
+        "Someone else deactivated this contact, so they can't be sent invoices.",
+      );
     }
+  });
+
+  const save = async () => {
+    if (!gate.ready([nameCheck])) return;
     await run(async () => {
-      const finishSave = startSave();
-      await update({ token, id: contact._id, ...form });
-      if (billing !== wasBilling) {
+      const all = await saveBoxes(async ({ billing: tick, ...boxes }) => {
+        await update({
+          token,
+          id: contact._id,
+          ...boxes,
+          were: wereIn(contact, Object.keys(boxes) as (keyof typeof boxes)[]),
+        });
+        if (tick === undefined) return;
         await setBilling({
           token,
           customerId: customer._id,
-          contactId: billing ? contact._id : null,
+          // Taking the tick off must not remove somebody else picked meanwhile.
+          ...(tick
+            ? { contactId: contact._id }
+            : { contactId: null, was: contact._id }),
         });
-      }
-      finishSave();
-      onDone();
+      });
+      if (all) onDone();
+      else setSaid(SAVED_BEFORE);
     }, "The contact was not saved. Try again.");
   };
 
@@ -866,31 +1075,59 @@ function ContactEditor({
       }}
     >
       <PersonFields
-        value={form}
-        onChange={(person) => {
-          setForm(person);
-          markEdited();
+        id={`edit-contact-${contact._id}`}
+        nameProblem={gate.attempt > 0 ? nameCheck.problem : null}
+        describedBy={describedBy}
+        value={person}
+        onChange={(next) => {
+          for (const [box, value] of Object.entries(changedSince(next, person)))
+            set(box as keyof typeof next, value);
+          setSaid("");
         }}
       />
       {contact.active ? (
         <Checkbox
           label="Send invoices to this person"
           checked={billing}
+          describedBy={describedBy("billing")}
           onChange={(checked) => {
-            setBillingBox(checked);
-            markEdited();
+            set("billing", checked);
+            setSaid("");
           }}
         />
       ) : null}
       <div className="admin-actions">
-        <Button type="submit" size="sm" disabled={busy}>
+        <Button type="submit" size="sm" ariaBusy={busy}>
           Save contact
         </Button>
-        <Button variant="quiet" size="sm" onClick={onDone}>
+        <Button
+          variant="quiet"
+          size="sm"
+          ariaDisabled={busy}
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) leaveForm(onDone);
+          }}
+        >
           Cancel
         </Button>
       </div>
-      <FormError text={error} />
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+        {said}
+      </p>
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          name: "Name",
+          title: "Title",
+          email: "Email",
+          phone: "Phone",
+          billing: "Send invoices to this person",
+        }}
+      />
     </form>
   );
 }

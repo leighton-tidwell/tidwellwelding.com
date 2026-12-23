@@ -8,9 +8,29 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { type ComponentProps, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Questions } from "./ask";
 import type { Me } from "./people";
-import TimeClock from "./time-clock";
+import TimeScreen from "./time-clock";
+import { hasUnsaved, leaveSafely } from "./unsaved-changes";
+
+/** The screen, with its open week and person kept the way the console does. */
+function TimeClock({ token, me }: { token: string; me: Me }) {
+  type Props = ComponentProps<typeof TimeScreen>;
+  const [shown, setShown] = useState<Pick<Props, "openId" | "week">>({});
+  return (
+    <TimeScreen
+      token={token}
+      me={me}
+      {...shown}
+      onOpen={({ id, week }) =>
+        leaveSafely(() => setShown({ openId: id, week }))
+      }
+      onGone={() => setShown(({ week }) => ({ week }))}
+    />
+  );
+}
 
 // Mon 14 Dec 2026, 00:00 CST: the week on screen.
 const WEEK = Date.parse("2026-12-14T06:00:00Z");
@@ -21,6 +41,8 @@ const server = vi.hoisted(() => ({
   queries: {} as Record<string, unknown>,
   calls: [] as { name: string; args: Record<string, unknown> }[],
   failure: null as Error | null,
+  /** What an answer waits for. */
+  hold: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("convex/react", () => ({
@@ -29,6 +51,7 @@ vi.mock("convex/react", () => ({
   useMutation:
     (fn: FunctionReference<"mutation">) =>
     async (args: Record<string, unknown>) => {
+      await server.hold;
       if (server.failure) throw server.failure;
       server.calls.push({ name: getFunctionName(fn), args });
       return null;
@@ -62,7 +85,12 @@ function week(overrides: Record<string, unknown> = {}) {
 
 async function openEli(me = HR) {
   const user = userEvent.setup();
-  render(<TimeClock token="t" me={me} />);
+  render(
+    <>
+      <TimeClock token="t" me={me} />
+      <Questions />
+    </>,
+  );
   await user.click(screen.getByRole("button", { name: /Eli Park/ }));
   return user;
 }
@@ -98,7 +126,7 @@ describe("correcting someone's time", () => {
   test("Edit names its entry, opens at the form's heading, and Cancel goes back to it", async () => {
     const user = await openEli();
     const edit = screen.getByRole("button", {
-      name: /^Edit Shop time, Mon, Dec 14, 7:00 AM/,
+      name: /^Edit Shop time, Mon, Dec 14, 7:00\sAM/,
     });
     await user.click(edit);
     expect(
@@ -108,6 +136,46 @@ describe("correcting someone's time", () => {
     expect(
       screen.getByRole("button", { name: /^Edit Shop time/ }),
     ).toHaveFocus();
+  });
+
+  test("time on a job since archived keeps that job in its form", async () => {
+    const job = { _id: "j1", number: "TSWS-J-1", title: "Gate" };
+    server.queries["timeClock:week"] = week({
+      entries: [{ ...worked, kind: "job", job }],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit TSWS-J-1/ }));
+    expect(screen.getByRole("option", { name: /Gate/ })).toHaveValue("j1");
+  });
+
+  test("Cancel asks before it throws away what was typed", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+    const reason = screen.getByLabelText(/^Reason/);
+    await user.type(reason, "Left early");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(reason).toHaveValue("Left early");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(
+      screen.getByRole("button", { name: "Leave without saving" }),
+    );
+    expect(reason).not.toBeInTheDocument();
+  });
+
+  test("leaving asks about a typed reason to reopen, until the week is reopened", async () => {
+    server.queries["timeClock:week"] = week({
+      approval: { status: "approved" },
+    });
+    const user = await openEli();
+    await user.type(
+      screen.getByLabelText(/^Reason to reopen/),
+      "Friday's hours were missing",
+    );
+    expect(hasUnsaved()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Reopen week" }));
+    expect(server.calls).toMatchObject([{ name: "timeClock:reopenWeek" }]);
+    expect(hasUnsaved()).toBe(false);
   });
 
   test("the approval history says who reopened the week, when and why", async () => {
@@ -149,9 +217,14 @@ describe("correcting someone's time", () => {
     expect(server.calls).toEqual([]);
     expect(
       screen.getByRole("heading", {
-        name: /Remove Shop time, Mon, Dec 14, 7:00 AM – 11:30 AM, from Eli Park’s timesheet/,
+        name: /Remove Shop time, Mon, Dec 14, 7:00\sAM – 11:30\sAM, from Eli Park’s timesheet/,
       }),
     ).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(
+      screen.getByRole("button", { name: "Remove these hours" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
     await user.click(screen.getByRole("button", { name: "Yes, remove" }));
     expect(server.calls).toEqual([
       {
@@ -279,8 +352,8 @@ describe("a time that comes twice, the night the clocks go back", () => {
     expect(which).toHaveAccessibleDescription(/Pick which one/);
     expect(server.calls).toEqual([]);
 
-    await user.selectOptions(which, "Before clock change");
-    await user.selectOptions(which, "After clock change");
+    await user.selectOptions(which, "Before change");
+    await user.selectOptions(which, "After change");
     await save();
     expect(server.calls).toMatchObject([
       { args: { startedAt: midnight, endedAt: SECOND } },
@@ -291,7 +364,7 @@ describe("a time that comes twice, the night the clocks go back", () => {
   test("a pick is for one time only: another time asks again", async () => {
     const { user, save } = await editTo("2026-11-01T01:30");
     const which = () => screen.getByLabelText(/^Which 1:.. AM was the end/);
-    await user.selectOptions(which(), "Before clock change");
+    await user.selectOptions(which(), "Before change");
     fireEvent.change(screen.getByLabelText(/^End/), {
       target: { value: "2026-11-01T01:40" },
     });
@@ -312,13 +385,13 @@ describe("a time that comes twice, the night the clocks go back", () => {
     });
     await user.selectOptions(
       screen.getByLabelText(/^Which 1:.. AM was the start/),
-      "After clock change",
+      "After change",
     );
     const which = screen.getByLabelText(/^Which 1:.. AM was the end/);
-    await user.selectOptions(which, "Before clock change");
+    await user.selectOptions(which, "Before change");
     await save();
     expect(which).toHaveFocus();
-    expect(which).toHaveAccessibleDescription(/Pick “After clock change”/);
+    expect(which).toHaveAccessibleDescription(/Pick “After change”/);
     expect(server.calls).toEqual([]);
   });
 
@@ -330,7 +403,7 @@ describe("a time that comes twice, the night the clocks go back", () => {
     await openEli();
     expect(
       screen.getByRole("button", {
-        name: /1:30 AM \(before the clocks went back\) – 1:30 AM \(after the clocks went back\)/,
+        name: /1:30\sAM \(before clock change\) – 1:30\sAM \(after clock change\)/,
       }),
     ).toBeInTheDocument();
   });
@@ -354,18 +427,18 @@ test("time moved off a job by coming off its crew reads as a move, not a closed 
   await openEli();
   expect(
     screen.getByText(
-      /^Moved from TSWS-J-122126 to Shop time, starting Mon, Dec 14, 10:00 AM$/,
+      /^Moved from TSWS-J-122126 to Shop time, starting Mon, Dec 14, 10:00\sAM$/,
     ),
   ).toBeInTheDocument();
 });
 
+const HR_APPROVES = {
+  ...HR,
+  permissions: [...HR.permissions, "time.approve.team"],
+} as Me;
+
 describe("closing a forgotten shift", () => {
   const open = { ...worked, endedAt: undefined };
-  const HR_APPROVES = {
-    ...HR,
-    permissions: [...HR.permissions, "time.approve.team"],
-  } as Me;
-
   test("the end starts blank, so a guess can't be saved by mistake", async () => {
     server.queries["timeClock:week"] = week({
       shifts: [
@@ -391,17 +464,110 @@ describe("closing a forgotten shift", () => {
     await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
     const reason = screen.getByLabelText(/Reason for the change/);
     await user.type(reason, "Left early");
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.click(screen.getByRole("button", { name: "Approve week" }));
-    expect(ask).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(reason).toHaveValue("Left early");
     expect(server.calls).toEqual([]);
 
-    ask.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "Approve week" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "Your correction is not saved. Approve the week without it?",
+    );
+    const anyway = () =>
+      user.click(screen.getByRole("button", { name: "Approve without it" }));
+    server.failure = new Error("offline");
+    await anyway();
+    expect(screen.getByText(/^The week was not approved/)).toBeVisible();
+    expect(reason).toHaveValue("Left early");
+
+    server.failure = null;
+    await user.click(screen.getByRole("button", { name: "Approve week" }));
+    await anyway();
     expect(server.calls).toMatchObject([{ name: "timeClock:approveWeek" }]);
     expect(reason).not.toBeInTheDocument();
   });
+
+  test.each([
+    ["Edit", /^Edit Shop time/],
+    ["Add hours", /Add hours/],
+  ])(
+    "%s takes no typing while the week is being approved, and does again if that fails",
+    async (_, open) => {
+      vi.setSystemTime(WEEK + 8 * 24 * HOUR);
+      const user = await openEli(HR_APPROVES);
+      await user.click(screen.getByRole("button", { name: "Previous week" }));
+      await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+      await user.click(screen.getByRole("button", { name: open }));
+      const form = screen.getByLabelText(/^Reason/).closest("form");
+      expect(form).not.toHaveAttribute("inert");
+      let answer = () => {};
+      server.hold = new Promise((resolve) => {
+        answer = resolve;
+      });
+      server.failure = new Error("offline");
+      await user.click(screen.getByRole("button", { name: "Approve week" }));
+      expect(form).toHaveAttribute("inert");
+      answer();
+      await waitFor(() => expect(form).not.toHaveAttribute("inert"));
+      server.hold = undefined;
+    },
+  );
+});
+
+test("no form opens while the week is being approved, and the page says why", async () => {
+  vi.setSystemTime(WEEK + 8 * 24 * HOUR);
+  const user = await openEli(HR_APPROVES);
+  await user.click(screen.getByRole("button", { name: "Previous week" }));
+  await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+  let answer = () => {};
+  server.hold = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await user.click(screen.getByRole("button", { name: "Approve week" }));
+  expect(screen.getByText("Approving the week…")).toHaveRole("status");
+  await user.click(screen.getByRole("button", { name: /Add hours/ }));
+  expect(screen.queryByLabelText(/^Reason/)).toBeNull();
+  answer();
+  expect(await screen.findByText("Week approved.")).toHaveRole("status");
+  server.hold = undefined;
+});
+
+test("a correction still open when somebody else approves the week is said to be lost", async () => {
+  const page = () => (
+    <>
+      <TimeClock token="t" me={HR} />
+      <Questions />
+    </>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("button", { name: /Eli Park/ }));
+  await user.click(screen.getByRole("button", { name: /^Edit Shop time/ }));
+  await user.type(screen.getByLabelText(/^Reason for/), "Left early");
+  server.queries["timeClock:week"] = week({ approval: { status: "approved" } });
+  rerender(page());
+  expect(screen.getByText(/^Someone else approved this week/)).toHaveRole(
+    "status",
+  );
+  expect(screen.queryByLabelText(/^Reason for/)).toBeNull();
+  expect(screen.getByText("Approved and locked").parentElement).toHaveFocus();
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("Next week stays in reach of the keyboard on this week, and does nothing", async () => {
+  const user = userEvent.setup();
+  render(<TimeClock token="t" me={HR} />);
+  const next = screen.getByRole("button", { name: "Next week" });
+  const here = screen.getByText(
+    /^Week of [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
+  ).textContent;
+  await user.click(screen.getByRole("button", { name: "Previous week" }));
+  expect(next).not.toHaveAttribute("aria-disabled", "true");
+  await user.click(next);
+  expect(next).toHaveFocus();
+  expect(next).toHaveAttribute("aria-disabled", "true");
+  await user.click(next);
+  expect(screen.getByText(/^Week of/).textContent).toBe(here);
 });
 
 describe("adding hours nobody punched", () => {
@@ -453,10 +619,36 @@ test("the corrections list says the times once when only the job changed, and wh
   await openEli();
   expect(
     screen.getByText(
-      /^Moved Mon, Dec 14, 7:00 AM – 11:30 AM from Shop time to TSWS-J-121426$/,
+      /^Moved Mon, Dec 14, 7:00\sAM – 11:30\sAM from Shop time to TSWS-J-121426$/,
     ),
   ).toBeInTheDocument();
   expect(screen.getByText(/Clocked in:/)).toBeInTheDocument();
+});
+
+test("a location that came well after its punch says how much later", async () => {
+  const place = { ok: true, lat: 32.4, lng: -97.7, accuracyM: 9 };
+  server.queries["timeClock:week"] = week({
+    shifts: [
+      {
+        _id: "shift",
+        startedAt: worked.startedAt,
+        endedAt: worked.startedAt + 1,
+        clockInLocation: { ...place, addedAfterMs: 250_000 },
+        clockOutLocation: { ...place, addedAfterMs: 8_000 },
+      },
+    ],
+  });
+  await openEli();
+  // Read out of its row, a map link still says whose time it belongs to.
+  expect(
+    screen.getByRole("link", { name: /^Map .* clock in Mon, Dec 14, 7:00/ }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: /^Map .* clock out Mon, Dec 14/ }),
+  ).toBeInTheDocument();
+  // Both punches share one line of text, so what follows each is checked.
+  const line = screen.getByText(/added 4 min after the punch/).textContent;
+  expect(line?.match(/added \d+ min/g)).toEqual(["added 4 min"]);
 });
 
 test("closing a shift with an end before its start points at the end and sends nothing", async () => {
@@ -475,4 +667,52 @@ test("closing a shift with an end before its start points at the end and sends n
   expect(end).toHaveFocus();
   expect(end).toHaveAccessibleDescription(/has to be after the start/);
   expect(server.calls).toEqual([]);
+});
+
+test("a correction saved before the jobs have loaded sends nothing", async () => {
+  server.queries["timeClock:jobsOf"] = undefined;
+  const user = await openEli();
+  await user.click(screen.getByRole("button", { name: /^Edit/ }));
+  await user.type(screen.getByLabelText(/^Reason/), "Forgot to switch");
+  await user.click(screen.getByRole("button", { name: "Save correction" }));
+  expect(server.calls).toEqual([]);
+});
+
+describe("setting a pay rate", () => {
+  const PAYROLL = {
+    id: "hr",
+    permissions: ["time.read.all", "wages.read", "wages.write"],
+  } as unknown as Me;
+  beforeEach(() => {
+    server.queries["timeClock:payRates"] = [];
+  });
+
+  test.each(["", "abc", "0.001", "-5", "1000.01"])(
+    "%j is refused, on the box",
+    async (typed) => {
+      const user = await openEli(PAYROLL);
+      const rate = screen.getByLabelText(/^New hourly rate/);
+      if (typed) await user.type(rate, typed);
+      await user.click(screen.getByRole("button", { name: "Set rate" }));
+      expect(rate).toHaveFocus();
+      expect(rate).toHaveAccessibleDescription(
+        "Enter dollars per hour, like 28.50. The most is 1,000.",
+      );
+      expect(server.calls).toEqual([]);
+    },
+  );
+
+  test("Enter in the box saves it in cents, and says so", async () => {
+    const user = await openEli(PAYROLL);
+    const rate = screen.getByLabelText(/^New hourly rate/);
+    await user.type(rate, "28.50");
+    expect(hasUnsaved()).toBe(true);
+    await user.type(rate, "{Enter}");
+    expect(await screen.findByText("Rate saved.")).toHaveRole("status");
+    expect(server.calls).toMatchObject([
+      { name: "timeClock:setPayRate", args: { centsPerHour: 2850 } },
+    ]);
+    expect(rate).toHaveValue("");
+    expect(hasUnsaved()).toBe(false);
+  });
 });
