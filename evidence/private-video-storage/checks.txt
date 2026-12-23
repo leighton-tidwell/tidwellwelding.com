@@ -1,0 +1,38 @@
+Made-up test video (22 MB, ffmpeg's test pattern). No customer data.
+
+1. LOCAL STACK, in Chromium (the bucket is a folder on disk here)
+upload: 22443060 bytes in 4 pieces (3 of the video, 1 of the captions)
+player: 1280x720, played, jumped to 20 s, now at 21.5 of 30 s, error: none
+signed in, bytes 0-1023: 206 | content-range: bytes 0-1023/22443060 | cache-control: private, no-store | body: 1024 bytes
+signed in, whole file: 200 | content-range: - | cache-control: private, no-store | body: 22443060 bytes
+whole file is identical to the one uploaded: true
+same address, no sign-in: 404 | content-range: - | cache-control: no-store | body: 9 bytes
+same address, no sign-in, bytes 0-1023: 404 | content-range: - | cache-control: no-store | body: 9 bytes
+signed in, another tab's name in the address: 404 | content-range: - | cache-control: no-store | body: 9 bytes
+storage address (r2.dev, r2.cloudflarestorage.com) anywhere in the page: false
+cookie: httpOnly true, sameSite Strict, path /admin/resources, lasts 15 min
+after signing out, with a copy of the old cookie: 404 | content-range: - | cache-control: no-store | body: 9 bytes
+
+2. PR PREVIEW, on Cloudflare with a real R2 bucket (built from c5634ce)
+env.RESOURCES (tidwell-resources-preview)   R2 Bucket
+make e2e-remote: Running 93 tests, 92 passed, 1 skipped
+  Includes "a video is added, shared with managers only, played in parts and
+  deleted for good": upload, bytes 7-13 as 206, 404 without a sign-in, 200 for a
+  manager who may see it, 404 for the same manager once it is taken off them.
+
+3. BUCKETS, read through Cloudflare's API
+tidwell-resources          public r2.dev address: off   custom domains: none
+tidwell-resources-preview  public r2.dev address: off   custom domains: none
+  Preview files are deleted after 30 days.
+
+4. PRODUCTION FILES, copied before the merge
+27 of 27 files (9 videos, each with captions and a cover, 94,657,695 bytes)
+SHA-256 checked as each arrived; names, sizes and MD5 of all 27 compared with
+the backup again afterwards: all match.
+
+5. THE E2E FAILURE ON c5634ce ("hours are added, billed to a job and removed")
+The test left the People screen as soon as the invited person was listed, while
+the invite was still being sent. The console then asks before leaving, and the
+test waited behind that question. Not from this change.
+Invite's answer held back 4 s, old test:   same failure, waiting for "Job title"
+Invite's answer held back 4 s, fixed test: passed

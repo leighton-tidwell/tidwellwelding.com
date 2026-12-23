@@ -1265,6 +1265,11 @@ test.describe("time clock", () => {
     await expect(
       page.getByRole("link", { name: new RegExp(worker) }),
     ).toBeVisible({ timeout: 15_000 });
+    // The list shows them before the email is on its way, and leaving the form
+    // that early asks first.
+    await expect(
+      page.getByRole("textbox", { name: "Name", exact: true }),
+    ).toHaveValue("", { timeout: 15_000 });
     const title = uniqueName("Stair");
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Hours"), title);
