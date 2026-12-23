@@ -159,6 +159,29 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body: payload });
             }
 
+      # For a while after a deploy, some requests still reach the previous
+      # Worker, or none at all. Its pages fail against the new backend, so the
+      # suite starts only after 20 new-build answers in a row.
+      - name: Wait for the new build to answer
+        env:
+          PREVIEW_URL: ${{ steps.upload.outputs.preview_url }}
+        run: |
+          BUILD_ID=$(cat .open-next/assets/BUILD_ID)
+          IN_A_ROW=0
+          for _ in $(seq 180); do
+            STATUS=$(curl -s -m 10 -o page.html -w '%{http_code}' "$PREVIEW_URL/admin/set-password") || true
+            if [ "$STATUS" = 200 ] && grep -qF -- "$BUILD_ID" page.html; then
+              IN_A_ROW=$((IN_A_ROW + 1))
+              if [ "$IN_A_ROW" = 20 ]; then exit 0; fi
+            else
+              echo "$(date +%T) not the new build yet: status $STATUS after $IN_A_ROW good answers"
+              IN_A_ROW=0
+            fi
+            sleep 1
+          done
+          echo "::error::The preview never settled on build $BUILD_ID"
+          exit 1
+
       # The whole suite against the deployed preview, minus @live specs (the
       # preview has no AI or email keys). Admin setup runs on the pr-N backend.
       - name: E2E against the preview
