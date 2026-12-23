@@ -1705,9 +1705,7 @@ test("removed lines with the same description are told apart by their saved numb
     "“Post” (saved line 3)",
   ])
     expect(
-      screen.getByText(
-        new RegExp(`on ${name.replace(/[()]/g, "\\$&")}, which`),
-      ),
+      screen.getByText(`on ${name}, which`, { exact: false }),
     ).toBeVisible();
 });
 
