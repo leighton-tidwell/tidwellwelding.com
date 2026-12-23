@@ -1,0 +1,23 @@
+$ make lint
+pnpm exec biome ci --error-on-warnings .
+Checked 293 files in 82ms. No fixes applied.
+exit 0
+$ make typecheck
+pnpm exec tsc --noEmit
+pnpm exec tsc -p convex --noEmit
+exit 0
+$ make test
+ Test Files  72 passed (72)
+      Tests  1342 passed (1342)
+exit 0
+$ make fail-first
+fail-first: no new or changed unit tests
+exit 0
+$ playwright test -g zoom (this branch, local stack)
+  ✓  1 [admin-setup] › tests/e2e/admin.setup.ts:20:1 › provision an admin account through the real setup link (2.9s)
+  ✓  2 [chromium] › tests/e2e/reflow.spec.ts:64:3 › on a touch screen › the quote form's fields do not zoom the page (275ms)
+  ✓  4 [chromium] › tests/e2e/reflow.spec.ts:79:3 › on a touch screen › the chat box does not zoom the page (341ms)
+  ✓  3 [chromium] › tests/e2e/admin.spec.ts:1451:5 › on a phone › with a touch screen › no field zooms the page when it is tapped (1.8s)
+  4 passed (5.7s)
+
+The same three tests with main's globals.css and faq-bot.tsx, and the admin field rule set to 14px: 3 failed (quote 15px, chat 14px, admin 14px), 1 setup passed.

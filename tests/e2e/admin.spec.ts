@@ -14,6 +14,7 @@ import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
+import { expectNoFocusZoom } from "./field-sizes";
 
 type Credentials = {
   email: string;
@@ -1442,6 +1443,31 @@ test.describe("on a phone", () => {
     });
     await expect(section).toBeVisible();
     expect((await section.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test.describe("with a touch screen", () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test("no field zooms the page when it is tapped", async ({ page }) => {
+      await signIn(page);
+      const main = page.locator("main");
+      for (const section of ["Jobs", "People", "Customers"]) {
+        await openSection(page, section);
+        await expect(
+          page.getByRole("heading", { name: section, level: 1 }),
+        ).toBeVisible();
+        await expectNoFocusZoom(main);
+      }
+
+      // The document editor: line items, dates, notes and status.
+      const name = uniqueName("Touch");
+      await savePerson(page, name);
+      await openSection(page, "Invoices");
+      await page.getByLabel("Customer").selectOption({ label: name });
+      await page.getByRole("button", { name: "Create invoice" }).click();
+      await expect(page.getByLabel("Due date")).toBeVisible();
+      await expectNoFocusZoom(main);
+    });
   });
 });
 
