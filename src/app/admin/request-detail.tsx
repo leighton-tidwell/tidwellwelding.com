@@ -5,7 +5,7 @@ import { Button, Icon } from "@/components/ds";
 import { formatMoney } from "@/lib/invoice-format";
 import { mailtoHref } from "@/lib/mailto";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { formatPhone } from "../../../convex/emailTemplates";
+import { formatPhone, telHref } from "../../../convex/emailTemplates";
 import { RecordForms, RecordHeader } from "./archive";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatClock, formatDay } from "./figures";
@@ -409,13 +409,7 @@ export default function RequestDetail({
         <div className="admin-card adm-split__lead">
           <h2 className="admin-card__title">Get back to {request.name}</h2>
           <div className="admin-actions admin-actions--flush adm-reach">
-            {/* Digits only: a tel: href with the display formatting in it is
-              not reliably dialable. */}
-            <Button
-              variant="secondary"
-              size="sm"
-              href={`tel:${request.phone.replace(/\D/g, "")}`}
-            >
+            <Button variant="secondary" size="sm" href={telHref(request.phone)}>
               <Icon name="phone" /> Call {formatPhone(request.phone)}
             </Button>
             {request.email ? (

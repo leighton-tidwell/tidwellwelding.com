@@ -31,14 +31,34 @@ export function isEmail(input: string): boolean {
   return input.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input);
 }
 
+/** An extension at the end of a phone number: "ext 12", "extension 12", "x12"
+ * or "#12". */
+const EXTENSION = /(?:ext(?:ension|n)?|x|#)[\s.:=]*\d{1,7}\D*$/i;
+
+/** The phone without its extension, or as given when it has none. Fewer than 7
+ * digits before the mark is not a number on its own ("817x555x0142"). */
+function withoutExtension(phone: string): string {
+  const number = phone.replace(EXTENSION, "");
+  return number.replace(/\D/g, "").length < 7 ? phone : number;
+}
+
+/** The digits to dial, without an extension or a leading US 1. */
 export function phoneDigits(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
+  const digits = withoutExtension(phone).replace(/\D/g, "");
   return digits.length === 11 && digits.startsWith("1")
     ? digits.slice(1)
     : digits;
 }
 
+/** A `tel:` link that dials the number. An extension is left out, since phone
+ * apps differ in how they take one; `formatPhone` still shows it. */
+export function telHref(phone: string): string {
+  return `tel:${phoneDigits(phone)}`;
+}
+
+/** The phone as printed. One with an extension stays as it was typed. */
 export function formatPhone(phone: string): string {
+  if (withoutExtension(phone) !== phone) return phone;
   const d = phoneDigits(phone);
   if (d.length !== 10) return phone;
   return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;

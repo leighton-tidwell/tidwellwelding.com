@@ -199,6 +199,48 @@ test("Edit job sits in the page header beside the status", () => {
   );
 });
 
+test.each([
+  ["555-0100 ext 12", "tel:5550100"],
+  // Ten digits in all, so it must not be laid out as one long number either.
+  ["555-0100 ext. 123", "tel:5550100"],
+  ["(817) 555-0142 x12", "tel:8175550142"],
+  ["+1 817-555-0142, Extension: 12", "tel:8175550142"],
+  ["817.555.0142 #12", "tel:8175550142"],
+  ["817x555x0142", "tel:8175550142", "(817) 555-0142"],
+])(
+  "a job's contact with the phone %s is called on %s",
+  (phone, href, shown = phone) => {
+    h.data = {
+      "jobs:get": {
+        job: { _id: "j1", number: "TSWS-J-1", title: "Gate", status: "lead" },
+        can: { edit: true },
+        contact: { name: "Jo Reyes", phone },
+        crew: [],
+        pastCrew: [],
+        contactHistory: [],
+        packingSlips: [],
+      },
+    };
+    render(
+      <JobDetail
+        token="t"
+        id={"j1" as Id<"jobs">}
+        canArchive
+        onBack={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+        onOpenRequest={nothing}
+        onOpenQuote={nothing}
+        onOpenCustomer={nothing}
+      />,
+    );
+    expect(screen.getByRole("link", { name: shown })).toHaveAttribute(
+      "href",
+      href,
+    );
+  },
+);
+
 test("editing a contact shows the phone as printed, and Cancel asks once it is changed", () => {
   h.data = {
     "customers:get": {
