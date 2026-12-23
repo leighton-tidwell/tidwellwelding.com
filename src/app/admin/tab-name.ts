@@ -5,8 +5,10 @@ let wanted: string | undefined;
 
 /** Names the browser tab after what is on screen. */
 export function nameTab(first: string | null | undefined) {
-  wanted = first ? `${first} | ${NAME}` : NAME;
-  document.title = wanted;
+  document.title = first ? `${first} | ${NAME}` : NAME;
+  // As the browser gives it back, with double spaces closed up. Compared as
+  // typed, it would never match, and be set again without end.
+  wanted = document.title;
 }
 
 /** Keeps that name. After a reload, Back makes Next fetch the page again, and

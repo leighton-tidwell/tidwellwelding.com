@@ -919,7 +919,8 @@ test.describe("jobs", () => {
     await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
 
     await page.getByRole("link", { name: "Jobs" }).click();
-    await startCompanyJob(page, uniqueName("Refresh"), "Gate hinge");
+    // Two spaces: a tab name closes them up, and must not be set again forever.
+    await startCompanyJob(page, uniqueName("Refresh"), "Gate  hinge");
     await page.getByRole("button", { name: "New quote" }).click();
     await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
     const number = await heading.innerText();
@@ -935,7 +936,7 @@ test.describe("jobs", () => {
     await expect(heading).toContainText("Gate hinge");
     // Once that is in, Next.js reads the tab's name out: this screen's, not
     // the one just left. The page's own title must not have replaced it.
-    const tab = `${await heading.textContent()} | ${NAME}`;
+    const tab = `${await heading.innerText()} | ${NAME}`;
     await expect(page.locator("#__next-route-announcer__")).toHaveText(tab, {
       timeout: 15_000,
     });
