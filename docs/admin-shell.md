@@ -187,7 +187,8 @@ The structure:
   left to save (`useClearedOnceSaved`), except why a status was refused: that
   stays while the status picked is not saved. If the reason had the focus when
   it went, and no note about somebody else's change is left, the focus goes back
-  to what was pressed, and the page scrolls to that if it is off the screen.
+  to what was pressed. The page scrolls to that if it is off the screen, unless
+  the person had scrolled away from the reason.
   While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
