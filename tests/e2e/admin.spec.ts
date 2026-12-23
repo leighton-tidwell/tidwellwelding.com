@@ -1195,6 +1195,14 @@ test.describe("resources", () => {
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
+    // The manager has no name, so the form lists a long email. It has to wrap.
+    await expect(page.getByText(manager.email)).toBeVisible();
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    if (wide) await page.setViewportSize(wide);
     await page.getByText("Managers", { exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),

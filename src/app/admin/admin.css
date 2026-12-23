@@ -268,6 +268,8 @@
   min-height: var(--adm-target);
   font-size: var(--adm-text-body);
   color: var(--adm-ink);
+  /* A long email in the words must not push a phone sideways. */
+  overflow-wrap: anywhere;
 }
 
 .adm .tsws-check__box {
