@@ -182,9 +182,10 @@ The structure:
   or a line, or for Update status the note about the status), unless the person
   had scrolled away from it, or is by then in another box, or has changed what
   is in the one they were in (`useFailureInView`). When the first scroll takes
-  button that was pressed, or the box Enter was pressed in, even partly off the
+  the button that was pressed, or the box Enter was pressed in, even partly off the
   screen, the focus goes to the reason. The reason goes away once nothing is
-  left to save (`useClearedOnceSaved`).
+  left to save (`useClearedOnceSaved`), except why a status was refused: that
+  stays while the status picked is not saved.
   While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;

@@ -238,7 +238,10 @@ export default function DocumentEditor({
     useUnsavedChanges({
       same: matches(typed, doc, savedDay, storedLines, blank),
     });
-  useClearedOnceSaved(saved, setError);
+  // Why the status itself was refused stays: the one picked is still not saved.
+  const statusRefused =
+    statusError !== "" && !statusError.startsWith(NOT_VOIDED);
+  useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -540,7 +543,7 @@ export default function DocumentEditor({
                         saveFirst &&
                         !(await run(
                           () => saveForm().catch(notVoided),
-                          "Not voided. Your changes could not be saved. Try again.",
+                          `${NOT_VOIDED} Your changes could not be saved. Try again.`,
                           "status",
                         ))
                       ) {
@@ -741,14 +744,21 @@ function matches(
   );
 }
 
+const NOT_VOIDED = "Not voided.";
+
 /** Why the save before a void was refused, for the person who pressed Update
  * status and not Save. */
 function notVoided(err: unknown): never {
   if (!(err instanceof ConvexError)) throw err;
   const why = String(err.data)
     .replace(/^Not saved\. /, "")
+    // That note is not below this one.
+    .replace(
+      "The note below says what they changed. Check it",
+      "Check the note under the Save changes button",
+    )
     .replace("save again", "press Update status again");
-  throw new ConvexError(`Not voided. ${why}`);
+  throw new ConvexError(`${NOT_VOIDED} ${why}`);
 }
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>

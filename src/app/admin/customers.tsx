@@ -1065,11 +1065,16 @@ function ContactEditor({
         : DEACTIVATED,
     );
   });
+  // Old news once somebody makes them active again.
+  useEffect(() => {
+    if (contact.active)
+      setSaid((now) => (now.startsWith(DEACTIVATED) ? "" : now));
+  }, [contact.active]);
   // The tick box goes with that, and the focus with it if it was there.
   useEffect(() => {
     if (contact.active || !inTick.current) return;
     inTick.current = false;
-    setSaid(DEACTIVATED);
+    setSaid((now) => (now.startsWith(DEACTIVATED) ? now : DEACTIVATED));
     opened.current
       ?.querySelector<HTMLElement>("[type=submit]")
       ?.focus({ preventScroll: true });

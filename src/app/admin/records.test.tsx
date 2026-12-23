@@ -1508,6 +1508,41 @@ test.each(["Save changes", "Download PDF"])(
   },
 );
 
+test("why a status was refused stays while that status is not saved", async () => {
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1");
+  await pickStatus("sent");
+  type(po, "");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The status was not changed.",
+  );
+  // A save before a void is about the boxes, so that one goes.
+  type(po, "PO-1");
+  await pickStatus("void");
+  expect(screen.getByRole("alert")).toHaveTextContent(/^Not voided\./);
+  type(po, "");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a contact deactivated from under the tick box still says what is left to save, until they are active again", () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  type(form.getByLabelText(/^Phone/), "817 555 0142");
+  form.getByRole("checkbox").focus();
+  fireEvent.click(form.getByRole("checkbox"));
+  rerender(customerPage({}, { active: false }));
+  expect(form.getByText(/^Someone else deactivated/)).toHaveTextContent(
+    "Press Save contact to save your other changes.",
+  );
+  rerender(customerPage({}, { active: true }));
+  expect(form.queryByText(/^Someone else deactivated/)).toBeNull();
+});
+
 test("a void stopped by somebody else's change says what to press, and no hint while it runs", async () => {
   render(invoice({}));
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
@@ -1517,7 +1552,7 @@ test("a void stopped by somebody else's change says what to press, and no hint w
       refuse = () =>
         reject(
           new ConvexError(
-            "Not saved. Someone else changed it. Check it, then save again.",
+            "Not saved. Someone else changed it. The note below says what they changed. Check it, then save again.",
           ),
         );
     });
@@ -1525,7 +1560,7 @@ test("a void stopped by somebody else's change says what to press, and no hint w
   expect(screen.queryByText(/^Not changed yet/)).toBeNull();
   await act(async () => refuse());
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Not voided. Someone else changed it. Check it, then press Update status again.",
+    "Not voided. Someone else changed it. Check the note under the Save changes button, then press Update status again.",
   );
   expect(screen.getByText(/^Not changed yet/)).toBeVisible();
 });
