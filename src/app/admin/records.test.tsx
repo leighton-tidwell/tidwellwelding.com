@@ -1387,14 +1387,21 @@ test("Enter in a box that the refusal scrolls away takes the focus to the reason
 });
 
 test("a pressed button that the refusal scrolls partly off takes the focus to the reason", async () => {
-  // Five of its twenty pixels are above the top.
-  const place = placedAt(-5);
+  // Less than a pixel is what a browser's own scrolling can leave above the top.
+  let place = placedAt(-0.4);
   h.answer = async () => {
     throw new Error("no");
   };
   render(invoice({}));
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
-  screen.getByRole("button", { name: "Save changes" }).focus();
+  const save = screen.getByRole("button", { name: "Save changes" });
+  save.focus();
+  await saveInvoice();
+  await act(() => new Promise((done) => setTimeout(done, 80)));
+  expect(save).toHaveFocus();
+  // Five of its twenty pixels.
+  place.mockRestore();
+  place = placedAt(-5);
   await saveInvoice();
   const news = screen.getByRole("alert").parentElement;
   await waitFor(() => expect(news).toHaveFocus());
@@ -1708,18 +1715,3 @@ test.each(["Update the status", "About this download"])(
     expect(screen.getByRole("group", { name })).toBeVisible();
   },
 );
-
-test("a button cut off by less than a pixel keeps the focus after a refusal", async () => {
-  const place = placedAt(-0.4);
-  h.answer = async () => {
-    throw new Error("no");
-  };
-  render(invoice({}));
-  type(screen.getByLabelText(/^Customer PO/), "PO-1");
-  const save = screen.getByRole("button", { name: "Save changes" });
-  save.focus();
-  await saveInvoice();
-  await act(() => new Promise((done) => setTimeout(done, 80)));
-  expect(save).toHaveFocus();
-  place.mockRestore();
-});
