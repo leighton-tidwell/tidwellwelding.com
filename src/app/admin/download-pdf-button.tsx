@@ -46,6 +46,8 @@ export default function DownloadPdfButton({
   saved = false,
   notes,
 }: DownloadPdfButtonProps) {
+  // A stored file can be a photo.
+  const isPdf = /\.pdf$/i.test(filename);
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
@@ -107,20 +109,29 @@ export default function DownloadPdfButton({
       setProblem(
         failureText(
           err,
-          "We could not build that PDF. Check your connection and try again.",
+          `We could not ${isPdf ? "build that PDF" : "get that file"}. Check your connection and try again.`,
         ),
       );
       setPhase("failed");
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename, before, busy]);
+  }, [generate, filename, isPdf, before, busy]);
 
   const working = phase === "working";
+  const doing = isPdf ? "Building the PDF" : "Getting the file";
   const waiting = phase === "waiting";
 
   return (
-    <div className="admin-download" ref={box}>
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages
+    <div
+      className="admin-download"
+      ref={box}
+      role="group"
+      aria-label={
+        what ? `About the download of ${what}` : "About this download"
+      }
+    >
       <Button
         onClick={handleClick}
         ariaBusy={working}
@@ -128,8 +139,7 @@ export default function DownloadPdfButton({
       >
         {working ? (
           <>
-            <span className="admin-spinner" aria-hidden="true" /> Building the
-            PDF…
+            <span className="admin-spinner" aria-hidden="true" /> {doing}…
           </>
         ) : (
           <>
@@ -146,12 +156,10 @@ export default function DownloadPdfButton({
 
       <div role="status" className="admin-live">
         {/* The button shows these two, so they are for screen readers only. */}
-        {working ? (
-          <span className="admin-sr-only">Building the PDF</span>
-        ) : null}
+        {working ? <span className="admin-sr-only">{doing}</span> : null}
         {phase === "ready" ? (
           <span className="admin-sr-only">
-            Your PDF is ready and downloading
+            Your {isPdf ? "PDF" : "file"} is ready and downloading
           </span>
         ) : null}
         {waiting ? (

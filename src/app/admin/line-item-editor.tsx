@@ -152,16 +152,11 @@ export default function LineItemEditor({
   onNews,
   onLeave,
 }: LineItemEditorProps) {
-  const { remove, removedFrom, list, note } = useRemovedLines(
-    lines,
-    stored,
-    onChange,
-  );
+  const { remove, list, note } = useRemovedLines(lines, stored, onChange);
   const news = useLineNews({
     lines,
     stored,
     edited,
-    removedFrom,
     list,
     onLeave,
   });

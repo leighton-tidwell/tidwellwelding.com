@@ -438,7 +438,7 @@ export function PackingSlipEditor({
     changeAll((lines) =>
       lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
-  const { remove, removedFrom, list, note } = useRemovedLines(
+  const { remove, list, note } = useRemovedLines(
     form?.lines ?? NO_LINES,
     storedLines ?? NO_LINES,
     changeAll,
@@ -447,7 +447,6 @@ export function PackingSlipEditor({
     lines: form?.lines ?? NO_LINES,
     stored: storedLines,
     edited: archived ? undefined : typedLines,
-    removedFrom,
     list,
   });
 

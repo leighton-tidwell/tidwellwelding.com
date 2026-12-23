@@ -198,7 +198,6 @@ export function useLineNews<Line extends AnyLine>({
   lines,
   stored,
   edited,
-  removedFrom,
   list,
   onLeave,
 }: {
@@ -207,8 +206,6 @@ export function useLineNews<Line extends AnyLine>({
   /** Undefined until they are loaded. */
   stored: Line[] | undefined;
   edited: EditedLines<Line> | undefined;
-  /** The number a removed line had. */
-  removedFrom: (id: string) => number | undefined;
   list: RefObject<HTMLElement | null>;
   /** Runs when the focus goes from the lines to something else. */
   onLeave?: () => void;
@@ -260,11 +257,16 @@ export function useLineNews<Line extends AnyLine>({
     numbersOf((clash) => clash !== "removed"),
     numbersOf((clash) => clash === "removed"),
   ];
+  /** A removed line by its words. The numbers on screen have moved up since, so
+   * one without words gets its number among the saved ones, and says so. */
+  const removedName = (line: Line) =>
+    nameOf(line) ||
+    `saved line ${(stored?.findIndex(({ id }) => id === line.id) ?? 0) + 1}`;
   const what = [
     changedAt.length > 0 ? `changed ${lineNumbers(changedAt)}` : "",
     removedAt.length > 0 ? `removed ${lineNumbers(removedAt)}` : "",
     removed.length > 0
-      ? `changed ${removed.length > 1 ? "lines" : "a line"} that you removed`
+      ? `changed ${listed.format(removed.map(({ line }) => removedName(line)))}, which you removed`
       : "",
   ].filter(Boolean);
   const summary =
@@ -272,11 +274,7 @@ export function useLineNews<Line extends AnyLine>({
       ? `Someone else also ${listed.format(what)}. Check that before you save.`
       : null;
   const noteId = (id: string) => `line-${id}-clash`;
-  const gone = (line: Line) => {
-    const at = removedFrom(line.id);
-    const name = nameOf(line);
-    return `${at ? `line ${at} that` : "the line"} you removed${name ? ` (${name})` : ""}`;
-  };
+  const gone = (line: Line) => `${removedName(line)}, which you removed`;
 
   return {
     holder: {
