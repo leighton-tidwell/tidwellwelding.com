@@ -1161,7 +1161,7 @@ test.describe("resources", () => {
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),
     ).toBeChecked();
-    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?v=/);
+    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?/);
     await page.getByRole("button", { name: "Add resource" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible({
       timeout: 20_000,

@@ -286,6 +286,7 @@ export default defineSchema({
           v.literal("cover"),
         ),
         size: v.number(),
+        arrived: v.optional(v.boolean()),
       }),
     ),
     deleteAt: v.number(),

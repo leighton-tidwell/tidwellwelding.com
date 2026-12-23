@@ -2,34 +2,36 @@ import { fetchMutation } from "convex/nextjs";
 import { after, NextResponse } from "next/server";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
-import { bucket, FILES_COOKIE, FILES_PATH, notFound, tokenOf } from "../server";
+import { bucket, cookieName, notFound, tabOf, tokenOf } from "../server";
 
-const cookie = (value: string, maxAge: number) => ({
-  name: FILES_COOKIE,
+const cookie = (token: string, value: string, maxAge: number) => ({
+  name: cookieName(tabOf(token)),
   value,
   maxAge,
-  path: FILES_PATH,
+  path: "/admin/resources",
   httpOnly: true,
   sameSite: "strict" as const,
   secure: process.env.NODE_ENV === "production",
 });
 
-/** Lets this browser open files as whoever is signed in, for an hour. An open
- * page asks again before that. Whether they may see a file is checked each time
+/** Lets this browser open files as whoever is signed in, for 15 minutes: closing
+ * the tab can't be noticed here. An open page asks again before that. Whether they may see a file is checked each time
  * it is asked for. */
 export function POST(request: Request) {
   const token = tokenOf(request);
   if (!token) return notFound();
   after(() => deleteLooseFiles(token));
-  const answer = new NextResponse(null, { status: 204 });
-  answer.cookies.set(cookie(token, 60 * 60));
+  const answer = NextResponse.json({ tab: tabOf(token) });
+  answer.cookies.set(cookie(token, token, 15 * 60));
   return answer;
 }
 
 /** Signing out. */
-export function DELETE() {
+export function DELETE(request: Request) {
+  const token = tokenOf(request);
+  if (!token) return notFound();
   const answer = new NextResponse(null, { status: 204 });
-  answer.cookies.set(cookie("", 0));
+  answer.cookies.set(cookie(token, "", 0));
   return answer;
 }
 

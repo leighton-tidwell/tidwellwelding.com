@@ -188,11 +188,12 @@ const KIND_ICONS = {
 } as const;
 
 function Cover({ row, files }: { row: Row; files: Files }) {
-  // When it failed: after the next renewal it may load.
-  const [brokenAt, setBrokenAt] = useState<number>();
+  // What failed, and when: another picture may load, and so may this one after
+  // the next renewal.
+  const [broken, setBroken] = useState<string>();
   const address = files.addressOf(row.id, "cover", row.files);
-  const isBroken = files.renewals === brokenAt;
-  if (!row.hasCover || isBroken || files.failed) {
+  const now = `${files.renewals} ${address}`;
+  if (!row.hasCover || broken === now || files.failed) {
     return (
       <span className="adm-resource__icon" aria-hidden="true">
         <Icon name={KIND_ICONS[row.kind]} />
@@ -207,7 +208,7 @@ function Cover({ row, files }: { row: Row; files: Files }) {
           alt=""
           width={160}
           height={90}
-          onError={() => setBrokenAt(files.renewals)}
+          onError={() => setBroken(now)}
         />
       ) : null}
     </span>

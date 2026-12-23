@@ -279,7 +279,22 @@ export const uploadFor = query({
     const looseId = ctx.db.normalizeId("looseFiles", id);
     const loose = looseId && (await ctx.db.get(looseId));
     if (!loose?.upload || loose.deleteAt <= Date.now()) return null;
-    return { key: loose.key, size: loose.upload.size };
+    return { id: loose._id, key: loose.key, size: loose.upload.size };
+  },
+});
+
+/** The server has the whole file in the bucket. Until then no resource can take
+ * it, so a save can't swap a good file for one that never arrived. */
+export const finishUpload = mutation({
+  args: { token: v.string(), id: v.id("looseFiles") },
+  returns: v.null(),
+  handler: async (ctx, { token, id }) => {
+    await requireAccess(ctx, token, "resources.manage");
+    const loose = await ctx.db.get(id);
+    if (loose?.upload) {
+      await ctx.db.patch(id, { upload: { ...loose.upload, arrived: true } });
+    }
+    return null;
   },
 });
 
@@ -314,7 +329,11 @@ async function takeUpload(
   id: Id<"looseFiles">,
 ) {
   const loose = await ctx.db.get(id);
-  if (loose?.upload?.what !== what || loose.deleteAt <= Date.now()) {
+  if (
+    loose?.upload?.what !== what ||
+    !loose.upload.arrived ||
+    loose.deleteAt <= Date.now()
+  ) {
     throw new ConvexError("Not saved. Choose the file again.");
   }
   await ctx.db.delete(id);

@@ -10,10 +10,12 @@ import {
   type ResourceFile,
 } from "../../../convex/lib/resources";
 
-/** Well inside the hour for which the server lets this browser open files. */
-const RENEW_MS = 20 * 60 * 1000;
+/** Well inside the 15 minutes for which the server lets this tab open files. */
+const RENEW_MS = 5 * 60 * 1000;
 
 const SESSION = "/admin/resources/session";
+
+const asSignedIn = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** Addresses of resource files, which work in this browser while the person is
  * signed in: undefined until the server knows who that is. `failed` is whether
@@ -21,22 +23,26 @@ const SESSION = "/admin/resources/session";
  * before the last one may load now. */
 export function useResourceFiles(token: string) {
   const [renewals, setRenewals] = useState(0);
+  const [tab, setTab] = useState<string>();
   const [failed, setFailed] = useState(false);
 
   const renew = useCallback(async () => {
     const answer = await fetch(SESSION, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    }).catch(() => null);
-    setFailed(!answer?.ok);
-    if (answer?.ok) setRenewals((now) => now + 1);
+      headers: asSignedIn(token),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null);
+    setFailed(!answer);
+    if (!answer) return;
+    setTab(answer.tab);
+    setRenewals((now) => now + 1);
   }, [token]);
 
   useEffect(() => {
     void renew();
     const timer = setInterval(renew, RENEW_MS);
-    // A sleeping laptop runs no timers, and its hour may be over. Another tab
-    // may have signed out, or in as somebody else.
+    // A sleeping laptop runs no timers, and its time may be over.
     const onShow = () => {
       if (document.visibilityState === "visible") void renew();
     };
@@ -48,22 +54,27 @@ export function useResourceFiles(token: string) {
   }, [renew]);
 
   /** `version` is the `files` of the resource, so that a replaced file has
-   * another address and the page loads it. */
+   * another address and the page loads it. `tab` is which sign-in to open it
+   * with, since another tab can have another one. */
   const addressOf = (
     id: string,
     part: "file" | "captions" | "cover",
     version: string,
   ) =>
-    renewals > 0
-      ? `/admin/resources/${id}/${part}?v=${encodeURIComponent(version)}`
+    tab
+      ? `/admin/resources/${id}/${part}?${new URLSearchParams({ v: version, tab })}`
       : undefined;
   return { addressOf, failed, renew, renewals };
 }
 
-/** Signing out: this browser opens no more files. If it can't be told, the
- * sign-in has ended all the same, and with it every address. */
-export const forgetFiles = () =>
-  fetch(SESSION, { method: "DELETE", keepalive: true }).catch(() => {});
+/** Signing out: this sign-in opens no more files in this browser. If the server
+ * can't be told, that ends by itself within 15 minutes. */
+export const forgetFiles = (token: string) =>
+  fetch(SESSION, {
+    method: "DELETE",
+    headers: asSignedIn(token),
+    keepalive: true,
+  }).catch(() => {});
 
 /** A picked file as it will be sent, or why it can't be. */
 export async function readPick(

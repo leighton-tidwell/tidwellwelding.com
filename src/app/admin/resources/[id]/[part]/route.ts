@@ -1,7 +1,7 @@
 import { fetchQuery } from "convex/nextjs";
 import type { NextRequest } from "next/server";
 import { api } from "../../../../../../convex/_generated/api";
-import { bucket, FILES_COOKIE, notFound } from "../../server";
+import { bucket, cookieName, notFound } from "../../server";
 
 const PARTS = ["file", "captions", "cover"] as const;
 
@@ -15,7 +15,8 @@ export async function GET(
 ) {
   const { id, part: last } = await params;
   const part = PARTS.find((name) => name === last);
-  const token = request.cookies.get(FILES_COOKIE)?.value;
+  const tab = request.nextUrl.searchParams.get("tab") ?? "";
+  const token = request.cookies.get(cookieName(tab))?.value;
   if (!part || !token) return notFound();
   const found = await fetchQuery(api.resources.fileFor, { token, id, part });
   const stored = found && (await bucket().head(found.key));

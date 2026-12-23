@@ -105,7 +105,7 @@ class FakeUpload {
 
 /** How often the page asked the server to let this browser open files. */
 const renewed = vi.fn(async (_address: string, _init: RequestInit) =>
-  Response.json({}),
+  Response.json({ tab: "t1" }),
 );
 
 const row = (name: string, topic = "Time clock") => ({
@@ -252,7 +252,27 @@ describe("the list", () => {
     await vi.waitFor(() => expect(cover()).not.toBeNull());
   });
 
-  test("an open page renews every 20 minutes, and a closed one stops", async () => {
+  test("a cover that did not load makes way for the one that replaces it", async () => {
+    const guide = { ...row("How do I clock in?"), hasCover: true };
+    const screenOf = (files: string) => {
+      h.answers["resources:list"] = {
+        canManage: false,
+        rows: [{ ...guide, files }],
+      };
+      return <Searched from="" />;
+    };
+    const { rerender } = render(screenOf("old"));
+    const cover = () => document.querySelector("img");
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
+    fireEvent.error(cover()!);
+    expect(cover()).toBeNull();
+    rerender(screenOf("new"));
+    expect(cover()?.getAttribute("src")).toBe(
+      "/admin/resources/How do I clock in?/cover?v=new&tab=t1",
+    );
+  });
+
+  test("an open page renews every 5 minutes, and a closed one stops", async () => {
     vi.useFakeTimers();
     show([row("How do I clock in?")]);
     expect(renewed.mock.calls).toEqual([
@@ -261,7 +281,7 @@ describe("the list", () => {
         { method: "POST", headers: { Authorization: "Bearer t" } },
       ],
     ]);
-    await act(() => vi.advanceTimersByTimeAsync(20 * 60_000));
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
     expect(renewed).toHaveBeenCalledTimes(2);
     cleanup();
     await vi.advanceTimersByTimeAsync(60 * 60_000);

@@ -23,9 +23,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** An upload, as the form makes one before it saves. */
-const upload = (what: ResourceFile, size = 9) =>
+const room = (what: ResourceFile, size = 9) =>
   t.mutation(api.resources.startUpload, { token: hr.token, what, size });
+const arrive = ({ token }: Person, id: Id<"looseFiles">) =>
+  t.mutation(api.resources.finishUpload, { token, id });
+/** An upload, as the form makes one before it saves. */
+const upload = async (what: ResourceFile) => {
+  const id = await room(what);
+  await arrive(hr, id);
+  return id;
+};
 const keyOf = async (id: Id<"looseFiles">) =>
   (await t.run((ctx) => ctx.db.get(id)))?.key;
 /** Where the server is told to delete, a moment later. */
@@ -158,6 +165,9 @@ test("only those who look after resources can add, change or delete one", async 
     await expect(
       t.query(api.resources.uploadFor, { token, id: await upload("pdf") }),
     ).rejects.toThrow(refused);
+    await expect(
+      arrive({ token } as Person, await room("pdf")),
+    ).rejects.toThrow(refused);
   }
 });
 
@@ -249,7 +259,7 @@ test("a link opens only over https", async () => {
   expect(page?.url).toBe("https://example.com/how");
 });
 
-test("a resource takes an upload once, within a day, and of the right type", async () => {
+test("a resource takes an upload once, within a day, all there and of the right type", async () => {
   const add = (file: Id<"looseFiles">) =>
     t.mutation(api.resources.create, {
       token: hr.token,
@@ -265,6 +275,8 @@ test("a resource takes an upload once, within a day, and of the right type", asy
   const old = await upload("pdf");
   await t.run((ctx) => ctx.db.patch(old, { deleteAt: Date.now() }));
   await expect(add(old)).rejects.toThrow(again);
+  // Room was made for it, and it never came.
+  await expect(add(await room("pdf"))).rejects.toThrow(again);
 });
 
 test("a file that a resource let go of can't be taken by another", async () => {
@@ -292,18 +304,23 @@ test("a file that a resource let go of can't be taken by another", async () => {
 });
 
 test("a file that is too big or empty gets no room", async () => {
-  await expect(upload("pdf", 25_000_001)).rejects.toThrow(
+  await expect(room("pdf", 25_000_001)).rejects.toThrow(
     "This file is 26 MB. The limit is 25 MB.",
   );
-  await expect(upload("video", 0)).rejects.toThrow("This file is empty.");
+  await expect(room("video", 0)).rejects.toThrow("This file is empty.");
 });
 
 test("the server is told where an upload goes until a resource has it", async () => {
   const { token } = hr;
-  const file = await upload("pdf", 1234);
+  const file = await room("pdf", 1234);
   const where = (id: string) => t.query(api.resources.uploadFor, { token, id });
-  expect(await where(file)).toEqual({ key: await keyOf(file), size: 1234 });
+  expect(await where(file)).toEqual({
+    id: file,
+    key: await keyOf(file),
+    size: 1234,
+  });
   expect(await where("nonsense")).toBeNull();
+  await arrive(hr, file);
   // Or whoever sent it could still change a video that people watch.
   await t.mutation(api.resources.create, { token, kind: "pdf", ...FORM, file });
   expect(await where(file)).toBeNull();

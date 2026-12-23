@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PART_BYTES } from "../../../../convex/lib/resources";
 import { GET } from "./[id]/[part]/route";
+import { tabOf } from "./server";
 import { DELETE, POST as renew } from "./session/route";
 import { PATCH, POST, PUT } from "./upload/[file]/route";
 
@@ -10,6 +11,7 @@ const h = vi.hoisted(() => ({
   /** What the database says, by function. */
   answers: {} as Record<string, unknown>,
   asked: [] as unknown[],
+  called: [] as string[],
   files: new Map<string, Uint8Array>(),
   parts: new Map<number, Uint8Array>(),
   later: [] as (() => Promise<void>)[],
@@ -18,6 +20,7 @@ const h = vi.hoisted(() => ({
 const convex = vi.hoisted(
   () => async (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     h.asked.push(args);
+    h.called.push(getFunctionName(fn));
     const answer = h.answers[getFunctionName(fn)];
     if (answer instanceof Error) throw answer;
     return typeof answer === "function" ? answer(args) : answer;
@@ -66,24 +69,26 @@ vi.mock("@opennextjs/cloudflare", () => ({
 
 const TOKEN = "a".repeat(64);
 const SIGNED_IN = { Authorization: `Bearer ${TOKEN}` };
+const TAB = tabOf(TOKEN);
 const SITE = "https://example.com/admin/resources";
 
 beforeEach(() => {
   h.asked = [];
+  h.called = [];
   h.later = [];
   h.parts.clear();
   h.files.clear();
   h.files.set("k1", new TextEncoder().encode("the video"));
   h.answers = {
     "resources:fileFor": { key: "k1", type: "video/mp4", name: "Gate – 9 ft" },
-    "resources:uploadFor": { key: "k2", size: 5 },
+    "resources:uploadFor": { id: "f1", key: "k2", size: 5 },
   };
 });
 
-const open = (headers: Record<string, string> = {}, part = "file") =>
+const open = (headers: Record<string, string> = {}, part = "file", tab = TAB) =>
   GET(
-    new NextRequest(`${SITE}/r1/${part}`, {
-      headers: { Cookie: `tsws_files=${TOKEN}`, ...headers },
+    new NextRequest(`${SITE}/r1/${part}?tab=${tab}`, {
+      headers: { Cookie: `tsws_files_${TAB}=${TOKEN}`, ...headers },
     }),
     { params: Promise.resolve({ id: "r1", part }) },
   );
@@ -123,12 +128,13 @@ test.each([
 test("a refusal is the same whatever the reason", async () => {
   const noCookie = await open({ Cookie: "" });
   const noPart = await open({}, "secret");
+  const otherTab = await open({}, "file", tabOf("b".repeat(64)));
   expect(h.asked).toEqual([]);
   h.files.clear();
   const notInBucket = await open();
   h.answers["resources:fileFor"] = null;
   const hidden = await open();
-  for (const answer of [noCookie, noPart, notInBucket, hidden]) {
+  for (const answer of [noCookie, noPart, otherTab, notInBucket, hidden]) {
     expect(answer.status).toBe(404);
     expect(await answer.text()).toBe("Not found");
     expect(answer.headers.get("Cache-Control")).toBe("no-store");
@@ -160,12 +166,15 @@ test("an upload is put together where the database said", async () => {
   expect(await (await part("hello", 1)).json()).toEqual({ etag: "e1" });
   expect((await finish(["e1"])).status).toBe(200);
   expect(new TextDecoder().decode(h.files.get("k2"))).toBe("hello");
+  expect(h.asked.at(-1)).toEqual({ token: TOKEN, id: "f1" });
+  expect(h.called.at(-1)).toBe("resources:finishUpload");
 });
 
 test("an upload that is not as big as it said is thrown away", async () => {
   await part("hello, and more", 1);
   expect((await finish(["e1"])).status).toBe(400);
   expect([...h.files.keys()]).toEqual(["k1"]);
+  expect(h.called).not.toContain("resources:finishUpload");
 });
 
 test("a part that is too big, or one too many, is not stored", async () => {
@@ -177,7 +186,7 @@ test("a part that is too big, or one too many, is not stored", async () => {
 
 test("nobody sends a file without a sign-in that may", async () => {
   // A cookie is not enough: another site could make a browser send it.
-  const headers = { Cookie: `tsws_files=${TOKEN}` };
+  const headers = { Cookie: `tsws_files_${TAB}=${TOKEN}` };
   for (const send of [POST, PUT, PATCH]) {
     expect((await upload(send, {}, { headers })).status).toBe(404);
   }
@@ -192,20 +201,27 @@ test("nobody sends a file without a sign-in that may", async () => {
 });
 
 test("the sign-in for files is out of reach of scripts and other sites", async () => {
-  const session = (headers: Record<string, string>) =>
-    renew(new Request(`${SITE}/session`, { method: "POST", headers }));
-  const cookie = (await session(SIGNED_IN)).headers.get("Set-Cookie");
-  expect(cookie).toContain(`tsws_files=${TOKEN}; Path=/admin/resources;`);
-  expect(cookie).toContain("Max-Age=3600");
+  const session = (send: typeof renew, headers: Record<string, string>) =>
+    send(new Request(`${SITE}/session`, { method: "POST", headers }));
+  const answer = await session(renew, SIGNED_IN);
+  expect(await answer.json()).toEqual({ tab: TAB });
+  expect(TOKEN).not.toContain(TAB);
+  const cookie = answer.headers.get("Set-Cookie");
+  expect(cookie).toContain(
+    `tsws_files_${TAB}=${TOKEN}; Path=/admin/resources;`,
+  );
+  expect(cookie).toContain("Max-Age=900");
   expect(cookie).toContain("HttpOnly");
   expect(cookie).toContain("SameSite=strict");
-  expect(DELETE().headers.get("Set-Cookie")).toMatch(
-    /^tsws_files=;.*Max-Age=0/,
-  );
+  const ended = (await session(DELETE, SIGNED_IN)).headers.get("Set-Cookie");
+  expect(ended).toMatch(/Max-Age=0/);
+  expect(ended?.startsWith(`tsws_files_${TAB}=;`)).toBe(true);
 
-  const refused = await session({ Authorization: "Bearer guess" });
-  expect(refused.status).toBe(404);
-  expect(refused.headers.get("Set-Cookie")).toBeNull();
+  for (const send of [renew, DELETE]) {
+    const refused = await session(send, { Authorization: "Bearer guess" });
+    expect(refused.status).toBe(404);
+    expect(refused.headers.get("Set-Cookie")).toBeNull();
+  }
 });
 
 test("files that nothing needs are deleted, then forgotten", async () => {

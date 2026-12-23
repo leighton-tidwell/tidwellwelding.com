@@ -62,12 +62,13 @@ export function useAdminSession() {
   }, []);
 
   const signOut = useCallback(() => {
+    const ended = read();
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // Nothing to do — the emit below still re-reads and clears the UI.
     }
-    void forgetFiles();
+    if (ended) void forgetFiles(ended);
     emit();
   }, []);
 
