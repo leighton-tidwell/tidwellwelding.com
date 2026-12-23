@@ -401,7 +401,6 @@ export const updateContact = mutation({
     const { user } = await requireAccess(ctx, token, "businesses.write");
     const contact = await loadContact(ctx, id);
     assertSeen(keysOf(contactBoxes), contact, fields, were);
-    if (billing) await setBilling(ctx, contact, billing, user._id);
     const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "contact name");
@@ -409,6 +408,8 @@ export const updateContact = mutation({
       if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
     }
     await ctx.db.patch(id, patch);
+    // After it, so the history gets the name this save gives them.
+    if (billing) await setBilling(ctx, contact, billing, user._id);
   },
 });
 

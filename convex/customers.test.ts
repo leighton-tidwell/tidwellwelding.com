@@ -212,13 +212,23 @@ describe("contacts at a company", () => {
     });
     const renamed = await t.query(api.customers.get, { token, id });
     expect(renamed?.history[1]?.from).toBe("Priya Shah");
+    expect(renamed?.history[2]?.to).toBe("Priya Shah");
+    // One save that gives a new name and the invoices keeps the new name.
+    await t.mutation(api.customers.updateContact, {
+      token,
+      id: luis,
+      name: "Luis Vega",
+      billing: { on: true, was: null },
+    });
+    const both = await t.query(api.customers.get, { token, id });
+    expect(both?.history[0]?.to).toBe("Luis Vega");
     // A row from before names were kept shows today's.
     await t.run(async (ctx) => {
       for (const row of await ctx.db.query("contactHistory").collect())
         await ctx.db.patch(row._id, { fromName: undefined, toName: undefined });
     });
     const old = await t.query(api.customers.get, { token, id });
-    expect(old?.history[1]?.from).toBe("Priya Rao");
+    expect(old?.history[2]?.from).toBe("Priya Rao");
   });
 
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {

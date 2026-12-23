@@ -706,7 +706,11 @@ describe("creating and editing jobs", () => {
       id: s.crewed,
       primaryContactId: second,
     });
-    await t.run((ctx) => ctx.db.patch(second, { name: "Rosa Lind" }));
+    await t.run(async (ctx) => {
+      await ctx.db.patch(second, { name: "Rosa Lind" });
+      const first = before?.contact?._id;
+      if (first) await ctx.db.patch(first, { name: "Wade Lind" });
+    });
     const after = await t.query(api.jobs.get, {
       token: s.owner.token,
       id: s.crewed,
