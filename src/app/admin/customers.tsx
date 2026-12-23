@@ -363,7 +363,7 @@ export function CustomerDetail({
       {company ? (
         <section className="admin-card" aria-labelledby="customer-history">
           <h2 className="admin-card__title" id="customer-history">
-            Primary contact history
+            Contact history
           </h2>
           {history.length === 0 ? (
             <p className="admin-note">No changes yet.</p>
@@ -372,13 +372,17 @@ export function CustomerDetail({
               {history.map((row) => (
                 <li key={row._id} className="adm-history__item">
                   <span className="adm-history__change">
-                    {row.from ? `${row.from} → ` : "Set to "}
-                    {row.to ?? "nobody"}
+                    {row.purpose === "invoice"
+                      ? `${row.from ?? "Each job's contact"} → ${row.to ?? "each job's contact"}`
+                      : `${row.from ? `${row.from} → ` : "Set to "}${row.to ?? "nobody"}`}
                   </span>
                   <span className="adm-history__meta">
-                    {row.subjectType === "job"
-                      ? `On ${row.jobNumber ?? "a job"} · `
-                      : ""}
+                    {row.purpose === "invoice"
+                      ? "Gets the invoices"
+                      : row.subjectType === "job"
+                        ? `On ${row.jobNumber ?? "a job"}`
+                        : "Primary contact"}
+                    {" · "}
                     {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
                   </span>
                 </li>

@@ -164,6 +164,47 @@ describe("contacts at a company", () => {
     ]);
   });
 
+  test("changing who gets the invoices writes down who did it, once for each real change", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { token: developer } = await person(t, "developer");
+    const { id } = await carvell(t, token);
+    const priya = await addPerson(t, token, id, "Priya Shah");
+    const luis = await addPerson(t, token, id, "Luis Ortega");
+    const save = (
+      by: string,
+      contact: Id<"contacts">,
+      billing?: { on: boolean; was: Id<"contacts"> | null },
+    ) =>
+      t.mutation(api.customers.updateContact, {
+        token: by,
+        id: contact,
+        title: "Payables",
+        billing,
+      });
+    await save(token, priya, { on: true, was: null });
+    // None of these change who gets them: the same again, another box only,
+    // taking off somebody who has not got them, and a refused save.
+    await save(token, priya, { on: true, was: null });
+    await save(token, priya);
+    await save(token, luis, { on: false, was: luis });
+    await expect(save(token, luis, { on: true, was: null })).rejects.toThrow(
+      "Someone else has just changed who gets the invoices",
+    );
+    await save(developer, luis, { on: true, was: priya });
+    await save(token, luis, { on: false, was: luis });
+
+    const page = await t.query(api.customers.get, { token, id });
+    expect(
+      page?.history.map((h) => [h.purpose, h.from, h.to, h.changedBy]),
+    ).toEqual([
+      ["invoice", "Luis Ortega", null, "owner"],
+      ["invoice", "Priya Shah", "Luis Ortega", "developer"],
+      ["invoice", null, "Priya Shah", "owner"],
+      [null, null, "Dana Whitfield", "owner"],
+    ]);
+  });
+
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {
     const t = setup();
     const { token } = await person(t, "owner");

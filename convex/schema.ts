@@ -288,6 +288,9 @@ export default defineSchema({
     subjectType: v.union(v.literal("customer"), v.literal("job")),
     customerId: v.id("customers"),
     jobId: v.optional(v.id("jobs")),
+    // Set when it is who gets the customer's invoices that changed, and not the
+    // primary contact. No contact then means each job's own.
+    purpose: v.optional(v.literal("invoice")),
     fromContactId: v.optional(v.id("contacts")),
     toContactId: v.optional(v.id("contacts")),
     // Missing on rows from the one-time move to one record per customer.
