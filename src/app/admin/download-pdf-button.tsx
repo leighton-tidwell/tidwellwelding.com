@@ -21,6 +21,8 @@ export type DownloadPdfButtonProps = {
   before?: () => boolean;
   /** Whether other work, such as a save, has to end first. A press says so. */
   busy?: boolean;
+  /** Nothing on the page is waiting to be saved. */
+  saved?: boolean;
   /** What the page says about somebody else's changes, which can move the
    * reason a save failed. */
   notes?: string | null;
@@ -41,15 +43,32 @@ export default function DownloadPdfButton({
   what,
   before,
   busy = false,
+  saved = false,
   notes,
 }: DownloadPdfButtonProps) {
+  // A stored file can be a photo.
+  const isPdf = /\.pdf$/i.test(filename);
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
-  const failure = useFailureInView<HTMLParagraphElement>(
+  // With the button at the top, so that what the page says below it shows too.
+  const box = useFailureInView<HTMLDivElement>(
     phase === "failed" ? problem : "",
     notes ?? "",
+    "start",
   );
+  // Another button was pressed since, so the old failure is no news.
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) {
+    setWasBusy(busy);
+    if (busy && phase === "failed") setPhase("idle");
+  }
+  // So is why its save was refused, once nothing is left to save.
+  const [wasSaved, setWasSaved] = useState(saved);
+  if (saved !== wasSaved) {
+    setWasSaved(saved);
+    if (saved && phase === "failed") setPhase("idle");
+  }
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
@@ -90,20 +109,29 @@ export default function DownloadPdfButton({
       setProblem(
         failureText(
           err,
-          "We could not build that PDF. Check your connection and try again.",
+          `We could not ${isPdf ? "build that PDF" : "get that file"}. Check your connection and try again.`,
         ),
       );
       setPhase("failed");
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename, before, busy]);
+  }, [generate, filename, isPdf, before, busy]);
 
   const working = phase === "working";
+  const doing = isPdf ? "Building the PDF" : "Getting the file";
   const waiting = phase === "waiting";
 
   return (
-    <div className="admin-download">
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages
+    <div
+      className="admin-download"
+      ref={box}
+      role="group"
+      aria-label={
+        what ? `About the download of ${what}` : "About this download"
+      }
+    >
       <Button
         onClick={handleClick}
         ariaBusy={working}
@@ -111,8 +139,7 @@ export default function DownloadPdfButton({
       >
         {working ? (
           <>
-            <span className="admin-spinner" aria-hidden="true" /> Building the
-            PDF…
+            <span className="admin-spinner" aria-hidden="true" /> {doing}…
           </>
         ) : (
           <>
@@ -129,25 +156,23 @@ export default function DownloadPdfButton({
 
       <div role="status" className="admin-live">
         {/* The button shows these two, so they are for screen readers only. */}
-        {working ? (
-          <span className="admin-sr-only">Building the PDF</span>
-        ) : null}
+        {working ? <span className="admin-sr-only">{doing}</span> : null}
         {phase === "ready" ? (
           <span className="admin-sr-only">
-            Your PDF is ready and downloading
+            Your {isPdf ? "PDF" : "file"} is ready and downloading
           </span>
         ) : null}
         {waiting ? (
           <p className="admin-note">
             {busy
-              ? "Wait for that to finish, then press again for the PDF."
-              : "Press again for the PDF."}
+              ? `Wait for the current change to finish, then press ${label} again.`
+              : `Press ${label} again.`}
           </p>
         ) : null}
       </div>
 
       {phase === "failed" ? (
-        <p role="alert" className="admin-gate__error" ref={failure}>
+        <p role="alert" className="admin-gate__error">
           {problem}
         </p>
       ) : null}

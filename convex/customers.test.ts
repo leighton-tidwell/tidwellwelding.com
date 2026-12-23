@@ -169,10 +169,10 @@ describe("contacts at a company", () => {
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: billing,
+      id: billing,
+      billing: { on: true, was: null },
     });
     const jobId = await t.mutation(api.jobs.create, {
       token,
@@ -190,10 +190,10 @@ describe("contacts at a company", () => {
       (await t.query(api.invoices.get, { token, id: invoiceId }))?.sendTo;
     expect((await sendTo())?.contact).toBe("Priya Shah");
 
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: null,
+      id: billing,
+      billing: { on: false, was: billing },
     });
     expect((await sendTo())?.contact).toBe("Dana Whitfield");
   });
@@ -203,10 +203,10 @@ describe("contacts at a company", () => {
     const { token } = await person(t, "owner");
     const { id, primary } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: billing,
+      id: billing,
+      billing: { on: true, was: null },
     });
     const setActive = (contact: Id<"contacts">, active: boolean) =>
       t.mutation(api.customers.setContactActive, {
@@ -222,14 +222,20 @@ describe("contacts at a company", () => {
     );
     const third = await addPerson(t, token, id, "Luis Ortega");
     await setActive(third, false);
-    for (const role of [
-      api.customers.setPrimaryContact,
-      api.customers.setBillingContact,
-    ]) {
-      await expect(
-        t.mutation(role, { token, customerId: id, contactId: third }),
-      ).rejects.toThrow("Reactivate that contact first");
-    }
+    await expect(
+      t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId: third,
+      }),
+    ).rejects.toThrow("Reactivate that contact first");
+    await expect(
+      t.mutation(api.customers.updateContact, {
+        token,
+        id: third,
+        billing: { on: true, was: billing },
+      }),
+    ).rejects.toThrow("Someone else has just deactivated this contact");
   });
 
   test("a job contact who has left is not printed on the quote", async () => {
@@ -271,14 +277,13 @@ describe("contacts at a company", () => {
     const page = await t.query(api.customers.get, { token, id: other });
     const contactId = page?.contacts[0]?._id;
     if (!contactId) throw new Error("no contact");
-    for (const role of [
-      api.customers.setPrimaryContact,
-      api.customers.setBillingContact,
-    ]) {
-      await expect(
-        t.mutation(role, { token, customerId: id, contactId }),
-      ).rejects.toThrow("belongs to another customer");
-    }
+    await expect(
+      t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId,
+      }),
+    ).rejects.toThrow("belongs to another customer");
   });
 });
 
@@ -356,11 +361,6 @@ describe("who may see a customer", () => {
         active: true,
       }),
       t.mutation(api.customers.setPrimaryContact, {
-        token,
-        customerId: id,
-        contactId: primary,
-      }),
-      t.mutation(api.customers.setBillingContact, {
         token,
         customerId: id,
         contactId: primary,

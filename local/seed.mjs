@@ -208,10 +208,10 @@ const payablesId = await mutation("customers:addContact", {
   phone: "8175550143",
   email: "ap@ferrisfab.test",
 });
-await mutation("customers:setBillingContact", {
+await mutation("customers:updateContact", {
   token,
-  customerId: customerId.ferris,
-  contactId: payablesId,
+  id: payablesId,
+  billing: { on: true, was: null },
 });
 
 // A buyer who left Brazos (inactive, kept for history) and an archived account.

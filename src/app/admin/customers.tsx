@@ -51,7 +51,7 @@ import {
   useUnsavedChanges,
 } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -562,8 +562,10 @@ function DetailsCard({
     clashes,
     noteId,
     describedBy,
+    saved,
   } = useBoxes(stored);
-  const { busy, doing, error, run } = useWork();
+  const { busy, doing, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const stateOf = (name: string) => buttonState(name, { doing, working: busy });
   const gate = useDateGate();
   const [said, setSaid] = useState("");
@@ -700,28 +702,6 @@ function DetailsCard({
           describedBy={describedBy("notes")}
         />
       </div>
-      <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block {...stateOf("save")}>
-          Save details
-        </Button>
-        <Button
-          key={`status-${button.id}`}
-          variant="secondary"
-          block
-          {...stateOf("status")}
-          onClick={() => void changeStatus()}
-        >
-          {active ? "Archive" : "Restore"}
-        </Button>
-      </div>
-      {turned ? (
-        <p className="admin-note">
-          This customer is {active ? "restored" : "archived"}.
-        </p>
-      ) : null}
-      <p className="admin-note" role="status">
-        {said}
-      </p>
       <SaveNews
         error={error}
         noteId={noteId}
@@ -735,6 +715,34 @@ function DetailsCard({
           notes: "Notes",
         }}
       />
+      <div className="admin-actions admin-actions--stack">
+        <Button type="submit" block {...stateOf("save")}>
+          {doing === "save" ? "Saving…" : "Save details"}
+        </Button>
+        <Button
+          key={`status-${button.id}`}
+          variant="secondary"
+          block
+          {...stateOf("status")}
+          onClick={() => void changeStatus()}
+        >
+          {doing === "status" && own
+            ? active
+              ? "Archiving…"
+              : "Restoring…"
+            : active
+              ? "Archive"
+              : "Restore"}
+        </Button>
+      </div>
+      {turned ? (
+        <p className="admin-note">
+          This customer is {active ? "restored" : "archived"}.
+        </p>
+      ) : null}
+      <p className="admin-note" role="status">
+        {said}
+      </p>
     </form>
   );
 }
@@ -811,6 +819,9 @@ function ContactsCard({
                 <ContactEditor
                   token={token}
                   customer={customer}
+                  billed={contacts.find(
+                    ({ _id }) => _id === customer.billingContactId,
+                  )}
                   contact={contact}
                   onDone={() => {
                     if (openNow.current !== contact._id) return;
@@ -987,19 +998,24 @@ function ContactRow({
   );
 }
 
+const DEACTIVATED =
+  "Someone else deactivated this contact, so they can't be sent invoices.";
+
 function ContactEditor({
   token,
   customer,
+  billed: billedPerson,
   contact,
   onDone,
 }: {
   token: string;
   customer: Customer;
+  /** Who gets the customer's invoices, unless it is each job's contact. */
+  billed: Doc<"contacts"> | undefined;
   contact: Doc<"contacts">;
   onDone: () => void;
 }) {
   const update = useMutation(api.customers.updateContact);
-  const setBilling = useMutation(api.customers.setBillingContact);
   const stored = {
     name: contact.name,
     title: contact.title ?? "",
@@ -1016,10 +1032,20 @@ function ContactEditor({
     noteId,
     describedBy,
     edits,
+    saved,
   } = useBoxes(stored, CONTACT_EDIT);
   const { billing, ...person } = form;
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const [said, setSaid] = useState("");
+  const saidBox = useRef<HTMLParagraphElement>(null);
+  // Who got the invoices when this person was ticked.
+  const billed = customer.billingContactId ?? null;
+  const [tickedOver, setTickedOver] = useState(billed);
+  const tickNote = `edit-contact-${contact._id}-billing`;
+  const tickOvertaken =
+    edits.billing === true && !stored.billing && tickedOver !== billed;
+  const inTick = useRef(false);
   const gate = useDateGate();
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, person);
   const opened = useFocusOnOpen<HTMLFormElement>();
@@ -1030,12 +1056,24 @@ function ContactEditor({
   useEffect(() => {
     if (!tickLost) return;
     set("billing", stored.billing);
-    if (edits.billing) {
-      setSaid(
-        "Someone else deactivated this contact, so they can't be sent invoices.",
-      );
-    }
+    // It says why a save of that tick was refused, too.
+    setError("");
+    setSaid(DEACTIVATED);
   });
+  // Old news once somebody makes them active again.
+  useEffect(() => {
+    if (contact.active) setSaid((now) => (now === DEACTIVATED ? "" : now));
+  }, [contact.active]);
+  // The tick box goes with that, and the focus with it if it was there.
+  useEffect(() => {
+    if (contact.active || !inTick.current) return;
+    inTick.current = false;
+    setSaid(DEACTIVATED);
+    opened.current
+      ?.querySelector<HTMLElement>("[type=submit]")
+      ?.focus({ preventScroll: true });
+    setTimeout(() => saidBox.current?.scrollIntoView({ block: "nearest" }), 50);
+  }, [contact.active, opened]);
 
   const save = async () => {
     if (!gate.ready([nameCheck])) return;
@@ -1046,15 +1084,7 @@ function ContactEditor({
           id: contact._id,
           ...boxes,
           were: wereIn(contact, Object.keys(boxes) as (keyof typeof boxes)[]),
-        });
-        if (tick === undefined) return;
-        await setBilling({
-          token,
-          customerId: customer._id,
-          // Taking the tick off must not remove somebody else picked meanwhile.
-          ...(tick
-            ? { contactId: contact._id }
-            : { contactId: null, was: contact._id }),
+          ...(tick === undefined ? {} : { billing: { on: tick, was: billed } }),
         });
       });
       if (all) onDone();
@@ -1069,6 +1099,13 @@ function ContactEditor({
       tabIndex={-1}
       aria-label={`Edit ${contact.name}`}
       noValidate
+      onFocus={({ target }) => {
+        inTick.current = target.matches("[type=checkbox]");
+      }}
+      onBlur={({ target }) => {
+        // Not when the person only went to another window.
+        if (document.activeElement !== target) inTick.current = false;
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -1082,23 +1119,56 @@ function ContactEditor({
         onChange={(next) => {
           for (const [box, value] of Object.entries(changedSince(next, person)))
             set(box as keyof typeof next, value);
-          setSaid("");
+          // Why the tick box is gone stays true.
+          setSaid((now) => (now === DEACTIVATED ? now : ""));
         }}
       />
       {contact.active ? (
         <Checkbox
           label="Send invoices to this person"
           checked={billing}
-          describedBy={describedBy("billing")}
+          describedBy={
+            [describedBy("billing"), tickOvertaken ? tickNote : ""]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           onChange={(checked) => {
             set("billing", checked);
+            setTickedOver(billed);
             setSaid("");
           }}
         />
       ) : null}
+      <div className="admin-live" role="status">
+        {tickOvertaken ? (
+          <p className="admin-clash" id={tickNote}>
+            <strong>
+              Someone else{" "}
+              {billedPerson
+                ? `set invoices to go to ${billedPerson.name}`
+                : "changed invoices to go to the job's contact"}{" "}
+              while you were editing.
+            </strong>{" "}
+            Saving sends them to this person instead.
+          </p>
+        ) : null}
+      </div>
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          name: "Contact name",
+          title: "Their position",
+          email: "Email",
+          phone: "Phone",
+          billing: "Send invoices to this person",
+        }}
+      />
       <div className="admin-actions">
         <Button type="submit" size="sm" ariaBusy={busy}>
-          Save contact
+          {busy ? "Saving…" : "Save contact"}
         </Button>
         <Button
           variant="quiet"
@@ -1112,22 +1182,16 @@ function ContactEditor({
           Cancel
         </Button>
       </div>
-      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+      <p
+        className={said ? "admin-note" : "admin-sr-only"}
+        role="status"
+        ref={saidBox}
+      >
         {said}
+        {said === DEACTIVATED && !saved
+          ? " Press Save contact to save your other changes."
+          : null}
       </p>
-      <SaveNews
-        error={error}
-        noteId={noteId}
-        clashes={clashes}
-        stored={stored}
-        names={{
-          name: "Name",
-          title: "Title",
-          email: "Email",
-          phone: "Phone",
-          billing: "Send invoices to this person",
-        }}
-      />
     </form>
   );
 }

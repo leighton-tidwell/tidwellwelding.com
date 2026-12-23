@@ -34,6 +34,7 @@ import {
   assertPricing,
   DEFAULT_TAX_BASIS_POINTS,
   LINE_UNITS,
+  type LineItem,
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
@@ -307,6 +308,8 @@ export const update = mutation({
         args.lineItems,
         linesWere,
       );
+      // Two people's lines can come to too much together.
+      assertPricing({ lineItems: changes.lineItems as LineItem[] });
     }
     // Paid means the whole total came in, so more work added to a paid invoice
     // would look paid for too.

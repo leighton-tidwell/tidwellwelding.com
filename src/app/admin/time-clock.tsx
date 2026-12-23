@@ -662,7 +662,7 @@ function Timesheets({
 const CORRECTION = Symbol("correction");
 
 const APPROVED_ELSEWHERE =
-  "Someone else approved this week, so your correction was closed. What you typed was not saved.";
+  "Someone else approved this week, so your correction was closed.";
 
 /** What is open in a person's week: the entry being fixed, "new" while adding
  * hours nobody punched, or "shift" while closing one. One at a time. */
@@ -979,11 +979,23 @@ function PersonWeek({
       <p
         ref={status}
         className={
-          busy || said === APPROVED_ELSEWHERE ? "admin-note" : "admin-sr-only"
+          busy
+            ? "admin-note"
+            : said === APPROVED_ELSEWHERE
+              ? "admin-clash"
+              : "admin-sr-only"
         }
         role="status"
       >
-        {busy ? "Approving the week…" : said}
+        {busy ? (
+          "Approving the week…"
+        ) : said === APPROVED_ELSEWHERE ? (
+          <>
+            <strong>{APPROVED_ELSEWHERE}</strong> What you typed was not saved.
+          </>
+        ) : (
+          said
+        )}
       </p>
       {locked && canEdit ? (
         <ReopenWeek
@@ -1802,9 +1814,11 @@ function PayRates({
   const fromProblem = dayProblem(from, { required: true });
 
   const cents = parseMoneyToCents(dollars);
-  const rateProblem = isPayRate(cents)
-    ? null
-    : "Enter dollars per hour, like 28.50. The most is 1,000.";
+  // Rounding a third decimal would save a rate that nobody typed.
+  const rateProblem =
+    isPayRate(cents) && !/\.\d{3}/.test(dollars)
+      ? null
+      : "Enter dollars and cents per hour, like 28.50. The most is 1,000.";
 
   const save = async (event: SubmitEvent) => {
     event.preventDefault();

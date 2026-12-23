@@ -340,6 +340,35 @@ export const addContact = mutation({
   },
 });
 
+/** Sends the customer's invoices to this person, or to the job's contact again.
+ * Somebody else may have picked another person meanwhile. Taking this one off
+ * leaves that alone, and putting this one on is refused until it was seen. */
+async function setBilling(
+  ctx: MutationCtx,
+  contact: Doc<"contacts">,
+  { on, was }: { on: boolean; was: Id<"contacts"> | null },
+) {
+  const customer = await loadCustomer(ctx, contact.customerId);
+  const now = customer.billingContactId ?? null;
+  if (on === (now === contact._id)) return;
+  if (on) {
+    if (!contact.active) {
+      throw new ConvexError(
+        "Not saved. Someone else has just deactivated this contact, so they can't be sent invoices.",
+      );
+    }
+    if (now !== was) {
+      throw new ConvexError(
+        "Not saved. Someone else has just changed who gets the invoices. Check that, then save again.",
+      );
+    }
+  }
+  await ctx.db.patch(customer._id, {
+    billingContactId: on ? contact._id : undefined,
+    updatedAt: Date.now(),
+  });
+}
+
 const contactBoxes = { ...contactFields, name: v.optional(v.string()) };
 
 export const updateContact = mutation({
@@ -349,11 +378,20 @@ export const updateContact = mutation({
     ...contactBoxes,
     /** What the boxes sent said before they were changed. */
     were: v.optional(v.object(contactBoxes)),
+    /** Whether the invoices go to this person, when that was changed. `was` is
+     * who the page showed them going to. */
+    billing: v.optional(
+      v.object({
+        on: v.boolean(),
+        was: v.union(v.id("contacts"), v.null()),
+      }),
+    ),
   },
-  handler: async (ctx, { token, id, were, ...fields }) => {
+  handler: async (ctx, { token, id, were, billing, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
     const contact = await loadContact(ctx, id);
     assertSeen(keysOf(contactBoxes), contact, fields, were);
+    if (billing) await setBilling(ctx, contact, billing);
     const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "contact name");
@@ -398,27 +436,5 @@ export const setPrimaryContact = mutation({
     const customer = await loadCustomer(ctx, customerId);
     const contact = await loadActiveContact(ctx, customerId, contactId);
     await setPrimary(ctx, customer, contact._id, user._id);
-  },
-});
-
-/** Who the customer's invoices go to. Null sends them to the job's contact
- * again, but with `was` only if they still go to that person: somebody else
- * may have picked another one meanwhile. */
-export const setBillingContact = mutation({
-  args: {
-    token: v.string(),
-    customerId: v.id("customers"),
-    contactId: v.union(v.id("contacts"), v.null()),
-    was: v.optional(v.id("contacts")),
-  },
-  handler: async (ctx, { token, customerId, contactId, was }) => {
-    await requireAccess(ctx, token, "businesses.write");
-    const customer = await loadCustomer(ctx, customerId);
-    if (was && customer.billingContactId !== was) return;
-    if (contactId) await loadActiveContact(ctx, customerId, contactId);
-    await ctx.db.patch(customerId, {
-      billingContactId: contactId ?? undefined,
-      updatedAt: Date.now(),
-    });
   },
 });

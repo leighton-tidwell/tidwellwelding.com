@@ -74,6 +74,12 @@ function priceOf(text: string): number | null {
   return cents === null || cents < 0 ? null : cents;
 }
 
+/** A price nobody can change now, as prices read elsewhere. The box has the $. */
+function rateToRead(rate: string) {
+  const cents = parseMoneyToCents(rate);
+  return cents === null ? rate : formatMoney(cents).replace("$", "");
+}
+
 /** Whether the total leaves this line out, as its numbers can't be used. */
 export const isUncounted = (line: EditorLine) =>
   !isBlankLine(line) &&
@@ -133,6 +139,7 @@ export type LineItemEditorProps = {
   reveal?: number;
   /** Told what somebody else did to the lines being edited, null for nothing. */
   onNews?: (summary: string | null) => void;
+  onLeave?: () => void;
 };
 
 export default function LineItemEditor({
@@ -143,9 +150,16 @@ export default function LineItemEditor({
   laborRate,
   reveal = 0,
   onNews,
+  onLeave,
 }: LineItemEditorProps) {
   const { remove, list, note } = useRemovedLines(lines, stored, onChange);
-  const news = useLineNews({ lines, stored, edited, list });
+  const news = useLineNews({
+    lines,
+    stored,
+    edited,
+    list,
+    onLeave,
+  });
   const { summary } = news;
   useEffect(() => onNews?.(summary), [onNews, summary]);
   const closed = useContext(ReadOnlyFields);
@@ -198,6 +212,9 @@ export default function LineItemEditor({
             aria-describedby={news.describedBy(line.id)}
             className="admin-line"
           >
+            <p className="admin-line__no" aria-hidden="true">
+              Line {index + 1}
+            </p>
             <div className="admin-line-grid">
               <Input
                 label="Qty"
@@ -228,7 +245,7 @@ export default function LineItemEditor({
                 label="Rate"
                 id={boxId(line, "rate")}
                 error={errorIn(boxId(line, "rate"))}
-                value={line.rate}
+                value={closed ? rateToRead(line.rate) : line.rate}
                 inputMode="decimal"
                 adornment="$"
                 onChange={(value) => update(index, { rate: value })}
@@ -245,7 +262,7 @@ export default function LineItemEditor({
               <span className="admin-line-amount">
                 {amount === null ? "—" : formatMoney(amount)}
               </span>
-              {lines.length > 1 || !isBlankLine(line) ? (
+              {!closed && (lines.length > 1 || !isBlankLine(line)) ? (
                 <Button
                   variant="ghost"
                   size="sm"

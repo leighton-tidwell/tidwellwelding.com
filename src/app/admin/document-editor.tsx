@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import {
   type ComponentProps,
   type ReactNode,
@@ -23,7 +24,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
-import { SaveNews } from "./clashes";
+import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
@@ -33,6 +34,7 @@ import {
   shownLines,
   useFreshLines,
 } from "./edited-lines";
+import { useFailureInView } from "./focus";
 import LineItemEditor, {
   type EditorLine,
   emptyLine,
@@ -47,7 +49,7 @@ import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
 
@@ -154,7 +156,13 @@ export default function DocumentEditor({
   save: (patch: DocumentPatch) => Promise<unknown>;
   generate: () => Promise<ArrayBuffer>;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
-  actions?: { label: string; icon: IconName; run: () => Promise<unknown> }[];
+  actions?: {
+    label: string;
+    /** Of the document it opens. Stays on one line. */
+    number?: string;
+    icon: IconName;
+    run: () => Promise<unknown>;
+  }[];
   aside?: ReactNode;
   /** How the person on "Who this goes to" was chosen. */
   personNote: string;
@@ -167,7 +175,7 @@ export default function DocumentEditor({
   // Each box shows the saved value until somebody types, then holds its own.
   const [typed, setTyped] = useState<Edits>({});
   const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
-  const { busy, doing, error, run } = useWork();
+  const { busy, doing, error, failed, setError, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
   const [picked, setPicked] = useState<string | null>(null);
   // What was saved at the time, to tell when somebody else changes it.
@@ -190,14 +198,23 @@ export default function DocumentEditor({
   if (!archived && pickLost) setPickLost(false);
   if (archived && news.text) setNews({ text: "", about: "" });
   const said = news.about === status.value ? news.text : "";
+  // The one picked is what is stored: somebody else set it, or a save of
+  // another one failed.
+  if (!busy && picked === status.value) {
+    setPicked(null);
+    // Set by somebody else, so that it was refused here is old news.
+    if (failed === "status" && pickedFrom !== status.value) setError("");
+  }
   const nextStatus = picked ?? status.value;
   const labelOf = (value: string) =>
     status.options.find((option) => option.value === value)?.label;
   // While one is being saved, a change of the saved one can be this person's.
   const statusClash =
     !busy && nextStatus !== status.value && pickedFrom !== status.value
-      ? `Someone else has set the status to ${labelOf(status.value)}. Update status puts yours in its place.`
+      ? `The status is now ${labelOf(status.value)}. Update status puts yours in its place.`
       : "";
+  const statusError = failed === "status" ? error : "";
+  const statusBox = useFailureInView<HTMLDivElement>(statusError, statusClash);
 
   const job = doc.job;
   // While it can't be changed, it shows what is saved: to read a total that
@@ -225,6 +242,12 @@ export default function DocumentEditor({
     useUnsavedChanges({
       same: matches(typed, doc, savedDay, storedLines, blank),
     });
+  // Why the status itself was refused stays: the one picked is still not saved.
+  const statusRefused =
+    picked !== null &&
+    statusError !== "" &&
+    !statusError.startsWith(NOT_VOIDED);
+  useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -256,6 +279,16 @@ export default function DocumentEditor({
   const uncounted = editorLines.flatMap((line, i) =>
     isUncounted(line) ? [i + 1] : [],
   );
+  const uncountedText =
+    uncounted.length === 0
+      ? ""
+      : uncounted.length > 1
+        ? `Lines ${listed.format(uncounted.map(String))} are not in the total: their quantity or price can't be used.`
+        : `Line ${uncounted[0]} is not in the total: its quantity or price can't be used.`;
+  // Read out once the person leaves the lines, not at every key.
+  const [told, setTold] = useState("");
+  // Old news: the same words later on are to be read out again.
+  if (told && told !== uncountedText) setTold("");
   const [lineNews, setLineNews] = useState<string | null>(null);
 
   /** Not while a save runs, either: a second one, sent before the first has
@@ -445,6 +478,7 @@ export default function DocumentEditor({
                   }}
                   reveal={dates.attempt}
                   onNews={setLineNews}
+                  onLeave={() => setTold(uncountedText)}
                 />
               </div>
 
@@ -472,80 +506,99 @@ export default function DocumentEditor({
             aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
           >
             <div className="admin-summary">
-              <Select
-                label="Status"
-                options={status.options}
-                value={nextStatus}
-                onChange={(value) => {
-                  setNews({ text: "", about: "" });
-                  // While another one is being saved, the old one is a pick too.
-                  setPicked(value === status.value && !busy ? null : value);
-                  setPickedFrom(status.value);
-                  pick.markEdited();
-                }}
-                hint={
-                  nextStatus === status.value
-                    ? status.hint
-                    : "Not changed yet. Press Update status."
-                }
-              />
-              {archived ? null : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  {...button("status")}
-                  onClick={async () => {
-                    if (working) return;
-                    if (nextStatus === status.value) {
-                      setNews({
-                        text: "Pick a different status first.",
-                        about: status.value,
-                      });
-                      return;
-                    }
-                    // Nothing can be changed after this, so what is typed goes first.
-                    const saveFirst =
-                      nextStatus === "void" && !saved && !closed;
-                    if (saveFirst && !ready()) return;
-                    setNews({ text: "", about: "" });
-                    const change = async () => {
-                      if (saveFirst) await saveForm();
-                      await status.set(nextStatus);
-                    };
-                    const done = await run(
-                      () => pick.sendEdits(change),
-                      "The status was not changed. Try again.",
-                      "status",
-                    );
-                    if (!done) {
-                      // The old one, picked meanwhile, is still what is stored.
-                      setPicked((now) => (now === status.value ? null : now));
-                      return;
-                    }
-                    // Another one may have been picked while this one was saved.
-                    setPicked((now) => (now === nextStatus ? null : now));
-                    setPickedFrom(nextStatus);
-                    setNews({
-                      text: `Status is now ${labelOf(nextStatus)}.`,
-                      about: nextStatus,
-                    });
-                  }}
-                >
-                  Update status
-                </Button>
-              )}
-              <p
-                className={
-                  statusClash
-                    ? "admin-clash"
-                    : said
-                      ? "admin-note"
-                      : "admin-sr-only"
-                }
-                role="status"
+              {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages too */}
+              <div
+                className="admin-status-form"
+                ref={statusBox}
+                role="group"
+                aria-label="Update the status"
               >
-                {statusClash || said}
-              </p>
+                <Select
+                  label="Status"
+                  options={status.options}
+                  value={nextStatus}
+                  onChange={(value) => {
+                    setNews({ text: "", about: "" });
+                    // While another one is being saved, the old one is a pick too.
+                    setPicked(value === status.value && !busy ? null : value);
+                    setPickedFrom(status.value);
+                    pick.markEdited();
+                    // Back to the saved one, there is nothing left to refuse.
+                    if (value === status.value && statusError) setError("");
+                  }}
+                  hint={
+                    nextStatus === status.value
+                      ? status.hint
+                      : doing === "status"
+                        ? undefined
+                        : "Not changed yet. Press Update status."
+                  }
+                />
+                {archived ? null : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    {...button("status")}
+                    onClick={async () => {
+                      if (working) return;
+                      if (nextStatus === status.value) {
+                        setNews({
+                          text: "Pick a different status first.",
+                          about: status.value,
+                        });
+                        return;
+                      }
+                      // Nothing can be changed after this, so what is typed goes first.
+                      const saveFirst =
+                        nextStatus === "void" && !saved && !closed;
+                      if (saveFirst && !ready()) return;
+                      setNews({ text: "", about: "" });
+                      if (
+                        saveFirst &&
+                        !(await run(
+                          () => saveForm().catch(notVoided),
+                          `${NOT_VOIDED} Your changes could not be saved. Try again.`,
+                          "status",
+                        ))
+                      ) {
+                        return;
+                      }
+                      const done = await run(
+                        () => pick.sendEdits(() => status.set(nextStatus)),
+                        "The status was not changed. Try again.",
+                        "status",
+                      );
+                      if (!done) return;
+                      // Another one may have been picked while this one was saved.
+                      setPicked((now) => (now === nextStatus ? null : now));
+                      setPickedFrom(nextStatus);
+                      setNews({
+                        text: `Status is now ${labelOf(nextStatus)}.`,
+                        about: nextStatus,
+                      });
+                    }}
+                  >
+                    {doing === "status" ? "Saving…" : "Update status"}
+                  </Button>
+                )}
+                {statusError ? (
+                  <p className="admin-gate__error" role="alert">
+                    {statusError}
+                  </p>
+                ) : null}
+                <p
+                  className={
+                    statusClash
+                      ? "admin-clash"
+                      : said
+                        ? "admin-note"
+                        : "admin-sr-only"
+                  }
+                  role="status"
+                >
+                  {statusClash || said}
+                </p>
+              </div>
               <div className="admin-totals">
                 <TotalRow label="Subtotal" cents={totals.subtotalCents} />
                 <TotalRow
@@ -556,69 +609,95 @@ export default function DocumentEditor({
                   <TotalRow label="Payments" cents={-totals.paymentsCents} />
                 ) : null}
                 <TotalRow label={balance.label} cents={balance.cents} balance />
-                {uncounted.length > 0 ? (
-                  <p className="admin-note">
-                    {uncounted.length > 1
-                      ? `Lines ${uncounted.join(", ")} are not in the total: their quantity or price can't be used.`
-                      : `Line ${uncounted[0]} is not in the total: its quantity or price can't be used.`}
-                  </p>
+                {uncountedText ? (
+                  <p className="admin-note">{uncountedText}</p>
                 ) : null}
+                <p className="admin-sr-only" role="status">
+                  {told}
+                </p>
               </div>
 
-              <div className="admin-actions admin-actions--stack">
-                <DownloadPdfButton
-                  busy={working}
-                  before={ready}
-                  generate={async () => {
-                    // Save first so the PDF can never disagree with the screen.
-                    if (!saved && !closed) await saveForm();
-                    return await generate();
-                  }}
-                  filename={`${doc.number}.pdf`}
-                  notes={clashes.join() + (lineNews ?? "")}
-                />
-                {closed ? null : (
-                  <Button
-                    variant="secondary"
-                    {...button("save")}
-                    onClick={() => {
-                      if (ready()) void run(saveForm, notSaved, "save");
+              <div>
+                <div className="admin-actions admin-actions--stack">
+                  <DownloadPdfButton
+                    busy={working}
+                    saved={saved}
+                    before={() => {
+                      setError("");
+                      return ready();
                     }}
-                  >
-                    {saved ? "Saved" : "Save changes"}
-                  </Button>
-                )}
-                {(archived ? [] : actions).map((action) => (
-                  <Button
-                    key={action.label}
-                    variant="secondary"
-                    {...button(action.label)}
-                    onClick={() => {
-                      if (!ready()) return;
-                      void run(
-                        async () => {
-                          if (!saved && !closed) await saveForm();
-                          await action.run();
-                        },
-                        `"${action.label}" did not finish. Try again.`,
-                        action.label,
-                      );
+                    generate={async () => {
+                      // Save first so the PDF can never disagree with the screen.
+                      if (!saved && !closed) await saveForm();
+                      return await generate();
                     }}
-                  >
-                    <Icon name={action.icon} /> {action.label}
-                  </Button>
-                ))}
-                <span role="status" className="admin-sr-only">
-                  {busy
-                    ? "Working…"
-                    : !saved || archived
-                      ? null
-                      : picked === null
-                        ? "All changes are saved"
-                        : "Everything else is saved. The status is not updated yet."}
-                </span>
+                    filename={`${doc.number}.pdf`}
+                    notes={clashes.join() + (lineNews ?? "")}
+                  />
+                  {closed ? null : (
+                    <Button
+                      variant="secondary"
+                      {...button("save")}
+                      onClick={() => {
+                        if (ready()) void run(saveForm, notSaved, "save");
+                      }}
+                    >
+                      {doing === "save"
+                        ? "Saving…"
+                        : saved
+                          ? "Saved"
+                          : "Save changes"}
+                    </Button>
+                  )}
+                  {(archived ? [] : actions).map((action) => (
+                    <Button
+                      key={action.label}
+                      variant="secondary"
+                      {...button(action.label)}
+                      onClick={() => {
+                        if (!ready()) return;
+                        void run(
+                          async () => {
+                            if (!saved && !closed) await saveForm();
+                            await action.run();
+                          },
+                          `"${action.label}" did not finish. Try again.`,
+                          action.label,
+                        );
+                      }}
+                    >
+                      {doing === action.label ? (
+                        "Working…"
+                      ) : (
+                        <>
+                          <Icon name={action.icon} />{" "}
+                          <span>
+                            {action.label}
+                            {action.number ? (
+                              <>
+                                {" "}
+                                <span className="adm-nowrap">
+                                  {action.number}
+                                </span>
+                              </>
+                            ) : null}
+                          </span>
+                        </>
+                      )}
+                    </Button>
+                  ))}
+                  <span role="status" className="admin-sr-only">
+                    {busy
+                      ? "Working…"
+                      : !saved || archived
+                        ? null
+                        : picked === null
+                          ? "All changes are saved"
+                          : "Everything else is saved. The status is not updated yet."}
+                  </span>
+                </div>
                 <SaveNews
-                  error={error}
+                  error={statusError ? "" : error}
                   noteId={noteId}
                   clashes={closed ? [] : clashes}
                   stored={stored}
@@ -677,6 +756,22 @@ function matches(
       { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
     ) && sameLines(shownLines(typed.lines, storedLines, blank), storedLines)
   );
+}
+
+const NOT_VOIDED = "Not voided.";
+
+/** Why the save before a void was refused, for the person who pressed Update
+ * status and not Save. */
+function notVoided(err: unknown): never {
+  if (!(err instanceof ConvexError)) throw err;
+  const why = String(err.data)
+    .replace(/^Not saved\. /, "")
+    // That note is not below this one, and lines are far from it.
+    .replace(
+      /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
+      "Check the note under the Save changes button, then press Update status again.",
+    );
+  throw new ConvexError(`${NOT_VOIDED} ${why}`);
 }
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>

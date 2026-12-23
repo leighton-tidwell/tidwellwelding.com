@@ -21,10 +21,11 @@ export function useBoxes<T extends Record<string, string | boolean>>(
     setEdits(next);
   };
   const form: T = { ...stored, ...edits };
-  const { sending, markEdited, sendEdits, leaveForm } = useUnsavedChanges({
-    id,
-    same: sameForm(form, stored),
-  });
+  const { saved, sending, markEdited, sendEdits, leaveForm } =
+    useUnsavedChanges({
+      id,
+      same: sameForm(form, stored),
+    });
 
   useStaleEdits(edits, stored, sending, (stale) =>
     keep(without(newest.current, stale)),
@@ -51,7 +52,7 @@ export function useBoxes<T extends Record<string, string | boolean>>(
     return Object.keys(newest.current).length === 0;
   };
 
-  return { form, edits, set, save, leaveForm, ...news };
+  return { form, edits, set, save, saved, leaveForm, ...news };
 }
 
 /**

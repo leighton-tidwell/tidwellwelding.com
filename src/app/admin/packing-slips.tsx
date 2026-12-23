@@ -38,7 +38,7 @@ import {
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, wereIn, without } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 type SlipLine = {
   id: string;
@@ -372,7 +372,8 @@ export function PackingSlipEditor({
     useUnsavedChanges({
       same: !!stored && matches(withEdits(stored, typed, blank), stored),
     });
-  const { busy, doing, error, run } = useWork();
+  const { busy, doing, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
@@ -629,6 +630,9 @@ export function PackingSlipEditor({
                         aria-describedby={news.describedBy(line.id)}
                         className="admin-line"
                       >
+                        <p className="admin-line__no" aria-hidden="true">
+                          Line {index + 1}
+                        </p>
                         <div className="admin-line-grid admin-line-grid--slip">
                           <Input
                             label="Part / stock #"
@@ -668,8 +672,10 @@ export function PackingSlipEditor({
                             }
                           />
                         </div>
-                        <div className="admin-line-foot">
-                          {form.lines.length > 1 || !isBlankLine(line) ? (
+                        {!archived &&
+                        canEdit &&
+                        (form.lines.length > 1 || !isBlankLine(line)) ? (
+                          <div className="admin-line-foot">
                             <Button
                               variant="ghost"
                               size="sm"
@@ -679,8 +685,8 @@ export function PackingSlipEditor({
                             >
                               <Icon name="x" /> Remove
                             </Button>
-                          ) : null}
-                        </div>
+                          </div>
+                        ) : null}
                         {news.under(line.id)}
                       </div>
                     );
@@ -723,55 +729,71 @@ export function PackingSlipEditor({
             aria-label="Packing slip actions"
           >
             <h2 className="admin-card__title">Paperwork</h2>
-            <div className="admin-actions admin-actions--stack">
-              <DownloadPdfButton
-                busy={working}
-                before={ready}
-                generate={download}
-                filename={`${slip.number}.pdf`}
-                notes={clashes.join() + (news.summary ?? "")}
-              />
-              {canEdit && !archived ? (
-                <Button
-                  variant="secondary"
-                  {...button("save")}
-                  onClick={() => {
-                    if (ready()) void run(save, notSaved, "save");
+            <div>
+              <div className="admin-actions admin-actions--stack">
+                <DownloadPdfButton
+                  busy={working}
+                  before={() => {
+                    setError("");
+                    return ready();
                   }}
-                >
-                  {saved ? "Saved" : "Save changes"}
-                </Button>
-              ) : null}
-              {fromInvoice === null && canMakeInvoice && !archived ? (
-                <Button
-                  variant="secondary"
-                  {...button("invoice")}
-                  onClick={() => {
-                    if (!ready()) return;
-                    void run(
-                      async () => {
-                        if (!saved && canEdit) await save();
-                        const made = await makeInvoice({
-                          token,
-                          packingSlipId: id,
-                        });
-                        onOpenInvoice?.(made);
-                      },
-                      "The invoice was not made. Try again.",
-                      "invoice",
-                    );
-                  }}
-                >
-                  <Icon name="file-text" /> Make invoice
-                </Button>
-              ) : null}
-              <span role="status" className="admin-sr-only">
-                {busy
-                  ? "Working…"
-                  : saved && !archived
-                    ? "All changes are saved"
-                    : null}
-              </span>
+                  saved={saved}
+                  generate={download}
+                  filename={`${slip.number}.pdf`}
+                  notes={clashes.join() + (news.summary ?? "")}
+                />
+                {canEdit && !archived ? (
+                  <Button
+                    variant="secondary"
+                    {...button("save")}
+                    onClick={() => {
+                      if (ready()) void run(save, notSaved, "save");
+                    }}
+                  >
+                    {doing === "save"
+                      ? "Saving…"
+                      : saved
+                        ? "Saved"
+                        : "Save changes"}
+                  </Button>
+                ) : null}
+                {fromInvoice === null && canMakeInvoice && !archived ? (
+                  <Button
+                    variant="secondary"
+                    {...button("invoice")}
+                    onClick={() => {
+                      if (!ready()) return;
+                      void run(
+                        async () => {
+                          if (!saved && canEdit) await save();
+                          const made = await makeInvoice({
+                            token,
+                            packingSlipId: id,
+                          });
+                          onOpenInvoice?.(made);
+                        },
+                        "The invoice was not made. Try again.",
+                        "invoice",
+                      );
+                    }}
+                  >
+                    {doing === "invoice" ? (
+                      "Working…"
+                    ) : (
+                      <>
+                        <Icon name="file-text" /> Make invoice
+                      </>
+                    )}
+                  </Button>
+                ) : null}
+                <span role="status" className="admin-sr-only">
+                  {busy
+                    ? "Working…"
+                    : saved && !archived
+                      ? "All changes are saved"
+                      : null}
+                </span>
+              </div>
               <SaveNews<Record<string, string>>
                 error={error}
                 noteId={noteId}

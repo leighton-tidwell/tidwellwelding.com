@@ -40,7 +40,7 @@ export function assertSeen<Box extends string>(
   );
   if (clash) {
     throw new ConvexError(
-      "Not saved. Someone else has just changed a box that you changed too. The note below says what to. Check it, then save again.",
+      "Not saved. Someone else has just changed a box that you changed too. The note below says what they changed. Check it, then save again.",
     );
   }
 }
