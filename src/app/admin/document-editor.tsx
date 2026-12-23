@@ -240,7 +240,9 @@ export default function DocumentEditor({
     });
   // Why the status itself was refused stays: the one picked is still not saved.
   const statusRefused =
-    statusError !== "" && !statusError.startsWith(NOT_VOIDED);
+    picked !== null &&
+    statusError !== "" &&
+    !statusError.startsWith(NOT_VOIDED);
   useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
@@ -500,7 +502,13 @@ export default function DocumentEditor({
             aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
           >
             <div className="admin-summary">
-              <div className="admin-status-form" ref={statusBox}>
+              {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages too */}
+              <div
+                className="admin-status-form"
+                ref={statusBox}
+                role="group"
+                aria-label="Update the status"
+              >
                 <Select
                   label="Status"
                   options={status.options}
@@ -511,6 +519,8 @@ export default function DocumentEditor({
                     setPicked(value === status.value && !busy ? null : value);
                     setPickedFrom(status.value);
                     pick.markEdited();
+                    // Back to the saved one, there is nothing left to refuse.
+                    if (value === status.value && statusError) setError("");
                   }}
                   hint={
                     nextStatus === status.value
@@ -656,7 +666,7 @@ export default function DocumentEditor({
                         "Working…"
                       ) : (
                         <>
-                          <Icon name={action.icon} />
+                          <Icon name={action.icon} />{" "}
                           <span>
                             {action.label}
                             {action.number ? (
@@ -752,12 +762,11 @@ function notVoided(err: unknown): never {
   if (!(err instanceof ConvexError)) throw err;
   const why = String(err.data)
     .replace(/^Not saved\. /, "")
-    // That note is not below this one.
+    // That note is not below this one, and lines are far from it.
     .replace(
-      "The note below says what they changed. Check it",
-      "Check the note under the Save changes button",
-    )
-    .replace("save again", "press Update status again");
+      /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
+      "Check the note under the Save changes button, then press Update status again.",
+    );
   throw new ConvexError(`${NOT_VOIDED} ${why}`);
 }
 

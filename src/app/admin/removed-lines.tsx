@@ -94,8 +94,11 @@ export function useRemovedLines<
       ) : null}
     </div>
   );
-  /** The number a removed line had, as the note gave it. */
+  /** The number a removed line had: among the saved ones, since those on screen
+   * move up as others go, and two could both have been line 1. */
   const removedFrom = (id: string) => {
+    const at = stored?.findIndex((line) => line.id === id) ?? -1;
+    if (at >= 0) return at + 1;
     const one = taken.find(({ line }) => line.id === id);
     return one && one.index + 1;
   };

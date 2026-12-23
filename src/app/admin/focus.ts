@@ -51,8 +51,9 @@ function onScreen(it: Element, part = 0) {
   const first = Number.parseFloat(page.scrollPaddingTop) || 0;
   const last =
     window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0);
+  // Browsers scroll to whole pixels, so a fraction of one can stay hidden.
   return (
-    Math.min(bottom, last) - Math.max(top, first) >=
+    Math.min(bottom, last) - Math.max(top, first) + 1 >=
     Math.min(bottom - top, last - first) * part
   );
 }
@@ -65,7 +66,8 @@ const valueIn = (at: Element | null) =>
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
  * ones under the lines push it down, so it is brought back then, unless the
- * person had scrolled away from it.
+ * person had scrolled away from it. Once neither is left, a focus on that block
+ * goes back to what was pressed.
  */
 export function useFailureInView<T extends HTMLElement>(
   failure: string,
@@ -139,5 +141,10 @@ export function useFailureInView<T extends HTMLElement>(
       }
     }, 50);
   }, [failure, notes, block]);
+  useEffect(() => {
+    if (failure || notes || document.activeElement !== box.current) return;
+    const from = started.current?.at;
+    if (from instanceof HTMLElement) from.focus({ preventScroll: true });
+  }, [failure, notes]);
   return box;
 }

@@ -120,7 +120,13 @@ export default function DownloadPdfButton({
   const waiting = phase === "waiting";
 
   return (
-    <div className="admin-download" ref={box}>
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages
+    <div
+      className="admin-download"
+      ref={box}
+      role="group"
+      aria-label="About this download"
+    >
       <Button
         onClick={handleClick}
         ariaBusy={working}

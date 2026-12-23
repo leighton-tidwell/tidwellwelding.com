@@ -264,7 +264,7 @@ export function useLineNews<Line extends AnyLine>({
     changedAt.length > 0 ? `changed ${lineNumbers(changedAt)}` : "",
     removedAt.length > 0 ? `removed ${lineNumbers(removedAt)}` : "",
     removed.length > 0
-      ? `changed ${removed.length > 1 ? "lines" : "a line"} that you removed`
+      ? `changed ${lineNumbers(removed.flatMap(({ line }) => removedFrom(line.id) ?? []))} that you removed`
       : "",
   ].filter(Boolean);
   const summary =

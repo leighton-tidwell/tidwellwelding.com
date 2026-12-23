@@ -185,7 +185,8 @@ The structure:
   the button that was pressed, or the box Enter was pressed in, even partly off the
   screen, the focus goes to the reason. The reason goes away once nothing is
   left to save (`useClearedOnceSaved`), except why a status was refused: that
-  stays while the status picked is not saved.
+  stays while the status picked is not saved. If the reason had the focus when
+  it went, the focus goes back to what was pressed.
   While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
