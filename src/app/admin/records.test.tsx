@@ -1864,3 +1864,17 @@ test("a removed line says which one it was when they removed another like it", (
     screen.getByText(/changed “Post” \(saved line 3\), which you removed\./),
   ).toBeVisible();
 });
+
+test("a removed line gets no number when the other one like it is still there", () => {
+  const lines = [LINE, RAIL, { ...LINE, id: "l3" }];
+  const { rerender } = render(invoice({ lineItems: lines }));
+  fireEvent.click(removeButtons()[0] as HTMLElement);
+  rerender(
+    invoice({
+      lineItems: lines.map((line) =>
+        line.id === LINE.id ? { ...line, qty: 5 } : line,
+      ),
+    }),
+  );
+  expect(screen.getByText(/changed “Post”, which you removed\./)).toBeVisible();
+});
