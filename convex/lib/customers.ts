@@ -65,6 +65,23 @@ export async function insertContact(
   });
 }
 
+/** Two contacts as a history row keeps them: with their names of now, so that
+ * renaming one later does not change what the row says. */
+export async function changeOf(
+  ctx: Ctx,
+  fromContactId: Id<"contacts"> | undefined,
+  toContactId: Id<"contacts"> | undefined,
+) {
+  const nameOf = async (id: Id<"contacts"> | undefined) =>
+    id ? (await ctx.db.get(id))?.name : undefined;
+  return {
+    fromContactId,
+    toContactId,
+    fromName: await nameOf(fromContactId),
+    toName: await nameOf(toContactId),
+  };
+}
+
 /** Point a customer at a new primary contact and log the change. A no-op when
  * it already is the primary, so a double-click writes one history row. */
 export async function setPrimaryContact(
@@ -78,8 +95,7 @@ export async function setPrimaryContact(
   await ctx.db.insert("contactHistory", {
     subjectType: "customer",
     customerId: customer._id,
-    fromContactId: customer.primaryContactId,
-    toContactId: contactId,
+    ...(await changeOf(ctx, customer.primaryContactId, contactId)),
     changedBy,
     changedAt: now,
   });

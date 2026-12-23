@@ -24,6 +24,7 @@ import {
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
+  changeOf,
   customerName,
   loadCustomer,
   optionalText,
@@ -297,8 +298,8 @@ export const get = query({
       contactHistory.push({
         _id: row._id,
         changedAt: row.changedAt,
-        from: await contactName(row.fromContactId),
-        to: await contactName(row.toContactId),
+        from: row.fromName ?? (await contactName(row.fromContactId)),
+        to: row.toName ?? (await contactName(row.toContactId)),
         changedBy: row.changedBy
           ? nameOf(await ctx.db.get(row.changedBy))
           : null,
@@ -551,8 +552,7 @@ export const update = mutation({
         subjectType: "job",
         customerId: job.customerId,
         jobId: id,
-        fromContactId: job.primaryContactId,
-        toContactId: args.primaryContactId,
+        ...(await changeOf(ctx, job.primaryContactId, args.primaryContactId)),
         changedBy: user._id,
         changedAt: Date.now(),
       });
