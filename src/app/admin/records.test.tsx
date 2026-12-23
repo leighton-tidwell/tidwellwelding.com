@@ -1688,6 +1688,29 @@ test("removed lines without a description are told apart by their saved numbers"
   ).toBeVisible();
 });
 
+test("removed lines with the same description are told apart by their saved numbers", () => {
+  const lines = [LINE, RAIL, { ...LINE, id: "l3" }];
+  const { rerender } = render(invoice({ lineItems: lines }));
+  for (const _ of lines) fireEvent.click(removeButtons()[0] as HTMLElement);
+  rerender(invoice({ lineItems: lines.map((line) => ({ ...line, qty: 5 })) }));
+  // Rail is the only one of its name, so it needs no number.
+  expect(
+    screen.getByText(
+      /changed “Post” \(saved line 1\), “Rail”, and “Post” \(saved line 3\), which you removed\./,
+    ),
+  ).toBeVisible();
+  for (const name of [
+    "“Post” (saved line 1)",
+    "“Rail”",
+    "“Post” (saved line 3)",
+  ])
+    expect(
+      screen.getByText(
+        new RegExp(`on ${name.replace(/[()]/g, "\\$&")}, which`),
+      ),
+    ).toBeVisible();
+});
+
 test("once the reason with the focus is gone, the focus goes back to what was pressed", async () => {
   const place = placedAt(-500);
   const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
