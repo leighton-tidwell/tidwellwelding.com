@@ -156,6 +156,8 @@ export function secondsOf(file: Blob): Promise<number | undefined> {
 
 const DROPPED =
   "Not uploaded. The connection dropped. Your other details are still here.";
+const REFUSED =
+  "Not uploaded. The site didn't accept the file. Your other details are still here.";
 
 type Sending = {
   token: string;
@@ -172,21 +174,29 @@ export async function sendFile(
   const address = `/admin/resources/upload/${id}`;
   const quiet = { token, signal, onSent: () => {} };
   const { uploadId } = await ask("POST", address, null, quiet);
+  const query = new URLSearchParams({ uploadId: String(uploadId) });
   const etags: unknown[] = [];
-  for (let from = 0; from < file.size; from += PART_BYTES) {
-    const query = new URLSearchParams({
-      uploadId: String(uploadId),
-      part: String(etags.length + 1),
-    });
-    const part = file.slice(from, from + PART_BYTES);
-    const { etag } = await ask("PUT", `${address}?${query}`, part, {
-      token,
-      signal,
-      onSent: (bytes) => onSent(from + bytes),
-    });
-    etags.push(etag);
+  try {
+    for (let from = 0; from < file.size; from += PART_BYTES) {
+      const part = file.slice(from, from + PART_BYTES);
+      const { etag } = await ask(
+        "PUT",
+        `${address}?${query}&part=${etags.length + 1}`,
+        part,
+        { token, signal, onSent: (bytes) => onSent(from + bytes) },
+      );
+      etags.push(etag);
+    }
+    await ask("PATCH", address, JSON.stringify({ uploadId, etags }), quiet);
+  } catch (error) {
+    // Else the parts that did arrive stay in the bucket for a week.
+    void fetch(`${address}?${query}`, {
+      method: "DELETE",
+      headers: asSignedIn(token),
+      keepalive: true,
+    }).catch(() => {});
+    throw error;
   }
-  await ask("PATCH", address, JSON.stringify({ uploadId, etags }), quiet);
 }
 
 /** One request, and the JSON it is answered with. Not `fetch`, which can't tell
@@ -212,7 +222,7 @@ function ask(
     request.onabort = wrong("Upload cancelled. Nothing was saved.");
     request.onload = () => {
       if (request.status !== 200) {
-        wrong(DROPPED)();
+        wrong(request.status < 500 ? REFUSED : DROPPED)();
         return;
       }
       signal.removeEventListener("abort", cancel);

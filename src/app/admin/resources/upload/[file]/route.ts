@@ -6,7 +6,7 @@ import { bucket, notFound, tokenOf } from "../../server";
 
 /**
  * A file on its way into the bucket, in parts: POST begins, PUT sends one part,
- * PATCH puts them together. In parts because the server holds a whole request in
+ * PATCH puts them together, DELETE gives up. In parts because the server holds a whole request in
  * memory. `file` is what `resources:startUpload` gave.
  */
 
@@ -45,6 +45,9 @@ export async function PUT(request: Request, context: Context) {
   );
   if (!asked.success) return wrong(400);
   const { uploadId, part } = asked.data;
+  // Before it is read, since all of it would be held in memory.
+  const says = Number(request.headers.get("Content-Length") ?? Infinity);
+  if (!(says <= PART_BYTES)) return wrong(413);
   const body = await request.arrayBuffer();
   if (body.byteLength > PART_BYTES || part > partsIn(upload.size)) {
     return wrong(413);
@@ -76,6 +79,24 @@ export async function PATCH(request: Request, context: Context) {
     return wrong(400);
   }
   const { token, id } = upload;
-  await fetchMutation(api.resources.finishUpload, { token, id });
+  // Its time can run out while the last part is on its way. Then no row leads to
+  // the file, so nothing would ever delete it.
+  if (!(await fetchMutation(api.resources.finishUpload, { token, id }))) {
+    await bucket().delete(upload.key);
+    return wrong(400);
+  }
   return Response.json({});
+}
+
+export async function DELETE(request: Request, context: Context) {
+  const upload = await uploadOf(request, context);
+  if (!upload) return notFound();
+  const uploadId = new URL(request.url).searchParams.get("uploadId");
+  if (!uploadId) return wrong(400);
+  // Refused for one that was put together after all, which its row deletes.
+  await bucket()
+    .resumeMultipartUpload(upload.key, uploadId)
+    .abort()
+    .catch(() => {});
+  return new Response(null, { status: 204 });
 }

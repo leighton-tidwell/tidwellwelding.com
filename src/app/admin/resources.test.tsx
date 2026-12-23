@@ -310,6 +310,40 @@ test("a big file goes in parts, in order, and is put together from them", async 
   ]);
   expect(uploads.joined).toEqual(["e1", "e2", "e3"]);
   expect(told).toEqual([8_388_608, 16_777_216, 20_000_000]);
+  expect(renewed).not.toHaveBeenCalled();
+});
+
+test("an upload that is cancelled leaves nothing in the bucket", async () => {
+  h.started = ["video"];
+  const stop = new AbortController();
+  await expect(
+    sendFile(
+      "file1" as Id<"looseFiles">,
+      new Blob([new Uint8Array(20_000_000)]),
+      { token: "t", signal: stop.signal, onSent: () => stop.abort() },
+    ),
+  ).rejects.toThrow("Upload cancelled");
+  expect(uploads.parts).toHaveLength(1);
+  expect(renewed.mock.calls).toEqual([
+    [
+      "/admin/resources/upload/file1?uploadId=u1",
+      {
+        method: "DELETE",
+        headers: { Authorization: "Bearer t" },
+        keepalive: true,
+      },
+    ],
+  ]);
+});
+
+test("a file the site refuses is not called a dropped connection", async () => {
+  uploads.status = 404;
+  const sending = sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: new AbortController().signal,
+    onSent: () => {},
+  });
+  await expect(sending).rejects.toThrow("The site didn't accept the file");
 });
 
 describe("adding", () => {
@@ -691,6 +725,22 @@ describe("one resource", () => {
     fireEvent.error(video()!);
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(video()).toHaveFocus());
+  });
+
+  test("Try again goes on from where the video stopped", async () => {
+    const user = userEvent.setup();
+    show();
+    await vi.waitFor(() => expect(video()).not.toBeNull());
+    video()!.currentTime = 42;
+    // The second try fails before it knows anything, so it is at 0.
+    for (const _ of ["stopped", "failed at once"]) {
+      fireEvent.error(video()!);
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await vi.waitFor(() => expect(video()).not.toBeNull());
+      expect(video()?.currentTime).toBe(0);
+    }
+    fireEvent.loadedMetadata(video()!);
+    expect(video()?.currentTime).toBe(42);
   });
 
   test("captions that did not load say so until they do", async () => {

@@ -30,12 +30,12 @@ The preview has no AI or email keys, so chat, the estimator and outgoing email d
 
 ## Secrets
 
-| Secret                                          | What it does                                                                |
-| ----------------------------------------------- | --------------------------------------------------------------------------- |
-| `CONVEX_PREVIEW_DEPLOY_KEY`                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production. |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker, with its R2 bucket.                   |
-| `PREVIEW_ADMIN_KEY`                             | The `?key=` that opens `/admin` on every preview.                           |
-| `PREVIEW_OWNER_PASSWORD`                        | The seeded owner's password on every preview.                               |
+| Secret                                          | What it does                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CONVEX_PREVIEW_DEPLOY_KEY`                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production.                  |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker. Deploying also needs R2 access, for the shared bucket. |
+| `PREVIEW_ADMIN_KEY`                             | The `?key=` that opens `/admin` on every preview.                                            |
+| `PREVIEW_OWNER_PASSWORD`                        | The seeded owner's password on every preview.                                                |
 
 The preview password is a secret, not the committed local one, because the repo is public. The `?key=` gate covers only the `/admin` page. The preview's Convex URL is in its public JavaScript, so anyone who finds a preview can call `auth:login` directly. With a committed password, any preview would be open to anyone who read the repo.
 

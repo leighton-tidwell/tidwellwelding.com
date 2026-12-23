@@ -5,7 +5,7 @@ import { PART_BYTES } from "../../../../convex/lib/resources";
 import { GET } from "./[id]/[part]/route";
 import { tabOf } from "./server";
 import { DELETE, POST as renew } from "./session/route";
-import { PATCH, POST, PUT } from "./upload/[file]/route";
+import { DELETE as giveUp, PATCH, POST, PUT } from "./upload/[file]/route";
 
 const h = vi.hoisted(() => ({
   /** What the database says, by function. */
@@ -50,6 +50,10 @@ const RESOURCES = {
   },
   createMultipartUpload: async () => ({ uploadId: "u1" }),
   resumeMultipartUpload: (key: string) => ({
+    abort: async () => {
+      if (h.files.has(key)) throw new Error("NoSuchUpload");
+      h.parts.clear();
+    },
     uploadPart: async (part: number, body: ArrayBuffer) => {
       h.parts.set(part, new Uint8Array(body));
       return { etag: `e${part}` };
@@ -82,6 +86,8 @@ beforeEach(() => {
   h.answers = {
     "resources:fileFor": { key: "k1", type: "video/mp4", name: "Gate – 9 ft" },
     "resources:uploadFor": { id: "f1", key: "k2", size: 5 },
+    "resources:finishUpload": true,
+    "resources:looseFiles": [],
   };
 });
 
@@ -157,7 +163,16 @@ const upload = (
 const part = (
   body: string | Uint8Array<ArrayBuffer>,
   number: number | string,
-) => upload(PUT, { body }, { query: `?uploadId=u1&part=${number}` });
+  says: string | null = String(body.length),
+) =>
+  upload(
+    PUT,
+    { body },
+    {
+      query: `?uploadId=u1&part=${number}`,
+      headers: says ? { ...SIGNED_IN, "Content-Length": says } : SIGNED_IN,
+    },
+  );
 const finish = (etags: string[]) =>
   upload(PATCH, { body: JSON.stringify({ uploadId: "u1", etags }) });
 
@@ -184,16 +199,50 @@ test("a part that is too big, or one too many, is not stored", async () => {
   expect(h.parts.size).toBe(0);
 });
 
+test("a part is refused by the size it says, before it is read", async () => {
+  const read = vi.spyOn(Request.prototype, "arrayBuffer");
+  for (const says of [String(PART_BYTES + 1), "lots", null]) {
+    expect((await part("x", 1, says)).status).toBe(413);
+  }
+  expect(read).not.toHaveBeenCalled();
+  // A size that is a lie does not help.
+  expect((await part(new Uint8Array(PART_BYTES + 1), 1, "1")).status).toBe(413);
+  expect(h.parts.size).toBe(0);
+  read.mockRestore();
+});
+
+test("an upload whose row ran out meanwhile is thrown away", async () => {
+  h.answers["resources:finishUpload"] = false;
+  await part("hello", 1);
+  expect((await finish(["e1"])).status).toBe(400);
+  expect([...h.files.keys()]).toEqual(["k1"]);
+});
+
+test("giving up an upload drops its parts, but no file that is whole", async () => {
+  const stop = (query = "?uploadId=u1") => upload(giveUp, {}, { query });
+  await part("hello", 1);
+  expect((await stop("")).status).toBe(400);
+  expect(h.parts.size).toBe(1);
+  expect((await stop()).status).toBe(204);
+  expect(h.parts.size).toBe(0);
+
+  await part("hello", 1);
+  await finish(["e1"]);
+  expect((await stop()).status).toBe(204);
+  expect(h.files.has("k2")).toBe(true);
+});
+
 test("nobody sends a file without a sign-in that may", async () => {
   // A cookie is not enough: another site could make a browser send it.
   const headers = { Cookie: `tsws_files_${TAB}=${TOKEN}` };
-  for (const send of [POST, PUT, PATCH]) {
+  for (const send of [POST, PUT, PATCH, giveUp]) {
     expect((await upload(send, {}, { headers })).status).toBe(404);
   }
   expect(h.asked).toEqual([]);
   for (const answer of [null, new Error("You do not have access to that.")]) {
     h.answers["resources:uploadFor"] = answer;
     expect((await upload(POST)).status).toBe(404);
+    expect((await upload(giveUp)).status).toBe(404);
     expect((await part("hello", 1)).status).toBe(404);
     expect((await finish(["e1"])).status).toBe(404);
   }
@@ -201,8 +250,10 @@ test("nobody sends a file without a sign-in that may", async () => {
 });
 
 test("the sign-in for files is out of reach of scripts and other sites", async () => {
-  const session = (send: typeof renew, headers: Record<string, string>) =>
-    send(new Request(`${SITE}/session`, { method: "POST", headers }));
+  const session = async (
+    send: typeof renew | typeof DELETE,
+    headers: Record<string, string>,
+  ) => send(new Request(`${SITE}/session`, { method: "POST", headers }));
   const answer = await session(renew, SIGNED_IN);
   expect(await answer.json()).toEqual({ tab: TAB });
   expect(TOKEN).not.toContain(TAB);
@@ -222,6 +273,13 @@ test("the sign-in for files is out of reach of scripts and other sites", async (
     expect(refused.status).toBe(404);
     expect(refused.headers.get("Set-Cookie")).toBeNull();
   }
+
+  h.later = [];
+  h.answers["resources:looseFiles"] = new Error("Not signed in");
+  const over = await session(renew, SIGNED_IN);
+  expect(over.status).toBe(404);
+  expect(over.headers.get("Set-Cookie")).toBeNull();
+  expect(h.later).toEqual([]);
 });
 
 test("files that nothing needs are deleted, then forgotten", async () => {

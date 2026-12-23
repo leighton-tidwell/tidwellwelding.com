@@ -272,6 +272,8 @@ test("a resource takes an upload once, within a day, all there and of the right 
   const once = await upload("pdf");
   await add(once);
   await expect(add(once)).rejects.toThrow(again);
+  // Told that it came once more, the server may not keep that file.
+  expect(await arrive(hr, once)).toBe(false);
   const old = await upload("pdf");
   await t.run((ctx) => ctx.db.patch(old, { deleteAt: Date.now() }));
   await expect(add(old)).rejects.toThrow(again);

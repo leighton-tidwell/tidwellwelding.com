@@ -284,17 +284,22 @@ export const uploadFor = query({
 });
 
 /** The server has the whole file in the bucket. Until then no resource can take
- * it, so a save can't swap a good file for one that never arrived. */
+ * it, so a save can't swap a good file for one that never arrived. False when
+ * the upload is no longer waited for.
+ *
+ * Someone who may manage resources can also call this and `looseFiles`
+ * themselves, not through the server, and so say that a file arrived or was
+ * deleted when it was not. That is accepted: they can delete every resource
+ * anyway, and it opens no file to anyone. */
 export const finishUpload = mutation({
   args: { token: v.string(), id: v.id("looseFiles") },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, { token, id }) => {
     await requireAccess(ctx, token, "resources.manage");
     const loose = await ctx.db.get(id);
-    if (loose?.upload) {
-      await ctx.db.patch(id, { upload: { ...loose.upload, arrived: true } });
-    }
-    return null;
+    if (!loose?.upload) return false;
+    await ctx.db.patch(id, { upload: { ...loose.upload, arrived: true } });
+    return true;
   },
 });
 

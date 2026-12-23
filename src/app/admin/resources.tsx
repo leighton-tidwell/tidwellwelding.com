@@ -393,6 +393,8 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
   const [broken, setBroken] = useState(false);
   const [noCaptions, setNoCaptions] = useState(false);
   const [captionTries, setCaptionTries] = useState(0);
+  // Where it stopped, so that "Try again" goes on from there.
+  const stoppedAt = useRef(0);
   const address = (part: "file" | "captions" | "cover") =>
     files.addressOf(resource.id, part, resource.files);
   const source = address("file");
@@ -442,7 +444,17 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
             aria-label={resource.name}
             src={source}
             poster={resource.hasCover ? address("cover") : undefined}
-            onError={() => setBroken(true)}
+            onLoadedMetadata={({ currentTarget }) => {
+              if (stoppedAt.current) {
+                currentTarget.currentTime = stoppedAt.current;
+              }
+            }}
+            onError={({ currentTarget }) => {
+              // Zero when this try failed before it began.
+              stoppedAt.current =
+                currentTarget.currentTime || stoppedAt.current;
+              setBroken(true);
+            }}
           >
             {resource.hasCaptions ? (
               <track

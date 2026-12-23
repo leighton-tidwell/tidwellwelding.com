@@ -36,3 +36,9 @@ the invite was still being sent. The console then asks before leaving, and the
 test waited behind that question. Not from this change.
 Invite's answer held back 4 s, old test:   same failure, waiting for "Job title"
 Invite's answer held back 4 s, fixed test: passed
+
+Fixes from the reviews, in a real browser on the local stack
+------------------------------------------------------------
+Open PDF:   200 application/pdf in a second tab, the admin tab stayed where it was, no failed requests on the page
+Try again:  sign-in for files removed at 0:20, video moved to 0:55 and stopped; after Try again it loaded at 0:55
+Cancel:     a 32 MB upload cancelled during its second part sent DELETE, answered 204
