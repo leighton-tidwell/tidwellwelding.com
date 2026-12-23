@@ -169,10 +169,12 @@ The structure:
   line the other person removed is put back by saving, unless Remove is pressed. A box that
   changes while its save runs is judged when that ends: after a save that went
   through, its own value is not somebody else's, and after one that failed, the
-  note names what they stored. The note is beside the Save button (`SaveNews`),
-  and so is the reason a save failed. Download PDF saves first, and says under
-  itself why that failed. The page scrolls to either reason, and back to it when
-  a note that comes later moves it (`useFailureInView`). While a save of a quote,
+  note names what they stored. The note about boxes and lines is beside the
+  Save button (`SaveNews`), the one about a status is under Update status, and
+  the reason a save failed is beside Save too. Download PDF saves first, and
+  says under itself why that failed. The page scrolls to either reason, and back
+  to it when a later note about a box or a line moves it, unless the person has
+  gone on to another box or typed (`useFailureInView`). While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
   Download PDF then says to wait. When somebody else adds or removes lines the
