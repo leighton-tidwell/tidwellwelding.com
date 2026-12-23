@@ -1832,7 +1832,8 @@
   margin-top: 0;
 }
 
-.adm-contact-editor > :is(.admin-actions, .admin-live:not(:empty)) {
+.adm-contact-editor
+  > :is(.tsws-check, .admin-actions, .admin-live:not(:empty)) {
   margin-top: var(--adm-space-4);
 }
 
