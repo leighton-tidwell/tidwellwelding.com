@@ -1502,7 +1502,7 @@ function EditJob({
       </div>
       <div className="admin-actions">
         <Button type="submit" ariaBusy={busy}>
-          Save job
+          {busy ? "Saving…" : "Save job"}
         </Button>
         <Button
           variant="quiet"

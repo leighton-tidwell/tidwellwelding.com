@@ -126,7 +126,9 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       await save(was);
       await save([make("b", "Rail")], was);
       const mine = [make("a", "Post, tall"), make("b", "Rail")];
-      await expect(save(mine, was)).rejects.toThrow("Someone else has just");
+      await expect(save(mine, was)).rejects.toThrow(
+        "a line that you changed too: “Post”. Check it",
+      );
       expect(await text()).toEqual(["Rail"]);
       // The page shows it by then, so this is their answer.
       await save(mine, [make("b", "Rail")]);
@@ -140,10 +142,26 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       const changed = [make("a", "Post, tall"), make("b", "Rail")];
       await save(changed, was);
       const mine = [make("b", "Rail")];
-      await expect(save(mine, was)).rejects.toThrow("Someone else has just");
+      await expect(save(mine, was)).rejects.toThrow(
+        "a line that you changed too: “Post”. Check it",
+      );
       expect(await text()).toEqual(["Post, tall", "Rail"]);
       await save(mine, changed);
       expect(await text()).toEqual(["Rail"]);
+    });
+
+    test("a refusal names three of the lines at most, and one without words by its place", async () => {
+      const { make, save } = await start();
+      const lines = (end: string) =>
+        ["Post", "Rail", "", "Cap"].map((words, i) =>
+          make(`${i}`, words === "" && end === "" ? "" : `${words}${end}`),
+        );
+      const was = lines("");
+      await save(was);
+      await save(lines(", theirs"), was);
+      await expect(save(lines(", mine"), was)).rejects.toThrow(
+        "too: “Post”, “Rail”, line 3 and 1 more. Check them",
+      );
     });
 
     test("two lines with one id are refused", async () => {
@@ -156,32 +174,54 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
   },
 );
 
-test("taking the billing contact off does not remove somebody else picked meanwhile", async () => {
+test("two people picking who gets the invoices do not undo each other", async () => {
   const t = setup();
   const { token, customerId } = await records(t);
   const add = (name: string) =>
-    t.mutation(api.customers.addContact, {
-      token,
-      customerId,
-      name,
-    });
+    t.mutation(api.customers.addContact, { token, customerId, name });
   const [ana, ben] = [await add("Ana Holt"), await add("Ben Cole")];
-  const pick = (contactId: Id<"contacts"> | null, was?: Id<"contacts">) =>
-    t.mutation(api.customers.setBillingContact, {
-      token,
-      customerId,
-      contactId,
-      was,
-    });
-  const billing = async () =>
-    (await t.query(api.customers.get, { token, id: customerId }))?.customer
-      .billingContactId;
-  await pick(ben);
-  await pick(null, ana);
-  expect(await billing()).toBe(ben);
-  await pick(null, ben);
-  expect(await billing()).toBeUndefined();
+  const save = (
+    id: Id<"contacts">,
+    billing: { on: boolean; was: Id<"contacts"> | null },
+    title?: string,
+  ) => t.mutation(api.customers.updateContact, { token, id, billing, title });
+  const page = async () =>
+    await t.query(api.customers.get, { token, id: customerId });
+  const billed = async () => (await page())?.customer.billingContactId;
+
+  await save(ben, { on: true, was: null });
+  // Ana's form was opened before that. Nothing of a refused save is stored.
+  await expect(save(ana, { on: true, was: null }, "Buyer")).rejects.toThrow(
+    "Someone else has just changed who gets the invoices",
+  );
+  expect(await billed()).toBe(ben);
+  expect((await page())?.contacts.map(({ title }) => title)).not.toContain(
+    "Buyer",
+  );
+  await save(ana, { on: true, was: ben });
+  expect(await billed()).toBe(ana);
+  // Taking Ben off leaves Ana, and taking Ana off leaves nobody.
+  await save(ben, { on: false, was: ben });
+  expect(await billed()).toBe(ana);
+  await save(ana, { on: false, was: ana });
+  expect(await billed()).toBeUndefined();
 });
+
+test.each(["quote", "invoice"] as const)(
+  "the lines two people add to one %s can't come to over $1 billion together",
+  async (kind) => {
+    const t = setup();
+    const doc = await KINDS[kind](t, await records(t));
+    const half = (id: string) => ({
+      ...line(id, id),
+      rateCents: 60_000_000_000,
+    });
+    await doc.save([]);
+    await doc.save([half("a")], []);
+    await expect(doc.save([half("b")], [])).rejects.toThrow("over $1 billion");
+    expect(await doc.read()).toHaveLength(1);
+  },
+);
 
 /** For each kind: how to save and read one of its boxes. */
 const BOXES = {

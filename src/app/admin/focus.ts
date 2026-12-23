@@ -43,35 +43,88 @@ export function focusScreenHeading() {
     ?.focus();
 }
 
+/** Whether any of this shows between the bars at the top and bottom. */
+function onScreen(it: Element) {
+  const { top, bottom } = it.getBoundingClientRect();
+  const page = getComputedStyle(document.documentElement);
+  return (
+    bottom >= (Number.parseFloat(page.scrollPaddingTop) || 0) &&
+    top <=
+      window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0)
+  );
+}
+
+const valueIn = (at: Element | null) =>
+  at && "value" in at ? at.value : undefined;
+
 /**
  * For the element that says why something failed: brings it into view, since
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
- * ones under the lines push it down, so it is brought back then.
+ * ones under the lines push it down, so it is brought back then, unless the
+ * person had scrolled away from it.
  */
 export function useFailureInView<T extends HTMLElement>(
   failure: string,
   notes = "",
+  block: ScrollLogicalPosition = "nearest",
 ) {
   const box = useRef<T>(null);
   const shown = useRef("");
   // Where the person was when it failed, and what that box held.
   const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
+  // The box that Enter was last pressed in, which leaves the focus there.
+  const enterIn = useRef<{ at: Element | null; value: unknown }>(null);
+  const seen = useRef(true);
+  useEffect(() => {
+    const onKey = ({ key, target }: KeyboardEvent) => {
+      if (!(target instanceof HTMLInputElement)) return;
+      if (key === "Enter")
+        enterIn.current = { at: target, value: target.value };
+    };
+    // What pushes it off the screen is no scroll, so this is the person's own.
+    const onScroll = () => {
+      if (box.current) seen.current = onScreen(box.current);
+    };
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
   useEffect(() => {
     const isNew = failure !== shown.current;
     shown.current = failure;
     const at = document.activeElement;
-    const value = at && "value" in at ? at.value : undefined;
+    const value = valueIn(at);
     if (isNew) failedAt.current = { at, value };
     // It must not pull the page from under somebody who is typing again by
     // then. Enter in a box leaves the focus there: that is not typing.
     const typing =
       at?.matches("input, textarea, select") &&
       (at !== failedAt.current?.at || value !== failedAt.current?.value);
-    if (failure && (isNew || (notes && !typing))) {
-      // Once the notes have their place on the page.
-      setTimeout(() => box.current?.scrollIntoView({ block: "nearest" }), 50);
-    }
-  }, [failure, notes]);
+    if (!failure || !(isNew || (notes && !typing && seen.current))) return;
+    // Once the notes have their place on the page.
+    setTimeout(() => {
+      const reason = box.current;
+      if (!reason) return;
+      reason.scrollIntoView({ block });
+      seen.current = true;
+      // The box Enter was pressed in may be off the screen now, and the next
+      // key would jump back to it.
+      const from = enterIn.current;
+      if (
+        isNew &&
+        from?.at &&
+        from.at === document.activeElement &&
+        from.value === valueIn(from.at) &&
+        !onScreen(from.at)
+      ) {
+        reason.tabIndex = -1;
+        reason.focus({ preventScroll: true });
+      }
+    }, 50);
+  }, [failure, notes, block]);
   return box;
 }

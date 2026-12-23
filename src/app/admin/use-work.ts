@@ -12,6 +12,7 @@ export function useWork() {
   const running = useRef(false);
   const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [failed, setFailed] = useState("");
 
   /** Resolves true when the work was done, false when it failed or another
    * piece of work was still going. `fallback` is shown for a fault the server
@@ -27,6 +28,7 @@ export function useWork() {
         return true;
       } catch (err) {
         setError(failureText(err, fallback));
+        setFailed(name);
         return false;
       } finally {
         running.current = false;
@@ -36,7 +38,15 @@ export function useWork() {
     [],
   );
 
-  return { busy: doing !== null, doing, error, setError, run };
+  return {
+    busy: doing !== null,
+    doing,
+    error,
+    /** The name of the button that `error` is about. */
+    failed: error ? failed : null,
+    setError,
+    run,
+  };
 }
 
 /** For one of several buttons that wait for each other: only the one that was

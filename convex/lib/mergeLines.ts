@@ -161,6 +161,13 @@ function idsByContent<Line extends SentLine>(
   }));
 }
 
+/** What a person calls a line: its words, or its place when it has none. */
+function nameOf(line: SentLine, place: number) {
+  const words = line.description.trim();
+  if (words === "") return `line ${place + 1}`;
+  return `“${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”`;
+}
+
 /** The lines to store for a save. Without `linesWere` nobody can tell what was
  * changed, so they replace the stored ones. With it, a save that would undo
  * somebody else's change to the same box or to a line it removes, or their
@@ -176,9 +183,16 @@ export function linesToStore<Line extends SentLine>(
   let lines = mine;
   if (linesWere) {
     const [was, theirs] = [withIds(linesWere), withIds(stored)];
-    if (clashesIn(was, mine, theirs).size > 0) {
+    const clashes = clashesIn(was, mine, theirs);
+    if (clashes.size > 0) {
+      const names = was.flatMap((line, i) =>
+        clashes.has(line.id) ? [nameOf(line, i)] : [],
+      );
+      const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
+      const [what, it] =
+        names.length > 1 ? ["lines", "them"] : ["a line", "it"];
       throw new ConvexError(
-        "Not saved. Someone else has just changed or removed a line that you changed too. The note below says which. Check it, then save again.",
+        `Not saved. Someone else has just changed or removed ${what} that you changed too: ${names.slice(0, 3).join(", ")}${more}. Check ${it}, then save again.`,
       );
     }
     lines = mergeLines<Line & { id: string }>(was, mine, theirs);

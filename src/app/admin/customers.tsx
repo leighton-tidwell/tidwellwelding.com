@@ -27,7 +27,7 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { cannotFocus, closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import {
@@ -702,7 +702,7 @@ function DetailsCard({
       </div>
       <div className="admin-actions admin-actions--stack">
         <Button type="submit" block {...stateOf("save")}>
-          Save details
+          {doing === "save" ? "Saving…" : "Save details"}
         </Button>
         <Button
           key={`status-${button.id}`}
@@ -999,7 +999,6 @@ function ContactEditor({
   onDone: () => void;
 }) {
   const update = useMutation(api.customers.updateContact);
-  const setBilling = useMutation(api.customers.setBillingContact);
   const stored = {
     name: contact.name,
     title: contact.title ?? "",
@@ -1020,6 +1019,10 @@ function ContactEditor({
   const { billing, ...person } = form;
   const { busy, error, run } = useWork();
   const [said, setSaid] = useState("");
+  const saidBox = useRef<HTMLParagraphElement>(null);
+  // Who got the invoices when this person was ticked.
+  const billed = customer.billingContactId ?? null;
+  const [tickedOver, setTickedOver] = useState(billed);
   const gate = useDateGate();
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, person);
   const opened = useFocusOnOpen<HTMLFormElement>();
@@ -1036,6 +1039,14 @@ function ContactEditor({
       );
     }
   });
+  // The tick box goes with that, and the focus with it if it was there.
+  useEffect(() => {
+    if (contact.active || !cannotFocus(document.activeElement)) return;
+    opened.current
+      ?.querySelector<HTMLElement>("[type=submit]")
+      ?.focus({ preventScroll: true });
+    setTimeout(() => saidBox.current?.scrollIntoView({ block: "nearest" }), 50);
+  }, [contact.active, opened]);
 
   const save = async () => {
     if (!gate.ready([nameCheck])) return;
@@ -1046,15 +1057,7 @@ function ContactEditor({
           id: contact._id,
           ...boxes,
           were: wereIn(contact, Object.keys(boxes) as (keyof typeof boxes)[]),
-        });
-        if (tick === undefined) return;
-        await setBilling({
-          token,
-          customerId: customer._id,
-          // Taking the tick off must not remove somebody else picked meanwhile.
-          ...(tick
-            ? { contactId: contact._id }
-            : { contactId: null, was: contact._id }),
+          ...(tick === undefined ? {} : { billing: { on: tick, was: billed } }),
         });
       });
       if (all) onDone();
@@ -1092,13 +1095,25 @@ function ContactEditor({
           describedBy={describedBy("billing")}
           onChange={(checked) => {
             set("billing", checked);
+            setTickedOver(billed);
             setSaid("");
           }}
         />
       ) : null}
+      <div className="admin-live" role="status">
+        {edits.billing === true && !stored.billing && tickedOver !== billed ? (
+          <p className="admin-clash">
+            <strong>
+              Someone else has changed who gets the invoices while you were
+              editing.
+            </strong>{" "}
+            Saving sends them to this person.
+          </p>
+        ) : null}
+      </div>
       <div className="admin-actions">
         <Button type="submit" size="sm" ariaBusy={busy}>
-          Save contact
+          {busy ? "Saving…" : "Save contact"}
         </Button>
         <Button
           variant="quiet"
@@ -1112,7 +1127,11 @@ function ContactEditor({
           Cancel
         </Button>
       </div>
-      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+      <p
+        className={said ? "admin-note" : "admin-sr-only"}
+        role="status"
+        ref={saidBox}
+      >
         {said}
       </p>
       <SaveNews
@@ -1122,7 +1141,7 @@ function ContactEditor({
         stored={stored}
         names={{
           name: "Name",
-          title: "Title",
+          title: "Their position",
           email: "Email",
           phone: "Phone",
           billing: "Send invoices to this person",

@@ -46,10 +46,18 @@ export default function DownloadPdfButton({
   const [phase, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
-  const failure = useFailureInView<HTMLParagraphElement>(
+  // With the button at the top, so that what the page says below it shows too.
+  const box = useFailureInView<HTMLDivElement>(
     phase === "failed" ? problem : "",
     notes ?? "",
+    "start",
   );
+  // Another button was pressed since, so the old failure is no news.
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) {
+    setWasBusy(busy);
+    if (busy && phase === "failed") setPhase("idle");
+  }
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
@@ -103,7 +111,7 @@ export default function DownloadPdfButton({
   const waiting = phase === "waiting";
 
   return (
-    <div className="admin-download">
+    <div className="admin-download" ref={box}>
       <Button
         onClick={handleClick}
         ariaBusy={working}
@@ -140,14 +148,14 @@ export default function DownloadPdfButton({
         {waiting ? (
           <p className="admin-note">
             {busy
-              ? "Wait for that to finish, then press again for the PDF."
-              : "Press again for the PDF."}
+              ? `Wait for the current change to finish, then press ${label} again.`
+              : `Press ${label} again.`}
           </p>
         ) : null}
       </div>
 
       {phase === "failed" ? (
-        <p role="alert" className="admin-gate__error" ref={failure}>
+        <p role="alert" className="admin-gate__error">
           {problem}
         </p>
       ) : null}

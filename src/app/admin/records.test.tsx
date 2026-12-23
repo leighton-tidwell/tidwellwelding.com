@@ -623,19 +623,9 @@ test("leaving while a status is being sent does not call it unsaved", () => {
 });
 
 test.each([
-  ["keeps", "p1", null, []],
-  // The server leaves it alone when it is no longer `was`.
-  [
-    "does not remove",
-    "p2",
-    "p1",
-    [
-      [
-        "customers:setBillingContact",
-        { token: "t", customerId: "c1", contactId: null, was: "p1" },
-      ],
-    ],
-  ],
+  ["keeps", "p1", null, {}],
+  // The server leaves it alone, since it is not this person by now.
+  ["does not remove", "p2", "p1", { billing: { on: false, was: "p2" } }],
 ])(
   "saving a contact %s the billing contact somebody else picked meanwhile",
   async (_, picked, before, also) => {
@@ -684,9 +674,9 @@ test.each([
           id: "p1",
           name: "Jo Reyes-Lane",
           were: { name: "Jo Reyes" },
+          ...also,
         },
       ],
-      ...also,
     ]);
   },
 );
@@ -804,7 +794,7 @@ test("a contact's form stays open for what is typed while it saves", async () =>
   expect(form.getByText(/^Saved, but not what you typed/)).toHaveRole("status");
 });
 
-test("a contact's name put back after half a save is sent again", async () => {
+test("a contact's name put back after a save whose answer was lost is sent again", async () => {
   const { rerender } = render(customerPage({}));
   fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
   const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
@@ -815,18 +805,16 @@ test("a contact's name put back after half a save is sent again", async () => {
     });
   type(name, "Wrong Name");
   fireEvent.click(form.getByRole("checkbox"));
-  // The name goes through, and then the billing tick does not.
   h.answer = async () => {
-    if (h.sent.length > 1) throw new Error("offline");
+    throw new Error("offline");
   };
   await press();
-  rerender(customerPage({}, { name: "Wrong Name" }));
+  rerender(customerPage({ billingContactId: "p1" }, { name: "Wrong Name" }));
   h.answer = async () => {};
   type(name, "Jo Reyes");
   await press();
-  expect(h.sent.slice(2)).toMatchObject([
+  expect(h.sent.slice(1)).toMatchObject([
     ["customers:updateContact", { name: "Jo Reyes" }],
-    ["customers:setBillingContact", { contactId: "p1" }],
   ]);
 });
 
@@ -1149,10 +1137,12 @@ test("pressing Download PDF while an invoice saves does not save it twice", asyn
     fireEvent.click(download);
   });
   expect(h.sent).toHaveLength(1);
-  expect(screen.getByText(/^Wait for that to finish/)).toBeVisible();
+  expect(
+    screen.getByText(/^Wait for the current change to finish/),
+  ).toBeVisible();
   await act(async () => held[0]?.through());
   expect(download).not.toHaveAttribute("aria-disabled", "true");
-  expect(screen.getByText("Press again for the PDF.")).toBeVisible();
+  expect(screen.getByText("Press Download PDF again.")).toBeVisible();
 });
 
 test("a price too large to count in cents is refused", async () => {
@@ -1229,7 +1219,7 @@ test.each(["Save changes", "Download PDF"])(
     await screen.findByRole("alert");
     // The reason itself, or the box around it and the notes.
     const alert = screen.getByRole("alert");
-    const news = button === "Download PDF" ? alert : alert.parentElement;
+    const news = alert.closest(".admin-download, .adm-save-news");
     await waitFor(() => expect(seen.mock.contexts).toContain(news));
     seen.mockClear();
     rerender(invoice({ lineItems: [{ ...LINE, description: "Theirs" }] }));
@@ -1246,7 +1236,7 @@ test("a status somebody else sets after one was picked is said, and a second pre
   expect(screen.queryByText(/^Someone else/)).toBeNull();
   rerender(invoice({ status: "sent", standing: "sent" }));
   expect(
-    screen.getByText(/^Someone else has set the status to Sent\./),
+    screen.getByText(/^The status is now Sent\. Update status puts yours/),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Update status" }));
   await waitFor(() =>
@@ -1264,24 +1254,170 @@ test("a contact somebody else deactivates loses the tick, and its form can close
   expect(hasUnsaved()).toBe(false);
 });
 
-test("a phone number stored by one's own half-failed save is not somebody else's", async () => {
+test("a phone number stored by one's own refused save is not somebody else's", async () => {
   const { rerender } = render(customerPage({}));
   fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
   const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
   type(form.getByLabelText(/^Phone/), "1 817 555 0142");
   fireEvent.click(form.getByRole("checkbox"));
-  // The contact is stored, then the billing contact is refused.
+  // It is stored, but the answer is lost on the way back.
   h.answer = async () => {
-    if (h.sent.length > 1) throw new Error("no");
     rerender(customerPage({}, { phone: "(817) 555-0142" }));
+    throw new Error("no");
   };
   await act(async () => {
     fireEvent.click(form.getByRole("button", { name: "Save contact" }));
   });
-  expect(h.sent.map(([name]) => name)).toEqual([
-    "customers:updateContact",
-    "customers:setBillingContact",
-  ]);
+  expect(h.sent.map(([name]) => name)).toEqual(["customers:updateContact"]);
   expect(form.getByRole("alert")).toBeVisible();
   expect(screen.queryByText(/Someone else/)).toBeNull();
+});
+
+const pickStatus = (value: string) => {
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value } });
+  return act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  });
+};
+
+test("why a status was refused is said under Update status, not by Save", async () => {
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  await pickStatus("sent");
+  const reason = screen.getByRole("alert");
+  expect(reason.parentElement).toContainElement(
+    screen.getByLabelText("Status"),
+  );
+});
+
+test("voiding an invoice stops when the typing can't be saved first", async () => {
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await pickStatus("void");
+  expect(h.sent.map(([name]) => name)).toEqual(["invoices:update"]);
+  expect(screen.getByRole("alert").closest(".adm-save-news")).not.toBeNull();
+});
+
+test("a status somebody else has set to the one picked leaves nothing unsaved", () => {
+  const { rerender } = render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "sent" },
+  });
+  rerender(invoice({ status: "sent", standing: "sent" }));
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("lines that are not in the total are read out on leaving the lines", () => {
+  render(invoice({ lineItems: [LINE, RAIL] }));
+  const boxes = screen.getAllByLabelText(/^Qty/);
+  for (const box of boxes) type(box, "x");
+  const said = () =>
+    screen
+      .getAllByText(/^Lines 1 and 2 are not in the total/)
+      .filter((note) => note.matches("[role=status]"));
+  expect(said()).toEqual([]);
+  fireEvent.blur(boxes[1] as HTMLElement, { relatedTarget: document.body });
+  expect(said()).toHaveLength(1);
+});
+
+test("long notes somebody else wrote can be opened and read", () => {
+  const { rerender } = render(invoice({ notes: "Old" }));
+  type(screen.getByLabelText(/^Notes|^Work performed/), "Mine");
+  const theirs = "Gate hung on the east side.\nCome back for the latch.";
+  rerender(invoice({ notes: theirs }));
+  const more = screen.getByText(/^See what they wrote in/).closest("details");
+  expect(more?.querySelector("p")?.textContent).toBe(theirs);
+});
+
+test("the lines show their numbers, and a void invoice has no Remove", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  expect(screen.getByText("Line 2")).toBeVisible();
+  rerender(invoice({ lineItems: [LINE, RAIL], status: "void" }));
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+});
+
+test("why a PDF failed goes once something else is saved", async () => {
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+  });
+  const reason = screen.getByRole("alert");
+  expect(reason.closest(".admin-download")).not.toBeNull();
+  h.answer = async () => {};
+  await saveInvoice();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+/** Where everything on the page is, for a page that has no layout. */
+const placedAt = (top: number) =>
+  vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, top, 100, 20));
+
+test("Enter in a box that the refusal scrolls away takes the focus to the reason", async () => {
+  const place = placedAt(-500);
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1");
+  po.focus();
+  fireEvent.keyDown(po, { key: "Enter" });
+  await saveInvoice();
+  const news = screen.getByRole("alert").parentElement;
+  await waitFor(() => expect(news).toHaveFocus());
+  place.mockRestore();
+});
+
+test("a reason the person scrolled away from does not come back for a note", async () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  const { rerender } = render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await saveInvoice();
+  await waitFor(() => expect(seen).toHaveBeenCalled());
+  seen.mockClear();
+  const place = placedAt(-500);
+  fireEvent.scroll(window);
+  rerender(invoice({ customerPo: "PO-9" }));
+  await act(() => new Promise((done) => setTimeout(done, 80)));
+  expect(seen).not.toHaveBeenCalled();
+  place.mockRestore();
+  seen.mockRestore();
+});
+
+test("who gets the invoices, once somebody else has changed it, is said before a save replaces it", async () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  rerender(customerPage({ billingContactId: "p2" }));
+  expect(form.getByText(/changed who gets the invoices/)).toBeVisible();
+  await act(async () => {
+    fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+  });
+  expect(h.sent).toMatchObject([
+    ["customers:updateContact", { billing: { on: true, was: "p2" } }],
+  ]);
+});
+
+test("the focus on the tick box of a contact somebody else deactivates goes to Save contact", () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  form.getByRole("checkbox").focus();
+  rerender(customerPage({}, { active: false }));
+  expect(form.getByRole("button", { name: "Save contact" })).toHaveFocus();
 });

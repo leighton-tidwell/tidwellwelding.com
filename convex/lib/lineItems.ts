@@ -22,7 +22,7 @@ export const lineItemValidator = v.object({
   rateCents: v.number(),
   taxable: v.boolean(),
 });
-type LineItem = typeof lineItemValidator.type;
+export type LineItem = typeof lineItemValidator.type;
 
 /** A packing slip's line. It has no price, and any unit. */
 export const slipLineValidator = v.object({

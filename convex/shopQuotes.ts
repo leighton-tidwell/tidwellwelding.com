@@ -86,6 +86,8 @@ export const update = mutation({
         args.lineItems,
         args.linesWere,
       );
+      // Two people's lines can come to too much together.
+      assertPricing(patch);
     }
     if (args.discountCents !== undefined)
       patch.discountCents = args.discountCents;

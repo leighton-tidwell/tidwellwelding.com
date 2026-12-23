@@ -546,8 +546,11 @@ test("a correction still open when somebody else approves the week is said to be
   await user.type(screen.getByLabelText(/^Reason for/), "Left early");
   server.queries["timeClock:week"] = week({ approval: { status: "approved" } });
   rerender(page());
-  expect(screen.getByText(/^Someone else approved this week/)).toHaveRole(
-    "status",
+  expect(
+    screen.getByText(/^Someone else approved this week/).closest("[role]"),
+  ).toHaveRole("status");
+  expect(screen.getByText(/What you typed was not saved/)).toHaveClass(
+    "admin-clash",
   );
   expect(screen.queryByLabelText(/^Reason for/)).toBeNull();
   expect(screen.getByText("Approved and locked").parentElement).toHaveFocus();
@@ -687,7 +690,7 @@ describe("setting a pay rate", () => {
     server.queries["timeClock:payRates"] = [];
   });
 
-  test.each(["", "abc", "0.001", "-5", "1000.01"])(
+  test.each(["", "abc", "0.009", "28.505", "-5", "1000.01"])(
     "%j is refused, on the box",
     async (typed) => {
       const user = await openEli(PAYROLL);
@@ -696,7 +699,7 @@ describe("setting a pay rate", () => {
       await user.click(screen.getByRole("button", { name: "Set rate" }));
       expect(rate).toHaveFocus();
       expect(rate).toHaveAccessibleDescription(
-        "Enter dollars per hour, like 28.50. The most is 1,000.",
+        "Enter dollars and cents per hour, like 28.50. The most is 1,000.",
       );
       expect(server.calls).toEqual([]);
     },

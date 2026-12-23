@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
 import type { Clash } from "../../../convex/lib/mergeLines";
 import { type EditedLines, lineClashes, removedClashes } from "./edited-lines";
 import { cannotFocus, useFailureInView } from "./focus";
@@ -15,7 +16,7 @@ import { cannotFocus, useFailureInView } from "./focus";
  * save sent before they could see that is refused. The next one puts theirs in
  * its place, so the note has to be in view at the Save button. */
 
-const listed = new Intl.ListFormat("en-US", { type: "conjunction" });
+export const listed = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 type Change = {
   name: string;
@@ -23,6 +24,9 @@ type Change = {
   /** Not typed by anyone, such as a pick from a list: no quotation marks. */
   plain?: boolean;
 };
+
+/** Too long to read in a sentence. */
+const isLong = (text: string) => text.length > 40 || text.includes("\n");
 
 /** What was done to one box, or only its name for a value too long to read in a
  * sentence. */
@@ -37,7 +41,7 @@ function done({ name, value, plain }: Change) {
       [month, day, year].join("/"),
     );
   if (text === "") return `cleared ${name}`;
-  if (text.length > 40 || text.includes("\n")) return `changed ${name}`;
+  if (isLong(text)) return `changed ${name}`;
   const bare = plain || /^[\d$.,/() -]+$/.test(text);
   return `changed ${name} to ${bare ? text : `“${text}”`}`;
 }
@@ -59,6 +63,19 @@ function Changed({ changes }: { changes: Change[] }) {
       <strong>Someone else {allDone(changes)} while you were editing.</strong>{" "}
       Saving puts yours in {changes.length > 1 ? "their" : "its"} place.
     </>
+  );
+}
+
+/** What they wrote, for the boxes that `Changed` only names. It goes outside of
+ * what is read out. */
+function Written({ changes }: { changes: Change[] }) {
+  return changes.map(({ name, value }) =>
+    typeof value === "string" && isLong(value.trim()) ? (
+      <details className="admin-written" key={name}>
+        <summary>See what they wrote in {name}</summary>
+        <p>{value.trim()}</p>
+      </details>
+    ) : null,
   );
 }
 
@@ -90,6 +107,14 @@ export function SaveNews<T extends Record<string, string | boolean>>({
     error,
     clashes.join() + (lines ?? ""),
   );
+  const changes = clashes.map((box) => {
+    const said = say[box]?.(stored[box]);
+    return {
+      name: names[box],
+      value: said ?? stored[box] ?? "",
+      plain: said !== undefined,
+    };
+  });
 
   return (
     <div className="adm-save-news" ref={box}>
@@ -101,19 +126,11 @@ export function SaveNews<T extends Record<string, string | boolean>>({
       <div className="admin-live" role="status">
         {clashes.length > 0 ? (
           <p className="admin-clash" id={noteId}>
-            <Changed
-              changes={clashes.map((box) => {
-                const said = say[box]?.(stored[box]);
-                return {
-                  name: names[box],
-                  value: said ?? stored[box] ?? "",
-                  plain: said !== undefined,
-                };
-              })}
-            />
+            <Changed changes={changes} />
           </p>
         ) : null}
       </div>
+      <Written changes={changes} />
       {/* Read out by the lines already. */}
       {lines ? <p className="admin-clash">{lines}</p> : null}
     </div>
@@ -129,6 +146,12 @@ const LINE_BOXES: Record<string, string> = {
   taxable: "Tax",
 };
 
+/** As a price reads elsewhere, unless it is none. */
+function rateSaid(rate: string) {
+  const cents = parseMoneyToCents(rate);
+  return cents === null ? `$${rate}` : formatMoney(cents);
+}
+
 type AnyLine = { id: string; description: string };
 
 /** What somebody else did to these boxes of a line. */
@@ -138,7 +161,7 @@ const lineChanges = (line: AnyLine, boxes: string[]): Change[] =>
       ? [
           {
             name: LINE_BOXES[box] ?? box,
-            value: box === "rate" && value ? `$${value}` : value,
+            value: box === "rate" && value ? rateSaid(String(value)) : value,
             plain: box === "unit",
           },
         ]
@@ -159,6 +182,7 @@ export function useLineNews<Line extends AnyLine>({
   stored,
   edited,
   list,
+  onLeave,
 }: {
   /** As shown. */
   lines: Line[];
@@ -166,6 +190,8 @@ export function useLineNews<Line extends AnyLine>({
   stored: Line[] | undefined;
   edited: EditedLines<Line> | undefined;
   list: RefObject<HTMLElement | null>;
+  /** Runs when the focus goes from the lines to something else. */
+  onLeave?: () => void;
 }) {
   const [moved, setMoved] = useState(false);
   const focused = useRef<string | null>(null);
@@ -235,8 +261,9 @@ export function useLineNews<Line extends AnyLine>({
         );
         focused.current = drawn.current.ids[at] ?? null;
       },
-      onBlur: () => {
+      onBlur: ({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>) => {
         focused.current = null;
+        if (!currentTarget.contains(relatedTarget)) onLeave?.();
       },
     },
     describedBy: (id: string) => (clashes.has(id) ? noteId(id) : undefined),
@@ -244,17 +271,22 @@ export function useLineNews<Line extends AnyLine>({
       const clash = clashes.get(id);
       if (!clash) return null;
       const theirs = stored?.find((line) => line.id === id);
+      if (clash === "removed" || !theirs) {
+        return (
+          <p className="admin-clash" id={noteId(id)}>
+            <strong>Someone else removed this line.</strong> Saving puts it
+            back. To leave it out, press Remove.
+          </p>
+        );
+      }
+      const changes = lineChanges(theirs, clash);
       return (
-        <p className="admin-clash" id={noteId(id)}>
-          {clash === "removed" || !theirs ? (
-            <>
-              <strong>Someone else removed this line.</strong> Saving puts it
-              back. To leave it out, press Remove.
-            </>
-          ) : (
-            <Changed changes={lineChanges(theirs, clash)} />
-          )}
-        </p>
+        <>
+          <p className="admin-clash" id={noteId(id)}>
+            <Changed changes={changes} />
+          </p>
+          <Written changes={changes} />
+        </>
       );
     },
     /** For `SaveNews`: the lines can be far above the Save button. */
@@ -272,10 +304,14 @@ export function useLineNews<Line extends AnyLine>({
                   : ""}
                 .
               </strong>{" "}
-              Saving still removes it. To keep it, press Undo remove.
+              Saving still removes it. To keep it, press Undo remove until it is
+              back.
             </p>
           ))}
         </div>
+        {removed.map(({ line, saved, boxes }) => (
+          <Written changes={lineChanges(saved, boxes)} key={line.id} />
+        ))}
         <div className="admin-live" role="status">
           {moved || changedAt.length + removedAt.length > 0 ? (
             <p className="admin-note">

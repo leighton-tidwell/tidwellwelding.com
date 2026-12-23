@@ -770,17 +770,34 @@
 /* What went wrong with a save, and what somebody else changed, by its button. */
 .adm-save-news {
   display: grid;
-  gap: var(--adm-space-3);
 }
 
 .adm-save-news:has(p) {
-  margin-top: var(--adm-space-2);
+  margin-top: var(--adm-space-4);
 }
 
-/* Always on the page, for screen readers, but no gap while it is empty. */
-.adm-save-news:not(:has(p)),
-.admin-live:empty {
-  position: absolute;
+/* The spaces here are margins, not a gap. What is always on the page for screen
+ * readers takes none while it is empty, and it never has to change its place to
+ * do so: a browser stops holding the page still under the reader for that. */
+.adm-save-news > * + :not(:empty, .admin-live:empty:first-child + *) {
+  margin-top: var(--adm-space-3);
+}
+
+/* The whole of what somebody else wrote, when it is too long for the note. */
+.admin-written {
+  font-size: var(--adm-text-small);
+}
+
+.admin-written summary {
+  width: fit-content;
+  padding: var(--adm-space-2) 0;
+  cursor: pointer;
+}
+
+.admin-written p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Somebody else's change to what is being edited. Not help text, so it looks
@@ -1238,6 +1255,11 @@
 }
 
 /* A side panel: status, totals and the document's actions, in one column. */
+.admin-status-form {
+  display: grid;
+  gap: var(--adm-space-5);
+}
+
 .admin-summary {
   display: grid;
   gap: var(--adm-space-5);
@@ -1344,7 +1366,10 @@
 
 .admin-download {
   display: grid;
-  gap: var(--adm-space-2);
+}
+
+.admin-download > * + :not(:empty) {
+  margin-top: var(--adm-space-2);
 }
 
 .admin-actions {
@@ -1365,6 +1390,12 @@
 
 .admin-fields + .admin-actions--stack {
   margin-top: var(--adm-space-5);
+}
+
+/* A long one, such as "Open invoice" with a number, takes two lines on a small
+ * phone. */
+.admin-actions--stack .tsws-btn {
+  white-space: normal;
 }
 
 .admin-actions--stack .tsws-btn,
@@ -1793,7 +1824,7 @@
   margin-top: 0;
 }
 
-.adm-contact-editor .admin-actions {
+.adm-contact-editor :is(.admin-actions, .admin-live:not(:empty)) {
   margin-top: var(--adm-space-4);
 }
 
@@ -2015,7 +2046,11 @@
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--adm-space-3);
+}
+
+/* Margins, as in .adm-save-news. */
+.admin-lines > * + :not(:empty) {
+  margin-top: var(--adm-space-3);
 }
 
 .admin-lines__removed {
@@ -2023,6 +2058,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--adm-space-2) var(--adm-space-3);
+}
+
+.admin-lines > .admin-lines__removed:not(:has(.admin-note)) {
+  margin-top: 0;
 }
 
 /* Undo is wanted in a hurry, so it gets a full thumb's height on a phone. */
@@ -2037,6 +2076,14 @@
   background: var(--adm-raised);
   border: var(--adm-hairline) solid var(--adm-rule-soft);
   border-radius: var(--adm-radius-panel);
+}
+
+/* Messages on the page call the lines by number. */
+.admin-line__no {
+  margin: 0 0 var(--adm-space-2);
+  font-size: var(--adm-text-small);
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink-2);
 }
 
 .admin-line-grid {
@@ -2055,6 +2102,16 @@
 
   .admin-line-qty {
     grid-area: qty;
+  }
+
+  /* The box is too narrow to read it in, and the one beside it shows none at
+   * the same time. */
+  .admin-line-qty .tsws-field__error {
+    width: 240px;
+  }
+
+  .admin-slip-qty .tsws-field__error {
+    width: calc(200% + var(--adm-space-3));
   }
 
   .admin-line-unit {
