@@ -1,0 +1,22 @@
+# Checks on the code merged with main (593ed05), 2026-12-23. Browser tests: see the PR's CI run.
+make lint + typecheck: exit 0
+make test: exit 0
+ Test Files  73 passed (73)
+      Tests  1346 passed (1346)
+make fail-first: exit 0
+fail-first: ok, 4 new tests fail on main and pass here
+
+# One browser test, local dev server
+  ✓  1 [chromium] › tests/e2e/work.spec.ts:102:1 › on a 320px phone the TikTok player gets the plate's width (453ms)
+  1 passed (1.0s)
+(same test against the layout before this commit: failed, gap 17px, limit 10px)
+
+# Layout and focus, with a stand-in page inside the TikTok frame
+320px: row 1702 -> 1702 (frames before: 0), sideways 0px, player 262x466, focus after mount BODY
+390px: row 1990 -> 1990 (frames before: 0), sideways 0px, player 316x562, focus after mount BODY
+768px: row 1291 -> 1291 (frames before: 0), sideways 0px, player 308x548, focus after mount BODY
+1280px: row 666 -> 666 (frames before: 0), sideways 0px, player 325x578, focus after mount BODY
+
+# Not re-checked: playback. TikTok's item API answered 429 (rate_limited, 2009) to this machine,
+# with both this frame's permissions and a smaller set, so the frames showed TikTok's own 'Watch now' card.
+# The after-*.png pictures are from 2026-12-21, before the merge.

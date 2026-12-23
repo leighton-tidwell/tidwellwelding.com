@@ -98,3 +98,29 @@ test("TikTok row mounts lazily without breaking layout", async ({ page }) => {
   );
   expect(overflowPx).toBeLessThanOrEqual(1);
 });
+
+test("on a 320px phone the TikTok player gets the plate's width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/work", { timeout: 60_000 });
+  await page.locator("h2", { hasText: "watch the" }).scrollIntoViewIfNeeded();
+
+  const player = page.locator('.tt-wall iframe[src*="tiktok.com/player/"]');
+  await expect(player).toHaveCount(3, { timeout: 20_000 });
+
+  // The plate trims its side padding from 16px to 8px here. Padding set inline
+  // would beat that rule without any error, so measure what is left.
+  const gap = await player.first().evaluate((frame) => {
+    const plate = frame.closest(".tt-plate")?.getBoundingClientRect();
+    return frame.getBoundingClientRect().left - (plate?.left ?? 0);
+  });
+  expect(gap).toBeLessThanOrEqual(10);
+
+  const overflowPx = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflowPx).toBeLessThanOrEqual(1);
+});

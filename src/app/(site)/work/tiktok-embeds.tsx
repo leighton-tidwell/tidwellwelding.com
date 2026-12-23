@@ -41,19 +41,16 @@ const plateStyle: CSSProperties = {
   borderTop: "3px solid #c90314",
   clipPath:
     "polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)",
-  padding: "20px 16px 16px",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   gap: 10,
-  minHeight: 620,
 };
 
 // One box for the placeholder and the player, so nothing below the row moves
 // when the players mount.
 const tileStyle: CSSProperties = {
   maxWidth: 325,
-  minWidth: "min(288px, 100%)",
   width: "100%",
   aspectRatio: "9 / 16",
   background: "#050505",
@@ -94,12 +91,12 @@ export default function TikTokEmbeds() {
   return (
     <div ref={wallRef} className="tt-wall">
       {/* A column is at most as wide as the page, so the row never makes the
-          page scroll sideways. On screens narrower than the player's 288px
-          floor plus padding, the plate scrolls inside itself instead. */}
+          page scroll sideways. The plate's padding is here, not inline, so
+          narrow phones can trim it and give the player the room. */}
       <style>{`
         .tt-wall{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
-        .tt-plate{overflow-x:auto}
-        @media (max-width:359px){.tt-plate{padding-left:8px;padding-right:8px;align-items:flex-start}}
+        .tt-plate{padding:20px 16px 16px}
+        @media (max-width:359px){.tt-plate{padding:20px 8px 16px}}
       `}</style>
       {EMBEDS.map((e) => (
         <div key={e.id} className="tt-plate" style={plateStyle}>
