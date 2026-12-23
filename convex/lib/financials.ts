@@ -8,13 +8,14 @@ export function totalsFor(
   document: Pick<
     Doc<"invoices">,
     "lineItems" | "discountCents" | "taxRateBasisPoints"
-  > & { paymentsCents?: number },
+  > & { paymentsCents?: number; status?: string },
 ): InvoiceTotals {
   return computeInvoiceTotals({
     lines: document.lineItems,
     discountCents: document.discountCents,
     taxRateBasisPoints: document.taxRateBasisPoints,
     paymentsCents: document.paymentsCents ?? 0,
+    paid: document.status === "paid",
   });
 }
 

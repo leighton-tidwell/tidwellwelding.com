@@ -72,6 +72,17 @@ describe("the packing slip PDF", () => {
     }
   });
 
+  it("has no PO box for a person who gave none", async () => {
+    const { customerPo, ...rest } = SLIP;
+    const customer = { name: "Wade Ferris", individual: true };
+    const text = async (slip: PackingSlipPdfInput) =>
+      extractText(await renderPackingSlipPdf(slip));
+    expect(await text({ ...rest, customer })).not.toContain("CUSTOMER PO #");
+    expect(await text({ ...rest, customer, customerPo: "PO-77" })).toContain(
+      "PO-77",
+    );
+  });
+
   it("carries no money", async () => {
     const text = await extractText(await renderPackingSlipPdf(SLIP));
     expect(text).not.toMatch(/\$|BALANCE|TOTAL DUE/);

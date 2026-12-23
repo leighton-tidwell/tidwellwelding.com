@@ -4,16 +4,20 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type ReactNode,
+  useContext,
   useId,
   useState,
 } from "react";
 import Icon from "@/components/ds/icon";
+import { ReadOnlyField, ReadOnlyFields } from "./read-only";
 
 export type SelectOption = { value: string; label: string } | string;
 
 export type SelectProps = {
   label?: ReactNode;
   hint?: ReactNode;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   error?: ReactNode;
   required?: boolean;
   size?: "sm" | "md" | "lg";
@@ -34,6 +38,7 @@ export type SelectProps = {
 export default function Select({
   label,
   hint,
+  describedBy,
   error,
   required = false,
   size = "md",
@@ -51,6 +56,7 @@ export default function Select({
   const autoId = useId();
   const fieldId = id ?? autoId;
   const [focused, setFocused] = useState(false);
+  const readOnly = useContext(ReadOnlyFields);
 
   const controlClasses = [
     "tsws-control",
@@ -65,6 +71,14 @@ export default function Select({
   const normalized = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
+
+  if (readOnly) {
+    return (
+      <ReadOnlyField label={label} className={className}>
+        {normalized.find((option) => option.value === value)?.label}
+      </ReadOnlyField>
+    );
+  }
 
   return (
     <div
@@ -96,7 +110,12 @@ export default function Select({
           }
           aria-invalid={error ? true : undefined}
           aria-describedby={
-            error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined
+            [
+              error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : null,
+              describedBy,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}

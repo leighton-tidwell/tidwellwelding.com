@@ -58,6 +58,7 @@ describe("NotesField", () => {
     expect(
       screen.getByText(/Too long: 4 lines, and 2 print/),
     ).toBeInTheDocument();
+    expect(field).toBeInvalid();
 
     await user.type(field, "{Backspace}");
 
@@ -84,5 +85,18 @@ describe("NotesField", () => {
     await user.paste("one\ntwo\nthree");
 
     expect(field).toHaveValue("one\ntwo");
+  });
+
+  test("says so when text is refused, until something is accepted again", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={"W".repeat(24)} />);
+    const field = screen.getByLabelText("Notes");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    await user.type(field, "W");
+    expect(screen.getByRole("status")).toHaveTextContent(/^The note is full/);
+
+    await user.type(field, "{Backspace}");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });

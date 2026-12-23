@@ -62,3 +62,9 @@ tests/e2e/.admin-credentials.json
 # local stack logs (make dev / make logs)
 /.logs/
 /.screenshots/
+
+# database exports: they hold customer details and password hashes
+snapshot_*.zip
+/private-backups/
+/*export*.zip
+/backup*.zip

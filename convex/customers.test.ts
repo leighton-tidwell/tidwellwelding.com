@@ -164,15 +164,82 @@ describe("contacts at a company", () => {
     ]);
   });
 
+  test("changing who gets the invoices writes down who did it, once for each real change", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { token: developer } = await person(t, "developer");
+    const { id } = await carvell(t, token);
+    const priya = await addPerson(t, token, id, "Priya Shah");
+    const luis = await addPerson(t, token, id, "Luis Ortega");
+    const save = (
+      by: string,
+      contact: Id<"contacts">,
+      billing?: { on: boolean; was: Id<"contacts"> | null },
+    ) =>
+      t.mutation(api.customers.updateContact, {
+        token: by,
+        id: contact,
+        title: "Payables",
+        billing,
+      });
+    await save(token, priya, { on: true, was: null });
+    // None of these change who gets them: the same again, another box only,
+    // taking off somebody who has not got them, and a refused save.
+    await save(token, priya, { on: true, was: null });
+    await save(token, priya);
+    await save(token, luis, { on: false, was: luis });
+    await expect(save(token, luis, { on: true, was: null })).rejects.toThrow(
+      "Someone else has just changed who gets the invoices",
+    );
+    await save(developer, luis, { on: true, was: priya });
+    await save(token, luis, { on: false, was: luis });
+
+    const page = await t.query(api.customers.get, { token, id });
+    expect(
+      page?.history.map((h) => [h.purpose, h.from, h.to, h.changedBy]),
+    ).toEqual([
+      ["invoice", "Luis Ortega", null, "owner"],
+      ["invoice", "Priya Shah", "Luis Ortega", "developer"],
+      ["invoice", null, "Priya Shah", "owner"],
+      [null, null, "Dana Whitfield", "owner"],
+    ]);
+
+    // A new name is no change of who it was.
+    await t.mutation(api.customers.updateContact, {
+      token,
+      id: priya,
+      name: "Priya Rao",
+    });
+    const renamed = await t.query(api.customers.get, { token, id });
+    expect(renamed?.history[1]?.from).toBe("Priya Shah");
+    expect(renamed?.history[2]?.to).toBe("Priya Shah");
+    // One save that gives a new name and the invoices keeps the new name.
+    await t.mutation(api.customers.updateContact, {
+      token,
+      id: luis,
+      name: "Luis Vega",
+      billing: { on: true, was: null },
+    });
+    const both = await t.query(api.customers.get, { token, id });
+    expect(both?.history[0]?.to).toBe("Luis Vega");
+    // A row from before names were kept shows today's.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("contactHistory").collect())
+        await ctx.db.patch(row._id, { fromName: undefined, toName: undefined });
+    });
+    const old = await t.query(api.customers.get, { token, id });
+    expect(old?.history[2]?.from).toBe("Priya Rao");
+  });
+
   test("the billing contact gets the invoice and the job's contact gets the quote", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: billing,
+      id: billing,
+      billing: { on: true, was: null },
     });
     const jobId = await t.mutation(api.jobs.create, {
       token,
@@ -190,10 +257,10 @@ describe("contacts at a company", () => {
       (await t.query(api.invoices.get, { token, id: invoiceId }))?.sendTo;
     expect((await sendTo())?.contact).toBe("Priya Shah");
 
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: null,
+      id: billing,
+      billing: { on: false, was: billing },
     });
     expect((await sendTo())?.contact).toBe("Dana Whitfield");
   });
@@ -203,10 +270,10 @@ describe("contacts at a company", () => {
     const { token } = await person(t, "owner");
     const { id, primary } = await carvell(t, token);
     const billing = await addPerson(t, token, id, "Priya Shah");
-    await t.mutation(api.customers.setBillingContact, {
+    await t.mutation(api.customers.updateContact, {
       token,
-      customerId: id,
-      contactId: billing,
+      id: billing,
+      billing: { on: true, was: null },
     });
     const setActive = (contact: Id<"contacts">, active: boolean) =>
       t.mutation(api.customers.setContactActive, {
@@ -222,14 +289,20 @@ describe("contacts at a company", () => {
     );
     const third = await addPerson(t, token, id, "Luis Ortega");
     await setActive(third, false);
-    for (const role of [
-      api.customers.setPrimaryContact,
-      api.customers.setBillingContact,
-    ]) {
-      await expect(
-        t.mutation(role, { token, customerId: id, contactId: third }),
-      ).rejects.toThrow("Reactivate that contact first");
-    }
+    await expect(
+      t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId: third,
+      }),
+    ).rejects.toThrow("Reactivate that contact first");
+    await expect(
+      t.mutation(api.customers.updateContact, {
+        token,
+        id: third,
+        billing: { on: true, was: billing },
+      }),
+    ).rejects.toThrow("Someone else has just deactivated this contact");
   });
 
   test("a job contact who has left is not printed on the quote", async () => {
@@ -271,14 +344,13 @@ describe("contacts at a company", () => {
     const page = await t.query(api.customers.get, { token, id: other });
     const contactId = page?.contacts[0]?._id;
     if (!contactId) throw new Error("no contact");
-    for (const role of [
-      api.customers.setPrimaryContact,
-      api.customers.setBillingContact,
-    ]) {
-      await expect(
-        t.mutation(role, { token, customerId: id, contactId }),
-      ).rejects.toThrow("belongs to another customer");
-    }
+    await expect(
+      t.mutation(api.customers.setPrimaryContact, {
+        token,
+        customerId: id,
+        contactId,
+      }),
+    ).rejects.toThrow("belongs to another customer");
   });
 });
 
@@ -360,11 +432,6 @@ describe("who may see a customer", () => {
         customerId: id,
         contactId: primary,
       }),
-      t.mutation(api.customers.setBillingContact, {
-        token,
-        customerId: id,
-        contactId: primary,
-      }),
     ];
     for (const attempt of refused) {
       await expect(attempt).rejects.toMatchObject({
@@ -373,7 +440,7 @@ describe("who may see a customer", () => {
     }
   });
 
-  test("a voided invoice is listed but not counted as billed", async () => {
+  test("a voided invoice is neither listed nor counted as billed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
@@ -403,7 +470,7 @@ describe("who may see a customer", () => {
       });
     }
     const page = await t.query(api.customers.get, { token, id });
-    expect(page?.invoices).toHaveLength(2);
+    expect(page?.invoices).toHaveLength(1);
     expect(page?.billedCents).toBe(100000);
   });
 });

@@ -7,7 +7,10 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
+import { isLive } from "./lib/archive";
+import { assertSeen, keysOf } from "./lib/boxes";
 import {
+  changeOf,
   customerName,
   insertContact,
   insertCustomer,
@@ -54,8 +57,8 @@ async function loadActiveContact(
 /**
  * The customer's quotes, invoices and what they were billed, or nulls for a
  * caller without financials.read: hidden, not empty, so no amount, total or
- * number leaves the server for them. Voided invoices are listed but never
- * counted.
+ * number leaves the server for them. Voided invoices and archived records are
+ * neither listed nor counted.
  */
 async function moneyFor(
   ctx: QueryCtx,
@@ -71,14 +74,16 @@ async function moneyFor(
       .withIndex("by_customer", (q) => q.eq("customerId", customerId))
       .order("desc")
       .collect()
-  ).map((quote) => ({
-    _id: quote._id,
-    number: quote.number,
-    status: quote.status,
-    issuedAt: quote.issuedAt,
-    validUntil: quote.validUntil,
-    amounts: amountsFor(access, quote),
-  }));
+  )
+    .filter(isLive)
+    .map((quote) => ({
+      _id: quote._id,
+      number: quote.number,
+      status: quote.status,
+      issuedAt: quote.issuedAt,
+      validUntil: quote.validUntil,
+      amounts: amountsFor(access, quote),
+    }));
   let billedCents = 0;
   const invoices = [];
   for (const invoice of await ctx.db
@@ -86,8 +91,9 @@ async function moneyFor(
     .withIndex("by_customer", (q) => q.eq("customerId", customerId))
     .order("desc")
     .collect()) {
+    if (!isLive(invoice)) continue;
     const amounts = amountsFor(access, invoice);
-    if (amounts && invoice.status !== "void") billedCents += amounts.totalCents;
+    if (amounts) billedCents += amounts.totalCents;
     invoices.push({
       _id: invoice._id,
       number: invoice.number,
@@ -119,19 +125,24 @@ async function workFor(
     .withIndex("by_customer", (q) => q.eq("customerId", customerId))
     .order("desc")
     .collect();
+  const packingSlips = [];
+  for (const slip of slips.filter(isLive)) {
+    const invoice = slip.invoiceId ? await ctx.db.get(slip.invoiceId) : null;
+    packingSlips.push({
+      _id: slip._id,
+      number: slip.number,
+      shippedAt: slip.shippedAt,
+      invoiced: invoice !== null && isLive(invoice),
+    });
+  }
   return {
-    jobs: jobs.map((job) => ({
+    jobs: jobs.filter(isLive).map((job) => ({
       _id: job._id,
       number: job.number,
       title: job.title,
       status: job.status,
     })),
-    packingSlips: slips.map((slip) => ({
-      _id: slip._id,
-      number: slip.number,
-      shippedAt: slip.shippedAt,
-      invoiced: slip.invoiceId !== undefined,
-    })),
+    packingSlips,
   };
 }
 
@@ -181,10 +192,11 @@ export const activeContacts = query({
 
 /** Everything the customer page shows, in one read. */
 export const get = query({
-  args: { token: v.string(), id: v.id("customers") },
+  args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAccess(ctx, args.token, "businesses.read");
-    const customer = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("customers", args.id);
+    const customer = id && (await ctx.db.get(id));
     if (!customer) return null;
 
     const contacts = await ctx.db
@@ -205,14 +217,15 @@ export const get = query({
       history.push({
         _id: row._id,
         subjectType: row.subjectType,
+        purpose: row.purpose ?? null,
         // Only for those who may open every job, like the job list below.
         jobNumber:
           row.jobId && access.permissions.has("jobs.read.all")
             ? ((await ctx.db.get(row.jobId))?.number ?? null)
             : null,
         changedAt: row.changedAt,
-        from: nameOf(row.fromContactId),
-        to: nameOf(row.toContactId),
+        from: row.fromName ?? nameOf(row.fromContactId),
+        to: row.toName ?? nameOf(row.toContactId),
         changedBy: by ? shownName(by) : null,
       });
     }
@@ -273,20 +286,27 @@ export const create = mutation({
   },
 });
 
+const customerBoxes = {
+  name: v.optional(v.string()),
+  address: v.optional(v.string()),
+  email: v.optional(v.string()),
+  phone: v.optional(v.string()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("customers"),
-    name: v.optional(v.string()),
-    address: v.optional(v.string()),
-    email: v.optional(v.string()),
-    phone: v.optional(v.string()),
-    notes: v.optional(v.string()),
+    ...customerBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(customerBoxes)),
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
   },
-  handler: async (ctx, { token, id, ...fields }) => {
+  handler: async (ctx, { token, id, were, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
-    await loadCustomer(ctx, id);
+    const customer = await loadCustomer(ctx, id);
+    assertSeen(keysOf(customerBoxes), customer, fields, were);
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
@@ -322,16 +342,65 @@ export const addContact = mutation({
   },
 });
 
+/** Sends the customer's invoices to this person, or to the job's contact again.
+ * Somebody else may have picked another person meanwhile. Taking this one off
+ * leaves that alone, and putting this one on is refused until it was seen. */
+async function setBilling(
+  ctx: MutationCtx,
+  contact: Doc<"contacts">,
+  { on, was }: { on: boolean; was: Id<"contacts"> | null },
+  changedBy: Id<"adminUsers">,
+) {
+  const customer = await loadCustomer(ctx, contact.customerId);
+  const now = customer.billingContactId ?? null;
+  if (on === (now === contact._id)) return;
+  if (on) {
+    if (!contact.active) {
+      throw new ConvexError(
+        "Not saved. Someone else has just deactivated this contact, so they can't be sent invoices.",
+      );
+    }
+    if (now !== was) {
+      throw new ConvexError(
+        "Not saved. Someone else has just changed who gets the invoices. Check that, then save again.",
+      );
+    }
+  }
+  const changedAt = Date.now();
+  const billingContactId = on ? contact._id : undefined;
+  await ctx.db.insert("contactHistory", {
+    subjectType: "customer",
+    purpose: "invoice",
+    customerId: customer._id,
+    ...(await changeOf(ctx, customer.billingContactId, billingContactId)),
+    changedBy,
+    changedAt,
+  });
+  await ctx.db.patch(customer._id, { billingContactId, updatedAt: changedAt });
+}
+
+const contactBoxes = { ...contactFields, name: v.optional(v.string()) };
+
 export const updateContact = mutation({
   args: {
     token: v.string(),
     id: v.id("contacts"),
-    ...contactFields,
-    name: v.optional(v.string()),
+    ...contactBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(contactBoxes)),
+    /** Whether the invoices go to this person, when that was changed. `was` is
+     * who the page showed them going to. */
+    billing: v.optional(
+      v.object({
+        on: v.boolean(),
+        was: v.union(v.id("contacts"), v.null()),
+      }),
+    ),
   },
-  handler: async (ctx, { token, id, ...fields }) => {
-    await requireAccess(ctx, token, "businesses.write");
-    await loadContact(ctx, id);
+  handler: async (ctx, { token, id, were, billing, ...fields }) => {
+    const { user } = await requireAccess(ctx, token, "businesses.write");
+    const contact = await loadContact(ctx, id);
+    assertSeen(keysOf(contactBoxes), contact, fields, were);
     const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "contact name");
@@ -339,6 +408,8 @@ export const updateContact = mutation({
       if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
     }
     await ctx.db.patch(id, patch);
+    // After it, so the history gets the name this save gives them.
+    if (billing) await setBilling(ctx, contact, billing, user._id);
   },
 });
 
@@ -376,24 +447,5 @@ export const setPrimaryContact = mutation({
     const customer = await loadCustomer(ctx, customerId);
     const contact = await loadActiveContact(ctx, customerId, contactId);
     await setPrimary(ctx, customer, contact._id, user._id);
-  },
-});
-
-/** Who the customer's invoices go to. Null sends them to the job's contact
- * again. */
-export const setBillingContact = mutation({
-  args: {
-    token: v.string(),
-    customerId: v.id("customers"),
-    contactId: v.union(v.id("contacts"), v.null()),
-  },
-  handler: async (ctx, { token, customerId, contactId }) => {
-    await requireAccess(ctx, token, "businesses.write");
-    await loadCustomer(ctx, customerId);
-    if (contactId) await loadActiveContact(ctx, customerId, contactId);
-    await ctx.db.patch(customerId, {
-      billingContactId: contactId ?? undefined,
-      updatedAt: Date.now(),
-    });
   },
 });

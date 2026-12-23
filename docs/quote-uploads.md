@@ -24,7 +24,18 @@ push is ten clips at the cap, and `uploads.generateUploadUrl` is rate limited
 per session and globally in front of it.
 
 A submission that fails any check deletes every file it uploaded, so a
-rejected or retried attempt leaves nothing in storage (issue #21).
+rejected or retried attempt leaves nothing in storage (issue #21). The file ids
+come from the visitor's browser, so a file that any record already holds is
+never deleted this way, and a request that names one is refused. A visitor
+who uploads files and never sends the form leaves them behind, so a daily job
+(`convex/crons.ts`) deletes every stored file from the last eight days that is
+over a day old and that no record points at. `uploads:deleteAbandoned` with
+`{"after": 0}` goes through every file there is. A table that starts to hold files must be added to
+`filesInUse` in `convex/uploads.ts`, or that job and the quote form can delete them.
+
+The form keeps its answers while the visitor looks at another page of the site,
+in memory only (`answers.ts`): a reload or a closed tab forgets them, and so
+does sending the request.
 
 ## Why the videos are not compressed in the browser
 

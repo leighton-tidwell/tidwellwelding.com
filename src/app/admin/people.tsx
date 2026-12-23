@@ -2,18 +2,20 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { dayOf, dayProblem } from "../../../convex/lib/dates";
+import { isEmail } from "../../../convex/emailTemplates";
+import { dayOf, dayProblem, dayTimeToInstant } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
 import {
   assignableRoles,
   NO_ROLE_LABEL,
   neverGranted,
   outranks,
+  PERMISSION_LABELS,
   type Permission,
   ROLE_LABELS,
   type Role,
@@ -21,7 +23,11 @@ import {
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import { focusScreenHeading } from "./focus";
+import { ScreenLink } from "./links";
 import {
+  Dotted,
+  Email,
   EmptyState,
   LoadingState,
   monogram,
@@ -30,7 +36,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { mayLeave, useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -46,23 +52,36 @@ export type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 type Person = FunctionReturnType<typeof api.people.list>[number];
 type Actor = { role: Role; permissions: Set<Permission> };
 
-/** Runs an async call, keeping its error for display. True when it worked. */
+/** Runs an async call, one at a time, keeping what came of it for display.
+ * True when it worked. A second press lands before React has drawn the button
+ * as busy, so a ref is what stops it. */
 function useRun() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const run = async <T,>(
     fn: () => Promise<T>,
-    done?: string | ((result: T) => string),
+    done: string | ((result: T) => string),
+    doing = "Saving…",
+    failed?: string,
   ) => {
+    if (running.current) return false;
+    running.current = true;
+    setBusy(true);
     setError("");
-    setNote("");
+    setNote(doing);
     try {
       const result = await fn();
-      if (done) setNote(typeof done === "string" ? done : done(result));
+      setNote(typeof done === "string" ? done : done(result));
       return true;
     } catch (err) {
-      setError(failureText(err));
+      setNote("");
+      setError(failureText(err, failed));
       return false;
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   };
   const feedback = (
@@ -72,20 +91,35 @@ function useRun() {
           {error}
         </p>
       ) : null}
-      {note ? (
-        <p className="admin-note" role="status">
-          {note}
-        </p>
-      ) : null}
+      {/* Always here, so a screen reader hears what appears in it. */}
+      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+        {note}
+      </p>
     </>
   );
-  return { run, feedback, clear: () => setNote("") };
+  return {
+    run,
+    busy,
+    error,
+    note,
+    feedback,
+    clear: () => {
+      setNote("");
+      setError("");
+    },
+  };
 }
 
 const emailed = (r: { emailed: boolean }, what: string) =>
   r.emailed ? `${what} emailed.` : `${what} created, but email is not set up.`;
 
-const displayName = (person: Person) => person.name ?? person.email;
+/** Their name, or their role until one is added. The email always stands beside
+ * or under it, so two unnamed people can be told apart. */
+const displayName = (person: Person) => person.name ?? unnamed(person.role);
+
+/** Runs its form's checks on Save, one message per box. */
+const boxError = (gate: { attempt: number }, problem: string | null) =>
+  gate.attempt > 0 ? (problem ?? undefined) : undefined;
 
 /** "Dec 21, 2026, 3:04 PM", in the shop's time zone like every other date. */
 function formatMoment(ms: number): string {
@@ -99,11 +133,29 @@ function formatMoment(ms: number): string {
   }).format(ms);
 }
 
-export default function People({ token, me }: { token: string; me: Me }) {
+export default function People({
+  token,
+  me,
+  openId,
+  onOpen,
+  onGone,
+}: {
+  token: string;
+  me: Me;
+  /** Whose page is open. Without one, or when they are gone, it is the list. */
+  openId?: Id<"adminUsers">;
+  /** Opens someone's page, or the list again. Asks first about lost edits. */
+  onOpen: (id?: Id<"adminUsers">) => void;
+  /** `openId` is nobody on the list, so the address must not keep it. */
+  onGone: () => void;
+}) {
   const people = useQuery(api.people.list, { token });
-  const [openId, setOpenId] = useState<Id<"adminUsers"> | null>(null);
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
+  const gone = people !== undefined && openId !== undefined && !open;
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
 
   if (open && people) {
     return (
@@ -114,9 +166,7 @@ export default function People({ token, me }: { token: string; me: Me }) {
         actor={actor}
         person={open}
         people={people}
-        onBack={() => {
-          if (mayLeave()) setOpenId(null);
-        }}
+        onBack={() => onOpen()}
       />
     );
   }
@@ -153,10 +203,6 @@ export default function People({ token, me }: { token: string; me: Me }) {
       ) : null}
 
       <div className={canInvite ? "adm-split adm-split--list" : "adm-stack"}>
-        {canInvite ? (
-          <InviteCard token={token} actor={actor} people={people ?? []} />
-        ) : null}
-
         <div className={canInvite ? "adm-split__main" : undefined}>
           {people === undefined ? (
             <LoadingState />
@@ -167,11 +213,11 @@ export default function People({ token, me }: { token: string; me: Me }) {
           ) : (
             <div className="admin-list admin-list--people">
               {people.map((person) => (
-                <button
+                <ScreenLink
                   key={person.id}
-                  type="button"
+                  to={{ name: "people", id: person.id }}
                   className="admin-row"
-                  onClick={() => setOpenId(person.id)}
+                  onOpen={() => onOpen(person.id)}
                 >
                   <span className="admin-row__avatar" aria-hidden="true">
                     {monogram(displayName(person))}
@@ -181,7 +227,12 @@ export default function People({ token, me }: { token: string; me: Me }) {
                       {displayName(person)}
                     </span>
                     <span className="admin-row__meta">
-                      {[person.title, person.email].filter(Boolean).join(" · ")}
+                      <Dotted
+                        parts={[
+                          person.title,
+                          <Email key="email" address={person.email} />,
+                        ]}
+                      />
                     </span>
                   </span>
                   <span className="admin-row__marks">
@@ -191,11 +242,15 @@ export default function People({ token, me }: { token: string; me: Me }) {
                     ) : null}
                   </span>
                   <Icon name="chevron-right" className="admin-row__chev" />
-                </button>
+                </ScreenLink>
               ))}
             </div>
           )}
         </div>
+
+        {canInvite ? (
+          <InviteCard token={token} actor={actor} people={people ?? []} />
+        ) : null}
       </div>
     </>
   );
@@ -216,9 +271,21 @@ function supervisorOptions(people: Person[], except?: Id<"adminUsers">) {
     { value: "", label: "No supervisor" },
     ...people
       .filter((p) => p.status !== "deactivated" && p.id !== except)
-      .map((p) => ({ value: p.id, label: displayName(p) })),
+      .map((p) => ({
+        value: p.id,
+        // The email tells apart two people with the same name.
+        label: `${displayName(p)} (${p.email})`,
+      })),
   ];
 }
+
+const NO_INVITE = {
+  name: "",
+  email: "",
+  title: "",
+  role: "employee",
+  supervisorId: "",
+};
 
 function InviteCard({
   token,
@@ -230,20 +297,62 @@ function InviteCard({
   people: Person[];
 }) {
   const invite = useAction(api.people.invite);
-  const { run, feedback } = useRun();
-  const blank = { name: "", email: "", title: "", role: "employee" };
-  const [form, setForm] = useState(blank);
-  const [supervisorId, setSupervisorId] = useState("");
+  const { run, busy, feedback, clear } = useRun();
+  const gate = useDateGate();
+  const [form, setForm] = useState(NO_INVITE);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(form, NO_INVITE),
+  });
   const roles = actor.permissions.has("roles.assign")
     ? assignableRoles(actor)
     : (["employee"] as Role[]);
-  const set = (key: keyof typeof blank) => (value: string) =>
+  const set = (key: keyof typeof form) => (value: string) => {
+    if (!busy) clear();
+    markEdited();
     setForm((f) => ({ ...f, [key]: value }));
+  };
+  const nameProblem = form.name.trim() ? null : "Enter their name.";
+  const emailProblem = isEmail(form.email.trim())
+    ? null
+    : "Enter a valid email address.";
+
+  const send = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const ready = gate.ready([
+      { id: "invite-name", problem: nameProblem },
+      { id: "invite-email", problem: emailProblem },
+    ]);
+    if (!ready) return;
+    const { supervisorId, title, ...who } = form;
+    const sent = await sendEdits(() =>
+      run(
+        () =>
+          invite({
+            token,
+            ...who,
+            title: title || undefined,
+            role: form.role as Role,
+            supervisorId: (supervisorId || undefined) as
+              | Id<"adminUsers">
+              | undefined,
+          }),
+        (r) => emailed(r, "Invite"),
+        "Sending…",
+      ),
+    );
+    if (!sent) return;
+    gate.reset();
+    // Unless the next person was typed meanwhile.
+    setForm((now) => (now === form ? NO_INVITE : now));
+  };
 
   return (
-    <section
+    <form
       className="admin-card adm-split__side"
       aria-labelledby="invite-person"
+      noValidate
+      onSubmit={send}
     >
       <h2 className="admin-card__title" id="invite-person">
         Invite someone
@@ -252,9 +361,19 @@ function InviteCard({
         They get an email with a link to set their password. It lasts 72 hours.
       </p>
       <div className="admin-grid-2">
-        <Input label="Name" value={form.name} onChange={set("name")} />
         <Input
+          id="invite-name"
+          label="Name"
+          required
+          value={form.name}
+          onChange={set("name")}
+          error={boxError(gate, nameProblem)}
+        />
+        <Input
+          id="invite-email"
           label="Email"
+          required
+          error={boxError(gate, emailProblem)}
           value={form.email}
           onChange={set("email")}
           inputMode="email"
@@ -269,49 +388,29 @@ function InviteCard({
         <Select
           label="Supervisor"
           options={supervisorOptions(people)}
-          value={supervisorId}
-          onChange={setSupervisorId}
+          value={form.supervisorId}
+          onChange={set("supervisorId")}
         />
       </div>
       <div className="admin-actions">
-        <Button
-          block
-          onClick={() =>
-            run(
-              async () => {
-                const r = await invite({
-                  token,
-                  name: form.name,
-                  email: form.email,
-                  title: form.title || undefined,
-                  role: form.role as Role,
-                  supervisorId: (supervisorId || undefined) as
-                    | Id<"adminUsers">
-                    | undefined,
-                });
-                setForm(blank);
-                setSupervisorId("");
-                return r;
-              },
-              (r) => emailed(r, "Invite"),
-            )
-          }
-        >
+        <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Send invite
         </Button>
       </div>
       {feedback}
-    </section>
+    </form>
   );
 }
 
 /** Also on your own account: the first accounts were made without a name. */
 function NameCard({ token, person }: { token: string; person: Person }) {
   const setName = useMutation(api.people.setName);
-  const { run, feedback, clear } = useRun();
-  const { markEdited, startSave } = useUnsavedChanges();
+  const { run, busy, error, note, clear } = useRun();
   const gate = useDateGate();
   const [name, setText] = useState(person.name ?? "");
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: name.trim() === (person.name ?? "").trim(),
+  });
   const problem = name.trim() ? null : "Enter a name.";
   return (
     <section className="admin-card" aria-labelledby="person-name">
@@ -325,14 +424,18 @@ function NameCard({ token, person }: { token: string; person: Person }) {
         noValidate
         onSubmit={async (event) => {
           event.preventDefault();
-          if (!gate.ready([{ id: "full-name", problem }])) return;
-          const finishSave = startSave();
-          const saved = await run(
-            () => setName({ token, userId: person.id, name }),
-            "Name saved.",
+          if (busy || !gate.ready([{ id: "full-name", problem }])) return;
+          const saved = await sendEdits(() =>
+            run(
+              () => setName({ token, userId: person.id, name }),
+              "Name saved.",
+            ),
           );
-          if (!saved) return;
-          finishSave();
+          if (!saved) {
+            // Why it was refused is under the box, so that is where to be.
+            document.getElementById("full-name")?.focus();
+            return;
+          }
           // As it was stored, unless more was typed meanwhile.
           setText((now) => (now === name ? name.trim() : now));
         }}
@@ -344,7 +447,7 @@ function NameCard({ token, person }: { token: string; person: Person }) {
           value={name}
           onChange={(next) => {
             markEdited();
-            clear();
+            if (!busy) clear();
             setText(next);
           }}
           hint={
@@ -352,18 +455,116 @@ function NameCard({ token, person }: { token: string; person: Person }) {
               ? undefined
               : `No name yet. Others see “${unnamed(person.role)}” until you add one.`
           }
-          error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+          error={boxError(gate, problem) ?? (error || undefined)}
         />
         <div className="admin-actions">
-          <Button type="submit" variant="secondary">
+          <Button type="submit" variant="secondary" ariaBusy={busy}>
             Save name
           </Button>
         </div>
-        {feedback}
+        <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+          {note}
+        </p>
       </form>
     </section>
   );
 }
+
+/** A choice that takes effect on its own button. Saving it as it is picked
+ * would change someone's access while a keyboard steps through the list. */
+function PickAndSave({
+  label,
+  options,
+  placeholder,
+  value,
+  button,
+  hint,
+  save,
+  done,
+  onSaved,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  placeholder?: string;
+  value: string;
+  button: string;
+  /** Shown while the pick is not saved. */
+  hint: string;
+  save: (value: string) => Promise<unknown>;
+  done: string;
+  /** Also runs when the save took this choice off the screen. */
+  onSaved?: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: picked === null,
+  });
+  const { run, busy, error, note, clear } = useRun();
+  const [asked, setAsked] = useState(false);
+  const next = picked ?? value;
+  return (
+    <div className="adm-stack adm-pick">
+      <Select
+        label={label}
+        options={options}
+        placeholder={placeholder}
+        value={next}
+        onChange={(to) => {
+          if (!busy) clear();
+          setAsked(false);
+          // While a save runs, the stored value is about to change, so a pick
+          // of the old one is a new choice and not a way back.
+          setPicked(to === value && !busy ? null : to);
+          markEdited();
+        }}
+        hint={next === value ? undefined : hint}
+        error={
+          asked && next === value
+            ? `Pick a different ${label.toLowerCase()} first.`
+            : undefined
+        }
+      />
+      <div className="admin-actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          ariaBusy={busy}
+          onClick={async () => {
+            if (busy) return;
+            if (next === value) {
+              setAsked(true);
+              return;
+            }
+            const failed = `The ${label.toLowerCase()} was not changed. Try again.`;
+            const saved = await sendEdits(() =>
+              run(() => save(next), done, undefined, failed),
+            );
+            if (!saved) {
+              // The old one, picked meanwhile, is still what is stored.
+              setPicked((now) => (now === value ? null : now));
+              return;
+            }
+            // Unless another one was picked meanwhile.
+            setPicked((now) => (now === next ? null : now));
+            onSaved?.();
+          }}
+        >
+          {button}
+        </Button>
+      </div>
+      {error ? (
+        <p className="admin-gate__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+        {note}
+      </p>
+    </div>
+  );
+}
+
+const ROLE_CHANGED = "Role changed. They have been signed out.";
 
 function PersonDetail({
   token,
@@ -384,35 +585,14 @@ function PersonDetail({
   const setActive = useMutation(api.people.setActive);
   const setRole = useMutation(api.people.setRole);
   const setSupervisor = useMutation(api.people.setSupervisor);
-  const setOverride = useMutation(api.people.setOverride);
   const removeOverride = useMutation(api.people.removeOverride);
-  const { run, feedback } = useRun();
-  const [rule, setRule] = useState({
-    permission: "",
-    effect: "grant",
-    reason: "",
-    expires: "",
-  });
-  // A picked permission that the new effect cannot use, so it was cleared.
-  const [cleared, setCleared] = useState("");
-  // Read once per mount: "today" only has to be right to the day.
-  const [today] = useState(() => dayOf(Date.now()));
-  const dates = useDateGate();
-  // An override that expires has to outlast today; empty means it never does.
-  const expiresProblem = dayProblem(rule.expires, {
-    notBefore: {
-      day: today,
-      message:
-        "An override cannot expire in the past. Pick today or a later date.",
-    },
-  });
+  const { run, busy, feedback } = useRun();
+  const removal = useRun();
+  const overridesHeading = useRef<HTMLHeadingElement>(null);
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
   const roles = assignableRoles(actor);
-  // Some permissions a role may never be granted. They can still be denied.
-  const allowed = (effect: string, p: string) =>
-    effect !== "grant" || !neverGranted(person.role, p as Permission);
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canRename = can("users.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
@@ -424,6 +604,16 @@ function PersonDetail({
   const canDeactivate = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
 
+  // Given your own rank, they are no longer below you, so the choice that said
+  // so and had the focus goes away. It is said, and the focus kept, up here.
+  const [roleSaved, setRoleSaved] = useState(false);
+  const outOfReach = roleSaved && !canChangeRole;
+  useEffect(() => {
+    if (outOfReach && document.activeElement === document.body) {
+      focusScreenHeading();
+    }
+  }, [outOfReach]);
+
   const linkNote =
     person.status === "invited"
       ? person.linkExpiresAt
@@ -434,20 +624,31 @@ function PersonDetail({
   return (
     <>
       <PageHeader
-        back={{ label: "All people", onClick: onBack }}
+        back={{ label: "All people", to: { name: "people" }, onOpen: onBack }}
         title={displayName(person)}
         meta={person.title}
       />
 
+      <p className={outOfReach ? "admin-note" : "admin-sr-only"} role="status">
+        {outOfReach ? ROLE_CHANGED : ""}
+      </p>
+
       <TitleBlock
         label="Account particulars"
         cells={[
-          { label: "Email", value: person.email, wide: true },
+          {
+            label: "Email",
+            value: <Email address={person.email} />,
+            wide: true,
+          },
           { label: "Role", value: <RoleTag role={person.role} /> },
           { label: "Status", value: <StatusMark status={person.status} /> },
           {
             label: "Supervisor",
-            value: supervisor ? displayName(supervisor) : "None",
+            value: supervisor
+              ? (supervisor.name ??
+                `${displayName(supervisor)} (${supervisor.email})`)
+              : "None",
           },
           { label: "Overrides", value: person.overrides.length },
         ]}
@@ -463,7 +664,7 @@ function PersonDetail({
               </h2>
               <div className="admin-grid-2">
                 {canChangeRole ? (
-                  <Select
+                  <PickAndSave
                     label="Role"
                     placeholder={NO_ROLE_LABEL}
                     options={roles.map((r) => ({
@@ -471,36 +672,30 @@ function PersonDetail({
                       label: ROLE_LABELS[r],
                     }))}
                     value={person.role ?? ""}
-                    onChange={(role) =>
-                      run(
-                        () =>
-                          setRole({
-                            token,
-                            userId: person.id,
-                            role: role as Role,
-                          }),
-                        "Role changed. They have been signed out.",
-                      )
+                    button="Change role"
+                    hint="Not changed yet. Changing it signs them out."
+                    save={(role) =>
+                      setRole({ token, userId: person.id, role: role as Role })
                     }
+                    done={ROLE_CHANGED}
+                    onSaved={() => setRoleSaved(true)}
                   />
                 ) : null}
                 {canSupervise ? (
-                  <Select
+                  <PickAndSave
                     label="Supervisor"
                     options={supervisorOptions(people, person.id)}
                     value={person.supervisorId ?? ""}
-                    onChange={(id) =>
-                      run(
-                        () =>
-                          setSupervisor({
-                            token,
-                            userId: person.id,
-                            supervisorId: (id ||
-                              null) as Id<"adminUsers"> | null,
-                          }),
-                        "Supervisor saved.",
-                      )
+                    button="Change supervisor"
+                    hint="Not changed yet. Press Change supervisor."
+                    save={(id) =>
+                      setSupervisor({
+                        token,
+                        userId: person.id,
+                        supervisorId: (id || null) as Id<"adminUsers"> | null,
+                      })
                     }
+                    done="Supervisor saved."
                   />
                 ) : null}
               </div>
@@ -508,7 +703,12 @@ function PersonDetail({
           ) : null}
 
           <section className="admin-card" aria-labelledby="person-overrides">
-            <h2 className="admin-card__title" id="person-overrides">
+            <h2
+              className="admin-card__title adm-focus-start"
+              id="person-overrides"
+              ref={overridesHeading}
+              tabIndex={-1}
+            >
               Overrides
             </h2>
             {person.overrides.length === 0 ? (
@@ -520,8 +720,8 @@ function PersonDetail({
                 {person.overrides.map((o) => (
                   <div key={o.id} className="admin-row">
                     <span className="admin-row__main">
-                      <span className="admin-row__title adm-permission">
-                        {o.permission}
+                      <span className="admin-row__title">
+                        {PERMISSION_LABELS[o.permission]}
                       </span>
                       <span className="admin-row__meta">
                         {[
@@ -537,9 +737,17 @@ function PersonDetail({
                       <Button
                         variant="quiet"
                         size="sm"
-                        onClick={() =>
-                          run(() => removeOverride({ token, overrideId: o.id }))
-                        }
+                        ariaLabel={`Remove “${PERMISSION_LABELS[o.permission]}”`}
+                        ariaBusy={removal.busy}
+                        onClick={async () => {
+                          const removed = await removal.run(
+                            () => removeOverride({ token, overrideId: o.id }),
+                            `Override “${PERMISSION_LABELS[o.permission]}” removed.`,
+                            "Removing…",
+                          );
+                          // Its button goes with the row.
+                          if (removed) overridesHeading.current?.focus();
+                        }}
                       >
                         Remove
                       </Button>
@@ -549,93 +757,10 @@ function PersonDetail({
               </div>
             )}
 
+            {removal.feedback}
+
             {canOverride ? (
-              <>
-                <div className="admin-grid-2">
-                  <Select
-                    label="Permission"
-                    placeholder="Pick a permission"
-                    options={me.permissions.filter((p) =>
-                      allowed(rule.effect, p),
-                    )}
-                    value={rule.permission}
-                    onChange={(permission) => {
-                      setCleared("");
-                      setRule((r) => ({ ...r, permission }));
-                    }}
-                  />
-                  <Select
-                    label="Effect"
-                    options={[
-                      { value: "grant", label: "Grant" },
-                      { value: "deny", label: "Deny" },
-                    ]}
-                    value={rule.effect}
-                    onChange={(effect) => {
-                      const keep = allowed(effect, rule.permission);
-                      setCleared(keep ? "" : rule.permission);
-                      setRule((r) => ({
-                        ...r,
-                        effect,
-                        permission: keep ? r.permission : "",
-                      }));
-                    }}
-                  />
-                  <Input
-                    label="Reason"
-                    value={rule.reason}
-                    onChange={(reason) => setRule((r) => ({ ...r, reason }))}
-                  />
-                  <DateField
-                    id="override-expires"
-                    label="Expires (optional)"
-                    value={rule.expires}
-                    onChange={(expires) => setRule((r) => ({ ...r, expires }))}
-                    min={today}
-                    problem={expiresProblem}
-                    reveal={dates.attempt}
-                  />
-                </div>
-                <p
-                  className={cleared ? "admin-note" : "admin-sr-only"}
-                  role="status"
-                >
-                  {cleared
-                    ? `${cleared} can only be denied to this account, so it was cleared. Pick another permission.`
-                    : ""}
-                </p>
-                <div className="admin-actions">
-                  <Button
-                    disabled={!rule.permission}
-                    onClick={() => {
-                      const ready = dates.ready([
-                        { id: "override-expires", problem: expiresProblem },
-                      ]);
-                      if (!ready) return;
-                      return run(async () => {
-                        await setOverride({
-                          token,
-                          userId: person.id,
-                          permission: rule.permission as Permission,
-                          effect: rule.effect as "grant" | "deny",
-                          reason: rule.reason,
-                          expiresAt: rule.expires
-                            ? new Date(`${rule.expires}T23:59:59`).getTime()
-                            : undefined,
-                        });
-                        setRule({
-                          permission: "",
-                          effect: "grant",
-                          reason: "",
-                          expires: "",
-                        });
-                      }, "Override saved.");
-                    }}
-                  >
-                    Save override
-                  </Button>
-                </div>
-              </>
+              <OverrideForm token={token} me={me} person={person} />
             ) : null}
           </section>
         </div>
@@ -652,6 +777,7 @@ function PersonDetail({
                 <Button
                   variant="secondary"
                   block
+                  ariaBusy={busy}
                   onClick={() =>
                     run(
                       () => sendLink({ token, userId: person.id }),
@@ -662,6 +788,7 @@ function PersonDetail({
                             ? "New invite"
                             : "Reset link",
                         ),
+                      "Sending…",
                     )
                   }
                 >
@@ -675,13 +802,18 @@ function PersonDetail({
                 <Button
                   variant="secondary"
                   block
+                  ariaBusy={busy}
                   onClick={() =>
-                    run(() =>
-                      setActive({
-                        token,
-                        userId: person.id,
-                        active: person.status === "deactivated",
-                      }),
+                    run(
+                      () =>
+                        setActive({
+                          token,
+                          userId: person.id,
+                          active: person.status === "deactivated",
+                        }),
+                      person.status === "deactivated"
+                        ? "Account reactivated."
+                        : "Account deactivated.",
                     )
                   }
                 >
@@ -696,5 +828,150 @@ function PersonDetail({
         </aside>
       </div>
     </>
+  );
+}
+
+const NO_RULE = { permission: "", effect: "grant", reason: "", expires: "" };
+
+/** Gives or takes one permission, whatever the person's role says. */
+function OverrideForm({
+  token,
+  me,
+  person,
+}: {
+  token: string;
+  me: Me;
+  person: Person;
+}) {
+  const setOverride = useMutation(api.people.setOverride);
+  const { run, busy, feedback, clear } = useRun();
+  const gate = useDateGate();
+  const [rule, setRule] = useState(NO_RULE);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: sameForm(rule, NO_RULE),
+  });
+  // A picked permission that the new effect cannot use, so it was cleared.
+  const [cleared, setCleared] = useState<Permission | null>(null);
+  // Read once per mount: "today" only has to be right to the day.
+  const [today] = useState(() => dayOf(Date.now()));
+
+  // Some permissions a role may never be granted. They can still be denied.
+  const allowed = (effect: string, p: Permission) =>
+    effect !== "grant" || !neverGranted(person.role, p);
+  const change = (next: Partial<typeof rule>) => {
+    if (!busy) clear();
+    markEdited();
+    setRule((r) => ({ ...r, ...next }));
+  };
+
+  const permissionProblem = rule.permission ? null : "Pick a permission.";
+  const reasonProblem = rule.reason.trim()
+    ? null
+    : "Say why this override is needed.";
+  // An override that expires has to outlast today; empty means it never does.
+  const expiresProblem = dayProblem(rule.expires, {
+    notBefore: {
+      day: today,
+      message:
+        "An override cannot expire in the past. Pick today or a later date.",
+    },
+  });
+
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const ready = gate.ready([
+      { id: "override-permission", problem: permissionProblem },
+      { id: "override-reason", problem: reasonProblem },
+      { id: "override-expires", problem: expiresProblem },
+    ]);
+    if (!ready) return;
+    const saved = await sendEdits(() =>
+      run(
+        () =>
+          setOverride({
+            token,
+            userId: person.id,
+            permission: rule.permission as Permission,
+            effect: rule.effect as "grant" | "deny",
+            reason: rule.reason,
+            // To the end of that day at the shop, wherever this is pressed.
+            expiresAt: rule.expires
+              ? (dayTimeToInstant(`${rule.expires}T23:59`) ?? undefined)
+              : undefined,
+          }),
+        "Override saved.",
+      ),
+    );
+    if (!saved) return;
+    gate.reset();
+    // Unless the next one was started meanwhile.
+    setRule((now) => (now === rule ? NO_RULE : now));
+  };
+
+  return (
+    <form aria-labelledby="person-overrides" noValidate onSubmit={save}>
+      <div className="admin-grid-2">
+        <div>
+          <Select
+            id="override-permission"
+            label="Permission"
+            required
+            error={boxError(gate, permissionProblem)}
+            placeholder="Pick a permission"
+            options={me.permissions
+              .filter((p) => allowed(rule.effect, p))
+              .map((p) => ({ value: p, label: PERMISSION_LABELS[p] }))}
+            value={rule.permission}
+            onChange={(permission) => {
+              setCleared(null);
+              change({ permission });
+            }}
+          />
+          <p className={cleared ? "admin-note" : "admin-sr-only"} role="status">
+            {cleared
+              ? `“${PERMISSION_LABELS[cleared]}” can only be denied to this account, so it was cleared. Pick another permission.`
+              : ""}
+          </p>
+        </div>
+        <Select
+          label="Effect"
+          options={[
+            { value: "grant", label: "Grant" },
+            { value: "deny", label: "Deny" },
+          ]}
+          value={rule.effect}
+          onChange={(effect) => {
+            const picked = rule.permission as Permission | "";
+            const drop = picked && !allowed(effect, picked) ? picked : null;
+            setCleared(drop);
+            change(drop ? { effect, permission: "" } : { effect });
+          }}
+        />
+        <Input
+          id="override-reason"
+          label="Reason"
+          required
+          value={rule.reason}
+          onChange={(reason) => change({ reason })}
+          error={boxError(gate, reasonProblem)}
+        />
+        <DateField
+          id="override-expires"
+          label="Expires (optional)"
+          value={rule.expires}
+          onChange={(expires) => change({ expires })}
+          min={today}
+          problem={expiresProblem}
+          reveal={gate.attempt}
+        />
+      </div>
+      <div className="admin-actions">
+        <Button type="submit" ariaBusy={busy}>
+          Save override
+        </Button>
+      </div>
+      {feedback}
+    </form>
   );
 }

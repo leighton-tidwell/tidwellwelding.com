@@ -25,7 +25,12 @@ export type PackingSlipLine = {
 export type PackingSlipPdfInput = {
   number: string;
   shippedAt: number;
-  customer: { name: string; contact?: string; phone?: string };
+  customer: {
+    name: string;
+    individual?: boolean;
+    contact?: string;
+    phone?: string;
+  };
   shipToName: string;
   shipToAddress?: string;
   customerPo?: string;
@@ -75,14 +80,17 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
     ],
     [
       ["CONTACT", contactLine(input.customer)],
-      ["CUSTOMER PO #", input.customerPo ?? ""],
+      // A person rarely has a PO, so an empty box would only look unfinished.
+      input.customer.individual && !input.customerPo
+        ? ["", ""]
+        : ["CUSTOMER PO #", input.customerPo ?? ""],
     ],
     [
       ["SHIPPED VIA", input.shippedVia ?? ""],
-      ["JOB / PROJECT #", input.jobProject ?? ""],
+      ["JOB", input.jobProject ?? ""],
     ],
     [
-      ["TRACKING / BOL #", input.tracking ?? ""],
+      ["TRACKING OR FREIGHT BILL #", input.tracking ?? ""],
       ["TOTAL PACKAGES", input.packages ?? ""],
     ],
   ];
@@ -113,7 +121,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
                 [styles.cPart, "PART / STOCK #"],
                 [styles.cDesc, "DESCRIPTION"],
                 [styles.cQty, "QTY"],
-                [styles.cUnit, "UOM"],
+                [styles.cUnit, "UNIT"],
               ] as const
             ).map(([style, label]) => (
               <View key={label} style={style}>
