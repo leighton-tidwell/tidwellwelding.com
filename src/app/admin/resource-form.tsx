@@ -22,6 +22,7 @@ import {
 import { listed, SaveNews } from "./clashes";
 import { useDateGate } from "./date-field";
 import { readPick, secondsOf, sendFile } from "./resource-files";
+import { trackUpload } from "./unsaved-changes";
 import { useBoxes } from "./use-boxes";
 import { useWork } from "./use-work";
 
@@ -83,8 +84,9 @@ function audience(roles: Role[], names: string[]) {
     ...roles.map((role) => `all ${everyone(role).toLowerCase()}`),
     ...names,
   ]);
+  const which = roles.length > 1 ? "one of these roles" : "this role";
   const later =
-    roles.length > 0 ? " Anyone given this role later will see it too." : "";
+    roles.length > 0 ? ` Anyone given ${which} later will see it too.` : "";
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} can see this, plus anyone who can manage resources.${later}`;
 }
 
@@ -125,6 +127,8 @@ export function ResourceForm({
   const locked = busy || waiting;
   /** The share sent so far, or null when no file is on its way. */
   const [sent, setSent] = useState<number | null>(null);
+  /** Whether this save has sent all its files. */
+  const [arrived, setArrived] = useState(false);
   const upload = useRef<AbortController>(null);
   // A save that failed after its files were sent does not send them again.
   const uploaded = useRef(new Map<Blob, string>());
@@ -137,7 +141,11 @@ export function ResourceForm({
     ...people.filter(
       ({ id, role }) => form[personBox(id)] && !roles.includes(role),
     ),
-    ...noLongerOffered.filter(({ id }) => form[personBox(id)]),
+    // One who can't sign in sees nothing, though still ticked.
+    ...noLongerOffered.filter(
+      ({ id, role, deactivated }) =>
+        form[personBox(id)] && role && !deactivated,
+    ),
   ];
 
   const box = (name: string) => ({
@@ -152,7 +160,7 @@ export function ResourceForm({
   const topicProblem = text("topic") ? null : "Pick a topic.";
   const urlProblem =
     kind === "link" && !webAddress(text("url"))
-      ? "Enter a web address that starts with https://."
+      ? "Enter a web address, such as https://example.com."
       : null;
   const fileProblem =
     kind === "link" || picks.file || (resource && !refusals.file)
@@ -215,6 +223,7 @@ export function ResourceForm({
         uploaded.current.set(file, id);
         before += file.size;
       }
+      setArrived(toSend.length > 0);
     } finally {
       setSent(null);
     }
@@ -250,10 +259,11 @@ export function ResourceForm({
     // A box that locks would drop the focus.
     focusSubmit();
     let id = resource?.id;
+    setArrived(false);
     const done = await run(
       () =>
         save(async () => {
-          const files = await sendPicks();
+          const files = await trackUpload(sendPicks);
           const args = {
             token,
             name: text("name"),
@@ -297,6 +307,7 @@ export function ResourceForm({
     label: string,
     hint: string,
     required = false,
+    note = "",
   ) => (
     <FilePicker
       key={what}
@@ -304,6 +315,7 @@ export function ResourceForm({
       label={label}
       hint={hint}
       required={required}
+      note={note}
       accept={
         what === "cover"
           ? "image/jpeg,image/png,image/webp"
@@ -320,6 +332,18 @@ export function ResourceForm({
   const limit = (what: ResourceFile) =>
     `up to ${RESOURCE_FILES[what].max / 1_000_000} MB`;
   const stays = resource ? " The one there now stays until you save." : "";
+  const old = listed.format([
+    ...(resource?.hasCaptions && !picks.captions && !form.noCaptions
+      ? ["captions"]
+      : []),
+    ...(resource?.hasCover && !picks.cover && !form.noCover
+      ? ["cover picture"]
+      : []),
+  ]);
+  const oldStays =
+    picks.file && old
+      ? `The new video keeps the old ${old}. Replace or remove them below if they don't fit it.`
+      : "";
   const names: Record<string, string> = {
     name: "Name",
     description: "Description",
@@ -363,6 +387,7 @@ export function ResourceForm({
         <Input
           label="Name"
           hint="Write it as a question, such as “How do I clock in and out?”"
+          keepHint
           required
           maxLength={RESOURCE_MAX.name}
           error={shownIfTried(nameProblem)}
@@ -387,7 +412,8 @@ export function ResourceForm({
         {kind === "link" ? (
           <Input
             label="Web address"
-            hint="It has to start with https://."
+            hint="Such as example.com/guide. Addresses that start with http:// can't be used."
+            keepHint
             type="url"
             inputMode="url"
             required
@@ -413,12 +439,13 @@ export function ResourceForm({
               resource ? "Replace the video" : "Video file",
               `An MP4 video, ${limit("video")}. It has to upload within two minutes, so a big one needs a fast connection or a smaller file.${stays}`,
               !resource,
+              oldStays,
             )}
             {fileBox(
               "captions",
               "captions",
               resource?.hasCaptions ? "Replace the captions" : "Captions file",
-              "Optional. The words that are said, in a file that ends in .vtt.",
+              "Add captions if anyone speaks in the video. The words that are said, in a file that ends in .vtt.",
             )}
             {resource?.hasCaptions && !picks.captions ? (
               <Checkbox
@@ -434,7 +461,7 @@ export function ResourceForm({
               resource?.hasCover
                 ? "Replace the cover picture"
                 : "Cover picture",
-              "Optional. A JPG or PNG that shows in the list.",
+              "Optional. A JPG, PNG or WebP picture that shows in the list.",
             )}
             {resource?.hasCover && !picks.cover ? (
               <Checkbox
@@ -455,7 +482,9 @@ export function ResourceForm({
       </div>
 
       <fieldset className="adm-plain-group adm-audience">
-        <legend className="adm-section-title">Who can see it</legend>
+        <legend>
+          <h2 className="adm-section-title">Who can see it</h2>
+        </legend>
         <p className="admin-note">
           Anyone who can manage resources can always see every resource.
         </p>
@@ -533,6 +562,9 @@ export function ResourceForm({
           }}
         />
       ) : null}
+      <span className="admin-sr-only" role="status">
+        {sent !== null ? heard(sent) : busy && arrived ? "Upload finished" : ""}
+      </span>
       <div className="admin-actions">
         <Button type="submit" ariaBusy={locked}>
           {locked
@@ -550,10 +582,14 @@ export function ResourceForm({
   );
 }
 
+/** Every quarter is enough to hear. */
+const heard = (sent: number) => {
+  const quarter = Math.floor(sent * 4) * 25;
+  return quarter > 0 ? `${quarter}% uploaded` : "Uploading";
+};
+
 function Progress({ sent, onCancel }: { sent: number; onCancel: () => void }) {
   const percent = Math.floor(sent * 100);
-  // Every quarter is enough to hear.
-  const quarter = Math.floor(percent / 25) * 25;
   return (
     <div className="adm-upload">
       <label htmlFor="resource-upload">Uploading… {percent}%</label>
@@ -562,9 +598,6 @@ function Progress({ sent, onCancel }: { sent: number; onCancel: () => void }) {
       <Button variant="secondary" size="sm" onClick={onCancel}>
         Cancel upload
       </Button>
-      <span className="admin-sr-only" role="status">
-        {quarter > 0 ? `${quarter}% uploaded` : "Uploading"}
-      </span>
     </div>
   );
 }
@@ -574,6 +607,7 @@ function FilePicker({
   label,
   hint,
   error,
+  note,
   required,
   accept,
   disabled,
@@ -583,11 +617,14 @@ function FilePicker({
   label: string;
   hint: ReactNode;
   error?: string | null;
+  /** What picking this file means for something else. */
+  note: string;
   required: boolean;
   accept: string;
   disabled: boolean;
   onPick: (file: File | undefined) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
     <div className="tsws-field">
       <label className="tsws-field__label" htmlFor={id}>
@@ -599,6 +636,7 @@ function FilePicker({
         ) : null}
       </label>
       <input
+        ref={input}
         className="adm-file"
         id={id}
         type="file"
@@ -606,18 +644,35 @@ function FilePicker({
         required={required}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : `${id}-hint`}
+        aria-describedby={error ? `${id}-error ${id}-hint` : `${id}-hint`}
         onChange={(event) => onPick(event.target.files?.[0])}
       />
       {error ? (
         <div className="tsws-field__error" id={`${id}-error`} role="alert">
           {error}
         </div>
-      ) : (
-        <div className="tsws-field__hint" id={`${id}-hint`}>
-          {hint}
+      ) : null}
+      <div className="tsws-field__hint">
+        <div id={`${id}-hint`}>{hint}</div>
+        <div role="status">{note}</div>
+      </div>
+      {error && !required && !disabled ? (
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (!input.current) return;
+              input.current.value = "";
+              onPick(undefined);
+              // This button goes with the refusal.
+              input.current.focus();
+            }}
+          >
+            Remove this file
+          </Button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

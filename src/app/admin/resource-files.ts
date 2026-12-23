@@ -47,9 +47,15 @@ export function useResourceFiles(token: string) {
     };
   }, [renew]);
 
-  const addressOf = (id: string, part: "file" | "captions" | "cover") =>
+  /** `version` is the `files` of the resource: a browser may keep what it got
+   * from an address, and a replaced file must not come from there. */
+  const addressOf = (
+    id: string,
+    part: "file" | "captions" | "cover",
+    version: string,
+  ) =>
     files
-      ? `${files.site}/resources/${id}/${part}?pass=${files.pass}`
+      ? `${files.site}/resources/${id}/${part}?pass=${files.pass}&v=${encodeURIComponent(version)}`
       : undefined;
   return { addressOf, failed, renew };
 }
@@ -63,7 +69,7 @@ export async function readPick(
     const cover = await asCover(picked);
     return cover
       ? { file: cover }
-      : { refusal: "Choose a JPG or PNG picture." };
+      : { refusal: "Choose a JPG, PNG or WebP picture." };
   }
   const { accept, type } = RESOURCE_FILES[what];
   // Some computers don't know what a .vtt is, and give it no type.

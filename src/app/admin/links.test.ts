@@ -17,6 +17,7 @@ describe("a link to a screen", () => {
       id: "eli" as Id<"adminUsers">,
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
+    { name: "resources", q: "clock in & out" },
     { name: "resource", id: "r1" as Id<"resources"> },
     { name: "editResource", id: "r1" as Id<"resources"> },
   ])("opens the same screen again: $name", (view) => {
@@ -54,6 +55,7 @@ describe("a link to a screen", () => {
     ["?screen=invoices&show=nope", { name: "invoices" }],
     ["?screen=job&id=j1&show=archived", { name: "job", id: "j1" }],
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
+    ["?screen=jobs&q=gate", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);
   });

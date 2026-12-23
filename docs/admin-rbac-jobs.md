@@ -17,7 +17,7 @@ Fixed roles, defined in code (`convex/lib/permissions.ts`). A role is a named se
 | --------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Developer | Leighton                 | Everything, plus system tools. Super admin. Only a developer can grant this role.                                                                   |
 | Owner     | Eric                     | Everything in the business, including all money: quote pricing, invoices, payments, wages.                                                          |
-| HR        | Office / people admin    | People: create, invite, deactivate, set role (up to HR), set supervisors, wages, every timesheet and its edits. No job dollars.                     |
+| HR        | Office / people admin    | People: create, invite, deactivate, set role (up to HR), set supervisors, wages, every timesheet and its edits; resources (add, edit, delete). No job dollars. |
 | Manager   | Crew lead                | Jobs they manage or that their reports are on; assign their reports; see and approve their reports' time. No dollars or wages.                      |
 | Employee  | Welder, fabricator, etc. | Jobs assigned to them (scope, drawings, files, site contact, notes); their own clock and timesheet. No dollars, website request or contact history. |
 
@@ -39,7 +39,7 @@ Yes, this is still proper RBAC: roles carry the defaults and a small, audited se
 
 ### Scope
 
-A permission says _what kind_ of thing you can touch; scope says _which rows_. Every Convex query and mutation goes through one helper, `requireAccess(ctx, permission, resource?)`, which resolves the session, the effective permissions, and the row scope (own, team, all). No handler reads `ctx.db` for admin data without it. "Team" means the manager's direct and indirect reports in the supervision tree that HR maintains.
+A permission says _what kind_ of thing you can touch; scope says _which rows_. Convex queries and mutations check permissions through one helper, `requireAccess(ctx, permission, resource?)`, which resolves the session, the effective permissions, and the row scope (own, team, all). No handler reads `ctx.db` for admin data without it, except where no one permission fits (reading resources): those call `requireSession` and check each row. "Team" means the manager's direct and indirect reports in the supervision tree that HR maintains.
 
 ## Accounts
 
@@ -50,7 +50,7 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. E
 - Deactivating someone, or changing their role, revokes their sessions immediately.
 - Sign out ends that session on the server as well as in the tab. If the server can't be reached, the tab still signs out, and the session ends when the connection is back. If the tab is closed before that, the session expires 12 hours after it began.
 - Every change to a person, role, override, supervisor or wage goes to `auditLog` (actor, action, target, before, after, at). That includes sending an invite or reset link and setting a password from one; a change made from the CLI or a migration has no actor.
-- There is one gate for admin data, `requireAccess` (and `requireSession` for "who am I"). No session-only check exists alongside it, so nothing can skip the role and status checks.
+- There is one gate for admin data, `requireAccess`, built on `requireSession`. Where no one permission fits, as with reading resources, a function calls `requireSession` and checks the rows itself (`canSee` in `convex/resources.ts`). Both apply the role and status checks.
 - Access is **deny by default**: an account with no role cannot sign in and every admin call refuses it. There is no fallback role.
 - The accounts that predate roles get theirs from `people:assignMissingRoles`, which the production deploy runs straight after `convex deploy` and before the new Worker goes live. The business's own address (`src/lib/business.ts`) becomes **Owner**; the address in `ADMIN_DEVELOPER_EMAIL`, an env var on the Convex deployment, becomes **Developer**. Personal addresses stay out of the repo. Any other account without a role stays locked until an owner assigns one. It never changes a role that is already set, so it is a no-op on later deploys. Developer is seeded locally.
 - `role` stays optional in the schema until that has run in production, because Convex rejects a schema that existing rows don't match. Making it required is a follow-up.
@@ -92,7 +92,7 @@ Records point at their customer, contact and job. Lines, prices and PO are copie
 
 - A **resource** answers one "How do I...?" question: a video, a PDF or a link, with a topic (`convex/resources.ts`, `convex/lib/resources.ts`). Assigned training, progress and employee documents are not part of it.
 - **Who sees one.** Anyone who can manage resources (`resources.manage`: owners, developers and HR, unless an override says otherwise) sees them all. Everyone else sees one only if it is shared with their role (Employees, Managers) or with them by name. New ones are shared with nobody. Someone with nothing to see has no Resources in the sidebar. A resource that is hidden, deleted or never existed gives the same answer.
-- **Files** come through `/resources/<id>/<part>?pass=...` on the Convex site address (`convex/http.ts`), which checks the person's access again each time, so a copied file address stops working when their access or the pass ends. A pass comes from `resources:openFiles`, belongs to one session and lasts an hour. An open page keeps renewing the same one, so a playing video keeps its address: a copied address can work for up to 12 hours, until that session ends, while a page stays open. Storage ids are never sent to the browser. The answer to a refusal is always 404.
+- **Files** come through `/resources/<id>/<part>?pass=...` on the Convex site address (`convex/http.ts`), which checks the person's access again each time, so a copied file address stops working when their access or the pass ends. A pass comes from `resources:openFiles`, belongs to one session and lasts an hour. An open page keeps renewing the same one, so a playing video keeps its address: a copied address can work for up to 12 hours, until that session ends, while a page stays open. No screen is sent the storage id of a saved file; only the person uploading a file gets its id. The address also says when the files were uploaded (`v`), so a replaced file is not taken from the browser's cache. The answer to a refusal is always 404.
 - **Deleting is for good**, unlike a job or an invoice: the row and its files go at once. The person types the resource's name first, and the server checks it. Adding, changing and deleting each write a line to `auditLog`, which keeps what every box and file was, before and after. The typed name matches with straight or curly quotes, long or short dashes and any spacing.
 
 ## Time clock

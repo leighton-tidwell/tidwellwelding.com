@@ -37,7 +37,7 @@ export type View =
   | { name: "slip"; id: Id<"packingSlips"> }
   | { name: "people"; id?: Id<"adminUsers"> }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
-  | { name: "resources" }
+  | { name: "resources"; q?: string }
   | { name: "resource"; id: Id<"resources"> }
   | { name: "newResource" }
   | { name: "editResource"; id: Id<"resources"> };
@@ -103,6 +103,8 @@ const params = {
   id: parseAsString,
   show: parseAsString,
   week: parseAsWeek,
+  /** What the Resources list is searched for. */
+  q: parseAsString,
 };
 const load = createLoader(params);
 const serialize = createSerializer(params);
@@ -111,7 +113,7 @@ const serialize = createSerializer(params);
  * does not use is left out. Whether this person may open it is for the caller
  * to check. */
 export function viewIn(search: string): View | null {
-  const { screen, id, show, week } = load(new URLSearchParams(search));
+  const { screen, id, show, week, q } = load(new URLSearchParams(search));
   if (screen === null || (RECORDS.has(screen) && !id)) return null;
   const opensOne =
     RECORDS.has(screen) || screen === "people" || screen === "time";
@@ -122,6 +124,7 @@ export function viewIn(search: string): View | null {
     ...(id && opensOne ? { id } : {}),
     ...(show && (filters === "any" || filters?.includes(show)) ? { show } : {}),
     ...(week !== null && screen === "time" ? { week } : {}),
+    ...(q && screen === "resources" ? { q } : {}),
   } as View;
 }
 
@@ -133,6 +136,7 @@ export function hrefOf(view: View): string {
     id: "id" in view ? (view.id ?? null) : null,
     show: "show" in view ? (view.show ?? null) : null,
     week: "week" in view ? (view.week ?? null) : null,
+    q: "q" in view ? (view.q ?? null) : null,
   });
 }
 

@@ -489,6 +489,8 @@ function Screens({
       {view?.name === "resources" && (
         <ResourceList
           token={token}
+          search={view.q ?? ""}
+          onSearch={(q) => settle({ name: "resources", q: q || undefined })}
           onOpen={openResource}
           onAdd={() => go({ name: "newResource" })}
         />

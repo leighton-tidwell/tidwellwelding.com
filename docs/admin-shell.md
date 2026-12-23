@@ -27,14 +27,15 @@ The structure:
 - **Sidebar.** A workspace badge, then sections under mono headings (Work,
   Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
   at the rail's edge.
-- **List screens.** A ledger whose columns line up under a header. All but
-  Customers and Packing slips open with a band of figures above it (on
+- **List screens.** A ledger whose columns line up under a header. Resources is
+  a plain list under topic headings instead. All but Customers, Packing slips
+  and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
   gives its last day and an invoice its due date, then the job, because a phone
   cuts off the end. A filter that matches nothing says so and offers the way
   back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status. An archived quote request, job, quote, invoice or packing
+  PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
@@ -58,8 +59,8 @@ The structure:
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `show` is the filter picked in a list, and `week` is the
-  Monday of a week on Time. For example,
+  record or person, `show` is the filter picked in a list, `week` is the Monday of a week
+  on Time, and `q` is what Resources is searched for. For example,
   `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
@@ -87,7 +88,8 @@ The structure:
   list by topic, with a search once there are six. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
-  is locked meanwhile, since what is typed then would not be saved. Convex ends
+  is locked meanwhile, since what is typed then would not be saved, and leaving
+  asks first, since it cancels the upload. Convex ends
   an upload after two minutes, so the form says that a big video needs a fast
   connection. People it is shared with who are not offered any more, such as
   somebody deactivated, stay in the form with the reason and can be taken off. A cover
@@ -149,7 +151,7 @@ The structure:
   before that, no copy of the token is left on the device, and the session runs
   out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, timesheet changes (approve, reopen, close shift, add, fix and
+  packing slips, resources, timesheet changes (approve, reopen, close shift, add, fix and
   remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
   a double click does the work once, and a failure shows as text beside the
   button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps

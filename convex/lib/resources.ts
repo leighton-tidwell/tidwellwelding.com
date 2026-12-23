@@ -114,6 +114,10 @@ const plain = (name: string) =>
     .trim()
     .toLowerCase();
 
+/** Text for the search, which also passes over accents. */
+export const searchable = (text: string) =>
+  plain(text).normalize("NFD").replace(/\p{M}/gu, "");
+
 /** Whether the name typed to delete a resource is its name. */
 export const isTypedName = (typed: string, name: string): boolean =>
   plain(typed) === plain(name);

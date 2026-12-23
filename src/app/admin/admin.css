@@ -52,6 +52,16 @@
   outline-offset: 2px;
 }
 
+/* With a mark such as a search glass or $ beside it, the ring goes around both. */
+.adm .tsws-control__adorn ~ :focus-visible {
+  outline: none;
+}
+
+.adm .tsws-control:where(:has(> .tsws-control__adorn):has(> :focus-visible)) {
+  outline: 2px solid var(--adm-focus);
+  outline-offset: 2px;
+}
+
 .adm-blank {
   min-height: 100dvh;
 }
@@ -460,6 +470,10 @@
   margin: 0;
 }
 
+.adm-ask h2 {
+  overflow-wrap: anywhere;
+}
+
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
   .adm-ask .admin-actions {
@@ -699,6 +713,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   min-height: var(--adm-target);
   margin: calc(-1 * var(--adm-space-3)) 0 0 calc(-1 * var(--adm-space-2));
   padding: 0 var(--adm-space-2);
@@ -708,7 +723,9 @@
   font: inherit;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+  text-align: left;
   text-decoration: none;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -2999,6 +3016,17 @@
 
 /* ---- resources --------------------------------------------------------- */
 
+/* Not `none`, which makes Safari stop calling it a list. */
+.adm-resource-list {
+  margin: 0;
+  padding: 0;
+  list-style-type: "";
+}
+
+.adm-resource-list > li:not(:last-child) > .admin-row {
+  border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
 .adm-resource__cover {
   flex: none;
   overflow: hidden;
@@ -3027,9 +3055,17 @@
 }
 
 .adm-resource__about {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (min-width: 640px) {
+  .adm-resource__icon {
+    width: 160px;
+    height: 90px;
+  }
 }
 
 @media (max-width: 639px) {
@@ -3075,7 +3111,7 @@
 .adm-video {
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  background: var(--adm-ink);
+  background: #000;
   border-radius: var(--adm-radius-card);
 }
 
@@ -3106,6 +3142,20 @@
   cursor: pointer;
 }
 
+.adm-file:disabled {
+  cursor: not-allowed;
+}
+
+.adm-file:disabled::file-selector-button {
+  color: var(--adm-ink-2);
+  background: var(--adm-sunken);
+  cursor: not-allowed;
+}
+
+.adm-resource-form > .admin-fields {
+  margin-top: 0;
+}
+
 .adm-audience {
   display: grid;
   gap: var(--adm-space-3);
@@ -3128,6 +3178,7 @@
 
 .adm-upload progress {
   width: 100%;
+  border: revert;
   accent-color: var(--adm-accent);
 }
 

@@ -26,11 +26,12 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
+//   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
 // can't be made through any function (createAdminUser always sets one).
-// Uploaded quote files and generated PDFs need real blobs in
-// storage. Quote requests all show as received today, since their created
+// Uploaded quote files, generated PDFs, and resource videos, PDFs, captions
+// and covers need real blobs in storage. Quote requests all show as received today, since their created
 // time can't be set. AI chat, contact messages and failed quotes have no admin
 // screen.
 

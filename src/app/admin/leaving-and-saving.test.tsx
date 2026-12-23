@@ -17,6 +17,7 @@ import {
   signOutSafely,
   startSession,
   trackPunch,
+  trackUpload,
   useUnsavedChanges,
 } from "./unsaved-changes";
 import { useScreens } from "./use-screens";
@@ -265,6 +266,23 @@ test("leaving while a save runs says so, and asks anew once it failed", async ()
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/not saved/);
   answer("Leave without saving");
   expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("leaving during an upload says it stops, and the question goes once it is done", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const { save, end } = pendingSave();
+  const sent = trackUpload(save);
+  const leave = vi.fn();
+  act(() => leaveSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /still uploading.*the upload is cancelled and nothing is saved/,
+  );
+  await end(true);
+  await sent;
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(leave).not.toHaveBeenCalled();
 });
 
 test("typing on while a save runs says that only some of it is on its way", () => {

@@ -1215,7 +1215,7 @@ test.describe("resources", () => {
     ).toHaveCount(0);
     await theirs.context().close();
 
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete resource" }).click();
     const gone = page.getByRole("button", { name: "Delete permanently" });
     await expect(gone).toHaveAttribute("aria-disabled", "true");
     await page

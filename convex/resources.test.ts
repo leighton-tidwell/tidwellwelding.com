@@ -169,6 +169,10 @@ test("someone deactivated is not offered, but is still shown where they are list
     { id: worker.id, name: "employee", role: "employee", deactivated: true },
     { id: manager.id, name: "manager", role: "hr", deactivated: false },
   ]);
+  expect(page?.manage?.sharedWith.people).toEqual([
+    "employee (deactivated)",
+    "manager",
+  ]);
 });
 
 test("nobody can use the public quote form on the files of a resource", async () => {

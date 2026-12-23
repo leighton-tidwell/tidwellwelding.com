@@ -82,7 +82,7 @@ export async function hasResources(ctx: QueryCtx, access: Access) {
   );
 }
 
-const shown = (resource: Doc<"resources">) => ({
+const shown = async (ctx: QueryCtx, resource: Doc<"resources">) => ({
   id: resource._id,
   kind: resource.kind,
   name: resource.name,
@@ -91,14 +91,27 @@ const shown = (resource: Doc<"resources">) => ({
   url: resource.url ?? null,
   seconds: resource.seconds ?? null,
   hasCover: resource.cover !== undefined,
+  // Changes when a file is replaced, so the page asks for the new one. Not the
+  // ids: whoever has the id of a file can name it to other functions.
+  files: await uploadTimes(ctx, resource),
 });
 
-/** Who it is shared with, as words: for people who may change that. */
+/** Who it is shared with, as words: for people who may change that. It says who
+ * can't sign in, so nobody counts on them having seen it. */
 async function sharedWith(ctx: QueryCtx, resource: Doc<"resources">) {
   const people = await Promise.all(resource.people.map((id) => ctx.db.get(id)));
   return {
     roles: resource.roles.map((role) => `${ROLE_LABELS[role]}s`),
-    people: people.flatMap((person) => (person ? [shownName(person)] : [])),
+    people: people.flatMap((person) => {
+      if (!person) return [];
+      const why =
+        statusOf(person) === "deactivated"
+          ? " (deactivated)"
+          : roleOf(person) === null
+            ? " (no role)"
+            : "";
+      return [`${shownName(person)}${why}`];
+    }),
   };
 }
 
@@ -140,7 +153,7 @@ export const list = query({
       canManage,
       rows: await Promise.all(
         rows.map(async (resource) => ({
-          ...shown(resource),
+          ...(await shown(ctx, resource)),
           sharedWith: canManage ? await sharedWith(ctx, resource) : null,
         })),
       ),
@@ -159,12 +172,9 @@ export const get = query({
     if (!resource || !canSee(access, resource)) return null;
     const canManage = access.permissions.has("resources.manage");
     return {
-      ...shown(resource),
+      ...(await shown(ctx, resource)),
       credit: resource.credit ?? "",
       hasCaptions: resource.captions !== undefined,
-      // Changes when a file is replaced, so the page asks for the new one. Not
-      // the ids: whoever has the id of a file can name it to other functions.
-      files: await uploadTimes(ctx, resource),
       manage: canManage
         ? {
             sharedWith: await sharedWith(ctx, resource),
@@ -177,8 +187,8 @@ export const get = query({
   },
 });
 
-/** The people a resource can be shared with by name: everyone who would not
- * see it anyway. */
+/** The people a resource can be shared with by name: those with a role who are
+ * not deactivated and can't manage resources. */
 export const people = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
@@ -336,7 +346,7 @@ async function checked(
     const url = webAddress(textOf(form.url ?? "", "url") ?? "");
     if (!url) {
       throw new ConvexError(
-        "Not saved. Enter a web address that starts with https://.",
+        "Not saved. Enter a web address, such as https://example.com.",
       );
     }
     return { ...fields, url };

@@ -35,13 +35,13 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 
 ## Where things live
 
-| Path                 | What                                                          |
-| -------------------- | ------------------------------------------------------------- |
-| `src/app/(site)/`    | Public pages                                                  |
-| `src/app/admin/`     | Admin console: jobs, quotes, invoices, customers, time, login |
-| `src/components/ds/` | Design-system components                                      |
-| `src/lib/`           | Shared helpers and business facts                             |
-| `convex/`            | Backend schema and functions, with their tests beside them    |
-| `tests/e2e/`         | Playwright specs                                              |
-| `scripts/`           | Build and deploy guards, PR checks                            |
-| `docs/`              | Specs and how-tos. Update them in the same PR as the code.    |
+| Path                 | What                                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `src/app/(site)/`    | Public pages                                                                                    |
+| `src/app/admin/`     | Admin console: jobs, quotes, invoices, packing slips, customers, people, time, resources, login |
+| `src/components/ds/` | Design-system components                                                                        |
+| `src/lib/`           | Shared helpers and business facts                                                               |
+| `convex/`            | Backend schema and functions, with their tests beside them                                      |
+| `tests/e2e/`         | Playwright specs                                                                                |
+| `scripts/`           | Build and deploy guards, PR checks                                                              |
+| `docs/`              | Specs and how-tos. Update them in the same PR as the code.                                      |

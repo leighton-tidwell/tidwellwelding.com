@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -10,7 +10,9 @@ import {
   isTypedName,
   RESOURCE_KIND_LABELS,
   RESOURCE_TOPICS,
+  searchable,
 } from "../../../convex/lib/resources";
+import { cannotFocus } from "./focus";
 import { ScreenLink } from "./links";
 import { useResourceFiles } from "./resource-files";
 import { ResourceForm } from "./resource-form";
@@ -37,27 +39,38 @@ const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 const lengthOf = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-const seenBy = ({ roles, people }: NonNullable<Row["sharedWith"]>) =>
-  [...roles, ...people].join(", ") || "Only people who can manage resources";
+/** Who can see it, short enough for a row of the list. */
+function sharedShort({ roles, people }: NonNullable<Row["sharedWith"]>) {
+  const more = people.length - 2;
+  const who = [...roles, ...people.slice(0, 2)].join(", ");
+  return who
+    ? `Shared with: ${who}${more > 0 ? ` and ${more} more` : ""}`
+    : "Not shared yet";
+}
 
 /* ----------------------------------------------------------------- list --- */
 
 export function ResourceList({
   token,
+  search,
+  onSearch,
   onOpen,
   onAdd,
 }: {
   token: string;
+  search: string;
+  onSearch: (search: string) => void;
   onOpen: (id: Id<"resources">) => void;
   onAdd: () => void;
 }) {
   const page = useQuery(api.resources.list, { token });
   const files = useResourceFiles(token);
-  const [search, setSearch] = useState("");
+  // A search in the address needs its box, however few there are.
+  const [cameSearching] = useState(search !== "");
   const rows = page?.rows ?? [];
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchable(search).split(" ").filter(Boolean);
   const found = rows.filter((row) => {
-    const text = `${row.name} ${row.description} ${row.topic}`.toLowerCase();
+    const text = searchable(`${row.name} ${row.description} ${row.topic}`);
     return words.every((word) => text.includes(word));
   });
   const topics = RESOURCE_TOPICS.flatMap((topic) => {
@@ -90,13 +103,13 @@ export function ResourceList({
         )
       ) : (
         <div className="adm-stack">
-          {rows.length >= SEARCH_FROM ? (
+          {rows.length >= SEARCH_FROM || cameSearching ? (
             <Input
               id="resource-search"
               label="What do you need to do?"
               adornment={<Icon name="search" size={16} />}
               value={search}
-              onChange={setSearch}
+              onChange={onSearch}
             />
           ) : null}
           <span className="admin-sr-only" role="status">
@@ -111,7 +124,7 @@ export function ResourceList({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setSearch("");
+                  onSearch("");
                   document.getElementById("resource-search")?.focus();
                 }}
               >
@@ -124,41 +137,42 @@ export function ResourceList({
               {rows.length > 1 ? (
                 <h2 className="adm-subhead">{topic}</h2>
               ) : null}
-              <div className="admin-list">
+              <ul className="admin-list adm-resource-list">
                 {inTopic.map((row) => (
-                  <ScreenLink
-                    key={row.id}
-                    to={{ name: "resource", id: row.id }}
-                    className="admin-row adm-resource"
-                    onOpen={() => onOpen(row.id)}
-                  >
-                    <Cover row={row} files={files} />
-                    <span className="admin-row__main">
-                      <span className="admin-row__title">{row.name}</span>
-                      {row.description ? (
-                        <span className="admin-row__meta adm-resource__about">
-                          {row.description}
-                        </span>
-                      ) : null}
-                      <span className="admin-row__meta">
-                        <Dotted
-                          parts={[
-                            RESOURCE_KIND_LABELS[row.kind],
-                            row.seconds ? lengthOf(row.seconds) : null,
-                            row.url ? siteOf(row.url) : null,
-                          ]}
-                        />
-                      </span>
-                      {row.sharedWith ? (
+                  <li key={row.id}>
+                    <ScreenLink
+                      to={{ name: "resource", id: row.id }}
+                      className="admin-row adm-resource"
+                      onOpen={() => onOpen(row.id)}
+                    >
+                      <Cover row={row} files={files} />
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">{row.name}</span>
+                        {row.description ? (
+                          <span className="admin-row__meta adm-resource__about">
+                            {row.description}
+                          </span>
+                        ) : null}
                         <span className="admin-row__meta">
-                          Seen by: {seenBy(row.sharedWith)}
+                          <Dotted
+                            parts={[
+                              RESOURCE_KIND_LABELS[row.kind],
+                              row.seconds ? lengthOf(row.seconds) : null,
+                              row.url ? siteOf(row.url) : null,
+                            ]}
+                          />
                         </span>
-                      ) : null}
-                    </span>
-                    <Icon name="chevron-right" className="admin-row__chev" />
-                  </ScreenLink>
+                        {row.sharedWith ? (
+                          <span className="admin-row__meta">
+                            {sharedShort(row.sharedWith)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <Icon name="chevron-right" className="admin-row__chev" />
+                    </ScreenLink>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
           ))}
         </div>
@@ -176,7 +190,7 @@ const KIND_ICONS = {
 function Cover({ row, files }: { row: Row; files: Files }) {
   // Which address failed: a new pass gives a new one, and that may load.
   const [broken, setBroken] = useState<string>();
-  const address = files.addressOf(row.id, "cover");
+  const address = files.addressOf(row.id, "cover", row.files);
   const isBroken = address !== undefined && address === broken;
   if (!row.hasCover || isBroken || files.failed) {
     return (
@@ -257,20 +271,7 @@ export function ResourcePage({
         {page.description ? (
           <p className="adm-resource-page__about">{page.description}</p>
         ) : null}
-        {page.kind === "pdf" ? (
-          files.failed ? (
-            <ErrorState
-              title="This PDF didn't load"
-              onRetry={() => void files.renew()}
-            >
-              Check the connection, then try again.
-            </ErrorState>
-          ) : (
-            <OpenButton href={files.addressOf(page.id, "file")}>
-              Open PDF
-            </OpenButton>
-          )
-        ) : null}
+        {page.kind === "pdf" ? <Pdf resource={page} files={files} /> : null}
         {page.url ? (
           <OpenButton href={page.url}>Open {siteOf(page.url)}</OpenButton>
         ) : null}
@@ -283,17 +284,22 @@ export function ResourcePage({
           <section className="admin-card">
             <h2 className="admin-card__title">Who can see it</h2>
             <p className="adm-resource-page__who">
-              {seenBy(page.manage.sharedWith)}
+              {[
+                ...page.manage.sharedWith.roles,
+                ...page.manage.sharedWith.people,
+              ].join(", ") || "Only people who can manage resources"}
             </p>
             <p className="admin-note">
               Anyone who can manage resources can always see every resource.
             </p>
-            <div className="admin-actions">
-              <Button variant="quiet" harmless onClick={() => setAsking(true)}>
-                Delete
-              </Button>
-            </div>
           </section>
+        ) : null}
+        {page.manage ? (
+          <div>
+            <Button variant="quiet" harmless onClick={() => setAsking(true)}>
+              Delete resource
+            </Button>
+          </div>
         ) : null}
       </div>
       {asking ? (
@@ -332,49 +338,132 @@ function OpenButton({
   );
 }
 
+/** "Try again" for files that did not load. Its button goes when they do, so
+ * the focus moves to what is in `box` by then. `problem` is what is wrong. */
+function useRetry(files: Files, problem: string) {
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  const [trying, setTrying] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another problem, or none, is what swaps the box's content
+  useEffect(() => {
+    if (pressed.current && cannotFocus(document.activeElement)) {
+      box.current?.querySelector<HTMLElement>("video, a, button")?.focus();
+    }
+  }, [problem]);
+  const retry = async (then?: () => void) => {
+    pressed.current = true;
+    setTrying(true);
+    await files.renew();
+    setTrying(false);
+    then?.();
+  };
+  return {
+    box,
+    retry,
+    advice: trying ? "Trying again…" : "Check the connection, then try again.",
+  };
+}
+
+function Pdf({ resource, files }: { resource: Resource; files: Files }) {
+  const { box, retry, advice } = useRetry(files, String(files.failed));
+  return (
+    <div ref={box}>
+      {files.failed ? (
+        <ErrorState title="This PDF didn't load" onRetry={() => void retry()}>
+          {advice}
+        </ErrorState>
+      ) : (
+        <OpenButton href={files.addressOf(resource.id, "file", resource.files)}>
+          Open PDF
+        </OpenButton>
+      )}
+    </div>
+  );
+}
+
 function Video({ resource, files }: { resource: Resource; files: Files }) {
   const [broken, setBroken] = useState(false);
-  const source = files.addressOf(resource.id, "file");
-  if (broken || (files.failed && !source)) {
+  const [noCaptions, setNoCaptions] = useState(false);
+  const [captionTries, setCaptionTries] = useState(0);
+  const address = (part: "file" | "captions" | "cover") =>
+    files.addressOf(resource.id, part, resource.files);
+  const source = address("file");
+  const failed = broken || (files.failed && !source);
+  const { box, retry, advice } = useRetry(files, `${failed} ${noCaptions}`);
+
+  // React does not pass on what a track says, so it is listened to here.
+  const captions = useCallback(
+    (track: HTMLTrackElement) => {
+      const onError = () => setNoCaptions(true);
+      const onLoad = () => setNoCaptions(false);
+      track.addEventListener("error", onError);
+      track.addEventListener("load", onLoad);
+      // A browser turns on, and so loads, only the track a video began with.
+      if (captionTries > 0 && track.track) track.track.mode = "showing";
+      return () => {
+        track.removeEventListener("error", onError);
+        track.removeEventListener("load", onLoad);
+      };
+    },
+    [captionTries],
+  );
+
+  if (failed) {
     return (
-      <ErrorState
-        title="This video didn't load"
-        onRetry={() => {
-          void files.renew().then(() => setBroken(false));
-        }}
-      >
-        Check the connection, then try again.
-      </ErrorState>
+      <div ref={box}>
+        <ErrorState
+          title="This video didn't load"
+          onRetry={() => void retry(() => setBroken(false))}
+        >
+          {advice}
+        </ErrorState>
+      </div>
     );
   }
   return (
-    <div className="adm-video">
-      {source ? (
-        // biome-ignore lint/a11y/useMediaCaption: captions are optional, and shown when the video has them
-        <video
-          controls
-          playsInline
-          preload="metadata"
-          // The captions come from another address, and load only with this.
-          crossOrigin="anonymous"
-          aria-label={resource.name}
-          src={source}
-          poster={
-            resource.hasCover
-              ? files.addressOf(resource.id, "cover")
-              : undefined
-          }
-          onError={() => setBroken(true)}
+    <div className="adm-stack" ref={box}>
+      <div className="adm-video">
+        {source ? (
+          // biome-ignore lint/a11y/useMediaCaption: captions are optional, and shown when the video has them
+          <video
+            controls
+            // Not every browser lets a script focus its player without this.
+            tabIndex={0}
+            playsInline
+            preload="metadata"
+            // The captions come from another address, and load only with this.
+            crossOrigin="anonymous"
+            aria-label={resource.name}
+            src={source}
+            poster={resource.hasCover ? address("cover") : undefined}
+            onError={() => setBroken(true)}
+          >
+            {resource.hasCaptions ? (
+              <track
+                key={captionTries}
+                ref={captions}
+                default
+                kind="captions"
+                srcLang="en"
+                label="English"
+                src={address("captions")}
+              />
+            ) : null}
+          </video>
+        ) : null}
+      </div>
+      {noCaptions ? (
+        <ErrorState
+          title="Captions didn't load"
+          onRetry={() => void retry(() => setCaptionTries((now) => now + 1))}
         >
-          {resource.hasCaptions ? (
-            <track
-              kind="captions"
-              srcLang="en"
-              label="English"
-              src={files.addressOf(resource.id, "captions")}
-            />
-          ) : null}
-        </video>
+          {advice}
+        </ErrorState>
+      ) : null}
+      {resource.manage && !resource.hasCaptions ? (
+        <p className="admin-note">
+          No captions. If anyone speaks in this video, add them with Edit.
+        </p>
       ) : null}
     </div>
   );
@@ -388,6 +477,7 @@ function Linked({ text }: { text: string }) {
       {i % 2 === 1 && URL.canParse(part) ? (
         <a href={part} target="_blank" rel="noopener noreferrer">
           {siteOf(part)}
+          <span className="admin-sr-only"> (opens a new tab)</span>
         </a>
       ) : (
         part
@@ -413,6 +503,7 @@ function DeleteDialog({
   const remove = useMutation(api.resources.remove);
   const dialog = useRef<HTMLDialogElement>(null);
   const [typed, setTyped] = useState("");
+  const [wrong, setWrong] = useState(false);
   const { busy, error, run } = useWork();
   const matches = isTypedName(typed, name);
   useEffect(() => {
@@ -420,7 +511,11 @@ function DeleteDialog({
   }, []);
 
   const submit = async () => {
-    if (!matches) return;
+    if (!matches) {
+      setWrong(true);
+      document.getElementById("delete-resource-typed")?.focus();
+      return;
+    }
     const done = await run(
       () => remove({ token, id, typedName: typed }),
       "Not deleted. Try again.",
@@ -433,7 +528,7 @@ function DeleteDialog({
       ref={dialog}
       className="adm adm-ask"
       aria-labelledby="delete-resource"
-      aria-describedby="delete-resource-what"
+      aria-describedby="delete-resource-what delete-resource-name"
       onCancel={(event) => {
         if (busy) event.preventDefault();
       }}
@@ -448,17 +543,24 @@ function DeleteDialog({
         }}
       >
         <h2 className="admin-card__title" id="delete-resource">
-          Delete “{name}”?
+          Delete this resource?
         </h2>
         <p id="delete-resource-what">
           This deletes the resource and its files for everyone. It can't be
-          undone. The name to type:
+          undone.
         </p>
-        <p className="adm-copyable">{name}</p>
+        <p className="adm-copyable" id="delete-resource-name">
+          {name}
+        </p>
         <Input
+          id="delete-resource-typed"
           label="Type the resource's name to delete it"
           value={typed}
-          onChange={setTyped}
+          onChange={(value) => {
+            setTyped(value);
+            setWrong(false);
+          }}
+          error={wrong ? "That doesn't match the name." : null}
           autoComplete="off"
         />
         {error ? (
