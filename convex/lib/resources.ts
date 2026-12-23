@@ -42,9 +42,7 @@ export const RESOURCE_MAX = {
 const MB = 1_000_000;
 
 /** The files a resource can have. `type` is what a browser is told a file is,
- * whatever its upload said, so a file can't open as a web page. The video
- * limit stays under the 100 MiB that a Convex HTTP action may send. Convex also
- * ends an upload after two minutes, so a big video needs a fast connection. */
+ * whatever its upload said, so a file can't open as a web page. */
 export const RESOURCE_FILES = {
   video: {
     type: "video/mp4",
@@ -72,6 +70,10 @@ export const RESOURCE_FILES = {
   },
 } as const;
 export type ResourceFile = keyof typeof RESOURCE_FILES;
+
+/** The site's server holds a whole request in memory, so a file goes to it in
+ * parts. The bucket takes none smaller than 5 MiB but the last. */
+export const PART_BYTES = 8 * 1024 * 1024;
 
 /** Why a file can't be used, or null. */
 export function fileRefusal(

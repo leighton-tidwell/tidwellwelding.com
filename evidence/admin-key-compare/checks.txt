@@ -1,0 +1,16 @@
+Checks on commit 90357d1 (this branch with main at 593ed05 merged in)
+
+make lint        294 files checked, no issues
+make typecheck   passes
+make test        73 files, 1347 tests passed
+make fail-first  ok, 5 new tests fail on main and pass here
+
+Status codes from `next dev` with ADMIN_ACCESS_KEY=made-up-key-42 (a made-up key)
+
+404  /admin
+404  /admin?key=
+404  /admin?key=made-up-key-43           wrong last character
+404  /admin?key=made-up-key              too short
+404  /admin?key=made-up-key-42x          too long
+404  /admin?key=made-up-key-42&key=x     key given twice
+200  /admin?key=made-up-key-42           right key

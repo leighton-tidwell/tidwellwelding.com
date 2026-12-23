@@ -241,6 +241,7 @@
 }
 
 .adm .tsws-control__input::placeholder {
+  font-size: inherit;
   color: var(--adm-ink-3);
 }
 

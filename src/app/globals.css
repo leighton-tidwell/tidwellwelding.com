@@ -1123,6 +1123,22 @@
     height: var(--control-h-lg);
     font-size: var(--text-base);
   }
+  /* iOS Safari zooms the page in when a field under 16px takes focus, and
+     leaves it zoomed, so the whole page then pans sideways. Any touch screen
+     (an iPad with a keyboard reports a fine primary pointer) gets 16px text in
+     default and small fields (large ones are already 17px); mouse-only users
+     keep the tighter scale. */
+  @media (any-pointer: coarse) {
+    .tsws-control__input,
+    .tsws-control--sm .tsws-control__input {
+      font-size: 16px;
+    }
+    /* Only the field's own size sets off the zoom. The hint keeps its size, so
+       the longest one still fits a 390px phone. */
+    .tsws-control:not(.tsws-control--lg) .tsws-control__input::placeholder {
+      font-size: var(--text-sm);
+    }
+  }
   /* select */
   .tsws-select {
     appearance: none;

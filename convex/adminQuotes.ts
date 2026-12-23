@@ -16,7 +16,7 @@ import {
   optionalText,
   setPrimaryContact,
 } from "./lib/customers";
-import { insertJob, titleFromRequest } from "./lib/jobs";
+import { insertJob, requireJobScope, titleFromRequest } from "./lib/jobs";
 import { usableQuantity } from "./lib/quantity";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
@@ -423,6 +423,11 @@ export const createQuote = mutation({
       ? await ctx.db.get(request.customerId)
       : null;
     if (!customer) throw new Error("Save this request as a customer first");
+    // The job the request names is checked even when it is archived or another
+    // customer's, since the request is about to be moved off it.
+    if (request.jobId && (await ctx.db.get(request.jobId))) {
+      await requireJobScope(ctx, token, request.jobId);
+    }
     // Its job may have been deleted, or never made on an older request.
     const jobId = await openLeadJob(ctx, request, customer, user._id);
 

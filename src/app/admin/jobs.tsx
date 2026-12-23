@@ -11,9 +11,10 @@ import {
 } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
+import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import { formatPhone } from "../../../convex/emailTemplates";
+import { formatPhone, telHref } from "../../../convex/emailTemplates";
 import { dayProblem } from "../../../convex/lib/dates";
 import {
   invoiceStanding,
@@ -669,14 +670,14 @@ function ContactCard({ page }: { page: Page }) {
           </Field>
           <Field label="Phone">
             {c.phone ? (
-              <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>
+              <a href={telHref(c.phone)}>{formatPhone(c.phone)}</a>
             ) : (
               "None on file"
             )}
           </Field>
           {c.email ? (
             <Field label="Email">
-              <a href={`mailto:${c.email}`}>
+              <a href={mailtoHref(c.email)}>
                 <Email address={c.email} />
               </a>
             </Field>

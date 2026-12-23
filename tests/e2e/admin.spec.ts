@@ -12,8 +12,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
+import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
+import { expectNoFocusZoom } from "./field-sizes";
 
 type Credentials = {
   email: string;
@@ -73,10 +75,14 @@ async function signIn(page: Page) {
 }
 
 /** A second person with their own password, set in a tab that then closes. */
-async function addStaff(context: BrowserContext, role: "manager" | "hr") {
+async function addStaff(
+  context: BrowserContext,
+  role: "manager" | "hr",
+  name?: string,
+) {
   const email = `e2e-${role}-${Date.now()}@tidwellwelding.test`;
   const password = `${credentials().password}-${role}`;
-  const userId = convexRun("auth:createAdminUser", { email, role });
+  const userId = convexRun("auth:createAdminUser", { email, role, name });
   const token = convexRun("auth:issueSetupToken", { userId });
   const setup = await context.newPage();
   await setup.goto(`/admin/set-password?token=${token}`);
@@ -918,19 +924,28 @@ test.describe("jobs", () => {
     await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
 
     await page.getByRole("link", { name: "Jobs" }).click();
-    await startCompanyJob(page, uniqueName("Refresh"), "Gate hinge");
+    // Two spaces: a tab name closes them up, and must not be set again forever.
+    await startCompanyJob(page, uniqueName("Refresh"), "Gate  hinge");
     await page.getByRole("button", { name: "New quote" }).click();
     await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
     const number = await heading.innerText();
     await page.reload();
     await expect(heading).toHaveText(number, { timeout: 20_000 });
-    // Back still walks the screens opened before the refresh.
+    // Back still walks the screens opened before the refresh. Next.js fetches
+    // the page again for it, slowly here, as it can be on the live site.
+    await page.route("**/admin?*_rsc=*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await route.continue();
+    });
     await page.goBack();
     await expect(heading).toContainText("Gate hinge");
-    // Next.js reads the tab's name out: this screen's, not the one just left.
-    await expect(page.locator("#__next-route-announcer__")).toHaveText(
-      await page.title(),
-    );
+    // Once that is in, Next.js reads the tab's name out: this screen's, not
+    // the one just left. The page's own title must not have replaced it.
+    const tab = `${await heading.innerText()} | ${NAME}`;
+    await expect(page.locator("#__next-route-announcer__")).toHaveText(tab, {
+      timeout: 15_000,
+    });
+    await expect(page).toHaveTitle(tab);
     // From a record, its own section goes back to the list.
     await page.goForward();
     await expect(heading).toHaveText(number);
@@ -1161,7 +1176,7 @@ test.describe("resources", () => {
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),
     ).toBeChecked();
-    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?pass=/);
+    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?/);
     await page.getByRole("button", { name: "Add resource" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible({
       timeout: 20_000,
@@ -1170,14 +1185,18 @@ test.describe("resources", () => {
     const address = (await asked).url();
 
     // A phone's player asks for a video in parts, and plays nothing without.
-    const part = await request.get(address, {
+    const part = await page.request.get(address, {
       headers: { Range: "bytes=7-13" },
     });
     expect(part.status()).toBe(206);
     expect(part.headers()["content-range"]).toBe("bytes 7-13/300000");
     expect(await part.text()).toBe("tidwell");
-    const captions = await request.get(address.replace("/file?", "/captions?"));
+    const captions = await page.request.get(
+      address.replace("/file?", "/captions?"),
+    );
     expect(await captions.text()).toContain("Hello");
+    // The address alone opens nothing.
+    expect((await request.get(address)).status()).toBe(404);
 
     const manager = await addStaff(context, "manager");
     const theirs = await (await browser.newContext()).newPage();
@@ -1190,8 +1209,11 @@ test.describe("resources", () => {
     await expect(
       theirs.getByRole("button", { name: "Add resource" }),
     ).toHaveCount(0);
+    const theirAsk = theirs.waitForRequest(/\/resources\/[^/]+\/file\?/);
     await theirs.getByRole("link", { name }).click();
     await expect(theirs.getByRole("heading", { name })).toBeVisible();
+    const theirAddress = (await theirAsk).url();
+    expect((await theirs.request.get(theirAddress)).status()).toBe(200);
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -1223,6 +1245,7 @@ test.describe("resources", () => {
       theirs.getByRole("link", { name: "Jobs", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
+    expect((await theirs.request.get(theirAddress)).status()).toBe(404);
     await theirs.context().close();
 
     await page.getByRole("button", { name: "Delete resource" }).click();
@@ -1234,11 +1257,49 @@ test.describe("resources", () => {
     await gone.click();
     await expect(page.getByText(`“${name}” was deleted.`)).toBeVisible();
     await expect(page.getByRole("link", { name })).toHaveCount(0);
-    expect((await request.get(address)).status()).toBe(404);
+    expect((await page.request.get(address)).status()).toBe(404);
   });
 });
 
 test.describe("time clock", () => {
+  // The site's Permissions-Policy header names geolocation. If it ever stopped
+  // allowing this origin, punches would still work but lose their place.
+  test("a clock in keeps its location under the site's security headers", async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const worker = uniqueName("Located");
+    const { email, password } = await addStaff(context, "manager", worker);
+    const phone = await browser.newContext({
+      permissions: ["geolocation"],
+      geolocation: { latitude: 32.5, longitude: -97.5, accuracy: 12 },
+    });
+    const theirs = await phone.newPage();
+    const response = await theirs.goto(ADMIN_URL);
+    expect(response?.headers()).toMatchObject({
+      "permissions-policy": expect.stringContaining("geolocation=(self)"),
+      "x-frame-options": "SAMEORIGIN",
+    });
+    await theirs.getByLabel("Email").fill(email);
+    await theirs.getByLabel("Password").fill(password);
+    await theirs.getByRole("button", { name: "Sign in" }).click();
+    await theirs.getByRole("link", { name: "Time", exact: true }).click();
+    await theirs.getByRole("button", { name: "Clock in", exact: true }).click();
+    await expect(theirs.getByText(/^Clocked in since/)).toBeVisible();
+
+    // Nobody sees their own punches on the timesheets, so the owner looks.
+    await signIn(page);
+    await page.getByRole("link", { name: "Time", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(worker) }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Week detail" })
+        .getByRole("link", { name: /^Map \(±12 m\), clock in/ }),
+    ).toHaveAttribute("href", /q=32\.50000,-97\.50000$/, { timeout: 15_000 });
+    await phone.close();
+  });
+
   test("hours are added, billed to a job and removed, each with a reason", async ({
     page,
   }) => {
@@ -1257,6 +1318,11 @@ test.describe("time clock", () => {
     await expect(
       page.getByRole("link", { name: new RegExp(worker) }),
     ).toBeVisible({ timeout: 15_000 });
+    // The list shows them before the email is on its way, and leaving the form
+    // that early asks first.
+    await expect(
+      page.getByRole("textbox", { name: "Name", exact: true }),
+    ).toHaveValue("", { timeout: 15_000 });
     const title = uniqueName("Stair");
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Hours"), title);
@@ -1442,6 +1508,31 @@ test.describe("on a phone", () => {
     });
     await expect(section).toBeVisible();
     expect((await section.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test.describe("with a touch screen", () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test("no field zooms the page when it is tapped", async ({ page }) => {
+      await signIn(page);
+      const main = page.locator("main");
+      for (const section of ["Jobs", "People", "Customers"]) {
+        await openSection(page, section);
+        await expect(
+          page.getByRole("heading", { name: section, level: 1 }),
+        ).toBeVisible();
+        await expectNoFocusZoom(main);
+      }
+
+      // The document editor: line items, dates, notes and status.
+      const name = uniqueName("Touch");
+      await savePerson(page, name);
+      await openSection(page, "Invoices");
+      await page.getByLabel("Customer").selectOption({ label: name });
+      await page.getByRole("button", { name: "Create invoice" }).click();
+      await expect(page.getByLabel("Due date")).toBeVisible();
+      await expectNoFocusZoom(main);
+    });
   });
 });
 

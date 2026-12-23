@@ -1,3 +1,5 @@
+import { DIRECTION_MARKS } from "./emailTemplates";
+
 // Builds an iCalendar invite for a quote-callback slot so it lands on Eric's
 // calendar straight from the email. Slots come from the quote form as
 // "Thu, Aug 20 · Morning" / "· Afternoon" (Morning = 8a–12p, Afternoon = 1p–5p,
@@ -18,13 +20,29 @@ const MONTHS: Record<string, number> = {
   Dec: 11,
 };
 
-// RFC 5545 text escaping.
+// The C0 and C1 control characters and DEL, tab aside: RFC 5545 allows a tab
+// in text.
+// Built from char codes so no control character sits in the source.
+const CONTROL_CHARS = new RegExp(
+  `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(10)}-${String.fromCharCode(31)}${String.fromCharCode(127)}-${String.fromCharCode(159)}]`,
+  "g",
+);
+
+// CRLF, bare CR, LF, and the Unicode line breaks NEL, LS and PS.
+const LINE_BREAKS = /\r\n|[\r\n\u0085\u2028\u2029]/g;
+
+// RFC 5545 text escaping. A line break becomes the two characters "\n" and
+// any other control character or direction mark is dropped. The text comes from the public
+// quote form, and a lenient calendar parser may treat these as line ends, so
+// a break left in could start a calendar line of its own.
 function esc(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
+    .replace(LINE_BREAKS, "\\n")
+    .replace(CONTROL_CHARS, "")
+    .replace(DIRECTION_MARKS, "");
 }
 
 function two(n: number): string {

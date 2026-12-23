@@ -10,29 +10,78 @@ export function esc(input: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** Strip control characters and newlines so user text is safe in a subject. */
+/** Invisible marks that change text direction, so text can read as something
+ * other than what was typed. */
+export const DIRECTION_MARKS =
+  /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** Strip control characters, line breaks and direction marks so user text is
+ * safe in a subject. */
 export function headerSafe(input: string, max = 80): string {
   return (
     input
+      .replace(DIRECTION_MARKS, "")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point.
-      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
       .trim()
       .slice(0, max)
   );
 }
 
+/** Text on one line, each line break as " / ", so that nothing typed into the
+ * quote form can pass for a line of its own in a plain-text email. Blank lines,
+ * also at the start and end, are left out. */
+const oneLine = (input: string): string =>
+  input
+    .split(/[\r\n\v\f\u0085\u2028\u2029]/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" / ");
+
 export function isEmail(input: string): boolean {
   return input.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input);
 }
 
+/** An extension at the end of a phone number: "ext 12", "extension 12", "x12",
+ * "#12", ", 12" or ";12". */
+const EXTENSION = /(?:ext(?:ension|n)?|[x#,;])[\s.:=]*\d+\D*$/i;
+
+/** A number with a country code other than 1: "+52 55 1234 5678". */
+const FOREIGN = /^[^\d+]*\+\D*[02-9]/;
+
+/** The phone without its extension, or as given when it has none. Too few
+ * digits before the mark is not a number on its own ("817x555x0142"): fewer
+ * than 7 after any leading US 1, or 9 with another country's code. */
+function withoutExtension(phone: string): string {
+  const number = phone.replace(EXTENSION, "");
+  const digits = number.replace(/\D/g, "").replace(/^1/, "");
+  return digits.length < (FOREIGN.test(phone) ? 9 : 7) ? phone : number;
+}
+
+/** The digits to dial, without an extension or a leading US 1. Another
+ * country's number keeps its "+", which it cannot be dialed without, and loses
+ * the "(0)" that is only dialed inside that country. */
 export function phoneDigits(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
+  const number = withoutExtension(phone);
+  if (FOREIGN.test(phone)) {
+    return `+${number.replace(/\(\s*0\s*\)/, "").replace(/\D/g, "")}`;
+  }
+  const digits = number.replace(/\D/g, "");
   return digits.length === 11 && digits.startsWith("1")
     ? digits.slice(1)
     : digits;
 }
 
+/** A `tel:` link that dials the number. An extension is left out, since phone
+ * apps differ in how they take one; `formatPhone` still shows it. */
+export function telHref(phone: string): string {
+  return `tel:${phoneDigits(phone)}`;
+}
+
+/** The phone as printed. One with an extension or another country's code stays
+ * as it was typed. */
 export function formatPhone(phone: string): string {
+  if (FOREIGN.test(phone) || withoutExtension(phone) !== phone) return phone;
   const d = phoneDigits(phone);
   if (d.length !== 10) return phone;
   return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
@@ -135,13 +184,9 @@ function fieldsHtml(fields: Field[]): string {
 }
 
 function fieldsText(fields: Field[]): string {
-  // Collapse newlines inside user values so a multi-line description cannot
-  // spoof extra "Field: value" lines in the plain-text part.
   return fields
     .map(
-      (f) =>
-        `${f.label}: ${f.value.replace(/\s*\n\s*/g, " / ")}` +
-        (f.href ? ` <${f.href}>` : ""),
+      (f) => `${f.label}: ${oneLine(f.value)}${f.href ? ` <${f.href}>` : ""}`,
     )
     .join("\n");
 }
@@ -183,15 +228,15 @@ function estimateHtml(est: Estimate, showDollars = true): string {
 
 function estimateText(est: Estimate, showDollars = true): string {
   const rows = est.line_items
-    .map((li) => `- ${li.task} | crew ${li.crew} | ${li.hours} h`)
+    .map((li) => `- ${oneLine(li.task)} | crew ${li.crew} | ${li.hours} h`)
     .join("\n");
   const questions = est.questions.length
-    ? `\nEric will ask about: ${est.questions.join("; ")}`
+    ? `\nEric will ask about: ${oneLine(est.questions.join("; "))}`
     : "";
   const totals = showDollars
     ? `Total man-hours ${est.hours_low}-${est.hours_high} | ${money(est.dollars_low)} - ${money(est.dollars_high)}`
     : `Total man-hours ${est.hours_low}-${est.hours_high} | Eric sets the number on the call.`;
-  return `${est.title}\n${est.summary}\n${rows}\n${totals}${questions}`;
+  return `${oneLine(est.title)}\n${oneLine(est.summary)}\n${rows}\n${totals}${questions}`;
 }
 
 const sectionLabel = (label: string) =>
@@ -215,10 +260,11 @@ export function buildOwnerEmail(q: QuotePayload): {
 } {
   const subject = `Quote request ${q.requestId} — ${headerSafe(q.job.type, 40)} — ${headerSafe(q.name, 40)}`;
   const digits = phoneDigits(q.phone);
-  const telHtml =
-    digits.length === 10
-      ? `<p style="margin: 10px 0 0;"><a href="tel:+1${digits}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
-      : "";
+  // A number without a country code is called as a US one, if it is whole.
+  const dial = /^\d{10}$/.test(digits) ? `+1${digits}` : digits;
+  const telHtml = dial.startsWith("+")
+    ? `<p style="margin: 10px 0 0;"><a href="tel:${dial}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
+    : "";
   const html = wrap(
     `<h2 style="font-size: 20px; margin: 0; color: #000000;">Quote request ${esc(q.requestId)}</h2>` +
       `<p style="font-size: 14px; margin: 6px 0 0; color: #000000;">Callback slot: <strong>${esc(q.slot)}</strong></p>` +
@@ -235,7 +281,7 @@ export function buildOwnerEmail(q: QuotePayload): {
   );
   const text =
     `Quote request ${q.requestId}\n` +
-    `Callback slot: ${q.slot}\n\n` +
+    `Callback slot: ${oneLine(q.slot)}\n\n` +
     `CONTACT\n${fieldsText(contactFields(q))}\n\n` +
     `THE JOB\n${fieldsText([...jobFields(q, true), ...fileFields(q)])}\n` +
     (q.estimate
@@ -276,7 +322,7 @@ export function buildCustomerEmail(input: QuotePayload): {
       `<p style="font-size: 13px; color: #000000; margin: 22px 0 0; border-top: 1px solid #e5e5e5; padding-top: 12px;">(817) 894-6357 &middot; eric@tidwellwelding.com</p>`,
   );
   const text =
-    `Request sent. Eric will call you back at your slot: ${q.slot}.\n` +
+    `Request sent. Eric will call you back at your slot: ${oneLine(q.slot)}.\n` +
     `Your reference is ${q.requestId}.\n\n` +
     `WHAT YOU SENT\n${fieldsText([...contactFields(q), ...jobFields(q)])}\n` +
     (q.estimate

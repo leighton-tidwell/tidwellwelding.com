@@ -88,6 +88,18 @@ describe("Button", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  test("an address of our own that opens a new tab leaves this page alone", () => {
+    render(
+      <Button href="/admin/resources/r1/file" target="_blank">
+        Open
+      </Button>,
+    );
+    const link = screen.getByRole("link", { name: "Open" });
+    expect(link).toHaveAttribute("target", "_blank");
+    // A Link would also fetch the page before anyone asks for it.
+    expect(link).not.toHaveAttribute("data-nextlink");
+  });
+
   test("explicit rel wins over the default", () => {
     render(
       <Button href="https://example.com" target="_blank" rel="noreferrer">

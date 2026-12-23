@@ -1,0 +1,75 @@
+Deployed preview, plain GET requests on 2026-12-23. $PREVIEW is the address in the PR comment.
+The preview was built from e174697. next.config.ts's header rule and public/_headers are the same there as in this branch.
+/admin is a 404 because it was asked for without its key; the headers are sent all the same.
+
+$ curl -s -o /dev/null -D - $PREVIEW/
+HTTP/2 200 
+content-type: text/html; charset=utf-8
+cache-control: s-maxage=31536000
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/admin
+HTTP/2 404 
+content-type: text/html; charset=utf-8
+cache-control: private, no-cache, no-store, max-age=0, must-revalidate
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/contact
+HTTP/2 200 
+content-type: text/html; charset=utf-8
+cache-control: s-maxage=31536000
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/work
+HTTP/2 200 
+content-type: text/html; charset=utf-8
+cache-control: s-maxage=31536000
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/_next/static/chunks/3_nuiw8f3av6w.js
+HTTP/2 200 
+content-type: text/javascript
+cache-control: public, max-age=0, must-revalidate
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/_next/static/chunks/12c65ik6qygfx.css
+HTTP/2 200 
+content-type: text/css
+cache-control: public, max-age=0, must-revalidate
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/media/rig-rear-slowmo.mp4
+HTTP/2 200 
+content-type: video/mp4
+cache-control: public, max-age=0, must-revalidate
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+
+$ curl -s -o /dev/null -D - $PREVIEW/favicon.ico
+HTTP/2 200 
+content-type: image/vnd.microsoft.icon
+cache-control: public, max-age=0, must-revalidate
+permissions-policy: camera=(), microphone=(), geolocation=(self)
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN

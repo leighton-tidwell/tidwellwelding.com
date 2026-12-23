@@ -9,6 +9,7 @@ import {
   liveQuoteFor,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
+import { requireJobScope } from "./lib/jobs";
 import { JOB_READ, type Permission } from "./lib/permissions";
 
 /** Archive a record or restore it. What archiving means is in
@@ -97,6 +98,10 @@ export const set = mutation({
     const id: ArchivableId = record.id;
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That record no longer exists");
+    // Every website request is open to the inbox, whatever job it became.
+    if (record.kind !== "request" && "jobId" in existing) {
+      await requireJobScope(ctx, token, existing.jobId);
+    }
     if (isArchived(existing) === archived) return null;
     if (archived) await assertMayArchive(ctx, record);
     else await assertMayRestore(ctx, record);
