@@ -1,6 +1,6 @@
 # PR previews
 
-A preview is a throwaway copy of the site for one PR: its own Worker, `tidwellwelding-pr-N.<account>.workers.dev`, and its own isolated Convex deployment, `pr-N`. It never reads or writes production data. `.github/workflows/pr-preview.yml` builds it; GitHub Actions is the only thing that deploys.
+A preview is a throwaway copy of the site for one PR: its own Worker, `tidwellwelding-pr-N.<account>.workers.dev`, and its own isolated Convex deployment, `pr-N`. It never reads or writes production data. All previews share one bucket for the files of Resources, `tidwell-resources-preview`, which holds only test files and deletes them after 30 days; `scripts/preview-config.mjs` swaps it in. `.github/workflows/pr-preview.yml` builds it; GitHub Actions is the only thing that deploys.
 
 ## Make one
 
@@ -33,7 +33,7 @@ The preview has no AI or email keys, so chat, the estimator and outgoing email d
 | Secret                                          | What it does                                                                |
 | ----------------------------------------------- | --------------------------------------------------------------------------- |
 | `CONVEX_PREVIEW_DEPLOY_KEY`                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production. |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker.                                       |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker, with its R2 bucket.                   |
 | `PREVIEW_ADMIN_KEY`                             | The `?key=` that opens `/admin` on every preview.                           |
 | `PREVIEW_OWNER_PASSWORD`                        | The seeded owner's password on every preview.                               |
 

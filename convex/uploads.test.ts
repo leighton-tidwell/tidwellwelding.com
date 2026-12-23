@@ -83,28 +83,3 @@ test("the daily run looks back a week, and a full run looks at every file", asyn
   await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
   expect(await stored()).toEqual([pdf]);
 });
-
-test("the files of a resource are never taken for abandoned ones", async () => {
-  const [file, captions, cover] = [await store(), await store(), await store()];
-  await t.run(async (ctx) => {
-    const createdBy = await ctx.db.insert("adminUsers", {
-      email: "hr@example.com",
-      createdAt: Date.now(),
-    });
-    await ctx.db.insert("resources", {
-      kind: "video",
-      name: "How do I clock in?",
-      topic: "Time clock",
-      file,
-      captions,
-      cover,
-      roles: [],
-      people: [],
-      createdBy,
-      updatedAt: Date.now(),
-    });
-  });
-  vi.setSystemTime(Date.now() + 25 * HOUR);
-  await t.mutation(internal.uploads.deleteAbandoned, {});
-  expect(await stored()).toEqual([file, captions, cover]);
-});

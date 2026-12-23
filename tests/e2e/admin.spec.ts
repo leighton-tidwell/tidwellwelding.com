@@ -1161,7 +1161,7 @@ test.describe("resources", () => {
     await expect(
       page.getByRole("checkbox", { name: "Managers", exact: true }),
     ).toBeChecked();
-    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?pass=/);
+    const asked = page.waitForRequest(/\/resources\/[^/]+\/file\?v=/);
     await page.getByRole("button", { name: "Add resource" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible({
       timeout: 20_000,
@@ -1170,14 +1170,18 @@ test.describe("resources", () => {
     const address = (await asked).url();
 
     // A phone's player asks for a video in parts, and plays nothing without.
-    const part = await request.get(address, {
+    const part = await page.request.get(address, {
       headers: { Range: "bytes=7-13" },
     });
     expect(part.status()).toBe(206);
     expect(part.headers()["content-range"]).toBe("bytes 7-13/300000");
     expect(await part.text()).toBe("tidwell");
-    const captions = await request.get(address.replace("/file?", "/captions?"));
+    const captions = await page.request.get(
+      address.replace("/file?", "/captions?"),
+    );
     expect(await captions.text()).toContain("Hello");
+    // The address alone opens nothing.
+    expect((await request.get(address)).status()).toBe(404);
 
     const manager = await addStaff(context, "manager");
     const theirs = await (await browser.newContext()).newPage();
@@ -1192,6 +1196,7 @@ test.describe("resources", () => {
     ).toHaveCount(0);
     await theirs.getByRole("link", { name }).click();
     await expect(theirs.getByRole("heading", { name })).toBeVisible();
+    expect((await theirs.request.get(address)).status()).toBe(200);
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -1223,6 +1228,7 @@ test.describe("resources", () => {
       theirs.getByRole("link", { name: "Jobs", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
+    expect((await theirs.request.get(address)).status()).toBe(404);
     await theirs.context().close();
 
     await page.getByRole("button", { name: "Delete resource" }).click();
@@ -1234,7 +1240,7 @@ test.describe("resources", () => {
     await gone.click();
     await expect(page.getByText(`“${name}” was deleted.`)).toBeVisible();
     await expect(page.getByRole("link", { name })).toHaveCount(0);
-    expect((await request.get(address)).status()).toBe(404);
+    expect((await page.request.get(address)).status()).toBe(404);
   });
 });
 

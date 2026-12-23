@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { ResourceFile } from "./lib/resources";
 import { isTypedName } from "./lib/resources";
 import { person, setup, type T } from "./testing.setup";
-
-const HOUR = 3_600_000;
 
 type Person = Awaited<ReturnType<typeof person>>;
 
@@ -15,7 +14,6 @@ let worker: Person;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.stubEnv("CONVEX_SITE_URL", "https://files.example.com");
   t = setup();
   hr = await person(t, "hr");
   manager = await person(t, "manager");
@@ -23,17 +21,24 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
 });
 
-/** An upload, with what storage writes down about it. */
-const upload = (type: string, text = "x") =>
-  t.run((ctx) => ctx.storage.store(new Blob([text], { type })));
-const stored = () =>
-  t.run(async (ctx) =>
-    (await ctx.db.system.query("_storage").collect()).map((f) => f._id),
-  );
+/** An upload, as the form makes one before it saves. */
+const upload = (what: ResourceFile, size = 9) =>
+  t.mutation(api.resources.startUpload, { token: hr.token, what, size });
+const keyOf = async (id: Id<"looseFiles">) =>
+  (await t.run((ctx) => ctx.db.get(id)))?.key;
+/** Where the server is told to delete, a moment later. */
+const dueKeys = async () => {
+  vi.setSystemTime(Date.now() + 1);
+  const { token } = hr;
+  const due = await t.mutation(api.resources.looseFiles, { token, gone: [] });
+  return due.map(({ key }) => key);
+};
+/** What the server is told of a file it is asked for. */
+const opens = ({ token }: Person, id: string, part: Part = "file") =>
+  t.query(api.resources.fileFor, { token, id, part });
+type Part = "file" | "captions" | "cover";
 const audits = () =>
   t.run(async (ctx) =>
     (await ctx.db.query("auditLog").collect()).filter((row) =>
@@ -67,19 +72,21 @@ const link = (
 const video = async (
   form: { roles?: "employee"[]; description?: string; credit?: string } = {},
 ) => {
-  const files = {
-    file: await upload("video/mp4", "the video"),
-    captions: await upload("text/vtt", "WEBVTT"),
+  const picked = {
+    file: await upload("video"),
+    captions: await upload("captions"),
   };
+  const file = await keyOf(picked.file);
+  const captions = await keyOf(picked.captions);
   const id = await t.mutation(api.resources.create, {
     token: hr.token,
     kind: "video",
     ...FORM,
-    ...files,
+    ...picked,
     seconds: 56.7,
     ...form,
   });
-  return { id, ...files };
+  return { id, file, captions };
 };
 
 const namesFor = async ({ token }: Person) =>
@@ -146,7 +153,10 @@ test("only those who look after resources can add, change or delete one", async 
       refused,
     );
     await expect(
-      t.mutation(api.resources.uploadUrl, { token }),
+      t.mutation(api.resources.startUpload, { token, what: "pdf", size: 1 }),
+    ).rejects.toThrow(refused);
+    await expect(
+      t.query(api.resources.uploadFor, { token, id: await upload("pdf") }),
     ).rejects.toThrow(refused);
   }
 });
@@ -213,35 +223,16 @@ test("the sign-in email is left out for someone who can't see staff accounts", a
   }
 });
 
-test("nobody can use the public quote form on the files of a resource", async () => {
+test("the page is not told where a file is kept", async () => {
   const { id, file, captions } = await video({ roles: ["employee"] });
-  const page = await t.query(api.resources.get, { token: worker.token, id });
-  for (const secret of [file, captions]) {
-    expect(JSON.stringify(page)).not.toContain(secret);
-  }
-  const sessionId = "session-for-the-quote-form";
-  const submit = () =>
-    t.action(api.quotes.submitQuote, {
-      name: "Dana Whitfield",
-      phone: "555-555-0101",
-      job: { type: "Repair", desc: "Dock rail" },
-      slot: "Morning",
-      sessionId,
-      files: [{ storageId: file, name: "weld.mp4" }],
-    });
-  // Refused before it gets to the files: they would be thrown away.
-  await expect(submit()).rejects.toThrow("Verification failed");
-  await t.run((ctx) =>
-    ctx.db.insert("verifiedSessions", {
-      sessionId,
-      expiresAt: Date.now() + HOUR,
-    }),
-  );
-  await expect(submit()).rejects.toThrow("A file did not upload");
-  expect(await stored()).toEqual([file, captions]);
-  expect(await t.run((ctx) => ctx.db.query("quoteRequests").collect())).toEqual(
-    [],
-  );
+  const { token } = hr;
+  const told = JSON.stringify([
+    await t.query(api.resources.get, { token, id }),
+    await t.query(api.resources.list, { token }),
+  ]);
+  expect(told).toContain(FORM.name);
+  expect(told).not.toContain(file);
+  expect(told).not.toContain(captions);
 });
 
 test("a link opens only over https", async () => {
@@ -258,41 +249,64 @@ test("a link opens only over https", async () => {
   expect(page?.url).toBe("https://example.com/how");
 });
 
-test("a resource takes no file that is another record's, old, or of the wrong type", async () => {
-  const add = (file: Id<"_storage">) =>
+test("a resource takes an upload once, within a day, and of the right type", async () => {
+  const add = (file: Id<"looseFiles">) =>
     t.mutation(api.resources.create, {
       token: hr.token,
       kind: "pdf",
       ...FORM,
       file,
     });
-  const held = await upload("application/pdf");
-  await t.run((ctx) =>
-    ctx.db.insert("quoteRequests", {
-      requestId: "Q-26-1001",
-      name: "Dana Whitfield",
-      phone: "555-0101",
-      job: { type: "Repair", desc: "Dock rail" },
-      slot: "Morning",
-      status: "new",
-      createdAt: Date.now(),
-      files: [{ storageId: held, name: "a.pdf", contentType: "", size: 1 }],
+  const again = "Choose the file again";
+  await expect(add(await upload("video"))).rejects.toThrow(again);
+  const once = await upload("pdf");
+  await add(once);
+  await expect(add(once)).rejects.toThrow(again);
+  const old = await upload("pdf");
+  await t.run((ctx) => ctx.db.patch(old, { deleteAt: Date.now() }));
+  await expect(add(old)).rejects.toThrow(again);
+});
+
+test("a file that a resource let go of can't be taken by another", async () => {
+  const { id } = await video();
+  await t.mutation(api.resources.remove, {
+    token: hr.token,
+    id,
+    typedName: FORM.name,
+  });
+  const loose = await t.run((ctx) => ctx.db.query("looseFiles").first());
+  if (!loose) throw new Error("nothing was let go of");
+  await t.run((ctx) => ctx.db.patch(loose._id, { deleteAt: Infinity }));
+  const { token } = hr;
+  await expect(
+    t.mutation(api.resources.create, {
+      token,
+      kind: "video",
+      ...FORM,
+      file: loose._id,
     }),
+  ).rejects.toThrow("Choose the file again");
+  expect(
+    await t.query(api.resources.uploadFor, { token, id: loose._id }),
+  ).toBeNull();
+});
+
+test("a file that is too big or empty gets no room", async () => {
+  await expect(upload("pdf", 25_000_001)).rejects.toThrow(
+    "This file is 26 MB. The limit is 25 MB.",
   );
-  await expect(add(held)).rejects.toThrow("Choose the file again");
-  await expect(add(await upload("text/html"))).rejects.toThrow("Choose a PDF");
-  const old = await upload("application/pdf");
-  vi.setSystemTime(Date.now() + 25 * HOUR);
-  const { token } = await t
-    .mutation(api.auth.login, {
-      email: "hr@example.com",
-      password: "a-long-enough-password",
-    })
-    .then((result) =>
-      result.ok && result.token ? { token: result.token } : hr,
-    );
-  hr = { ...hr, token };
-  await expect(add(old)).rejects.toThrow("Choose the file again");
+  await expect(upload("video", 0)).rejects.toThrow("This file is empty.");
+});
+
+test("the server is told where an upload goes until a resource has it", async () => {
+  const { token } = hr;
+  const file = await upload("pdf", 1234);
+  const where = (id: string) => t.query(api.resources.uploadFor, { token, id });
+  expect(await where(file)).toEqual({ key: await keyOf(file), size: 1234 });
+  expect(await where("nonsense")).toBeNull();
+  // Or whoever sent it could still change a video that people watch.
+  await t.mutation(api.resources.create, { token, kind: "pdf", ...FORM, file });
+  expect(await where(file)).toBeNull();
 });
 
 test("a change made over somebody else's is refused, and a replaced file is deleted", async () => {
@@ -310,10 +324,12 @@ test("a change made over somebody else's is refused, and a replaced file is dele
     });
 
   vi.setSystemTime(Date.now() + 1000);
-  const next = await upload("video/mp4", "a better one");
+  const next = await upload("video");
+  const nextKey = await keyOf(next);
   await save({ file: next, seconds: 30 });
-  expect(await stored()).not.toContain(file);
-  expect(await stored()).toEqual(expect.arrayContaining([next, captions]));
+  expect(await dueKeys()).toEqual([file]);
+  expect((await opens(hr, id))?.key).toBe(nextKey);
+  expect((await opens(hr, id, "captions"))?.key).toBe(captions);
   expect(await page()).toMatchObject({ seconds: 30, hasCaptions: true });
   // The page of someone watching takes this for a sign to load it again.
   expect((await page())?.files).not.toBe(before);
@@ -329,10 +345,11 @@ test("deleting takes the name, removes the files, and says who did it", async ()
     t.mutation(api.resources.remove, { token: hr.token, id, typedName });
 
   await expect(remove("How do I clock in")).rejects.toThrow("Not deleted");
-  expect(await stored()).toEqual([file, captions]);
+  expect(await dueKeys()).toEqual([]);
 
   await remove(" how do i CLOCK in and out? ");
-  expect(await stored()).toEqual([]);
+  expect(await dueKeys()).toEqual([file, captions]);
+  expect(await opens(hr, id)).toBeNull();
   expect(await t.query(api.resources.get, { token: hr.token, id })).toBeNull();
   expect((await audits()).at(-1)).toMatchObject({
     actorId: hr.id,
@@ -343,7 +360,7 @@ test("deleting takes the name, removes the files, and says who did it", async ()
 });
 
 test("captions that are taken off are deleted, and the video stays", async () => {
-  const { id, file } = await video({
+  const { id, file, captions } = await video({
     description: "At the kiosk",
     credit: "Us",
   });
@@ -356,7 +373,9 @@ test("captions that are taken off are deleted, and the video stays", async () =>
     ...FORM,
     captions: null,
   });
-  expect(await stored()).toEqual([file]);
+  expect(await dueKeys()).toEqual([captions]);
+  expect((await opens(hr, id))?.key).toBe(file);
+  expect(await opens(hr, id, "captions")).toBeNull();
   expect((await page())?.hasCaptions).toBe(false);
   // What was there before can be read back.
   const [created, updated] = await audits();
@@ -364,31 +383,9 @@ test("captions that are taken off are deleted, and the video stays", async () =>
   expect(created?.after).toMatchObject({ ...was, kind: "video" });
   expect(updated?.before).toMatchObject({
     ...was,
-    captions: expect.any(String),
+    captions,
   });
   expect(updated?.after).not.toHaveProperty("captions");
-});
-
-test("a file that is already gone stops neither a replacement nor a delete", async () => {
-  const { id, file, captions } = await video();
-  await t.run((ctx) => ctx.storage.delete(file));
-  const page = await t.query(api.resources.get, { token: hr.token, id });
-  const next = await upload("video/mp4", "a better one");
-  await t.mutation(api.resources.update, {
-    token: hr.token,
-    id,
-    seen: page?.manage?.updatedAt ?? 0,
-    ...FORM,
-    file: next,
-  });
-  expect(await stored()).toEqual([captions, next]);
-  await t.run((ctx) => ctx.storage.delete(captions));
-  await t.mutation(api.resources.remove, {
-    token: hr.token,
-    id,
-    typedName: FORM.name,
-  });
-  expect(await stored()).toEqual([]);
 });
 
 test("a typed name matches however the keyboard writes it", () => {
@@ -405,124 +402,46 @@ test("a typed name matches however the keyboard writes it", () => {
   }
 });
 
-/** Opens a file's address as a browser does. */
-async function open(who: Person, path: string, headers = {}) {
-  const { pass, site } = await t.mutation(api.resources.openFiles, {
-    token: who.token,
+test("a file opens only for someone who can see its resource now", async () => {
+  const { id, file } = await video({ roles: ["employee"] });
+  expect(await opens(worker, id)).toEqual({
+    key: file,
+    type: "video/mp4",
+    name: FORM.name,
   });
-  expect(site).toBe("https://files.example.com");
-  return await t.fetch(`/resources/${path}?pass=${pass}`, { headers });
-}
+  expect((await opens(worker, id, "captions"))?.type).toMatch("text/vtt");
+  expect(await opens(manager, id)).toBeNull();
+  expect(await opens({ ...worker, token: "guess" }, id)).toBeNull();
+  // Not there at all reads the same.
+  expect(await opens(worker, id, "cover")).toBeNull();
+  expect(await opens(worker, "nonsense")).toBeNull();
+  expect(await opens(hr, await link())).toBeNull();
 
-test("a file opens only for someone who can see its resource", async () => {
-  const asked: string[] = [];
-  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    asked.push(new Headers(init.headers).get("Range") ?? "all");
-    return new Response("the", {
-      status: 206,
-      headers: {
-        "Content-Type": "text/html",
-        "Content-Range": "bytes 0-2/9",
-        "Content-Length": "3",
-      },
-    });
-  });
-  const { id } = await video({ roles: ["employee"] });
-
-  const seen = await open(worker, `${id}/file`, { Range: "bytes=0-2" });
-  expect(seen.status).toBe(206);
-  expect(await seen.text()).toBe("the");
-  expect(seen.headers.get("Content-Range")).toBe("bytes 0-2/9");
-  // Never what the upload called itself.
-  expect(seen.headers.get("Content-Type")).toBe("video/mp4");
-  expect(seen.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  // Captions load from the admin's address only with this.
-  expect(seen.headers.get("Access-Control-Allow-Origin")).toBe("*");
-  expect(asked).toEqual(["bytes=0-2"]);
-
-  for (const path of [`${id}/file`, "nonsense/file"]) {
-    expect((await open(manager, path)).status).toBe(404);
-  }
-  for (const path of [`${id}/cover`, `${id}/file/more`]) {
-    expect((await open(worker, path)).status).toBe(404);
-  }
-  expect((await t.fetch(`/resources/${id}/file?pass=guess`)).status).toBe(404);
-  expect((await t.fetch(`/resources/${id}/file`)).status).toBe(404);
-  expect(asked).toHaveLength(1);
-});
-
-test("a player that asks past the end of a video is told so", async () => {
-  // Storage answers this with an error of its own.
-  vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
-  const { id } = await video({ roles: ["employee"] });
-  for (const Range of ["bytes=9-", "bytes=50-"]) {
-    const answer = await open(worker, `${id}/file`, { Range });
-    expect(answer.status).toBe(416);
-    expect(answer.headers.get("Content-Range")).toBe("bytes */9");
-  }
-});
-
-test("a piece that ends past the last byte ends at it", async () => {
-  // Storage repeats back whatever end it was asked for.
-  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    const asked = new Headers(init.headers).get("Range")?.slice(6);
-    return new Response("the video", {
-      status: 206,
-      headers: { "Content-Range": `bytes ${asked}/9` },
-    });
-  });
-  const { id } = await video({ roles: ["employee"] });
-  for (const Range of ["bytes=0-999999", "bytes=0-"]) {
-    const answer = await open(worker, `${id}/file`, { Range });
-    expect(answer.headers.get("Content-Range")).toBe("bytes 0-8/9");
-  }
-});
-
-test("a piece that storage can't give is answered with the whole file", async () => {
-  const asked: (string | null)[] = [];
-  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    asked.push(new Headers(init.headers).get("Range"));
-    return new Response("the video");
-  });
-  const { id } = await video({ roles: ["employee"] });
-  for (const Range of ["bytes=-4", "bytes=0-1,4-5", "bytes=5-2"]) {
-    const answer = await open(worker, `${id}/file`, { Range });
-    expect(answer.status).toBe(200);
-    expect(await answer.text()).toBe("the video");
-  }
-  expect(asked).toEqual([null, null, null]);
-});
-
-test("an open page keeps the same address working past the hour", async () => {
-  vi.stubGlobal("fetch", async () => new Response("the video"));
-  const { id } = await video({ roles: ["employee"] });
-  const passOf = async () =>
-    (await t.mutation(api.resources.openFiles, { token: worker.token })).pass;
-  const start = Date.now();
-  const first = await passOf();
-  vi.setSystemTime(start + 40 * 60_000);
-  expect(await passOf()).toBe(first);
-  vi.setSystemTime(start + 70 * 60_000);
-  const answer = await t.fetch(`/resources/${id}/file?pass=${first}`);
-  expect(answer.status).toBe(200);
-});
-
-test("a file's address stops working after an hour, and when its person signs out", async () => {
-  vi.stubGlobal("fetch", async () => new Response("the video"));
-  const { id } = await video({ roles: ["employee"] });
-  const passOf = async () =>
-    (await t.mutation(api.resources.openFiles, { token: worker.token })).pass;
-  const status = async (pass: string) =>
-    (await t.fetch(`/resources/${id}/file?pass=${pass}`)).status;
-
-  const first = await passOf();
-  expect(await status(first)).toBe(200);
-  vi.setSystemTime(Date.now() + HOUR + 1000);
-  expect(await status(first)).toBe(404);
-
-  const second = await passOf();
-  expect(second).not.toBe(first);
-  expect(await status(second)).toBe(200);
+  // Another role, then signed out: the very next piece of the video is refused.
+  await t.run((ctx) => ctx.db.patch(worker.id, { role: "manager" }));
+  expect(await opens(worker, id)).toBeNull();
+  await t.run((ctx) => ctx.db.patch(worker.id, { role: "employee" }));
+  expect(await opens(worker, id)).not.toBeNull();
   await t.mutation(api.auth.logout, { token: worker.token });
-  expect(await status(second)).toBe(404);
+  expect(await opens(worker, id)).toBeNull();
+});
+
+test("only files that nothing needs are given out to delete, to who looks after them", async () => {
+  const sweep = ({ token }: Person, gone: Id<"looseFiles">[] = []) =>
+    t.mutation(api.resources.looseFiles, { token, gone });
+  const kept = await video();
+  const waiting = await upload("pdf");
+  const left = await upload("pdf");
+  const leftKey = await keyOf(left);
+  await t.run((ctx) => ctx.db.patch(left, { deleteAt: Date.now() }));
+
+  expect(await sweep(manager)).toEqual([]);
+  expect(await sweep(hr)).toEqual([{ id: left, key: leftKey }]);
+  // Still there until the server says it is gone from the bucket.
+  expect(await sweep(manager, [left])).toEqual([]);
+  expect(await sweep(hr)).toHaveLength(1);
+  expect(await sweep(hr, [left, waiting])).toEqual([]);
+  expect(await keyOf(left)).toBeUndefined();
+  expect(await keyOf(waiting)).toBeDefined();
+  expect((await opens(hr, kept.id))?.key).toBe(kept.file);
 });

@@ -188,10 +188,10 @@ const KIND_ICONS = {
 } as const;
 
 function Cover({ row, files }: { row: Row; files: Files }) {
-  // Which address failed: a new pass gives a new one, and that may load.
-  const [broken, setBroken] = useState<string>();
+  // When it failed: after the next renewal it may load.
+  const [brokenAt, setBrokenAt] = useState<number>();
   const address = files.addressOf(row.id, "cover", row.files);
-  const isBroken = address !== undefined && address === broken;
+  const isBroken = files.renewals === brokenAt;
   if (!row.hasCover || isBroken || files.failed) {
     return (
       <span className="adm-resource__icon" aria-hidden="true">
@@ -207,7 +207,7 @@ function Cover({ row, files }: { row: Row; files: Files }) {
           alt=""
           width={160}
           height={90}
-          onError={() => setBroken(address)}
+          onError={() => setBrokenAt(files.renewals)}
         />
       ) : null}
     </span>
@@ -438,8 +438,6 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
             tabIndex={0}
             playsInline
             preload="metadata"
-            // The captions come from another address, and load only with this.
-            crossOrigin="anonymous"
             aria-label={resource.name}
             src={source}
             poster={resource.hasCover ? address("cover") : undefined}

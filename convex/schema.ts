@@ -244,12 +244,11 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     expiresAt: v.number(),
     createdAt: v.number(),
-    /** Opens the files of resources for this sign-in (resources:openFiles). */
+    /** Not used any more. Sign-ins from before files moved to R2 still have it. */
     filePass: v.optional(v.object({ pass: v.string(), expiresAt: v.number() })),
   })
     .index("by_token", ["token"])
-    .index("by_user", ["userId"])
-    .index("by_file_pass", ["filePass.pass"]),
+    .index("by_user", ["userId"]),
 
   // How-to videos, PDFs and links for the crew. Deleted for good, not archived.
   resources: defineTable({
@@ -257,10 +256,10 @@ export default defineSchema({
     name: v.string(),
     description: v.optional(v.string()),
     topic: v.union(...RESOURCE_TOPICS.map((t) => v.literal(t))),
-    /** The video or PDF. `filesInUse` (uploads.ts) knows all three files. */
-    file: v.optional(v.id("_storage")),
-    captions: v.optional(v.id("_storage")),
-    cover: v.optional(v.id("_storage")),
+    /** The video or PDF. All three are keys in the R2 bucket. */
+    file: v.optional(v.string()),
+    captions: v.optional(v.string()),
+    cover: v.optional(v.string()),
     url: v.optional(v.string()),
     /** How long the video runs. */
     seconds: v.optional(v.number()),
@@ -272,6 +271,25 @@ export default defineSchema({
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),
+
+  // Files in the R2 bucket that no resource has: sent and not saved yet, or
+  // replaced. Deleted there, then here, once `deleteAt` has passed.
+  looseFiles: defineTable({
+    key: v.string(),
+    /** What was announced. Missing for a file that was replaced. */
+    upload: v.optional(
+      v.object({
+        what: v.union(
+          v.literal("video"),
+          v.literal("pdf"),
+          v.literal("captions"),
+          v.literal("cover"),
+        ),
+        size: v.number(),
+      }),
+    ),
+    deleteAt: v.number(),
+  }).index("by_deleteAt", ["deleteAt"]),
 
   // Who Eric works for: a company, or one person paying for their own job.
   // Everything that bills or ships to them points here, so a corrected address

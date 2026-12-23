@@ -1,13 +1,11 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  internalQuery,
   type MutationCtx,
   mutation,
   type QueryCtx,
   query,
 } from "./_generated/server";
-import { randomHex } from "./auth";
 import {
   type Access,
   permissionsFor,
@@ -29,7 +27,6 @@ import {
   SHAREABLE_ROLES,
   webAddress,
 } from "./lib/resources";
-import { filesInUse } from "./uploads";
 
 /**
  * Resources: how-to videos, PDFs and links. Whoever holds `resources.manage`
@@ -38,12 +35,11 @@ import { filesInUse } from "./uploads";
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PASS_MS = 60 * 60 * 1000;
 
 const topicValidator = v.union(...RESOURCE_TOPICS.map((t) => v.literal(t)));
 
-/** What the form holds. `null` for a file takes it off, and a file left out
- * stays as it is. */
+/** What the form holds. A file is one that `startUpload` made room for. `null`
+ * takes a file off, and one left out stays as it is. */
 const boxes = {
   name: v.string(),
   description: v.string(),
@@ -52,10 +48,10 @@ const boxes = {
   roles: v.array(roleValidator),
   people: v.array(v.id("adminUsers")),
   url: v.optional(v.string()),
-  file: v.optional(v.id("_storage")),
+  file: v.optional(v.id("looseFiles")),
   seconds: v.optional(v.number()),
-  captions: v.optional(v.union(v.id("_storage"), v.null())),
-  cover: v.optional(v.union(v.id("_storage"), v.null())),
+  captions: v.optional(v.union(v.id("looseFiles"), v.null())),
+  cover: v.optional(v.union(v.id("looseFiles"), v.null())),
 };
 const boxesValidator = v.object(boxes);
 type Boxes = Infer<typeof boxesValidator>;
@@ -82,7 +78,7 @@ export async function hasResources(ctx: QueryCtx, access: Access) {
   );
 }
 
-const shown = async (ctx: QueryCtx, resource: Doc<"resources">) => ({
+const shown = (resource: Doc<"resources">) => ({
   id: resource._id,
   kind: resource.kind,
   name: resource.name,
@@ -91,9 +87,11 @@ const shown = async (ctx: QueryCtx, resource: Doc<"resources">) => ({
   url: resource.url ?? null,
   seconds: resource.seconds ?? null,
   hasCover: resource.cover !== undefined,
-  // Changes when a file is replaced, so the page asks for the new one. Not the
-  // ids: whoever has the id of a file can name it to other functions.
-  files: await uploadTimes(ctx, resource),
+  // Changes when a file is replaced, so the page asks for the new one. Only the
+  // ends: where a file is kept is not for the page to know.
+  files: [resource.file, resource.captions, resource.cover]
+    .map((key) => key?.slice(-8))
+    .join(),
 });
 
 /** A person's name for whoever shares resources. Two people without a name read
@@ -149,15 +147,6 @@ async function listedPeople(
   );
 }
 
-async function uploadTimes(ctx: QueryCtx, resource: Doc<"resources">) {
-  const files = await Promise.all(
-    [resource.file, resource.captions, resource.cover].map((id) =>
-      id ? ctx.db.system.get(id) : null,
-    ),
-  );
-  return files.map((file) => file?._creationTime).join();
-}
-
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
@@ -169,7 +158,7 @@ export const list = query({
       canManage,
       rows: await Promise.all(
         rows.map(async (resource) => ({
-          ...(await shown(ctx, resource)),
+          ...shown(resource),
           sharedWith: canManage
             ? await sharedWith(ctx, access, resource)
             : null,
@@ -190,7 +179,7 @@ export const get = query({
     if (!resource || !canSee(access, resource)) return null;
     const canManage = access.permissions.has("resources.manage");
     return {
-      ...(await shown(ctx, resource)),
+      ...shown(resource),
       credit: resource.credit ?? "",
       hasCaptions: resource.captions !== undefined,
       manage: canManage
@@ -227,37 +216,9 @@ export const people = query({
 
 // ---- files -----------------------------------------------------------------
 
-/** Where this person's browser gets files from, and the pass it shows there.
- * A video player can't send a sign-in, so the pass goes in the address. It
- * stands for this sign-in: it opens only what this person can see at that
- * moment (http.ts), and ends with the sign-in. It lasts an hour, and an open
- * page keeps making the same one last longer, so that a playing video keeps its
- * address. That is up to 12 hours, when the sign-in ends. */
-export const openFiles = mutation({
-  args: { token: v.string() },
-  returns: v.object({ site: v.string(), pass: v.string() }),
-  handler: async (ctx, { token }) => {
-    await requireSession(ctx, token);
-    const session = await ctx.db
-      .query("adminSessions")
-      .withIndex("by_token", (q) => q.eq("token", token))
-      .unique();
-    if (!session) throw new ConvexError("Not signed in.");
-    const now = Date.now();
-    const live =
-      session.filePass && session.filePass.expiresAt > now
-        ? session.filePass.pass
-        : null;
-    const pass = live ?? randomHex(32);
-    // Still good for half an hour: nothing to write.
-    if (!live || (session.filePass?.expiresAt ?? 0) < now + PASS_MS / 2) {
-      await ctx.db.patch(session._id, {
-        filePass: { pass, expiresAt: now + PASS_MS },
-      });
-    }
-    return { site: process.env.CONVEX_SITE_URL ?? "", pass };
-  },
-});
+/* They are in a private Cloudflare R2 bucket, which only the site's server can
+ * open, and this has no key to it. The server asks here what each person may do
+ * (src/app/admin/resources), so nobody is ever given an address in the bucket. */
 
 const fileValidator = v.union(
   v.literal("file"),
@@ -265,42 +226,80 @@ const fileValidator = v.union(
   v.literal("cover"),
 );
 
-/** The stored file behind an address, if whoever holds the pass may see it. */
-export const fileFor = internalQuery({
-  args: { pass: v.string(), id: v.string(), part: fileValidator },
-  handler: async (ctx, { pass, id, part }) => {
-    const session = await ctx.db
-      .query("adminSessions")
-      .withIndex("by_file_pass", (q) => q.eq("filePass.pass", pass))
-      .unique();
-    if (!session?.filePass || session.filePass.expiresAt <= Date.now()) {
-      return null;
-    }
-    const access = await requireSession(ctx, session.token).catch(() => null);
+/** Where a file is kept, or null for someone who may not see it now: the same
+ * answer as for one that is not there. */
+export const fileFor = query({
+  args: { token: v.string(), id: v.string(), part: fileValidator },
+  handler: async (ctx, { token, id, part }) => {
+    const access = await requireSession(ctx, token).catch(() => null);
     const resourceId = ctx.db.normalizeId("resources", id);
     const resource = resourceId && (await ctx.db.get(resourceId));
     if (!access || !resource || !canSee(access, resource)) return null;
-    const storageId = resource[part];
-    if (!storageId) return null;
     const what = part === "file" ? fileOf(resource.kind) : part;
-    if (!what) return null;
-    const stored = await ctx.db.system.get(storageId);
-    if (!stored) return null;
-    return {
-      size: stored.size,
-      url: await ctx.storage.getUrl(storageId),
-      type: RESOURCE_FILES[what].type,
-      name: resource.name,
-    };
+    const key = resource[part];
+    if (!what || !key) return null;
+    return { key, type: RESOURCE_FILES[what].type, name: resource.name };
   },
 });
 
-export const uploadUrl = mutation({
-  args: { token: v.string() },
-  returns: v.string(),
-  handler: async (ctx, { token }) => {
+/** Makes room for a file. It is deleted in a day unless a resource takes it. */
+export const startUpload = mutation({
+  args: {
+    token: v.string(),
+    what: v.union(
+      v.literal("video"),
+      v.literal("pdf"),
+      v.literal("captions"),
+      v.literal("cover"),
+    ),
+    size: v.number(),
+  },
+  returns: v.id("looseFiles"),
+  handler: async (ctx, { token, what, size }) => {
     await requireAccess(ctx, token, "resources.manage");
-    return await ctx.storage.generateUploadUrl();
+    const refusal = fileRefusal(what, {
+      size,
+      type: RESOURCE_FILES[what].type,
+    });
+    if (refusal) throw new ConvexError(`Not uploaded. ${refusal}`);
+    return await ctx.db.insert("looseFiles", {
+      key: crypto.randomUUID(),
+      upload: { what, size },
+      deleteAt: Date.now() + DAY_MS,
+    });
+  },
+});
+
+/** Where to put an upload and how big it has to be, or null when this person
+ * may not send it. */
+export const uploadFor = query({
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, { token, id }) => {
+    await requireAccess(ctx, token, "resources.manage");
+    const looseId = ctx.db.normalizeId("looseFiles", id);
+    const loose = looseId && (await ctx.db.get(looseId));
+    if (!loose?.upload || loose.deleteAt <= Date.now()) return null;
+    return { key: loose.key, size: loose.upload.size };
+  },
+});
+
+/** Forgets the files that are gone from the bucket and gives the next ones to
+ * delete there. Nothing for someone who doesn't look after resources. */
+export const looseFiles = mutation({
+  args: { token: v.string(), gone: v.array(v.id("looseFiles")) },
+  handler: async (ctx, { token, gone }) => {
+    const { permissions } = await requireSession(ctx, token);
+    if (!permissions.has("resources.manage")) return [];
+    const now = Date.now();
+    for (const id of gone) {
+      const loose = await ctx.db.get(id);
+      if (loose && loose.deleteAt <= now) await ctx.db.delete(id);
+    }
+    const due = await ctx.db
+      .query("looseFiles")
+      .withIndex("by_deleteAt", (q) => q.lte("deleteAt", now))
+      .take(100);
+    return due.map(({ _id, key }) => ({ id: _id, key }));
   },
 });
 
@@ -308,23 +307,18 @@ export const uploadUrl = mutation({
 const fileOf = (kind: Doc<"resources">["kind"]) =>
   kind === "link" ? null : kind;
 
-/** Takes only a file that was just uploaded and that no other record has: its
- * id comes from the browser, and this record deletes the file one day. */
-async function assertUpload(
+/** Gives an upload to a resource, once, and where it is kept. */
+async function takeUpload(
   ctx: MutationCtx,
   what: ResourceFile,
-  id: Id<"_storage">,
+  id: Id<"looseFiles">,
 ) {
-  const file = await ctx.db.system.get(id);
-  const fresh = file && file._creationTime > Date.now() - DAY_MS;
-  if (!fresh || (await filesInUse(ctx, [file])).has(id)) {
+  const loose = await ctx.db.get(id);
+  if (loose?.upload?.what !== what || loose.deleteAt <= Date.now()) {
     throw new ConvexError("Not saved. Choose the file again.");
   }
-  const refusal = fileRefusal(what, {
-    size: file.size,
-    type: file.contentType ?? "",
-  });
-  if (refusal) throw new ConvexError(`Not saved. ${refusal}`);
+  await ctx.db.delete(id);
+  return loose.key;
 }
 
 // ---- adding, changing and deleting -----------------------------------------
@@ -373,15 +367,17 @@ async function checked(
     return { ...fields, url };
   }
 
-  const file = form.file ?? old?.file;
+  const file = form.file ? await takeUpload(ctx, kind, form.file) : old?.file;
   if (!file) {
     throw new ConvexError(`Not saved. ${RESOURCE_FILES[kind].wrong}`);
   }
-  if (form.file) await assertUpload(ctx, kind, form.file);
   if (kind === "pdf") return { ...fields, file };
 
-  if (form.captions) await assertUpload(ctx, "captions", form.captions);
-  if (form.cover) await assertUpload(ctx, "cover", form.cover);
+  const keyOf = async (part: "captions" | "cover") => {
+    const picked = form[part];
+    if (picked === undefined) return old?.[part];
+    return picked === null ? undefined : takeUpload(ctx, part, picked);
+  };
   const length = form.file ? form.seconds : old?.seconds;
   return {
     ...fields,
@@ -391,24 +387,21 @@ async function checked(
       length && Number.isFinite(length) && length > 0
         ? Math.round(length)
         : undefined,
-    captions:
-      form.captions === undefined
-        ? old?.captions
-        : (form.captions ?? undefined),
-    cover: form.cover === undefined ? old?.cover : (form.cover ?? undefined),
+    captions: await keyOf("captions"),
+    cover: await keyOf("cover"),
   };
 }
 
 const filesOf = (resource: Partial<Doc<"resources">>) =>
   [resource.file, resource.captions, resource.cover].filter(
-    (id) => id !== undefined,
+    (key) => key !== undefined,
   );
 
-/** Deletes stored files. One that is already gone must not stop the resource
- * from being changed or deleted. */
-async function deleteFiles(ctx: MutationCtx, ids: Id<"_storage">[]) {
-  for (const id of ids) {
-    if (await ctx.db.system.get(id)) await ctx.storage.delete(id);
+/** Lets go of files. The next Resources screen that someone who looks after
+ * them opens, which is where a change or a delete ends, deletes them. */
+async function deleteFiles(ctx: MutationCtx, keys: string[]) {
+  for (const key of keys) {
+    await ctx.db.insert("looseFiles", { key, deleteAt: Date.now() });
   }
 }
 
