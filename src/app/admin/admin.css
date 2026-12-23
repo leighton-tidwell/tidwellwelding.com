@@ -1798,7 +1798,7 @@
 .admin-row__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--adm-space-3);
   margin-left: auto;
 }
 
@@ -1854,7 +1854,7 @@
   color: var(--adm-ink-3);
 }
 
-/* Primary contact history: a revision block, newest first, each change on
+/* Contact history: a revision block, newest first, each change on
  * one ruled line. */
 .adm-history {
   margin: 0;
@@ -1877,14 +1877,6 @@
 .adm-history__meta {
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
-}
-
-@media (min-width: 640px) {
-  .adm-history__item {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--adm-space-4);
-  }
 }
 
 .admin-row__avatar {
