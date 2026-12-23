@@ -22,6 +22,12 @@ import {
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import { RequestInbox, RequestList } from "./quote-requests";
+import {
+  EditResource,
+  NewResource,
+  ResourceList,
+  ResourcePage,
+} from "./resources";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
@@ -188,6 +194,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   slips: { name: "slips" },
   people: { name: "people" },
   time: { name: "time" },
+  resources: { name: "resources" },
 };
 
 /** Whether this account may open a screen. The address may be a link from
@@ -200,6 +207,9 @@ function mayOpen(
   // Reading one slip takes less than the list asks for: HR opens it from a
   // customer.
   if (view.name === "slip") return can("jobs.read.all");
+  if (view.name === "newResource" || view.name === "editResource") {
+    return can("resources.manage");
+  }
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }
 
@@ -246,7 +256,9 @@ function Screens({
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
-    return visibleSections((p) => held.has(p));
+    return visibleSections((p) => held.has(p)).filter(
+      ({ id }) => id !== "resources" || me.seesResources,
+    );
   }, [me]);
 
   const can = (permission: Permission) => me.permissions.includes(permission);
@@ -261,6 +273,9 @@ function Screens({
   const [instead, setInstead] = useState<View | null>(null);
   if (instead && view && !refused && !sameScreen(instead, view))
     setInstead(null);
+  // The name of a resource they just deleted, until they leave the list.
+  const [deleted, setDeleted] = useState("");
+  if (deleted && view?.name !== "resources") setDeleted("");
 
   // The address always says what is on screen, so it can be copied from there.
   useEffect(() => {
@@ -282,6 +297,8 @@ function Screens({
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
+  const openResource = (id: Id<"resources">) => go({ name: "resource", id });
+  const backToResources = () => go({ name: "resources" });
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
@@ -306,10 +323,15 @@ function Screens({
       }
     >
       {/* Always there, so a screen reader hears the words come. */}
-      <p className={instead ? "adm-archived" : "admin-sr-only"} role="status">
+      <p
+        className={instead || deleted ? "adm-archived" : "admin-sr-only"}
+        role="status"
+      >
         {instead
           ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
-          : null}
+          : deleted
+            ? `“${deleted}” was deleted.`
+            : null}
       </p>
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
@@ -462,6 +484,40 @@ function Screens({
           }
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}
+        />
+      )}
+      {view?.name === "resources" && (
+        <ResourceList
+          token={token}
+          onOpen={openResource}
+          onAdd={() => go({ name: "newResource" })}
+        />
+      )}
+      {view?.name === "resource" && (
+        <ResourcePage
+          token={token}
+          id={view.id}
+          onBack={backToResources}
+          onEdit={(id) => go({ name: "editResource", id })}
+          onDeleted={(name) => {
+            setDeleted(name);
+            backToResources();
+          }}
+        />
+      )}
+      {view?.name === "newResource" && (
+        <NewResource
+          token={token}
+          onBack={backToResources}
+          onSaved={openResource}
+        />
+      )}
+      {view?.name === "editResource" && (
+        <EditResource
+          token={token}
+          id={view.id}
+          onBack={backToResources}
+          onOpen={openResource}
         />
       )}
     </AdminShell>

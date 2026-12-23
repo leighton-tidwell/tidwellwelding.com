@@ -2996,3 +2996,137 @@
 .adm-status--time-gps {
   text-transform: none;
 }
+
+/* ---- resources --------------------------------------------------------- */
+
+.adm-resource__cover {
+  flex: none;
+  overflow: hidden;
+  width: 160px;
+  aspect-ratio: 16 / 9;
+  background: var(--adm-sunken);
+  border-radius: 5px;
+}
+
+.adm-resource__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.adm-resource__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--adm-ink-2);
+  background: var(--adm-sunken);
+  border-radius: 5px;
+}
+
+.adm-resource__about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .adm-resource:has(.adm-resource__cover) {
+    display: grid;
+  }
+
+  .adm-resource:has(.adm-resource__cover) .admin-row__chev,
+  .adm-resource__about {
+    display: none;
+  }
+
+  .adm-resource__cover {
+    width: 100%;
+  }
+}
+
+.adm-resource-page,
+.adm-resource-form {
+  max-width: 960px;
+}
+
+.adm-resource-page p {
+  overflow-wrap: anywhere;
+}
+
+.adm-resource-page__about {
+  max-width: 65ch;
+  margin: 0;
+  white-space: pre-line;
+}
+
+.adm-resource-page__who {
+  margin: 0 0 var(--adm-space-2);
+}
+
+/* Holds its place while the video loads. */
+.adm-video {
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: var(--adm-ink);
+  border-radius: var(--adm-radius-card);
+}
+
+.adm-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.adm-file {
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-file::file-selector-button {
+  min-height: 44px;
+  margin-inline-end: var(--adm-space-3);
+  padding: 0 var(--adm-space-4);
+  font: inherit;
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+  background: var(--adm-surface);
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.adm-audience {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin-top: var(--adm-space-6);
+}
+
+.adm-audience__sum {
+  margin: 0;
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border-radius: 5px;
+}
+
+.adm-upload {
+  display: grid;
+  gap: var(--adm-space-2);
+  justify-items: start;
+  margin-top: var(--adm-space-5);
+}
+
+.adm-upload progress {
+  width: 100%;
+  accent-color: var(--adm-accent);
+}
+
+.adm-copyable {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

@@ -1,0 +1,157 @@
+"use client";
+
+import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../../convex/_generated/api";
+import {
+  fileRefusal,
+  RESOURCE_FILES,
+  type ResourceFile,
+} from "../../../convex/lib/resources";
+
+/** Well inside the half hour in which the server makes the pass last longer
+ * and keeps it the same, so a video that is playing keeps its address. */
+const RENEW_MS = 20 * 60 * 1000;
+
+/** Addresses of resource files for this sign-in: null until the pass is there.
+ * `failed` is whether the server could not be asked for one. */
+export function useResourceFiles(token: string) {
+  const open = useMutation(api.resources.openFiles);
+  const [files, setFiles] = useState<{ site: string; pass: string }>();
+  const [failed, setFailed] = useState(false);
+
+  const renew = useCallback(async () => {
+    try {
+      const next = await open({ token });
+      setFiles((now) =>
+        now?.pass === next.pass && now.site === next.site ? now : next,
+      );
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [open, token]);
+
+  useEffect(() => {
+    void renew();
+    const timer = setInterval(renew, RENEW_MS);
+    // A sleeping laptop runs no timers, and its pass may have ended.
+    const onShow = () => {
+      if (document.visibilityState === "visible") void renew();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [renew]);
+
+  const addressOf = (id: string, part: "file" | "captions" | "cover") =>
+    files
+      ? `${files.site}/resources/${id}/${part}?pass=${files.pass}`
+      : undefined;
+  return { addressOf, failed, renew };
+}
+
+/** A picked file as it will be sent, or why it can't be. */
+export async function readPick(
+  what: ResourceFile,
+  picked: File,
+): Promise<{ file: Blob } | { refusal: string }> {
+  if (what === "cover") {
+    const cover = await asCover(picked);
+    return cover
+      ? { file: cover }
+      : { refusal: "Choose a JPG or PNG picture." };
+  }
+  const { accept, type } = RESOURCE_FILES[what];
+  // Some computers don't know what a .vtt is, and give it no type.
+  const ending = accept.split(",")[0] ?? "";
+  const known = picked.name.toLowerCase().endsWith(ending);
+  const refusal = fileRefusal(what, {
+    size: picked.size,
+    type: known ? type : picked.type,
+  });
+  return refusal ? { refusal } : { file: picked };
+}
+
+/** Any picture the browser can read, as a JPG no wider than it is shown on a
+ * sharp screen. That also leaves out where a photo was taken. */
+async function asCover(picked: File): Promise<Blob | null> {
+  try {
+    const picture = await createImageBitmap(picked);
+    const scale = Math.min(1, 1280 / picture.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas
+      .getContext("2d")
+      ?.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return await new Promise((done) =>
+      canvas.toBlob(done, RESOURCE_FILES.cover.type, 0.85),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** How long a video is, or undefined when the browser can't tell. */
+export function secondsOf(file: Blob): Promise<number | undefined> {
+  return new Promise((done) => {
+    const video = document.createElement("video");
+    const address = URL.createObjectURL(file);
+    const finish = (seconds?: number) => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(address);
+      done(seconds);
+    };
+    const timer = setTimeout(finish, 5000);
+    video.preload = "metadata";
+    video.onloadedmetadata = () => finish(video.duration);
+    video.onerror = () => finish();
+    video.src = address;
+  });
+}
+
+const DROPPED =
+  "Not uploaded. The connection dropped. Your other details are still here.";
+
+/** Sends a file to where `uploadUrl` says and gives back its id. Not `fetch`,
+ * which can't tell how much has been sent. */
+export function sendFile(
+  url: string,
+  file: Blob,
+  what: ResourceFile,
+  { signal, onSent }: { signal: AbortSignal; onSent: (bytes: number) => void },
+): Promise<string> {
+  return new Promise((done, fail) => {
+    const request = new XMLHttpRequest();
+    const cancel = () => request.abort();
+    const wrong = (why: string) => () => {
+      signal.removeEventListener("abort", cancel);
+      fail(new ConvexError(why));
+    };
+    request.open("POST", url);
+    request.setRequestHeader("Content-Type", RESOURCE_FILES[what].type);
+    request.responseType = "json";
+    request.upload.onprogress = ({ loaded }) => onSent(loaded);
+    request.onerror = wrong(DROPPED);
+    request.onabort = wrong("Upload cancelled. Nothing was saved.");
+    request.onload = () => {
+      const id: unknown = request.response?.storageId;
+      if (request.status !== 200 || typeof id !== "string") {
+        wrong(DROPPED)();
+        return;
+      }
+      signal.removeEventListener("abort", cancel);
+      done(id);
+    };
+    if (signal.aborted) {
+      wrong("Upload cancelled. Nothing was saved.")();
+      return;
+    }
+    signal.addEventListener("abort", cancel);
+    request.send(file);
+  });
+}

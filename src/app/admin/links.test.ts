@@ -17,6 +17,8 @@ describe("a link to a screen", () => {
       id: "eli" as Id<"adminUsers">,
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
+    { name: "resource", id: "r1" as Id<"resources"> },
+    { name: "editResource", id: "r1" as Id<"resources"> },
   ])("opens the same screen again: $name", (view) => {
     expect(viewIn(search(view))).toEqual(view);
   });

@@ -36,7 +36,11 @@ export type View =
   | ({ name: "slips" } & List)
   | { name: "slip"; id: Id<"packingSlips"> }
   | { name: "people"; id?: Id<"adminUsers"> }
-  | { name: "time"; id?: Id<"adminUsers">; week?: number };
+  | { name: "time"; id?: Id<"adminUsers">; week?: number }
+  | { name: "resources" }
+  | { name: "resource"; id: Id<"resources"> }
+  | { name: "newResource" }
+  | { name: "editResource"; id: Id<"resources"> };
 
 /** Which nav section a screen belongs to, so detail screens keep their
  * section lit. */
@@ -55,6 +59,10 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
   slip: "slips",
   people: "people",
   time: "time",
+  resources: "resources",
+  resource: "resources",
+  newResource: "resources",
+  editResource: "resources",
 };
 
 /** Screens that show one record, and nothing without it. */
@@ -65,6 +73,8 @@ const RECORDS: ReadonlySet<string> = new Set([
   "quote",
   "customer",
   "slip",
+  "resource",
+  "editResource",
 ] satisfies View["name"][]);
 
 /** What each list can be filtered by; anything else goes from the address. A

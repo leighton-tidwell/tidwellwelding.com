@@ -29,6 +29,7 @@ import {
   PAY_RATES,
   PEOPLE,
   QUOTE_REQUESTS,
+  RESOURCES,
 } from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
@@ -158,6 +159,16 @@ for (const { user, expiresInDays, ...rule } of PEOPLE.overrides) {
     userId: userId[user],
     ...rule,
     expiresAt: expiresInDays ? now + expiresInDays * DAY : undefined,
+  });
+}
+
+for (const { people, ...resource } of RESOURCES) {
+  await mutation("resources:create", {
+    token,
+    kind: "link",
+    credit: "",
+    ...resource,
+    people: people.map((email) => userId[email]),
   });
 }
 
@@ -543,5 +554,6 @@ console.log(
     `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
     `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
+    `${RESOURCES.length} resources, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );

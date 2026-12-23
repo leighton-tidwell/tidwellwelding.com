@@ -914,3 +914,33 @@ export const PAST_WEEKS = [
     punches: ordinaryDay,
   },
 ];
+
+// How-to links for the Resources screen. `people` are role accounts from
+// local/owner.mjs, so two people in one role see different lists. Videos and
+// PDFs are files, so those are added by hand.
+export const RESOURCES = [
+  {
+    name: "How do I stay safe when it is hot?",
+    description: "Water, rest and shade, and the signs of heat illness.",
+    topic: "Other",
+    url: "https://www.osha.gov/heat",
+    roles: ["employee", "manager"],
+    people: [],
+  },
+  {
+    name: "What does a welding symbol mean?",
+    description: "",
+    topic: "Jobs and quotes",
+    url: "https://en.wikipedia.org/wiki/Welding_symbol",
+    roles: [],
+    people: ["fitter@tidwellwelding.test"],
+  },
+  {
+    name: "How do I write a clear quote?",
+    description: "What to put in, and what to leave for the job itself.",
+    topic: "Jobs and quotes",
+    url: "https://www.sba.gov/business-guide",
+    roles: [],
+    people: [],
+  },
+];
