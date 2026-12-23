@@ -671,6 +671,28 @@ describe("creating and editing jobs", () => {
     expect(billed?.invoiceId).toBe(invoiceId);
   });
 
+  test("billing a quote needs the quote's job in the caller's scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+    const quoteOn = (jobId: Id<"jobs">) =>
+      t.mutation(api.shopQuotes.create, { token: s.owner.token, jobId });
+    const theirs = await quoteOn(s.elsewhere);
+    await refused(
+      t.mutation(api.invoices.createFromQuote, {
+        token: s.manager.token,
+        quoteId: theirs,
+      }),
+    );
+    const mine = await quoteOn(s.managed);
+    const invoiceId = await t.mutation(api.invoices.createFromQuote, {
+      token: s.manager.token,
+      quoteId: mine,
+    });
+    const invoice = await t.run((ctx) => ctx.db.get(invoiceId));
+    expect(invoice).toMatchObject({ jobId: s.managed, shopQuoteId: mine });
+  });
+
   test("someone who may not assign learns nothing about an assignment that is gone", async () => {
     const t = setup();
     const s = await shop(t);
