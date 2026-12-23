@@ -2,10 +2,13 @@
 
 import { useCallback, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
+import { failureText } from "./failure-text";
+import { useFailureInView } from "./focus";
 
 export type DownloadPdfButtonProps = {
-  /** Builds the PDF and resolves with a URL to fetch it from. */
-  generate: () => Promise<string>;
+  /** Resolves with the file: the bytes of a PDF the server built, or a stored
+   * file as it is. */
+  generate: () => Promise<ArrayBuffer | Blob>;
   /** Filename the browser should save as, e.g. "TSWS-091426.pdf". */
   filename: string;
   label?: string;
@@ -16,9 +19,16 @@ export type DownloadPdfButtonProps = {
    * still has a problem and is already showing it.
    */
   before?: () => boolean;
+  /** Whether other work, such as a save, has to end first. A press says so. */
+  busy?: boolean;
+  /** Nothing on the page is waiting to be saved. */
+  saved?: boolean;
+  /** What the page says about somebody else's changes, which can move the
+   * reason a save failed. */
+  notes?: string | null;
 };
 
-type Phase = "idle" | "working" | "ready" | "failed";
+type Phase = "idle" | "waiting" | "working" | "ready" | "failed";
 
 /**
  * Generating an invoice PDF is a server round trip that takes a moment. Without
@@ -32,12 +42,40 @@ export default function DownloadPdfButton({
   label = "Download PDF",
   what,
   before,
+  busy = false,
+  saved = false,
+  notes,
 }: DownloadPdfButtonProps) {
+  // A stored file can be a photo.
+  const isPdf = /\.pdf$/i.test(filename);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [problem, setProblem] = useState("");
   const inFlight = useRef(false);
+  // With the button at the top, so that what the page says below it shows too.
+  const box = useFailureInView<HTMLDivElement>(
+    phase === "failed" ? problem : "",
+    notes ?? "",
+    "start",
+  );
+  // Another button was pressed since, so the old failure is no news.
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) {
+    setWasBusy(busy);
+    if (busy && phase === "failed") setPhase("idle");
+  }
+  // So is why its save was refused, once nothing is left to save.
+  const [wasSaved, setWasSaved] = useState(saved);
+  if (saved !== wasSaved) {
+    setWasSaved(saved);
+    if (saved && phase === "failed") setPhase("idle");
+  }
 
   const handleClick = useCallback(async () => {
     if (inFlight.current) return;
+    if (busy) {
+      setPhase("waiting");
+      return;
+    }
     if (before && !before()) {
       // The form says what is wrong; an old failure note would only confuse.
       setPhase("idle");
@@ -47,16 +85,12 @@ export default function DownloadPdfButton({
     setPhase("working");
 
     try {
-      const url = await generate();
-
-      // The storage URL is cross-origin, and a cross-origin href makes the
-      // browser IGNORE the download attribute — the file lands as a UUID.
-      // Fetching the bytes and handing over a same-origin blob URL keeps the
-      // invoice number as the filename.
-      const response = await fetch(url);
-      if (!response.ok)
-        throw new Error(`Fetching the PDF failed: ${response.status}`);
-      const blobUrl = URL.createObjectURL(await response.blob());
+      const made = await generate();
+      const file =
+        made instanceof Blob
+          ? made
+          : new Blob([made], { type: "application/pdf" });
+      const blobUrl = URL.createObjectURL(file);
 
       const anchor = document.createElement("a");
       anchor.href = blobUrl;
@@ -70,22 +104,42 @@ export default function DownloadPdfButton({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
 
       setPhase("ready");
-    } catch {
+    } catch (err) {
+      // The save that runs first can be refused, with a reason to read.
+      setProblem(
+        failureText(
+          err,
+          `We could not ${isPdf ? "build that PDF" : "get that file"}. Check your connection and try again.`,
+        ),
+      );
       setPhase("failed");
     } finally {
       inFlight.current = false;
     }
-  }, [generate, filename, before]);
+  }, [generate, filename, isPdf, before, busy]);
 
   const working = phase === "working";
+  const doing = isPdf ? "Building the PDF" : "Getting the file";
+  const waiting = phase === "waiting";
 
   return (
-    <div className="admin-download">
-      <Button onClick={handleClick} disabled={working} ariaBusy={working}>
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages
+    <div
+      className="admin-download"
+      ref={box}
+      role="group"
+      aria-label={
+        what ? `About the download of ${what}` : "About this download"
+      }
+    >
+      <Button
+        onClick={handleClick}
+        ariaBusy={working}
+        ariaDisabled={busy && !working}
+      >
         {working ? (
           <>
-            <span className="admin-spinner" aria-hidden="true" /> Building the
-            PDF…
+            <span className="admin-spinner" aria-hidden="true" /> {doing}…
           </>
         ) : (
           <>
@@ -100,15 +154,26 @@ export default function DownloadPdfButton({
         )}
       </Button>
 
-      {/* Progress for screen readers. Polite so it never interrupts typing. */}
-      <span role="status" aria-live="polite" className="admin-sr-only">
-        {phase === "working" ? "Building the PDF" : null}
-        {phase === "ready" ? "Your PDF is ready and downloading" : null}
-      </span>
+      <div role="status" className="admin-live">
+        {/* The button shows these two, so they are for screen readers only. */}
+        {working ? <span className="admin-sr-only">{doing}</span> : null}
+        {phase === "ready" ? (
+          <span className="admin-sr-only">
+            Your {isPdf ? "PDF" : "file"} is ready and downloading
+          </span>
+        ) : null}
+        {waiting ? (
+          <p className="admin-note">
+            {busy
+              ? `Wait for the current change to finish, then press ${label} again.`
+              : `Press ${label} again.`}
+          </p>
+        ) : null}
+      </div>
 
       {phase === "failed" ? (
         <p role="alert" className="admin-gate__error">
-          We could not build that PDF. Check your connection and try again.
+          {problem}
         </p>
       ) : null}
     </div>

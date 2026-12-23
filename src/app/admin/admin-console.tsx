@@ -2,15 +2,17 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Permission } from "../../../convex/lib/permissions";
+import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
+import { SECTION_OF, type View } from "./links";
 import {
   openingSection,
   type Section,
@@ -20,42 +22,78 @@ import {
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import { RequestInbox, RequestList } from "./quote-requests";
+import {
+  EditResource,
+  NewResource,
+  ResourceList,
+  ResourcePage,
+} from "./resources";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
-import { mayLeave } from "./unsaved-changes";
+import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { useScreens } from "./use-screens";
+import { sameScreen, searchedBefore, useScreens } from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
-type View =
-  | { name: "jobs" }
-  | { name: "job"; id: Id<"jobs"> }
-  | { name: "invoices" }
-  | { name: "requests" }
-  | { name: "request"; id: Id<"quoteRequests"> }
-  | { name: "quotes" }
-  | { name: "quote"; id: Id<"shopQuotes"> }
-  | { name: "customers" }
-  | { name: "customer"; id: Id<"customers"> }
-  | { name: "invoice"; id: Id<"invoices"> }
-  | { name: "slips" }
-  | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people" }
-  | { name: "time" };
-
 export default function AdminConsole() {
   const { token, ready, signIn, signOut } = useAdminSession();
+  const logout = useMutation(api.auth.logout);
+  // Whether the console was on screen before the sign-in form.
+  const [left, setLeft] = useState(false);
 
   if (!ready) return <div className="adm adm-blank" />;
-  if (!token) return <LoginScreen onSignedIn={signIn} />;
-  return <Console token={token} onSignOut={signOut} />;
+  return (
+    <>
+      {token ? (
+        <Console
+          token={token}
+          onEnded={() => {
+            endSession();
+            setLeft(true);
+            signOut();
+          }}
+          onSignOut={() => {
+            // This tab lets go first, so a slow or failed call never keeps the
+            // console on screen. Convex sends the call again once the server is
+            // back. If the tab closes before that, no copy of the token is left
+            // on the device, and the session expires.
+            endSession();
+            setLeft(true);
+            signOut();
+            logout({ token }).catch(() => {});
+          }}
+        />
+      ) : (
+        <LoginScreen
+          afterConsole={left}
+          onSignedIn={(next) => {
+            startSession();
+            signIn(next);
+          }}
+        />
+      )}
+      <Questions />
+    </>
+  );
 }
 
 /* ---------------------------------------------------------------- login --- */
 
-function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
+function LoginScreen({
+  afterConsole,
+  onSignedIn,
+}: {
+  /** The button that had the focus went with the console, so the heading takes
+   * it and says where the person is now. */
+  afterConsole: boolean;
+  onSignedIn: (token: string) => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (afterConsole) heading.current?.focus();
+  }, [afterConsole]);
   const login = useMutation(api.auth.login);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -102,7 +140,9 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
           </span>
           {NAME}
         </p>
-        <h1 className="admin-gate__title">Shop admin</h1>
+        <h1 className="admin-gate__title" ref={heading} tabIndex={-1}>
+          Shop admin
+        </h1>
         <p className="admin-gate__sub">
           Sign in to quotes, invoices and slips.
         </p>
@@ -122,9 +162,13 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
             onChange={setPassword}
             autoComplete="current-password"
           />
-          <Button type="submit" block disabled={busy} ariaBusy={busy}>
+          <Button type="submit" block ariaBusy={busy}>
             {busy ? "Checking…" : "Sign in"}
           </Button>
+          {/* Always here, so a screen reader hears the words change. */}
+          <span role="status" className="admin-sr-only">
+            {busy ? "Checking…" : ""}
+          </span>
         </div>
 
         {error ? (
@@ -139,25 +183,6 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
 
 /* -------------------------------------------------------------- console --- */
 
-/** Which nav section a screen belongs to, so detail screens keep their
- * section lit. */
-const SECTION_OF: Record<View["name"], SectionId> = {
-  jobs: "jobs",
-  job: "jobs",
-  invoices: "invoices",
-  invoice: "invoices",
-  requests: "requests",
-  request: "requests",
-  quotes: "quotes",
-  quote: "quotes",
-  customers: "customers",
-  customer: "customers",
-  slips: "slips",
-  slip: "slips",
-  people: "people",
-  time: "time",
-};
-
 /** Where each section's nav item lands. A section with no screen yet is never
  * visible (see nav.ts), so it needs no entry. */
 const HOME_OF: Partial<Record<SectionId, View>> = {
@@ -169,38 +194,50 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   slips: { name: "slips" },
   people: { name: "people" },
   time: { name: "time" },
+  resources: { name: "resources" },
 };
 
-/** Whether this account can still open a screen. One restored by a refresh may
- * be from an older release or from before a role change. */
+/** Whether this account may open a screen. The address may be a link from
+ * someone who sees more, or from before a role change. */
 function mayOpen(
   view: View,
   sections: Section[],
   can: (permission: Permission) => boolean,
 ): boolean {
-  if (!Object.hasOwn(SECTION_OF, view.name)) return false;
-  const section = SECTION_OF[view.name];
-  // Reading slips takes less than the nav item asks for: HR opens them from a
+  // Reading one slip takes less than the list asks for: HR opens it from a
   // customer.
-  if (section === "slips") return can("jobs.read.all");
-  return sections.some((s) => s.id === section);
+  if (view.name === "slip") return can("jobs.read.all");
+  if (view.name === "newResource" || view.name === "editResource") {
+    return can("resources.manage");
+  }
+  return sections.some((s) => s.id === SECTION_OF[view.name]);
+}
+
+/** The view without what this account can't open inside it. Only someone who
+ * reads other people's hours can open a person on the Time screen. */
+function trimmed(view: View, can: (permission: Permission) => boolean): View {
+  if (view.name !== "time" || view.id === undefined) return view;
+  if (can("time.read.team") || can("time.read.all")) return view;
+  return { name: "time", week: view.week };
 }
 
 type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
 
 function Console({
   token,
+  onEnded,
   onSignOut,
 }: {
   token: string;
+  onEnded: () => void;
   onSignOut: () => void;
 }) {
   const me = useQuery(api.people.me, { token });
 
   // The session ended under us (deactivated, role changed, expired).
   useEffect(() => {
-    if (me === null) onSignOut();
-  }, [me, onSignOut]);
+    if (me === null) onEnded();
+  }, [me, onEnded]);
 
   if (!me) return <div className="adm adm-blank" />;
   return <Screens key={me.id} token={token} me={me} onSignOut={onSignOut} />;
@@ -215,25 +252,58 @@ function Screens({
   me: Me;
   onSignOut: () => void;
 }) {
-  const { view: picked, moved, go } = useScreens<View>(me.id);
+  const { view: picked, moved, go, settle } = useScreens(me.id);
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
-    return visibleSections((p) => held.has(p));
+    return visibleSections((p) => held.has(p)).filter(
+      ({ id }) => id !== "resources" || me.seesResources,
+    );
   }, [me]);
 
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
+  const refused = picked !== null && !mayOpen(picked, sections, can);
   const view =
-    picked && mayOpen(picked, sections, can)
-      ? picked
+    picked && !refused
+      ? trimmed(picked, can)
       : ((opening && HOME_OF[opening]) ?? null);
+
+  // The screen shown instead of one that is not for them, until they leave it.
+  const [instead, setInstead] = useState<View | null>(null);
+  if (instead && view && !refused && !sameScreen(instead, view))
+    setInstead(null);
+  // The name of a resource they just deleted, until they leave the list.
+  const [deleted, setDeleted] = useState("");
+  if (deleted && view?.name !== "resources") setDeleted("");
+  // What Resources was last searched for, for the way back from one of them.
+  const [searched, setSearched] = useState(() => searchedBefore(me.id));
+  if (view?.name === "resources" && (view.q ?? "") !== searched)
+    setSearched(view.q ?? "");
+
+  // The address always says what is on screen, so it can be copied from there.
+  useEffect(() => {
+    if (!view || sameScreen(picked, view)) return;
+    if (refused) setInstead(view);
+    settle(view);
+  }, [picked, view, refused, settle]);
+
+  /** What a list needs to keep its filter in the address. */
+  const filtered = (
+    name: "jobs" | "requests" | "quotes" | "invoices" | "slips" | "customers",
+  ) => ({
+    show: (view && "show" in view && view.show) || "",
+    onShow: (show: string) => settle({ name, show: show || undefined }),
+  });
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
+  const openResource = (id: Id<"resources">) => go({ name: "resource", id });
+  const backToResources = () =>
+    go({ name: "resources", q: searched || undefined });
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
@@ -244,36 +314,48 @@ function Screens({
       workspace={NAME}
       sections={sections}
       current={view ? SECTION_OF[view.name] : undefined}
-      onNavigate={(id) => {
-        const home = HOME_OF[id];
-        // The opening screen is not in `picked`, so `go` cannot tell that it
-        // is already showing.
-        if (home && home.name !== view?.name) go(home);
-      }}
-      onSignOut={() => {
-        if (mayLeave()) onSignOut();
-      }}
+      homes={HOME_OF}
+      onNavigate={go}
+      onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
       screenKey={
         view === null
           ? "none"
-          : "id" in view
+          : // A person's week opens inside the Time screen, which stays.
+            "id" in view && view.name !== "time"
             ? `${view.name}:${view.id}`
             : view.name
       }
     >
+      {/* Always there, so a screen reader hears the words come. */}
+      <p
+        className={instead || deleted ? "adm-archived" : "admin-sr-only"}
+        role="status"
+      >
+        {instead
+          ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
+          : deleted
+            ? `“${deleted}” was deleted.`
+            : null}
+      </p>
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
           An owner or HR can change what this account sees under People.
         </EmptyState>
       )}
       {view?.name === "jobs" && (
-        <JobList token={token} permissions={me.permissions} onOpen={openJob} />
+        <JobList
+          token={token}
+          permissions={me.permissions}
+          onOpen={openJob}
+          {...filtered("jobs")}
+        />
       )}
       {view?.name === "job" && (
         <JobDetail
           token={token}
           id={view.id}
+          canArchive={can("jobs.write")}
           onBack={() => go({ name: "jobs" })}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
@@ -282,10 +364,31 @@ function Screens({
           onOpenCustomer={openCustomer}
         />
       )}
-      {view?.name === "people" && <People token={token} me={me} />}
-      {view?.name === "time" && <TimeClock token={token} me={me} />}
+      {view?.name === "people" && (
+        <People
+          token={token}
+          me={me}
+          openId={view.id}
+          onOpen={(id) => go({ name: "people", id })}
+          onGone={() => settle({ name: "people" })}
+        />
+      )}
+      {view?.name === "time" && (
+        <TimeClock
+          token={token}
+          me={me}
+          openId={view.id}
+          week={view.week}
+          onOpen={(open) => go({ name: "time", ...open })}
+          onGone={() => settle({ name: "time", week: view.week })}
+        />
+      )}
       {view?.name === "requests" && (
-        <RequestList token={token} onOpen={openRequest} />
+        <RequestList
+          token={token}
+          onOpen={openRequest}
+          {...filtered("requests")}
+        />
       )}
       {view?.name === "request" && (
         <RequestInbox
@@ -293,6 +396,7 @@ function Screens({
           id={view.id}
           canSaveCustomer={can("businesses.write")}
           canMakeQuote={can("financials.write")}
+          canArchive={can("quotes.inbox")}
           onBack={() => go({ name: "requests" })}
           onOpenCustomer={openCustomer}
           onOpenQuote={openQuote}
@@ -301,6 +405,7 @@ function Screens({
       {view?.name === "quotes" && (
         <QuoteList
           token={token}
+          {...filtered("quotes")}
           onOpen={openQuote}
           onOpenJobs={readJob ? () => go({ name: "jobs" }) : undefined}
         />
@@ -309,6 +414,7 @@ function Screens({
         <QuoteEditor
           token={token}
           id={view.id}
+          canArchive={can("financials.write")}
           onBack={() => go({ name: "quotes" })}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
@@ -317,12 +423,18 @@ function Screens({
         />
       )}
       {view?.name === "invoices" && (
-        <InvoiceList token={token} onOpen={openInvoice} />
+        <InvoiceList
+          token={token}
+          onOpen={openInvoice}
+          {...filtered("invoices")}
+        />
       )}
       {view?.name === "invoice" && (
         <InvoiceEditor
           token={token}
           id={view.id}
+          canArchive={can("financials.write")}
+          canMakeSlip={can("jobs.write") && can("jobs.read.all")}
           onBack={() => go({ name: "invoices" })}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
@@ -333,6 +445,7 @@ function Screens({
       {view?.name === "customers" && (
         <CustomerList
           token={token}
+          {...filtered("customers")}
           canAdd={can("businesses.write")}
           onOpen={openCustomer}
         />
@@ -350,15 +463,73 @@ function Screens({
         />
       )}
       {view?.name === "slips" && (
-        <PackingSlipList token={token} onOpen={openSlip} />
+        <PackingSlipList
+          token={token}
+          onOpen={openSlip}
+          {...filtered("slips")}
+        />
       )}
       {view?.name === "slip" && (
         <PackingSlipEditor
           token={token}
           id={view.id}
-          onBack={() => go({ name: "slips" })}
+          canEdit={can("jobs.write")}
+          back={
+            sections.some((s) => s.id === "slips")
+              ? {
+                  label: "All packing slips",
+                  to: { name: "slips" },
+                  onOpen: () => go({ name: "slips" }),
+                }
+              : {
+                  label: "All customers",
+                  to: { name: "customers" },
+                  onOpen: () => go({ name: "customers" }),
+                }
+          }
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}
+        />
+      )}
+      {view?.name === "resources" && (
+        <ResourceList
+          token={token}
+          search={view.q ?? ""}
+          onSearch={(q) =>
+            settle({ name: "resources", q: q || undefined }, { typing: true })
+          }
+          onOpen={openResource}
+          onAdd={() => go({ name: "newResource" })}
+        />
+      )}
+      {view?.name === "resource" && (
+        <ResourcePage
+          token={token}
+          id={view.id}
+          search={searched}
+          onBack={backToResources}
+          onEdit={(id) => go({ name: "editResource", id })}
+          onDeleted={(name) => {
+            setDeleted(name);
+            go({ name: "resources" });
+          }}
+        />
+      )}
+      {view?.name === "newResource" && (
+        <NewResource
+          token={token}
+          search={searched}
+          onBack={backToResources}
+          onSaved={openResource}
+        />
+      )}
+      {view?.name === "editResource" && (
+        <EditResource
+          token={token}
+          id={view.id}
+          search={searched}
+          onBack={backToResources}
+          onOpen={openResource}
         />
       )}
     </AdminShell>

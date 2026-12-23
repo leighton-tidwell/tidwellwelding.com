@@ -6,29 +6,19 @@ import { action } from "./_generated/server";
 import { LOGO_BYTES } from "./invoiceLogo";
 import { renderPackingSlipPdf } from "./packingSlipPdf";
 
-/** Same flow as invoicePdfAction: render, store, swap, return a URL. */
+/** Same flow as invoicePdfAction: render it and hand it back, store nothing. */
 export const generate = action({
   args: { token: v.string(), id: v.id("packingSlips") },
-  returns: v.string(),
-  handler: async (ctx, { token, id }): Promise<string> => {
-    const data = await ctx.runQuery(internal.packingSlips.loadForPdf, {
-      token,
-      id,
-    });
+  returns: v.bytes(),
+  handler: async (ctx, args): Promise<ArrayBuffer> => {
+    const { input } = await ctx.runQuery(
+      internal.packingSlips.loadForPdf,
+      args,
+    );
     const bytes = await renderPackingSlipPdf({
-      ...data.input,
+      ...input,
       logoPngBytes: LOGO_BYTES,
     });
-    const storageId = await ctx.storage.store(
-      new Blob([bytes as BlobPart], { type: "application/pdf" }),
-    );
-    await ctx.runMutation(internal.packingSlips.attachPdf, {
-      id,
-      storageId,
-      previousStorageId: data.previousStorageId,
-    });
-    const url = await ctx.storage.getUrl(storageId);
-    if (!url) throw new Error("The PDF was stored but produced no URL");
-    return url;
+    return new Uint8Array(bytes).buffer;
   },
 });

@@ -21,6 +21,8 @@ export type InvoiceTotalsInput = {
   discountCents: number;
   taxRateBasisPoints: number;
   paymentsCents: number;
+  /** Marked as paid: at least what it comes to has been paid. */
+  paid?: boolean;
 };
 
 export type InvoiceTotals = {
@@ -32,6 +34,7 @@ export type InvoiceTotals = {
   taxCents: number;
   /** Subtotal minus discount plus tax, before payments. */
   totalCents: number;
+  paymentsCents: number;
   /** What is still owed. Negative means the customer is in credit. */
   balanceCents: number;
 };
@@ -57,10 +60,10 @@ export function lineAmountCents(line: InvoiceLine): number {
 }
 
 export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
-  const { lines, discountCents, taxRateBasisPoints, paymentsCents } = input;
+  const { lines, discountCents, taxRateBasisPoints } = input;
 
   assertWholeCents(discountCents, "Discount");
-  assertWholeCents(paymentsCents, "Payments");
+  assertWholeCents(input.paymentsCents, "Payments");
   if (!Number.isFinite(taxRateBasisPoints) || taxRateBasisPoints < 0) {
     throw new Error(`Tax rate must be zero or more, got ${taxRateBasisPoints}`);
   }
@@ -86,6 +89,10 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
     (taxableSubtotalCents * taxRateBasisPoints) / 10000,
   );
   const totalCents = subtotalCents - clampedDiscount + taxCents;
+  // More than that is a credit, and still shows as one.
+  const paymentsCents = input.paid
+    ? Math.max(totalCents, input.paymentsCents)
+    : input.paymentsCents;
   const balanceCents = totalCents - paymentsCents;
 
   return {
@@ -95,6 +102,7 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
     discountCents: clampedDiscount,
     taxCents,
     totalCents,
+    paymentsCents,
     balanceCents,
   };
 }
@@ -130,7 +138,7 @@ export function parseMoneyToCents(input: string): number | null {
   if (cleaned === "") return null;
   if (!/^-?\d*\.?\d*$/.test(cleaned)) return null;
   if (cleaned === "." || cleaned === "-") return null;
-  const value = Number(cleaned);
-  if (!Number.isFinite(value)) return null;
-  return roundHalfUp(value * 100);
+  const cents = roundHalfUp(Number(cleaned) * 100);
+  // Past this, cents can't be counted exactly.
+  return Number.isSafeInteger(cents) ? cents : null;
 }

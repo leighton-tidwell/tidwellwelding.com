@@ -5,9 +5,19 @@ import {
   rejectCompetitorFile,
   rejectFile,
   uploadAccept,
+  uploadType,
 } from "./uploadRules";
 
 describe("upload rules", () => {
+  test("a type that can run code in a browser is stored as a plain file", () => {
+    for (const type of ["text/html", "image/svg+xml", "text/xml", ""]) {
+      expect(uploadType(type)).toBe("application/octet-stream");
+    }
+    for (const type of ["image/jpeg", "video/mp4", "application/pdf"]) {
+      expect(uploadType(type)).toBe(type);
+    }
+  });
+
   test("CNC takes drawings, CAD files and photos", () => {
     for (const name of ["a.dxf", "a.DWG", "a.svg", "a.pdf", "a.ai", "a.eps"]) {
       expect(rejectFile(CNC_TYPE, { name, type: "", size: 1000 })).toBeNull();
@@ -44,6 +54,17 @@ describe("upload rules", () => {
       ).toBeNull();
     }
     expect(uploadAccept("Fabrication (new build)")).toBe("image/*,video/*");
+  });
+
+  test("a photo type stored as a plain file is still a photo", () => {
+    for (const [name, type] of [
+      ["shed.dng", "image/x-adobe-dng"],
+      ["scan.jp2", "image/jp2"],
+    ] as const) {
+      const file = { name, type: uploadType(type), size: 1000 };
+      expect(file.type).toBe("application/octet-stream");
+      expect(rejectFile("Repair / welding", file)).toBeNull();
+    }
   });
 
   test("video has a 200 MB cap of its own", () => {

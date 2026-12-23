@@ -15,9 +15,19 @@ export type ButtonProps = {
   className?: string;
   style?: CSSProperties;
   ariaLabel?: string;
-  /** Marks the button busy while its action runs (e.g. generating a file).
+  /** Marks the button busy, and so not usable, while its action runs (e.g.
+   * generating a file). It keeps the focus, so `onClick` has to check.
    * Left undefined the attribute is omitted entirely. */
   ariaBusy?: boolean;
+  /** Can't be used now, but keeps the focus it may have. `onClick` still runs,
+   * so it has to check for itself. */
+  ariaDisabled?: boolean;
+  /** The `id` of text that says more, such as why it cannot be used yet. */
+  ariaDescribedBy?: string;
+  /** Pressing it by mistake loses nothing: it only opens something, or it has
+   * an Undo. The admin's double-click guard lets it through (see
+   * src/app/admin/double-click.ts). */
+  harmless?: boolean;
   target?: string;
   rel?: string;
   children?: ReactNode;
@@ -37,6 +47,9 @@ export default function Button({
   style,
   ariaLabel,
   ariaBusy,
+  ariaDisabled,
+  ariaDescribedBy,
+  harmless = false,
   target,
   rel,
   children,
@@ -97,7 +110,10 @@ export default function Button({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       aria-busy={ariaBusy === undefined ? undefined : ariaBusy}
+      aria-disabled={ariaDisabled || ariaBusy || undefined}
+      data-harmless={harmless ? "" : undefined}
     >
       {inner}
     </button>

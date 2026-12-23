@@ -25,43 +25,206 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 The structure:
 
 - **Sidebar.** A workspace badge, then sections under mono headings (Work,
-  Billing, Contacts, Team, Admin). The current section has a short accent bar
+  Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
   at the rail's edge.
-- **List screens.** Each opens with a band of figures (Outstanding, Overdue,
-  In draft, Paid), then a ledger whose columns line up under a header.
+- **List screens.** A ledger whose columns line up under a header. Resources is
+  a plain list under topic headings instead. All but Customers, Packing slips
+  and Resources open with a band of figures above it (on
+  Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
+  gives its last day and an invoice its due date, then the job, because a phone
+  cuts off the end. A filter that matches nothing says so and offers the way
+  back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
-  PO and status.
-- **Quote and invoice editor** (`document-editor.tsx`). One form for both,
-  on the left; on the right a panel with status, totals and the document's
-  actions, then "Who this goes to", which shows the name and contact that
-  will print and links to the customer's page to change them. Quotes and
-  invoices each add only what is theirs: a quote has a "Valid until" box and
-  "Make invoice"; an invoice has a due date and "Make packing slip". The
-  date boxes say in their hint that the date prints. The totals follow what
-  is typed. A line with a price needs a description, and a quantity cannot
-  be negative; the box says so when Save or Download is pressed.
+  PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
+  slip, and a void invoice, can be read but not typed in (`RecordForms`). A
+  job's edit form and the reason for taking someone off are hidden instead. An
+  archived customer stays editable. A job's status and its Edit job button sit beside the title.
+  Phone numbers are shown the way they print, with `formatPhone`.
+- **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
+  the left; on the right a panel with status, totals and the document's
+  actions (when a customer has paid more than the total, it shows "Credit" in
+  place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
+  print and links to the customer's page to change them. Quotes and invoices
+  each add only what is theirs: a quote has a "Valid until" box and "Make
+  invoice"; an invoice has a due date and "Make packing slip". The date boxes
+  say in their hint that the date prints. The totals follow what is typed. A
+  status takes effect on "Update status", not as it is picked, and so do a
+  person's role and supervisor on their own buttons: arrow keys step through a
+  list, and each step must not be saved. A line with anything
+  filled in needs a description, and its quantity must be 0 or a plain number from
+  0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
+  the box says so when Save or Download is pressed, or at once for a saved line
+  whose quantity or price can't be used. The server takes no tax rate
+  over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
+  shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
+- **Links** (`links.tsx`). Every screen has its own address, so a link can be
+  copied, sent, or opened in a new tab: `screen` names it, `id` is the open
+  record or person, `show` is the filter picked in a list, `week` is the Monday of a week
+  on Time, and `q` is what Resources is searched for. For example,
+  `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
+  real links (`ScreenLink`). A link shows nothing by itself: the reader signs
+  in first, and the server checks every record. A link to a section the
+  account can't open shows its opening screen instead, and says so. Parts its
+  screen does not use, such as a filter it does not have, go from the address.
+  A quote request's status is free text, so that list waits for its requests and
+  then drops a status that no unarchived request has, except "new" and
+  "archived". The
+  parameters are read
+  and written with nuqs, without its hooks: they add history entries of their
+  own, which would let Back pass the question about unsaved edits.
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
-  browser's history, so Back goes to the last screen and not out to the
-  public site. The new screen's heading takes the focus and names the tab.
-  A reload stays on the same screen. If someone else signs in on the same
-  tab, or the account can no longer open that section, the console shows the
-  opening screen instead. A record the account can no longer read shows the
-  load error.
+  browser's history, so Back goes to the last screen and not out to the public
+  site. The new screen's heading takes the focus and names the tab; until it has
+  loaded, the tab has its section's name. Back and Forward reach the console
+  before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
+  the page while a question is open, and reads out the new name. An open
+  person, and the week and person on Time, are entries of their own, so Back
+  from one returns to the list. A reload stays on the same screen. If someone
+  else signs in on the same tab, or the account can no longer open that
+  section, the console shows the opening screen instead. A record that does not
+  exist, or that the account can't read, shows "can't be shown" with a way back to
+  its list (`RecordGone`). The two look the same on purpose.
+- **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
+  list by topic, with a search once there are six, or when the address already
+  holds one. The address follows every key, so a reload keeps the search. After
+  50 keys in ten seconds it waits for a pause, because Safari refuses more than
+  100 changes in that time; a reload in that pause loses the last letters. The
+  way back from a resource keeps the search too. One form adds and edits. Its
+  files are sent when it is saved, not as they are picked, with one progress bar
+  and a Cancel; a save that fails afterwards does not send them again. Every box
+  is locked meanwhile, since what is typed then would not be saved, and leaving
+  asks first, since it cancels the upload. Convex ends
+  an upload after two minutes, so the form says that a big video needs a fast
+  connection. People it is shared with who are not offered any more, such as
+  somebody deactivated, stay in the form with the reason and can be taken off. A cover
+  is made into a JPG no wider than 1280px in the browser, which also drops where
+  a photo was taken. A captions file has to start with `WEBVTT`; only the
+  browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer and contact forms, the time clock's add, fix and close shift
-  forms, the job page's reason for taking someone off, and the name on the
-  People screen, new or changed, ask before the nav, Back, Sign out or closing
-  the tab throws away what was typed. Approving a week asks too, if something
-  was typed in one of those forms. The other People forms, the pay rate boxes
-  and the reopen reason do not ask.
+  customer and contact forms, a status picked but not updated, the time
+  clock's add, fix and close shift forms, the job page's reason for taking
+  someone off, the pay rate, the reason to reopen a week, the customer picked
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
+  override forms ask before the nav, Back, Sign out or closing
+  the tab throws away what was typed. A form's own Cancel asks too, about that
+  form only. So does approving a week, about a correction to its hours.
+  If somebody else approves the week first, an open correction closes and the page
+  says that it was not saved.
+  Typing that is undone is not unsaved. If the only thing at risk is a save the
+  server has not answered yet, the question says it is still being sent. If more
+  was typed since, or another form is not saved, it says that part is lost. A save
+  that lands after its person has left does not pull them to another screen.
+  Archiving a job, quote, invoice or packing slip with unsaved edits asks too,
+  and "Archive without saving" drops them. While they are still being sent it
+  says that instead. Approving a week makes the same difference. The question
+  goes away if somebody else archives the record first. Restoring keeps edits,
+  so it does not ask. A quote request has none to lose. Archiving a customer
+  does not ask and keeps them.
+- **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
+  every screen says "Not saved yet. Keep this page open." until the server has
+  it. Sending an invite or a sign-in link is not counted. The Time screen
+  has its own words for a punch, and says only "Adding your location." while a
+  location is added. With no connection a change waits only in the open page.
+- **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
+  a void invoice say so over the page, with what to do to change it again. If
+  someone else closes it while you type in it, the notice takes the focus and
+  the page shows what was saved. What was typed is kept out of sight until the
+  record is open again, and the notice says so. A status picked but not updated
+  is dropped when the record is archived, and it says that too. On an invoice
+  voided meanwhile it stays in the Status box, and Update status still applies
+  it. The notice also says when the record can be changed
+  again. An archived customer has the same notice, but stays editable, with the
+  typing in its boxes.
+- **A punch still being saved** (clock in or out, a break, a job switch) makes
+  Sign out and closing the tab ask first, from any screen, because either could
+  lose it. Until it is saved the punch card's buttons do nothing but keep the
+  focus, and after two seconds the card says it is not saved yet and to keep
+  the page open. Changing screens does not ask: the punch carries on, and a
+  notice says so if it fails. Once a clock in or out is saved, Sign out still
+  asks while its location is being added. Closing the tab asks only once that
+  location is being sent, not while the phone is still finding it. Both are
+  forgotten when somebody else signs in on the tab.
+- **Questions and notices are in the page** (`ask.tsx`), not the browser's own
+  prompts, which a person can mute. An answer gives the focus back to the
+  button that asked. A question goes away once its reason has, such as a save
+  that finished, and none is left for the next person to sign in. A notice
+  stays until it is read, in general words if somebody else may read it. Only
+  closing or reloading the tab uses the browser's, because a page can't draw
+  that one.
+- **Signing out with no connection** clears the tab at once, and Convex ends the
+  session on the server when the connection is back. If the tab is closed
+  before that, no copy of the token is left on the device, and the session runs
+  out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, timesheet changes (approve, reopen, close shift, add, fix
-  and remove hours) and the job page's crew run through `useWork` (`use-work.ts`): a double click does
-  the work once, and a failure shows as text beside the button. The People
-  screen, the punch card and the pay rate handle their own buttons.
+  packing slips, resources, timesheet changes (approve, reopen, close shift, add, fix and
+  remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
+  a double click does the work once, and a failure shows as text beside the
+  button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps
+  the focus. The People screen, the punch card and the pay rate handle their
+  own buttons.
 - **A double click presses one button** (`double-click.ts`), on every screen.
-  When the first click opens a screen with another button in the same spot,
-  the second click is dropped.
+  When the first click opens a screen with another button in the same spot, the
+  second click is dropped, up to a second later. A button marked
+  `data-harmless` is let through: it only opens something, or it has an undo.
+- **After a save** the boxes of a job, quote, invoice, packing slip, customer or
+  contact show what is stored, except one typed in while it ran. A save sends
+  only what was changed (`changedSince`, `useBoxes`), so a page left open shows
+  somebody else's later change and does not save over it. The exception is a tab
+  opened before an update. It sends all its lines, and boxes it did not change,
+  so it can save over what somebody else changed or added since. A line it
+  matches keeps its id. Lines are compared box
+  by box (`edited-lines.ts`, `convex/lib/mergeLines.ts`): the browser sends its
+  lines and those it started from, and the server puts the difference into the
+  lines stored by then. Two people can change different lines, or different boxes
+  of one line. When two people change the same box, the form says that somebody
+  else changed it, and to what when that is short (`clashes.tsx`, `useClashes`).
+  The same goes for a line one of them removed and the other changed, and for the
+  status of a quote or invoice, which says what it was too (`assertStatusSeen`).
+  The server refuses a save sent before its page could show such a change (`assertSeen` in
+  `convex/lib/boxes.ts`, `linesToStore`): each save says what its boxes and
+  lines were (`were`, `linesWere`). A second save, sent with the note on the
+  page, goes through and puts this person's change in place of the other. A
+  line the other person removed is put back by saving, unless Remove is pressed. A box that
+  changes while its save runs is judged when that ends: after a save that went
+  through, its own value is not somebody else's, and after one that failed, the
+  note names what they stored. A refusal about lines names up to three of
+  them and counts the rest. Who gets a customer's invoices is saved with the
+  contact, and ticking it is refused the same way (`customers.updateContact`).
+  The note about boxes and lines is beside the Save button (`SaveNews`), above
+  it in a form that Enter saves. The one about a status is under Update status,
+  and why a save failed is beside the button that was pressed. Update status to
+  Void saves what is typed first, as its own save, and says under itself why
+  that failed. Download PDF saves first too, and does the same. The page scrolls
+  to the reason, and back to it when a later note moves it (a note about a box
+  or a line, or for Update status the note about the status), unless the person
+  had scrolled away from it, or is by then in another box, or has changed what
+  is in the one they were in (`useFailureInView`). When the first scroll takes
+  the button that was pressed, or the box Enter was pressed in, more than two
+  pixels off the screen, the focus goes to the reason. The reason goes away once nothing is
+  left to save (`useClearedOnceSaved`), except why a status was refused: that
+  stays while the status picked is not saved. If the reason had the focus when
+  it went, and no note about somebody else's change is left, the focus goes back
+  to what was pressed. The page scrolls to that if it is off the screen, unless
+  the person had scrolled away from the reason.
+  While a save of a quote,
+  invoice or packing slip runs, the pressed button is `ariaBusy` and the others
+  that save are `ariaDisabled`, so a second save can't overtake the first;
+  Download PDF then says to wait. When somebody else adds or removes lines the
+  page says so, and if the line with the focus went, the line now in its place
+  takes it. A stored line with a quantity or price that can't be used is not in
+  the total; the page says which by the numbers over the lines, and reads it out
+  when the person leaves them. A box put back to what is
+  stored is no longer an edit, and neither is one that only reads differently,
+  such as 10 for 10.00. A job or contact form
+  stays open after a save if something was typed while it ran.
+- **Removing a line** from a quote, invoice or packing slip shows Undo remove
+  (`removed-lines.tsx`), which puts the lines back one at a time, the last one
+  first, until the page is left. A line that is back already, such as when the
+  edits were dropped, is not offered. A line comes back as it is stored by
+  then, plus what was typed in it. One that is no longer stored comes back as it
+  was when removed. The empty line of a document with no lines is only on the
+  screen. It is stored only once it has a description, or on a packing slip a
+  part number or a description.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
@@ -106,7 +269,7 @@ onto the marketing pages.
   the page behind is inert while it is open.
 - **Desktop:** the same element is a full-height sidebar.
 
-There is one nav element, not two, so each section is a single button for
+There is one nav element, not two, so each section is a single link for
 screen readers and for the e2e suite. The current section has
 `aria-current="page"` and a short accent bar at the rail's edge.
 
@@ -117,8 +280,10 @@ screen readers and for the e2e suite. The current section has
    section only when the viewer holds all of them. Hiding is a convenience:
    the server checks every call through `requireAccess` regardless. Add the
    role's expected sections to `nav.test.ts`.
-2. In `admin-console.tsx`, add the screen's views to `View`, map them in
-   `SECTION_OF`, and give the section its landing view in `HOME_OF`.
+2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
+   gives them an address, and list any one-record view in `RECORDS`. Then, in
+   `admin-console.tsx`, add the screen and give the section its landing view in
+   `HOME_OF`.
 3. Build the screen from these pieces:
    - `PageHeader`: a title, a meta line, and an optional back link and aside.
    - `TitleBlock` for a record's particulars.
@@ -153,7 +318,8 @@ never says "you".
   cents. The cents shrink only in big figures, so nothing drops under 13px.
 - Statuses in progress are small squared tags. A sent invoice past its due
   date reads "overdue" in the accent. Paid and void are stamps, and void
-  records stay in their lists, struck through.
+  invoices are struck through. A void or archived record is off the list
+  until its own filter is picked, and is never counted in the list's figures.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
   in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
   a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1
@@ -162,6 +328,7 @@ never says "you".
 ## Screenshots
 
 `make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
-(buttons to press, in order, by accessible name; `/.../` is a regex) to reach
-a console view that has no URL of its own. It reuses one signed-in session, so
-a batch of shots does not trip the login rate limit.
+(links or buttons to press, in order, by accessible name; `/.../` is a regex).
+A console view can also be opened by its own address:
+`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `make screenshot` reuses
+one signed-in session, so a batch of shots does not trip the login rate limit.
