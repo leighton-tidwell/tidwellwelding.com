@@ -687,7 +687,7 @@ describe("setting a pay rate", () => {
     server.queries["timeClock:payRates"] = [];
   });
 
-  test.each(["", "abc", "0.001", "-5"])(
+  test.each(["", "abc", "0.001", "-5", "1000.01"])(
     "%j is refused, on the box",
     async (typed) => {
       const user = await openEli(PAYROLL);
@@ -696,7 +696,7 @@ describe("setting a pay rate", () => {
       await user.click(screen.getByRole("button", { name: "Set rate" }));
       expect(rate).toHaveFocus();
       expect(rate).toHaveAccessibleDescription(
-        "Enter dollars per hour, like 28.50.",
+        "Enter dollars per hour, like 28.50. The most is 1,000.",
       );
       expect(server.calls).toEqual([]);
     },

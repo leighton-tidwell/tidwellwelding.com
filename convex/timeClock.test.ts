@@ -794,10 +794,10 @@ describe("pay rates and payroll", () => {
     }
   });
 
-  test("a rate must be a positive whole number of cents", async () => {
+  test("a rate must be a whole number of cents, up to $1,000 an hour", async () => {
     const t = setup();
     const { eli, hr } = await crew(t);
-    for (const centsPerHour of [0, -100, 12.5]) {
+    for (const centsPerHour of [0, -100, 12.5, 100_001]) {
       await refused(
         t.mutation(api.timeClock.setPayRate, {
           token: hr.token,

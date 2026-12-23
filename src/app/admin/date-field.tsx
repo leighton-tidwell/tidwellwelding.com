@@ -73,6 +73,8 @@ export type DateFieldProps = {
    * problem, so the problem shows without waiting for the box to be left. */
   reveal?: number;
   hint?: ReactNode;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   /** A date and a time ("datetime-local") instead of a date alone. */
   withTime?: boolean;
   /** Earliest and latest the picker offers. Defaults to the app's year range. */
@@ -97,6 +99,7 @@ export default function DateField({
   problem,
   reveal = 0,
   hint,
+  describedBy,
   withTime = false,
   min,
   max,
@@ -124,6 +127,7 @@ export default function DateField({
   return (
     <Input
       id={id}
+      describedBy={describedBy}
       label={label}
       type={withTime ? "datetime-local" : "date"}
       value={value}

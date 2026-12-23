@@ -17,6 +17,7 @@ import {
   liveInvoiceOf,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
+import { assertSeen, keysOf } from "./lib/boxes";
 import {
   addressee,
   customerName,
@@ -237,20 +238,26 @@ export const createFromPackingSlip = mutation({
   },
 });
 
+const boxes = {
+  customerPo: v.optional(v.string()),
+  issuedAt: v.optional(v.number()),
+  dueAt: v.optional(v.number()),
+  discountCents: v.optional(v.number()),
+  taxRateBasisPoints: v.optional(v.number()),
+  paymentsCents: v.optional(v.number()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("invoices"),
-    customerPo: v.optional(v.string()),
-    issuedAt: v.optional(v.number()),
-    dueAt: v.optional(v.number()),
+    ...boxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(boxes)),
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
-    discountCents: v.optional(v.number()),
-    taxRateBasisPoints: v.optional(v.number()),
-    paymentsCents: v.optional(v.number()),
-    notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireAccess(ctx, args.token, "financials.write");
@@ -261,6 +268,7 @@ export const update = mutation({
 
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
+    assertSeen(keysOf(boxes), existing, args, args.were);
     // A date is checked when it changes. The editor sends back what it was
     // given, and an invoice saved before these rules must still save.
     const issuedChanged =
@@ -281,7 +289,14 @@ export const update = mutation({
       });
     }
 
-    const { token: _token, id, customerPo, linesWere, ...rest } = args;
+    const {
+      token: _token,
+      id,
+      customerPo,
+      linesWere,
+      were: _were,
+      ...rest
+    } = args;
     // Convex reads undefined as "remove", so only what was sent goes in.
     const changes = Object.fromEntries(
       Object.entries(rest).filter(([, value]) => value !== undefined),

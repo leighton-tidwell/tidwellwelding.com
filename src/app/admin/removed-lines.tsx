@@ -14,14 +14,25 @@ export const newLineId = () => `line-${crypto.randomUUID()}`;
  * lines. Undo puts back one at a time, the last one first. Goes in a
  * `.admin-lines`, whose line groups take the focus of a button that is gone.
  *
- * `lines` are the ones on screen. `change` gets how to change the lines, not the new lines, so that quick
- * presses each work on what the one before left.
+ * `lines` are the ones on screen, and `stored` the saved ones. `change` gets how
+ * to change the lines, not the new lines, so that quick presses each work on
+ * what the one before left.
  */
 export function useRemovedLines<
   Line extends { id: string; description: string },
->(lines: Line[], change: (next: (lines: Line[]) => Line[]) => void) {
+>(
+  lines: Line[],
+  stored: Line[] | undefined,
+  change: (next: (lines: Line[]) => Line[]) => void,
+) {
   const [taken, setTaken] = useState<{ line: Line; index: number }[]>([]);
   const [back, setBack] = useState("");
+  // Once the lines are saved, that one is back is old news.
+  const [seen, setSeen] = useState(stored);
+  if (seen !== stored) {
+    setSeen(stored);
+    setBack("");
+  }
   // A line can come back by itself, such as when the edits are dropped.
   const removed = taken.filter(
     ({ line }) => !lines.some(({ id }) => id === line.id),

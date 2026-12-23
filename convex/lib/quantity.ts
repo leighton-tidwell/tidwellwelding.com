@@ -2,31 +2,34 @@
  * hold, and what the server takes. */
 
 const MAX_QUANTITY = 1_000_000;
-/** Smaller prints as 0, or as 1e-7. */
+/** The smallest part of one. Far below it a quantity prints as 1e-7. */
 const MIN_PART = 0.0001;
 
 const inRange = (qty: number) =>
   qty === 0 || (qty >= MIN_PART && qty <= MAX_QUANTITY);
 
-/** Why what is typed can't be a quantity, or null. */
+const PROBLEM =
+  "Enter 0, or a number from 0.0001 to 1,000,000 without commas or units.";
+
+/** Why what is typed can't be a quantity, or null. The same words for every
+ * mistake: they are read out again each time they change, while it is typed. */
 export function quantityProblem(text: string): string | null {
   const typed = text.trim();
-  if (typed === "") return "Enter a quantity.";
   // Not left to Number(): it reads 0x10 as 16 and 1e999 as infinity.
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(typed)) {
-    return "Use numbers only, without commas or units, such as 1000 or 2.5.";
-  }
-  return inRange(Number(typed))
-    ? null
-    : "Enter 0, or a quantity from 0.0001 to 1,000,000.";
+  const isNumber = /^(\d+\.?\d*|\.\d+)$/.test(typed);
+  return isNumber && inRange(Number(typed)) ? null : PROBLEM;
 }
 
 /** The number to count with. One that can't be used counts as 0. */
 export const quantityOf = (text: string): number =>
   quantityProblem(text) === null ? Number(text) : 0;
 
-/** The same for a quantity that was worked out, not typed. */
-export const usableQuantity = (qty: number): number => (inRange(qty) ? qty : 0);
+/** The same for a quantity that was worked out, not typed. It is rounded, since
+ * 1.5 people for 2.2 hours comes out as 3.3000000000000003. */
+export function usableQuantity(qty: number): number {
+  const rounded = Number(qty.toFixed(4));
+  return inRange(rounded) ? rounded : 0;
+}
 
 export function assertQuantity(qty: number): void {
   if (!inRange(qty)) {

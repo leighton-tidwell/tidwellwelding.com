@@ -133,6 +133,19 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       expect(await text()).toEqual(["Post, tall", "Rail"]);
     });
 
+    test("a save that removes a line somebody else has just changed is refused", async () => {
+      const { make, save, text } = await start();
+      const was = [make("a", "Post"), make("b", "Rail")];
+      await save(was);
+      const changed = [make("a", "Post, tall"), make("b", "Rail")];
+      await save(changed, was);
+      const mine = [make("b", "Rail")];
+      await expect(save(mine, was)).rejects.toThrow("Someone else has just");
+      expect(await text()).toEqual(["Post, tall", "Rail"]);
+      await save(mine, changed);
+      expect(await text()).toEqual(["Rail"]);
+    });
+
     test("two lines with one id are refused", async () => {
       const { make, save, read } = await start();
       await expect(
@@ -169,3 +182,130 @@ test("taking the billing contact off does not remove somebody else picked meanwh
   await pick(null, ben);
   expect(await billing()).toBeUndefined();
 });
+
+/** For each kind: how to save and read one of its boxes. */
+const BOXES = {
+  quote: async (t: T, { token, jobId }: Records) => {
+    const id = await t.mutation(api.shopQuotes.create, { token, jobId });
+    return {
+      save: (notes: string, was?: string) =>
+        t.mutation(api.shopQuotes.update, {
+          token,
+          id,
+          notes,
+          were: was === undefined ? undefined : { notes: was },
+        }),
+      read: async () =>
+        (await t.query(api.shopQuotes.get, { token, id }))?.notes,
+    };
+  },
+  invoice: async (t: T, { token, jobId }: Records) => {
+    const id = await t.mutation(api.invoices.create, { token, for: { jobId } });
+    return {
+      save: (notes: string, was?: string) =>
+        t.mutation(api.invoices.update, {
+          token,
+          id,
+          notes,
+          were: was === undefined ? undefined : { notes: was },
+        }),
+      read: async () => (await t.query(api.invoices.get, { token, id }))?.notes,
+    };
+  },
+  "packing slip": async (t: T, { token, customerId }: Records) => {
+    const id = await t.mutation(api.packingSlips.create, {
+      token,
+      for: { customerId },
+    });
+    return {
+      save: (tracking: string, was?: string) =>
+        t.mutation(api.packingSlips.update, {
+          token,
+          id,
+          tracking,
+          were: was === undefined ? undefined : { tracking: was },
+        }),
+      read: async () =>
+        (await t.query(api.packingSlips.get, { token, id }))?.tracking,
+    };
+  },
+  job: async (t: T, { token, jobId: id }: Records) => ({
+    save: (title: string, was?: string) =>
+      t.mutation(api.jobs.update, {
+        token,
+        id,
+        title,
+        were: was === undefined ? undefined : { title: was },
+      }),
+    read: async () => (await t.query(api.jobs.get, { token, id }))?.job.title,
+  }),
+  customer: async (t: T, { token, customerId: id }: Records) => ({
+    save: (name: string, was?: string) =>
+      t.mutation(api.customers.update, {
+        token,
+        id,
+        name,
+        were: was === undefined ? undefined : { name: was },
+      }),
+    read: async () =>
+      (await t.query(api.customers.get, { token, id }))?.customer.name,
+  }),
+  contact: async (t: T, { token, customerId }: Records) => {
+    const id = await t.mutation(api.customers.addContact, {
+      token,
+      customerId,
+      name: "Ana Holt",
+    });
+    return {
+      save: (name: string, was?: string) =>
+        t.mutation(api.customers.updateContact, {
+          token,
+          id,
+          name,
+          were: was === undefined ? undefined : { name: was },
+        }),
+      read: async () =>
+        (
+          await t.query(api.customers.get, { token, id: customerId })
+        )?.contacts.find((contact) => contact._id === id)?.name,
+    };
+  },
+};
+
+test.each(Object.keys(BOXES) as (keyof typeof BOXES)[])(
+  "a box of a %s that somebody else has just changed is not overwritten unseen",
+  async (kind) => {
+    const t = setup();
+    const { save, read } = await BOXES[kind](t, await records(t));
+    await save("First");
+    await save("Theirs", "First");
+    await expect(save("Mine", "First")).rejects.toThrow(
+      "Someone else has just changed a box",
+    );
+    expect(await read()).toBe("Theirs");
+    // The same words, or a change its sender has seen, are no clash.
+    await save("Theirs", "First");
+    await save("Mine", "Theirs");
+    expect(await read()).toBe("Mine");
+    // A tab from before an update says nothing about what it saw.
+    await save("Old tab");
+    expect(await read()).toBe("Old tab");
+  },
+);
+
+test.each([
+  ["the price", { lineItems: [{ ...line("a", "Post"), rateCents: 1e13 }] }],
+  ["the discount", { discountCents: 1e13 }],
+  ["the tax rate", { taxRateBasisPoints: 10_001 }],
+  ["the tax rate", { taxRateBasisPoints: 8.25 }],
+])(
+  "an invoice refuses a number for %s that it can't count with",
+  async (_, over) => {
+    const t = setup();
+    const { token, jobId } = await records(t);
+    const id = await t.mutation(api.invoices.create, { token, for: { jobId } });
+    await expect(
+      t.mutation(api.invoices.update, { token, id, ...over }),
+    ).rejects.toThrow(/billion|basis points/);
+  },
+);

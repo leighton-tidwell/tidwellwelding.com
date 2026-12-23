@@ -10,13 +10,11 @@ import {
 } from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
-import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import { withIds } from "../../../convex/lib/mergeLines";
-import { quantityOf } from "../../../convex/lib/quantity";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
@@ -25,7 +23,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
-import { ClashNote } from "./clashes";
+import { SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
@@ -39,7 +37,9 @@ import LineItemEditor, {
   type EditorLine,
   emptyLine,
   isBlankLine,
+  isUncounted,
   lineProblem,
+  toSavedLines,
 } from "./line-item-editor";
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
@@ -47,7 +47,7 @@ import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
-import { useWork } from "./use-work";
+import { buttonState, useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
 
@@ -83,6 +83,8 @@ export type DocumentPatch = {
   customerPo?: string;
   notes?: string;
   date?: number;
+  /** What the boxes sent said when they were last drawn. */
+  were?: { customerPo?: string; notes?: string; date?: number };
 };
 
 /** What was typed and is not saved yet. A box left alone, or typed back to what
@@ -165,7 +167,7 @@ export default function DocumentEditor({
   // Each box shows the saved value until somebody types, then holds its own.
   const [typed, setTyped] = useState<Edits>({});
   const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
-  const { busy, error, run } = useWork();
+  const { busy, doing, error, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
   const [picked, setPicked] = useState<string | null>(null);
   const pick = useUnsavedChanges({ same: picked === null });
@@ -242,6 +244,11 @@ export default function DocumentEditor({
       ? { label: "Credit", cents: -totals.balanceCents }
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
+  const uncounted = editorLines.flatMap((line, i) =>
+    isUncounted(line) ? [i + 1] : [],
+  );
+  const [lineNews, setLineNews] = useState<string | null>(null);
+
   /** Not while a save runs, either: a second one, sent before the first has
    * shown here, would pass for somebody else's change and be refused. */
   const ready = () =>
@@ -260,7 +267,7 @@ export default function DocumentEditor({
     setTyped((now) => without(now, stale)),
   );
   const { po, notes, day: typedDay } = typed;
-  const { clashes, sends } = useClashes(
+  const { clashes, noteId, describedBy, sends } = useClashes(
     { po, notes, day: typedDay },
     stored,
     sending,
@@ -290,6 +297,11 @@ export default function DocumentEditor({
       ...(picked === null ? {} : { date: picked }),
     };
     if (Object.keys(patch).length === 0) return;
+    patch.were = {
+      ...(patch.customerPo === undefined ? {} : { customerPo: doc.customerPo }),
+      ...(patch.notes === undefined ? {} : { notes: doc.notes }),
+      ...(patch.date === undefined ? {} : { date: date.saved }),
+    };
     await sendEdits(async () => {
       await sends(edits, () => save(patch));
       setTyped((now) => ({
@@ -309,6 +321,9 @@ export default function DocumentEditor({
     editorLines,
     storedLines,
     doc.lineItems,
+    doc.customerPo,
+    doc.notes,
+    date.saved,
     edits,
     day,
     dateChanged,
@@ -317,6 +332,7 @@ export default function DocumentEditor({
   const notSaved = `The ${noun} was not saved. Try again.`;
   // The PDF button saves too, without `run`.
   const working = busy || sending;
+  const button = (name: string) => buttonState(name, { doing, working });
 
   return (
     <>
@@ -384,6 +400,7 @@ export default function DocumentEditor({
                     hint="The customer's purchase order number, if they gave one."
                     value={customerPo}
                     onChange={edit("po")}
+                    describedBy={describedBy("po")}
                   />
                   <DateField
                     id={date.id}
@@ -391,6 +408,7 @@ export default function DocumentEditor({
                     hint={date.hint}
                     value={day}
                     onChange={edit("day")}
+                    describedBy={describedBy("day")}
                     problem={problem}
                     reveal={dates.attempt}
                   />
@@ -417,6 +435,7 @@ export default function DocumentEditor({
                     markEdited();
                   }}
                   reveal={dates.attempt}
+                  onNews={setLineNews}
                 />
               </div>
 
@@ -427,6 +446,7 @@ export default function DocumentEditor({
                   box={INVOICE_NOTES}
                   value={edits.notes ?? doc.notes ?? ""}
                   onChange={edit("notes")}
+                  describedBy={describedBy("notes")}
                 />
                 {noun === "quote" ? (
                   <p className="admin-note">
@@ -463,7 +483,7 @@ export default function DocumentEditor({
                 <Button
                   variant="secondary"
                   size="sm"
-                  ariaBusy={working}
+                  {...button("status")}
                   onClick={async () => {
                     if (working) return;
                     if (nextStatus === status.value) {
@@ -488,6 +508,7 @@ export default function DocumentEditor({
                     const done = await run(
                       () => pick.sendEdits(change),
                       "The status was not changed. Try again.",
+                      "status",
                     );
                     if (!done) {
                       // The old one, picked meanwhile, is still what is stored.
@@ -521,6 +542,13 @@ export default function DocumentEditor({
                   <TotalRow label="Payments" cents={-totals.paymentsCents} />
                 ) : null}
                 <TotalRow label={balance.label} cents={balance.cents} balance />
+                {uncounted.length > 0 ? (
+                  <p className="admin-note">
+                    {uncounted.length > 1
+                      ? `Lines ${uncounted.join(", ")} are not in the total: their quantity or price can't be used.`
+                      : `Line ${uncounted[0]} is not in the total: its quantity or price can't be used.`}
+                  </p>
+                ) : null}
               </div>
 
               <div className="admin-actions admin-actions--stack">
@@ -537,9 +565,9 @@ export default function DocumentEditor({
                 {closed ? null : (
                   <Button
                     variant="secondary"
-                    ariaBusy={working}
+                    {...button("save")}
                     onClick={() => {
-                      if (ready()) void run(saveForm, notSaved);
+                      if (ready()) void run(saveForm, notSaved, "save");
                     }}
                   >
                     {saved ? "Saved" : "Save changes"}
@@ -549,13 +577,17 @@ export default function DocumentEditor({
                   <Button
                     key={action.label}
                     variant="secondary"
-                    ariaBusy={working}
+                    {...button(action.label)}
                     onClick={() => {
                       if (!ready()) return;
-                      void run(async () => {
-                        if (!saved && !closed) await saveForm();
-                        await action.run();
-                      }, `"${action.label}" did not finish. Try again.`);
+                      void run(
+                        async () => {
+                          if (!saved && !closed) await saveForm();
+                          await action.run();
+                        },
+                        `"${action.label}" did not finish. Try again.`,
+                        action.label,
+                      );
                     }}
                   >
                     <Icon name={action.icon} /> {action.label}
@@ -570,24 +602,18 @@ export default function DocumentEditor({
                         ? "All changes are saved"
                         : "Everything else is saved. The status is not updated yet."}
                 </span>
-                <div role="status">
-                  {closed ? null : (
-                    <ClashNote
-                      clashes={clashes}
-                      stored={stored}
-                      names={{
-                        po: "Customer PO #",
-                        notes: notesLabel,
-                        day: date.label,
-                      }}
-                    />
-                  )}
-                </div>
-                {error ? (
-                  <p className="admin-gate__error" role="alert">
-                    {error}
-                  </p>
-                ) : null}
+                <SaveNews
+                  error={error}
+                  noteId={noteId}
+                  clashes={closed ? [] : clashes}
+                  stored={stored}
+                  names={{
+                    po: "Customer PO #",
+                    notes: notesLabel,
+                    day: date.label,
+                  }}
+                  lines={lineNews}
+                />
               </div>
             </div>
 
@@ -606,7 +632,10 @@ export default function DocumentEditor({
       </RecordForms>
 
       <div className="admin-sticky-total">
-        <span className="admin-sticky-total__label">{balance.label}</span>
+        <span className="admin-sticky-total__label">
+          {balance.label}
+          {uncounted.length > 0 ? ", incomplete" : ""}
+        </span>
         <span className="admin-sticky-total__value">
           <Money cents={balance.cents} />
         </span>
@@ -650,21 +679,6 @@ function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
     rate: (line.rateCents / 100).toFixed(2),
     taxable: line.taxable,
   }));
-}
-
-/** The lines worth saving. A number that cannot be used counts as 0; the form
- * refuses to save one (`lineProblem`), so that only shows in the totals. */
-function toSavedLines(lines: EditorLine[]): SavedLine[] {
-  return lines
-    .filter((line) => !isBlankLine(line))
-    .map((line) => ({
-      id: line.id,
-      qty: quantityOf(line.qty),
-      unit: line.unit,
-      description: line.description.trim(),
-      rateCents: parseMoneyToCents(line.rate) ?? 0,
-      taxable: line.taxable,
-    }));
 }
 
 function TotalRow({

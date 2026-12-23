@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 import {
   Button,
   Checkbox,
@@ -14,6 +14,7 @@ import {
   type LineUnit,
   parseMoneyToCents,
 } from "@/lib/invoice-format";
+import { lineAmountCents } from "../../../convex/invoiceMath";
 import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
 import { useLineNews } from "./clashes";
 import type { EditedLines } from "./edited-lines";
@@ -66,6 +67,32 @@ export function isBlankLine(line: EditorLine): boolean {
 const boxId = (line: EditorLine, box: "qty" | "desc" | "rate") =>
   `line-${line.id}-${box}`;
 
+/** What is typed as a price in cents, or null when it can't be used. An empty one
+ * is no price yet. */
+function priceOf(text: string): number | null {
+  const cents = text.trim() === "" ? 0 : parseMoneyToCents(text);
+  return cents === null || cents < 0 ? null : cents;
+}
+
+/** Whether the total leaves this line out, as its numbers can't be used. */
+export const isUncounted = (line: EditorLine) =>
+  !isBlankLine(line) &&
+  (quantityProblem(line.qty) !== null || priceOf(line.rate) === null);
+
+/** The lines worth saving. One that is not counted has 0 for the number that
+ * can't be used: the form refuses to save it (`lineProblem`). */
+export const toSavedLines = (lines: EditorLine[]) =>
+  lines
+    .filter((line) => !isBlankLine(line))
+    .map((line) => ({
+      id: line.id,
+      qty: quantityOf(line.qty),
+      unit: line.unit,
+      description: line.description.trim(),
+      rateCents: priceOf(line.rate) ?? 0,
+      taxable: line.taxable,
+    }));
+
 /** Why this line cannot be saved, and the id of the box to fix, or null. */
 export function lineProblem(
   line: EditorLine,
@@ -79,7 +106,7 @@ export function lineProblem(
       problem: "Say what this line is for, or remove the line.",
     };
   }
-  if (line.rate.trim() !== "" && parseMoneyToCents(line.rate) === null) {
+  if (priceOf(line.rate) === null) {
     return { id: boxId(line, "rate"), problem: "Enter a price, like 95.00." };
   }
   return null;
@@ -87,9 +114,9 @@ export function lineProblem(
 
 /** The amount for a line, or null when the numbers are not yet usable. */
 function lineAmountCentsOrNull(line: EditorLine): number | null {
-  const rateCents = parseMoneyToCents(line.rate);
-  if (quantityProblem(line.qty) || rateCents === null) return null;
-  return Math.round(quantityOf(line.qty) * rateCents);
+  if (line.rate.trim() === "" || isUncounted(line)) return null;
+  const [saved] = toSavedLines([line]);
+  return saved ? lineAmountCents(saved) : null;
 }
 
 export type LineItemEditorProps = {
@@ -104,6 +131,8 @@ export type LineItemEditorProps = {
   laborRate: number | null;
   /** Above 0 once a save was refused, so each line shows what is wrong. */
   reveal?: number;
+  /** Told what somebody else did to the lines being edited, null for nothing. */
+  onNews?: (summary: string | null) => void;
 };
 
 export default function LineItemEditor({
@@ -113,9 +142,12 @@ export default function LineItemEditor({
   onChange,
   laborRate,
   reveal = 0,
+  onNews,
 }: LineItemEditorProps) {
-  const { remove, list, note } = useRemovedLines(lines, onChange);
+  const { remove, list, note } = useRemovedLines(lines, stored, onChange);
   const news = useLineNews({ lines, stored, edited, list });
+  const { summary } = news;
+  useEffect(() => onNews?.(summary), [onNews, summary]);
   const closed = useContext(ReadOnlyFields);
 
   const update = (index: number, patch: Partial<EditorLine>) => {
@@ -149,7 +181,11 @@ export default function LineItemEditor({
     <div className="admin-lines" ref={list} {...news.holder}>
       {lines.map((line, index) => {
         const amount = lineAmountCentsOrNull(line);
-        const problem = reveal > 0 ? lineProblem(line) : null;
+        // One saved before the limits existed says so at once: nobody has typed
+        // it, and it is missing from the total.
+        const old = stored.find(({ id }) => id === line.id);
+        const tell = reveal > 0 || (!closed && old && isUncounted(old));
+        const problem = tell ? lineProblem(line) : null;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
         return (
@@ -226,8 +262,8 @@ export default function LineItemEditor({
         );
       })}
 
-      {news.status}
       {note}
+      {news.status}
       {closed ? null : (
         <span>
           <Button

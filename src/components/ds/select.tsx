@@ -16,6 +16,8 @@ export type SelectOption = { value: string; label: string } | string;
 export type SelectProps = {
   label?: ReactNode;
   hint?: ReactNode;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   error?: ReactNode;
   required?: boolean;
   size?: "sm" | "md" | "lg";
@@ -36,6 +38,7 @@ export type SelectProps = {
 export default function Select({
   label,
   hint,
+  describedBy,
   error,
   required = false,
   size = "md",
@@ -107,7 +110,12 @@ export default function Select({
           }
           aria-invalid={error ? true : undefined}
           aria-describedby={
-            error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined
+            [
+              error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : null,
+              describedBy,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}

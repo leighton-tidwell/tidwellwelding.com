@@ -67,6 +67,23 @@ export function lineClashes<Line extends AnyLine>(
   return left;
 }
 
+/** The lines removed here that somebody else has changed since, as they were
+ * and with the boxes that changed. */
+export function removedClashes<Line extends AnyLine>(
+  { was }: EditedLines<Line>,
+  stored: Line[],
+  shown: Line[],
+): { line: Line; saved: Line; boxes: string[] }[] {
+  return was.flatMap((line) => {
+    const saved = byId(stored, line.id);
+    if (!saved || byId(shown, line.id)) return [];
+    const boxes = (Object.keys(saved) as (keyof Line & string)[]).filter(
+      (box) => !readsSame(box, line[box], saved[box]),
+    );
+    return boxes.length > 0 ? [{ line, saved, boxes }] : [];
+  });
+}
+
 /** The clashes so far, with those that newly `stored` lines bring. */
 function withClashes<Line extends AnyLine>(
   { was, now, clashes }: EditedLines<Line>,

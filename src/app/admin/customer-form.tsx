@@ -159,6 +159,7 @@ export function PersonFields({
   named = true,
   nameRequired = true,
   nameProblem,
+  describedBy,
   value,
   onChange,
 }: {
@@ -166,6 +167,8 @@ export function PersonFields({
   named?: boolean;
   nameRequired?: boolean;
   nameProblem?: string | null;
+  /** The id of a note about a box, if there is one. */
+  describedBy?: (box: keyof PersonDraft) => string | undefined;
   value: PersonDraft;
   onChange: (person: PersonDraft) => void;
 }) {
@@ -183,12 +186,14 @@ export function PersonFields({
             hint="A person, not a department. Prints as the contact."
             value={value.name}
             onChange={set("name")}
+            describedBy={describedBy?.("name")}
           />
           <Input
             label="Their position"
             hint="Like plant manager. For the shop only."
             value={value.title}
             onChange={set("title")}
+            describedBy={describedBy?.("title")}
           />
         </>
       ) : null}
@@ -196,12 +201,14 @@ export function PersonFields({
         label="Email"
         value={value.email}
         onChange={set("email")}
+        describedBy={describedBy?.("email")}
         inputMode="email"
       />
       <Input
         label="Phone"
         value={value.phone}
         onChange={set("phone")}
+        describedBy={describedBy?.("phone")}
         inputMode="tel"
       />
     </div>

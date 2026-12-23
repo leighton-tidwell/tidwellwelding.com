@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -13,7 +13,7 @@ import {
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import { ClosedNotice, useReopened } from "./archive";
-import { ClashNote } from "./clashes";
+import { SaveNews } from "./clashes";
 import {
   CustomerFields,
   contactCheck,
@@ -50,8 +50,8 @@ import {
   sameForm,
   useUnsavedChanges,
 } from "./unsaved-changes";
-import { SAVED_BEFORE, useBoxes } from "./use-boxes";
-import { useWork } from "./use-work";
+import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
+import { buttonState, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -555,8 +555,16 @@ function DetailsCard({
     phone: formatPhone(customer.phone ?? ""),
     notes: customer.notes ?? "",
   };
-  const { form, set: setBox, save: saveBoxes, clashes } = useBoxes(stored);
-  const { busy, error, run } = useWork();
+  const {
+    form,
+    set: setBox,
+    save: saveBoxes,
+    clashes,
+    noteId,
+    describedBy,
+  } = useBoxes(stored);
+  const { busy, doing, error, run } = useWork();
+  const stateOf = (name: string) => buttonState(name, { doing, working: busy });
   const gate = useDateGate();
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
@@ -573,12 +581,24 @@ function DetailsCard({
     if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
     setTurned(false);
-    await run(async () => {
-      const all = await saveBoxes((edits) =>
-        update({ token, id: customer._id, ...edits }),
-      );
-      setSaid(all ? "Details saved." : SAVED_BEFORE);
-    }, "The details were not saved. Try again.");
+    await run(
+      async () => {
+        const all = await saveBoxes((edits) =>
+          update({
+            token,
+            id: customer._id,
+            ...edits,
+            were: wereIn(
+              customer,
+              Object.keys(edits) as (keyof typeof edits)[],
+            ),
+          }),
+        );
+        setSaid(all ? "Details saved." : SAVED_BEFORE);
+      },
+      "The details were not saved. Try again.",
+      "save",
+    );
   };
 
   const active = customer.status === "active";
@@ -600,19 +620,23 @@ function DetailsCard({
     setSaid("");
     setTurned(false);
     // The notice over the page says when it is done.
-    await run(async () => {
-      setOwn(true);
-      try {
-        await update({
-          token,
-          id: customer._id,
-          status: active ? "archived" : "active",
-        });
-      } catch (err) {
-        setOwn(false);
-        throw err;
-      }
-    }, "Could not change the status. Try again.");
+    await run(
+      async () => {
+        setOwn(true);
+        try {
+          await update({
+            token,
+            id: customer._id,
+            status: active ? "archived" : "active",
+          });
+        } catch (err) {
+          setOwn(false);
+          throw err;
+        }
+      },
+      "Could not change the status. Try again.",
+      "status",
+    );
   };
 
   return (
@@ -636,6 +660,7 @@ function DetailsCard({
           hint="Prints at the top of their quotes, invoices and packing slips."
           value={form.name}
           onChange={set("name")}
+          describedBy={describedBy("name")}
           required
         />
         <Input
@@ -643,6 +668,7 @@ function DetailsCard({
           hint="Prints under the name."
           value={form.address}
           onChange={set("address")}
+          describedBy={describedBy("address")}
         />
         <Input
           label={company ? "Main phone" : "Phone"}
@@ -651,6 +677,7 @@ function DetailsCard({
           }
           value={form.phone}
           onChange={set("phone")}
+          describedBy={describedBy("phone")}
           inputMode="tel"
         />
         <Input
@@ -660,6 +687,7 @@ function DetailsCard({
           }
           value={form.email}
           onChange={set("email")}
+          describedBy={describedBy("email")}
           inputMode="email"
         />
         <Input
@@ -669,17 +697,18 @@ function DetailsCard({
           rows={3}
           value={form.notes}
           onChange={set("notes")}
+          describedBy={describedBy("notes")}
         />
       </div>
       <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block ariaBusy={busy}>
+        <Button type="submit" block {...stateOf("save")}>
           Save details
         </Button>
         <Button
           key={`status-${button.id}`}
           variant="secondary"
           block
-          ariaBusy={busy}
+          {...stateOf("status")}
           onClick={() => void changeStatus()}
         >
           {active ? "Archive" : "Restore"}
@@ -693,20 +722,19 @@ function DetailsCard({
       <p className="admin-note" role="status">
         {said}
       </p>
-      <div role="status">
-        <ClashNote
-          clashes={clashes}
-          stored={stored}
-          names={{
-            name: company ? "Company name" : "Name",
-            address: company ? "Company address" : "Address",
-            email: company ? "Main email" : "Email",
-            phone: company ? "Main phone" : "Phone",
-            notes: "Notes",
-          }}
-        />
-      </div>
-      <FormError text={error} />
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          name: company ? "Company name" : "Name",
+          address: company ? "Company address" : "Address",
+          email: company ? "Main email" : "Email",
+          phone: company ? "Main phone" : "Phone",
+          notes: "Notes",
+        }}
+      />
     </form>
   );
 }
@@ -985,6 +1013,9 @@ function ContactEditor({
     save: saveBoxes,
     leaveForm,
     clashes,
+    noteId,
+    describedBy,
+    edits,
   } = useBoxes(stored, CONTACT_EDIT);
   const { billing, ...person } = form;
   const { busy, error, run } = useWork();
@@ -993,11 +1024,29 @@ function ContactEditor({
   const nameCheck = contactCheck(`edit-contact-${contact._id}`, person);
   const opened = useFocusOnOpen<HTMLFormElement>();
 
+  // Someone inactive has no tick, so one made before can't be saved, and would
+  // keep the form open.
+  const tickLost = !contact.active && !busy && edits.billing !== undefined;
+  useEffect(() => {
+    if (!tickLost) return;
+    set("billing", stored.billing);
+    if (edits.billing) {
+      setSaid(
+        "Someone else deactivated this contact, so they can't be sent invoices.",
+      );
+    }
+  });
+
   const save = async () => {
     if (!gate.ready([nameCheck])) return;
     await run(async () => {
       const all = await saveBoxes(async ({ billing: tick, ...boxes }) => {
-        await update({ token, id: contact._id, ...boxes });
+        await update({
+          token,
+          id: contact._id,
+          ...boxes,
+          were: wereIn(contact, Object.keys(boxes) as (keyof typeof boxes)[]),
+        });
         if (tick === undefined) return;
         await setBilling({
           token,
@@ -1028,6 +1077,7 @@ function ContactEditor({
       <PersonFields
         id={`edit-contact-${contact._id}`}
         nameProblem={gate.attempt > 0 ? nameCheck.problem : null}
+        describedBy={describedBy}
         value={person}
         onChange={(next) => {
           for (const [box, value] of Object.entries(changedSince(next, person)))
@@ -1039,6 +1089,7 @@ function ContactEditor({
         <Checkbox
           label="Send invoices to this person"
           checked={billing}
+          describedBy={describedBy("billing")}
           onChange={(checked) => {
             set("billing", checked);
             setSaid("");
@@ -1064,20 +1115,19 @@ function ContactEditor({
       <p className={said ? "admin-note" : "admin-sr-only"} role="status">
         {said}
       </p>
-      <div role="status">
-        <ClashNote
-          clashes={clashes}
-          stored={stored}
-          names={{
-            name: "Name",
-            title: "Title",
-            email: "Email",
-            phone: "Phone",
-            billing: "Send invoices to this person",
-          }}
-        />
-      </div>
-      <FormError text={error} />
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          name: "Name",
+          title: "Title",
+          email: "Email",
+          phone: "Phone",
+          billing: "Send invoices to this person",
+        }}
+      />
     </form>
   );
 }

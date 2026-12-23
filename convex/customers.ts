@@ -8,6 +8,7 @@ import {
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
 import { isLive } from "./lib/archive";
+import { assertSeen, keysOf } from "./lib/boxes";
 import {
   customerName,
   insertContact,
@@ -283,20 +284,27 @@ export const create = mutation({
   },
 });
 
+const customerBoxes = {
+  name: v.optional(v.string()),
+  address: v.optional(v.string()),
+  email: v.optional(v.string()),
+  phone: v.optional(v.string()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("customers"),
-    name: v.optional(v.string()),
-    address: v.optional(v.string()),
-    email: v.optional(v.string()),
-    phone: v.optional(v.string()),
-    notes: v.optional(v.string()),
+    ...customerBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(customerBoxes)),
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
   },
-  handler: async (ctx, { token, id, ...fields }) => {
+  handler: async (ctx, { token, id, were, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
-    await loadCustomer(ctx, id);
+    const customer = await loadCustomer(ctx, id);
+    assertSeen(keysOf(customerBoxes), customer, fields, were);
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
@@ -332,16 +340,20 @@ export const addContact = mutation({
   },
 });
 
+const contactBoxes = { ...contactFields, name: v.optional(v.string()) };
+
 export const updateContact = mutation({
   args: {
     token: v.string(),
     id: v.id("contacts"),
-    ...contactFields,
-    name: v.optional(v.string()),
+    ...contactBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(contactBoxes)),
   },
-  handler: async (ctx, { token, id, ...fields }) => {
+  handler: async (ctx, { token, id, were, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
-    await loadContact(ctx, id);
+    const contact = await loadContact(ctx, id);
+    assertSeen(keysOf(contactBoxes), contact, fields, were);
     const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "contact name");

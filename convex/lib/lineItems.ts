@@ -1,4 +1,5 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import { lineAmountCents } from "../invoiceMath";
 import { assertQuantity } from "./quantity";
 
 /** The lines of a quote, invoice and packing slip, and the rules for the money
@@ -32,6 +33,12 @@ export const slipLineValidator = v.object({
   unit: v.string(),
 });
 
+/** The most the lines of a paper, its discount or its payments may come to: $1
+ * billion. Far above it, cents can no longer be counted exactly. */
+const MAX_CENTS = 100_000_000_000;
+/** 100%. */
+const MAX_TAX_BASIS_POINTS = 10_000;
+
 /** Guard every number that reaches the database. The math module also checks,
  * but rejecting at the boundary means bad data is never stored at all. */
 export function assertPricing(fields: {
@@ -46,14 +53,27 @@ export function assertPricing(fields: {
       throw new Error("Line rate must be whole cents, zero or more");
     }
   }
+  const total = (fields.lineItems ?? []).reduce(
+    (sum, line) => sum + lineAmountCents(line),
+    0,
+  );
+  if (total > MAX_CENTS) {
+    throw new ConvexError(
+      "The lines come to over $1 billion. Check the quantities and prices.",
+    );
+  }
   for (const key of ["discountCents", "paymentsCents"] as const) {
     const value = fields[key];
-    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
-      throw new Error(`${key} must be whole cents, zero or more`);
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0 || value > MAX_CENTS) {
+      throw new Error(`${key} must be whole cents, from zero to $1 billion`);
     }
   }
   const rate = fields.taxRateBasisPoints;
-  if (rate !== undefined && (!Number.isFinite(rate) || rate < 0)) {
-    throw new Error("Tax rate must be zero or more");
+  if (
+    rate !== undefined &&
+    (!Number.isSafeInteger(rate) || rate < 0 || rate > MAX_TAX_BASIS_POINTS)
+  ) {
+    throw new Error("Tax rate must be whole basis points, from 0 to 10,000");
   }
 }

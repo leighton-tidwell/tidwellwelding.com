@@ -22,6 +22,7 @@ import {
   isArchived,
   isLive,
 } from "./lib/archive";
+import { assertSeen, keysOf } from "./lib/boxes";
 import {
   customerName,
   loadCustomer,
@@ -501,23 +502,30 @@ export const create = mutation({
   },
 });
 
+const jobBoxes = {
+  managerId: v.optional(v.union(v.id("adminUsers"), v.null())),
+  primaryContactId: v.optional(v.id("contacts")),
+  ...detailArgs,
+};
+
 /** Edit a job. An absent field is left alone; for the manager and the dates,
  * null clears them. Changing the pinned contact is logged. */
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("jobs"),
-    managerId: v.optional(v.union(v.id("adminUsers"), v.null())),
-    primaryContactId: v.optional(v.id("contacts")),
-    ...detailArgs,
+    ...jobBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(jobBoxes)),
   },
-  handler: async (ctx, { token, id, ...args }) => {
+  handler: async (ctx, { token, id, were, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
     // jobs.write says what; the job must also be one the caller can see.
     await requireWidest(ctx, token, JOB_READ, { kind: "job", id });
     const job = await ctx.db.get(id);
     if (!job) throw new Error("That job no longer exists");
     assertNotArchived(job, "job");
+    assertSeen(keysOf(jobBoxes), job, args, were);
 
     const patch: Partial<Doc<"jobs">> = {};
     if (args.title !== undefined)

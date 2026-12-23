@@ -14,6 +14,7 @@ import {
   isArchived,
   isLive,
 } from "./lib/archive";
+import { assertSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
@@ -112,29 +113,36 @@ export const createFromInvoice = mutation({
   },
 });
 
+const boxes = {
+  shipToName: v.optional(v.string()),
+  shipToAddress: v.optional(v.string()),
+  shippedAt: v.optional(v.number()),
+  customerPo: v.optional(v.string()),
+  jobProject: v.optional(v.string()),
+  shippedVia: v.optional(v.string()),
+  tracking: v.optional(v.string()),
+  packages: v.optional(v.string()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("packingSlips"),
-    shipToName: v.optional(v.string()),
-    shipToAddress: v.optional(v.string()),
-    shippedAt: v.optional(v.number()),
-    customerPo: v.optional(v.string()),
-    jobProject: v.optional(v.string()),
-    shippedVia: v.optional(v.string()),
-    tracking: v.optional(v.string()),
-    packages: v.optional(v.string()),
+    ...boxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(boxes)),
     lineItems: v.optional(v.array(slipLineValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(slipLineValidator)),
-    notes: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, linesWere, ...fields }) => {
+  handler: async (ctx, { token, id, were, linesWere, ...fields }) => {
     await requireSlipWrite(ctx, token);
     const slip = await ctx.db.get(id);
     if (!slip) throw new Error("That packing slip no longer exists");
     assertNotArchived(slip, "packing slip");
     assertNoteFits(fields.notes, PACKING_SLIP_NOTES, "packing slip");
+    assertSeen(keysOf(boxes), slip, fields, were);
     // Checked when it changes, so a slip saved before the rule still saves.
     if (
       fields.shippedAt !== undefined &&

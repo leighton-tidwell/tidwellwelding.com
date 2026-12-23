@@ -22,11 +22,14 @@ export default function NotesField({
   label,
   box,
   value,
+  describedBy,
   onChange,
 }: {
   label: string;
   box: NoteBox;
   value: string;
+  /** The id of a note elsewhere that is about this box too. */
+  describedBy?: string;
   onChange: (value: string) => void;
 }) {
   const used = wrapNote(value, box.width).length;
@@ -37,6 +40,7 @@ export default function NotesField({
       <Input
         className="adm-label-hidden"
         label={label}
+        describedBy={describedBy}
         multiline
         rows={box.lines}
         value={value}

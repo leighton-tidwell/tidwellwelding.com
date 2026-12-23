@@ -16,8 +16,7 @@ export function withIds<Line extends { id?: string }>(
  * what they saw, `mine` what they made of it, and `theirs` what is stored.
  *
  * It goes box by box: a box they left alone keeps the stored value. A line they
- * removed goes, whatever somebody else did to it. One that somebody else
- * removed goes too, unless they changed it.
+ * removed goes. One that somebody else removed goes too, unless they changed it.
  * The lines they added stay beside the ones they were added next to.
  */
 export function mergeLines<Line extends { id: string }>(
@@ -67,8 +66,8 @@ function changedBoxes<Line extends object>(
   ) as Partial<Line>;
 }
 
-/** What somebody else did to a line that one person has changed: removed it, or
- * changed these boxes of it to something else. */
+/** What somebody else did to a line that one person has changed or removed:
+ * removed it, or changed these boxes of it to something else. */
 export type Clash = "removed" | string[];
 
 /** The lines, by id, on which one person's changes and what is stored now can't
@@ -98,6 +97,16 @@ export function clashesIn<Line extends { id: string }>(
     );
     if (both.length > 0) clashes.set(line.id, both);
   }
+  // The lines they removed, which somebody else has changed.
+  const kept = new Set(mine.map((line) => line.id));
+  for (const before of was) {
+    const saved = stored.get(before.id);
+    if (!saved || kept.has(before.id)) continue;
+    const boxes = Object.keys({ ...before, ...saved }) as (keyof Line &
+      string)[];
+    const changed = boxes.filter((b) => !same(b, saved[b], before[b]));
+    if (changed.length > 0) clashes.set(before.id, changed);
+  }
   return clashes;
 }
 
@@ -109,7 +118,8 @@ type SentLine = { id?: string; description: string; partNumber?: string };
  * gone, and somebody else's change with it. So it goes by what the line says:
  * the whole line first, then its words. Of two that say the same, the one in
  * the same place is it. With as many lines as before, a line that matches
- * nothing is the one that was in its place. Otherwise it is new.
+ * nothing is the one that was in its place, unless another line has taken that
+ * one. Otherwise it is new.
  */
 function idsByContent<Line extends SentLine>(
   stored: readonly Line[],
@@ -153,9 +163,10 @@ function idsByContent<Line extends SentLine>(
 
 /** The lines to store for a save. Without `linesWere` nobody can tell what was
  * changed, so they replace the stored ones. With it, a save that would undo
- * somebody else's change to the same box, or their removal of the line, is
- * refused: it was on its way before its sender could see that. Their form shows
- * it then, and a second save, which has seen it, goes through. */
+ * somebody else's change to the same box or to a line it removes, or their
+ * removal of a line, is refused: it was on its way before its sender could see
+ * that. Their form shows it then, and a second save, which has seen it, goes
+ * through. */
 export function linesToStore<Line extends SentLine>(
   stored: readonly Line[],
   sent: readonly Line[],
@@ -167,7 +178,7 @@ export function linesToStore<Line extends SentLine>(
     const [was, theirs] = [withIds(linesWere), withIds(stored)];
     if (clashesIn(was, mine, theirs).size > 0) {
       throw new ConvexError(
-        "Not saved. Someone else has just changed or removed a line that you changed. The note under it says what they did. Check it, then save again.",
+        "Not saved. Someone else has just changed or removed a line that you changed too. The note below says which. Check it, then save again.",
       );
     }
     lines = mergeLines<Line & { id: string }>(was, mine, theirs);

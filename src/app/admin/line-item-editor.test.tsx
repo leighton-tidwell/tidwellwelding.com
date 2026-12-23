@@ -93,7 +93,7 @@ describe("lineProblem", () => {
   test("the problem shows in the box itself once a save was tried", () => {
     setup([LINE({ qty: "2 ea" })], { reveal: 1 });
     expect(row(0).getByLabelText("Qty")).toHaveAccessibleDescription(
-      "Use numbers only, without commas or units, such as 1000 or 2.5.",
+      "Enter 0, or a number from 0.0001 to 1,000,000 without commas or units.",
     );
   });
 });

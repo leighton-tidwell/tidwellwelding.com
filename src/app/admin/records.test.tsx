@@ -550,6 +550,7 @@ test("a saved invoice left open shows a later change, and does not save over it"
     token: "t",
     id: "d1",
     customerPo: "PO-1",
+    were: { customerPo: undefined },
   });
 });
 
@@ -677,7 +678,12 @@ test.each([
     expect(h.sent).toEqual([
       [
         "customers:updateContact",
-        { token: "t", id: "p1", name: "Jo Reyes-Lane" },
+        {
+          token: "t",
+          id: "p1",
+          name: "Jo Reyes-Lane",
+          were: { name: "Jo Reyes" },
+        },
       ],
       ...also,
     ]);
@@ -1021,7 +1027,7 @@ test("a line both changed says what the other person did, until that is what it 
   expect(screen.queryByText(/Someone else/)).toBeNull();
   rerender(invoice({ lineItems: [{ ...LINE, rateCents: 9000 }, RAIL] }));
   expect(firstLine()).toHaveTextContent(
-    "Someone else changed Rate to 90.00 here. Saving puts yours in its place.",
+    "Someone else changed Rate to $90.00 while you were editing. Saving puts yours in its place.",
   );
   expect(firstLine()).toHaveAccessibleDescription(/^Someone else changed Rate/);
   type(price as HTMLElement, "90");
@@ -1048,9 +1054,10 @@ test("when somebody else removes the line with the focus, the next one takes it"
   rerender(invoice({ lineItems: [RAIL] }));
   expect(firstLine()).toHaveFocus();
   const said = screen.getByText("Someone else added or removed lines.");
-  expect(said).toHaveRole("status");
+  const status = said.parentElement;
+  expect(status).toHaveRole("status");
   type(screen.getByLabelText(/^Description/), "Rail, long");
-  expect(said).toBeEmptyDOMElement();
+  expect(status).toBeEmptyDOMElement();
 });
 
 test("an invoice says when somebody else saves the box being typed in", async () => {
@@ -1063,9 +1070,10 @@ test("an invoice says when somebody else saves the box being typed in", async ()
   // Their own save is not somebody else's.
   expect(screen.queryByText(/Someone else/)).toBeNull();
   rerender(invoice({ customerPo: "PO-9" }));
-  expect(screen.getByText(/Customer PO # to PO-9/).parentElement).toHaveRole(
-    "status",
-  );
+  expect(
+    screen.getByText(/Customer PO # to “PO-9”/).closest("[role=status]"),
+  ).not.toBeNull();
+  expect(po).toHaveAccessibleDescription(/Someone else changed Customer PO/);
 });
 
 test("a customer archived here says so by the button too, until the next change", async () => {
@@ -1111,7 +1119,7 @@ test("a change that comes while a save is refused is named before the next one",
   rerender(invoice({ customerPo: "PO-9" }));
   expect(screen.queryByText(/^Someone else/)).toBeNull();
   await act(async () => held[0]?.refused());
-  expect(screen.getByText(/Customer PO # to PO-9/)).toBeVisible();
+  expect(screen.getByText(/Customer PO # to “PO-9”/)).toBeVisible();
 });
 
 test("once a save is through, its own value is not somebody else's", async () => {
@@ -1120,7 +1128,7 @@ test("once a save is through, its own value is not somebody else's", async () =>
   const po = screen.getByLabelText(/^Customer PO/);
   type(po, "PO-1");
   rerender(invoice({ customerPo: "PO-9" }));
-  expect(screen.getByText(/Customer PO # to PO-9/)).toBeVisible();
+  expect(screen.getByText(/Customer PO # to “PO-9”/)).toBeVisible();
   await saveInvoice();
   type(po, "PO-12");
   rerender(invoice({ customerPo: "PO-1" }));
@@ -1135,13 +1143,15 @@ test("pressing Download PDF while an invoice saves does not save it twice", asyn
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
   await saveInvoice();
   const download = screen.getByRole("button", { name: "Download PDF" });
-  expect(download).toHaveAttribute("aria-busy", "true");
+  expect(download).toHaveAttribute("aria-disabled", "true");
   await act(async () => {
     fireEvent.click(download);
   });
   expect(h.sent).toHaveLength(1);
+  expect(screen.getByText(/^Wait for that to finish/)).toBeVisible();
   await act(async () => held[0]?.through());
-  expect(download).toHaveAttribute("aria-busy", "false");
+  expect(download).not.toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("Press again for the PDF.")).toBeVisible();
 });
 
 test("a price too large to count in cents is refused", async () => {
@@ -1151,4 +1161,85 @@ test("a price too large to count in cents is refused", async () => {
   await saveInvoice();
   expect(h.sent).toEqual([]);
   expect(price).toBeInvalid();
+});
+
+test("a line that somebody else changes after it is removed here is named", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  fireEvent.click(removeButtons()[0] as HTMLElement);
+  rerender(invoice({ lineItems: [{ ...LINE, qty: 5 }, RAIL] }));
+  const note = screen.getByText(
+    "Someone else changed Qty to 5 on the line you removed (“Post”).",
+  );
+  expect(note.closest("[role=status]")).not.toBeNull();
+  expect(screen.getByText(/changed a line that you removed/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+  expect(screen.queryByText(/Someone else/)).toBeNull();
+});
+
+test("by the Save button it says which lines somebody else changed or removed", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  const words = screen.getAllByLabelText(/^Description/);
+  type(words[0] as HTMLElement, "Post, tall");
+  type(words[1] as HTMLElement, "Rail, long");
+  rerender(invoice({ lineItems: [{ ...LINE, description: "Pole" }] }));
+  expect(
+    screen
+      .getAllByText(/Someone else also changed line 1 and removed line 2\./)
+      .some((note) => note.closest(".adm-save-news")),
+  ).toBe(true);
+});
+
+test("a stored line that can't be counted is said not to be in the total", () => {
+  render(invoice({ lineItems: [LINE, { ...RAIL, qty: 2_000_000 }] }));
+  expect(screen.getByText(/^Line 2 is not in the total/)).toBeVisible();
+  const [, qty] = screen.getAllByLabelText(/^Qty/);
+  expect(qty).toBeInvalid();
+  type(qty as HTMLElement, "2");
+  expect(screen.queryByText(/not in the total/)).toBeNull();
+});
+
+test("a refused save comes into view with its reason", async () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  seen.mockClear();
+  await saveInvoice();
+  const news = screen.getByRole("alert").parentElement;
+  expect(seen.mock.contexts).toContain(news);
+  seen.mockRestore();
+});
+
+test("a contact somebody else deactivates loses the tick, and its form can close", async () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  rerender(customerPage({}, { active: false }));
+  expect(form.getByText(/^Someone else deactivated/)).toBeVisible();
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a phone number stored by one's own half-failed save is not somebody else's", async () => {
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  type(form.getByLabelText(/^Phone/), "1 817 555 0142");
+  fireEvent.click(form.getByRole("checkbox"));
+  // The contact is stored, then the billing contact is refused.
+  h.answer = async () => {
+    if (h.sent.length > 1) throw new Error("no");
+    rerender(customerPage({}, { phone: "(817) 555-0142" }));
+  };
+  await act(async () => {
+    fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+  });
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "customers:updateContact",
+    "customers:setBillingContact",
+  ]);
+  expect(form.getByRole("alert")).toBeVisible();
+  expect(screen.queryByText(/Someone else/)).toBeNull();
 });

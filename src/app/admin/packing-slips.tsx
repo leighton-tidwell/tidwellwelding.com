@@ -11,7 +11,7 @@ import { withIds } from "../../../convex/lib/mergeLines";
 import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
 import { RecordForms, RecordHeader } from "./archive";
-import { ClashNote, useLineNews } from "./clashes";
+import { SaveNews, useLineNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
@@ -37,8 +37,8 @@ import {
   TitleBlock,
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
-import { useClashes, useStaleEdits, without } from "./use-boxes";
-import { useWork } from "./use-work";
+import { useClashes, useStaleEdits, wereIn, without } from "./use-boxes";
+import { buttonState, useWork } from "./use-work";
 
 type SlipLine = {
   id: string;
@@ -372,7 +372,7 @@ export function PackingSlipEditor({
     useUnsavedChanges({
       same: !!stored && matches(withEdits(stored, typed, blank), stored),
     });
-  const { busy, error, run } = useWork();
+  const { busy, doing, error, run } = useWork();
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
@@ -403,11 +403,9 @@ export function PackingSlipEditor({
   useStaleEdits(typedBoxes, storedBoxes, sending, (stale) =>
     setTyped((now) => without(now, stale)),
   );
-  const { clashes, sends } = useClashes<Record<string, string>>(
-    typedBoxes,
-    storedBoxes,
-    sending,
-  );
+  const { clashes, noteId, describedBy, sends } = useClashes<
+    Record<string, string>
+  >(typedBoxes, storedBoxes, sending);
   useFreshLines<SlipLine>(storedLines, sending, (next) =>
     setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
   );
@@ -439,7 +437,11 @@ export function PackingSlipEditor({
     changeAll((lines) =>
       lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
-  const { remove, list, note } = useRemovedLines(form?.lines ?? [], changeAll);
+  const { remove, list, note } = useRemovedLines(
+    form?.lines ?? NO_LINES,
+    storedLines ?? NO_LINES,
+    changeAll,
+  );
   const news = useLineNews<SlipLine>({
     lines: form?.lines ?? NO_LINES,
     stored: storedLines,
@@ -469,9 +471,14 @@ export function PackingSlipEditor({
           }),
     };
     if (Object.keys(patch).length === 0) return;
+    const { shippedAt } = slip;
+    const were = {
+      ...wereIn(slip, Object.keys(boxes) as (keyof typeof boxes)[]),
+      ...(shipDateChanged ? { shippedAt } : {}),
+    };
     const sent = isSaved(stored.lines);
     await sendEdits(async () => {
-      await sends(typedBoxes, () => update({ token, id, ...patch }));
+      await sends(typedBoxes, () => update({ token, id, ...patch, were }));
       setTyped((now) => ({
         ...changedSince(now, typed),
         lines: linesAfterSave(now.lines, typed.lines, form.lines, sent),
@@ -503,6 +510,7 @@ export function PackingSlipEditor({
   const notSaved = "The packing slip was not saved. Try again.";
   // The PDF button saves too, without `run`.
   const working = busy || sending;
+  const button = (name: string) => buttonState(name, { doing, working });
   const field = (
     label: string,
     key: keyof Boxes,
@@ -514,6 +522,7 @@ export function PackingSlipEditor({
       hint={hint}
       value={form[key]}
       onChange={set(key)}
+      describedBy={describedBy(key)}
     />
   );
 
@@ -584,6 +593,7 @@ export function PackingSlipEditor({
                     label="Ship date"
                     value={form.shipDate}
                     onChange={set("shipDate")}
+                    describedBy={describedBy("shipDate")}
                     problem={shipDateProblem}
                     reveal={dates.attempt}
                   />
@@ -599,10 +609,14 @@ export function PackingSlipEditor({
                 <h2 className="admin-card__title">What shipped</h2>
                 <div className="admin-lines" ref={list} {...news.holder}>
                   {form.lines.map((line, index) => {
-                    const problem =
-                      dates.attempt > 0
-                        ? lineProblem(line, stored.lines)
-                        : null;
+                    // One saved before the limits existed says so at once.
+                    const old = stored.lines.find(({ id }) => id === line.id);
+                    const tell =
+                      dates.attempt > 0 ||
+                      (!archived && canEdit && old && quantityProblem(old.qty));
+                    const problem = tell
+                      ? lineProblem(line, stored.lines)
+                      : null;
                     const errorIn = (box: string) =>
                       problem?.id === box ? problem.problem : undefined;
                     return (
@@ -671,8 +685,8 @@ export function PackingSlipEditor({
                       </div>
                     );
                   })}
-                  {news.status}
                   {note}
+                  {news.status}
                   {archived || !canEdit ? null : (
                     <span>
                       <Button
@@ -698,6 +712,7 @@ export function PackingSlipEditor({
                   box={PACKING_SLIP_NOTES}
                   value={form.notes}
                   onChange={set("notes")}
+                  describedBy={describedBy("notes")}
                 />
               </div>
             </RecordForms>
@@ -718,9 +733,9 @@ export function PackingSlipEditor({
               {canEdit && !archived ? (
                 <Button
                   variant="secondary"
-                  ariaBusy={working}
+                  {...button("save")}
                   onClick={() => {
-                    if (ready()) void run(save, notSaved);
+                    if (ready()) void run(save, notSaved, "save");
                   }}
                 >
                   {saved ? "Saved" : "Save changes"}
@@ -729,17 +744,21 @@ export function PackingSlipEditor({
               {fromInvoice === null && canMakeInvoice && !archived ? (
                 <Button
                   variant="secondary"
-                  ariaBusy={working}
+                  {...button("invoice")}
                   onClick={() => {
                     if (!ready()) return;
-                    void run(async () => {
-                      if (!saved && canEdit) await save();
-                      const made = await makeInvoice({
-                        token,
-                        packingSlipId: id,
-                      });
-                      onOpenInvoice?.(made);
-                    }, "The invoice was not made. Try again.");
+                    void run(
+                      async () => {
+                        if (!saved && canEdit) await save();
+                        const made = await makeInvoice({
+                          token,
+                          packingSlipId: id,
+                        });
+                        onOpenInvoice?.(made);
+                      },
+                      "The invoice was not made. Try again.",
+                      "invoice",
+                    );
                   }}
                 >
                   <Icon name="file-text" /> Make invoice
@@ -752,20 +771,14 @@ export function PackingSlipEditor({
                     ? "All changes are saved"
                     : null}
               </span>
-              <div role="status">
-                {archived ? null : (
-                  <ClashNote<Record<string, string>>
-                    clashes={clashes}
-                    stored={storedBoxes}
-                    names={BOX_NAMES}
-                  />
-                )}
-              </div>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
+              <SaveNews<Record<string, string>>
+                error={error}
+                noteId={noteId}
+                clashes={archived ? [] : clashes}
+                stored={storedBoxes}
+                names={BOX_NAMES}
+                lines={news.summary}
+              />
             </div>
           </aside>
         </div>

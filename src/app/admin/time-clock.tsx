@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
+import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
@@ -20,6 +21,7 @@ import {
   dayTimeToInstant,
   repeatedTime,
 } from "../../../convex/lib/dates";
+import { isPayRate } from "../../../convex/lib/payRate";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
 import { MAX_REASON_CHARS, saysWhy } from "../../../convex/lib/reason";
@@ -688,6 +690,7 @@ function PersonWeek({
   // The id of the place that takes the focus once the thing that had it is
   // gone. It may appear only after the week has been read again.
   const focusNext = useRef<string | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const place = focusNext.current
       ? document.getElementById(focusNext.current)
@@ -695,6 +698,10 @@ function PersonWeek({
     if (!place) return;
     (place.querySelector("button") ?? place).focus();
     focusNext.current = null;
+    // The focus can leave it just off the screen.
+    if (said === APPROVED_ELSEWHERE) {
+      status.current?.scrollIntoView({ block: "nearest" });
+    }
   });
   const has = (p: Permission) => me.permissions.includes(p);
   // Nobody corrects their own time; the server refuses it too.
@@ -970,6 +977,7 @@ function PersonWeek({
         ) : null}
       </div>
       <p
+        ref={status}
         className={
           busy || said === APPROVED_ELSEWHERE ? "admin-note" : "admin-sr-only"
         }
@@ -1793,12 +1801,10 @@ function PayRates({
   const canWrite = me.permissions.includes("wages.write") && userId !== me.id;
   const fromProblem = dayProblem(from, { required: true });
 
-  const cents = Math.round(Number(dollars) * 100);
-  const rateProblem =
-    // Less than a cent would be saved as nothing at all.
-    dollars.trim() && Number.isFinite(cents) && cents >= 1
-      ? null
-      : "Enter dollars per hour, like 28.50.";
+  const cents = parseMoneyToCents(dollars);
+  const rateProblem = isPayRate(cents)
+    ? null
+    : "Enter dollars per hour, like 28.50. The most is 1,000.";
 
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -1810,7 +1816,7 @@ function PayRates({
       { id: "rate-dollars", problem: rateProblem },
       { id: "rate-starting", problem: fromProblem },
     ]);
-    if (!ready || effectiveFrom === null) return;
+    if (!ready || effectiveFrom === null || cents === null) return;
     const work = () =>
       setRate({ token, userId, centsPerHour: cents, effectiveFrom });
     const saved = await sendEdits(() =>

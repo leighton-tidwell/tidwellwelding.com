@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { sameBox } from "../../../convex/lib/boxes";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 
 /**
@@ -28,7 +29,7 @@ export function useBoxes<T extends Record<string, string | boolean>>(
   useStaleEdits(edits, stored, sending, (stale) =>
     keep(without(newest.current, stale)),
   );
-  const { clashes, elsewhere, sends } = useClashes(edits, stored, sending);
+  const { sends, ...news } = useClashes(edits, stored, sending);
 
   const set = <K extends keyof T>(box: K, value: T[K]) => {
     const { [box]: _, ...rest } = newest.current;
@@ -50,7 +51,7 @@ export function useBoxes<T extends Record<string, string | boolean>>(
     return Object.keys(newest.current).length === 0;
   };
 
-  return { form, edits, set, save, leaveForm, clashes, elsewhere };
+  return { form, edits, set, save, leaveForm, ...news };
 }
 
 /**
@@ -79,28 +80,12 @@ export function useStaleEdits<T extends Record<string, string | boolean>>(
     });
     matched.current = new Map(
       boxes
-        .filter(
-          (box) => String(edits[box]).trim() === String(stored[box]).trim(),
-        )
+        .filter((box) => sameBox(box as string, edits[box], stored[box]))
         .map((box) => [box, { edit: edits[box], was: stored[box] }]),
     );
     if (stale.length > 0) drop(stale);
   });
 }
-
-const sameText = (a: unknown, b: unknown) =>
-  String(a).trim() === String(b).trim();
-
-/** Whether one is how the server may store the other, such as a phone number
- * with its brackets, or an email address in small letters. */
-const sameLetters = (a: unknown, b: unknown) => {
-  const bare = (value: unknown) =>
-    String(value)
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, "");
-  return bare(a) === bare(b);
-};
 
 /** A form's own save. */
 type OwnSave = {
@@ -114,11 +99,12 @@ type OwnSave = {
 };
 
 /**
- * The edited boxes that somebody else has changed too, to something else: a
- * save puts the edit over their value, so the form says so first. `elsewhere`
- * is whether they changed any box at all since this form last saved. Save inside
- * `sends`, with the edits: whose change a sent box shows can't be told until the
- * save has ended.
+ * The edited boxes that somebody else has changed too, to something else. The
+ * form says so: a save sent before their change showed here is refused, and one
+ * sent after it puts the edit over their value. `describedBy` is for each box,
+ * and `noteId` for the note about them. `elsewhere` is whether they changed any
+ * box at all since this form last saved. Save inside `sends`, with the edits:
+ * whose change a sent box shows can't be told until the save has ended.
  */
 export function useClashes<T extends Record<string, string | boolean>>(
   edits: Partial<T>,
@@ -131,7 +117,7 @@ export function useClashes<T extends Record<string, string | boolean>>(
   const drawn = useRef(stored);
   const boxes = Object.keys(stored) as (keyof T & string)[];
   const decides = (box: keyof T & string) =>
-    edits[box] !== undefined && !sameText(edits[box], stored[box]);
+    edits[box] !== undefined && !sameBox(box, edits[box], stored[box]);
 
   useLayoutEffect(() => {
     const before = drawn.current;
@@ -142,7 +128,7 @@ export function useClashes<T extends Record<string, string | boolean>>(
       (box) =>
         // Not there before: the record has only just loaded.
         before[box] !== undefined &&
-        !sameText(before[box], stored[box]) &&
+        !sameBox(box, before[box], stored[box]) &&
         !isSent(box),
     );
     let known = theirs;
@@ -152,12 +138,11 @@ export function useClashes<T extends Record<string, string | boolean>>(
     if (save?.went && !sending) {
       own.current = null;
       const through = save.went === "through";
-      const same = through ? sameLetters : sameText;
       const over = boxes.filter(
         (box) =>
           isSent(box) &&
-          !sameText(save.was[box], stored[box]) &&
-          !same(save.sent[box], stored[box]),
+          !sameBox(box, save.was[box], stored[box]) &&
+          !sameBox(box, save.sent[box], stored[box]),
       );
       changed.push(...over);
       if (through) {
@@ -189,7 +174,11 @@ export function useClashes<T extends Record<string, string | boolean>>(
     [],
   );
 
-  return { clashes: theirs.filter(decides), elsewhere, sends };
+  const clashes = theirs.filter(decides);
+  const noteId = useId();
+  const describedBy = (box: keyof T & string) =>
+    clashes.includes(box) ? noteId : undefined;
+  return { clashes, noteId, describedBy, elsewhere, sends };
 }
 
 /** The edits without those of some boxes. */
@@ -197,6 +186,16 @@ export const without = <T extends object>(edits: T, boxes: PropertyKey[]): T =>
   Object.fromEntries(
     Object.entries(edits).filter(([box]) => !boxes.includes(box)),
   ) as T;
+
+/** What a record said in these boxes when it was last drawn: for the server,
+ * which refuses the save if somebody else has changed one since. */
+export const wereIn = <Doc extends object, Box extends keyof Doc>(
+  record: Doc,
+  boxes: Box[],
+) =>
+  Object.fromEntries(boxes.map((box) => [box, record[box]])) as Partial<
+    Pick<Doc, Box>
+  >;
 
 /** For a form that stays open after a save, because of what was typed in it
  * while that ran. */

@@ -266,12 +266,13 @@ export function QuoteEditor({
           setStatus({ token, id, status: status as QuoteStatus }),
       }}
       totalLabel="Quote total"
-      save={({ date, ...patch }) =>
+      save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
         update({
           token,
           id,
           ...patch,
           ...(date === undefined ? {} : { validUntil: date }),
+          were: { ...were, validUntil: dateWas },
         })
       }
       generate={() => generatePdf({ token, id })}

@@ -19,17 +19,20 @@ test.each([
 });
 
 test.each([
-  ["", /Enter a quantity/],
-  ["1,000", /without commas/],
-  ["2 ea", /without commas or units/],
-  ["1/2", /such as 1000 or 2.5/],
-  ["0x10", /numbers only/],
-  ["1e999", /numbers only/],
-  ["-1", /Enter 0, or/],
-  ["1000001", /to 1,000,000/],
-  ["0.00001", /from 0.0001/],
-])("%j is refused, and counts as 0 in a total", (text, problem) => {
-  expect(quantityProblem(text)).toMatch(problem);
+  "",
+  "1,000",
+  "2 ea",
+  "1/2",
+  "0x10",
+  "1e999",
+  "-1",
+  "1000001",
+  "0.00001",
+])("%j is refused, and counts as 0 in a total", (text) => {
+  // One text for all, so it doesn't change with every key.
+  expect(quantityProblem(text)).toBe(
+    "Enter 0, or a number from 0.0001 to 1,000,000 without commas or units.",
+  );
   expect(quantityOf(text)).toBe(0);
 });
 
@@ -41,7 +44,9 @@ test.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 1e-7, 1e9])(
 );
 
 test("a quantity that was worked out counts as 0 when no line can have it", () => {
-  expect([2.5, 0.0001, 1e-7, 1e9, Number.NaN].map(usableQuantity)).toEqual([
-    2.5, 0.0001, 0, 0, 0,
-  ]);
+  expect(
+    [2.5, 3.3000000000000003, 0.0001, 1e-7, 1e9, Number.NaN].map(
+      usableQuantity,
+    ),
+  ).toEqual([2.5, 3.3, 0.0001, 0, 0, 0]);
 });

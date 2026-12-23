@@ -52,7 +52,8 @@ The structure:
   list, and each step must not be saved. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
-  the box says so when Save or Download is pressed.
+  the box says so when Save or Download is pressed. The server takes no tax rate
+  over 100%, no lines over $1 billion, and no pay rate over $1,000 an hour.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `show` is the filter picked in a list, and `week` is the
@@ -156,17 +157,24 @@ The structure:
   by box (`edited-lines.ts`, `convex/lib/mergeLines.ts`): the browser sends its
   lines and those it started from, and the server puts the difference into the
   lines stored by then. Two people can change different lines, or different boxes
-  of one line. In the same box the last save wins, but the
-  form says first that somebody else changed it, and to what (`clashes.tsx`,
-  `useClashes`). The same goes for a line they removed: saving puts it back,
-  unless Remove is pressed. If a save was sent before its page could show such a
-  change to a line, the server refuses it, and the note is there for the next
-  try. A box that changes while its save runs is judged when that ends: after a
-  save that went through, its own value is not somebody else's, and after one
-  that failed, the note names what they stored. While a save of a quote, invoice
-  or packing slip runs, Save, Download PDF and the other buttons that save are
-  busy, so a second save can't overtake the first. When somebody else adds or removes lines the page says so, and if the
-  line with the focus went, the line now in its place takes it. A box put back to what is
+  of one line. When two people change the same box, the form says that somebody
+  else changed it, and to what when that is short (`clashes.tsx`, `useClashes`).
+  The same goes for a line one of them removed and the other changed. The server
+  refuses a save sent before its page could show such a change (`assertSeen` in
+  `convex/lib/boxes.ts`, `linesToStore`): each save says what its boxes and
+  lines were (`were`, `linesWere`). A second save, sent with the note on the
+  page, goes through and puts this person's change in place of the other. A
+  removed line is put back by saving, unless Remove is pressed. A box that
+  changes while its save runs is judged when that ends: after a save that went
+  through, its own value is not somebody else's, and after one that failed, the
+  note names what they stored. The reason a save failed and the note are beside
+  the Save button and come into view (`SaveNews`). While a save of a quote,
+  invoice or packing slip runs, the pressed button is `ariaBusy` and the others
+  that save are `ariaDisabled`, so a second save can't overtake the first;
+  Download PDF then says to wait. When somebody else adds or removes lines the
+  page says so, and if the line with the focus went, the line now in its place
+  takes it. A stored line with a quantity or price that can't be used is not in
+  the total, and the page says which. A box put back to what is
   stored is no longer an edit, and neither is one that only reads differently,
   such as 10 for 10.00. A job or contact form
   stays open after a save if something was typed while it ran.
@@ -176,8 +184,8 @@ The structure:
   edits were dropped, is not offered. A line comes back as it is stored by
   then, plus what was typed in it. One that is no longer stored comes back as it
   was when removed. The empty line of a document with no lines is only on the
-  screen. It is stored once it has words or a price, or on a packing slip a part
-  number or words.
+  screen. It is stored only once it has a description, or on a packing slip a
+  part number or a description.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

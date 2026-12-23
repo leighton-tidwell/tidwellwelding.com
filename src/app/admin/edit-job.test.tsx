@@ -78,7 +78,9 @@ test("saving sends only the edited boxes, so it can't undo what someone else sav
   ).toHaveRole("status");
   expect(title).toHaveValue("Gate two");
   await user.click(screen.getByRole("button", { name: "Save job" }));
-  expect(h.sent).toEqual([{ token: "t", id: "j1", title: "Gate two" }]);
+  expect(h.sent).toEqual([
+    { token: "t", id: "j1", title: "Gate two", were: { title: "Gate" } },
+  ]);
 });
 
 test("Cancel waits for the save it would hide", async () => {
@@ -180,8 +182,11 @@ test("a slow save is not taken for somebody else's, and theirs is named", async 
   jobIs({ title: "Fence" });
   rerender(detail());
   expect(
-    screen.getByText(/^Someone else changed Title to Fence/).parentElement,
-  ).toHaveRole("status");
+    screen
+      .getByText(/^Someone else changed Title to “Fence”/)
+      .closest("[role=status]"),
+  ).not.toBeNull();
+  expect(title).toHaveAccessibleDescription(/^Someone else changed Title/);
   h.answer = async () => {};
 });
 
@@ -200,7 +205,7 @@ test("a change to the same box while a save is refused is named", async () => {
   rerender(detail());
   await act(async () => refuse());
   expect(
-    screen.getByText(/^Someone else changed Title to Fence/),
+    screen.getByText(/^Someone else changed Title to “Fence”/),
   ).toBeVisible();
   h.answer = async () => {};
 });

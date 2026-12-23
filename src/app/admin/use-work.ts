@@ -10,17 +10,17 @@ import { failureText } from "./failure-text";
  */
 export function useWork() {
   const running = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   /** Resolves true when the work was done, false when it failed or another
    * piece of work was still going. `fallback` is shown for a fault the server
-   * did not word for people. */
+   * did not word for people. `name` is of the button, for `buttonState`. */
   const run = useCallback(
-    async (work: () => Promise<unknown>, fallback: string) => {
+    async (work: () => Promise<unknown>, fallback: string, name = "") => {
       if (running.current) return false;
       running.current = true;
-      setBusy(true);
+      setDoing(name);
       setError("");
       try {
         await work();
@@ -30,11 +30,21 @@ export function useWork() {
         return false;
       } finally {
         running.current = false;
-        setBusy(false);
+        setDoing(null);
       }
     },
     [],
   );
 
-  return { busy, error, setError, run };
+  return { busy: doing !== null, doing, error, setError, run };
 }
+
+/** For one of several buttons that wait for each other: only the one that was
+ * pressed is busy, and the others can't be used meanwhile. */
+export const buttonState = (
+  name: string,
+  { doing, working }: { doing: string | null; working: boolean },
+) => ({
+  ariaBusy: doing === name,
+  ariaDisabled: working && doing !== name,
+});

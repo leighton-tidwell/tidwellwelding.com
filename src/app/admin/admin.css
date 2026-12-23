@@ -767,9 +767,41 @@
   margin-bottom: var(--adm-space-4);
 }
 
-.admin-line-clash {
-  margin-top: var(--adm-space-3);
+/* What went wrong with a save, and what somebody else changed, by its button. */
+.adm-save-news {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.adm-save-news:has(p) {
+  margin-top: var(--adm-space-2);
+}
+
+/* Always on the page, for screen readers, but no gap while it is empty. */
+.adm-save-news:not(:has(p)),
+.admin-live:empty {
+  position: absolute;
+}
+
+/* Somebody else's change to what is being edited. Not help text, so it looks
+ * like the notice over an archived record. */
+.admin-clash {
+  margin: 0;
+  padding: var(--adm-space-3) var(--adm-space-4);
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
   overflow-wrap: anywhere;
+}
+
+.admin-clash strong {
+  font-weight: var(--adm-weight-medium);
+}
+
+.admin-line .admin-clash {
+  margin-top: var(--adm-space-3);
 }
 
 /* A long file name must not widen the page. */
@@ -1363,6 +1395,10 @@
   background: var(--adm-danger-tint);
   border: var(--adm-hairline) solid currentColor;
   border-radius: var(--adm-radius-control);
+}
+
+.adm-save-news .admin-gate__error {
+  margin: 0;
 }
 
 .adm .admin-gate__error a {
@@ -2195,7 +2231,7 @@
 /* It is thinner there. */
 @media (max-width: 899.98px) and (max-height: 499.98px) {
   html:has(.adm-slow p) {
-    scroll-padding-top: 116px;
+    scroll-padding-top: 144px;
   }
 }
 

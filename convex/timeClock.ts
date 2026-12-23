@@ -19,6 +19,7 @@ import {
 import { assertNotArchived, isArchived } from "./lib/archive";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
+import { isPayRate } from "./lib/payRate";
 import { JOB_READ } from "./lib/permissions";
 import {
   punchLocationValidator,
@@ -1274,8 +1275,8 @@ export const setPayRate = mutation({
   handler: async (ctx, { token, userId, centsPerHour, effectiveFrom }) => {
     const access = await requireAccess(ctx, token, "wages.write");
     if (userId === access.user._id) refuse("Nobody sets their own pay rate.");
-    if (!Number.isInteger(centsPerHour) || centsPerHour <= 0) {
-      refuse("A pay rate must be a positive amount in whole cents.");
+    if (!isPayRate(centsPerHour)) {
+      refuse("A pay rate must be from one cent to $1,000 an hour.");
     }
     if (!(await ctx.db.get(userId))) refuse("That person no longer exists.");
     requireDate(effectiveFrom, "The start date");

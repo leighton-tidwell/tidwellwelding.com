@@ -18,11 +18,11 @@ export type DownloadPdfButtonProps = {
    * still has a problem and is already showing it.
    */
   before?: () => boolean;
-  /** Whether other work, such as a save, has to end first. */
+  /** Whether other work, such as a save, has to end first. A press says so. */
   busy?: boolean;
 };
 
-type Phase = "idle" | "working" | "ready" | "failed";
+type Phase = "idle" | "waiting" | "working" | "ready" | "failed";
 
 /**
  * Generating an invoice PDF is a server round trip that takes a moment. Without
@@ -43,7 +43,11 @@ export default function DownloadPdfButton({
   const inFlight = useRef(false);
 
   const handleClick = useCallback(async () => {
-    if (inFlight.current || busy) return;
+    if (inFlight.current) return;
+    if (busy) {
+      setPhase("waiting");
+      return;
+    }
     if (before && !before()) {
       // The form says what is wrong; an old failure note would only confuse.
       setPhase("idle");
@@ -87,10 +91,15 @@ export default function DownloadPdfButton({
   }, [generate, filename, before, busy]);
 
   const working = phase === "working";
+  const waiting = phase === "waiting";
 
   return (
     <div className="admin-download">
-      <Button onClick={handleClick} ariaBusy={working || busy}>
+      <Button
+        onClick={handleClick}
+        ariaBusy={working}
+        ariaDisabled={busy && !working}
+      >
         {working ? (
           <>
             <span className="admin-spinner" aria-hidden="true" /> Building the
@@ -109,11 +118,24 @@ export default function DownloadPdfButton({
         )}
       </Button>
 
-      {/* Progress for screen readers. Polite so it never interrupts typing. */}
-      <span role="status" aria-live="polite" className="admin-sr-only">
-        {phase === "working" ? "Building the PDF" : null}
-        {phase === "ready" ? "Your PDF is ready and downloading" : null}
-      </span>
+      <div role="status" className="admin-live">
+        {/* The button shows these two, so they are for screen readers only. */}
+        {working ? (
+          <span className="admin-sr-only">Building the PDF</span>
+        ) : null}
+        {phase === "ready" ? (
+          <span className="admin-sr-only">
+            Your PDF is ready and downloading
+          </span>
+        ) : null}
+        {waiting ? (
+          <p className="admin-note">
+            {busy
+              ? "Wait for that to finish, then press again for the PDF."
+              : "Press again for the PDF."}
+          </p>
+        ) : null}
+      </div>
 
       {phase === "failed" ? (
         <p role="alert" className="admin-gate__error">

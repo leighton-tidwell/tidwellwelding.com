@@ -26,7 +26,7 @@ import {
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
 import { RecordHeader } from "./archive";
-import { ClashNote } from "./clashes";
+import { SaveNews } from "./clashes";
 import {
   CustomerFields,
   type CustomerKind,
@@ -60,7 +60,7 @@ import {
 } from "./shell";
 import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
-import { SAVED_BEFORE, useBoxes } from "./use-boxes";
+import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useWork } from "./use-work";
 
 /**
@@ -1326,6 +1326,8 @@ function EditJob({
     save: saveBoxes,
     leaveForm,
     clashes,
+    noteId,
+    describedBy,
     elsewhere,
   } = useBoxes(stored);
   const { busy, error, run } = useWork();
@@ -1388,6 +1390,7 @@ function EditJob({
             ? { startsAt: fromDateInputValue(form.startsAt) }
             : {}),
           ...(dueChanged ? { dueAt: fromDateInputValue(form.dueAt) } : {}),
+          were: wereIn(job, Object.keys(edits) as (keyof typeof edits)[]),
         }),
       );
       if (all) onDone();
@@ -1425,30 +1428,6 @@ function EditJob({
             </button>
           </p>
         ) : null}
-        <ClashNote
-          clashes={clashes}
-          stored={stored}
-          names={{
-            title: "Title",
-            scope: "Scope of work",
-            status: "Status",
-            managerId: "Manager",
-            primaryContactId: "Point of contact",
-            siteAddress: "Site address",
-            startsAt: "Starts",
-            dueAt: "Due",
-          }}
-          say={{
-            status: (status) => JOB_STATUS_LABELS[status as JobStatus],
-            managerId: (id) =>
-              id
-                ? (managers?.find((m) => m._id === id)?.name ?? "someone else")
-                : "nobody",
-            primaryContactId: (id) =>
-              contacts.find((c) => c._id === id)?.name ?? "someone else",
-          }}
-        />
-        {said ? <p className="admin-note">{said}</p> : null}
       </div>
       <div className="admin-grid-2">
         <Input
@@ -1456,6 +1435,7 @@ function EditJob({
           label="Title"
           value={form.title}
           onChange={set("title")}
+          describedBy={describedBy("title")}
           required
           error={dates.attempt > 0 ? (titleProblem ?? undefined) : undefined}
         />
@@ -1467,6 +1447,7 @@ function EditJob({
           }))}
           value={form.status}
           onChange={set("status")}
+          describedBy={describedBy("status")}
         />
         <Select
           label="Manager"
@@ -1476,6 +1457,7 @@ function EditJob({
           ]}
           value={form.managerId}
           onChange={set("managerId")}
+          describedBy={describedBy("managerId")}
         />
         <Select
           label="Point of contact"
@@ -1483,11 +1465,13 @@ function EditJob({
           options={contacts.map((c) => ({ value: c._id, label: c.name }))}
           value={form.primaryContactId}
           onChange={set("primaryContactId")}
+          describedBy={describedBy("primaryContactId")}
         />
         <Input
           label="Site address"
           value={form.siteAddress}
           onChange={set("siteAddress")}
+          describedBy={describedBy("siteAddress")}
         />
         <Input
           label="Scope of work"
@@ -1495,12 +1479,14 @@ function EditJob({
           rows={4}
           value={form.scope}
           onChange={set("scope")}
+          describedBy={describedBy("scope")}
         />
         <DateField
           id="job-starts"
           label="Starts"
           value={form.startsAt}
           onChange={set("startsAt")}
+          describedBy={describedBy("startsAt")}
           problem={startsProblem}
           reveal={dates.attempt}
         />
@@ -1509,6 +1495,7 @@ function EditJob({
           label="Due"
           value={form.dueAt}
           onChange={set("dueAt")}
+          describedBy={describedBy("dueAt")}
           problem={dueProblem}
           reveal={dates.attempt}
         />
@@ -1528,11 +1515,34 @@ function EditJob({
           Cancel
         </Button>
       </div>
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <div role="status" className="admin-live">
+        {said ? <p className="admin-note">{said}</p> : null}
+      </div>
+      <SaveNews
+        error={error}
+        noteId={noteId}
+        clashes={clashes}
+        stored={stored}
+        names={{
+          title: "Title",
+          scope: "Scope of work",
+          status: "Status",
+          managerId: "Manager",
+          primaryContactId: "Point of contact",
+          siteAddress: "Site address",
+          startsAt: "Starts",
+          dueAt: "Due",
+        }}
+        say={{
+          status: (status) => JOB_STATUS_LABELS[status as JobStatus],
+          managerId: (id) =>
+            id
+              ? (managers?.find((m) => m._id === id)?.name ?? "someone else")
+              : "nobody",
+          primaryContactId: (id) =>
+            contacts.find((c) => c._id === id)?.name ?? "someone else",
+        }}
+      />
     </form>
   );
 }

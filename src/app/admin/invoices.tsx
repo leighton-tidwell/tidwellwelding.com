@@ -398,12 +398,13 @@ export function InvoiceEditor({
           setStatus({ token, id, status: status as InvoiceStatus }),
       }}
       totalLabel="Balance due"
-      save={({ date, ...patch }) =>
+      save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
         update({
           token,
           id,
           ...patch,
           ...(date === undefined ? {} : { dueAt: date }),
+          were: { ...were, dueAt: dateWas },
         })
       }
       generate={() => generatePdf({ token, id })}

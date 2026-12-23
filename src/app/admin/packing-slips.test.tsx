@@ -181,7 +181,7 @@ test("a saved slip left open shows a later change, and does not save over it", a
   await save();
   expect(h.update).toHaveBeenLastCalledWith(
     // Only what was typed, so nothing else can be put back.
-    { token: "t", id: "s1", tracking: "T-1" },
+    { token: "t", id: "s1", tracking: "T-1", were: { tracking: undefined } },
   );
 });
 
@@ -300,9 +300,9 @@ test("a slip says what somebody else changed in the boxes being typed in", () =>
   });
   fireEvent.change(screen.getByLabelText(/^Qty/), { target: { value: "2" } });
   rerender(slip({ customerPo: "PO-9" }, 5));
-  expect(screen.getByText(/Customer PO # to PO-9/)).toBeVisible();
+  expect(screen.getByText(/Customer PO # to “PO-9”/)).toBeVisible();
   expect(screen.getByRole("group", { name: "Line item 1" })).toHaveTextContent(
-    "Someone else changed Qty to 5 here.",
+    "Someone else changed Qty to 5 while you were editing.",
   );
 });
 
@@ -332,9 +332,9 @@ test("a slip says that somebody else changed its lines, but not for its own load
   });
   quiet();
   has();
-  expect(screen.getByText("Someone else added or removed lines.")).toHaveRole(
-    "status",
-  );
+  expect(
+    screen.getByText("Someone else added or removed lines.").parentElement,
+  ).toHaveRole("status");
 });
 
 test("a slip sends a line as it was, once, though Download PDF is pressed too", async () => {
@@ -355,7 +355,7 @@ test("a slip sends a line as it was, once, though Download PDF is pressed too", 
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
   });
   const download = screen.getByRole("button", { name: "Download PDF" });
-  expect(download).toHaveAttribute("aria-busy", "true");
+  expect(download).toHaveAttribute("aria-disabled", "true");
   await act(async () => {
     fireEvent.click(download);
   });
