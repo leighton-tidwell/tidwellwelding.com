@@ -474,7 +474,7 @@ test("leaving during a save of typing already undone says it is still being sent
   );
 });
 
-test("the address follows a search once the typing pauses, and Back finds it", () => {
+test("the address follows a search at every key, and a long burst once it pauses", () => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/admin?view=resources");
   const { result } = renderHook(() => useScreens("me"));
@@ -483,13 +483,17 @@ test("the address follows a search once the typing pauses, and Back finds it", (
     act(() =>
       result.current.settle({ name: "resources", q }, { typing: true }),
     );
+  for (const q of ["w", "we", "weld"]) {
+    type(q);
+    expect(viewIn(window.location.search)).toEqual({ name: "resources", q });
+  }
   // More than Safari allows in ten seconds.
   for (let i = 1; i <= 150; i++) type("x".repeat((i % 9) + 1));
   type("clock in");
   expect(result.current.view).toEqual({ name: "resources", q: "clock in" });
-  expect(written).not.toHaveBeenCalled();
+  expect(written).toHaveBeenCalledTimes(50);
   act(() => vi.advanceTimersByTime(300));
-  expect(written).toHaveBeenCalledTimes(1);
+  expect(written).toHaveBeenCalledTimes(51);
   expect(viewIn(window.location.search)).toEqual(result.current.view);
 
   // Opening one before the pause still leaves the last search to go Back to.
@@ -504,22 +508,5 @@ test("the address follows a search once the typing pauses, and Back finds it", (
   act(() => result.current.go({ name: "newResource" }));
   expect(pushed).toHaveBeenCalledTimes(1);
   act(() => vi.advanceTimersByTime(300));
-  expect(written).toHaveBeenCalledTimes(2);
-});
-
-test("a reload before the typing pauses keeps the whole search", () => {
-  vi.useFakeTimers();
-  window.history.replaceState(null, "", "/admin?screen=resources");
-  const { result } = renderHook(() => useScreens("me"));
-  act(() =>
-    result.current.settle(
-      { name: "resources", q: "welding" },
-      { typing: true },
-    ),
-  );
-  window.dispatchEvent(new Event("pagehide"));
-  expect(viewIn(window.location.search)).toEqual({
-    name: "resources",
-    q: "welding",
-  });
+  expect(written).toHaveBeenCalledTimes(52);
 });

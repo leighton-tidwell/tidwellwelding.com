@@ -80,15 +80,22 @@ export async function readPick(
     type: known ? type : picked.type,
   });
   if (refusal) return { refusal };
-  // Any file can be called .vtt, and a player says nothing about a wrong one.
-  if (
-    what === "captions" &&
-    !/^\uFEFF?WEBVTT(\s|$)/.test(await picked.slice(0, 16).text())
-  ) {
-    return {
-      refusal:
-        "That file holds no captions. The first line of a captions file says WEBVTT.",
-    };
+  if (what === "captions") {
+    // Fails for a file that was moved or deleted after they picked it.
+    const top = await picked
+      .slice(0, 16)
+      .text()
+      .catch(() => null);
+    if (top === null) {
+      return { refusal: "That file can't be read. Choose it again." };
+    }
+    // Any file can be called .vtt, and a player says nothing about a wrong one.
+    if (!/^\uFEFF?WEBVTT(\s|$)/.test(top)) {
+      return {
+        refusal:
+          "That file holds no captions. The first line of a captions file says WEBVTT.",
+      };
+    }
   }
   return { file: picked };
 }

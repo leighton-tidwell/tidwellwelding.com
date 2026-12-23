@@ -189,6 +189,30 @@ test("people without a name are told apart by their sign-in email", async () => 
   expect(page?.manage?.sharedWith.people).toEqual([name]);
 });
 
+test("the sign-in email is left out for someone who can't see staff accounts", async () => {
+  const id = await link({ people: [worker.id] });
+  await t.run(async (ctx) => {
+    await ctx.db.patch(worker.id, { name: undefined });
+    await ctx.db.insert("permissionOverrides", {
+      userId: manager.id,
+      permission: "resources.manage",
+      effect: "grant",
+      reason: "test",
+      grantedBy: manager.id,
+      createdAt: Date.now(),
+    });
+  });
+  const { token } = manager;
+  const seen = [
+    await t.query(api.resources.people, { token }),
+    await t.query(api.resources.get, { token, id }),
+  ];
+  for (const one of seen) {
+    expect(JSON.stringify(one)).toContain("Unnamed employee");
+    expect(JSON.stringify(one)).not.toContain("@");
+  }
+});
+
 test("nobody can use the public quote form on the files of a resource", async () => {
   const { id, file, captions } = await video({ roles: ["employee"] });
   const page = await t.query(api.resources.get, { token: worker.token, id });
@@ -431,9 +455,11 @@ test("a player that asks past the end of a video is told so", async () => {
   // Storage answers this with an error of its own.
   vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
   const { id } = await video({ roles: ["employee"] });
-  const answer = await open(worker, `${id}/file`, { Range: "bytes=50-" });
-  expect(answer.status).toBe(416);
-  expect(answer.headers.get("Content-Range")).toBe("bytes */9");
+  for (const Range of ["bytes=9-", "bytes=50-"]) {
+    const answer = await open(worker, `${id}/file`, { Range });
+    expect(answer.status).toBe(416);
+    expect(answer.headers.get("Content-Range")).toBe("bytes */9");
+  }
 });
 
 test("a piece that ends past the last byte ends at it", async () => {

@@ -300,6 +300,17 @@ describe("adding", () => {
         /^Not uploaded\. That file holds no captions\./,
       ),
     );
+    // As after it was moved or deleted.
+    const moved = new File(["WEBVTT"], "a.vtt");
+    const gone = new DOMException("gone", "NotFoundError");
+    moved.slice = () =>
+      Object.assign(new Blob(), { text: () => Promise.reject(gone) });
+    await user.upload(captions, moved);
+    await vi.waitFor(() =>
+      expect(captions).toHaveAccessibleDescription(
+        /^Not uploaded\. That file can't be read\./,
+      ),
+    );
     await user.upload(captions, new File(["\uFEFFWEBVTT\n\n"], "a.vtt"));
     await vi.waitFor(() =>
       expect(captions).toHaveAccessibleDescription(/^Add captions if/),

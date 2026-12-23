@@ -86,9 +86,10 @@ The structure:
   its list (`RecordGone`). The two look the same on purpose.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
   list by topic, with a search once there are six, or when the address already
-  holds one. While somebody types in it, the address waits for a pause: Safari
-  refuses more than 100 changes in ten seconds. Closing or reloading the page
-  writes it at once, and the way back from a resource keeps the search. One form adds and edits. Its
+  holds one. The address follows every key, so a reload keeps the search. After
+  50 keys in ten seconds it waits for a pause, because Safari refuses more than
+  100 changes in that time; a reload in that pause loses the last letters. The
+  way back from a resource keeps the search too. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
   is locked meanwhile, since what is typed then would not be saved, and leaving

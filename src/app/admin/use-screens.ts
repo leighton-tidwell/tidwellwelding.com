@@ -14,15 +14,29 @@ import { hrefOf, type View, viewIn } from "./links";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 /** What this keeps in each history entry. `adminAt` counts the entries up from
- * the first, so it can tell how far a Back or Forward went. */
-type Entry = { adminViewer?: string; adminAt?: number };
+ * the first, so it can tell how far a Back or Forward went. `adminSearched` is
+ * the last search in Resources, which the way back there still needs after a
+ * reload. */
+type Entry = {
+  adminViewer?: string;
+  adminAt?: number;
+  adminSearched?: string;
+};
 
-/** Safari refuses more than 100 address changes in ten seconds, which fast
- * typing or a held Backspace makes. */
-const TYPING_MS = 300;
+/** Safari refuses more than 100 address changes in ten seconds, which a held
+ * Backspace makes. Past half of that, the address waits for a pause. */
+const TYPED_MAX = 50;
+const TYPED_WITHIN_MS = 10_000;
+const PAUSE_MS = 300;
 
 /** An entry without a count is the page from before the console was opened. */
 const placeOf = (state: Entry | null) => state?.adminAt ?? -1;
+
+/** What this person last searched Resources for, before a reload. */
+export const searchedBefore = (viewer: string) => {
+  const state: Entry | null = window.history.state;
+  return state?.adminViewer === viewer ? (state.adminSearched ?? "") : "";
+};
 
 export const sameScreen = (a: View | null, b: View) =>
   a !== null && hrefOf(a) === hrefOf(b);
@@ -75,6 +89,8 @@ export function useScreens(viewer: string) {
 
   /** A write of the address that waits for a pause in the typing. */
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** When the address last followed the typing. */
+  const typed = useRef<number[]>([]);
 
   /** Puts the screen on show in its own entry. */
   const write = useCallback(() => {
@@ -97,21 +113,18 @@ export function useScreens(viewer: string) {
     // Marked as theirs from here on, also when it was a link they were sent.
     // What the link had that its screen does not use goes from the address.
     window.history.replaceState(
-      { ...state, adminViewer: viewer, adminAt: at },
+      {
+        ...state,
+        adminViewer: viewer,
+        adminAt: at,
+        adminSearched: searchedBefore(viewer),
+      },
       "",
       shown.current ? hrefOf(shown.current) : undefined,
     );
     place.current = at;
-    // A reload before the pause must not lose what they typed.
-    const onHide = () => {
-      if (waiting.current !== undefined) write();
-    };
-    window.addEventListener("pagehide", onHide);
-    return () => {
-      window.removeEventListener("pagehide", onHide);
-      clearTimeout(waiting.current);
-    };
-  }, [viewer, write]);
+    return () => clearTimeout(waiting.current);
+  }, [viewer]);
 
   const show = useCallback((next: View | null, at: number) => {
     shown.current = next;
@@ -126,10 +139,13 @@ export function useScreens(viewer: string) {
       leaveSafely(() => {
         if (waiting.current !== undefined) write();
         const at = place.current + 1;
+        const from = shown.current;
+        const adminSearched =
+          from?.name === "resources" ? from.q : searchedBefore(viewer);
         // Next's router adds its own state to this entry, which is what stops
         // it from reloading the page on Back.
         window.history.pushState(
-          { adminViewer: viewer, adminAt: at },
+          { adminViewer: viewer, adminAt: at, adminSearched },
           "",
           hrefOf(next),
         );
@@ -141,17 +157,24 @@ export function useScreens(viewer: string) {
 
   /** Corrects this entry without adding one: another filter on the same list,
    * or the screen that opened by itself. Nothing on screen is left by it. With
-   * `typing`, the address follows once they pause. */
+   * `typing`, a long burst is written once they pause. */
   const settle = useCallback(
     (next: View, { typing = false } = {}) => {
       shown.current = next;
       setScreen((now) => ({ ...now, view: next }));
       if (typing) {
-        clearTimeout(waiting.current);
-        waiting.current = setTimeout(write, TYPING_MS);
-      } else {
-        write();
+        const now = Date.now();
+        typed.current = typed.current.filter(
+          (at) => at > now - TYPED_WITHIN_MS,
+        );
+        if (typed.current.length >= TYPED_MAX) {
+          clearTimeout(waiting.current);
+          waiting.current = setTimeout(write, PAUSE_MS);
+          return;
+        }
+        typed.current.push(now);
       }
+      write();
     },
     [write],
   );

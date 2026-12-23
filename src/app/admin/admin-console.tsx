@@ -33,7 +33,7 @@ import { QuoteEditor, QuoteList } from "./shop-quotes";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { sameScreen, useScreens } from "./use-screens";
+import { sameScreen, searchedBefore, useScreens } from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -277,7 +277,7 @@ function Screens({
   const [deleted, setDeleted] = useState("");
   if (deleted && view?.name !== "resources") setDeleted("");
   // What Resources was last searched for, for the way back from one of them.
-  const [searched, setSearched] = useState("");
+  const [searched, setSearched] = useState(() => searchedBefore(me.id));
   if (view?.name === "resources" && (view.q ?? "") !== searched)
     setSearched(view.q ?? "");
 
