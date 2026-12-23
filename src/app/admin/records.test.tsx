@@ -1816,6 +1816,16 @@ test.each([[true], [false]])(
     expect(screen.getByRole("alert")).toBeVisible();
     rerender(invoice({ status: "sent" }));
     expect(screen.queryByRole("alert")).toBeNull();
+
+    // Why the boxes were not saved is another matter, and they still are not.
+    type(screen.getByLabelText(/^Customer PO/), "PO-2");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    const status = screen.getByLabelText("Status");
+    fireEvent.change(status, { target: { value: "paid" } });
+    rerender(invoice({ status: "paid" }));
+    expect(screen.getByRole("alert")).toBeVisible();
   },
 );
 
