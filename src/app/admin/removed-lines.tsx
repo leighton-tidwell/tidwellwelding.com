@@ -94,5 +94,10 @@ export function useRemovedLines<
       ) : null}
     </div>
   );
-  return { remove, list, note };
+  /** The number a removed line had, as the note gave it. */
+  const removedFrom = (id: string) => {
+    const one = taken.find(({ line }) => line.id === id);
+    return one && one.index + 1;
+  };
+  return { remove, removedFrom, list, note };
 }

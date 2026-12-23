@@ -40,8 +40,11 @@ const MAX_LABOR_RATE = 10_000;
 
 /** It fills in the price of new lines, which is in whole cents. */
 function assertRate(rate: number): void {
-  if (!(Math.round(rate * 100) >= 1 && rate <= MAX_LABOR_RATE)) {
-    throw new Error("Rate must be from $0.01 to $10,000 an hour.");
+  const cents = Math.round(rate * 100);
+  if (!(cents >= 1 && rate <= MAX_LABOR_RATE && rate === cents / 100)) {
+    throw new Error(
+      "Rate must be from $0.01 to $10,000 an hour, in whole cents.",
+    );
   }
 }
 

@@ -38,7 +38,7 @@ import {
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, wereIn, without } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 type SlipLine = {
   id: string;
@@ -373,6 +373,7 @@ export function PackingSlipEditor({
       same: !!stored && matches(withEdits(stored, typed, blank), stored),
     });
   const { busy, doing, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
   // Archived, it shows what is saved. What was typed waits until it is back.
@@ -437,7 +438,7 @@ export function PackingSlipEditor({
     changeAll((lines) =>
       lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
     );
-  const { remove, list, note } = useRemovedLines(
+  const { remove, removedFrom, list, note } = useRemovedLines(
     form?.lines ?? NO_LINES,
     storedLines ?? NO_LINES,
     changeAll,
@@ -446,6 +447,7 @@ export function PackingSlipEditor({
     lines: form?.lines ?? NO_LINES,
     stored: storedLines,
     edited: archived ? undefined : typedLines,
+    removedFrom,
     list,
   });
 
@@ -736,6 +738,7 @@ export function PackingSlipEditor({
                     setError("");
                     return ready();
                   }}
+                  saved={saved}
                   generate={download}
                   filename={`${slip.number}.pdf`}
                   notes={clashes.join() + (news.summary ?? "")}

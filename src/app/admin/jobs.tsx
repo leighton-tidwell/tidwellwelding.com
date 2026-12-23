@@ -61,7 +61,7 @@ import {
 import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
-import { useWork } from "./use-work";
+import { useClearedOnceSaved, useWork } from "./use-work";
 
 /**
  * Jobs: the list of work the signed-in person may see, and the job page that
@@ -1329,8 +1329,10 @@ function EditJob({
     noteId,
     describedBy,
     elsewhere,
+    saved,
   } = useBoxes(stored);
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const [said, setSaid] = useState("");
   const heading = useFocusOnOpen<HTMLHeadingElement>();
   const dates = useDateGate();

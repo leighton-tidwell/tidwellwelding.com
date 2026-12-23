@@ -74,6 +74,12 @@ function priceOf(text: string): number | null {
   return cents === null || cents < 0 ? null : cents;
 }
 
+/** A price nobody can change now, as prices read elsewhere. The box has the $. */
+function rateToRead(rate: string) {
+  const cents = parseMoneyToCents(rate);
+  return cents === null ? rate : formatMoney(cents).replace("$", "");
+}
+
 /** Whether the total leaves this line out, as its numbers can't be used. */
 export const isUncounted = (line: EditorLine) =>
   !isBlankLine(line) &&
@@ -146,8 +152,19 @@ export default function LineItemEditor({
   onNews,
   onLeave,
 }: LineItemEditorProps) {
-  const { remove, list, note } = useRemovedLines(lines, stored, onChange);
-  const news = useLineNews({ lines, stored, edited, list, onLeave });
+  const { remove, removedFrom, list, note } = useRemovedLines(
+    lines,
+    stored,
+    onChange,
+  );
+  const news = useLineNews({
+    lines,
+    stored,
+    edited,
+    removedFrom,
+    list,
+    onLeave,
+  });
   const { summary } = news;
   useEffect(() => onNews?.(summary), [onNews, summary]);
   const closed = useContext(ReadOnlyFields);
@@ -233,7 +250,7 @@ export default function LineItemEditor({
                 label="Rate"
                 id={boxId(line, "rate")}
                 error={errorIn(boxId(line, "rate"))}
-                value={line.rate}
+                value={closed ? rateToRead(line.rate) : line.rate}
                 inputMode="decimal"
                 adornment="$"
                 onChange={(value) => update(index, { rate: value })}

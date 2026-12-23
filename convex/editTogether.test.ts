@@ -127,7 +127,7 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       await save([make("b", "Rail")], was);
       const mine = [make("a", "Post, tall"), make("b", "Rail")];
       await expect(save(mine, was)).rejects.toThrow(
-        "a line that you changed too: “Post”. Check it",
+        "a line that you changed too: “Post, tall”. Check it",
       );
       expect(await text()).toEqual(["Rail"]);
       // The page shows it by then, so this is their answer.
@@ -150,7 +150,7 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       expect(await text()).toEqual(["Rail"]);
     });
 
-    test("a refusal names three of the lines at most, and one without words by its place", async () => {
+    test("a refusal names three of the lines at most, by the words of the one saving", async () => {
       const { make, save } = await start();
       const lines = (end: string) =>
         ["Post", "Rail", "", "Cap"].map((words, i) =>
@@ -160,20 +160,25 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       await save(was);
       await save(lines(", theirs"), was);
       await expect(save(lines(", mine"), was)).rejects.toThrow(
-        "too: “Post”, “Rail”, line 3 and 1 more. Check them",
+        "too: “Post, mine”, “Rail, mine”, “, mine” and 1 more. Check them",
       );
     });
 
-    test("a refusal calls a line without words by its number on the page of the one saving", async () => {
+    test("a refusal says when a line has no words, or was removed", async () => {
       const { make, save } = await start();
       const was = [make("a", "Post"), make("b", ""), make("c", "")];
       await save(was);
-      const theirs = [make("a", "Post"), make("b", "B"), make("c", "C")];
+      const theirs = [
+        make("a", "Post"),
+        make("b", "B"),
+        { ...make("c", ""), qty: 3 },
+      ];
       await save(theirs, was);
-      // Post is gone there, so the last line is the second one.
       await expect(
-        save([make("b", "Mine"), make("c", "Mine")], was),
-      ).rejects.toThrow("too: line 1, line 2. Check them");
+        save([make("b", "Mine"), { ...make("c", ""), qty: 7 }], was),
+      ).rejects.toThrow(
+        "too: “Mine”, a line without a description. Check them",
+      );
       await expect(save([make("a", "Post")], was)).rejects.toThrow(
         "too: a line you removed, a line you removed. Check them",
       );

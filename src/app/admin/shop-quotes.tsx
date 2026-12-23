@@ -284,7 +284,8 @@ export function QuoteEditor({
       actions={[
         invoice
           ? {
-              label: `Open invoice ${invoice.number}`,
+              label: "Open invoice",
+              number: invoice.number,
               icon: "receipt",
               run: async () => onOpenInvoice(invoice._id),
             }

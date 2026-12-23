@@ -76,24 +76,33 @@ export function useFailureInView<T extends HTMLElement>(
   const shown = useRef("");
   // Where the person was when it failed, and what that box held.
   const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
-  // The box that Enter was last pressed in, which leaves the focus there.
-  const enterIn = useRef<{ at: Element | null; value: unknown }>(null);
+  // The button last pressed, or the box Enter was pressed in, which keeps the
+  // focus.
+  const started = useRef<{ at: Element; value: unknown }>(null);
   const seen = useRef(true);
   useEffect(() => {
     const onKey = ({ key, target }: KeyboardEvent) => {
-      if (!(target instanceof HTMLInputElement)) return;
-      if (key === "Enter")
-        enterIn.current = { at: target, value: target.value };
+      if (key === "Enter" && target instanceof HTMLInputElement)
+        started.current = { at: target, value: target.value };
+    };
+    // Enter in a form's box also clicks its button, but the focus is not there.
+    const onClick = ({ target }: MouseEvent) => {
+      const at = document.activeElement;
+      if (at instanceof HTMLButtonElement && at.contains(target as Node))
+        started.current = { at, value: at.value };
     };
     // Taken to be the person's own: a note pushing it away is not a scroll by
-    // itself. With less than half of it left, they have moved on.
+    // itself. With less than half of it left (half a screenful if it is taller
+    // than that), they have moved on.
     const onScroll = () => {
       if (box.current) seen.current = onScreen(box.current, 0.5);
     };
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("click", onClick, true);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("click", onClick, true);
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
@@ -115,15 +124,15 @@ export function useFailureInView<T extends HTMLElement>(
       if (!reason) return;
       reason.scrollIntoView({ block });
       seen.current = true;
-      // The box Enter was pressed in may be off the screen now, and the next
+      // What has the focus may be off the screen now, or partly, and the next
       // key would jump back to it.
-      const from = enterIn.current;
+      const from = started.current;
       if (
         isNew &&
-        from?.at &&
+        from &&
         from.at === document.activeElement &&
         from.value === valueIn(from.at) &&
-        !onScreen(from.at)
+        !onScreen(from.at, 1)
       ) {
         reason.tabIndex = -1;
         reason.focus({ preventScroll: true });

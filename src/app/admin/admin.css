@@ -1436,6 +1436,11 @@
   border-radius: var(--adm-radius-control);
 }
 
+/* The grid's gap is enough. */
+.admin-status-form .admin-gate__error {
+  margin-top: 0;
+}
+
 .adm-save-news .admin-gate__error {
   margin: 0;
 }

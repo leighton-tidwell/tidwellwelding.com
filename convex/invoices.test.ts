@@ -526,10 +526,18 @@ describe("shop settings", () => {
   test("a labor rate no line could have as its price is refused", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
-    for (const rate of [0, 0.001, 10_000.01, Number.POSITIVE_INFINITY]) {
+    for (const rate of [
+      0,
+      0.009,
+      95.555,
+      10_000.01,
+      Number.POSITIVE_INFINITY,
+    ]) {
       await expect(
         t.mutation(api.settings.setLaborRateAdmin, { token, rate }),
-      ).rejects.toThrow("Rate must be from $0.01 to $10,000 an hour.");
+      ).rejects.toThrow(
+        "Rate must be from $0.01 to $10,000 an hour, in whole cents.",
+      );
     }
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText } from "./failure-text";
 
 /**
@@ -47,6 +47,17 @@ export function useWork() {
     setError,
     run,
   };
+}
+
+/** Why a save failed is old news once nothing is left to save, such as after
+ * Undo remove. An error that comes later than that stays. */
+export function useClearedOnceSaved(
+  saved: boolean,
+  setError: (error: string) => void,
+) {
+  useEffect(() => {
+    if (saved) setError("");
+  }, [saved, setError]);
 }
 
 /** For one of several buttons that wait for each other: only the one that was

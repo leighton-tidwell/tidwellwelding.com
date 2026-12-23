@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import {
   type ComponentProps,
   type ReactNode,
@@ -48,7 +49,7 @@ import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 type SavedLine = Doc<"invoices">["lineItems"][number];
 
@@ -155,7 +156,13 @@ export default function DocumentEditor({
   save: (patch: DocumentPatch) => Promise<unknown>;
   generate: () => Promise<ArrayBuffer>;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
-  actions?: { label: string; icon: IconName; run: () => Promise<unknown> }[];
+  actions?: {
+    label: string;
+    /** Of the document it opens. Stays on one line. */
+    number?: string;
+    icon: IconName;
+    run: () => Promise<unknown>;
+  }[];
   aside?: ReactNode;
   /** How the person on "Who this goes to" was chosen. */
   personNote: string;
@@ -231,6 +238,7 @@ export default function DocumentEditor({
     useUnsavedChanges({
       same: matches(typed, doc, savedDay, storedLines, blank),
     });
+  useClearedOnceSaved(saved, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
   // follow the typing and match what a save will store.
@@ -504,7 +512,9 @@ export default function DocumentEditor({
                   hint={
                     nextStatus === status.value
                       ? status.hint
-                      : "Not changed yet. Press Update status."
+                      : doing === "status"
+                        ? undefined
+                        : "Not changed yet. Press Update status."
                   }
                 />
                 {archived ? null : (
@@ -529,7 +539,7 @@ export default function DocumentEditor({
                       if (
                         saveFirst &&
                         !(await run(
-                          saveForm,
+                          () => saveForm().catch(notVoided),
                           "Not voided. Your changes could not be saved. Try again.",
                           "status",
                         ))
@@ -594,6 +604,7 @@ export default function DocumentEditor({
                 <div className="admin-actions admin-actions--stack">
                   <DownloadPdfButton
                     busy={working}
+                    saved={saved}
                     before={() => {
                       setError("");
                       return ready();
@@ -642,7 +653,18 @@ export default function DocumentEditor({
                         "Working…"
                       ) : (
                         <>
-                          <Icon name={action.icon} /> {action.label}
+                          <Icon name={action.icon} />
+                          <span>
+                            {action.label}
+                            {action.number ? (
+                              <>
+                                {" "}
+                                <span className="adm-nowrap">
+                                  {action.number}
+                                </span>
+                              </>
+                            ) : null}
+                          </span>
                         </>
                       )}
                     </Button>
@@ -717,6 +739,16 @@ function matches(
       { po: doc.customerPo ?? "", notes: doc.notes ?? "", day: savedDay },
     ) && sameLines(shownLines(typed.lines, storedLines, blank), storedLines)
   );
+}
+
+/** Why the save before a void was refused, for the person who pressed Update
+ * status and not Save. */
+function notVoided(err: unknown): never {
+  if (!(err instanceof ConvexError)) throw err;
+  const why = String(err.data)
+    .replace(/^Not saved\. /, "")
+    .replace("save again", "press Update status again");
+  throw new ConvexError(`Not voided. ${why}`);
 }
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>

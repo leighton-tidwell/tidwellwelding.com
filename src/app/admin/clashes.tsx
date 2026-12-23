@@ -198,6 +198,7 @@ export function useLineNews<Line extends AnyLine>({
   lines,
   stored,
   edited,
+  removedFrom,
   list,
   onLeave,
 }: {
@@ -206,6 +207,8 @@ export function useLineNews<Line extends AnyLine>({
   /** Undefined until they are loaded. */
   stored: Line[] | undefined;
   edited: EditedLines<Line> | undefined;
+  /** The number a removed line had. */
+  removedFrom: (id: string) => number | undefined;
   list: RefObject<HTMLElement | null>;
   /** Runs when the focus goes from the lines to something else. */
   onLeave?: () => void;
@@ -269,6 +272,11 @@ export function useLineNews<Line extends AnyLine>({
       ? `Someone else also ${listed.format(what)}. Check that before you save.`
       : null;
   const noteId = (id: string) => `line-${id}-clash`;
+  const gone = (line: Line) => {
+    const at = removedFrom(line.id);
+    const name = nameOf(line);
+    return `${at ? `line ${at} that` : "the line"} you removed${name ? ` (${name})` : ""}`;
+  };
 
   return {
     holder: {
@@ -314,9 +322,8 @@ export function useLineNews<Line extends AnyLine>({
           {removed.map(({ line, saved, boxes }) => (
             <p className="admin-clash" key={line.id}>
               <strong>
-                Someone else {allDone(lineChanges(saved, boxes))} on the line
-                you removed
-                {nameOf(line) ? ` (${nameOf(line)})` : ""}.
+                Someone else {allDone(lineChanges(saved, boxes))} on{" "}
+                {gone(line)}.
               </strong>{" "}
               Saving still removes it. To keep it, press Undo remove until it is
               back.
@@ -326,7 +333,7 @@ export function useLineNews<Line extends AnyLine>({
         {removed.map(({ line, saved, boxes }) => (
           <Written
             changes={lineChanges(saved, boxes)}
-            where={` on the line you removed${nameOf(line) ? ` (${nameOf(line)})` : ""}`}
+            where={` on ${gone(line)}`}
             key={line.id}
           />
         ))}

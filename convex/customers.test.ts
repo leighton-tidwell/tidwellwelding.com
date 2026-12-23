@@ -222,20 +222,20 @@ describe("contacts at a company", () => {
     );
     const third = await addPerson(t, token, id, "Luis Ortega");
     await setActive(third, false);
-    for (const attempt of [
+    await expect(
       t.mutation(api.customers.setPrimaryContact, {
         token,
         customerId: id,
         contactId: third,
       }),
+    ).rejects.toThrow("Reactivate that contact first");
+    await expect(
       t.mutation(api.customers.updateContact, {
         token,
         id: third,
         billing: { on: true, was: billing },
       }),
-    ]) {
-      await expect(attempt).rejects.toThrow("Reactivate that contact first");
-    }
+    ).rejects.toThrow("Someone else has just deactivated this contact");
   });
 
   test("a job contact who has left is not printed on the quote", async () => {

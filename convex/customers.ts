@@ -352,7 +352,11 @@ async function setBilling(
   const now = customer.billingContactId ?? null;
   if (on === (now === contact._id)) return;
   if (on) {
-    await loadActiveContact(ctx, customer._id, contact._id);
+    if (!contact.active) {
+      throw new ConvexError(
+        "Not saved. Someone else has just deactivated this contact, so they can't be sent invoices.",
+      );
+    }
     if (now !== was) {
       throw new ConvexError(
         "Not saved. Someone else has just changed who gets the invoices. Check that, then save again.",

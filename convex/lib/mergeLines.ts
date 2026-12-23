@@ -188,10 +188,13 @@ export function linesToStore<Line extends SentLine>(
     if (clashes.size > 0) {
       const names = was.flatMap((line) => {
         if (!clashes.has(line.id)) return [];
-        // The number over it on the page of the one who saves.
-        const at = mine.findIndex(({ id }) => id === line.id);
+        // By the words on the page of the one who saves. Not by a number: a new
+        // blank line is not sent, so counting here can give another one.
+        const here = mine.find(({ id }) => id === line.id);
         return [
-          nameOf(line) || (at < 0 ? "a line you removed" : `line ${at + 1}`),
+          (here && nameOf(here)) ||
+            nameOf(line) ||
+            (here ? "a line without a description" : "a line you removed"),
         ];
       });
       const more = names.length > 3 ? ` and ${names.length - 3} more` : "";

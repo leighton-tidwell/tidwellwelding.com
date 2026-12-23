@@ -55,7 +55,7 @@ The structure:
   the box says so when Save or Download is pressed, or at once for a saved line
   whose quantity or price can't be used. The server takes no tax rate
   over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
-  shop labor rate over $10,000 an hour. A pay rate is typed in whole cents.
+  shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `show` is the filter picked in a list, and `week` is the
@@ -182,7 +182,9 @@ The structure:
   or a line, or for Update status the note about the status), unless the person
   had scrolled away from it, or is by then in another box, or has changed what
   is in the one they were in (`useFailureInView`). When the first scroll takes
-  the box Enter was pressed in off the screen, the focus goes to the reason.
+  button that was pressed, or the box Enter was pressed in, even partly off the
+  screen, the focus goes to the reason. The reason goes away once nothing is
+  left to save (`useClearedOnceSaved`).
   While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;

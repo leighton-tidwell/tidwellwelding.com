@@ -51,7 +51,7 @@ import {
   useUnsavedChanges,
 } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -562,8 +562,10 @@ function DetailsCard({
     clashes,
     noteId,
     describedBy,
+    saved,
   } = useBoxes(stored);
-  const { busy, doing, error, run } = useWork();
+  const { busy, doing, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const stateOf = (name: string) => buttonState(name, { doing, working: busy });
   const gate = useDateGate();
   const [said, setSaid] = useState("");
@@ -1030,9 +1032,11 @@ function ContactEditor({
     noteId,
     describedBy,
     edits,
+    saved,
   } = useBoxes(stored, CONTACT_EDIT);
   const { billing, ...person } = form;
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
   const [said, setSaid] = useState("");
   const saidBox = useRef<HTMLParagraphElement>(null);
   // Who got the invoices when this person was ticked.
@@ -1052,7 +1056,14 @@ function ContactEditor({
   useEffect(() => {
     if (!tickLost) return;
     set("billing", stored.billing);
-    setSaid(DEACTIVATED);
+    // It says why a save of that tick was refused, too.
+    setError("");
+    const { billing: _, ...others } = edits;
+    setSaid(
+      Object.keys(others).length > 0
+        ? `${DEACTIVATED} Press Save contact to save your other changes.`
+        : DEACTIVATED,
+    );
   });
   // The tick box goes with that, and the focus with it if it was there.
   useEffect(() => {
@@ -1092,8 +1103,9 @@ function ContactEditor({
       onFocus={({ target }) => {
         inTick.current = target.matches("[type=checkbox]");
       }}
-      onBlur={() => {
-        inTick.current = false;
+      onBlur={({ target }) => {
+        // Not when the person only went to another window.
+        if (document.activeElement !== target) inTick.current = false;
       }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -1108,7 +1120,8 @@ function ContactEditor({
         onChange={(next) => {
           for (const [box, value] of Object.entries(changedSince(next, person)))
             set(box as keyof typeof next, value);
-          setSaid("");
+          // Why the tick box is gone stays true.
+          setSaid((now) => (now.startsWith(DEACTIVATED) ? now : ""));
         }}
       />
       {contact.active ? (

@@ -21,6 +21,8 @@ export type DownloadPdfButtonProps = {
   before?: () => boolean;
   /** Whether other work, such as a save, has to end first. A press says so. */
   busy?: boolean;
+  /** Nothing on the page is waiting to be saved. */
+  saved?: boolean;
   /** What the page says about somebody else's changes, which can move the
    * reason a save failed. */
   notes?: string | null;
@@ -41,6 +43,7 @@ export default function DownloadPdfButton({
   what,
   before,
   busy = false,
+  saved = false,
   notes,
 }: DownloadPdfButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -57,6 +60,12 @@ export default function DownloadPdfButton({
   if (busy !== wasBusy) {
     setWasBusy(busy);
     if (busy && phase === "failed") setPhase("idle");
+  }
+  // So is why its save was refused, once nothing is left to save.
+  const [wasSaved, setWasSaved] = useState(saved);
+  if (saved !== wasSaved) {
+    setWasSaved(saved);
+    if (saved && phase === "failed") setPhase("idle");
   }
 
   const handleClick = useCallback(async () => {
