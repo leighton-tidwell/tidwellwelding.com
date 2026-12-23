@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText } from "./failure-text";
 
 /**
@@ -10,31 +10,62 @@ import { failureText } from "./failure-text";
  */
 export function useWork() {
   const running = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [failed, setFailed] = useState("");
 
   /** Resolves true when the work was done, false when it failed or another
    * piece of work was still going. `fallback` is shown for a fault the server
-   * did not word for people. */
+   * did not word for people. `name` is of the button, for `buttonState`. */
   const run = useCallback(
-    async (work: () => Promise<unknown>, fallback: string) => {
+    async (work: () => Promise<unknown>, fallback: string, name = "") => {
       if (running.current) return false;
       running.current = true;
-      setBusy(true);
+      setDoing(name);
       setError("");
       try {
         await work();
         return true;
       } catch (err) {
         setError(failureText(err, fallback));
+        setFailed(name);
         return false;
       } finally {
         running.current = false;
-        setBusy(false);
+        setDoing(null);
       }
     },
     [],
   );
 
-  return { busy, error, setError, run };
+  return {
+    busy: doing !== null,
+    doing,
+    error,
+    /** The name of the button that `error` is about. */
+    failed: error ? failed : null,
+    setError,
+    run,
+  };
 }
+
+/** Why a save failed is old news once nothing is left to save, such as after
+ * Undo remove. An error that comes later than that stays. */
+export function useClearedOnceSaved(
+  saved: boolean,
+  setError: (error: string) => void,
+) {
+  useEffect(() => {
+    if (saved) setError("");
+  }, [saved, setError]);
+}
+
+/** For one of several buttons that wait for each other: only the one that was
+ * pressed is busy, and the others can't be used meanwhile. */
+export const buttonState = (
+  name: string,
+  { doing, working }: { doing: string | null; working: boolean },
+) => ({
+  ariaBusy: doing === name,
+  ariaDisabled: working && doing !== name,
+});

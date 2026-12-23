@@ -32,7 +32,7 @@ async function sha256Hex(input: string): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
-function randomHex(byteLength: number): string {
+export function randomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
   globalThis.crypto.getRandomValues(bytes);
   return toHex(bytes);

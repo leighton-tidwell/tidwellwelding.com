@@ -2,7 +2,9 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { addressee, customerName, optionalText } from "./lib/customers";
+import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
+import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
+import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
   quoteStatusValidator,
@@ -11,6 +13,7 @@ import {
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
+import { linesToStore } from "./lib/mergeLines";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -33,24 +36,34 @@ export const create = mutation({
   },
 });
 
+const boxes = {
+  customerPo: v.optional(v.string()),
+  issuedAt: v.optional(v.number()),
+  validUntil: v.optional(v.number()),
+  discountCents: v.optional(v.number()),
+  taxRateBasisPoints: v.optional(v.number()),
+  notes: v.optional(v.string()),
+};
+
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("shopQuotes"),
-    customerPo: v.optional(v.string()),
-    issuedAt: v.optional(v.number()),
-    validUntil: v.optional(v.number()),
+    ...boxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(boxes)),
     lineItems: v.optional(v.array(lineItemValidator)),
-    discountCents: v.optional(v.number()),
-    taxRateBasisPoints: v.optional(v.number()),
-    notes: v.optional(v.string()),
+    /** The lines as they were before they were changed. */
+    linesWere: v.optional(v.array(lineItemValidator)),
   },
   handler: async (ctx, { token, id, ...args }) => {
     await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
+    assertNotArchived(existing, "quote");
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "quote");
+    assertSeen(keysOf(boxes), existing, args, args.were);
 
     const issuedAt = args.issuedAt ?? existing.issuedAt;
     const validUntil = args.validUntil ?? existing.validUntil;
@@ -67,7 +80,15 @@ export const update = mutation({
       validUntil,
       updatedAt: Date.now(),
     };
-    if (args.lineItems !== undefined) patch.lineItems = args.lineItems;
+    if (args.lineItems !== undefined) {
+      patch.lineItems = linesToStore(
+        existing.lineItems,
+        args.lineItems,
+        args.linesWere,
+      );
+      // Two people's lines can come to too much together.
+      assertPricing(patch);
+    }
     if (args.discountCents !== undefined)
       patch.discountCents = args.discountCents;
     if (args.taxRateBasisPoints !== undefined)
@@ -85,11 +106,15 @@ export const setStatus = mutation({
     token: v.string(),
     id: v.id("shopQuotes"),
     status: quoteStatusValidator,
+    /** What the page showed as saved. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
-  handler: async (ctx, { token, id, status }) => {
+  handler: async (ctx, { token, id, status, was }) => {
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
+    assertNotArchived(quote, "quote");
+    if (quote.status !== status) assertStatusSeen(quote.status, was);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
@@ -99,24 +124,21 @@ export const setStatus = mutation({
 
 /** Everything the quote editor shows, in one read. */
 export const get = query({
-  args: { token: v.string(), id: v.id("shopQuotes") },
-  handler: async (ctx, { token, id }) => {
-    const access = await requireAccess(ctx, token, "financials.read");
-    const quote = await ctx.db.get(id);
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireAccess(ctx, args.token, "financials.read");
+    const id = ctx.db.normalizeId("shopQuotes", args.id);
+    const quote = id && (await ctx.db.get(id));
     if (!quote) return null;
     const customer = await ctx.db.get(quote.customerId);
     if (!customer) throw new Error("That quote's customer no longer exists");
-    const job = await ctx.db.get(quote.jobId);
+    const job = await jobOf(ctx, quote);
     const request =
       quote.requestId && access.permissions.has("quotes.inbox")
         ? await ctx.db.get(quote.requestId)
         : null;
     const estimate = readEstimate(request?.estimate);
-    const invoices = await ctx.db
-      .query("invoices")
-      .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", id))
-      .collect();
-    const invoice = invoices.find((i) => i.status !== "void");
+    const invoice = await liveInvoiceOf(ctx, quote._id);
     return {
       ...quote,
       customerName: customerName(customer),
@@ -137,7 +159,11 @@ export const get = query({
               : null,
           }
         : null,
-      invoice: invoice ? { _id: invoice._id, number: invoice.number } : null,
+      // One made from a packing slip may bill only a part of the quote.
+      invoice:
+        invoice && !invoice.fromPackingSlipId
+          ? { _id: invoice._id, number: invoice.number }
+          : null,
       totals: totalsFor(quote),
     };
   },
@@ -155,11 +181,12 @@ export const list = query({
     const rows = [];
     for (const quote of quotes) {
       const customer = await ctx.db.get(quote.customerId);
-      const job = await ctx.db.get(quote.jobId);
+      const job = await jobOf(ctx, quote);
       rows.push({
         _id: quote._id,
         number: quote.number,
         status: quote.status,
+        archived: isArchived(quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerName: customerName(customer),

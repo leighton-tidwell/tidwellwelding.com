@@ -268,6 +268,74 @@ describe("invoices", () => {
     );
   });
 
+  test("a status picked before somebody else's change can't replace it unseen", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
+    const set = (status: "sent" | "void", was: "draft" | "sent") =>
+      t.mutation(api.invoices.setStatus, { token, id, status, was });
+    const stored = async () =>
+      (await t.query(api.invoices.get, { token, id }))?.status;
+    await set("sent", "draft");
+    await expect(set("void", "draft")).rejects.toThrow(
+      "Someone else has just set it to Sent.",
+    );
+    expect(await stored()).toBe("sent");
+    // Both picked the same one: nothing is lost.
+    await set("sent", "draft");
+    // Seen, and pressed again.
+    await set("void", "sent");
+    expect(await stored()).toBe("void");
+  });
+
+  test("a paid invoice has nothing left to pay", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
+    const line = {
+      qty: 2,
+      unit: "ea" as const,
+      description: "Gate hinge",
+      rateCents: 5000,
+      taxable: false,
+    };
+    await t.mutation(api.invoices.update, { token, id, lineItems: [line] });
+    const money = async () => (await t.query(api.invoices.get, { token, id }))!;
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    expect(await money()).toMatchObject({
+      totals: { totalCents: 10000, paymentsCents: 0, balanceCents: 10000 },
+    });
+    await t.mutation(api.invoices.setStatus, { token, id, status: "paid" });
+    expect(await money()).toMatchObject({
+      totals: { totalCents: 10000, paymentsCents: 10000, balanceCents: 0 },
+    });
+
+    // Its words can still be put right, but not what it comes to.
+    const save = (lineItems: (typeof line)[]) =>
+      t.mutation(api.invoices.update, { token, id, lineItems });
+    await save([{ ...line, description: "Gate hinges" }]);
+    await expect(save([line, line])).rejects.toThrow(
+      "This invoice is paid, so its total can't change.",
+    );
+    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    await save([line, line]);
+    expect(await money()).toMatchObject({ totals: { balanceCents: 20000 } });
+  });
+
   test("a line item with a negative rate is refused before it can be saved", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
@@ -325,6 +393,52 @@ describe("invoices", () => {
       }),
     ).rejects.toThrow();
   });
+});
+
+test("the invoice list names the job, or null without one", async () => {
+  const t = convexTestWithLimiter();
+  const token = await signedIn(t);
+  const customerId = await t.mutation(api.customers.create, {
+    token,
+    customer: { kind: "individual", name: "Boyd" },
+  });
+  const jobId = await t.mutation(api.jobs.create, {
+    token,
+    customerId,
+    title: "Gate",
+  });
+  await t.mutation(api.invoices.create, { token, for: { jobId } });
+  await t.mutation(api.invoices.create, { token, for: { customerId } });
+
+  const rows = await t.query(api.invoices.list, { token });
+  expect(rows.map((row) => row.jobTitle)).toEqual(
+    expect.arrayContaining(["Gate", null]),
+  );
+});
+
+test("the invoice list never names another customer's job", async () => {
+  const t = convexTestWithLimiter();
+  const token = await signedIn(t);
+  const add = (name: string) =>
+    t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name },
+    });
+  const boyd = await add("Boyd");
+  const sutton = await add("Sutton");
+  const theirs = await t.mutation(api.jobs.create, {
+    token,
+    customerId: sutton,
+    title: "Gate",
+  });
+  const id = await t.mutation(api.invoices.create, {
+    token,
+    for: { customerId: boyd },
+  });
+  await t.run((ctx) => ctx.db.patch("invoices", id, { jobId: theirs }));
+
+  const rows = await t.query(api.invoices.list, { token });
+  expect(rows.map((row) => row.jobTitle)).toEqual([null]);
 });
 
 describe("invoices — access control", () => {
@@ -407,6 +521,24 @@ describe("shop settings", () => {
 
     await t.mutation(api.settings.setLaborRateAdmin, { token, rate: 175 });
     expect(await t.query(api.settings.getLaborRateAdmin, { token })).toBe(175);
+  });
+
+  test("a labor rate no line could have as its price is refused", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    for (const rate of [
+      0,
+      0.009,
+      95.555,
+      10_000.01,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      await expect(
+        t.mutation(api.settings.setLaborRateAdmin, { token, rate }),
+      ).rejects.toThrow(
+        "Rate must be from $0.01 to $10,000 an hour, in whole cents.",
+      );
+    }
   });
 
   test("the labor rate is not readable without a session", async () => {

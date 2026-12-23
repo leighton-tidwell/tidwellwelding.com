@@ -157,3 +157,13 @@ describe("the check a form runs before it saves", () => {
     expect(box).toHaveAttribute("aria-invalid", "true");
   });
 });
+
+test("a Save that finds a problem brings the whole field into view, with its message", async () => {
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<Form problem={PROBLEM} onSave={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(scrolled.mock.contexts.at(-1)).toContainElement(
+    screen.getByText(PROBLEM),
+  );
+  scrolled.mockRestore();
+});

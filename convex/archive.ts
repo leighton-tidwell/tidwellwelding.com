@@ -1,0 +1,117 @@
+import { ConvexError, v } from "convex/values";
+import { type MutationCtx, mutation } from "./_generated/server";
+import { requireAccess, requireWidest } from "./lib/access";
+import {
+  type ArchivableId,
+  assertNotBilledTwice,
+  isArchived,
+  liveInvoiceOf,
+  liveQuoteFor,
+} from "./lib/archive";
+import { writeAudit } from "./lib/audit";
+import { JOB_READ, type Permission } from "./lib/permissions";
+
+/** Archive a record or restore it. What archiving means is in
+ * convex/lib/archive.ts. */
+
+const recordValidator = v.union(
+  v.object({ kind: v.literal("request"), id: v.id("quoteRequests") }),
+  v.object({ kind: v.literal("job"), id: v.id("jobs") }),
+  v.object({ kind: v.literal("quote"), id: v.id("shopQuotes") }),
+  v.object({ kind: v.literal("invoice"), id: v.id("invoices") }),
+  v.object({ kind: v.literal("slip"), id: v.id("packingSlips") }),
+);
+type RecordRef = typeof recordValidator.type;
+
+/** Whoever may change a record may archive it. */
+const NEEDS: Record<RecordRef["kind"], Permission> = {
+  request: "quotes.inbox",
+  job: "jobs.write",
+  quote: "financials.write",
+  invoice: "financials.write",
+  slip: "jobs.write",
+};
+
+async function assertMayArchive(ctx: MutationCtx, record: RecordRef) {
+  if (record.kind === "job") {
+    const entries = await ctx.db
+      .query("timeEntries")
+      .withIndex("by_job", (q) => q.eq("jobId", record.id))
+      .collect();
+    if (entries.some((entry) => entry.endedAt === undefined)) {
+      throw new ConvexError(
+        "Someone is clocked in to this job. Archive it once they are off it.",
+      );
+    }
+  }
+  if (record.kind === "quote") {
+    const invoice = await liveInvoiceOf(ctx, record.id);
+    if (invoice) {
+      throw new ConvexError(
+        `Invoice ${invoice.number} bills this quote. Void or archive the invoice first.`,
+      );
+    }
+  }
+  if (record.kind === "invoice") {
+    const invoice = await ctx.db.get(record.id);
+    if (invoice?.status === "sent" || invoice?.status === "paid") {
+      throw new ConvexError(
+        "This invoice went to the customer. Set its status to Void instead, and it leaves the lists and totals.",
+      );
+    }
+  }
+}
+
+async function assertMayRestore(ctx: MutationCtx, record: RecordRef) {
+  if (record.kind === "quote") {
+    const quote = await ctx.db.get(record.id);
+    const other = quote?.requestId
+      ? await liveQuoteFor(ctx, quote.requestId)
+      : null;
+    if (other) {
+      throw new ConvexError(
+        `Quote ${other.number} already answers the same request. Archive it first.`,
+      );
+    }
+  }
+  if (record.kind === "invoice") {
+    const invoice = await ctx.db.get(record.id);
+    if (invoice && invoice.status !== "void") {
+      await assertNotBilledTwice(ctx, invoice, invoice._id);
+    }
+  }
+}
+
+export const set = mutation({
+  args: { token: v.string(), record: recordValidator, archived: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { token, record, archived }) => {
+    const { user } = await requireAccess(ctx, token, NEEDS[record.kind]);
+    if (record.kind === "job") {
+      // jobs.write says what; the job must also be one the caller can see.
+      await requireWidest(ctx, token, JOB_READ, { kind: "job", id: record.id });
+    }
+    // Only people who see every packing slip can open one.
+    if (record.kind === "slip")
+      await requireAccess(ctx, token, "jobs.read.all");
+    const id: ArchivableId = record.id;
+    const existing = await ctx.db.get(id);
+    if (!existing) throw new Error("That record no longer exists");
+    if (isArchived(existing) === archived) return null;
+    if (archived) await assertMayArchive(ctx, record);
+    else await assertMayRestore(ctx, record);
+    const archivedAt = archived ? Date.now() : undefined;
+    await ctx.db.patch(id, {
+      archivedAt,
+      archivedBy: archived ? user._id : undefined,
+    });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: `${record.kind}.${archived ? "archive" : "restore"}`,
+      recordId: id,
+      before: { archivedAt: existing.archivedAt },
+      after: { archivedAt },
+    });
+    return null;
+  },
+});
