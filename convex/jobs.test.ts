@@ -693,6 +693,144 @@ describe("creating and editing jobs", () => {
     expect(invoice).toMatchObject({ jobId: s.managed, shopQuoteId: mine });
   });
 
+  describe("a quote or invoice on a job outside the caller's scope", () => {
+    type Papers = { quoteId: Id<"shopQuotes">; invoiceId: Id<"invoices"> };
+    const writes: [
+      string,
+      (t: T, token: string, p: Papers) => Promise<unknown>,
+    ][] = [
+      [
+        "quote edit",
+        (t, token, p) =>
+          t.mutation(api.shopQuotes.update, {
+            token,
+            id: p.quoteId,
+            customerPo: "PO-1",
+          }),
+      ],
+      [
+        "quote status change",
+        (t, token, p) =>
+          t.mutation(api.shopQuotes.setStatus, {
+            token,
+            id: p.quoteId,
+            status: "accepted",
+          }),
+      ],
+      [
+        "quote archive",
+        (t, token, p) =>
+          t.mutation(api.archive.set, {
+            token,
+            record: { kind: "quote", id: p.quoteId },
+            archived: true,
+          }),
+      ],
+      [
+        "invoice edit",
+        (t, token, p) =>
+          t.mutation(api.invoices.update, {
+            token,
+            id: p.invoiceId,
+            customerPo: "PO-1",
+          }),
+      ],
+      [
+        "invoice status change",
+        (t, token, p) =>
+          t.mutation(api.invoices.setStatus, {
+            token,
+            id: p.invoiceId,
+            status: "sent",
+          }),
+      ],
+      [
+        "invoice archive",
+        (t, token, p) =>
+          t.mutation(api.archive.set, {
+            token,
+            record: { kind: "invoice", id: p.invoiceId },
+            archived: true,
+          }),
+      ],
+    ];
+    test.each(writes)("refuses a %s", async (_name, write) => {
+      const t = setup();
+      const s = await shop(t);
+      await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+      const papersOn = async (jobId: Id<"jobs">): Promise<Papers> => ({
+        quoteId: await t.mutation(api.shopQuotes.create, {
+          token: s.owner.token,
+          jobId,
+        }),
+        invoiceId: await t.mutation(api.invoices.create, {
+          token: s.owner.token,
+          for: { jobId },
+        }),
+      });
+      await refused(write(t, s.manager.token, await papersOn(s.elsewhere)));
+      // The same write on a job they manage goes through.
+      await write(t, s.manager.token, await papersOn(s.managed));
+    });
+  });
+
+  test("quoting a website request needs the job it already has in scope", async () => {
+    const t = setup();
+    const s = await shop(t);
+    for (const p of ["financials.write", "quotes.inbox"] as const) {
+      await override(t, s.manager.id, p, "grant", s.owner.id);
+    }
+    const quoteRequestOn = async (jobId?: Id<"jobs">) => {
+      const id = await t.run((ctx) =>
+        ctx.db.insert("quoteRequests", {
+          requestId: "TSWS-TEST",
+          name: "Wade Ferris",
+          phone: "8175550142",
+          job: { type: "Repair", desc: "Cracked bracket" },
+          slot: "Morning",
+          status: "new",
+          customerId: s.biz.customerId,
+          jobId,
+          createdAt: Date.now(),
+        }),
+      );
+      return t.mutation(api.adminQuotes.createQuote, {
+        token: s.manager.token,
+        id,
+      });
+    };
+    await refused(quoteRequestOn(s.elsewhere));
+    const jobOfQuote = async (jobId?: Id<"jobs">) => {
+      const quoteId = await quoteRequestOn(jobId);
+      return (await t.run((ctx) => ctx.db.get(quoteId)))?.jobId;
+    };
+    expect(await jobOfQuote(s.managed)).toBe(s.managed);
+    // With no job yet, it opens a lead job of its own.
+    expect(await jobOfQuote()).toBeDefined();
+  });
+
+  test("a packing slip from an invoice needs the invoice to be readable", async () => {
+    const t = setup();
+    const s = await shop(t);
+    const hr = await person(t, "hr");
+    await override(t, hr.id, "jobs.write", "grant", s.owner.id);
+    const invoiceId = await t.mutation(api.invoices.create, {
+      token: s.owner.token,
+      for: { jobId: s.managed },
+    });
+    const copy = () =>
+      t.mutation(api.packingSlips.createFromInvoice, {
+        token: hr.token,
+        invoiceId,
+      });
+    await refused(copy());
+    await override(t, hr.id, "financials.read", "grant", s.owner.id);
+    const slipId = await copy();
+    expect((await t.run((ctx) => ctx.db.get(slipId)))?.invoiceId).toBe(
+      invoiceId,
+    );
+  });
+
   test("someone who may not assign learns nothing about an assignment that is gone", async () => {
     const t = setup();
     const s = await shop(t);

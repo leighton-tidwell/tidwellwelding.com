@@ -11,7 +11,7 @@ import {
   VALID_UNTIL_MESSAGE,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob } from "./lib/jobs";
+import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { readEstimate } from "./lib/requestEstimate";
@@ -60,6 +60,7 @@ export const update = mutation({
     await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
+    await requireJobScope(ctx, token, existing.jobId);
     assertNotArchived(existing, "quote");
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "quote");
@@ -113,6 +114,7 @@ export const setStatus = mutation({
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
+    await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
     if (quote.status !== status) assertStatusSeen(quote.status, was);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });

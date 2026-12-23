@@ -16,7 +16,7 @@ import {
   optionalText,
   setPrimaryContact,
 } from "./lib/customers";
-import { insertJob, titleFromRequest } from "./lib/jobs";
+import { insertJob, requireJobScope, titleFromRequest } from "./lib/jobs";
 import { usableQuantity } from "./lib/quantity";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
@@ -425,6 +425,9 @@ export const createQuote = mutation({
     if (!customer) throw new Error("Save this request as a customer first");
     // Its job may have been deleted, or never made on an older request.
     const jobId = await openLeadJob(ctx, request, customer, user._id);
+    // A job just opened for this quote has no crew yet, so only one that was
+    // already there is checked.
+    if (jobId === request.jobId) await requireJobScope(ctx, token, jobId);
 
     const laborRate = await readLaborRate(ctx);
     // No rate set yet: seed the lines anyway at zero. The descriptions and

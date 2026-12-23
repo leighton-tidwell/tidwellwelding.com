@@ -6,7 +6,7 @@ import {
   type QueryCtx,
   query,
 } from "./_generated/server";
-import { requireAccess, requireWidest } from "./lib/access";
+import { requireAccess } from "./lib/access";
 import {
   assertActiveCustomer,
   assertNotArchived,
@@ -29,7 +29,7 @@ import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import { invoiceStatusValidator } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob } from "./lib/jobs";
+import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import {
   assertPricing,
   DEFAULT_TAX_BASIS_POINTS,
@@ -38,7 +38,6 @@ import {
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
-import { JOB_READ } from "./lib/permissions";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -105,17 +104,6 @@ export const create = mutation({
   },
 });
 
-/** An invoice made from a quote or a packing slip joins its job, so that job
- * must be in the caller's scope, the same as one started on the job page. */
-async function requireBillableJob(
-  ctx: MutationCtx,
-  token: string,
-  jobId: Id<"jobs"> | undefined,
-) {
-  if (jobId)
-    await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
-}
-
 /**
  * Bill an agreed quote: its lines, discount, tax rate and customer PO, on the
  * same job. The notes stay behind, since a quote's are about the offer.
@@ -132,7 +120,7 @@ export const createFromQuote = mutation({
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
-    await requireBillableJob(ctx, token, quote.jobId);
+    await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
     const live = await liveInvoiceOf(ctx, quoteId);
     if (live?.fromPackingSlipId) {
@@ -198,7 +186,7 @@ export const createFromPackingSlip = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
-    await requireBillableJob(ctx, args.token, slip.jobId);
+    await requireJobScope(ctx, args.token, slip.jobId);
     assertNotArchived(slip, "packing slip");
     const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
     if (job) assertNotArchived(job, "job");
@@ -278,6 +266,7 @@ export const update = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
     assertNotVoid(existing);
 
@@ -358,6 +347,7 @@ export const setStatus = mutation({
     const { user } = await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
     if (existing.status === args.status) return;
     assertStatusSeen(existing.status, args.was);
