@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
-import type { Clash } from "../../../convex/lib/mergeLines";
+import { type Clash, nameOf } from "../../../convex/lib/mergeLines";
 import { type EditedLines, lineClashes, removedClashes } from "./edited-lines";
 import { cannotFocus, useFailureInView } from "./focus";
 
@@ -67,12 +67,21 @@ function Changed({ changes }: { changes: Change[] }) {
 }
 
 /** What they wrote, for the boxes that `Changed` only names. It goes outside of
- * what is read out. */
-function Written({ changes }: { changes: Change[] }) {
+ * what is read out. `where` is for boxes that are not on the page. */
+function Written({
+  changes,
+  where = "",
+}: {
+  changes: Change[];
+  where?: string;
+}) {
   return changes.map(({ name, value }) =>
     typeof value === "string" && isLong(value.trim()) ? (
       <details className="admin-written" key={name}>
-        <summary>See what they wrote in {name}</summary>
+        <summary>
+          See what they wrote in {name}
+          {where}
+        </summary>
         <p>{value.trim()}</p>
       </details>
     ) : null,
@@ -82,6 +91,8 @@ function Written({ changes }: { changes: Change[] }) {
 /**
  * Goes by the Save button: why a save failed, then what somebody else did to
  * the same boxes. It comes into view when a save fails (`useFailureInView`).
+ * In a form that Enter saves it goes above the button: the focus can move here,
+ * and Save is the next stop then.
  */
 export function SaveNews<T extends Record<string, string | boolean>>({
   error,
@@ -117,7 +128,13 @@ export function SaveNews<T extends Record<string, string | boolean>>({
   });
 
   return (
-    <div className="adm-save-news" ref={box}>
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds messages
+    <div
+      className="adm-save-news"
+      ref={box}
+      role="group"
+      aria-label="About this save"
+    >
       {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
@@ -299,10 +316,7 @@ export function useLineNews<Line extends AnyLine>({
               <strong>
                 Someone else {allDone(lineChanges(saved, boxes))} on the line
                 you removed
-                {line.description.trim()
-                  ? ` (“${line.description.trim()}”)`
-                  : ""}
-                .
+                {nameOf(line) ? ` (${nameOf(line)})` : ""}.
               </strong>{" "}
               Saving still removes it. To keep it, press Undo remove until it is
               back.
@@ -310,7 +324,11 @@ export function useLineNews<Line extends AnyLine>({
           ))}
         </div>
         {removed.map(({ line, saved, boxes }) => (
-          <Written changes={lineChanges(saved, boxes)} key={line.id} />
+          <Written
+            changes={lineChanges(saved, boxes)}
+            where={` on the line you removed${nameOf(line) ? ` (${nameOf(line)})` : ""}`}
+            key={line.id}
+          />
         ))}
         <div className="admin-live" role="status">
           {moved || changedAt.length + removedAt.length > 0 ? (

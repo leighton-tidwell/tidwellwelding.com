@@ -794,6 +794,13 @@
   cursor: pointer;
 }
 
+/* Tall enough for a thumb. */
+@media (max-width: 899px) {
+  .admin-written summary {
+    padding: 12px 0;
+  }
+}
+
 .admin-written p {
   margin: 0;
   white-space: pre-wrap;
@@ -1825,7 +1832,7 @@
   margin-top: 0;
 }
 
-.adm-contact-editor :is(.admin-actions, .admin-live:not(:empty)) {
+.adm-contact-editor > :is(.admin-actions, .admin-live:not(:empty)) {
   margin-top: var(--adm-space-4);
 }
 
@@ -2081,10 +2088,10 @@
 
 /* Messages on the page call the lines by number. */
 .admin-line__no {
-  margin: 0 0 var(--adm-space-2);
-  font-size: var(--adm-text-small);
+  margin: 0 0 var(--adm-space-3);
+  font-size: var(--adm-text-body);
   font-weight: var(--adm-weight-medium);
-  color: var(--adm-ink-2);
+  color: var(--adm-ink);
 }
 
 .admin-line-grid {

@@ -161,10 +161,11 @@ function idsByContent<Line extends SentLine>(
   }));
 }
 
-/** What a person calls a line: its words, or its place when it has none. */
-function nameOf(line: SentLine, place: number) {
-  const words = line.description.trim();
-  if (words === "") return `line ${place + 1}`;
+/** What a person calls a line: its words, or else its part number. Empty when
+ * it has neither. */
+export function nameOf(line: SentLine) {
+  const words = line.description.trim() || (line.partNumber ?? "").trim();
+  if (words === "") return "";
   return `“${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”`;
 }
 
@@ -185,9 +186,14 @@ export function linesToStore<Line extends SentLine>(
     const [was, theirs] = [withIds(linesWere), withIds(stored)];
     const clashes = clashesIn(was, mine, theirs);
     if (clashes.size > 0) {
-      const names = was.flatMap((line, i) =>
-        clashes.has(line.id) ? [nameOf(line, i)] : [],
-      );
+      const names = was.flatMap((line) => {
+        if (!clashes.has(line.id)) return [];
+        // The number over it on the page of the one who saves.
+        const at = mine.findIndex(({ id }) => id === line.id);
+        return [
+          nameOf(line) || (at < 0 ? "a line you removed" : `line ${at + 1}`),
+        ];
+      });
       const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
       const [what, it] =
         names.length > 1 ? ["lines", "them"] : ["a line", "it"];

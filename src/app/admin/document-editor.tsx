@@ -191,7 +191,8 @@ export default function DocumentEditor({
   if (!archived && pickLost) setPickLost(false);
   if (archived && news.text) setNews({ text: "", about: "" });
   const said = news.about === status.value ? news.text : "";
-  // Somebody else has set it to the one picked.
+  // The one picked is what is stored: somebody else set it, or a save of
+  // another one failed.
   if (!busy && picked === status.value) setPicked(null);
   const nextStatus = picked ?? status.value;
   const labelOf = (value: string) =>
@@ -269,6 +270,8 @@ export default function DocumentEditor({
         : `Line ${uncounted[0]} is not in the total: its quantity or price can't be used.`;
   // Read out once the person leaves the lines, not at every key.
   const [told, setTold] = useState("");
+  // Old news: the same words later on are to be read out again.
+  if (told && told !== uncountedText) setTold("");
   const [lineNews, setLineNews] = useState<string | null>(null);
 
   /** Not while a save runs, either: a second one, sent before the first has
@@ -525,7 +528,11 @@ export default function DocumentEditor({
                       setNews({ text: "", about: "" });
                       if (
                         saveFirst &&
-                        !(await run(saveForm, notSaved, "save"))
+                        !(await run(
+                          saveForm,
+                          "Not voided. Your changes could not be saved. Try again.",
+                          "status",
+                        ))
                       ) {
                         return;
                       }
@@ -579,7 +586,7 @@ export default function DocumentEditor({
                   <p className="admin-note">{uncountedText}</p>
                 ) : null}
                 <p className="admin-sr-only" role="status">
-                  {told === uncountedText ? told : ""}
+                  {told}
                 </p>
               </div>
 

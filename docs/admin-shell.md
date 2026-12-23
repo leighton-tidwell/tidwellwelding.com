@@ -170,17 +170,20 @@ The structure:
   line the other person removed is put back by saving, unless Remove is pressed. A box that
   changes while its save runs is judged when that ends: after a save that went
   through, its own value is not somebody else's, and after one that failed, the
-  note names what they stored. A refusal names the lines it is about. Who gets a customer's invoices is
-  saved with the contact, and refused the same way (`customers.updateContact`).
-  The note about boxes and lines is beside the
-  Save button (`SaveNews`), the one about a status is under Update status, and why a save failed is
-  beside the button that was pressed. Update status to Void saves what is typed
-  first, as its own save. Download PDF saves first, and
-  says under itself why that failed. The page scrolls to either reason, and back
-  to it when a later note about a box or a line moves it, unless the person had scrolled away from it, or is by then in another box, or
-  has changed what is in the one they were in (`useFailureInView`). When that
-  takes a box off the screen in which Enter was pressed, the focus goes to the
-  reason. While a save of a quote,
+  note names what they stored. A refusal about lines names up to three of
+  them and counts the rest. Who gets a customer's invoices is saved with the
+  contact, and ticking it is refused the same way (`customers.updateContact`).
+  The note about boxes and lines is beside the Save button (`SaveNews`), above
+  it in a form that Enter saves. The one about a status is under Update status,
+  and why a save failed is beside the button that was pressed. Update status to
+  Void saves what is typed first, as its own save, and says under itself why
+  that failed. Download PDF saves first too, and does the same. The page scrolls
+  to the reason, and back to it when a later note moves it (a note about a box
+  or a line, or for Update status the note about the status), unless the person
+  had scrolled away from it, or is by then in another box, or has changed what
+  is in the one they were in (`useFailureInView`). When the first scroll takes
+  the box Enter was pressed in off the screen, the focus goes to the reason.
+  While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
   Download PDF then says to wait. When somebody else adds or removes lines the

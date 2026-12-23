@@ -43,14 +43,17 @@ export function focusScreenHeading() {
     ?.focus();
 }
 
-/** Whether any of this shows between the bars at the top and bottom. */
-function onScreen(it: Element) {
+/** Whether any of this shows between the bars at the top and bottom, or at
+ * least this `part` of it. */
+function onScreen(it: Element, part = 0) {
   const { top, bottom } = it.getBoundingClientRect();
   const page = getComputedStyle(document.documentElement);
+  const first = Number.parseFloat(page.scrollPaddingTop) || 0;
+  const last =
+    window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0);
   return (
-    bottom >= (Number.parseFloat(page.scrollPaddingTop) || 0) &&
-    top <=
-      window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0)
+    Math.min(bottom, last) - Math.max(top, first) >=
+    Math.min(bottom - top, last - first) * part
   );
 }
 
@@ -58,7 +61,7 @@ const valueIn = (at: Element | null) =>
   at && "value" in at ? at.value : undefined;
 
 /**
- * For the element that says why something failed: brings it into view, since
+ * For the element that says why something failed, or the block around it: brings it into view, since
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
  * ones under the lines push it down, so it is brought back then, unless the
@@ -82,9 +85,10 @@ export function useFailureInView<T extends HTMLElement>(
       if (key === "Enter")
         enterIn.current = { at: target, value: target.value };
     };
-    // What pushes it off the screen is no scroll, so this is the person's own.
+    // Taken to be the person's own: a note pushing it away is not a scroll by
+    // itself. With less than half of it left, they have moved on.
     const onScroll = () => {
-      if (box.current) seen.current = onScreen(box.current);
+      if (box.current) seen.current = onScreen(box.current, 0.5);
     };
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, { passive: true });

@@ -671,10 +671,10 @@ export function PackingSlipEditor({
                             }
                           />
                         </div>
-                        <div className="admin-line-foot">
-                          {!archived &&
-                          canEdit &&
-                          (form.lines.length > 1 || !isBlankLine(line)) ? (
+                        {!archived &&
+                        canEdit &&
+                        (form.lines.length > 1 || !isBlankLine(line)) ? (
+                          <div className="admin-line-foot">
                             <Button
                               variant="ghost"
                               size="sm"
@@ -684,8 +684,8 @@ export function PackingSlipEditor({
                             >
                               <Icon name="x" /> Remove
                             </Button>
-                          ) : null}
-                        </div>
+                          </div>
+                        ) : null}
                         {news.under(line.id)}
                       </div>
                     );

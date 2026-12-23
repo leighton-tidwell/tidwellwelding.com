@@ -1500,24 +1500,6 @@ function EditJob({
           reveal={dates.attempt}
         />
       </div>
-      <div className="admin-actions">
-        <Button type="submit" ariaBusy={busy}>
-          {busy ? "Saving…" : "Save job"}
-        </Button>
-        <Button
-          variant="quiet"
-          ariaDisabled={busy}
-          onClick={() => {
-            // While it saves there is nothing left to cancel.
-            if (!busy) leaveForm(onDone);
-          }}
-        >
-          Cancel
-        </Button>
-      </div>
-      <div role="status" className="admin-live">
-        {said ? <p className="admin-note">{said}</p> : null}
-      </div>
       <SaveNews
         error={error}
         noteId={noteId}
@@ -1543,6 +1525,24 @@ function EditJob({
             contacts.find((c) => c._id === id)?.name ?? "someone else",
         }}
       />
+      <div className="admin-actions">
+        <Button type="submit" ariaBusy={busy}>
+          {busy ? "Saving…" : "Save job"}
+        </Button>
+        <Button
+          variant="quiet"
+          ariaDisabled={busy}
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) leaveForm(onDone);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+      <div role="status" className="admin-live">
+        {said ? <p className="admin-note">{said}</p> : null}
+      </div>
     </form>
   );
 }

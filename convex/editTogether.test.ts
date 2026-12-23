@@ -164,6 +164,21 @@ describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])(
       );
     });
 
+    test("a refusal calls a line without words by its number on the page of the one saving", async () => {
+      const { make, save } = await start();
+      const was = [make("a", "Post"), make("b", ""), make("c", "")];
+      await save(was);
+      const theirs = [make("a", "Post"), make("b", "B"), make("c", "C")];
+      await save(theirs, was);
+      // Post is gone there, so the last line is the second one.
+      await expect(
+        save([make("b", "Mine"), make("c", "Mine")], was),
+      ).rejects.toThrow("too: line 1, line 2. Check them");
+      await expect(save([make("a", "Post")], was)).rejects.toThrow(
+        "too: a line you removed, a line you removed. Check them",
+      );
+    });
+
     test("two lines with one id are refused", async () => {
       const { make, save, read } = await start();
       await expect(
@@ -208,7 +223,7 @@ test("two people picking who gets the invoices do not undo each other", async ()
 });
 
 test.each(["quote", "invoice"] as const)(
-  "the lines two people add to one %s can't come to over $1 billion together",
+  "the lines two people add to one %s can't come to over a billion dollars together",
   async (kind) => {
     const t = setup();
     const doc = await KINDS[kind](t, await records(t));

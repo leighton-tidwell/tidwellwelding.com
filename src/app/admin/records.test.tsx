@@ -755,7 +755,10 @@ const customerPage = (over: object, contact: object = {}) => {
         status: "active",
         ...over,
       },
-      contacts: [{ _id: "p1", name: "Jo Reyes", active: true, ...contact }],
+      contacts: [
+        { _id: "p1", name: "Jo Reyes", active: true, ...contact },
+        { _id: "p2", name: "Sam Ortiz", active: true },
+      ],
       history: [],
       jobs: [],
       quotes: [],
@@ -1299,7 +1302,11 @@ test("why a status or the save before it was refused is said by its own button",
     "invoices:setStatus",
     "invoices:update",
   ]);
-  expect(screen.getByRole("alert").closest(".adm-save-news")).not.toBeNull();
+  const stopped = screen.getByRole("alert");
+  expect(stopped).toHaveTextContent(/^Not voided\./);
+  expect(stopped.parentElement).toContainElement(
+    screen.getByLabelText("Status"),
+  );
 });
 
 test("a status somebody else has set to the one picked leaves nothing unsaved", () => {
@@ -1378,7 +1385,10 @@ test("Enter in a box that the refusal scrolls away takes the focus to the reason
   place.mockRestore();
 });
 
-test("a reason the person scrolled away from does not come back for a note", async () => {
+test.each([
+  ["scrolled away from", -500],
+  ["left with a sliver of", -15],
+])("a reason the person %s does not come back for a note", async (_, top) => {
   const seen = vi.spyOn(Element.prototype, "scrollIntoView");
   h.answer = async () => {
     throw new Error("no");
@@ -1388,7 +1398,7 @@ test("a reason the person scrolled away from does not come back for a note", asy
   await saveInvoice();
   await waitFor(() => expect(seen).toHaveBeenCalled());
   seen.mockClear();
-  const place = placedAt(-500);
+  const place = placedAt(top);
   fireEvent.scroll(window);
   rerender(invoice({ customerPo: "PO-9" }));
   await act(() => new Promise((done) => setTimeout(done, 80)));
@@ -1403,7 +1413,11 @@ test("who gets the invoices, once somebody else has changed it, is said before a
   const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
   fireEvent.click(form.getByRole("checkbox"));
   rerender(customerPage({ billingContactId: "p2" }));
-  expect(form.getByText(/changed who gets the invoices/)).toBeVisible();
+  const note = form.getByText(/^Someone else set invoices to go to Sam Ortiz/);
+  expect(note).toBeVisible();
+  expect(form.getByRole("checkbox")).toHaveAccessibleDescription(
+    /Sam Ortiz.*Saving sends them to this person instead/,
+  );
   await act(async () => {
     fireEvent.click(form.getByRole("button", { name: "Save contact" }));
   });
@@ -1419,4 +1433,52 @@ test("the focus on the tick box of a contact somebody else deactivates goes to S
   form.getByRole("checkbox").focus();
   rerender(customerPage({}, { active: false }));
   expect(form.getByRole("button", { name: "Save contact" })).toHaveFocus();
+  // Nothing was ticked, but the focus went, so it says why.
+  expect(form.getByText(/^Someone else deactivated/)).toBeVisible();
+});
+
+test("in a form that Enter saves, why it failed comes before the Save button", async () => {
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  for (const [formName, box, button] of [
+    ["Details", /^Company name/, "Save details"],
+    ["Edit Jo Reyes", /^Phone/, "Save contact"],
+  ] as const) {
+    const form = within(screen.getByRole("form", { name: formName }));
+    type(form.getByLabelText(box), "8175550142");
+    const save = form.getByRole("button", { name: button });
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    const reason = form.getByRole("alert");
+    expect(
+      reason.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+});
+
+test("Archive on a customer says it is at work", async () => {
+  render(customerPage({}));
+  const end = holdSaves();
+  const button = screen.getByRole("button", { name: "Archive" });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(button).toHaveTextContent("Archiving…");
+  await end();
+});
+
+test("what was written on a line that was removed is named after that line", () => {
+  const { rerender } = render(invoice({ lineItems: [LINE, RAIL] }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove line 1" }));
+  const long = "Posts, set in concrete on the north side of the yard.";
+  rerender(invoice({ lineItems: [{ ...LINE, description: long }, RAIL] }));
+  expect(
+    screen.getByText(
+      `See what they wrote in Description on the line you removed (“${LINE.description}”)`,
+    ),
+  ).toBeVisible();
 });
