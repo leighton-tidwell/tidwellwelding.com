@@ -147,7 +147,8 @@ export function useFailureInView<T extends HTMLElement>(
     const from = started.current?.at;
     if (!(from instanceof HTMLElement)) return;
     from.focus({ preventScroll: true });
-    keepFocusInView();
+    // Somebody who has scrolled away is reading something else.
+    if (seen.current) keepFocusInView();
   }, [failure, notes]);
   return box;
 }

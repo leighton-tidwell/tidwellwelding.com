@@ -124,6 +124,22 @@ describe("DownloadPdfButton — telling the owner what is happening", () => {
     ).toBeInTheDocument();
   });
 
+  test("a photo is not called a PDF", async () => {
+    const gate = deferred<ArrayBuffer>();
+    const user = userEvent.setup();
+    render(
+      <DownloadPdfButton generate={() => gate.promise} filename="a.JPG" />,
+    );
+    await user.click(screen.getByRole("button"));
+    expect(screen.getByRole("status")).toHaveTextContent("Getting the file");
+    gate.resolve(PDF);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Your file is ready and downloading",
+      ),
+    );
+  });
+
   test("shows building copy and a spinner while it works", async () => {
     const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();

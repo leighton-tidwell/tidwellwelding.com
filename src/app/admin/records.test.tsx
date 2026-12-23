@@ -1713,6 +1713,32 @@ test("once the reason with the focus is gone, the focus goes back to what was pr
   place.mockRestore();
 });
 
+test("somebody who scrolled away to read is not pulled back when the reason goes", async () => {
+  const place = placedAt(-500);
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  h.answer = async () => {
+    throw new ConvexError("Not saved. No invoices for them.");
+  };
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  const save = form.getByRole("button", { name: "Save contact" });
+  save.focus();
+  await act(async () => {
+    fireEvent.click(save);
+  });
+  const news = form.getByRole("group", { name: "About this save" });
+  await waitFor(() => expect(news).toHaveFocus());
+  scrolled.mockClear();
+  fireEvent.scroll(window);
+  rerender(customerPage({}, { active: false }));
+  expect(save).toHaveFocus();
+  expect(scrolled).not.toHaveBeenCalled();
+  scrolled.mockRestore();
+  place.mockRestore();
+});
+
 test("a reason that is gone at once does not take the focus to its empty block", async () => {
   const place = placedAt(-500);
   h.answer = async () => {
