@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectNoFocusZoom } from "./field-sizes";
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -51,6 +52,8 @@ test("no horizontal overflow on any public route at 390px", async ({
   }
 });
 
+// The quote form and the chat box were under 16px. The admin fields have their
+// own size rule, checked in admin.spec.ts.
 test.describe("on a touch screen", () => {
   test.use({
     viewport: { width: 390, height: 844 },
@@ -58,52 +61,24 @@ test.describe("on a touch screen", () => {
     isMobile: true,
   });
 
-  // iOS Safari zooms the page in when a field under 16px takes focus and
-  // leaves it zoomed, which is what makes a phone page pan sideways even
-  // when nothing overflows. Chromium cannot reproduce the zoom itself, so
-  // this pins its cause, the field text size, on the two places that were
-  // under 16px: the first step of the quote form and the chat box. Later
-  // quote steps and the admin forms are not measured here.
-  const fieldSizes = (page: import("@playwright/test").Page, scope: string) =>
-    page
-      .locator(`${scope} :is(input, select, textarea)`)
-      .evaluateAll((fields) =>
-        fields
-          .filter(
-            (field) =>
-              !["hidden", "checkbox", "radio", "file"].includes(
-                (field as HTMLInputElement).type,
-              ),
-          )
-          .map((field) => ({
-            label:
-              (field as HTMLInputElement).labels?.[0]?.textContent?.trim() ||
-              field.getAttribute("aria-label") ||
-              field.tagName,
-            px: Number.parseFloat(getComputedStyle(field).fontSize),
-          })),
-      );
-
-  test("first quote step fields are at least 16px", async ({ page }) => {
+  test("the quote form's fields do not zoom the page", async ({ page }) => {
     await page.goto("/quote", { waitUntil: "load", timeout: 60_000 });
+    await expectNoFocusZoom(page.locator("main"));
 
-    const sizes = await fieldSizes(page, "main");
-    expect(sizes.length).toBeGreaterThan(0);
-    for (const { label, px } of sizes) {
-      expect(px, `${label} is under 16px`).toBeGreaterThanOrEqual(16);
-    }
+    await page
+      .getByLabel("Job type")
+      .selectOption({ label: "Heavy equipment repair" });
+    await page
+      .getByLabel("What needs welding or building")
+      .fill("Weld one flange on a test spool.");
+    await page.getByRole("button", { name: "Send the details" }).click();
+    await expect(page.getByLabel("Phone")).toBeVisible();
+    await expectNoFocusZoom(page.locator("main"));
   });
 
-  test("the chat box is at least 16px", async ({ page }) => {
+  test("the chat box does not zoom the page", async ({ page }) => {
     await page.goto("/", { waitUntil: "load", timeout: 60_000 });
     await page.getByRole("button", { name: "Ask the shop" }).click();
-    const panel = page.getByRole("dialog", { name: "Ask the shop" });
-    await expect(panel.getByLabel("Ask a question")).toBeVisible();
-
-    const sizes = await fieldSizes(page, '[role="dialog"]');
-    expect(sizes.length).toBeGreaterThan(0);
-    for (const { label, px } of sizes) {
-      expect(px, `${label} is under 16px`).toBeGreaterThanOrEqual(16);
-    }
+    await expectNoFocusZoom(page.getByRole("dialog", { name: "Ask the shop" }));
   });
 });

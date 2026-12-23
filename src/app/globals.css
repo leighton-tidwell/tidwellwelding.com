@@ -1133,6 +1133,11 @@
     .tsws-control--sm .tsws-control__input {
       font-size: 16px;
     }
+    /* Only the field's own size sets off the zoom. The hint keeps its size, so
+       the longest one still fits a 390px phone. */
+    .tsws-control:not(.tsws-control--lg) .tsws-control__input::placeholder {
+      font-size: var(--text-sm);
+    }
   }
   /* select */
   .tsws-select {
