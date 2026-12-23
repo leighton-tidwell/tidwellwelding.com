@@ -37,6 +37,17 @@ export async function insertJob(ctx: MutationCtx, fields: NewJob) {
   });
 }
 
+/** Refuse to write a quote, invoice or slip that is on a job outside the
+ * caller's scope. One on no job has nothing to check. */
+export async function requireJobScope(
+  ctx: MutationCtx,
+  token: string,
+  jobId: Id<"jobs"> | undefined,
+): Promise<void> {
+  if (!jobId) return;
+  await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
+}
+
 /** A job the caller can see, for a record being started on it. */
 export async function loadVisibleJob(
   ctx: MutationCtx,

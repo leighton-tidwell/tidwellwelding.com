@@ -29,7 +29,7 @@ import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import { invoiceStatusValidator } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob } from "./lib/jobs";
+import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import {
   assertPricing,
   DEFAULT_TAX_BASIS_POINTS,
@@ -120,6 +120,7 @@ export const createFromQuote = mutation({
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
+    await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
     const live = await liveInvoiceOf(ctx, quoteId);
     if (live?.fromPackingSlipId) {
@@ -185,6 +186,9 @@ export const createFromPackingSlip = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
+    if (slip.jobId) await requireJobScope(ctx, args.token, slip.jobId);
+    // On no job, only people who see every packing slip can open it.
+    else await requireAccess(ctx, args.token, "jobs.read.all");
     assertNotArchived(slip, "packing slip");
     const job = slip.jobId ? await ctx.db.get(slip.jobId) : null;
     if (job) assertNotArchived(job, "job");
@@ -264,6 +268,7 @@ export const update = mutation({
     await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
     assertNotVoid(existing);
 
@@ -344,6 +349,7 @@ export const setStatus = mutation({
     const { user } = await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
+    await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
     if (existing.status === args.status) return;
     assertStatusSeen(existing.status, args.was);

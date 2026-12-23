@@ -82,6 +82,8 @@ export const createFromInvoice = mutation({
   args: { token: v.string(), invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
     await requireSlipWrite(ctx, args.token);
+    // The slip copies the invoice's lines, so the caller must be able to read it.
+    await requireAccess(ctx, args.token, "financials.read");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice) throw new Error("That invoice no longer exists");
     assertNotArchived(invoice, "invoice");
