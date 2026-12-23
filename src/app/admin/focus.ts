@@ -51,8 +51,9 @@ function onScreen(it: Element, part = 0) {
   const first = Number.parseFloat(page.scrollPaddingTop) || 0;
   const last =
     window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0);
+  // Browsers scroll to whole pixels, so one or two can stay hidden.
   return (
-    Math.min(bottom, last) - Math.max(top, first) >=
+    Math.min(bottom, last) - Math.max(top, first) + 2 >=
     Math.min(bottom - top, last - first) * part
   );
 }
@@ -65,7 +66,8 @@ const valueIn = (at: Element | null) =>
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
  * ones under the lines push it down, so it is brought back then, unless the
- * person had scrolled away from it.
+ * person had scrolled away from it. Once neither is left, a focus on that block
+ * goes back to what was pressed.
  */
 export function useFailureInView<T extends HTMLElement>(
   failure: string,
@@ -121,7 +123,8 @@ export function useFailureInView<T extends HTMLElement>(
     // Once the notes have their place on the page.
     setTimeout(() => {
       const reason = box.current;
-      if (!reason) return;
+      // It can be gone by now, and an empty block is no place for the focus.
+      if (!reason || shown.current !== failure) return;
       reason.scrollIntoView({ block });
       seen.current = true;
       // What has the focus may be off the screen now, or partly, and the next
@@ -139,5 +142,13 @@ export function useFailureInView<T extends HTMLElement>(
       }
     }, 50);
   }, [failure, notes, block]);
+  useEffect(() => {
+    if (failure || notes || document.activeElement !== box.current) return;
+    const from = started.current?.at;
+    if (!(from instanceof HTMLElement)) return;
+    from.focus({ preventScroll: true });
+    // Somebody who has scrolled away is reading something else.
+    if (seen.current) keepFocusInView();
+  }, [failure, notes]);
   return box;
 }

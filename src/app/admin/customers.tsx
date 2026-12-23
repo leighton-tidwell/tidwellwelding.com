@@ -1058,23 +1058,17 @@ function ContactEditor({
     set("billing", stored.billing);
     // It says why a save of that tick was refused, too.
     setError("");
-    const { billing: _, ...others } = edits;
-    setSaid(
-      Object.keys(others).length > 0
-        ? `${DEACTIVATED} Press Save contact to save your other changes.`
-        : DEACTIVATED,
-    );
+    setSaid(DEACTIVATED);
   });
   // Old news once somebody makes them active again.
   useEffect(() => {
-    if (contact.active)
-      setSaid((now) => (now.startsWith(DEACTIVATED) ? "" : now));
+    if (contact.active) setSaid((now) => (now === DEACTIVATED ? "" : now));
   }, [contact.active]);
   // The tick box goes with that, and the focus with it if it was there.
   useEffect(() => {
     if (contact.active || !inTick.current) return;
     inTick.current = false;
-    setSaid((now) => (now.startsWith(DEACTIVATED) ? now : DEACTIVATED));
+    setSaid(DEACTIVATED);
     opened.current
       ?.querySelector<HTMLElement>("[type=submit]")
       ?.focus({ preventScroll: true });
@@ -1126,7 +1120,7 @@ function ContactEditor({
           for (const [box, value] of Object.entries(changedSince(next, person)))
             set(box as keyof typeof next, value);
           // Why the tick box is gone stays true.
-          setSaid((now) => (now.startsWith(DEACTIVATED) ? now : ""));
+          setSaid((now) => (now === DEACTIVATED ? now : ""));
         }}
       />
       {contact.active ? (
@@ -1194,6 +1188,9 @@ function ContactEditor({
         ref={saidBox}
       >
         {said}
+        {said === DEACTIVATED && !saved
+          ? " Press Save contact to save your other changes."
+          : null}
       </p>
     </form>
   );
