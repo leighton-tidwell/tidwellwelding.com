@@ -1163,10 +1163,10 @@ test("a line that somebody else changes after it is removed here is named", () =
   fireEvent.click(removeButtons()[0] as HTMLElement);
   rerender(invoice({ lineItems: [{ ...LINE, qty: 5 }, RAIL] }));
   const note = screen.getByText(
-    "Someone else changed Qty to 5 on line 1 that you removed (“Post”).",
+    "Someone else changed Qty to 5 on “Post”, which you removed.",
   );
   expect(note.closest("[role=status]")).not.toBeNull();
-  expect(screen.getByText(/changed line 1 that you removed/)).toBeVisible();
+  expect(screen.getByText(/changed “Post”, which you removed\./)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
   expect(screen.queryByText(/Someone else/)).toBeNull();
 });
@@ -1623,7 +1623,7 @@ test("what was written on a line that was removed is named after that line", () 
   rerender(invoice({ lineItems: [{ ...LINE, description: long }, RAIL] }));
   expect(
     screen.getByText(
-      `See what they wrote in Description on line 1 that you removed (“${LINE.description}”)`,
+      `See what they wrote in Description on “${LINE.description}”, which you removed`,
     ),
   ).toBeVisible();
 });
@@ -1659,22 +1659,38 @@ test("a void stopped by a changed line says where to look", async () => {
   );
 });
 
-test("two removed lines are never both line 1", () => {
+test("a removed line is never mistaken for one still on screen", () => {
   const lines = [LINE, RAIL];
+  const { rerender } = render(invoice({ lineItems: lines }));
+  fireEvent.click(removeButtons()[0] as HTMLElement);
+  type(screen.getByLabelText(/^Qty/), "7");
+  rerender(invoice({ lineItems: lines.map((line) => ({ ...line, qty: 5 })) }));
+  expect(
+    screen.getAllByText(
+      /changed line 1 and changed “Post”, which you removed\./,
+    )[0],
+  ).toBeVisible();
+});
+
+test("removed lines without a description are told apart by their saved numbers", () => {
+  const lines = [LINE, RAIL].map((line) => ({ ...line, description: "" }));
   const { rerender } = render(invoice({ lineItems: lines }));
   fireEvent.click(removeButtons()[0] as HTMLElement);
   fireEvent.click(removeButtons()[0] as HTMLElement);
   rerender(invoice({ lineItems: lines.map((line) => ({ ...line, qty: 5 })) }));
   expect(
-    screen.getByText(/changed lines 1 and 2 that you removed/),
+    screen.getByText(
+      /changed saved line 1 and saved line 2, which you removed\./,
+    ),
   ).toBeVisible();
   expect(
-    screen.getByText(/on line 2 that you removed \(“Rail”\)/),
+    screen.getByText(/on saved line 2, which you removed\./),
   ).toBeVisible();
 });
 
 test("once the reason with the focus is gone, the focus goes back to what was pressed", async () => {
   const place = placedAt(-500);
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
   h.answer = async () => {
     throw new ConvexError("Not saved. No invoices for them.");
   };
@@ -1691,8 +1707,68 @@ test("once the reason with the focus is gone, the focus goes back to what was pr
   await waitFor(() => expect(news).toHaveFocus());
   rerender(customerPage({}, { active: false }));
   expect(save).toHaveFocus();
+  // It was off the screen, where nobody would see the focus.
+  expect(scrolled.mock.contexts.at(-1)).toBe(save);
+  scrolled.mockRestore();
   place.mockRestore();
 });
+
+test("a reason that is gone at once does not take the focus to its empty block", async () => {
+  const place = placedAt(-500);
+  h.answer = async () => {
+    throw new ConvexError("Not saved. No invoices for them.");
+  };
+  const { rerender } = render(customerPage({}));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  const save = form.getByRole("button", { name: "Save contact" });
+  save.focus();
+  await act(async () => {
+    fireEvent.click(save);
+  });
+  rerender(customerPage({}, { active: false }));
+  await act(() => new Promise((done) => setTimeout(done, 80)));
+  expect(
+    form.getByRole("group", { name: "About this save" }),
+  ).not.toHaveFocus();
+  expect(save).toHaveFocus();
+  place.mockRestore();
+});
+
+test("somebody who has moved on keeps the focus when the reason goes", async () => {
+  const place = placedAt(-500);
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  render(invoice({}));
+  const po = screen.getByLabelText(/^Customer PO/);
+  type(po, "PO-1");
+  screen.getByRole("button", { name: "Save changes" }).focus();
+  await saveInvoice();
+  const news = screen.getByRole("alert").parentElement;
+  await waitFor(() => expect(news).toHaveFocus());
+  po.focus();
+  type(po, "");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(po).toHaveFocus();
+  place.mockRestore();
+});
+
+test.each([[true], [false]])(
+  "a refused status that somebody else then sets is no longer refused (other edits: %s)",
+  async (others) => {
+    h.answer = async () => {
+      throw new Error("no");
+    };
+    const { rerender } = render(invoice({}));
+    if (others) type(screen.getByLabelText(/^Customer PO/), "PO-1");
+    await pickStatus("sent");
+    expect(screen.getByRole("alert")).toBeVisible();
+    rerender(invoice({ status: "sent" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 test("a deactivated contact's form says to save other changes only while there are some", () => {
   const { rerender } = render(customerPage({}));

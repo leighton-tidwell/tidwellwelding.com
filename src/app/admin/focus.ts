@@ -51,9 +51,9 @@ function onScreen(it: Element, part = 0) {
   const first = Number.parseFloat(page.scrollPaddingTop) || 0;
   const last =
     window.innerHeight - (Number.parseFloat(page.scrollPaddingBottom) || 0);
-  // Browsers scroll to whole pixels, so a fraction of one can stay hidden.
+  // Browsers scroll to whole pixels, so one or two can stay hidden.
   return (
-    Math.min(bottom, last) - Math.max(top, first) + 1 >=
+    Math.min(bottom, last) - Math.max(top, first) + 2 >=
     Math.min(bottom - top, last - first) * part
   );
 }
@@ -123,7 +123,8 @@ export function useFailureInView<T extends HTMLElement>(
     // Once the notes have their place on the page.
     setTimeout(() => {
       const reason = box.current;
-      if (!reason) return;
+      // It can be gone by now, and an empty block is no place for the focus.
+      if (!reason || shown.current !== failure) return;
       reason.scrollIntoView({ block });
       seen.current = true;
       // What has the focus may be off the screen now, or partly, and the next
@@ -144,7 +145,9 @@ export function useFailureInView<T extends HTMLElement>(
   useEffect(() => {
     if (failure || notes || document.activeElement !== box.current) return;
     const from = started.current?.at;
-    if (from instanceof HTMLElement) from.focus({ preventScroll: true });
+    if (!(from instanceof HTMLElement)) return;
+    from.focus({ preventScroll: true });
+    keepFocusInView();
   }, [failure, notes]);
   return box;
 }

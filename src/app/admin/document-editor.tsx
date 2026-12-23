@@ -200,7 +200,11 @@ export default function DocumentEditor({
   const said = news.about === status.value ? news.text : "";
   // The one picked is what is stored: somebody else set it, or a save of
   // another one failed.
-  if (!busy && picked === status.value) setPicked(null);
+  if (!busy && picked === status.value) {
+    setPicked(null);
+    // Set by somebody else, so that it was refused here is old news.
+    if (failed === "status" && pickedFrom !== status.value) setError("");
+  }
   const nextStatus = picked ?? status.value;
   const labelOf = (value: string) =>
     status.options.find((option) => option.value === value)?.label;

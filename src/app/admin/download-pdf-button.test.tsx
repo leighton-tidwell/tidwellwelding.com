@@ -111,6 +111,19 @@ describe("DownloadPdfButton — when the form still has a problem", () => {
 });
 
 describe("DownloadPdfButton — telling the owner what is happening", () => {
+  test("news about one of several files says which", () => {
+    render(
+      <DownloadPdfButton
+        generate={() => Promise.resolve(PDF)}
+        filename="gate.pdf"
+        what="gate.pdf"
+      />,
+    );
+    expect(
+      screen.getByRole("group", { name: "About the download of gate.pdf" }),
+    ).toBeInTheDocument();
+  });
+
   test("shows building copy and a spinner while it works", async () => {
     const gate = deferred<ArrayBuffer>();
     const user = userEvent.setup();

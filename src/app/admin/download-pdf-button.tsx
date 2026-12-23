@@ -125,7 +125,9 @@ export default function DownloadPdfButton({
       className="admin-download"
       ref={box}
       role="group"
-      aria-label="About this download"
+      aria-label={
+        what ? `About the download of ${what}` : "About this download"
+      }
     >
       <Button
         onClick={handleClick}
