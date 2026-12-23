@@ -82,6 +82,7 @@ describe("TikTok tiles on /work", () => {
       expect(links[index]?.getAttribute("href")).toBe(
         `${TIKTOK_URL}/video/${id}`,
       );
+      expect(links[index]).toHaveAccessibleName(/\(opens a new tab\)$/);
     });
   });
 });

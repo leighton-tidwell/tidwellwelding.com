@@ -135,7 +135,12 @@ export default function TikTokEmbeds() {
             target="_blank"
             rel="noopener noreferrer"
             href={postUrl(e.id)}
+            // As wide as the player, and tall enough to tap.
             style={{
+              width: "100%",
+              maxWidth: tileStyle.maxWidth,
+              minHeight: 44,
+              padding: "6px 0",
               fontFamily: "var(--font-mono)",
               fontSize: 12,
               letterSpacing: "0.12em",
@@ -144,6 +149,7 @@ export default function TikTokEmbeds() {
             }}
           >
             {e.title} — watch on TikTok
+            <span className="sr-only"> (opens a new tab)</span>
           </a>
         </div>
       ))}
