@@ -2602,8 +2602,8 @@
   color: var(--adm-ink-2);
 }
 
-.adm-empty__body > p:has(+ .tsws-btn) {
-  margin-bottom: var(--adm-space-3);
+.adm-empty__body > * + * {
+  margin-top: var(--adm-space-3);
 }
 
 .adm-error {
