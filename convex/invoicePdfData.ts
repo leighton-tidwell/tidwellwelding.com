@@ -1,12 +1,9 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import {
-  internalMutation,
-  internalQuery,
-  type QueryCtx,
-} from "./_generated/server";
+import { internalQuery, type QueryCtx } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { addressee } from "./lib/customers";
+import { assertNotArchived } from "./lib/archive";
+import { addressee, jobOf } from "./lib/customers";
 
 /**
  * Database access for quote and invoice PDFs. Kept out of invoicePdfAction.ts
@@ -22,7 +19,7 @@ async function sharedInput(
 ) {
   const customer = await ctx.db.get(document.customerId);
   if (!customer) throw new Error("That customer no longer exists");
-  const job = document.jobId ? await ctx.db.get(document.jobId) : null;
+  const job = await jobOf(ctx, document);
   const to = await addressee(ctx, customer, job, purpose);
   return {
     number: document.number,
@@ -31,6 +28,7 @@ async function sharedInput(
     job: job ? { number: job.number, title: job.title } : undefined,
     customer: {
       name: to.name,
+      individual: to.individual,
       contact: to.contact,
       email: to.email,
       phone: to.phone,
@@ -50,13 +48,15 @@ export const loadInvoice = internalQuery({
     await requireAccess(ctx, token, "financials.read");
     const invoice = await ctx.db.get(id);
     if (!invoice) throw new Error("That invoice no longer exists");
+    assertNotArchived(invoice, "invoice");
     return {
-      previousStorageId: invoice.pdfStorageId,
       input: {
         kind: "invoice" as const,
         ...(await sharedInput(ctx, invoice, "invoice")),
         dueAt: invoice.dueAt,
         paymentsCents: invoice.paymentsCents,
+        paid: invoice.status === "paid",
+        voided: invoice.status === "void",
       },
     };
   },
@@ -68,8 +68,8 @@ export const loadQuote = internalQuery({
     await requireAccess(ctx, token, "financials.read");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
+    assertNotArchived(quote, "quote");
     return {
-      previousStorageId: quote.pdfStorageId,
       input: {
         kind: "quote" as const,
         ...(await sharedInput(ctx, quote, "job")),
@@ -77,22 +77,5 @@ export const loadQuote = internalQuery({
         paymentsCents: 0,
       },
     };
-  },
-});
-
-/** Point the document at the new file and delete the one it replaces. */
-export const attachPdf = internalMutation({
-  args: {
-    id: v.union(v.id("invoices"), v.id("shopQuotes")),
-    storageId: v.id("_storage"),
-    previousStorageId: v.optional(v.id("_storage")),
-  },
-  returns: v.null(),
-  handler: async (ctx, { id, storageId, previousStorageId }) => {
-    await ctx.db.patch(id, { pdfStorageId: storageId, updatedAt: Date.now() });
-    if (previousStorageId && previousStorageId !== storageId) {
-      await ctx.storage.delete(previousStorageId);
-    }
-    return null;
   },
 });

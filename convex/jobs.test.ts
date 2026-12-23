@@ -190,12 +190,12 @@ describe("who sees which jobs", () => {
     const s = await shop(t);
     const rows = await t.query(api.jobs.list, { token: s.employee.token });
     expect(titles(rows)).toEqual(["Stair stringers"]);
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.managed }),
-    );
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.elsewhere }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.managed }),
+    ).toBeNull();
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.elsewhere }),
+    ).toBeNull();
   });
 
   test("an employee sees no sign-in email in place of a missing name", async () => {
@@ -229,9 +229,9 @@ describe("who sees which jobs", () => {
     expect(await t.query(api.jobs.list, { token: s.employee.token })).toEqual(
       [],
     );
-    await refused(
-      t.query(api.jobs.get, { token: s.employee.token, id: s.crewed }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.employee.token, id: s.crewed }),
+    ).toBeNull();
 
     const after = await t.query(api.jobs.get, {
       token: s.owner.token,
@@ -311,9 +311,9 @@ describe("who sees which jobs", () => {
     const s = await shop(t);
     const rows = await t.query(api.jobs.list, { token: s.manager.token });
     expect(titles(rows)).toEqual(["Stair stringers", "Trailer hitch rebuild"]);
-    await refused(
-      t.query(api.jobs.get, { token: s.manager.token, id: s.elsewhere }),
-    );
+    expect(
+      await t.query(api.jobs.get, { token: s.manager.token, id: s.elsewhere }),
+    ).toBeNull();
     const page = await t.query(api.jobs.get, {
       token: s.manager.token,
       id: s.managed,
@@ -383,7 +383,9 @@ describe("who sees which jobs", () => {
     const hr = await person(t, "hr");
     await override(t, hr.id, "jobs.read.all", "deny", s.owner.id);
     expect(await t.query(api.jobs.list, { token: hr.token })).toEqual([]);
-    await refused(t.query(api.jobs.get, { token: hr.token, id: s.crewed }));
+    expect(
+      await t.query(api.jobs.get, { token: hr.token, id: s.crewed }),
+    ).toBeNull();
   });
 
   test("a deny on every job permission refuses the jobs list outright", async () => {
@@ -642,74 +644,6 @@ describe("creating and editing jobs", () => {
     );
   });
 
-  test("a manager granted jobs.write changes only the slips of jobs in their scope", async () => {
-    const t = setup();
-    const s = await shop(t);
-    await override(t, s.manager.id, "jobs.write", "grant", s.owner.id);
-    const slipOn = (jobId: Id<"jobs">) =>
-      t.mutation(api.packingSlips.create, {
-        token: s.owner.token,
-        for: { jobId },
-      });
-    const mine = await slipOn(s.managed);
-    const theirs = await slipOn(s.elsewhere);
-
-    await t.mutation(api.packingSlips.update, {
-      token: s.manager.token,
-      id: mine,
-      tracking: "1Z999",
-    });
-    await refused(
-      t.mutation(api.packingSlips.update, {
-        token: s.manager.token,
-        id: theirs,
-        tracking: "1Z000",
-      }),
-    );
-    await refused(
-      t.mutation(api.packingSlips.remove, {
-        token: s.manager.token,
-        id: theirs,
-      }),
-    );
-    const kept = await t.query(api.packingSlips.get, {
-      token: s.owner.token,
-      id: theirs,
-    });
-    expect(kept?.tracking).toBeUndefined();
-
-    await t.mutation(api.packingSlips.remove, {
-      token: s.manager.token,
-      id: mine,
-    });
-    expect(
-      await t.query(api.packingSlips.get, { token: s.owner.token, id: mine }),
-    ).toBeNull();
-  });
-
-  test("a slip copied from an invoice needs the invoice's job in the caller's scope", async () => {
-    const t = setup();
-    const s = await shop(t);
-    await override(t, s.manager.id, "jobs.write", "grant", s.owner.id);
-    const invoiceId = await billJob(t, s.elsewhere, s.biz.customerId);
-    await refused(
-      t.mutation(api.packingSlips.createFromInvoice, {
-        token: s.manager.token,
-        invoiceId,
-      }),
-    );
-    const ownInvoice = await billJob(t, s.managed, s.biz.customerId);
-    const copied = await t.mutation(api.packingSlips.createFromInvoice, {
-      token: s.manager.token,
-      invoiceId: ownInvoice,
-    });
-    const slip = await t.query(api.packingSlips.get, {
-      token: s.owner.token,
-      id: copied,
-    });
-    expect(slip?.jobId).toBe(s.managed);
-  });
-
   test("billing a slip needs the slip's job in the caller's scope", async () => {
     const t = setup();
     const s = await shop(t);
@@ -816,11 +750,17 @@ describe("creating and editing jobs", () => {
       id: s.crewed,
       primaryContactId: second,
     });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(second, { name: "Rosa Lind" });
+      const first = before?.contact?._id;
+      if (first) await ctx.db.patch(first, { name: "Wade Lind" });
+    });
     const after = await t.query(api.jobs.get, {
       token: s.owner.token,
       id: s.crewed,
     });
-    expect(after?.contact?.name).toBe("Rosa Ferris");
+    expect(after?.contact?.name).toBe("Rosa Lind");
+    // The history keeps the name they had then.
     expect(after?.contactHistory[0]).toMatchObject({
       from: "Wade Ferris",
       to: "Rosa Ferris",

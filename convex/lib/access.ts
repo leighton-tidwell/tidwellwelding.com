@@ -39,7 +39,7 @@ export function statusOf(
   return user.status ?? (user.passwordSetAt ? "active" : "invited");
 }
 
-async function permissionsFor(
+export async function permissionsFor(
   ctx: Ctx,
   user: Doc<"adminUsers">,
   role: Role,

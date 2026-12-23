@@ -17,6 +17,14 @@ import {
   statusOf,
 } from "./lib/access";
 import {
+  assertActiveCustomer,
+  assertNotArchived,
+  isArchived,
+  isLive,
+} from "./lib/archive";
+import { assertSeen, keysOf } from "./lib/boxes";
+import {
+  changeOf,
   customerName,
   loadCustomer,
   optionalText,
@@ -101,6 +109,7 @@ export const list = query({
         startsAt: job.startsAt ?? null,
         dueAt: job.dueAt ?? null,
         updatedAt: job.updatedAt,
+        archived: isArchived(job),
       });
     }
     return rows;
@@ -125,7 +134,7 @@ export const assignedTo = query({
         continue;
       }
       const job = await ctx.db.get(row.jobId);
-      if (!job) continue;
+      if (!job || isArchived(job)) continue;
       rows.push({
         _id: job._id,
         number: job.number,
@@ -177,14 +186,17 @@ async function crewRow(
 /** Everything the job page shows, in one read. Sections the caller may not
  * see come back null, not empty, so the page can leave them out. */
 export const get = query({
-  args: { token: v.string(), id: v.id("jobs") },
-  handler: async (ctx, { token, id }) => {
-    const access = await requireWidest(ctx, token, JOB_READ, {
-      kind: "job",
-      id,
-    });
-    const job = await ctx.db.get(id);
-    if (!job) return null;
+  // A string: the id comes from the page's address, which can hold anything.
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireWidest(ctx, args.token, JOB_READ);
+    const id = ctx.db.normalizeId("jobs", args.id);
+    const job = id && (await ctx.db.get(id));
+    // Someone else's job reads the same as no job, so the page can offer the
+    // way back without telling which it was.
+    if (!job || !(await inScope(ctx, access, { kind: "job", id: job._id }))) {
+      return null;
+    }
     const has = (p: Permission) => access.permissions.has(p);
     const can = {
       edit: has("jobs.write"),
@@ -194,7 +206,7 @@ export const get = query({
       // screens it would open.
       bill: has("financials.write"),
       openRequest: has("quotes.inbox"),
-      openSlips: has("jobs.read.all") && has("jobs.write"),
+      openSlips: has("jobs.read.all"),
       // The customer page leaves its money out for callers without it.
       openCustomer: has("businesses.read"),
     };
@@ -207,7 +219,7 @@ export const get = query({
 
     const assignments = await ctx.db
       .query("jobAssignments")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
     type CrewRow = Awaited<ReturnType<typeof crewRow>>;
     const crew: CrewRow[] = [];
@@ -225,7 +237,8 @@ export const get = query({
       can.openCustomer || can.openRequest
         ? await ctx.db
             .query("quoteRequests")
-            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .withIndex("by_job", (q) => q.eq("jobId", job._id))
+            .filter((q) => q.eq(q.field("archivedAt"), undefined))
             .first()
         : null;
 
@@ -233,9 +246,10 @@ export const get = query({
       ? (
           await ctx.db
             .query("shopQuotes")
-            .withIndex("by_job", (q) => q.eq("jobId", id))
+            .withIndex("by_job", (q) => q.eq("jobId", job._id))
             .collect()
         )
+          .filter(isLive)
           .sort((a, b) => b.issuedAt - a.issuedAt)
           .map((quote) => ({
             _id: quote._id,
@@ -249,10 +263,11 @@ export const get = query({
 
     const invoiceDocs = await ctx.db
       .query("invoices")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
     const invoices = can.money
       ? invoiceDocs
+          .filter(isLive)
           .sort((a, b) => b.issuedAt - a.issuedAt)
           .map((invoice) => ({
             _id: invoice._id,
@@ -266,13 +281,13 @@ export const get = query({
 
     const slips = await ctx.db
       .query("packingSlips")
-      .withIndex("by_job", (q) => q.eq("jobId", id))
+      .withIndex("by_job", (q) => q.eq("jobId", job._id))
       .collect();
 
     const historyRows = can.openCustomer
       ? await ctx.db
           .query("contactHistory")
-          .withIndex("by_job", (q) => q.eq("jobId", id))
+          .withIndex("by_job", (q) => q.eq("jobId", job._id))
           .order("desc")
           .collect()
       : [];
@@ -283,8 +298,8 @@ export const get = query({
       contactHistory.push({
         _id: row._id,
         changedAt: row.changedAt,
-        from: await contactName(row.fromContactId),
-        to: await contactName(row.toContactId),
+        from: row.fromName ?? (await contactName(row.fromContactId)),
+        to: row.toName ?? (await contactName(row.toContactId)),
         changedBy: row.changedBy
           ? nameOf(await ctx.db.get(row.changedBy))
           : null,
@@ -341,6 +356,7 @@ export const get = query({
       quotes,
       invoices,
       packingSlips: slips
+        .filter(isLive)
         .sort((a, b) => b.shippedAt - a.shippedAt)
         .map((slip) => ({
           _id: slip._id,
@@ -468,6 +484,7 @@ export const create = mutation({
   handler: async (ctx, { token, customerId, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
     const customer = await loadCustomer(ctx, customerId);
+    assertActiveCustomer(customer);
     if (args.managerId) await assertManager(ctx, args.managerId);
     if (args.primaryContactId) {
       await assertContact(ctx, customerId, args.primaryContactId);
@@ -486,22 +503,30 @@ export const create = mutation({
   },
 });
 
+const jobBoxes = {
+  managerId: v.optional(v.union(v.id("adminUsers"), v.null())),
+  primaryContactId: v.optional(v.id("contacts")),
+  ...detailArgs,
+};
+
 /** Edit a job. An absent field is left alone; for the manager and the dates,
  * null clears them. Changing the pinned contact is logged. */
 export const update = mutation({
   args: {
     token: v.string(),
     id: v.id("jobs"),
-    managerId: v.optional(v.union(v.id("adminUsers"), v.null())),
-    primaryContactId: v.optional(v.id("contacts")),
-    ...detailArgs,
+    ...jobBoxes,
+    /** What the boxes sent said before they were changed. */
+    were: v.optional(v.object(jobBoxes)),
   },
-  handler: async (ctx, { token, id, ...args }) => {
+  handler: async (ctx, { token, id, were, ...args }) => {
     const { user } = await requireAccess(ctx, token, "jobs.write");
     // jobs.write says what; the job must also be one the caller can see.
     await requireWidest(ctx, token, JOB_READ, { kind: "job", id });
     const job = await ctx.db.get(id);
     if (!job) throw new Error("That job no longer exists");
+    assertNotArchived(job, "job");
+    assertSeen(keysOf(jobBoxes), job, args, were);
 
     const patch: Partial<Doc<"jobs">> = {};
     if (args.title !== undefined)
@@ -527,8 +552,7 @@ export const update = mutation({
         subjectType: "job",
         customerId: job.customerId,
         jobId: id,
-        fromContactId: job.primaryContactId,
-        toContactId: args.primaryContactId,
+        ...(await changeOf(ctx, job.primaryContactId, args.primaryContactId)),
         changedBy: user._id,
         changedAt: Date.now(),
       });
@@ -544,6 +568,8 @@ export const assign = mutation({
     if (!(await mayMove(ctx, access, userId))) {
       throw new ConvexError("You do not have access to that.");
     }
+    const job = await ctx.db.get(jobId);
+    if (job) assertNotArchived(job, "job");
     if (!onStaff(await ctx.db.get(userId))) {
       throw new ConvexError("Pick someone who is still on staff.");
     }
@@ -580,6 +606,8 @@ export const unassign = mutation({
       throw new ConvexError("You do not have access to that.");
     }
     if (row.to !== undefined) return;
+    const job = await ctx.db.get(row.jobId);
+    if (job) assertNotArchived(job, "job");
     await ctx.db.patch(assignmentId, {
       to: Date.now(),
       unassignedBy: access.user._id,

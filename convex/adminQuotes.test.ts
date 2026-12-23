@@ -570,6 +570,24 @@ describe("adminQuotes — making the shop quote from a request", () => {
     expect(shopQuote?.totals.subtotalCents).toBe(133000);
   });
 
+  test("an estimate's spaces and stray hours make lines that can be changed", async () => {
+    const t = convexTestWithLimiter();
+    const { token, id } = await readyToQuote(t, {
+      estimate: {
+        ...ESTIMATE,
+        line_items: [{ task: " Set post ", crew: 1, hours: 0.00001 }],
+      },
+    });
+    const quoteId = await t.mutation(api.adminQuotes.createQuote, {
+      token,
+      id,
+    });
+    const quote = await t.query(api.shopQuotes.get, { token, id: quoteId });
+    expect(quote?.lineItems).toMatchObject([
+      { description: "Set post", qty: 0 },
+    ]);
+  });
+
   test("a request with no usable estimate still gets a quote, with no lines", async () => {
     const t = convexTestWithLimiter();
     const { token, id } = await readyToQuote(t);

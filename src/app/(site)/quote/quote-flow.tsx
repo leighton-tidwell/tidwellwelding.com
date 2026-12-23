@@ -20,7 +20,7 @@ import {
   Input,
   Select,
 } from "@/components/ds";
-import { PHONE_DISPLAY, PHONE_E164, PHONE_TEL } from "@/lib/business";
+import { EMAIL, PHONE_DISPLAY, PHONE_E164, PHONE_TEL } from "@/lib/business";
 import { getSessionId } from "@/lib/session";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -39,7 +39,9 @@ import {
   rejectCompetitorFile,
   rejectFile,
   uploadAccept,
+  uploadType,
 } from "../../../../convex/uploadRules";
+import { keepAnswers, keptAnswers } from "./answers";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
@@ -63,7 +65,7 @@ type Estimate = {
   questions?: string[];
 };
 
-type JobFields = {
+export type JobFields = {
   type: string;
   material: string;
   desc: string;
@@ -77,11 +79,32 @@ type JobFields = {
   compFile: string;
 };
 
-type ContactFields = {
+export type ContactFields = {
   name: string;
   company: string;
   phone: string;
   email: string;
+};
+
+const NO_JOB: JobFields = {
+  type: "",
+  material: "",
+  desc: "",
+  dims: "",
+  thickness: "",
+  quantity: "",
+  timeline: "",
+  location: "",
+  compQuote: "",
+  photos: [],
+  compFile: "",
+};
+
+const NO_CONTACT: ContactFields = {
+  name: "",
+  company: "",
+  phone: "",
+  email: "",
 };
 
 const STEP_NAMES = ["The job", "Contact", "Estimate & slot", "Done"];
@@ -351,9 +374,12 @@ const fileErrorText: CSSProperties = {
   fontFamily: BODY,
   fontSize: 13,
   color: "#ff6b6b",
+  overflowWrap: "anywhere",
 };
 
 const fileDropText: CSSProperties = {
+  overflowWrap: "anywhere",
+  minWidth: 0,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -487,7 +513,7 @@ const css = `
 .qf-steps { display: flex; gap: 0; margin: 36px 0 0; padding: 0; list-style: none; border: 1px solid rgba(255,255,255,.12); max-width: 820px; }
 .qf-step { flex: 1; padding: 12px 16px; border-right: 1px solid rgba(255,255,255,.08); display: flex; align-items: center; gap: 10px; }
 .qf-grid-main { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 48px; align-items: start; }
-.qf-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.qf-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .qf-pad { padding: 32px; }
 .qf-pad-lg { padding: 40px; }
 .qf-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -503,7 +529,7 @@ const css = `
 @keyframes qf-sweep { from { transform: translateX(-260%); } to { transform: translateX(650%); } }
 @media (prefers-reduced-motion: reduce) { .qf-sweep { animation: none; } }
 @media (max-width: 1023px) {
-  .qf-grid-main { grid-template-columns: 1fr; gap: 28px; }
+  .qf-grid-main { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (max-width: 767px) {
   .qf-hero { padding: 56px 20px 32px; }
@@ -516,11 +542,11 @@ const css = `
   .qf-step:nth-last-child(-n+2) { border-bottom: 0; }
   .qf-pad { padding: 24px 20px; }
   .qf-pad-lg { padding: 28px 20px; }
-  .qf-li-row { grid-template-columns: 1fr 64px 64px; }
-  .qf-slots { grid-template-columns: repeat(2, 1fr); }
+  .qf-li-row { grid-template-columns: minmax(0, 1fr) 64px 64px; }
+  .qf-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
-  .qf-grid-2 { grid-template-columns: 1fr; }
+  .qf-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 `;
 
@@ -531,27 +557,16 @@ export default function QuoteFlow() {
   const convex = useConvex();
 
   const [step, setStep] = useState(1);
-  const [f, setJob] = useState<JobFields>({
-    type: "",
-    material: "",
-    desc: "",
-    dims: "",
-    thickness: "",
-    quantity: "",
-    timeline: "",
-    location: "",
-    compQuote: "",
-    photos: [],
-    compFile: "",
-  });
-  const [c, setContact] = useState<ContactFields>({
-    name: "",
-    company: "",
-    phone: "",
-    email: "",
-  });
-  const [uploads, setUploads] = useState<File[]>([]);
-  const [compUpload, setCompUpload] = useState<File | null>(null);
+  const [f, setJob] = useState<JobFields>(() => keptAnswers()?.job ?? NO_JOB);
+  const [c, setContact] = useState<ContactFields>(
+    () => keptAnswers()?.contact ?? NO_CONTACT,
+  );
+  const [uploads, setUploads] = useState<File[]>(
+    () => keptAnswers()?.uploads ?? [],
+  );
+  const [compUpload, setCompUpload] = useState<File | null>(
+    () => keptAnswers()?.compUpload ?? null,
+  );
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [est, setEst] = useState<Estimate | null>(null);
   const [estBusy, setEstBusy] = useState(false);
@@ -571,6 +586,13 @@ export default function QuoteFlow() {
   const [notUploaded, setNotUploaded] = useState<string[]>([]);
 
   const slots = useMemo(() => makeSlots(), []);
+
+  // Sent, so the next request starts blank.
+  useEffect(() => {
+    keepAnswers(
+      step === 4 ? null : { job: f, contact: c, uploads, compUpload },
+    );
+  }, [step, f, c, uploads, compUpload]);
 
   /**
    * Stable identity, and a no-op when there is nothing to clear: the widget
@@ -806,7 +828,7 @@ export default function QuoteFlow() {
         });
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
+          headers: { "Content-Type": uploadType(file.type) },
           body: file,
         });
         if (!res.ok) throw new Error("upload failed");
@@ -1896,8 +1918,7 @@ export default function QuoteFlow() {
                   color: "rgba(255,255,255,.5)",
                 }}
               >
-                A copy went to eric@tidwellwelding.com. Check your email for the
-                recap.
+                {`A copy went to ${EMAIL}.${c.email.trim() ? " Check your email for the recap." : ""}`}
               </div>
               {notUploaded.length ? (
                 <div
@@ -1920,6 +1941,7 @@ export default function QuoteFlow() {
                       display: "flex",
                       flexDirection: "column",
                       gap: 12,
+                      minWidth: 0,
                     }}
                   >
                     <p
@@ -1929,6 +1951,7 @@ export default function QuoteFlow() {
                         lineHeight: 1.55,
                         color: "rgba(255,255,255,.82)",
                         margin: 0,
+                        overflowWrap: "anywhere",
                       }}
                     >
                       These files did not finish uploading:{" "}

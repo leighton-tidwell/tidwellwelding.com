@@ -2,20 +2,23 @@
 
 import { useEffect } from "react";
 
-/** The usual longest gap between the two clicks of a double click. */
-const GAP_MS = 500;
+/** Long enough for a slow double click, which can take most of a second. */
+const GAP_MS = 1000;
 /** How far a hand drifts between them. */
 const DRIFT_PX = 8;
 
 const buttonAt = (event: MouseEvent) =>
-  event.target instanceof Element ? event.target.closest("button") : null;
+  event.target instanceof Element
+    ? event.target.closest("button, a[href]")
+    : null;
 
 /**
- * Drops the second click of a double click when a different button has slid
- * under the pointer. "Make invoice" opens the invoice, whose "Make packing
+ * Drops the second click of a double click when a different button or link has
+ * slid under the pointer. "Make invoice" opens the invoice, whose "Make packing
  * slip" sits in the same spot, so one double click would press both. Pressing
  * the same button twice is left to that button; `useWork` covers the screens
- * that use it.
+ * that use it. A `harmless` button is let through: it only opens something
+ * or has an Undo, and dropping a quick press on purpose looks broken.
  */
 export function useDoubleClickGuard() {
   useEffect(() => {
@@ -33,6 +36,7 @@ export function useDoubleClickGuard() {
       const label = button.textContent ?? "";
       if (
         last &&
+        !button.hasAttribute("data-harmless") &&
         // React may reuse one element for both, so its words count too.
         (last.button !== button || last.label !== label) &&
         event.timeStamp - last.at < GAP_MS &&

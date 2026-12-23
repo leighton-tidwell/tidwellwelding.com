@@ -1,22 +1,30 @@
 "use client";
 
+import { useConvexConnectionState } from "convex/react";
 import {
   Component,
   createContext,
   type ErrorInfo,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { Button, Icon } from "@/components/ds";
 import { NAME } from "@/lib/business";
+import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
+import { keepFocusInView } from "./focus";
+import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
+import { useTimeSends } from "./unsaved-changes";
+import { useSlow } from "./use-slow";
 
 export { monogram };
 
@@ -35,6 +43,7 @@ const MovedContext = createContext(false);
 export function AdminShell({
   workspace,
   sections,
+  homes,
   current,
   onNavigate,
   onSignOut,
@@ -44,9 +53,11 @@ export function AdminShell({
 }: {
   workspace: string;
   sections: readonly Section[];
+  /** Where each section's item lands. */
+  homes: Partial<Record<SectionId, View>>;
   /** The lit section; none when no section is open to the viewer. */
   current: SectionId | undefined;
-  onNavigate: (id: SectionId) => void;
+  onNavigate: (to: View) => void;
   onSignOut: () => void;
   /** Whether this screen was reached from another one, from useScreens. */
   moved: boolean;
@@ -72,10 +83,12 @@ export function AdminShell({
     if (!menuOpen) return;
     const target =
       nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
-      nav.current?.querySelector<HTMLElement>("button");
+      nav.current?.querySelector<HTMLElement>("a");
     target?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeMenu();
+      // A question over the menu closes first, and gives the focus back to it.
+      if (event.key !== "Escape" || isAsking()) return;
+      closeMenu();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -113,14 +126,16 @@ export function AdminShell({
               <ul className="adm-nav__list">
                 {group.sections.map((section) => {
                   const on = section.id === current;
+                  const home = homes[section.id];
+                  if (!home) return null;
                   return (
                     <li key={section.id}>
-                      <button
-                        type="button"
+                      <ScreenLink
+                        to={home}
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
-                        onClick={() => {
-                          onNavigate(section.id);
+                        onOpen={() => {
+                          onNavigate(home);
                           if (menuOpen) closeMenu();
                         }}
                       >
@@ -130,7 +145,7 @@ export function AdminShell({
                           strokeWidth={1.75}
                         />
                         <span className="adm-nav__label">{section.label}</span>
-                      </button>
+                      </ScreenLink>
                     </li>
                   );
                 })}
@@ -157,11 +172,66 @@ export function AdminShell({
           onClick={closeMenu}
         />
       ) : null}
-      <main className="adm-main" inert={menuOpen}>
+      <main
+        className="adm-main"
+        inert={menuOpen}
+        // A browser leaves a tall box as it is when part of it can be seen, so
+        // on a phone the lines typed first could be behind the bar with the
+        // total.
+        onFocus={(event) => {
+          if (
+            event.target instanceof HTMLTextAreaElement &&
+            window.matchMedia("(max-width: 899.98px)").matches
+          )
+            keepFocusInView();
+        }}
+      >
+        <SlowSave onTime={current === "time"} />
+        <ScreenTitle
+          key={`title ${screenKey}`}
+          name={sections.find(({ id }) => id === current)?.label}
+        />
         <MovedContext value={moved}>
           <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
         </MovedContext>
       </main>
+    </div>
+  );
+}
+
+/** Names the tab after the section until the screen has a heading of its own.
+ * A record still loading would otherwise go by the name of the last screen. */
+function ScreenTitle({ name }: { name: string | undefined }) {
+  const [first] = useState(name);
+  useLayoutEffect(() => {
+    document.title = first ? `${first} | ${NAME}` : NAME;
+  }, [first]);
+  return null;
+}
+
+/** Says that a change is still on its way: with no connection it waits here,
+ * and only here, until there is one. The Time screen has words of its own for a
+ * punch and its location, so those don't count there. */
+function SlowSave({ onTime }: { onTime: boolean }) {
+  const waiting = useConvexConnectionState().inflightMutations;
+  const timeSends = useTimeSends();
+  const slow = useSlow(waiting > (onTime ? timeSends : 0));
+  // Said once that notice goes, until the next change is sent.
+  const [told, setTold] = useState(false);
+  if (slow && !told) setTold(true);
+  if (told && !slow && waiting > 0) setTold(false);
+  // It opens over the top of the page, maybe over the box being typed in.
+  useEffect(() => {
+    if (slow) keepFocusInView();
+  }, [slow]);
+  return (
+    <div className="adm-slow" role="status">
+      {slow ? (
+        <p>Not saved yet. Keep this page open.</p>
+      ) : told ? (
+        // Not "saved": the server may have refused it, and the form says so.
+        <span className="admin-sr-only">Nothing is waiting to send now.</span>
+      ) : null}
     </div>
   );
 }
@@ -199,13 +269,15 @@ export function StatStrip({
  * two columns. */
 export function TitleBlock({
   label,
+  className = "",
   cells,
 }: {
   label: string;
+  className?: string;
   cells: { label: string; value: ReactNode; wide?: boolean; mono?: boolean }[];
 }) {
   return (
-    <dl className="adm-tb" aria-label={label}>
+    <dl className={`adm-tb ${className}`.trim()} aria-label={label}>
       {cells.map((cell) => (
         <div
           key={cell.label}
@@ -217,7 +289,10 @@ export function TitleBlock({
             .filter(Boolean)
             .join(" ")}
         >
-          <dt className="adm-tb__label">{cell.label}</dt>
+          <dt className="adm-tb__label">
+            {/* The # stays with its word when a narrow cell wraps. */}
+            {cell.label.replace(" #", "\u00a0#")}
+          </dt>
           <dd className="adm-tb__value">{cell.value}</dd>
         </div>
       ))}
@@ -257,28 +332,31 @@ export function PageHeader({
 }: {
   title: ReactNode;
   meta?: ReactNode;
-  back?: { label: string; onClick: () => void };
+  back?: { label: string; to: View; onOpen: () => void };
   aside?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const moved = useContext(MovedContext);
+  // As it was when this screen opened. A change within it, such as another week
+  // on the first screen, must not pull the focus up here.
+  const [moved] = useState(useContext(MovedContext));
 
   useEffect(() => {
     if (moved) heading.current?.focus();
   }, [moved]);
 
   // Every render: the title is markup, so its text is only known once drawn.
-  useEffect(() => {
+  // Before Next's announcer, which reads the tab's name out after a Back.
+  useLayoutEffect(() => {
     document.title = `${heading.current?.textContent} | ${NAME}`;
   });
 
   return (
     <div className="adm-head">
       {back ? (
-        <button type="button" className="adm-back" onClick={back.onClick}>
+        <ScreenLink className="adm-back" to={back.to} onOpen={back.onOpen}>
           <Icon name="arrow-left" size={16} strokeWidth={1.75} />
           {back.label}
-        </button>
+        </ScreenLink>
       ) : null}
       <div className="adm-head__row">
         <div className="adm-head__text">
@@ -376,8 +454,8 @@ class ScreenBoundary extends Component<
           title="This screen didn't load"
           onRetry={() => this.setState({ failed: false })}
         >
-          Check the connection, then try again. Signing out and back in clears
-          an expired session.
+          Check the connection, then try again. If you came from a link, part of
+          it may be missing. Signing out and back in clears an expired session.
         </ErrorState>
       );
     }
@@ -388,6 +466,111 @@ class ScreenBoundary extends Component<
 /** "1 invoice", "3 invoices": the count in a page header's meta line. */
 export function countOf(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** An email address that wraps after the "@" and the dots on a narrow screen,
+ * never in the middle of a word. */
+export function Email({ address }: { address: string }) {
+  const parts = address.split(/(?<=[@.])/);
+  return (
+    <span className="adm-email">
+      {parts.map((part, i) => (
+        // The address is one fixed string, so a part never changes place.
+        // biome-ignore lint/suspicious/noArrayIndexKey: parts can repeat and have no other identity
+        <Fragment key={i}>
+          {i > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** The page header's count for a list that can also show what is archived. */
+export function countShown(
+  show: string,
+  live: number,
+  archived: number,
+  noun: string,
+): string {
+  return show === "archived"
+    ? countOf(archived, `archived ${noun}`)
+    : countOf(live, noun);
+}
+
+/** The rows a filter leaves, or, when it leaves none, words that say so. */
+export function Filtered({
+  what,
+  show,
+  onShow,
+  empty,
+  children,
+}: {
+  /** "invoices" */
+  what: string;
+  show: string;
+  onShow: (show: string) => void;
+  empty: boolean;
+  children: ReactNode;
+}) {
+  const title =
+    show === ""
+      ? `No open ${what}`
+      : show === "archived"
+        ? "Nothing archived"
+        : "Nothing with that status";
+  return (
+    // One box, so the empty message adds no space of its own above the list.
+    <div className="adm-filtered">
+      {/* Always there, so a screen reader hears the words arrive. */}
+      <div role="status">{empty ? <EmptyState title={title} /> : null}</div>
+      {empty && show !== "" ? (
+        <button
+          type="button"
+          className="admin-linkish"
+          onClick={() => {
+            onShow("");
+            // This button goes away, so the filter it picked takes the focus.
+            document.querySelector<HTMLElement>(".admin-filter")?.focus();
+          }}
+        >
+          Show all {what}
+        </button>
+      ) : null}
+      {empty ? null : children}
+    </div>
+  );
+}
+
+/** For an address whose record does not exist or is not for them, with the way to its list. */
+export function RecordGone({
+  noun,
+  back,
+}: {
+  /** "packing slip" */
+  noun: string;
+  back: { label: string; to: View; onOpen: () => void };
+}) {
+  return (
+    <>
+      <PageHeader title={`This ${noun} can't be shown`} back={back} />
+      <EmptyState title="What may have happened">
+        The link may be cut short, the {noun} may have been removed, or your
+        account may not be allowed to see it.
+      </EmptyState>
+    </>
+  );
+}
+
+/** Joins what is there with a middle dot. */
+export function Dotted({ parts }: { parts: ReactNode[] }) {
+  return parts.filter(Boolean).map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of particulars, in a fixed order
+    <Fragment key={i}>
+      {i > 0 ? " · " : null}
+      {part}
+    </Fragment>
+  ));
 }
 
 /** A record's status as a mark: a dot and a word. Invoice statuses are a fixed

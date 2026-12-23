@@ -146,7 +146,7 @@ describe("overrideRefusal", () => {
   test("you cannot grant what you do not hold", () => {
     expect(
       overrideRefusal(actor("hr"), "manager", "financials.read", "grant"),
-    ).toContain("do not hold");
+    ).toContain("do not have");
   });
 
   test("you cannot set overrides on a peer or someone above you", () => {

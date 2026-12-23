@@ -22,6 +22,9 @@ const MONEY_CASES = [
 ];
 const UNITS: LineUnit[] = ["hr", "ea", "ft", "lb", "lot"];
 const PARSE_CASES = [
+  "90071992547409.91",
+  "90071992547409.93",
+  "9".repeat(400),
   "175",
   "165.00",
   "$1,987.35",
