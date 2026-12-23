@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
+import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
 
@@ -924,13 +925,21 @@ test.describe("jobs", () => {
     const number = await heading.innerText();
     await page.reload();
     await expect(heading).toHaveText(number, { timeout: 20_000 });
-    // Back still walks the screens opened before the refresh.
+    // Back still walks the screens opened before the refresh. Next.js fetches
+    // the page again for it, slowly here, as it can be on the live site.
+    await page.route("**/admin?*_rsc=*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await route.continue();
+    });
     await page.goBack();
     await expect(heading).toContainText("Gate hinge");
-    // Next.js reads the tab's name out: this screen's, not the one just left.
-    await expect(page.locator("#__next-route-announcer__")).toHaveText(
-      await page.title(),
-    );
+    // Once that is in, Next.js reads the tab's name out: this screen's, not
+    // the one just left. The page's own title must not have replaced it.
+    const tab = `${await heading.textContent()} | ${NAME}`;
+    await expect(page.locator("#__next-route-announcer__")).toHaveText(tab, {
+      timeout: 15_000,
+    });
+    await expect(page).toHaveTitle(tab);
     // From a record, its own section goes back to the list.
     await page.goForward();
     await expect(heading).toHaveText(number);
