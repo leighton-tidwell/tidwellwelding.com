@@ -61,6 +61,12 @@ describe("TikTok tiles on /work", () => {
         "allow-same-origin",
         "allow-scripts",
       ]);
+      expect(frame.getAttribute("allow")).toBe(
+        "encrypted-media; fullscreen; picture-in-picture",
+      );
+      expect(frame.getAttribute("referrerpolicy")).toBe(
+        "strict-origin-when-cross-origin",
+      );
     }
   });
 

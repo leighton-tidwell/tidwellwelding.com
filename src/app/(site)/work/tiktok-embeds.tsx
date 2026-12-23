@@ -101,6 +101,8 @@ export default function TikTokEmbeds() {
       {EMBEDS.map((e) => (
         <div key={e.id} className="tt-plate" style={plateStyle}>
           {mounted ? (
+            // A content security policy added later has to allow this frame:
+            // frame-src https://www.tiktok.com
             <iframe
               src={playerUrl(e.id)}
               title={`${e.title} — TikTok video`}
