@@ -1,0 +1,24 @@
+Checks on b794025, which has main 593ed05 merged in.
+
+$ make lint
+Checked 292 files in 97ms. No fixes applied.
+exit 0
+
+$ make typecheck
+exit 0
+
+$ make test
+ Test Files  72 passed (72)
+      Tests  1345 passed (1345)
+exit 0
+
+$ make fail-first
+fail-first: ok, 3 new tests fail on main and pass here
+exit 0
+
+$ vitest run convex/jobs.test.ts -t "billing a|learns nothing"
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > billing a slip needs the slip's job in the caller's scope 140ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > billing a quote needs the quote's job in the caller's scope 149ms
+ ✓ |convex| convex/jobs.test.ts > creating and editing jobs > someone who may not assign learns nothing about an assignment that is gone 109ms
+ Test Files  1 passed (1)
+      Tests  3 passed | 43 skipped (46)
