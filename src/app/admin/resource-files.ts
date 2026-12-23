@@ -79,7 +79,18 @@ export async function readPick(
     size: picked.size,
     type: known ? type : picked.type,
   });
-  return refusal ? { refusal } : { file: picked };
+  if (refusal) return { refusal };
+  // Any file can be called .vtt, and a player says nothing about a wrong one.
+  if (
+    what === "captions" &&
+    !/^\uFEFF?WEBVTT(\s|$)/.test(await picked.slice(0, 16).text())
+  ) {
+    return {
+      refusal:
+        "That file holds no captions. The first line of a captions file says WEBVTT.",
+    };
+  }
+  return { file: picked };
 }
 
 /** Any picture the browser can read, as a JPG no wider than it is shown on a

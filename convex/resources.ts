@@ -96,9 +96,21 @@ const shown = async (ctx: QueryCtx, resource: Doc<"resources">) => ({
   files: await uploadTimes(ctx, resource),
 });
 
+/** A person's name for whoever shares resources. Two people without a name read
+ * the same, so theirs comes with the email they sign in with, for someone who
+ * may see that on the People screen too. */
+const nameFor = (access: Access, user: Doc<"adminUsers">) =>
+  user.name || !access.permissions.has("users.read")
+    ? shownName(user)
+    : `${shownName(user)} (${user.email})`;
+
 /** Who it is shared with, as words: for people who may change that. It says who
  * can't sign in, so nobody counts on them having seen it. */
-async function sharedWith(ctx: QueryCtx, resource: Doc<"resources">) {
+async function sharedWith(
+  ctx: QueryCtx,
+  access: Access,
+  resource: Doc<"resources">,
+) {
   const people = await Promise.all(resource.people.map((id) => ctx.db.get(id)));
   return {
     roles: resource.roles.map((role) => `${ROLE_LABELS[role]}s`),
@@ -110,21 +122,25 @@ async function sharedWith(ctx: QueryCtx, resource: Doc<"resources">) {
           : roleOf(person) === null
             ? " (no role)"
             : "";
-      return [`${shownName(person)}${why}`];
+      return [`${nameFor(access, person)}${why}`];
     }),
   };
 }
 
 /** Everybody it is shared with by name, also those `people` no longer offers,
  * so the form can show them and take them off. */
-async function listedPeople(ctx: QueryCtx, resource: Doc<"resources">) {
+async function listedPeople(
+  ctx: QueryCtx,
+  access: Access,
+  resource: Doc<"resources">,
+) {
   const users = await Promise.all(resource.people.map((id) => ctx.db.get(id)));
   return users.flatMap((user) =>
     user
       ? [
           {
             id: user._id,
-            name: shownName(user),
+            name: nameFor(access, user),
             role: roleOf(user),
             deactivated: statusOf(user) === "deactivated",
           },
@@ -154,7 +170,9 @@ export const list = query({
       rows: await Promise.all(
         rows.map(async (resource) => ({
           ...(await shown(ctx, resource)),
-          sharedWith: canManage ? await sharedWith(ctx, resource) : null,
+          sharedWith: canManage
+            ? await sharedWith(ctx, access, resource)
+            : null,
         })),
       ),
     };
@@ -177,9 +195,9 @@ export const get = query({
       hasCaptions: resource.captions !== undefined,
       manage: canManage
         ? {
-            sharedWith: await sharedWith(ctx, resource),
+            sharedWith: await sharedWith(ctx, access, resource),
             roles: resource.roles,
-            people: await listedPeople(ctx, resource),
+            people: await listedPeople(ctx, access, resource),
             updatedAt: resource.updatedAt,
           }
         : null,
@@ -192,7 +210,7 @@ export const get = query({
 export const people = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "resources.manage");
+    const access = await requireAccess(ctx, token, "resources.manage");
     const users = await ctx.db.query("adminUsers").collect();
     const rows = await Promise.all(
       users.map(async (user) => {
@@ -200,7 +218,7 @@ export const people = query({
         if (role === null || statusOf(user) === "deactivated") return [];
         const permissions = await permissionsFor(ctx, user, role);
         if (permissions.has("resources.manage")) return [];
-        return [{ id: user._id, name: shownName(user), role }];
+        return [{ id: user._id, name: nameFor(access, user), role }];
       }),
     );
     return rows.flat().sort((a, b) => a.name.localeCompare(b.name, "en-US"));
@@ -266,7 +284,10 @@ export const fileFor = internalQuery({
     if (!storageId) return null;
     const what = part === "file" ? fileOf(resource.kind) : part;
     if (!what) return null;
+    const stored = await ctx.db.system.get(storageId);
+    if (!stored) return null;
     return {
+      size: stored.size,
       url: await ctx.storage.getUrl(storageId),
       type: RESOURCE_FILES[what].type,
       name: resource.name,

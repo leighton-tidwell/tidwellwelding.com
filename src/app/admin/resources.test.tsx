@@ -13,12 +13,14 @@ import { ConvexError } from "convex/values";
 import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { Questions } from "./ask";
 import {
   EditResource,
   NewResource,
   ResourceList,
   ResourcePage,
 } from "./resources";
+import { leaveSafely } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
@@ -277,11 +279,46 @@ describe("adding", () => {
     expect(uploads.sent).toEqual([]);
     expect(h.sent).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: "Remove this file" }));
+    await user.click(
+      screen.getByRole("button", { name: "Don't use this file" }),
+    );
     expect(captions).toHaveFocus();
     expect(captions).toHaveAccessibleDescription(/^Add captions if/);
     await user.type(screen.getByLabelText(/^Name/), "{Enter}");
     await vi.waitFor(() => expect(uploads.sent).toEqual(["video/mp4"]));
+  });
+
+  test("a file called .vtt that holds no captions is refused", async () => {
+    const { user } = await start();
+    await fillVideo(user);
+    const captions = screen.getByLabelText(/^Captions file/);
+    await user.upload(captions, new File(["1\n00:00 --> 00:01"], "a.vtt"));
+    await vi.waitFor(() =>
+      expect(captions).toHaveAccessibleDescription(
+        /^Not uploaded\. That file holds no captions\./,
+      ),
+    );
+    await user.upload(captions, new File(["\uFEFFWEBVTT\n\n"], "a.vtt"));
+    await vi.waitFor(() =>
+      expect(captions).toHaveAccessibleDescription(/^Add captions if/),
+    );
+  });
+
+  test("leaving while a file is on its way asks first", async () => {
+    const { user, add } = await start();
+    render(<Questions />);
+    await fillVideo(user);
+    uploads.status = null;
+    await user.click(add);
+    await screen.findByRole("button", { name: "Cancel upload" });
+    const leave = vi.fn();
+    act(() => leaveSafely(leave));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      /still uploading/,
+    );
+    expect(leave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Leave anyway" }));
+    expect(leave).toHaveBeenCalledTimes(1);
   });
 
   test("every box is locked while files are on their way, and Cancel opens them", async () => {

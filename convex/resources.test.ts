@@ -175,6 +175,20 @@ test("someone deactivated is not offered, but is still shown where they are list
   ]);
 });
 
+test("people without a name are told apart by their sign-in email", async () => {
+  const id = await link({ people: [worker.id] });
+  const user = await t.run(async (ctx) => {
+    await ctx.db.patch(worker.id, { name: undefined });
+    return await ctx.db.get(worker.id);
+  });
+  const name = `Unnamed employee (${user?.email})`;
+  const offered = await t.query(api.resources.people, { token: hr.token });
+  expect(offered.map((one) => one.name)).toContain(name);
+  const page = await t.query(api.resources.get, { token: hr.token, id });
+  expect(page?.manage?.people[0]?.name).toBe(name);
+  expect(page?.manage?.sharedWith.people).toEqual([name]);
+});
+
 test("nobody can use the public quote form on the files of a resource", async () => {
   const { id, file, captions } = await video({ roles: ["employee"] });
   const page = await t.query(api.resources.get, { token: worker.token, id });
@@ -405,25 +419,36 @@ test("a file opens only for someone who can see its resource", async () => {
   for (const path of [`${id}/file`, "nonsense/file"]) {
     expect((await open(manager, path)).status).toBe(404);
   }
-  expect((await open(worker, `${id}/cover`)).status).toBe(404);
+  for (const path of [`${id}/cover`, `${id}/file/more`]) {
+    expect((await open(worker, path)).status).toBe(404);
+  }
   expect((await t.fetch(`/resources/${id}/file?pass=guess`)).status).toBe(404);
   expect((await t.fetch(`/resources/${id}/file`)).status).toBe(404);
   expect(asked).toHaveLength(1);
 });
 
 test("a player that asks past the end of a video is told so", async () => {
-  vi.stubGlobal(
-    "fetch",
-    async () =>
-      new Response(null, {
-        status: 416,
-        headers: { "Content-Range": "bytes */9" },
-      }),
-  );
+  // Storage answers this with an error of its own.
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
   const { id } = await video({ roles: ["employee"] });
   const answer = await open(worker, `${id}/file`, { Range: "bytes=50-" });
   expect(answer.status).toBe(416);
   expect(answer.headers.get("Content-Range")).toBe("bytes */9");
+});
+
+test("a piece that storage can't give is answered with the whole file", async () => {
+  const asked: (string | null)[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    asked.push(new Headers(init.headers).get("Range"));
+    return new Response("the video");
+  });
+  const { id } = await video({ roles: ["employee"] });
+  for (const Range of ["bytes=-4", "bytes=0-1,4-5", "bytes=5-2"]) {
+    const answer = await open(worker, `${id}/file`, { Range });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe("the video");
+  }
+  expect(asked).toEqual([null, null, null]);
 });
 
 test("an open page keeps the same address working past the hour", async () => {

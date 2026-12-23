@@ -27,23 +27,16 @@ http.route({
   method: "GET",
   handler: httpAction(async (ctx, request) => {
     const { pathname, searchParams } = new URL(request.url);
-    const [, , id = "", last] = pathname.split("/");
+    const [, , id = "", last, ...more] = pathname.split("/");
     const part = PARTS.find((name) => name === last);
     const pass = searchParams.get("pass");
-    if (!part || !pass) return notFound();
+    if (!part || !pass || more.length > 0) return notFound();
     const found = await ctx.runQuery(internal.resources.fileFor, {
       pass,
       id,
       part,
     });
     if (!found?.url) return notFound();
-
-    // A phone asks for a video in pieces.
-    const range = request.headers.get("Range");
-    const file = await fetch(found.url, {
-      headers: range ? { Range: range } : {},
-    });
-    if (!file.ok && file.status !== 416) return notFound();
 
     const headers = new Headers({
       "Content-Type": found.type,
@@ -55,6 +48,21 @@ http.route({
       // pass is what guards the file, not where the request comes from.
       "Access-Control-Allow-Origin": "*",
     });
+
+    // A phone asks for a video in pieces. Storage answers some of the other
+    // ways to ask with an error, so those get the whole file, which is allowed.
+    const range = request.headers.get("Range") ?? "";
+    const piece = /^bytes=(\d+)-(\d*)$/.exec(range);
+    const start = Number(piece?.[1]);
+    if (start >= found.size) {
+      headers.set("Content-Range", `bytes */${found.size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    const inOrder = piece && (!piece[2] || Number(piece[2]) >= start);
+    const file = await fetch(found.url, {
+      headers: inOrder ? { Range: range } : {},
+    });
+    if (!file.ok) return notFound();
     for (const name of ["Accept-Ranges", "Content-Length", "Content-Range"]) {
       const value = file.headers.get(name);
       if (value) headers.set(name, value);

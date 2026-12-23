@@ -25,6 +25,7 @@ import { useWork } from "./use-work";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -471,4 +472,37 @@ test("leaving during a save of typing already undone says it is still being sent
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
     /still being sent/,
   );
+});
+
+test("the address follows a search once the typing pauses, and Back finds it", () => {
+  vi.useFakeTimers();
+  window.history.replaceState(null, "", "/admin?view=resources");
+  const { result } = renderHook(() => useScreens("me"));
+  const written = vi.spyOn(window.history, "replaceState");
+  const type = (q: string) =>
+    act(() =>
+      result.current.settle({ name: "resources", q }, { typing: true }),
+    );
+  // More than Safari allows in ten seconds.
+  for (let i = 1; i <= 150; i++) type("x".repeat((i % 9) + 1));
+  type("clock in");
+  expect(result.current.view).toEqual({ name: "resources", q: "clock in" });
+  expect(written).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(300));
+  expect(written).toHaveBeenCalledTimes(1);
+  expect(viewIn(window.location.search)).toEqual(result.current.view);
+
+  // Opening one before the pause still leaves the last search to go Back to.
+  type("clock out");
+  const pushed = vi.spyOn(window.history, "pushState");
+  pushed.mockImplementationOnce(() => {
+    expect(viewIn(window.location.search)).toEqual({
+      name: "resources",
+      q: "clock out",
+    });
+  });
+  act(() => result.current.go({ name: "newResource" }));
+  expect(pushed).toHaveBeenCalledTimes(1);
+  act(() => vi.advanceTimersByTime(300));
+  expect(written).toHaveBeenCalledTimes(2);
 });

@@ -445,7 +445,7 @@ export function ResourceForm({
               "captions",
               "captions",
               resource?.hasCaptions ? "Replace the captions" : "Captions file",
-              "Add captions if anyone speaks in the video. The words that are said, in a file that ends in .vtt.",
+              "Add captions if anyone speaks in the video. Choose a file of the spoken words that ends in .vtt.",
             )}
             {resource?.hasCaptions && !picks.captions ? (
               <Checkbox
@@ -669,7 +669,7 @@ function FilePicker({
               input.current.focus();
             }}
           >
-            Remove this file
+            Don't use this file
           </Button>
         </div>
       ) : null}

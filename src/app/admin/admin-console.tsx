@@ -490,7 +490,9 @@ function Screens({
         <ResourceList
           token={token}
           search={view.q ?? ""}
-          onSearch={(q) => settle({ name: "resources", q: q || undefined })}
+          onSearch={(q) =>
+            settle({ name: "resources", q: q || undefined }, { typing: true })
+          }
           onOpen={openResource}
           onAdd={() => go({ name: "newResource" })}
         />

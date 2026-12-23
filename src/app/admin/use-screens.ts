@@ -17,6 +17,10 @@ import { hasUnsaved, leaveSafely } from "./unsaved-changes";
  * the first, so it can tell how far a Back or Forward went. */
 type Entry = { adminViewer?: string; adminAt?: number };
 
+/** Safari refuses more than 100 address changes in ten seconds, which fast
+ * typing or a held Backspace makes. */
+const TYPING_MS = 300;
+
 /** An entry without a count is the page from before the console was opened. */
 const placeOf = (state: Entry | null) => state?.adminAt ?? -1;
 
@@ -69,6 +73,24 @@ export function useScreens(viewer: string) {
    * open, the browser may be at another one. */
   const place = useRef(0);
 
+  /** A write of the address that waits for a pause in the typing. */
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  /** Puts the screen on show in its own entry. */
+  const write = useCallback(() => {
+    clearTimeout(waiting.current);
+    waiting.current = undefined;
+    // While Back is being asked about, the browser is at another entry.
+    if (!shown.current || placeOf(window.history.state) !== place.current) {
+      return;
+    }
+    window.history.replaceState(
+      { ...window.history.state, adminViewer: viewer },
+      "",
+      hrefOf(shown.current),
+    );
+  }, [viewer]);
+
   useEffect(() => {
     const state: Entry | null = window.history.state;
     const at = state?.adminAt ?? 0;
@@ -80,6 +102,7 @@ export function useScreens(viewer: string) {
       shown.current ? hrefOf(shown.current) : undefined,
     );
     place.current = at;
+    return () => clearTimeout(waiting.current);
   }, [viewer]);
 
   const show = useCallback((next: View | null, at: number) => {
@@ -93,6 +116,7 @@ export function useScreens(viewer: string) {
       if (visit !== visitNow.current) return;
       if (sameScreen(shown.current, next)) return;
       leaveSafely(() => {
+        if (waiting.current !== undefined) write();
         const at = place.current + 1;
         // Next's router adds its own state to this entry, which is what stops
         // it from reloading the page on Back.
@@ -104,25 +128,24 @@ export function useScreens(viewer: string) {
         show(next, at);
       });
     },
-    [show, viewer, visit],
+    [show, viewer, visit, write],
   );
 
   /** Corrects this entry without adding one: another filter on the same list,
-   * or the screen that opened by itself. Nothing on screen is left by it. */
+   * or the screen that opened by itself. Nothing on screen is left by it. With
+   * `typing`, the address follows once they pause. */
   const settle = useCallback(
-    (next: View) => {
-      // While Back is being asked about, the browser is at another entry.
-      if (placeOf(window.history.state) === place.current) {
-        window.history.replaceState(
-          { ...window.history.state, adminViewer: viewer },
-          "",
-          hrefOf(next),
-        );
-      }
+    (next: View, { typing = false } = {}) => {
       shown.current = next;
       setScreen((now) => ({ ...now, view: next }));
+      if (typing) {
+        clearTimeout(waiting.current);
+        waiting.current = setTimeout(write, TYPING_MS);
+      } else {
+        write();
+      }
     },
-    [viewer],
+    [write],
   );
 
   useEffect(() => {

@@ -85,7 +85,9 @@ The structure:
   exist, or that the account can't read, shows "can't be shown" with a way back to
   its list (`RecordGone`). The two look the same on purpose.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
-  list by topic, with a search once there are six. One form adds and edits. Its
+  list by topic, with a search once there are six, or when the address already
+  holds one. While somebody types in it, the address waits for a pause: Safari
+  refuses more than 100 changes in ten seconds. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
   is locked meanwhile, since what is typed then would not be saved, and leaving
@@ -94,7 +96,8 @@ The structure:
   connection. People it is shared with who are not offered any more, such as
   somebody deactivated, stay in the form with the reason and can be taken off. A cover
   is made into a JPG no wider than 1280px in the browser, which also drops where
-  a photo was taken. Deleting is the only question that asks for typing.
+  a photo was taken. A captions file has to start with `WEBVTT`; only the
+  browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
   customer and contact forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking

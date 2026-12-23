@@ -289,9 +289,13 @@ export function ResourcePage({
                 ...page.manage.sharedWith.people,
               ].join(", ") || "Only people who can manage resources"}
             </p>
-            <p className="admin-note">
-              Anyone who can manage resources can always see every resource.
-            </p>
+            {page.manage.sharedWith.roles.length +
+              page.manage.sharedWith.people.length >
+            0 ? (
+              <p className="admin-note">
+                Anyone who can manage resources can always see every resource.
+              </p>
+            ) : null}
           </section>
         ) : null}
         {page.manage ? (
