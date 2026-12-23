@@ -1,0 +1,22 @@
+Checks on the branch with main (593ed05) merged in. Local stack, made-up data.
+
+make lint         293 files checked, no issues
+make typecheck    passes
+make test         73 files, 1345 tests passed
+make fail-first   ok, 3 new tests fail on main and pass here
+
+Time clock location (new browser test, tests/e2e/admin.spec.ts)
+  geolocation=(self), as shipped            passed: the owner sees the map link for the punch
+  geolocation=(), changed on purpose        failed: no map link
+
+What the pages allow with the headers on (Chromium, next dev)
+  /work             geolocation, autoplay, fullscreen, encrypted-media, picture-in-picture: allowed
+                    camera, microphone: blocked
+  TikTok player frame, added to /work by hand with allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                    page loads; autoplay, fullscreen, encrypted-media, picture-in-picture: allowed
+  Google map on /contact    frame loads
+  Resource video    plays (time moves, 1080 wide, no error)
+  Resource PDF      opens in a new tab from the Convex address: 200, application/pdf. It is not in a frame.
+
+Not shown: a TikTok video playing. In this automated browser TikTok answers with its
+"Watch this video on TikTok" card, and does the same with all four headers removed.

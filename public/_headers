@@ -1,0 +1,11 @@
+# Cloudflare serves files in this folder and the built /_next/static files
+# straight from its asset store, without running the Worker, so the headers in
+# next.config.ts never reach them. This file gives those files the same
+# baseline set. Keep the two lists identical: src/lib/security-headers.test.ts
+# fails when they drift.
+# https://developers.cloudflare.com/workers/static-assets/headers/
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(self)
