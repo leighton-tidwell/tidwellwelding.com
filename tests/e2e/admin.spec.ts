@@ -73,10 +73,14 @@ async function signIn(page: Page) {
 }
 
 /** A second person with their own password, set in a tab that then closes. */
-async function addStaff(context: BrowserContext, role: "manager" | "hr") {
+async function addStaff(
+  context: BrowserContext,
+  role: "manager" | "hr",
+  name?: string,
+) {
   const email = `e2e-${role}-${Date.now()}@tidwellwelding.test`;
   const password = `${credentials().password}-${role}`;
-  const userId = convexRun("auth:createAdminUser", { email, role });
+  const userId = convexRun("auth:createAdminUser", { email, role, name });
   const token = convexRun("auth:issueSetupToken", { userId });
   const setup = await context.newPage();
   await setup.goto(`/admin/set-password?token=${token}`);
@@ -1239,6 +1243,44 @@ test.describe("resources", () => {
 });
 
 test.describe("time clock", () => {
+  // The site's Permissions-Policy header names geolocation. If it ever stopped
+  // allowing this origin, punches would still work but lose their place.
+  test("a clock in keeps its location under the site's security headers", async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const worker = uniqueName("Located");
+    const { email, password } = await addStaff(context, "manager", worker);
+    const phone = await browser.newContext({
+      permissions: ["geolocation"],
+      geolocation: { latitude: 32.5, longitude: -97.5, accuracy: 12 },
+    });
+    const theirs = await phone.newPage();
+    const response = await theirs.goto(ADMIN_URL);
+    expect(response?.headers()).toMatchObject({
+      "permissions-policy": expect.stringContaining("geolocation=(self)"),
+      "x-frame-options": "SAMEORIGIN",
+    });
+    await theirs.getByLabel("Email").fill(email);
+    await theirs.getByLabel("Password").fill(password);
+    await theirs.getByRole("button", { name: "Sign in" }).click();
+    await theirs.getByRole("link", { name: "Time", exact: true }).click();
+    await theirs.getByRole("button", { name: "Clock in", exact: true }).click();
+    await expect(theirs.getByText(/^Clocked in since/)).toBeVisible();
+
+    // Nobody sees their own punches on the timesheets, so the owner looks.
+    await signIn(page);
+    await page.getByRole("link", { name: "Time", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(worker) }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Week detail" })
+        .getByRole("link", { name: /^Map \(±12 m\), clock in/ }),
+    ).toHaveAttribute("href", /q=32\.50000,-97\.50000$/, { timeout: 15_000 });
+    await phone.close();
+  });
+
   test("hours are added, billed to a job and removed, each with a reason", async ({
     page,
   }) => {

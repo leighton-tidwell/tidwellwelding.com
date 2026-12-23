@@ -26,8 +26,8 @@ function headersFileRule(text: string, pattern: string) {
   return sent;
 }
 
-// The headers live only in next.config.ts, so nothing else would notice if a
-// refactor dropped them. This pins the baseline set on every path.
+// Pages get their headers only from next.config.ts, and nothing on screen would
+// change if a refactor dropped them. This pins the baseline set on every path.
 describe("next.config security headers", () => {
   it("sends the baseline headers on every path", async () => {
     const rules = await nextConfig.headers?.();
