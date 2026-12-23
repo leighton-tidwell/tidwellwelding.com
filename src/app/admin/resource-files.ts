@@ -1,42 +1,48 @@
 "use client";
 
-import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   fileRefusal,
+  PART_BYTES,
   RESOURCE_FILES,
   type ResourceFile,
 } from "../../../convex/lib/resources";
 
-/** Well inside the half hour in which the server makes the pass last longer
- * and keeps it the same, so a video that is playing keeps its address. */
-const RENEW_MS = 20 * 60 * 1000;
+/** Well inside the 15 minutes for which the server lets this tab open files. */
+const RENEW_MS = 5 * 60 * 1000;
 
-/** Addresses of resource files for this sign-in: null until the pass is there.
- * `failed` is whether the server could not be asked for one. */
+const SESSION = "/admin/resources/session";
+
+const asSignedIn = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** Addresses of resource files, which work in this browser while the person is
+ * signed in: undefined until the server knows who that is. `failed` is whether
+ * it could not be told. `renewals` counts how often it was: what did not load
+ * before the last one may load now. */
 export function useResourceFiles(token: string) {
-  const open = useMutation(api.resources.openFiles);
-  const [files, setFiles] = useState<{ site: string; pass: string }>();
+  const [renewals, setRenewals] = useState(0);
+  const [tab, setTab] = useState<string>();
   const [failed, setFailed] = useState(false);
 
   const renew = useCallback(async () => {
-    try {
-      const next = await open({ token });
-      setFiles((now) =>
-        now?.pass === next.pass && now.site === next.site ? now : next,
-      );
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [open, token]);
+    const answer = await fetch(SESSION, {
+      method: "POST",
+      headers: asSignedIn(token),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null);
+    setFailed(!answer);
+    if (!answer) return;
+    setTab(answer.tab);
+    setRenewals((now) => now + 1);
+  }, [token]);
 
   useEffect(() => {
     void renew();
     const timer = setInterval(renew, RENEW_MS);
-    // A sleeping laptop runs no timers, and its pass may have ended.
+    // A sleeping laptop runs no timers, and its time may be over.
     const onShow = () => {
       if (document.visibilityState === "visible") void renew();
     };
@@ -47,18 +53,28 @@ export function useResourceFiles(token: string) {
     };
   }, [renew]);
 
-  /** `version` is the `files` of the resource: a browser may keep what it got
-   * from an address, and a replaced file must not come from there. */
+  /** `version` is the `files` of the resource, so that a replaced file has
+   * another address and the page loads it. `tab` is which sign-in to open it
+   * with, since another tab can have another one. */
   const addressOf = (
     id: string,
     part: "file" | "captions" | "cover",
     version: string,
   ) =>
-    files
-      ? `${files.site}/resources/${id}/${part}?pass=${files.pass}&v=${encodeURIComponent(version)}`
+    tab
+      ? `/admin/resources/${id}/${part}?${new URLSearchParams({ v: version, tab })}`
       : undefined;
-  return { addressOf, failed, renew };
+  return { addressOf, failed, renew, renewals };
 }
+
+/** Signing out: this sign-in opens no more files in this browser. If the server
+ * can't be told, that ends by itself within 15 minutes. */
+export const forgetFiles = (token: string) =>
+  fetch(SESSION, {
+    method: "DELETE",
+    headers: asSignedIn(token),
+    keepalive: true,
+  }).catch(() => {});
 
 /** A picked file as it will be sent, or why it can't be. */
 export async function readPick(
@@ -138,19 +154,65 @@ export function secondsOf(file: Blob): Promise<number | undefined> {
   });
 }
 
-const dropped = (what: ResourceFile) =>
-  what === "video"
-    ? "Not uploaded. The connection dropped or was too slow. A big video needs a fast connection or a smaller file. Your other details are still here."
-    : "Not uploaded. The connection dropped. Your other details are still here.";
+const DROPPED =
+  "Not uploaded. The connection dropped. Your other details are still here.";
+const REFUSED =
+  "Not uploaded. The site didn't accept the file. Your other details are still here.";
 
-/** Sends a file to where `uploadUrl` says and gives back its id. Not `fetch`,
- * which can't tell how much has been sent. */
-export function sendFile(
-  url: string,
+type Sending = {
+  token: string;
+  signal: AbortSignal;
+  onSent: (bytes: number) => void;
+};
+
+/** Sends a file to the place `startUpload` made for it. */
+export async function sendFile(
+  id: Id<"looseFiles">,
   file: Blob,
-  what: ResourceFile,
-  { signal, onSent }: { signal: AbortSignal; onSent: (bytes: number) => void },
-): Promise<string> {
+  { token, signal, onSent }: Sending,
+) {
+  const address = `/admin/resources/upload/${id}`;
+  const quiet = { token, signal, onSent: () => {} };
+  const { uploadId } = await ask("POST", address, null, quiet);
+  const query = new URLSearchParams({ uploadId: String(uploadId) });
+  const etags: unknown[] = [];
+  // Else the parts that did arrive stay in the bucket for a week.
+  const giveUp = () =>
+    void fetch(`${address}?${query}`, {
+      method: "DELETE",
+      headers: asSignedIn(token),
+      keepalive: true,
+    }).catch(() => {});
+  // Closing or reloading the page ends the upload without an error to catch.
+  window.addEventListener("pagehide", giveUp);
+  try {
+    for (let from = 0; from < file.size; from += PART_BYTES) {
+      const part = file.slice(from, from + PART_BYTES);
+      const { etag } = await ask(
+        "PUT",
+        `${address}?${query}&part=${etags.length + 1}`,
+        part,
+        { token, signal, onSent: (bytes) => onSent(from + bytes) },
+      );
+      etags.push(etag);
+    }
+    await ask("PATCH", address, JSON.stringify({ uploadId, etags }), quiet);
+  } catch (error) {
+    giveUp();
+    throw error;
+  } finally {
+    window.removeEventListener("pagehide", giveUp);
+  }
+}
+
+/** One request, and the JSON it is answered with. Not `fetch`, which can't tell
+ * how much has been sent. */
+function ask(
+  method: "POST" | "PUT" | "PATCH",
+  address: string,
+  body: Blob | string | null,
+  { token, signal, onSent }: Sending,
+): Promise<Record<string, unknown>> {
   return new Promise((done, fail) => {
     const request = new XMLHttpRequest();
     const cancel = () => request.abort();
@@ -158,26 +220,25 @@ export function sendFile(
       signal.removeEventListener("abort", cancel);
       fail(new ConvexError(why));
     };
-    request.open("POST", url);
-    request.setRequestHeader("Content-Type", RESOURCE_FILES[what].type);
+    request.open(method, address);
+    request.setRequestHeader("Authorization", `Bearer ${token}`);
     request.responseType = "json";
     request.upload.onprogress = ({ loaded }) => onSent(loaded);
-    request.onerror = wrong(dropped(what));
+    request.onerror = wrong(DROPPED);
     request.onabort = wrong("Upload cancelled. Nothing was saved.");
     request.onload = () => {
-      const id: unknown = request.response?.storageId;
-      if (request.status !== 200 || typeof id !== "string") {
-        wrong(dropped(what))();
+      if (request.status !== 200) {
+        wrong(request.status < 500 ? REFUSED : DROPPED)();
         return;
       }
       signal.removeEventListener("abort", cancel);
-      done(id);
+      done(request.response);
     };
     if (signal.aborted) {
       wrong("Upload cancelled. Nothing was saved.")();
       return;
     }
     signal.addEventListener("abort", cancel);
-    request.send(file);
+    request.send(body);
   });
 }

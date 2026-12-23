@@ -188,11 +188,12 @@ const KIND_ICONS = {
 } as const;
 
 function Cover({ row, files }: { row: Row; files: Files }) {
-  // Which address failed: a new pass gives a new one, and that may load.
+  // What failed, and when: another picture may load, and so may this one after
+  // the next renewal.
   const [broken, setBroken] = useState<string>();
   const address = files.addressOf(row.id, "cover", row.files);
-  const isBroken = address !== undefined && address === broken;
-  if (!row.hasCover || isBroken || files.failed) {
+  const now = `${files.renewals} ${address}`;
+  if (!row.hasCover || broken === now || (files.failed && !address)) {
     return (
       <span className="adm-resource__icon" aria-hidden="true">
         <Icon name={KIND_ICONS[row.kind]} />
@@ -207,7 +208,7 @@ function Cover({ row, files }: { row: Row; files: Files }) {
           alt=""
           width={160}
           height={90}
-          onError={() => setBroken(address)}
+          onError={() => setBroken(now)}
         />
       ) : null}
     </span>
@@ -372,17 +373,18 @@ function useRetry(files: Files, problem: string) {
 }
 
 function Pdf({ resource, files }: { resource: Resource; files: Files }) {
-  const { box, retry, advice } = useRetry(files, String(files.failed));
+  const address = files.addressOf(resource.id, "file", resource.files);
+  // One failed renewal doesn't stop an address that still works.
+  const failed = files.failed && !address;
+  const { box, retry, advice } = useRetry(files, String(failed));
   return (
     <div ref={box}>
-      {files.failed ? (
+      {failed ? (
         <ErrorState title="This PDF didn't load" onRetry={() => void retry()}>
           {advice}
         </ErrorState>
       ) : (
-        <OpenButton href={files.addressOf(resource.id, "file", resource.files)}>
-          Open PDF
-        </OpenButton>
+        <OpenButton href={address}>Open PDF</OpenButton>
       )}
     </div>
   );
@@ -392,6 +394,8 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
   const [broken, setBroken] = useState(false);
   const [noCaptions, setNoCaptions] = useState(false);
   const [captionTries, setCaptionTries] = useState(0);
+  // Where it stopped, so that "Try again" goes on from there.
+  const stoppedAt = useRef(0);
   const address = (part: "file" | "captions" | "cover") =>
     files.addressOf(resource.id, part, resource.files);
   const source = address("file");
@@ -438,12 +442,20 @@ function Video({ resource, files }: { resource: Resource; files: Files }) {
             tabIndex={0}
             playsInline
             preload="metadata"
-            // The captions come from another address, and load only with this.
-            crossOrigin="anonymous"
             aria-label={resource.name}
             src={source}
             poster={resource.hasCover ? address("cover") : undefined}
-            onError={() => setBroken(true)}
+            onLoadedMetadata={({ currentTarget }) => {
+              if (stoppedAt.current) {
+                currentTarget.currentTime = stoppedAt.current;
+              }
+            }}
+            onError={({ currentTarget }) => {
+              // Zero when this try failed before it began.
+              stoppedAt.current =
+                currentTarget.currentTime || stoppedAt.current;
+              setBroken(true);
+            }}
           >
             {resource.hasCaptions ? (
               <track

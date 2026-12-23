@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { forgetFiles } from "./resource-files";
 
 const STORAGE_KEY = "tsws_admin_session";
 
@@ -61,11 +62,13 @@ export function useAdminSession() {
   }, []);
 
   const signOut = useCallback(() => {
+    const ended = read();
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // Nothing to do — the emit below still re-reads and clears the UI.
     }
+    if (ended) void forgetFiles(ended);
     emit();
   }, []);
 

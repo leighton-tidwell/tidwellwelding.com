@@ -30,6 +30,7 @@ import {
 } from "./resources";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
+import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
@@ -38,6 +39,7 @@ import "./tokens.css";
 import "./admin.css";
 
 export default function AdminConsole() {
+  useKeepTabName();
   const { token, ready, signIn, signOut } = useAdminSession();
   const logout = useMutation(api.auth.logout);
   // Whether the console was on screen before the sign-in form.
@@ -102,7 +104,7 @@ function LoginScreen({
 
   // After Sign out the tab would still name the last record that was open.
   useEffect(() => {
-    document.title = `Admin | ${NAME}`;
+    nameTab("Admin");
   }, []);
 
   const submit = async () => {

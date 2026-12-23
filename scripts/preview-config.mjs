@@ -13,6 +13,9 @@
 //     disallows *.workers.dev regardless).
 //   • WORKER_SELF_REFERENCE is repointed at the preview Worker so it doesn't
 //     call back into production.
+//   • Buckets are swapped for the one that all previews share, so a preview can
+//     neither read nor delete the crew's real videos. A bucket without a preview
+//     one stops the build: add it to PREVIEW_BUCKETS.
 //   • ADMIN_ACCESS_KEY gates /admin here exactly as it does in production. It
 //     comes from the PREVIEW_ADMIN_KEY secret, the same for every preview, so a
 //     person can bookmark it. It is required: no key, no preview.
@@ -49,6 +52,18 @@ if (Array.isArray(config.services)) {
     s.binding === "WORKER_SELF_REFERENCE" ? { ...s, service: name } : s,
   );
 }
+
+const PREVIEW_BUCKETS = { "tidwell-resources": "tidwell-resources-preview" };
+config.r2_buckets = (config.r2_buckets ?? []).map((bucket) => {
+  const preview = PREVIEW_BUCKETS[bucket.bucket_name];
+  if (!preview) {
+    console.error(
+      `[preview-config] no preview bucket for ${bucket.bucket_name}`,
+    );
+    process.exit(1);
+  }
+  return { ...bucket, bucket_name: preview };
+});
 
 config.vars = {
   ...(config.vars ?? {}),

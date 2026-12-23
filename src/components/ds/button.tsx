@@ -6,7 +6,8 @@ export type ButtonProps = {
   size?: "sm" | "md" | "lg";
   block?: boolean;
   disabled?: boolean;
-  /** Renders <Link> for internal paths, <a> for tel:/mailto:/external. */
+  /** Renders <Link> for internal paths, <a> for tel:/mailto:/external and for
+   * anything with a `target`, which leaves the page as it is. */
   href?: string;
   type?: "button" | "submit" | "reset";
   iconLeft?: ReactNode;
@@ -74,7 +75,7 @@ export default function Button({
 
   if (href && !disabled) {
     const isInternal = href.startsWith("/") || href.startsWith("#");
-    if (isInternal) {
+    if (isInternal && !target) {
       return (
         <Link
           href={href}

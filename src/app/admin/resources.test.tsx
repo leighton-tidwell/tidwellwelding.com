@@ -14,6 +14,7 @@ import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
+import { sendFile } from "./resource-files";
 import {
   EditResource,
   NewResource,
@@ -26,8 +27,8 @@ const h = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   sent: [] as { name: string; args: Record<string, unknown> }[],
   failure: null as Error | null,
-  pass: "p1",
-  passes: 0,
+  /** What each upload is, in the order they were begun. */
+  started: [] as string[],
   /** Saves that never answer. */
   hold: false,
 }));
@@ -39,11 +40,10 @@ vi.mock("convex/react", () => ({
     // The same function on every render, as Convex gives.
     return useCallback(
       async (args: Record<string, unknown>) => {
-        if (name === "resources:openFiles") {
-          h.passes++;
-          return { site: "https://files.test", pass: h.pass };
+        if (name === "resources:startUpload") {
+          h.started.push(String(args.what));
+          return `file${h.started.length}`;
         }
-        if (name === "resources:uploadUrl") return "https://upload.test";
         h.sent.push({ name, args });
         if (h.hold) return new Promise(() => {});
         if (h.failure) throw h.failure;
@@ -54,37 +54,59 @@ vi.mock("convex/react", () => ({
   },
 }));
 
-/** The browser's upload, which answers in the way `status` says, or not at all
- * when it is null. */
+/** The site's server, which answers an upload in the way `status` says, or not
+ * at all when it is null. */
 const uploads = {
   status: 200 as number | null,
   sent: [] as string[],
+  parts: [] as { address: string; size: number; sender: string }[],
+  /** The parts that were put together, by what the server called them. */
+  joined: [] as string[],
   aborted: 0,
 };
 class FakeUpload {
-  upload = { onprogress: null };
+  upload = { onprogress: (_: { loaded: number }) => {} };
   status = 0;
   response: unknown = null;
-  type = "";
+  method = "";
+  address = "";
+  sender = "";
   onload = () => {};
   onerror = () => {};
   onabort = () => {};
-  open() {}
+  open(method: string, address: string) {
+    Object.assign(this, { method, address });
+  }
   abort() {
     uploads.aborted++;
     this.onabort();
   }
   setRequestHeader(_: string, value: string) {
-    this.type = value;
+    this.sender = value;
   }
-  send() {
-    uploads.sent.push(this.type);
+  send(body: Blob | string | null) {
+    if (this.method === "POST") {
+      const id = this.address.split("/").at(-1) ?? "";
+      uploads.sent.push(h.started[Number(id.replace("file", "")) - 1] ?? id);
+      this.response = { uploadId: "u1" };
+    }
+    if (body instanceof Blob) {
+      const { address, sender } = this;
+      uploads.parts.push({ address, size: body.size, sender });
+      this.upload.onprogress({ loaded: body.size });
+      this.response = { etag: `e${uploads.parts.length}` };
+    }
+    if (typeof body === "string") uploads.joined = JSON.parse(body).etags;
     if (uploads.status === null) return;
     this.status = uploads.status;
-    this.response = { storageId: `file${uploads.sent.length}` };
     queueMicrotask(uploads.status ? this.onload : this.onerror);
   }
 }
+
+/** How often the page asked the server to let this browser open files. */
+const renewed = vi.fn(async (_address: string, _init: RequestInit) =>
+  Response.json({ tab: "t1" }),
+);
 
 const row = (name: string, topic = "Time clock") => ({
   id: name as Id<"resources">,
@@ -120,8 +142,7 @@ const guide = {
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
-  h.pass = "p1";
-  h.passes = 0;
+  h.started = [];
   h.hold = false;
   h.answers = {
     "resources:people": [
@@ -132,7 +153,10 @@ beforeEach(() => {
   };
   uploads.status = 200;
   uploads.sent = [];
+  uploads.parts = [];
   uploads.aborted = 0;
+  renewed.mockClear();
+  vi.stubGlobal("fetch", renewed);
   vi.stubGlobal("XMLHttpRequest", FakeUpload);
   URL.createObjectURL = () => "blob:x";
   URL.revokeObjectURL = () => {};
@@ -218,27 +242,157 @@ describe("the list", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  test("a cover that did not load is tried again at its next address", async () => {
+  test("a cover that did not load is tried again when the page renews", async () => {
     show([{ ...row("How do I clock in?"), hasCover: true }]);
     const cover = () => document.querySelector("img");
-    await vi.waitFor(() => expect(cover()?.src).toContain("pass=p1"));
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
     fireEvent.error(cover()!);
     expect(cover()).toBeNull();
-    h.pass = "p2";
     fireEvent(document, new Event("visibilitychange"));
-    await vi.waitFor(() => expect(cover()?.src).toContain("pass=p2"));
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
   });
 
-  test("an open page renews its pass every 20 minutes, and a closed one stops", async () => {
+  test("one failed renewal leaves a cover that has loaded", async () => {
+    show([{ ...row("How do I clock in?"), hasCover: true }]);
+    const cover = () => document.querySelector("img");
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
+    renewed.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(renewed).toHaveBeenCalledTimes(2);
+    expect(cover()).not.toBeNull();
+  });
+
+  test("a cover that did not load makes way for the one that replaces it", async () => {
+    const guide = { ...row("How do I clock in?"), hasCover: true };
+    const screenOf = (files: string) => {
+      h.answers["resources:list"] = {
+        canManage: false,
+        rows: [{ ...guide, files }],
+      };
+      return <Searched from="" />;
+    };
+    const { rerender } = render(screenOf("old"));
+    const cover = () => document.querySelector("img");
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
+    fireEvent.error(cover()!);
+    expect(cover()).toBeNull();
+    rerender(screenOf("new"));
+    expect(cover()?.getAttribute("src")).toBe(
+      "/admin/resources/How do I clock in?/cover?v=new&tab=t1",
+    );
+  });
+
+  test("an open page renews every 5 minutes, and a closed one stops", async () => {
     vi.useFakeTimers();
     show([row("How do I clock in?")]);
-    expect(h.passes).toBe(1);
-    await act(() => vi.advanceTimersByTimeAsync(20 * 60_000));
-    expect(h.passes).toBe(2);
+    expect(renewed.mock.calls).toEqual([
+      [
+        "/admin/resources/session",
+        { method: "POST", headers: { Authorization: "Bearer t" } },
+      ],
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(renewed).toHaveBeenCalledTimes(2);
     cleanup();
     await vi.advanceTimersByTimeAsync(60 * 60_000);
-    expect(h.passes).toBe(2);
+    expect(renewed).toHaveBeenCalledTimes(2);
   });
+});
+
+test("a big file goes in parts, in order, and is put together from them", async () => {
+  const told: number[] = [];
+  h.started = ["video"];
+  await sendFile(
+    "file1" as Id<"looseFiles">,
+    new Blob([new Uint8Array(20_000_000)]),
+    {
+      token: "t",
+      signal: new AbortController().signal,
+      onSent: (bytes) => told.push(bytes),
+    },
+  );
+  const address = "/admin/resources/upload/file1?uploadId=u1&part=";
+  const sender = "Bearer t";
+  expect(uploads.parts).toEqual([
+    { address: `${address}1`, size: 8_388_608, sender },
+    { address: `${address}2`, size: 8_388_608, sender },
+    { address: `${address}3`, size: 3_222_784, sender },
+  ]);
+  expect(uploads.joined).toEqual(["e1", "e2", "e3"]);
+  expect(told).toEqual([8_388_608, 16_777_216, 20_000_000]);
+  expect(renewed).not.toHaveBeenCalled();
+});
+
+test("an upload that is cancelled leaves nothing in the bucket", async () => {
+  h.started = ["video"];
+  const stop = new AbortController();
+  await expect(
+    sendFile(
+      "file1" as Id<"looseFiles">,
+      new Blob([new Uint8Array(20_000_000)]),
+      { token: "t", signal: stop.signal, onSent: () => stop.abort() },
+    ),
+  ).rejects.toThrow("Upload cancelled");
+  expect(uploads.parts).toHaveLength(1);
+  expect(renewed.mock.calls).toEqual([
+    [
+      "/admin/resources/upload/file1?uploadId=u1",
+      {
+        method: "DELETE",
+        headers: { Authorization: "Bearer t" },
+        keepalive: true,
+      },
+    ],
+  ]);
+});
+
+test("closing the page gives up the upload that is on its way", async () => {
+  const page = new AbortController();
+  const sending = sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: page.signal,
+    onSent: () => {
+      // The site never answers this part.
+      uploads.status = null;
+      window.dispatchEvent(new Event("pagehide"));
+    },
+  });
+  await vi.waitFor(() =>
+    expect(renewed.mock.calls).toEqual([
+      [
+        "/admin/resources/upload/file1?uploadId=u1",
+        {
+          method: "DELETE",
+          headers: { Authorization: "Bearer t" },
+          keepalive: true,
+        },
+      ],
+    ]),
+  );
+  page.abort();
+  await expect(sending).rejects.toThrow("Upload cancelled");
+});
+
+test("closing the page after an upload leaves the file alone", async () => {
+  await sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: new AbortController().signal,
+    onSent: () => {},
+  });
+  window.dispatchEvent(new Event("pagehide"));
+  expect(renewed).not.toHaveBeenCalled();
+});
+
+test("a file the site refuses is not called a dropped connection", async () => {
+  uploads.status = 404;
+  const sending = sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: new AbortController().signal,
+    onSent: () => {},
+  });
+  await expect(sending).rejects.toThrow("The site didn't accept the file");
 });
 
 describe("adding", () => {
@@ -264,7 +418,7 @@ describe("adding", () => {
     expect(h.sent).toEqual([]);
     expect(screen.getByLabelText(/^Name/)).toHaveFocus();
     expect(screen.getByLabelText(/^Video file/)).toHaveAccessibleDescription(
-      /^Choose an MP4 video\. .*needs a fast connection/,
+      /^Choose an MP4 video\. /,
     );
   });
 
@@ -287,7 +441,7 @@ describe("adding", () => {
     expect(captions).toHaveFocus();
     expect(captions).toHaveAccessibleDescription(/^Add captions if/);
     await user.type(screen.getByLabelText(/^Name/), "{Enter}");
-    await vi.waitFor(() => expect(uploads.sent).toEqual(["video/mp4"]));
+    await vi.waitFor(() => expect(uploads.sent).toEqual(["video"]));
   });
 
   test("a file called .vtt that holds no captions is refused", async () => {
@@ -380,19 +534,6 @@ describe("adding", () => {
     );
   });
 
-  test("a video that did not arrive says that a big one needs a fast connection", async () => {
-    const { user, add } = await start();
-    expect(screen.getByLabelText(/^Video file/)).toHaveAccessibleDescription(
-      /needs a fast connection or a smaller file/,
-    );
-    await fillVideo(user);
-    uploads.status = 0;
-    await user.click(add);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A big video needs a fast connection or a smaller file.",
-    );
-  });
-
   test("a cover still being read when the form is sent goes with it", async () => {
     let read = (_: unknown) => {};
     vi.stubGlobal(
@@ -423,7 +564,7 @@ describe("adding", () => {
     expect(uploads.sent).toEqual([]);
     await act(async () => read({ width: 100, height: 50 }));
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(uploads.sent).toEqual(["video/mp4", "image/jpeg"]);
+    expect(uploads.sent).toEqual(["video", "cover"]);
     expect(h.sent[0]?.args).toMatchObject({ file: "file1", cover: "file2" });
   });
 
@@ -460,7 +601,7 @@ describe("adding", () => {
     expect(cover).toHaveAccessibleDescription(/^Optional/);
     await user.click(add);
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(uploads.sent).toEqual(["video/mp4", "image/jpeg"]);
+    expect(uploads.sent).toEqual(["video", "cover"]);
   });
 
   test("a cover still being read when the type changes is not picked", async () => {
@@ -474,7 +615,7 @@ describe("adding", () => {
     await user.upload(screen.getByLabelText(/^Video file/), mp4());
     await user.click(add);
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(uploads.sent).toEqual(["video/mp4"]);
+    expect(uploads.sent).toEqual(["video"]);
   });
 
   test("a dropped connection keeps the form, and a retry sends no file twice", async () => {
@@ -503,7 +644,7 @@ describe("adding", () => {
     await new Promise((done) => setTimeout(done, 1100));
     await user.click(screen.getByRole("button", { name: "Add resource" }));
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith("new1"));
-    expect(uploads.sent).toEqual(["application/pdf", "application/pdf"]);
+    expect(uploads.sent).toEqual(["pdf", "pdf"]);
     expect(h.sent.at(-1)?.args).toMatchObject({ kind: "pdf", file: "file2" });
   });
 
@@ -626,6 +767,19 @@ describe("one resource", () => {
     await vi.waitFor(() => expect(video()?.src).toContain("v=f2"));
   });
 
+  test("one failed renewal leaves a PDF and the focus on it", async () => {
+    h.answers["resources:get"] = { ...guide, kind: "pdf" };
+    show();
+    const open = await screen.findByRole("link", { name: /Open PDF/ });
+    open.focus();
+    renewed.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(renewed).toHaveBeenCalledTimes(2);
+    expect(open).toHaveFocus();
+  });
+
   test("Try again on a video that did not load leaves the focus on the player", async () => {
     const user = userEvent.setup();
     show();
@@ -633,6 +787,22 @@ describe("one resource", () => {
     fireEvent.error(video()!);
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(video()).toHaveFocus());
+  });
+
+  test("Try again goes on from where the video stopped", async () => {
+    const user = userEvent.setup();
+    show();
+    await vi.waitFor(() => expect(video()).not.toBeNull());
+    video()!.currentTime = 42;
+    // The second try fails before it knows anything, so it is at 0.
+    for (const _ of ["stopped", "failed at once"]) {
+      fireEvent.error(video()!);
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await vi.waitFor(() => expect(video()).not.toBeNull());
+      expect(video()?.currentTime).toBe(0);
+    }
+    fireEvent.loadedMetadata(video()!);
+    expect(video()?.currentTime).toBe(42);
   });
 
   test("captions that did not load say so until they do", async () => {

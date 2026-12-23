@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { Button, Icon } from "@/components/ds";
-import { NAME } from "@/lib/business";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
@@ -23,6 +22,7 @@ import { keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
+import { nameTab } from "./tab-name";
 import { useTimeSends } from "./unsaved-changes";
 import { useSlow } from "./use-slow";
 
@@ -204,7 +204,7 @@ export function AdminShell({
 function ScreenTitle({ name }: { name: string | undefined }) {
   const [first] = useState(name);
   useLayoutEffect(() => {
-    document.title = first ? `${first} | ${NAME}` : NAME;
+    nameTab(first);
   }, [first]);
   return null;
 }
@@ -347,7 +347,7 @@ export function PageHeader({
   // Every render: the title is markup, so its text is only known once drawn.
   // Before Next's announcer, which reads the tab's name out after a Back.
   useLayoutEffect(() => {
-    document.title = `${heading.current?.textContent} | ${NAME}`;
+    nameTab(heading.current?.textContent);
   });
 
   return (

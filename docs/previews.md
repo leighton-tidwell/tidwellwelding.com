@@ -1,6 +1,6 @@
 # PR previews
 
-A preview is a throwaway copy of the site for one PR: its own Worker, `tidwellwelding-pr-N.<account>.workers.dev`, and its own isolated Convex deployment, `pr-N`. It never reads or writes production data. `.github/workflows/pr-preview.yml` builds it; GitHub Actions is the only thing that deploys.
+A preview is a throwaway copy of the site for one PR: its own Worker, `tidwellwelding-pr-N.<account>.workers.dev`, and its own isolated Convex deployment, `pr-N`. It never reads or writes production data. All previews share one bucket for the files of Resources, `tidwell-resources-preview`, which holds only test files and deletes them after 30 days; `scripts/preview-config.mjs` swaps it in. `.github/workflows/pr-preview.yml` builds it; GitHub Actions is the only thing that deploys.
 
 ## Make one
 
@@ -24,18 +24,18 @@ Both values are GitHub Actions secrets, and GitHub never shows a secret again af
 
 ## What's in it
 
-The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally. It loads the owner account and the demo data in `local/seed-data.mjs`: customers, invoices, quote requests and packing slips that cover every state the admin console can show. The top of that file lists what's covered. When a feature adds a state, add it to the seed in the same PR. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
+The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally. It loads the owner account and the demo data in `local/seed-data.mjs`: customers, invoices, quote requests and packing slips that cover every state the admin console can show. The top of that file lists what's covered. When a feature adds a state, add it to the seed in the same PR. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. After a deploy, the workflow waits until the preview answers from the new build 20 times in a row, then starts the e2e run. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
 
 The preview has no AI or email keys, so chat, the estimator and outgoing email don't work there.
 
 ## Secrets
 
-| Secret                                          | What it does                                                                |
-| ----------------------------------------------- | --------------------------------------------------------------------------- |
-| `CONVEX_PREVIEW_DEPLOY_KEY`                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production. |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker.                                       |
-| `PREVIEW_ADMIN_KEY`                             | The `?key=` that opens `/admin` on every preview.                           |
-| `PREVIEW_OWNER_PASSWORD`                        | The seeded owner's password on every preview.                               |
+| Secret                                          | What it does                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CONVEX_PREVIEW_DEPLOY_KEY`                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production.                  |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy and delete the preview Worker. Deploying also needs R2 access, for the shared bucket. |
+| `PREVIEW_ADMIN_KEY`                             | The `?key=` that opens `/admin` on every preview.                                            |
+| `PREVIEW_OWNER_PASSWORD`                        | The seeded owner's password on every preview.                                                |
 
 The preview password is a secret, not the committed local one, because the repo is public. The `?key=` gate covers only the `/admin` page. The preview's Convex URL is in its public JavaScript, so anyone who finds a preview can call `auth:login` directly. With a committed password, any preview would be open to anyone who read the repo.
 

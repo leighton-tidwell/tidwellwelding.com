@@ -102,7 +102,7 @@ export function ResourceForm({
   people: People;
   onSaved: (id: Id<"resources">) => void;
 }) {
-  const uploadUrl = useMutation(api.resources.uploadUrl);
+  const startUpload = useMutation(api.resources.startUpload);
   const create = useMutation(api.resources.create);
   const update = useMutation(api.resources.update);
   const noLongerOffered = (resource?.manage?.people ?? []).filter(
@@ -131,7 +131,7 @@ export function ResourceForm({
   const [arrived, setArrived] = useState(false);
   const upload = useRef<AbortController>(null);
   // A save that failed after its files were sent does not send them again.
-  const uploaded = useRef(new Map<Blob, string>());
+  const uploaded = useRef(new Map<Blob, Id<"looseFiles">>());
   useEffect(() => () => upload.current?.abort(), []);
 
   const text = (box: string) => String(form[box]);
@@ -216,7 +216,9 @@ export function ResourceForm({
     try {
       for (const { what, file } of toSend) {
         setSent(before / total);
-        const id = await sendFile(await uploadUrl({ token }), file, what, {
+        const id = await startUpload({ token, what, size: file.size });
+        await sendFile(id, file, {
+          token,
           signal,
           onSent: (bytes) => setSent(Math.min(1, (before + bytes) / total)),
         });
@@ -229,7 +231,7 @@ export function ResourceForm({
     }
     return Object.fromEntries(
       waiting.map(({ part, file }) => [part, uploaded.current.get(file)]),
-    ) as Partial<Record<Part, Id<"_storage">>>;
+    ) as Partial<Record<Part, Id<"looseFiles">>>;
   };
 
   /** The one that sends the form, which stays when boxes and Cancel go. */
@@ -437,7 +439,7 @@ export function ResourceForm({
               "file",
               "video",
               resource ? "Replace the video" : "Video file",
-              `An MP4 video, ${limit("video")}. It has to upload within two minutes, so a big one needs a fast connection or a smaller file.${stays}`,
+              `An MP4 video, ${limit("video")}.${stays}`,
               !resource,
               oldStays,
             )}
