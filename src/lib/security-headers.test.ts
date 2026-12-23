@@ -36,7 +36,7 @@ describe("next.config security headers", () => {
       (everyPath?.headers ?? []).map((header) => [header.key, header.value]),
     );
 
-    expect(sent).toMatchObject(BASELINE);
+    expect(sent).toEqual(BASELINE);
   });
 });
 
