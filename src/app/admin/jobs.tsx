@@ -670,7 +670,9 @@ function ContactCard({ page }: { page: Page }) {
           </Field>
           <Field label="Phone">
             {c.phone ? (
-              <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>
+              <a href={`tel:${c.phone.replace(/\D/g, "")}`}>
+                {formatPhone(c.phone)}
+              </a>
             ) : (
               "None on file"
             )}

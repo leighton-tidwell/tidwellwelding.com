@@ -10,16 +10,22 @@ export function esc(input: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** Strip control characters and newlines so user text is safe in a subject. */
+/** Strip control characters and line breaks so user text is safe in a subject. */
 export function headerSafe(input: string, max = 80): string {
   return (
     input
       // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point.
-      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
       .trim()
       .slice(0, max)
   );
 }
+
+/** Text on one line, each line break as " / ", so that nothing typed into the
+ * quote form can pass for a line of its own in a plain-text email. NEL is the
+ * one line break that `\s` leaves out. */
+const oneLine = (input: string): string =>
+  input.replace(/[\s\u0085]*[\r\n\v\f\u0085\u2028\u2029][\s\u0085]*/g, " / ");
 
 export function isEmail(input: string): boolean {
   return input.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input);
@@ -135,13 +141,9 @@ function fieldsHtml(fields: Field[]): string {
 }
 
 function fieldsText(fields: Field[]): string {
-  // Collapse newlines inside user values so a multi-line description cannot
-  // spoof extra "Field: value" lines in the plain-text part.
   return fields
     .map(
-      (f) =>
-        `${f.label}: ${f.value.replace(/\s*\n\s*/g, " / ")}` +
-        (f.href ? ` <${f.href}>` : ""),
+      (f) => `${f.label}: ${oneLine(f.value)}${f.href ? ` <${f.href}>` : ""}`,
     )
     .join("\n");
 }
@@ -183,15 +185,15 @@ function estimateHtml(est: Estimate, showDollars = true): string {
 
 function estimateText(est: Estimate, showDollars = true): string {
   const rows = est.line_items
-    .map((li) => `- ${li.task} | crew ${li.crew} | ${li.hours} h`)
+    .map((li) => `- ${oneLine(li.task)} | crew ${li.crew} | ${li.hours} h`)
     .join("\n");
   const questions = est.questions.length
-    ? `\nEric will ask about: ${est.questions.join("; ")}`
+    ? `\nEric will ask about: ${oneLine(est.questions.join("; "))}`
     : "";
   const totals = showDollars
     ? `Total man-hours ${est.hours_low}-${est.hours_high} | ${money(est.dollars_low)} - ${money(est.dollars_high)}`
     : `Total man-hours ${est.hours_low}-${est.hours_high} | Eric sets the number on the call.`;
-  return `${est.title}\n${est.summary}\n${rows}\n${totals}${questions}`;
+  return `${oneLine(est.title)}\n${oneLine(est.summary)}\n${rows}\n${totals}${questions}`;
 }
 
 const sectionLabel = (label: string) =>
@@ -235,7 +237,7 @@ export function buildOwnerEmail(q: QuotePayload): {
   );
   const text =
     `Quote request ${q.requestId}\n` +
-    `Callback slot: ${q.slot}\n\n` +
+    `Callback slot: ${oneLine(q.slot)}\n\n` +
     `CONTACT\n${fieldsText(contactFields(q))}\n\n` +
     `THE JOB\n${fieldsText([...jobFields(q, true), ...fileFields(q)])}\n` +
     (q.estimate
@@ -276,7 +278,7 @@ export function buildCustomerEmail(input: QuotePayload): {
       `<p style="font-size: 13px; color: #000000; margin: 22px 0 0; border-top: 1px solid #e5e5e5; padding-top: 12px;">(817) 894-6357 &middot; eric@tidwellwelding.com</p>`,
   );
   const text =
-    `Request sent. Eric will call you back at your slot: ${q.slot}.\n` +
+    `Request sent. Eric will call you back at your slot: ${oneLine(q.slot)}.\n` +
     `Your reference is ${q.requestId}.\n\n` +
     `WHAT YOU SENT\n${fieldsText([...contactFields(q), ...jobFields(q)])}\n` +
     (q.estimate
