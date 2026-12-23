@@ -90,17 +90,26 @@ export function SaveNews<T extends Record<string, string | boolean>>({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const shown = useRef("");
+  // Where the person was when the save failed, and what that box held.
+  const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
   const news = clashes.join();
   useEffect(() => {
     const isNew = error !== shown.current;
     shown.current = error;
-    // The note can come after the error. It must not pull the page from under
-    // somebody who is typing again by then.
-    const typing = document.activeElement?.matches("input, textarea, select");
-    if (error && (isNew || (news && !typing))) {
-      box.current?.scrollIntoView({ block: "nearest" });
+    const at = document.activeElement;
+    const value = at && "value" in at ? at.value : undefined;
+    if (isNew) failedAt.current = { at, value };
+    // The notes can come after the error, and those under the lines push it
+    // down. That must not pull the page from under somebody who is typing
+    // again by then. Enter in a box leaves the focus there: that is not typing.
+    const typing =
+      at?.matches("input, textarea, select") &&
+      (at !== failedAt.current?.at || value !== failedAt.current?.value);
+    if (error && (isNew || ((news || lines) && !typing))) {
+      // Once the notes have their place on the page.
+      setTimeout(() => box.current?.scrollIntoView({ block: "nearest" }), 50);
     }
-  }, [error, news]);
+  }, [error, news, lines]);
 
   return (
     <div className="adm-save-news" ref={box}>

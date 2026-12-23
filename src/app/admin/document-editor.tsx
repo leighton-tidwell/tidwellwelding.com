@@ -170,6 +170,8 @@ export default function DocumentEditor({
   const { busy, doing, error, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
   const [picked, setPicked] = useState<string | null>(null);
+  // What was saved at the time, to tell when somebody else changes it.
+  const [pickedFrom, setPickedFrom] = useState(status.value);
   const pick = useUnsavedChanges({ same: picked === null });
   // What was said about a status, and which. It is old news under another.
   const [news, setNews] = useState({ text: "", about: "" });
@@ -189,6 +191,13 @@ export default function DocumentEditor({
   if (archived && news.text) setNews({ text: "", about: "" });
   const said = news.about === status.value ? news.text : "";
   const nextStatus = picked ?? status.value;
+  const labelOf = (value: string) =>
+    status.options.find((option) => option.value === value)?.label;
+  // While one is being saved, a change of the saved one can be this person's.
+  const statusClash =
+    !busy && nextStatus !== status.value && pickedFrom !== status.value
+      ? `Someone else has set the status to ${labelOf(status.value)}. Update status puts yours in its place.`
+      : "";
 
   const job = doc.job;
   // While it can't be changed, it shows what is saved: to read a total that
@@ -471,6 +480,7 @@ export default function DocumentEditor({
                   setNews({ text: "", about: "" });
                   // While another one is being saved, the old one is a pick too.
                   setPicked(value === status.value && !busy ? null : value);
+                  setPickedFrom(status.value);
                   pick.markEdited();
                 }}
                 hint={
@@ -493,9 +503,6 @@ export default function DocumentEditor({
                       });
                       return;
                     }
-                    const label = status.options.find(
-                      (option) => option.value === nextStatus,
-                    )?.label;
                     // Nothing can be changed after this, so what is typed goes first.
                     const saveFirst =
                       nextStatus === "void" && !saved && !closed;
@@ -517,8 +524,9 @@ export default function DocumentEditor({
                     }
                     // Another one may have been picked while this one was saved.
                     setPicked((now) => (now === nextStatus ? null : now));
+                    setPickedFrom(nextStatus);
                     setNews({
-                      text: `Status is now ${label}.`,
+                      text: `Status is now ${labelOf(nextStatus)}.`,
                       about: nextStatus,
                     });
                   }}
@@ -527,10 +535,16 @@ export default function DocumentEditor({
                 </Button>
               )}
               <p
-                className={said ? "admin-note" : "admin-sr-only"}
+                className={
+                  statusClash
+                    ? "admin-clash"
+                    : said
+                      ? "admin-note"
+                      : "admin-sr-only"
+                }
                 role="status"
               >
-                {said}
+                {statusClash || said}
               </p>
               <div className="admin-totals">
                 <TotalRow label="Subtotal" cents={totals.subtotalCents} />

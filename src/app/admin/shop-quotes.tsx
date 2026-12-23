@@ -263,7 +263,12 @@ export function QuoteEditor({
         mark: <StatusMark status={quoteStanding(quote, now)} />,
         options: STATUS_OPTIONS,
         set: (status) =>
-          setStatus({ token, id, status: status as QuoteStatus }),
+          setStatus({
+            token,
+            id,
+            status: status as QuoteStatus,
+            was: quote.status,
+          }),
       }}
       totalLabel="Quote total"
       save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>

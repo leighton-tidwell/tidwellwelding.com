@@ -44,3 +44,11 @@ export function assertSeen<Box extends string>(
     );
   }
 }
+
+/** The same for the status of a quote or invoice, which is saved by itself. */
+export function assertStatusSeen(stored: string, was: string | undefined) {
+  if (was === undefined || was === stored) return;
+  throw new ConvexError(
+    `Status not changed. Someone else has just set it to ${stored[0]?.toUpperCase()}${stored.slice(1)}. Check it, then press Update status again.`,
+  );
+}

@@ -52,7 +52,8 @@ The structure:
   list, and each step must not be saved. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
-  the box says so when Save or Download is pressed. The server takes no tax rate
+  the box says so when Save or Download is pressed, or at once for a saved line
+  whose quantity or price can't be used. The server takes no tax rate
   over 100%, no lines over $1 billion, and no pay rate over $1,000 an hour.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
@@ -159,16 +160,17 @@ The structure:
   lines stored by then. Two people can change different lines, or different boxes
   of one line. When two people change the same box, the form says that somebody
   else changed it, and to what when that is short (`clashes.tsx`, `useClashes`).
-  The same goes for a line one of them removed and the other changed. The server
-  refuses a save sent before its page could show such a change (`assertSeen` in
+  The same goes for a line one of them removed and the other changed, and for the
+  status of a quote or invoice, which says what it was too (`assertStatusSeen`).
+  The server refuses a save sent before its page could show such a change (`assertSeen` in
   `convex/lib/boxes.ts`, `linesToStore`): each save says what its boxes and
   lines were (`were`, `linesWere`). A second save, sent with the note on the
   page, goes through and puts this person's change in place of the other. A
-  removed line is put back by saving, unless Remove is pressed. A box that
+  line the other person removed is put back by saving, unless Remove is pressed. A box that
   changes while its save runs is judged when that ends: after a save that went
   through, its own value is not somebody else's, and after one that failed, the
-  note names what they stored. The reason a save failed and the note are beside
-  the Save button and come into view (`SaveNews`). While a save of a quote,
+  note names what they stored. The note is beside the Save button (`SaveNews`),
+  and so is the reason a save failed, which the page scrolls to. While a save of a quote,
   invoice or packing slip runs, the pressed button is `ariaBusy` and the others
   that save are `ariaDisabled`, so a second save can't overtake the first;
   Download PDF then says to wait. When somebody else adds or removes lines the

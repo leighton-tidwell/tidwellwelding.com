@@ -395,7 +395,12 @@ export function InvoiceEditor({
           ? "To take this off the lists, set the status to Void."
           : undefined,
         set: (status) =>
-          setStatus({ token, id, status: status as InvoiceStatus }),
+          setStatus({
+            token,
+            id,
+            status: status as InvoiceStatus,
+            was: invoice.status,
+          }),
       }}
       totalLabel="Balance due"
       save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>

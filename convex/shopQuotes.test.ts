@@ -134,6 +134,21 @@ describe("a shop quote", () => {
     expect(await jobStatus(t, jobId)).toBe("in_progress");
   });
 
+  test("a status picked before somebody else's change can't replace it unseen", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id, jobId } = await quoted(t, token);
+    const set = (status: "sent" | "accepted", was: "draft" | "sent") =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status, was });
+    await set("sent", "draft");
+    await expect(set("accepted", "draft")).rejects.toThrow(
+      "Someone else has just set it to Sent.",
+    );
+    expect(await jobStatus(t, jobId)).not.toBe("won");
+    await set("accepted", "sent");
+    expect(await jobStatus(t, jobId)).toBe("won");
+  });
+
   test("only the money roles can read or write one", async () => {
     const t = setup();
     const owner = await person(t, "owner");

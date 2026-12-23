@@ -268,6 +268,33 @@ describe("invoices", () => {
     );
   });
 
+  test("a status picked before somebody else's change can't replace it unseen", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    const id = await t.mutation(api.invoices.create, {
+      token,
+      for: { customerId },
+    });
+    const set = (status: "sent" | "void", was: "draft" | "sent") =>
+      t.mutation(api.invoices.setStatus, { token, id, status, was });
+    const stored = async () =>
+      (await t.query(api.invoices.get, { token, id }))?.status;
+    await set("sent", "draft");
+    await expect(set("void", "draft")).rejects.toThrow(
+      "Someone else has just set it to Sent.",
+    );
+    expect(await stored()).toBe("sent");
+    // Both picked the same one: nothing is lost.
+    await set("sent", "draft");
+    // Seen, and pressed again.
+    await set("void", "sent");
+    expect(await stored()).toBe("void");
+  });
+
   test("a paid invoice has nothing left to pay", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);

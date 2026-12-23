@@ -17,7 +17,7 @@ import {
   liveInvoiceOf,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
-import { assertSeen, keysOf } from "./lib/boxes";
+import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import {
   addressee,
   customerName,
@@ -334,6 +334,8 @@ export const setStatus = mutation({
     token: v.string(),
     id: v.id("invoices"),
     status: invoiceStatusValidator,
+    /** What the page showed as saved. Tabs from before this don't send it. */
+    was: v.optional(invoiceStatusValidator),
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "financials.write");
@@ -341,6 +343,7 @@ export const setStatus = mutation({
     if (!existing) throw new Error("That invoice no longer exists");
     assertNotArchived(existing, "invoice");
     if (existing.status === args.status) return;
+    assertStatusSeen(existing.status, args.was);
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
     }

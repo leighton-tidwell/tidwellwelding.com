@@ -3,7 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
-import { assertSeen, keysOf } from "./lib/boxes";
+import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
@@ -104,12 +104,15 @@ export const setStatus = mutation({
     token: v.string(),
     id: v.id("shopQuotes"),
     status: quoteStatusValidator,
+    /** What the page showed as saved. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
-  handler: async (ctx, { token, id, status }) => {
+  handler: async (ctx, { token, id, status, was }) => {
     await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     assertNotArchived(quote, "quote");
+    if (quote.status !== status) assertStatusSeen(quote.status, was);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");

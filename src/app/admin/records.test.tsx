@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
@@ -1208,8 +1209,43 @@ test("a refused save comes into view with its reason", async () => {
   seen.mockClear();
   await saveInvoice();
   const news = screen.getByRole("alert").parentElement;
-  expect(seen.mock.contexts).toContain(news);
+  await waitFor(() => expect(seen.mock.contexts).toContain(news));
   seen.mockRestore();
+});
+
+test("a refused save stays in view when a note under a line comes after it", async () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  h.answer = async () => {
+    throw new Error("no");
+  };
+  const { rerender } = render(invoice({ lineItems: [LINE] }));
+  const [text] = screen.getAllByLabelText(/^Description/);
+  type(text as HTMLElement, "Mine");
+  // Enter in the box saves, and leaves the focus there.
+  text?.focus();
+  await saveInvoice();
+  const news = screen.getByRole("alert").parentElement;
+  await waitFor(() => expect(seen.mock.contexts).toContain(news));
+  seen.mockClear();
+  rerender(invoice({ lineItems: [{ ...LINE, description: "Theirs" }] }));
+  await waitFor(() => expect(seen.mock.contexts).toContain(news));
+  seen.mockRestore();
+});
+
+test("a status somebody else sets after one was picked is said, and a second press replaces it", async () => {
+  const { rerender } = render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "void" },
+  });
+  expect(screen.queryByText(/^Someone else/)).toBeNull();
+  rerender(invoice({ status: "sent", standing: "sent" }));
+  expect(
+    screen.getByText(/^Someone else has set the status to Sent\./),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  await waitFor(() =>
+    expect(h.sent.at(-1)?.[1]).toMatchObject({ status: "void", was: "sent" }),
+  );
 });
 
 test("a contact somebody else deactivates loses the tick, and its form can close", async () => {
