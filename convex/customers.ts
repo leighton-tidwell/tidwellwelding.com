@@ -10,6 +10,7 @@ import { type Access, requireAccess } from "./lib/access";
 import { isLive } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
+  changeOf,
   customerName,
   insertContact,
   insertCustomer,
@@ -216,14 +217,15 @@ export const get = query({
       history.push({
         _id: row._id,
         subjectType: row.subjectType,
+        purpose: row.purpose ?? null,
         // Only for those who may open every job, like the job list below.
         jobNumber:
           row.jobId && access.permissions.has("jobs.read.all")
             ? ((await ctx.db.get(row.jobId))?.number ?? null)
             : null,
         changedAt: row.changedAt,
-        from: nameOf(row.fromContactId),
-        to: nameOf(row.toContactId),
+        from: row.fromName ?? nameOf(row.fromContactId),
+        to: row.toName ?? nameOf(row.toContactId),
         changedBy: by ? shownName(by) : null,
       });
     }
@@ -347,6 +349,7 @@ async function setBilling(
   ctx: MutationCtx,
   contact: Doc<"contacts">,
   { on, was }: { on: boolean; was: Id<"contacts"> | null },
+  changedBy: Id<"adminUsers">,
 ) {
   const customer = await loadCustomer(ctx, contact.customerId);
   const now = customer.billingContactId ?? null;
@@ -363,10 +366,17 @@ async function setBilling(
       );
     }
   }
-  await ctx.db.patch(customer._id, {
-    billingContactId: on ? contact._id : undefined,
-    updatedAt: Date.now(),
+  const changedAt = Date.now();
+  const billingContactId = on ? contact._id : undefined;
+  await ctx.db.insert("contactHistory", {
+    subjectType: "customer",
+    purpose: "invoice",
+    customerId: customer._id,
+    ...(await changeOf(ctx, customer.billingContactId, billingContactId)),
+    changedBy,
+    changedAt,
   });
+  await ctx.db.patch(customer._id, { billingContactId, updatedAt: changedAt });
 }
 
 const contactBoxes = { ...contactFields, name: v.optional(v.string()) };
@@ -388,10 +398,9 @@ export const updateContact = mutation({
     ),
   },
   handler: async (ctx, { token, id, were, billing, ...fields }) => {
-    await requireAccess(ctx, token, "businesses.write");
+    const { user } = await requireAccess(ctx, token, "businesses.write");
     const contact = await loadContact(ctx, id);
     assertSeen(keysOf(contactBoxes), contact, fields, were);
-    if (billing) await setBilling(ctx, contact, billing);
     const patch: Partial<Doc<"contacts">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "contact name");
@@ -399,6 +408,8 @@ export const updateContact = mutation({
       if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
     }
     await ctx.db.patch(id, patch);
+    // After it, so the history gets the name this save gives them.
+    if (billing) await setBilling(ctx, contact, billing, user._id);
   },
 });
 

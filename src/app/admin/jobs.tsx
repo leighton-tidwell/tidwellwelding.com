@@ -27,6 +27,7 @@ import {
 import type { Permission } from "../../../convex/lib/permissions";
 import { RecordHeader } from "./archive";
 import { SaveNews } from "./clashes";
+import { ContactChanges } from "./contact-history";
 import {
   CustomerFields,
   type CustomerKind,
@@ -634,19 +635,7 @@ export function JobDetail({
               <h2 className="admin-card__title" id="job-history">
                 Contact history
               </h2>
-              <ol className="adm-history">
-                {page.contactHistory.map((row) => (
-                  <li key={row._id} className="adm-history__item">
-                    <span className="adm-history__change">
-                      {row.from ? `${row.from} → ` : "Set to "}
-                      {row.to ?? "nobody"}
-                    </span>
-                    <span className="adm-history__meta">
-                      {formatDay(row.changedAt)} · {row.changedBy ?? "Imported"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <ContactChanges rows={page.contactHistory} />
             </section>
           ) : null}
         </div>
