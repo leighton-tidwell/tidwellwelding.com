@@ -1,4 +1,4 @@
-Checks on 469d3ce, with main merged in
+Checks on 81d9c53, with main merged in
 
 $ make lint
 Checked 295 files: no problems
@@ -6,6 +6,6 @@ $ make typecheck
 exit 0
 $ make test
  Test Files  74 passed (74)
-      Tests  1363 passed (1363)
+      Tests  1378 passed (1378)
 $ make fail-first
-fail-first: ok, 21 new tests fail on main and pass here
+fail-first: ok, 36 new tests fail on main and pass here
