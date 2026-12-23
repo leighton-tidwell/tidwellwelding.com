@@ -45,7 +45,8 @@ export async function PUT(request: Request, context: Context) {
   );
   if (!asked.success) return wrong(400);
   const { uploadId, part } = asked.data;
-  // Before it is read, since all of it would be held in memory.
+  // Before this reads it. On Cloudflare that saves no memory, since OpenNext
+  // has read all of it by now.
   const says = Number(request.headers.get("Content-Length") ?? Infinity);
   if (!(says <= PART_BYTES)) return wrong(413);
   const body = await request.arrayBuffer();

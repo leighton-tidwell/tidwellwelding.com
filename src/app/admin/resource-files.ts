@@ -176,6 +176,15 @@ export async function sendFile(
   const { uploadId } = await ask("POST", address, null, quiet);
   const query = new URLSearchParams({ uploadId: String(uploadId) });
   const etags: unknown[] = [];
+  // Else the parts that did arrive stay in the bucket for a week.
+  const giveUp = () =>
+    void fetch(`${address}?${query}`, {
+      method: "DELETE",
+      headers: asSignedIn(token),
+      keepalive: true,
+    }).catch(() => {});
+  // Closing or reloading the page ends the upload without an error to catch.
+  window.addEventListener("pagehide", giveUp);
   try {
     for (let from = 0; from < file.size; from += PART_BYTES) {
       const part = file.slice(from, from + PART_BYTES);
@@ -189,13 +198,10 @@ export async function sendFile(
     }
     await ask("PATCH", address, JSON.stringify({ uploadId, etags }), quiet);
   } catch (error) {
-    // Else the parts that did arrive stay in the bucket for a week.
-    void fetch(`${address}?${query}`, {
-      method: "DELETE",
-      headers: asSignedIn(token),
-      keepalive: true,
-    }).catch(() => {});
+    giveUp();
     throw error;
+  } finally {
+    window.removeEventListener("pagehide", giveUp);
   }
 }
 

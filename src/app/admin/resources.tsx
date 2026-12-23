@@ -193,7 +193,7 @@ function Cover({ row, files }: { row: Row; files: Files }) {
   const [broken, setBroken] = useState<string>();
   const address = files.addressOf(row.id, "cover", row.files);
   const now = `${files.renewals} ${address}`;
-  if (!row.hasCover || broken === now || files.failed) {
+  if (!row.hasCover || broken === now || (files.failed && !address)) {
     return (
       <span className="adm-resource__icon" aria-hidden="true">
         <Icon name={KIND_ICONS[row.kind]} />
@@ -373,17 +373,18 @@ function useRetry(files: Files, problem: string) {
 }
 
 function Pdf({ resource, files }: { resource: Resource; files: Files }) {
-  const { box, retry, advice } = useRetry(files, String(files.failed));
+  const address = files.addressOf(resource.id, "file", resource.files);
+  // One failed renewal doesn't stop an address that still works.
+  const failed = files.failed && !address;
+  const { box, retry, advice } = useRetry(files, String(failed));
   return (
     <div ref={box}>
-      {files.failed ? (
+      {failed ? (
         <ErrorState title="This PDF didn't load" onRetry={() => void retry()}>
           {advice}
         </ErrorState>
       ) : (
-        <OpenButton href={files.addressOf(resource.id, "file", resource.files)}>
-          Open PDF
-        </OpenButton>
+        <OpenButton href={address}>Open PDF</OpenButton>
       )}
     </div>
   );

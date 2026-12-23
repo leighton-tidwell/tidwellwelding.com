@@ -252,6 +252,18 @@ describe("the list", () => {
     await vi.waitFor(() => expect(cover()).not.toBeNull());
   });
 
+  test("one failed renewal leaves a cover that has loaded", async () => {
+    show([{ ...row("How do I clock in?"), hasCover: true }]);
+    const cover = () => document.querySelector("img");
+    await vi.waitFor(() => expect(cover()).not.toBeNull());
+    renewed.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(renewed).toHaveBeenCalledTimes(2);
+    expect(cover()).not.toBeNull();
+  });
+
   test("a cover that did not load makes way for the one that replaces it", async () => {
     const guide = { ...row("How do I clock in?"), hasCover: true };
     const screenOf = (files: string) => {
@@ -334,6 +346,43 @@ test("an upload that is cancelled leaves nothing in the bucket", async () => {
       },
     ],
   ]);
+});
+
+test("closing the page gives up the upload that is on its way", async () => {
+  const page = new AbortController();
+  const sending = sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: page.signal,
+    onSent: () => {
+      // The site never answers this part.
+      uploads.status = null;
+      window.dispatchEvent(new Event("pagehide"));
+    },
+  });
+  await vi.waitFor(() =>
+    expect(renewed.mock.calls).toEqual([
+      [
+        "/admin/resources/upload/file1?uploadId=u1",
+        {
+          method: "DELETE",
+          headers: { Authorization: "Bearer t" },
+          keepalive: true,
+        },
+      ],
+    ]),
+  );
+  page.abort();
+  await expect(sending).rejects.toThrow("Upload cancelled");
+});
+
+test("closing the page after an upload leaves the file alone", async () => {
+  await sendFile("file1" as Id<"looseFiles">, new Blob(["x"]), {
+    token: "t",
+    signal: new AbortController().signal,
+    onSent: () => {},
+  });
+  window.dispatchEvent(new Event("pagehide"));
+  expect(renewed).not.toHaveBeenCalled();
 });
 
 test("a file the site refuses is not called a dropped connection", async () => {
@@ -716,6 +765,19 @@ describe("one resource", () => {
     h.answers["resources:get"] = { ...guide, files: "f2" };
     show();
     await vi.waitFor(() => expect(video()?.src).toContain("v=f2"));
+  });
+
+  test("one failed renewal leaves a PDF and the focus on it", async () => {
+    h.answers["resources:get"] = { ...guide, kind: "pdf" };
+    show();
+    const open = await screen.findByRole("link", { name: /Open PDF/ });
+    open.focus();
+    renewed.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(renewed).toHaveBeenCalledTimes(2);
+    expect(open).toHaveFocus();
   });
 
   test("Try again on a video that did not load leaves the focus on the player", async () => {
