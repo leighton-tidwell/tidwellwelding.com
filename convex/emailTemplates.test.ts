@@ -314,6 +314,7 @@ describe("phone helpers", () => {
     expect(html("817-555-0142 x5")).toContain('href="tel:+18175550142"');
     // Ten digits, but not a US number.
     expect(html("+45 55 50 01 00")).toContain('href="tel:+4555500100"');
+    expect(html("+376 312 345")).toContain('href="tel:+376312345"');
   });
 });
 
