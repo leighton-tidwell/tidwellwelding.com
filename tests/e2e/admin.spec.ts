@@ -1194,9 +1194,11 @@ test.describe("resources", () => {
     await expect(
       theirs.getByRole("button", { name: "Add resource" }),
     ).toHaveCount(0);
+    const theirAsk = theirs.waitForRequest(/\/resources\/[^/]+\/file\?/);
     await theirs.getByRole("link", { name }).click();
     await expect(theirs.getByRole("heading", { name })).toBeVisible();
-    expect((await theirs.request.get(address)).status()).toBe(200);
+    const theirAddress = (await theirAsk).url();
+    expect((await theirs.request.get(theirAddress)).status()).toBe(200);
 
     // Taken off the managers, it closes while they look at it.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -1228,7 +1230,7 @@ test.describe("resources", () => {
       theirs.getByRole("link", { name: "Jobs", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(theirs.getByRole("heading", { name })).toHaveCount(0);
-    expect((await theirs.request.get(address)).status()).toBe(404);
+    expect((await theirs.request.get(theirAddress)).status()).toBe(404);
     await theirs.context().close();
 
     await page.getByRole("button", { name: "Delete resource" }).click();
