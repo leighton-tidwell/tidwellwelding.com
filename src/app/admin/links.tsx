@@ -83,7 +83,7 @@ const RECORDS: ReadonlySet<string> = new Set([
 const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
   jobs: [...JOB_STATUSES, "archived"],
   invoices: [...INVOICE_STATUSES, "overdue", "archived"],
-  quotes: [...QUOTE_STATUSES, "expired", "archived"],
+  quotes: [...QUOTE_STATUSES, "archived"],
   requests: "any",
   customers: ["archived"],
   slips: ["archived"],

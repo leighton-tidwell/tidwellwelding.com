@@ -3,13 +3,15 @@ import { addDays, dayOf, dayToInstant } from "./dates";
 
 /**
  * Where a quote or an invoice stands. Pure, so the console imports it for
- * labels and filters. "Expired" and "Overdue" are read off the dates and never
- * stored: a stored one would be wrong the morning after nobody updated it.
+ * labels and filters. "Expired" and "Overdue" are read off the dates: a stored
+ * one would be wrong the morning after nobody updated it. Only a quote with no
+ * date has "expired" stored, because somebody has to say so.
  */
 
 export const QUOTE_STATUSES = [
   "draft",
   "sent",
+  "expired",
   "accepted",
   "declined",
 ] as const;
@@ -24,14 +26,23 @@ export const invoiceStatusValidator = v.union(
   ...INVOICE_STATUSES.map((s) => v.literal(s)),
 );
 
+type DatedQuote = { status: QuoteStatus; validUntil?: number };
+
 /** A quote still waiting on the customer after its last day reads as expired. */
-export function quoteStanding(
-  quote: { status: QuoteStatus; validUntil: number },
-  now: number,
-): QuoteStatus | "expired" {
-  return quote.status === "sent" && dayOf(quote.validUntil) < dayOf(now)
+export function quoteStanding(quote: DatedQuote, now: number): QuoteStatus {
+  return quote.status === "sent" &&
+    quote.validUntil !== undefined &&
+    dayOf(quote.validUntil) < dayOf(now)
     ? "expired"
     : quote.status;
+}
+
+/** Whether a person may set it to Expired. A date does that by itself, and one
+ * that was never sent, or was answered, has nothing to expire. */
+export function canMarkExpired({ status, validUntil }: DatedQuote): boolean {
+  return (
+    validUntil === undefined && (status === "sent" || status === "expired")
+  );
 }
 
 /** A sent invoice the day after it was due reads as overdue. */

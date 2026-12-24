@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  canMarkExpired,
   defaultValidUntil,
   invoiceStanding,
+  QUOTE_STATUSES,
   quoteStanding,
 } from "./documentStatus";
 
@@ -24,6 +26,20 @@ describe("where a quote stands", () => {
         status,
       );
     }
+  });
+
+  test("a sent quote with no date never expires by itself, only by hand", () => {
+    const year = central(28, 12) + 365 * 24 * 60 * 60 * 1000;
+    expect(quoteStanding({ status: "sent" }, year)).toBe("sent");
+    expect(quoteStanding({ status: "expired" }, central(1, 12))).toBe(
+      "expired",
+    );
+  });
+
+  test("only a sent quote with no date can be marked expired", () => {
+    const can = QUOTE_STATUSES.filter((status) => canMarkExpired({ status }));
+    expect(can).toEqual(["sent", "expired"]);
+    expect(canMarkExpired({ status: "sent", validUntil })).toBe(false);
   });
 
   test("a week by default, counted in shop days across a clock change", () => {

@@ -42,7 +42,7 @@ import {
   PersonFields,
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
-import { formatDay } from "./figures";
+import { formatDay, formatValidUntil } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
@@ -1065,7 +1065,7 @@ function QuotesSection({
               <span className="admin-row__id">{quote.number}</span>
               <span className="admin-row__main">
                 <span className="admin-row__meta">
-                  Valid until {formatDay(quote.validUntil)}
+                  {formatValidUntil(quote.validUntil)}
                 </span>
               </span>
               <span className="admin-row__amount">

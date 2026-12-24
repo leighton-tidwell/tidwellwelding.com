@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { type QuoteStatus, quoteStanding } from "./lib/documentStatus";
 import { person, setup, type T } from "./testing.setup";
 
 const LINES = [
@@ -103,7 +104,7 @@ describe("a shop quote", () => {
     if (!quote) throw new Error("no quote");
     for (const dates of [
       { validUntil: quote.issuedAt - DAY },
-      { issuedAt: quote.validUntil + DAY },
+      { issuedAt: (quote.validUntil ?? 0) + DAY },
     ]) {
       await expect(
         t.mutation(api.shopQuotes.update, { token, id, ...dates }),
@@ -115,6 +116,101 @@ describe("a shop quote", () => {
       id,
       validUntil: quote.issuedAt,
     });
+  });
+
+  test("can go without a last day, and be given one again", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const save = (args: { validUntil?: number | null; issuedAt?: number }) =>
+      t.mutation(api.shopQuotes.update, { token, id, ...args });
+    const saved = async () => (await get(t, token, id))?.validUntil;
+    const first = (await saved()) ?? 0;
+
+    await save({ validUntil: null });
+    expect(await saved()).toBeUndefined();
+    // With no last day, the quote date is free to move past the old one.
+    await save({ issuedAt: first + DAY });
+    expect(await saved()).toBeUndefined();
+    await expect(save({ validUntil: first })).rejects.toThrow(
+      "cannot expire before its quote date",
+    );
+    await save({ validUntil: first + 2 * DAY });
+    expect(await saved()).toBe(first + 2 * DAY);
+  });
+
+  test("a last day cleared or set by somebody else meanwhile is not undone unseen", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const save = (validUntil: number | null, was: number | null | undefined) =>
+      t.mutation(api.shopQuotes.update, {
+        token,
+        id,
+        validUntil,
+        were: { validUntil: was },
+      });
+    const saved = async () => (await get(t, token, id))?.validUntil;
+    const first = (await saved()) ?? 0;
+
+    await save(null, first);
+    await expect(save(first + DAY, first)).rejects.toThrow("Not saved.");
+    expect(await saved()).toBeUndefined();
+
+    // A page says it saw no date with nothing or with null.
+    await save(first + DAY, undefined);
+    for (const none of [undefined, null]) {
+      await expect(save(first + 2 * DAY, none)).rejects.toThrow("Not saved.");
+    }
+    await expect(save(null, first)).rejects.toThrow("Not saved.");
+    expect(await saved()).toBe(first + DAY);
+  });
+
+  test("is marked expired by hand only once sent, and only without a last day", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const set = (status: QuoteStatus) =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status });
+    const saved = async () => (await get(t, token, id))?.status;
+    const refused = "Only a sent quote with no Valid until date";
+
+    await set("sent");
+    await expect(set("expired")).rejects.toThrow(refused);
+    await t.mutation(api.shopQuotes.update, { token, id, validUntil: null });
+    for (const status of ["draft", "accepted", "declined"] as const) {
+      await set(status);
+      await expect(set("expired")).rejects.toThrow(refused);
+      expect(await saved()).toBe(status);
+    }
+    await set("sent");
+    await set("expired");
+    expect(await saved()).toBe("expired");
+    await set("accepted");
+    expect(await saved()).toBe("accepted");
+  });
+
+  test("marked expired by hand, goes by its last day once it has one", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const save = (args: { validUntil?: number | null; notes?: string }) =>
+      t.mutation(api.shopQuotes.update, { token, id, ...args });
+    const issuedAt = (await get(t, token, id))?.issuedAt ?? 0;
+    await save({ validUntil: null });
+    for (const status of ["sent", "expired"] as const) {
+      await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+    }
+
+    await save({ notes: "Steel went up" });
+    expect((await get(t, token, id))?.status).toBe("expired");
+
+    await save({ validUntil: issuedAt });
+    const quote = await get(t, token, id);
+    expect(quote).toMatchObject({ status: "sent", validUntil: issuedAt });
+    if (!quote) throw new Error("no quote");
+    expect(quoteStanding(quote, issuedAt)).toBe("sent");
+    expect(quoteStanding(quote, issuedAt + 2 * DAY)).toBe("expired");
   });
 
   test("the customer's yes wins the job, and never pulls a further one back", async () => {

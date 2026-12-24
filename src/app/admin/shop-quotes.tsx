@@ -6,12 +6,13 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  canMarkExpired,
   type QuoteStatus,
   quoteStanding,
   VALID_UNTIL_MESSAGE,
 } from "../../../convex/lib/documentStatus";
 import DocumentEditor from "./document-editor";
-import { formatDay } from "./figures";
+import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import { ScreenLink } from "./links";
 import {
   countShown,
@@ -30,17 +31,14 @@ import {
 const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "draft", label: "Draft" },
   { value: "sent", label: "Sent" },
+  { value: "expired", label: "Expired" },
   { value: "accepted", label: "Accepted" },
   { value: "declined", label: "Declined" },
 ];
 
 const FILTERS = [
   { value: "", label: "All" },
-  ...STATUS_OPTIONS.flatMap((option) =>
-    option.value === "sent"
-      ? [option, { value: "expired", label: "Expired" }]
-      : [option],
-  ),
+  ...STATUS_OPTIONS,
   { value: "archived", label: "Archived" },
 ];
 
@@ -159,7 +157,7 @@ export function QuoteList({
                       {/* The date first: a phone cuts off the end. */}
                       <Dotted
                         parts={[
-                          `Valid until ${formatDay(quote.validUntil)}`,
+                          formatValidUntil(quote.validUntil),
                           quote.jobTitle,
                         ]}
                       />
@@ -228,7 +226,13 @@ export function QuoteEditor({
       cells={[
         { label: "Quote for", value: quote.sendTo.name, wide: true },
         { label: "Quote date", value: formatDay(quote.issuedAt) },
-        { label: "Valid until", value: formatDay(quote.validUntil) },
+        {
+          label: "Valid until",
+          value:
+            quote.validUntil === undefined
+              ? NO_END_DATE
+              : formatDay(quote.validUntil),
+        },
       ]}
       origin={
         request ? (
@@ -247,11 +251,10 @@ export function QuoteEditor({
       date={{
         id: "quote-valid-until",
         label: "Valid until",
-        hint: "The last day this price holds. Prints on the quote.",
+        hint: "The last day this price holds. Prints on the quote. Leave empty for no end date.",
         saved: quote.validUntil,
         check: (day) =>
           dayProblem(day, {
-            required: true,
             notBefore: {
               day: dayOf(quote.issuedAt),
               message: VALID_UNTIL_MESSAGE,
@@ -261,7 +264,9 @@ export function QuoteEditor({
       status={{
         value: quote.status,
         mark: <StatusMark status={quoteStanding(quote, now)} />,
-        options: STATUS_OPTIONS,
+        options: STATUS_OPTIONS.filter(
+          ({ value }) => value !== "expired" || canMarkExpired(quote),
+        ),
         set: (status) =>
           setStatus({
             token,
