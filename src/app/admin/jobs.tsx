@@ -15,6 +15,7 @@ import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   invoiceStanding,
@@ -26,7 +27,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
-import { RecordHeader } from "./archive";
+import { HIDDEN_EDITS, RootHeader } from "./archive";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -63,7 +64,12 @@ import {
   TitleBlock,
 } from "./shell";
 import { JobHours } from "./time-clock";
-import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  leaveSafely,
+  sameForm,
+  useHasUnsaved,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
 
@@ -438,6 +444,8 @@ export function JobDetail({
   onOpenRequest,
   onOpenQuote,
   onOpenCustomer,
+  onArchive,
+  onOpenRoot,
 }: {
   token: string;
   id: Id<"jobs">;
@@ -448,13 +456,14 @@ export function JobDetail({
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
+  onArchive: () => void;
+  onOpenRoot: (root: Root) => void;
 }) {
   const loaded = useQuery(api.jobs.get, { token, id });
   const [editing, setEditing] = useState(false);
   // Counts the times the edit form was started over with the newest details.
   const [fresh, setFresh] = useState(0);
-  // The same for the crew forms, when the job is archived without them.
-  const [crewForms, setCrewForms] = useState(0);
+  const unsaved = useHasUnsaved();
 
   const back = {
     label: "All jobs",
@@ -482,22 +491,24 @@ export function JobDetail({
 
   return (
     <>
-      <RecordHeader
+      <RootHeader
         token={token}
-        record={{ kind: "job", id }}
-        noun="job"
+        root={{ kind: "job", id }}
         archived={archived}
         canArchive={canArchive}
-        onDiscard={() => {
-          setEditing(false);
-          setCrewForms((n) => n + 1);
-        }}
+        archivedNote={`It is off the lists and totals, and nobody can clock in to it.${unsaved ? HIDDEN_EDITS : ""}`}
+        onArchive={onArchive}
+        onOpenRoot={onOpenRoot}
         back={back}
         title={job.title}
         meta={customerName}
         status={
           <>
-            <JobStatusMark status={job.status} />
+            {archived ? (
+              <StatusMark status="archived" />
+            ) : (
+              <JobStatusMark status={job.status} />
+            )}
             {can.edit && !editing ? (
               <span id="edit-job">
                 <Button
@@ -563,7 +574,7 @@ export function JobDetail({
             )}
           </section>
 
-          <CrewCard key={crewForms} token={token} page={page} />
+          <CrewCard token={token} page={page} />
           <JobHours token={token} jobId={job._id} />
 
           {page.quotes !== null ? (

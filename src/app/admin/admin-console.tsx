@@ -7,10 +7,12 @@ import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
   type Permission,
 } from "../../../convex/lib/permissions";
+import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
@@ -213,6 +215,8 @@ function mayOpen(
   // Reading one slip takes less than the list asks for: HR opens it from a
   // customer.
   if (view.name === "slip") return can("jobs.read.all");
+  if (view.name === "archiveJob") return can(ARCHIVE_NEEDS.job);
+  if (view.name === "archiveCustomer") return can(ARCHIVE_NEEDS.customer);
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
@@ -293,9 +297,10 @@ function Screens({
   const [instead, setInstead] = useState<View | null>(null);
   if (instead && view && !refused && !sameScreen(instead, view))
     setInstead(null);
-  // The name of a resource they just deleted, until they leave the list.
-  const [deleted, setDeleted] = useState("");
-  if (deleted && view?.name !== "resources") setDeleted("");
+  // What they just did on a screen that is gone now, until they leave the one
+  // it took them to.
+  const [done, setDone] = useState({ text: "", on: "" });
+  if (done.text && view?.name !== done.on) setDone({ text: "", on: "" });
   // How each list was last left, for the way back from one of its records.
   const [lists, setLists] = useState(() => listsBefore(me.id));
   const listsNow = withList(lists, view);
@@ -327,6 +332,8 @@ function Screens({
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
   const searched = (lists.resources && filtersOf(lists.resources).q) ?? "";
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
+  const openRoot = (root: Root) =>
+    root.kind === "job" ? openJob(root.id) : openCustomer(root.id);
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
   const readCustomer = can("businesses.read") ? openCustomer : undefined;
@@ -351,14 +358,12 @@ function Screens({
     >
       {/* Always there, so a screen reader hears the words come. */}
       <p
-        className={instead || deleted ? "adm-archived" : "admin-sr-only"}
+        className={instead || done.text ? "adm-archived" : "admin-sr-only"}
         role="status"
       >
         {instead
           ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
-          : deleted
-            ? `“${deleted}” was deleted.`
-            : null}
+          : done.text}
       </p>
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
@@ -384,6 +389,31 @@ function Screens({
           onOpenInvoice={openInvoice}
           onOpenSlip={openSlip}
           onOpenCustomer={openCustomer}
+          onArchive={() => go({ name: "archiveJob", id: view.id })}
+          onOpenRoot={openRoot}
+        />
+      )}
+      {(view?.name === "archiveJob" || view?.name === "archiveCustomer") && (
+        <ArchiveAll
+          token={token}
+          root={
+            view.name === "archiveJob"
+              ? { kind: "job", id: view.id }
+              : { kind: "customer", id: view.id }
+          }
+          onOpen={go}
+          onDone={(label, archived) => {
+            const on = view.name === "archiveJob" ? "job" : "customer";
+            // An archived one says so on its own page.
+            if (!archived) {
+              setDone({
+                text: `${label} is restored, with all that was archived with it.`,
+                on,
+              });
+            }
+            // In place of this screen, which Back would open to undo it.
+            settle({ name: on, id: view.id } as View);
+          }}
         />
       )}
       {view?.name === "people" && (
@@ -417,6 +447,7 @@ function Screens({
       {view?.name === "request" && (
         <RequestInbox
           token={token}
+          onOpenRoot={openRoot}
           id={view.id}
           canSaveCustomer={can("businesses.write")}
           canMakeQuote={can("financials.write")}
@@ -437,6 +468,7 @@ function Screens({
       {view?.name === "quote" && (
         <QuoteEditor
           token={token}
+          onOpenRoot={openRoot}
           id={view.id}
           canArchive={can("financials.write")}
           onBack={back("quotes")}
@@ -456,6 +488,7 @@ function Screens({
       {view?.name === "invoice" && (
         <InvoiceEditor
           token={token}
+          onOpenRoot={openRoot}
           id={view.id}
           canArchive={can("financials.write")}
           canMakeSlip={can("jobs.write") && can("jobs.read.all")}
@@ -484,6 +517,8 @@ function Screens({
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
           onOpenSlip={openSlip}
+          onArchive={() => go({ name: "archiveCustomer", id: view.id })}
+          onOpenRoot={openRoot}
         />
       )}
       {view?.name === "slips" && (
@@ -496,6 +531,7 @@ function Screens({
       {view?.name === "slip" && (
         <PackingSlipEditor
           token={token}
+          onOpenRoot={openRoot}
           id={view.id}
           canEdit={can("jobs.write")}
           back={
@@ -534,7 +570,7 @@ function Screens({
           onBack={back("resources")}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
-            setDeleted(name);
+            setDone({ text: `“${name}” was deleted.`, on: "resources" });
             go({ name: "resources" });
           }}
         />

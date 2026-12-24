@@ -1216,6 +1216,15 @@
   }
 }
 
+/* What an archive takes with it, or what stands in its way. */
+.adm-goes {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: 0;
+  padding-left: var(--adm-space-5);
+  overflow-wrap: anywhere;
+}
+
 .adm-stack {
   display: grid;
   gap: var(--adm-space-3);

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Button, Icon, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   type InvoiceStatus,
@@ -293,6 +294,7 @@ export function InvoiceEditor({
   token,
   id,
   canArchive,
+  onOpenRoot,
   canMakeSlip,
   onBack,
   onOpenQuote,
@@ -303,6 +305,7 @@ export function InvoiceEditor({
   token: string;
   id: Id<"invoices">;
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   canMakeSlip: boolean;
   onBack: () => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
@@ -333,13 +336,8 @@ export function InvoiceEditor({
       doc={invoice}
       noun="invoice"
       record={{ kind: "invoice", id }}
-      // A bill that went out stays on the books until it is void.
-      canArchive={
-        canArchive &&
-        (invoice.archivedAt !== undefined ||
-          invoice.status === "draft" ||
-          invoice.status === "void")
-      }
+      canArchive={canArchive}
+      onOpenRoot={onOpenRoot}
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
       back={back}
       cells={[

@@ -9,15 +9,18 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { RecordForms, RecordHeader } from "./archive";
+import { RecordForms, RecordHeader, RootHeader } from "./archive";
 import { Questions } from "./ask";
 import { useUnsavedChanges } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   sent: [] as unknown[],
   failure: null as Error | null,
+  /** What the archived record went with. */
+  parent: null as object | null | undefined,
 }));
 vi.mock("convex/react", () => ({
+  useQuery: () => h.parent,
   useMutation: () => async (args: unknown) => {
     if (h.failure) throw h.failure;
     h.sent.push(args);
@@ -27,6 +30,7 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
+  h.parent = null;
 });
 afterEach(cleanup);
 
@@ -38,6 +42,7 @@ const header = (
 ) => (
   <>
     <RecordHeader
+      onOpenRoot={() => {}}
       token="t"
       record={record}
       noun="quote"
@@ -277,4 +282,71 @@ test("the notice takes the focus from a button that archiving turns off", () => 
   screen.getByRole("button", { name: "Save it" }).focus();
   rerender(page(true));
   expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
+});
+
+test.each([
+  [
+    true,
+    /It was archived with the job TSWS-J-1\. Restore the job, and this comes back too\./,
+  ],
+  [
+    false,
+    /It is on the job TSWS-J-1, which is archived\. Restore the job first\./,
+  ],
+])(
+  "a record under an archived job points there and has no Restore (together: %s)",
+  (together, words) => {
+    h.parent = {
+      root: { kind: "job", id: "j1" },
+      label: "TSWS-J-1",
+      together,
+    };
+    render(header(true));
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    expect(screen.getByRole("link", { name: "TSWS-J-1" })).toBeVisible();
+    expect(button("Restore")).toBeNull();
+  },
+);
+
+test("Restore waits until it is known whether the record can come back by itself", () => {
+  h.parent = undefined;
+  const { rerender } = render(header(true));
+  expect(button("Restore")).toBeNull();
+  h.parent = null;
+  rerender(header(true));
+  expect(button("Restore")).toBeVisible();
+});
+
+const jobHeader = (archived: boolean, onArchive = vi.fn()) => (
+  <RootHeader
+    token="t"
+    root={{ kind: "job", id: "j1" as Id<"jobs"> }}
+    title="Dock rail"
+    archived={archived}
+    canArchive
+    archivedNote="It is off the lists."
+    onArchive={onArchive}
+    onOpenRoot={() => {}}
+  />
+);
+
+test("a job's button only opens the list of what goes with it", () => {
+  const onArchive = vi.fn();
+  render(jobHeader(false, onArchive));
+  press("Archive");
+  expect(onArchive).toHaveBeenCalledOnce();
+  expect(h.sent).toEqual([]);
+});
+
+test("a job archived with its customer is restored there", () => {
+  h.parent = {
+    root: { kind: "customer", id: "c1" },
+    label: "Example Mill",
+    together: true,
+  };
+  render(jobHeader(true));
+  expect(button("Restore")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "It was archived with the customer Example Mill.",
+  );
 });

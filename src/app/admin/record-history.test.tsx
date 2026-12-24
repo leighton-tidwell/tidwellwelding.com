@@ -76,3 +76,17 @@ test("it says when nothing changed, and when older changes are left out", () => 
   );
   expect(screen.getByText("Only the newest changes are shown.")).toBeVisible();
 });
+
+test("a record that went with its customer says so, and hides a name the reader may not see", () => {
+  const went = (label: string | null) => ({
+    _id: `h${label}`,
+    at,
+    by: "Rae Holt",
+    change: { kind: "archived" },
+    with: { kind: "customer", label },
+    reason: null,
+  });
+  show([went("Example Mill"), went(null)]);
+  expect(lines()[0]).toMatch(/^Archived with customer Example Mill/);
+  expect(lines()[1]).toMatch(/^Archived with its customer/);
+});

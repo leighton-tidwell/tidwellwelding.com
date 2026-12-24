@@ -6,6 +6,7 @@ import { formatMoney } from "@/lib/invoice-format";
 import { mailtoHref } from "@/lib/mailto";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { RecordForms, RecordHeader } from "./archive";
 import DownloadPdfButton from "./download-pdf-button";
 import { formatClock, formatDay } from "./figures";
@@ -341,6 +342,7 @@ export default function RequestDetail({
   token,
   id,
   canArchive,
+  onOpenRoot,
   request,
   onBack,
   actions,
@@ -348,6 +350,7 @@ export default function RequestDetail({
   token: string;
   id: Id<"quoteRequests">;
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   request: RequestDetailData;
   onBack: () => void;
   actions?: RequestActions;
@@ -363,6 +366,7 @@ export default function RequestDetail({
     <>
       <RecordHeader
         token={token}
+        onOpenRoot={onOpenRoot}
         record={{ kind: "request", id }}
         noun="request"
         archived={request.archived}

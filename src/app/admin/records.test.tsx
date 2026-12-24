@@ -21,6 +21,8 @@ import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 /** What each query answers, by function name; anything else stays loading. */
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
+  /** What an archived record went with. */
+  parent: null as object | null,
   /** Every change sent, by function name. */
   sent: [] as [string, Record<string, unknown>][],
   /** How the server takes a change. */
@@ -29,7 +31,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0]) =>
-    h.data[getFunctionName(fn)],
+    ({ "archive:parent": h.parent, ...h.data })[getFunctionName(fn)],
   useMutation:
     (fn: Parameters<typeof getFunctionName>[0]) =>
     (args: Record<string, unknown>) => {
@@ -151,6 +153,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
     h.data = { "invoices:get": { ...DOC, job } };
     render(
       <InvoiceEditor
+        onOpenRoot={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
         canArchive
@@ -174,6 +177,7 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   h.data = { "shopQuotes:get": DOC };
   render(
     <QuoteEditor
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
@@ -200,6 +204,8 @@ test("Edit job sits in the page header beside the status", () => {
   };
   render(
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive
@@ -264,6 +270,8 @@ test.each([
     };
     render(
       <JobDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
@@ -295,6 +303,8 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
   render(
     <>
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
@@ -332,6 +342,8 @@ test("starting on another contact asks before the typing in the first is lost", 
   render(
     <>
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
@@ -360,6 +372,8 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
   const onBack = vi.fn();
   render(
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"cut" as Id<"jobs">}
       canArchive
@@ -414,6 +428,7 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
     });
   render(
     <InvoiceEditor
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
       canArchive
@@ -437,6 +452,7 @@ const invoice = (over: object) => {
   h.data = { "invoices:get": { ...DOC, ...over } };
   return (
     <InvoiceEditor
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
       canArchive
@@ -537,6 +553,8 @@ test("a customer somebody else archives says so, and its button does not turn ro
     };
     return (
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
@@ -729,6 +747,8 @@ test.each([
       };
       return (
         <CustomerDetail
+          onArchive={() => {}}
+          onOpenRoot={() => {}}
           token="t"
           id={"c1" as Id<"customers">}
           canEdit
@@ -795,6 +815,8 @@ test("the form for a job stays open for what is typed while it saves", async () 
     };
     return (
       <JobDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
@@ -853,6 +875,8 @@ const customerPage = (over: object, contact: object = {}) => {
   };
   return (
     <CustomerDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
@@ -920,20 +944,6 @@ test("a customer's details do not say saved about what was typed since", async (
   await end();
   expect(screen.getByText(/^Saved, but not what you typed/)).toBeVisible();
   expect(screen.queryByText("Details saved.")).toBeNull();
-});
-
-test("archiving a customer yourself keeps the focus on the button", async () => {
-  const { rerender } = render(customerPage({}));
-  const button = screen.getByRole("button", { name: "Archive" });
-  button.focus();
-  render(<Questions />);
-  const end = holdSaves();
-  fireEvent.click(button);
-  await sendReason("Archive", "duplicate");
-  // The new status and the end of the save can come in one draw.
-  await end();
-  rerender(customerPage({ status: "archived" }));
-  expect(screen.getByRole("button", { name: "Restore" })).toHaveFocus();
 });
 
 test("a status picked on an invoice somebody else archives is said to be lost", () => {
@@ -1161,25 +1171,6 @@ test("an invoice says when somebody else saves the box being typed in", async ()
     screen.getByText(/Customer PO # to “PO-9”/).closest("[role=status]"),
   ).not.toBeNull();
   expect(po).toHaveAccessibleDescription(/Someone else changed Customer PO/);
-});
-
-test("a customer archived here says so by the button too, until the next change", async () => {
-  const { rerender } = render(customerPage({}));
-  render(<Questions />);
-  const end = holdSaves();
-  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  await sendReason("Archive", "duplicate");
-  rerender(customerPage({ status: "archived" }));
-  // The new status is here first, and the prompt still waits for its answer.
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  await end();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  const form = screen
-    .getByRole("button", { name: "Restore" })
-    .closest("form") as HTMLElement;
-  expect(within(form).getByText("This customer is archived.")).toBeVisible();
-  type(screen.getByLabelText(/^(Company|Customer) name|^Name/), "Other");
-  expect(within(form).queryByText("This customer is archived.")).toBeNull();
 });
 
 /** Holds each save until it is let through or refused. */

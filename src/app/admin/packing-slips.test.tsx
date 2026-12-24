@@ -20,7 +20,12 @@ const h = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) =>
-    getFunctionName(fn) === "history:list" ? undefined : h.slip,
+    getFunctionName(fn) === "history:list"
+      ? undefined
+      : // An archived one was archived by itself.
+        getFunctionName(fn) === "archive:parent"
+        ? null
+        : h.slip,
   useMutation: () => h.update,
   useAction: () => vi.fn(),
 }));
@@ -53,6 +58,7 @@ function editor({ mayRead = false, mayMake = false, mayEdit = true }) {
     <PackingSlipEditor
       token="t"
       id={"s1" as Id<"packingSlips">}
+      onOpenRoot={() => {}}
       canEdit={mayEdit}
       back={{
         label: "Packing slips",

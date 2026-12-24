@@ -33,6 +33,9 @@ export function RecordHistory({
             <li key={row._id} className="adm-history__item">
               <span className="adm-history__change">
                 <Change change={row.change} />
+                {row.with
+                  ? ` with ${row.with.label ? `${row.with.kind} ${row.with.label}` : `its ${row.with.kind}`}`
+                  : null}
               </span>
               {row.reason === null ? null : (
                 <span className="adm-history__reason">

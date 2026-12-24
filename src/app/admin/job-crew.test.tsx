@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type FunctionReference, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
@@ -15,7 +16,8 @@ const h = vi.hoisted(() => ({
 
 // Only the job page itself has data; the cards inside it stay loading.
 vi.mock("convex/react", () => ({
-  useQuery: (_fn: unknown, args: object) => ("id" in args ? h.page : undefined),
+  useQuery: (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "jobs:get" ? h.page : undefined,
   useMutation: () => async (args: unknown) => {
     h.sent.push(args);
     await h.answer();
@@ -53,6 +55,8 @@ function jobPage(
   const nothing = () => {};
   return (
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive={false}

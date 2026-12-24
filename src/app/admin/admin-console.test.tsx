@@ -167,6 +167,16 @@ describe("opening a link", () => {
     expect(why()).toBeNull();
   });
 
+  test("to the archiving of a job needs what archiving one does", () => {
+    server.me = { id: "me", role: "employee", permissions: ["jobs.read.all"] };
+    server.answers["jobs:list"] = [];
+    window.history.replaceState(null, "", "/admin?screen=archiveJob&id=j1");
+    render(<AdminConsole />);
+    expect(screen.getByRole("heading", { name: "Jobs" })).toBeTruthy();
+    expect(address()).toEqual({ screen: "jobs" });
+    expect(screen.queryByText(/^Archive job/)).toBeNull();
+  });
+
   test.each([
     ["screen=quotes&id=q1&show=nope", { screen: "quotes" }],
     ["screen=people&id=nobody", { screen: "people" }],

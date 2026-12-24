@@ -1,0 +1,281 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ds";
+import { api } from "../../../convex/_generated/api";
+import type { Root } from "../../../convex/lib/archiveAll";
+import {
+  JOB_STATUS_LABELS,
+  type JobStatus,
+} from "../../../convex/lib/jobStatus";
+import type { Reason } from "../../../convex/lib/reason";
+import { RecordLinks } from "./customers";
+import { ScreenLink, type View } from "./links";
+import { ReasonForm, type Why } from "./reason-form";
+import { countOf, LoadingState, Money, PageHeader, StatusMark } from "./shell";
+
+/**
+ * The one screen before a customer or a job is archived, or restored, with
+ * everything on it. It lists all that goes, and asks why. What goes, and what
+ * stands in the way, is worked out on the server (convex/lib/archiveAll.ts).
+ */
+
+type Preview = FunctionReturnType<typeof api.archive.preview>;
+type Plan = Exclude<Preview["plan"], { refused: string }>;
+type Listed = Plan["records"][number];
+
+const GROUPS: { kind: Listed["kind"]; title: string; noun: string }[] = [
+  { kind: "request", title: "Quote requests", noun: "quote request" },
+  { kind: "job", title: "Jobs", noun: "job" },
+  { kind: "quote", title: "Quotes", noun: "quote" },
+  { kind: "invoice", title: "Invoices", noun: "invoice" },
+  { kind: "slip", title: "Packing slips", noun: "packing slip" },
+];
+
+/** The server only lists what this person may open, so the id is a real one. */
+const viewOf = ({ kind, id }: { kind: Listed["kind"]; id: string }) =>
+  ({ name: kind, id }) as View;
+
+/** Stands for what is on the list, or for why there is none. */
+const seenOf = ({ archived, plan }: Preview) =>
+  `${archived} ${"refused" in plan ? plan.refused : plan.seen}`;
+
+export function ArchiveAll({
+  token,
+  root,
+  onOpen,
+  onDone,
+}: {
+  token: string;
+  root: Root;
+  onOpen: (view: View) => void;
+  /** Runs once it is all archived or restored, with what to say about it. */
+  onDone: (label: string, archived: boolean) => void;
+}) {
+  const live = useQuery(api.archive.preview, { token, root });
+  const setAll = useMutation(api.archive.setAll);
+  const [sending, setSending] = useState(false);
+  // The list must not change under the person who is reading it. One with
+  // nothing to agree to yet always shows the latest.
+  const [agreed, setAgreed] = useState<Preview | null>(null);
+  const list = useRef<HTMLHeadingElement>(null);
+  if (live && agreed === null && canGo(live)) setAgreed(live);
+  const shown = agreed ?? live;
+  if (!live || !shown) return <LoadingState rows={4} />;
+
+  const { label, archived, plan } = shown;
+  const page = { name: root.kind, id: root.id } as View;
+  const back = {
+    label: `${root.kind === "job" ? "Job" : "Customer"} ${label}`,
+    to: page,
+    onOpen: () => onOpen(page),
+  };
+  const verb = archived ? "Restore" : "Archive";
+  const header = (
+    <PageHeader
+      back={back}
+      title={`${verb} ${root.kind} ${label}`}
+      meta={
+        archived
+          ? "Brings back everything that was archived with it."
+          : "Everything on it goes with it. Nothing is deleted, and you can restore it later."
+      }
+    />
+  );
+  if ("refused" in plan) {
+    return (
+      <>
+        {header}
+        <p className="adm-archived">{plan.refused}</p>
+      </>
+    );
+  }
+
+  const blocked = plan.blockers.length > 0;
+  const changed = !sending && seenOf(live) !== seenOf(shown);
+  const words = { fallback: `Nothing was ${verb.toLowerCase()}d. Try again.` };
+  const send = (reason: Reason) =>
+    setAll({ token, root, archived: !archived, seen: plan.seen, reason });
+  const why: Why = archived
+    ? { ...words, kind: "words", example: "archived the wrong one", send }
+    : { ...words, kind: "pick", send };
+
+  return (
+    <>
+      {header}
+      <div className="adm-split">
+        <div className="adm-split__main">
+          {blocked ? (
+            <section className="admin-card" aria-labelledby="archive-blockers">
+              <h2 className="admin-card__title" id="archive-blockers">
+                Can't be {verb.toLowerCase()}d yet
+              </h2>
+              <ul className="adm-goes">
+                {plan.blockers.map((blocker) => (
+                  <li key={blocker.id + blocker.why}>
+                    <ScreenLink
+                      className="admin-linkish"
+                      to={viewOf(blocker)}
+                      onOpen={() => onOpen(viewOf(blocker))}
+                    >
+                      {blocker.label}
+                    </ScreenLink>{" "}
+                    {blocker.why}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <section className="admin-card" aria-labelledby="archive-summary">
+            <h2
+              className="admin-card__title"
+              id="archive-summary"
+              ref={list}
+              tabIndex={-1}
+            >
+              {archived ? "What comes back" : "What goes"}
+            </h2>
+            <Summary root={root} archived={archived} plan={plan} />
+          </section>
+
+          {GROUPS.map(({ kind, title }) => {
+            const records = plan.records.filter((r) => r.kind === kind);
+            if (records.length === 0) return null;
+            return (
+              <RecordLinks
+                key={kind}
+                id={`archive-${kind}`}
+                title={`${title} (${records.length})`}
+                kind="jobs"
+                rows={records.map((record) => ({
+                  key: record.id,
+                  number: record.label,
+                  title: record.about ?? undefined,
+                  meta: record.files
+                    ? countOf(record.files, "file")
+                    : undefined,
+                  end: <Status record={record} />,
+                  to: viewOf(record),
+                  open: () => onOpen(viewOf(record)),
+                }))}
+              />
+            );
+          })}
+        </div>
+
+        {blocked ? null : (
+          <section
+            className="adm-split__side admin-card"
+            aria-labelledby="archive-why"
+          >
+            <h2 className="admin-card__title" id="archive-why">
+              Why are you {archived ? "restoring" : "archiving"} it?
+            </h2>
+            <div role="status">
+              {changed ? (
+                <p className="admin-note">
+                  Something on this {root.kind} changed since you opened the
+                  list.
+                </p>
+              ) : null}
+            </div>
+            {changed ? (
+              <div className="admin-actions">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setAgreed(canGo(live) ? live : null);
+                    list.current?.focus();
+                  }}
+                >
+                  Show the new list
+                </Button>
+              </div>
+            ) : null}
+            <ReasonForm
+              why={why}
+              yes={plan.records.length > 0 ? `${verb} all` : verb}
+              no="Cancel"
+              onCancel={back.onOpen}
+              onSend={async (work) => {
+                setSending(true);
+                if (await work()) onDone(label, !archived);
+                else setSending(false);
+              }}
+            />
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+const canGo = ({ plan }: Preview) =>
+  !("refused" in plan) && plan.blockers.length === 0;
+
+function Status({ record: { kind, status } }: { record: Listed }) {
+  if (status === null) return null;
+  return kind === "job" ? (
+    <span className={`adm-status adm-status--job-${status}`}>
+      {JOB_STATUS_LABELS[status as JobStatus]}
+    </span>
+  ) : (
+    <StatusMark status={status} />
+  );
+}
+
+/** How much of each kind, the money, and who is working on it now. */
+function Summary({
+  root,
+  archived,
+  plan,
+}: {
+  root: Root;
+  archived: boolean;
+  plan: Plan;
+}) {
+  const counts = GROUPS.flatMap(({ kind, noun }) => {
+    const count = plan.records.filter((r) => r.kind === kind).length;
+    return count > 0 ? [countOf(count, noun)] : [];
+  });
+  const jobs =
+    plan.records.filter((r) => r.kind === "job").length +
+    (root.kind === "job" ? 1 : 0);
+  const files = plan.records.reduce((sum, r) => sum + r.files, 0);
+  if (files > 0) counts.push(countOf(files, "file"));
+  const names = plan.clockedIn.map((name) => name ?? "Someone");
+  return (
+    <ul className="adm-goes">
+      <li>
+        {counts.length === 0
+          ? `Only the ${root.kind} itself.`
+          : `The ${root.kind}, with ${new Intl.ListFormat("en-US").format(counts)}.`}
+      </li>
+      {plan.unpaidCents > 0 ? (
+        <li>
+          <Money cents={plan.unpaidCents} />{" "}
+          {archived
+            ? "unpaid goes back into the totals."
+            : "unpaid leaves the totals. It comes back if you restore this."}
+        </li>
+      ) : null}
+      {names.length > 0 ? (
+        <li>
+          {new Intl.ListFormat("en-US").format(names)}{" "}
+          {names.length === 1 ? "is" : "are"} clocked in now. They stay clocked
+          in, and from then on their time counts as shop time.
+        </li>
+      ) : null}
+      {!archived && jobs > 0 ? (
+        <li>
+          Hours already worked stay on the timesheets and in payroll. Nobody can
+          clock in to {jobs === 1 ? "the job" : "the jobs"} until this is
+          restored.
+        </li>
+      ) : null}
+    </ul>
+  );
+}
