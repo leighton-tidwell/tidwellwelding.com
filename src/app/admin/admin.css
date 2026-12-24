@@ -1240,6 +1240,20 @@
   border-radius: var(--adm-radius-card);
 }
 
+/* The history under a record's two columns, as far off as they are apart.
+ * On a job, .adm-forms is a div inside a column, which has its own gap. */
+.adm-split + .admin-card,
+:where(fieldset).adm-forms + .admin-card {
+  margin-top: var(--adm-space-3);
+}
+
+@media (min-width: 640px) {
+  .adm-split + .admin-card,
+  :where(fieldset).adm-forms + .admin-card {
+    margin-top: var(--adm-space-5);
+  }
+}
+
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
@@ -1277,6 +1291,15 @@
 
 .adm-section-title {
   margin: 0;
+}
+
+/* The stack's own gap is enough, and a message not yet there takes none. */
+:where(.admin-card.adm-stack) > .admin-card__title {
+  margin-bottom: 0;
+}
+
+:where(.admin-card.adm-stack) > .admin-live:empty {
+  position: absolute;
 }
 
 /* A titled list sits closer to its own heading and button than to the next. */
@@ -2309,6 +2332,12 @@
   color: var(--adm-ink);
 }
 
+/* What somebody typed can be one long word. */
+.adm-history__reason {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .adm-history__meta {
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
@@ -2629,6 +2658,29 @@
   .admin-slip-uom {
     grid-area: uom;
   }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 1fr) 150px;
+    grid-template-areas:
+      "name share"
+      "due days";
+  }
+
+  .admin-milestone-name {
+    grid-area: name;
+  }
+
+  .admin-milestone-share {
+    grid-area: share;
+  }
+
+  .admin-milestone-due {
+    grid-area: due;
+  }
+
+  .admin-milestone-days {
+    grid-area: days;
+  }
 }
 
 @container (min-width: 760px) {
@@ -2640,6 +2692,11 @@
   .admin-line-grid--slip {
     grid-template-columns: 160px minmax(0, 1fr) 90px 90px;
     grid-template-areas: "part desc qty uom";
+  }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 3fr) 130px minmax(0, 4fr) 110px;
+    grid-template-areas: "name share due days";
   }
 }
 
@@ -2657,6 +2714,10 @@
 /* A slip has no amount, so Remove goes where it is on a quote. */
 .admin-line-grid--slip + .admin-line-foot {
   justify-content: flex-end;
+}
+
+.admin-milestone-moves {
+  display: flex;
 }
 
 .admin-line-amount {

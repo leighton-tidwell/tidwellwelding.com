@@ -17,7 +17,7 @@ import {
 } from "./charts";
 import { hoursAndMinutes, wholeDollars } from "./figures";
 import { ScreenLink, type View } from "./links";
-import { billedIn, jobsUnderWay, owedAt, quotesWith } from "./overview-links";
+import { answeredWith, billedIn, jobsUnderWay, owedAt } from "./overview-links";
 import { countOf, LoadingState, Money, PageHeader } from "./shell";
 
 type Figures = FunctionReturnType<typeof api.overview.get>;
@@ -77,8 +77,13 @@ export default function Overview({
                   title: "Quotes",
                   noun: "quote",
                   figures: money.quotes,
-                  list: { name: "quotes" },
-                  linkTo: quotesWith,
+                  list: "quotes",
+                },
+                {
+                  title: "Proposals",
+                  noun: "proposal",
+                  figures: money.proposals,
+                  list: "proposals",
                 },
               ]}
               onOpen={onOpen}
@@ -212,8 +217,7 @@ type Group = {
   noun: string;
   figures: QuoteFigures;
   /** Its own list, for the heading. */
-  list: View;
-  linkTo: (answer: keyof QuoteFigures, year: string) => View;
+  list: "quotes" | "proposals";
 };
 
 /** What became of what the shop offered this year, one group for each kind. */
@@ -258,13 +262,13 @@ function Answers({
           ? `${won} of ${answered} answered ${won === 1 ? "was" : "were"} accepted.`
           : "None has an answer yet."}
       </Headline>
-      {groups.map(({ title, noun, figures, list, linkTo }) => (
+      {groups.map(({ title, noun, figures, list }) => (
         <div className="adm-chart__group" key={title}>
           <h3 className="adm-chart__group-title">
             <ScreenLink
               className="adm-chart__group-link"
-              to={list}
-              onOpen={() => onOpen(list)}
+              to={{ name: list }}
+              onOpen={() => onOpen({ name: list })}
             >
               {title}
             </ScreenLink>
@@ -285,7 +289,7 @@ function Answers({
                     </>
                   ),
                   size: cents,
-                  to: count > 0 ? linkTo(key, year) : undefined,
+                  to: count > 0 ? answeredWith(list, key, year) : undefined,
                   tip: `${label}: ${countOf(count, noun)}, ${formatMoney(cents)}`,
                 };
               })}

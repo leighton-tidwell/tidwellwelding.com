@@ -1,0 +1,490 @@
+"use client";
+
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
+import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
+import {
+  DEFAULT_DAYS_TO_PAY,
+  formatPercent,
+  MILESTONE_MAX,
+  maxShare,
+  milestoneCents,
+  type Schedule,
+  type SplitBy,
+  sameSchedule,
+  scheduleProblem,
+  sumProblem,
+  switchSplit,
+} from "../../../convex/proposalMath";
+import type { EditorExtra } from "./document-editor";
+import { newLineId, useRemovedLines } from "./removed-lines";
+
+/** A milestone as the form holds it: numbers stay text while they are typed. */
+type Row = {
+  id: string;
+  name: string;
+  share: string;
+  due: string;
+  daysToPay: string;
+};
+type Form = { splitBy: SplitBy; rows: Row[] };
+
+/** What was typed, and the saved schedule that it was typed over. */
+type Typed = { over: Schedule; form: Form };
+
+const SPLIT_OPTIONS = [
+  { value: "percent", label: "Percent of the total" },
+  { value: "amount", label: "Dollar amounts" },
+] satisfies { value: SplitBy; label: string }[];
+
+const boxId = (row: Row, box: "share" | "daysToPay") =>
+  `milestone-${row.id}-${box}`;
+
+/** A share as it is typed. None yet is an empty box, not a 0. */
+function shareText(share: number, splitBy: SplitBy): string {
+  if (share === 0) return "";
+  return (
+    splitBy === "percent" ? formatPercent(share) : formatMoney(share)
+  ).replace(/[$%]/, "");
+}
+
+/** What is typed as a share, or null when it can't be used. */
+function shareOf(text: string, splitBy: SplitBy): number | null {
+  const typed = text.trim().replace(/%$/, "");
+  if (typed === "") return 0;
+  // Two decimals is as fine as a percent is stored.
+  if (splitBy === "percent" && !/^\d*\.?\d{0,2}$/.test(typed)) return null;
+  // Both are counted in hundredths.
+  const share = parseMoneyToCents(typed);
+  return share === null || share < 0 || share > maxShare(splitBy)
+    ? null
+    : share;
+}
+
+function daysOf(text: string): number | null {
+  const days = /^\d+$/.test(text.trim()) ? Number(text) : null;
+  return days === null || days > MILESTONE_MAX.daysToPay ? null : days;
+}
+
+/** Why this milestone can't be saved, and the box to fix, or null. */
+function rowProblem(
+  row: Row,
+  splitBy: SplitBy,
+): { id: string; problem: string } | null {
+  if (shareOf(row.share, splitBy) === null) {
+    return {
+      id: boxId(row, "share"),
+      problem:
+        splitBy === "percent"
+          ? "Enter a percent from 0 to 100, like 33.34."
+          : "Enter an amount, like 2,500.00.",
+    };
+  }
+  if (daysOf(row.daysToPay) === null) {
+    return {
+      id: boxId(row, "daysToPay"),
+      problem: `Enter whole days, 0 to ${MILESTONE_MAX.daysToPay}.`,
+    };
+  }
+  return null;
+}
+
+const toForm = ({ splitBy, milestones }: Schedule): Form => ({
+  splitBy,
+  rows: milestones.map((milestone) => ({
+    ...milestone,
+    share: shareText(milestone.share, splitBy),
+    daysToPay: String(milestone.daysToPay),
+  })),
+});
+
+/** What would be saved. A number that can't be used counts as 0: the form
+ * refuses to save it (`rowProblem`). */
+const toSchedule = ({ splitBy, rows }: Form): Schedule => ({
+  splitBy,
+  milestones: rows.map((row) => ({
+    id: row.id,
+    name: row.name.trim(),
+    share: shareOf(row.share, splitBy) ?? 0,
+    due: row.due.trim(),
+    daysToPay: daysOf(row.daysToPay) ?? 0,
+  })),
+});
+
+const problemsIn = ({ splitBy, rows }: Form) =>
+  rows.flatMap((row) => rowProblem(row, splitBy) ?? []);
+
+const readsAs = (form: Form, schedule: Schedule) =>
+  problemsIn(form).length === 0 && sameSchedule(toSchedule(form), schedule);
+
+const CLASH =
+  "Someone else has changed the milestones too. Saving puts yours in their place.";
+
+/** The milestones of a proposal, as the part of its form that a quote does not
+ * have. `closed` is while nothing can be changed: then it shows what is saved. */
+export function useMilestones(saved: Schedule, closed: boolean): EditorExtra {
+  const [typed, setTyped] = useState<Typed>();
+  const savedForm = useMemo(() => toForm(saved), [saved]);
+  const form = (closed ? undefined : typed?.form) ?? savedForm;
+  const clash =
+    typed !== undefined &&
+    !sameSchedule(typed.over, saved) &&
+    !readsAs(typed.form, saved);
+
+  return {
+    same: typed === undefined || readsAs(typed.form, saved),
+    problems: problemsIn(form),
+    news: clash ? CLASH : null,
+    changes: () => {
+      if (typed === undefined || readsAs(typed.form, saved)) return null;
+      const proposal = toSchedule(typed.form);
+      return {
+        patch: { proposal, proposalWas: saved },
+        // More may have been typed while it was saved.
+        saved: () =>
+          setTyped((now) =>
+            now && now.form !== typed.form
+              ? { ...now, over: proposal }
+              : undefined,
+          ),
+      };
+    },
+    discard: () => setTyped(undefined),
+    render: ({ totalCents, sending, reveal, markEdited }) => (
+      <MilestonesCard
+        form={form}
+        savedForm={savedForm}
+        totalCents={totalCents}
+        reveal={reveal}
+        clash={clash && !sending}
+        onChange={(change) => {
+          setTyped((now) => ({
+            over: now?.over ?? saved,
+            form: change(now?.form ?? savedForm),
+          }));
+          markEdited();
+        }}
+        onDiscard={() => setTyped(undefined)}
+        // While a save runs, what is saved changes because of this form.
+        onSettle={() => {
+          if (!typed || sending || sameSchedule(typed.over, saved)) return;
+          // It read as saved, so it was no change: it must not come back as
+          // one over what somebody else has saved since.
+          if (readsAs(typed.form, typed.over)) setTyped(undefined);
+          else if (readsAs(typed.form, saved)) {
+            setTyped({ ...typed, over: saved });
+          }
+        }}
+      />
+    ),
+  };
+}
+
+type Change<T> = (change: (now: T) => T) => void;
+
+function MilestonesCard({
+  form,
+  savedForm,
+  totalCents,
+  reveal,
+  clash,
+  onChange,
+  onDiscard,
+  onSettle,
+}: {
+  form: Form;
+  savedForm: Form;
+  totalCents: number;
+  /** Above 0 once a save was refused, so each box shows what is wrong. */
+  reveal: number;
+  clash: boolean;
+  onChange: Change<Form>;
+  onDiscard: () => void;
+  /** Runs after every draw, to drop what is no change any more. */
+  onSettle: () => void;
+}) {
+  const closed = useContext(ReadOnlyFields);
+  const { splitBy, rows } = form;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(onSettle);
+
+  const schedule = toSchedule(form);
+  const unusable = rows.findIndex(
+    ({ share }) => shareOf(share, splitBy) === null,
+  );
+  const sum =
+    rows.length === 0
+      ? ""
+      : unusable >= 0
+        ? `Milestone ${unusable + 1} is not counted: its share can't be used.`
+        : (sumProblem(schedule, totalCents) ??
+          (splitBy === "percent"
+            ? "Adds up to 100%."
+            : `Adds up to ${formatMoney(totalCents)}, the whole price.`));
+  const added = unusable < 0 && sumProblem(schedule, totalCents) === null;
+  const left = added ? scheduleProblem(schedule, totalCents) : null;
+  const summary = left ? `${sum} Before you can send this: ${left}` : sum;
+  // Read out once a box is left, not at every key.
+  const [told, setTold] = useState("");
+  if (told && told !== summary) setTold("");
+
+  // The other way of counting has no room for these, so they would be lost.
+  const stuck =
+    unusable >= 0
+      ? "To change this, fix the shares first."
+      : (splitBy === "amount" || totalCents <= 0) &&
+          schedule.milestones.some(({ share }) => share > totalCents)
+        ? "To change this, make the price more than each share first."
+        : undefined;
+
+  return (
+    <section className="admin-card adm-stack" aria-labelledby="milestones">
+      <h2
+        className="admin-card__title"
+        id="milestones"
+        ref={heading}
+        tabIndex={-1}
+      >
+        Milestones
+      </h2>
+      <p className="admin-note">
+        What the customer pays, and when. Shares are of the total with tax.
+      </p>
+      <Select
+        label="Split the price by"
+        options={SPLIT_OPTIONS}
+        value={splitBy}
+        disabled={stuck !== undefined}
+        hint={stuck}
+        onChange={(to) =>
+          onChange((now) =>
+            toForm(switchSplit(toSchedule(now), to as SplitBy, totalCents)),
+          )
+        }
+      />
+      {/* Its own Undo would bring back dollars as a percent, so it goes when
+       * the split changes. */}
+      <MilestoneRows
+        key={splitBy}
+        splitBy={splitBy}
+        rows={rows}
+        saved={savedForm.rows}
+        cents={milestoneCents(schedule, totalCents)}
+        reveal={reveal}
+        onChange={(change) =>
+          onChange((now) => ({ ...now, rows: change(now.rows) }))
+        }
+        onLeaveBox={() => setTold(summary)}
+      />
+      {summary ? (
+        <p className={added && !left ? "admin-note" : "admin-clash"}>
+          {summary}
+        </p>
+      ) : closed ? (
+        <p className="admin-note">No milestones yet.</p>
+      ) : null}
+      <p className="admin-sr-only" role="status">
+        {told}
+      </p>
+      <div className="admin-live" role="status">
+        {clash ? <p className="admin-clash">{CLASH}</p> : null}
+      </div>
+      {clash ? (
+        <span>
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              flushSync(onDiscard);
+              heading.current?.focus();
+            }}
+          >
+            Drop mine and show theirs
+          </Button>
+        </span>
+      ) : null}
+    </section>
+  );
+}
+
+function MilestoneRows({
+  splitBy,
+  rows,
+  saved,
+  cents,
+  reveal,
+  onChange,
+  onLeaveBox,
+}: {
+  splitBy: SplitBy;
+  rows: Row[];
+  saved: Row[];
+  /** What each one comes to. */
+  cents: number[];
+  reveal: number;
+  onChange: Change<Row[]>;
+  onLeaveBox: () => void;
+}) {
+  const closed = useContext(ReadOnlyFields);
+  const { remove, list, note } = useRemovedLines(
+    rows,
+    saved,
+    onChange,
+    "milestone",
+  );
+  const [moved, setMoved] = useState("");
+
+  const update = (id: string, patch: Partial<Row>) => {
+    setMoved("");
+    onChange((now) =>
+      now.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const move = (row: Row, from: number, by: 1 | -1) => {
+    const to = from + by;
+    if (to < 0 || to >= rows.length) return;
+    flushSync(() => {
+      onChange((now) =>
+        now.filter(({ id }) => id !== row.id).toSpliced(to, 0, row),
+      );
+      setMoved(`Moved to ${to + 1} of ${rows.length}.`);
+    });
+    // The browser drops the focus of what is moved in the page.
+    list.current?.children[to]
+      ?.querySelectorAll<HTMLElement>(".admin-milestone-moves button")
+      [by < 0 ? 0 : 1]?.focus();
+  };
+
+  return (
+    <div className="admin-lines" ref={list}>
+      {rows.map((row, index) => {
+        const problem = reveal > 0 ? rowProblem(row, splitBy) : null;
+        const errorIn = (id: string) =>
+          problem?.id === id ? problem.problem : undefined;
+        const usable = shareOf(row.share, splitBy) !== null;
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
+          <div
+            key={row.id}
+            role="group"
+            tabIndex={-1}
+            aria-label={`Milestone ${index + 1}`}
+            className="admin-line"
+          >
+            <p className="admin-line__no" aria-hidden="true">
+              Milestone {index + 1}
+            </p>
+            <div className="admin-line-grid admin-line-grid--milestone">
+              <Input
+                label="Name"
+                value={row.name}
+                maxLength={MILESTONE_MAX.name}
+                onChange={(name) => update(row.id, { name })}
+                onBlur={onLeaveBox}
+                className="admin-milestone-name"
+              />
+              <Input
+                label={splitBy === "percent" ? "Share (%)" : "Share"}
+                id={boxId(row, "share")}
+                error={errorIn(boxId(row, "share"))}
+                value={row.share}
+                inputMode="decimal"
+                adornment={splitBy === "amount" ? "$" : undefined}
+                onChange={(share) => update(row.id, { share })}
+                onBlur={onLeaveBox}
+                className="admin-milestone-share"
+              />
+              <Input
+                label="When it is due"
+                value={row.due}
+                maxLength={MILESTONE_MAX.due}
+                placeholder="On acceptance, before procurement"
+                onChange={(due) => update(row.id, { due })}
+                onBlur={onLeaveBox}
+                className="admin-milestone-due"
+              />
+              <Input
+                label="Days to pay"
+                id={boxId(row, "daysToPay")}
+                error={errorIn(boxId(row, "daysToPay"))}
+                value={row.daysToPay}
+                inputMode="numeric"
+                onChange={(daysToPay) => update(row.id, { daysToPay })}
+                onBlur={onLeaveBox}
+                className="admin-milestone-days"
+              />
+            </div>
+            <div className="admin-line-foot">
+              {closed ? null : (
+                <span className="admin-milestone-moves">
+                  {([-1, 1] as const).map((by) => (
+                    <Button
+                      key={by}
+                      variant="ghost"
+                      size="sm"
+                      harmless
+                      ariaDisabled={!rows[index + by]}
+                      ariaLabel={`Move milestone ${index + 1} ${by < 0 ? "up" : "down"}`}
+                      onClick={() => move(row, index, by)}
+                    >
+                      <Icon name={by < 0 ? "chevron-up" : "chevron-down"} />
+                    </Button>
+                  ))}
+                </span>
+              )}
+              <span className="admin-line-amount">
+                {usable ? formatMoney(cents[index] ?? 0) : "—"}
+              </span>
+              {closed ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  harmless
+                  ariaLabel={`Remove milestone ${index + 1}`}
+                  onClick={() => {
+                    setMoved("");
+                    remove(row, index);
+                  }}
+                >
+                  <Icon name="x" /> Remove
+                </Button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {note}
+      <p className="admin-sr-only" role="status">
+        {moved}
+      </p>
+      {closed ? null : rows.length >= MILESTONE_MAX.count ? (
+        <p className="admin-note">
+          A proposal can have up to {MILESTONE_MAX.count} milestones.
+        </p>
+      ) : (
+        <span>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setMoved("");
+              onChange((now) => [
+                ...now,
+                {
+                  id: newLineId(),
+                  name: "",
+                  share: "",
+                  due: "",
+                  daysToPay: String(DEFAULT_DAYS_TO_PAY),
+                },
+              ]);
+            }}
+          >
+            <Icon name="plus" /> Add milestone
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}

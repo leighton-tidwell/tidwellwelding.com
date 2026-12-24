@@ -1,6 +1,6 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, type QueryCtx, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
   assertNotArchived,
@@ -8,27 +8,41 @@ import {
   liveInvoiceOf,
   seesArchived,
 } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
+  canMarkExpired,
   quoteStatusValidator,
-  VALID_UNTIL_MESSAGE,
+  statusNeedsReason,
+  validUntilMessage,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import {
+  assertCanStandAs,
+  proposalValidator,
+  quoteNoun,
+  scheduleToStore,
+} from "./lib/proposals";
+import { requireReason } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /**
- * The shop's own quotes: a price offered for a job, with a date it holds
- * until. What a visitor sends through the website is a `quoteRequests` row
+ * The shop's own quotes: a price offered for a job, often with a date it
+ * holds until. What a visitor sends through the website is a `quoteRequests` row
  * (convex/quotes.ts); this is the answer to it, or a quote with no request
  * behind it at all. An accepted one becomes an invoice through
  * invoices.createFromQuote.
+ *
+ * A proposal is a row here too, with `proposal` set: the same price, dates and
+ * statuses, and the milestones it is paid in. It has its own list, and the
+ * quotes' list leaves it out.
  */
 
 export const create = mutation({
@@ -41,10 +55,25 @@ export const create = mutation({
   },
 });
 
+export const createProposal = mutation({
+  args: { token: v.string(), jobId: v.id("jobs") },
+  returns: v.id("shopQuotes"),
+  handler: async (ctx, { token, jobId }) => {
+    await requireAccess(ctx, token, "financials.write");
+    const job = await loadVisibleJob(ctx, token, jobId);
+    return await insertShopQuote(ctx, {
+      customerId: job.customerId,
+      jobId,
+      proposal: { splitBy: "percent", milestones: [] },
+    });
+  },
+});
+
 const boxes = {
   customerPo: v.optional(v.string()),
   issuedAt: v.optional(v.number()),
-  validUntil: v.optional(v.number()),
+  /** Null for no date: a box that is not sent is left as it was. */
+  validUntil: v.optional(v.union(v.number(), v.null())),
   discountCents: v.optional(v.number()),
   taxRateBasisPoints: v.optional(v.number()),
   notes: v.optional(v.string()),
@@ -60,32 +89,54 @@ export const update = mutation({
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
+    proposal: v.optional(proposalValidator),
+    /** The milestones as they were before they were changed. */
+    proposalWas: v.optional(proposalValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, existing.jobId);
-    assertNotArchived(existing, "quote");
+    const noun = quoteNoun(existing);
+    assertNotArchived(existing, noun);
     assertPricing(args);
-    assertNoteFits(args.notes, INVOICE_NOTES, "quote");
+    assertNoteFits(args.notes, INVOICE_NOTES, noun);
     assertSeen(keysOf(boxes), existing, args, args.were);
 
     const issuedAt = args.issuedAt ?? existing.issuedAt;
-    const validUntil = args.validUntil ?? existing.validUntil;
+    const validUntil =
+      args.validUntil === undefined
+        ? existing.validUntil
+        : (args.validUntil ?? undefined);
     if (!sameDay(issuedAt, existing.issuedAt)) {
-      requireDate(issuedAt, "Quote date");
+      requireDate(issuedAt, `${noun === "quote" ? "Quote" : "Proposal"} date`);
     }
     // Moving either date can put the last day before the first.
-    requireDate(validUntil, "Valid until", {
-      notBefore: { at: issuedAt, message: VALID_UNTIL_MESSAGE },
-    });
+    if (validUntil !== undefined) {
+      requireDate(validUntil, "Valid until", {
+        notBefore: { at: issuedAt, message: validUntilMessage(noun) },
+      });
+    }
 
     const patch: Partial<Doc<"shopQuotes">> = {
       issuedAt,
       validUntil,
       updatedAt: Date.now(),
     };
+    // From here on the date says whether it has expired.
+    if (validUntil !== undefined && existing.status === "expired") {
+      patch.status = "sent";
+      // Nobody is asked why: the date they saved is the reason.
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: "quote.status",
+        recordId: id,
+        before: existing.status,
+        after: patch.status,
+        reason: "A Valid until date was saved",
+      });
+    }
     if (args.lineItems !== undefined) {
       patch.lineItems = linesToStore(
         existing.lineItems,
@@ -102,6 +153,16 @@ export const update = mutation({
     for (const key of ["customerPo", "notes"] as const) {
       if (args[key] !== undefined) patch[key] = optionalText(args[key]);
     }
+    if (args.proposal !== undefined) {
+      patch.proposal = scheduleToStore(
+        existing.proposal,
+        args.proposal,
+        args.proposalWas,
+      );
+    }
+    // Here, where the price and the milestones can change together.
+    const changed = { ...existing, ...patch };
+    assertCanStandAs(changed.status, changed, "Not saved.");
     await ctx.db.patch(id, patch);
   },
 });
@@ -114,15 +175,37 @@ export const setStatus = mutation({
     status: quoteStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
+    /** Needed when statusNeedsReason says so. Tabs from before it was asked
+     * for don't send it, and are refused. */
+    reason: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, status, was }) => {
-    await requireAccess(ctx, token, "financials.write");
+  handler: async (ctx, { token, id, status, was, reason }) => {
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
-    assertNotArchived(quote, "quote");
-    if (quote.status !== status) assertStatusSeen(quote.status, was);
+    const noun = quoteNoun(quote);
+    assertNotArchived(quote, noun);
+    if (quote.status === status) return;
+    assertStatusSeen(quote.status, was);
+    if (status === "expired" && !canMarkExpired(quote)) {
+      throw new ConvexError(
+        `Status not changed. Only a sent ${noun} with no Valid until date can be set to Expired. One with a date expires by itself.`,
+      );
+    }
+    assertCanStandAs(status, quote, "Status not changed.");
+    const why = statusNeedsReason(quote.status, status)
+      ? requireReason(reason, "the status is changing")
+      : undefined;
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "quote.status",
+      recordId: id,
+      before: quote.status,
+      after: status,
+      reason: why,
+    });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }
@@ -176,36 +259,52 @@ export const get = query({
   },
 });
 
+async function listed(
+  ctx: QueryCtx,
+  noun: "quote" | "proposal",
+  withArchived: boolean,
+) {
+  const quotes = await ctx.db
+    .query("shopQuotes")
+    .withIndex("by_createdAt")
+    .order("desc")
+    .collect();
+  const rows = [];
+  for (const quote of quotes) {
+    if (quoteNoun(quote) !== noun) continue;
+    if (isArchived(quote) && !withArchived) continue;
+    const customer = await ctx.db.get(quote.customerId);
+    const job = await jobOf(ctx, quote);
+    rows.push({
+      _id: quote._id,
+      number: quote.number,
+      status: quote.status,
+      archived: isArchived(quote),
+      archivedAt: quote.archivedAt,
+      issuedAt: quote.issuedAt,
+      validUntil: quote.validUntil,
+      customerId: quote.customerId,
+      customerName: customerName(customer),
+      customerPo: quote.customerPo ?? null,
+      jobTitle: job?.title ?? null,
+      totals: totalsFor(quote),
+    });
+  }
+  return rows;
+}
+
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const access = await requireAccess(ctx, token, "financials.read");
-    const withArchived = seesArchived(access, "quote");
-    const quotes = await ctx.db
-      .query("shopQuotes")
-      .withIndex("by_createdAt")
-      .order("desc")
-      .collect();
-    const rows = [];
-    for (const quote of quotes) {
-      if (isArchived(quote) && !withArchived) continue;
-      const customer = await ctx.db.get(quote.customerId);
-      const job = await jobOf(ctx, quote);
-      rows.push({
-        _id: quote._id,
-        number: quote.number,
-        status: quote.status,
-        archived: isArchived(quote),
-        archivedAt: quote.archivedAt,
-        issuedAt: quote.issuedAt,
-        validUntil: quote.validUntil,
-        customerId: quote.customerId,
-        customerName: customerName(customer),
-        customerPo: quote.customerPo ?? null,
-        jobTitle: job?.title ?? null,
-        totals: totalsFor(quote),
-      });
-    }
-    return rows;
+    return await listed(ctx, "quote", seesArchived(access, "quote"));
+  },
+});
+
+export const listProposals = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const access = await requireAccess(ctx, token, "financials.read");
+    return await listed(ctx, "proposal", seesArchived(access, "quote"));
   },
 });

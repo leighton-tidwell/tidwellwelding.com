@@ -243,6 +243,7 @@ await mutation("customers:update", {
   token,
   id: customerId.noInvoices,
   status: "archived",
+  reason: { kind: "duplicate", note: "Same person as another customer" },
 });
 
 // The employee's shipped job: its invoice and slip hang off it, so their job
@@ -283,11 +284,28 @@ await inBatches(invoicesOldestFirst, async (inv) => {
     (inv.status === "paid"
       ? (await query("invoices:get", { token, id })).totals.totalCents
       : 0);
+  if (inv.lowered) {
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents: inv.lowered.fromCents,
+    });
+  }
   if (paymentsCents) {
-    await mutation("invoices:update", { token, id, paymentsCents });
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents,
+      reason: inv.lowered?.reason,
+    });
   }
   if (inv.status !== "draft") {
-    await mutation("invoices:setStatus", { token, id, status: inv.status });
+    await mutation("invoices:setStatus", {
+      token,
+      id,
+      status: inv.status,
+      reason: inv.reason,
+    });
   }
   if (inv.key) invoiceId[inv.key] = id;
 });
@@ -359,22 +377,27 @@ await inBatches(JOBS, async (job) => {
   }
   for (const quote of job.quotes ?? []) {
     const issuedAt = now - quote.daysAgo * DAY;
-    const quoteId = await mutation("shopQuotes:create", { token, jobId: id });
+    const quoteId = await mutation(
+      quote.proposal ? "shopQuotes:createProposal" : "shopQuotes:create",
+      { token, jobId: id },
+    );
     await mutation("shopQuotes:update", {
       token,
       id: quoteId,
       issuedAt,
-      validUntil: issuedAt + 7 * DAY,
+      validUntil: quote.noEndDate || quote.proposal ? null : issuedAt + 7 * DAY,
+      proposal: quote.proposal,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
     });
     if (quote.status !== "draft") {
-      await mutation("shopQuotes:setStatus", {
-        token,
-        id: quoteId,
-        status: quote.status,
-      });
+      // Only a sent quote can be marked expired.
+      const steps =
+        quote.status === "expired" ? ["sent", "expired"] : [quote.status];
+      for (const status of steps) {
+        await mutation("shopQuotes:setStatus", { token, id: quoteId, status });
+      }
       // Accepting a quote moves the job to Won; put back the status it is here
       // to show.
       await mutation("jobs:update", { token, id, status: job.status });
@@ -400,7 +423,12 @@ await mutation("jobs:assign", {
 
 // Work entered twice by mistake, so every list has an archived record in it.
 const archive = (kind, id) =>
-  mutation("archive:set", { token, record: { kind, id }, archived: true });
+  mutation("archive:set", {
+    token,
+    record: { kind, id },
+    archived: true,
+    reason: { kind: "mistake" },
+  });
 const mistake = await mutation("jobs:create", {
   token,
   customerId: customerId.lakeside,
@@ -575,7 +603,8 @@ await mutation("timeClock:recordShift", {
 });
 
 // Billed quotes and billed slips each add an invoice.
-const jobQuotes = JOBS.flatMap((j) => j.quotes ?? []);
+const priced = JOBS.flatMap((j) => j.quotes ?? []);
+const jobQuotes = priced.filter((q) => !q.proposal);
 const invoiceCount =
   INVOICES.length +
   jobQuotes.filter((q) => q.invoice).length +
@@ -586,7 +615,7 @@ console.log(
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
     `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
-    `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
+    `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${priced.length - jobQuotes.length} proposals, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
     `${RESOURCES.length} resources, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,

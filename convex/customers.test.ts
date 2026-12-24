@@ -473,6 +473,7 @@ describe("who may see a customer", () => {
         token,
         id: invoiceId,
         status,
+        reason: status === "void" ? "Billed the wrong job" : undefined,
       });
     }
     const page = await t.query(api.customers.get, { token, id });

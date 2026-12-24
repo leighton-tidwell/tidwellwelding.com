@@ -97,7 +97,13 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
   [
     "quotes",
     "shopQuotes:list",
-    (p) => <QuoteList {...p} />,
+    (p) => <QuoteList kind="quote" {...p} />,
+    { status: "sent", standing: "sent" },
+  ],
+  [
+    "proposals",
+    "shopQuotes:listProposals",
+    (p) => <QuoteList kind="proposal" {...p} />,
     { status: "sent", standing: "sent" },
   ],
   [

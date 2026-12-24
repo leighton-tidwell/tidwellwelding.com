@@ -21,6 +21,7 @@ export type SectionId =
   | "jobs"
   | "requests"
   | "quotes"
+  | "proposals"
   | "invoices"
   | "slips"
   | "customers"
@@ -98,6 +99,14 @@ export const SECTIONS: readonly Section[] = [
     id: "quotes",
     label: "Quotes",
     icon: "file-text",
+    group: "billing",
+    ready: true,
+    needs: ["financials.read"],
+  },
+  {
+    id: "proposals",
+    label: "Proposals",
+    icon: "list-checks",
     group: "billing",
     ready: true,
     needs: ["financials.read"],

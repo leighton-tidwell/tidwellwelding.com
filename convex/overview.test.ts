@@ -96,13 +96,16 @@ async function quote(
     validUntil?: number;
     archivedAt?: number;
   },
+  create:
+    | typeof api.shopQuotes.create
+    | typeof api.shopQuotes.createProposal = api.shopQuotes.create,
 ) {
   const jobId = await t.mutation(api.jobs.create, {
     token: owner,
     customerId,
     title: "Rail",
   });
-  const id = await t.mutation(api.shopQuotes.create, { token: owner, jobId });
+  const id = await t.mutation(create, { token: owner, jobId });
   await t.run((ctx) =>
     ctx.db.patch(id, {
       lineItems: lines(cents),
@@ -194,6 +197,24 @@ describe("the money", () => {
       accepted: { count: 1, cents: 100 },
       waiting: { count: 1, cents: 2_000 },
       lost: { count: 1, cents: 30_000 },
+    });
+  });
+
+  test("proposals are counted by themselves, by the same rules", async () => {
+    const { createProposal } = api.shopQuotes;
+    await quote(100, { status: "accepted" });
+    await quote(7_000, { status: "accepted" }, createProposal);
+    // One with no last day never runs out.
+    await quote(20_000, { status: "sent" }, createProposal);
+    await quote(300_000, { status: "draft" }, createProposal);
+    const none = { count: 0, cents: 0 };
+    expect((await overview()).money).toMatchObject({
+      quotes: { accepted: { count: 1, cents: 100 }, waiting: none, lost: none },
+      proposals: {
+        accepted: { count: 1, cents: 7_000 },
+        waiting: { count: 1, cents: 20_000 },
+        lost: none,
+      },
     });
   });
 });

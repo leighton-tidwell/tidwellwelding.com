@@ -44,7 +44,7 @@ import {
   PersonFields,
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
-import { formatDay } from "./figures";
+import { formatDay, formatValidUntil } from "./figures";
 import {
   ArchivedOn,
   FilteredList,
@@ -55,6 +55,8 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
+import { ReasonInput, reasonProblem } from "./reason-form";
+import { RecordHistory } from "./record-history";
 import {
   Email,
   EmptyState,
@@ -65,7 +67,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
+import { JobHours } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
@@ -429,6 +431,7 @@ export function JobDetail({
   onOpenSlip,
   onOpenRequest,
   onOpenQuote,
+  onOpenProposal,
   onOpenCustomer,
 }: {
   token: string;
@@ -439,6 +442,7 @@ export function JobDetail({
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
 }) {
   const loaded = useQuery(api.jobs.get, { token, id });
@@ -544,7 +548,11 @@ export function JobDetail({
             </div>
           ) : null}
 
-          <JobMoney quotes={page.quotes} invoices={page.invoices} />
+          <JobMoney
+            quotes={page.quotes}
+            proposals={page.proposals}
+            invoices={page.invoices}
+          />
 
           <section className="admin-card" aria-labelledby="job-scope">
             <h2 className="admin-card__title" id="job-scope">
@@ -560,12 +568,24 @@ export function JobDetail({
           <CrewCard key={crewForms} token={token} page={page} />
           <JobHours token={token} jobId={job._id} />
 
-          {page.quotes !== null ? (
+          {page.quotes ? (
             <QuotesSection
+              kind="quote"
               token={token}
-              page={page}
+              job={job._id}
+              quotes={page.quotes}
               canCreate={can.bill}
-              onOpenQuote={onOpenQuote}
+              onOpen={onOpenQuote}
+            />
+          ) : null}
+          {page.proposals ? (
+            <QuotesSection
+              kind="proposal"
+              token={token}
+              job={job._id}
+              quotes={page.proposals}
+              canCreate={can.bill}
+              onOpen={onOpenProposal}
             />
           ) : null}
           {page.invoices !== null ? (
@@ -618,6 +638,11 @@ export function JobDetail({
               <ContactChanges rows={page.contactHistory} />
             </section>
           ) : null}
+
+          <RecordHistory
+            token={token}
+            record={{ kind: "job", id: page.job._id }}
+          />
         </div>
       </div>
     </>
@@ -1008,11 +1033,15 @@ function AssignCrew({
 }
 
 /** How far the money is on what the customer agreed to. */
-function JobMoney({ quotes, invoices }: Pick<Page, "quotes" | "invoices">) {
-  if (!quotes || !invoices || quotes.length + invoices.length === 0) {
-    return null;
-  }
-  const agreedCents = quotes
+function JobMoney({
+  quotes,
+  proposals,
+  invoices,
+}: Pick<Page, "quotes" | "proposals" | "invoices">) {
+  if (!quotes || !proposals || !invoices) return null;
+  const offers = [...quotes, ...proposals];
+  if (offers.length + invoices.length === 0) return null;
+  const agreedCents = offers
     .filter((quote) => quote.status === "accepted")
     .reduce((sum, { amounts }) => sum + (amounts?.totalCents ?? 0), 0);
   return (
@@ -1029,44 +1058,61 @@ function JobMoney({ quotes, invoices }: Pick<Page, "quotes" | "invoices">) {
   );
 }
 
+const QUOTE_SECTIONS = {
+  quote: {
+    title: "Quotes",
+    empty: "Nothing quoted on this job yet",
+    when: "Start here if they want a price first.",
+  },
+  proposal: {
+    title: "Proposals",
+    empty: "No proposal for this job yet",
+    when: "For a big job that is paid in steps.",
+  },
+};
+
 function QuotesSection({
+  kind,
   token,
-  page,
+  job,
+  quotes,
   canCreate,
-  onOpenQuote,
+  onOpen,
 }: {
+  kind: "quote" | "proposal";
   token: string;
-  page: Page;
+  job: Id<"jobs">;
+  quotes: NonNullable<Page["quotes"]>;
   canCreate: boolean;
-  onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpen: (id: Id<"shopQuotes">) => void;
 }) {
-  const create = useMutation(api.shopQuotes.create);
+  const create = useMutation(
+    kind === "quote" ? api.shopQuotes.create : api.shopQuotes.createProposal,
+  );
   const { busy, error, run } = useWork();
-  const quotes = page.quotes ?? [];
+  const { title, empty, when } = QUOTE_SECTIONS[kind];
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
   return (
-    <section className="adm-stack" aria-labelledby="job-quotes">
-      <h2 className="adm-section-title" id="job-quotes">
-        Quotes
+    <section className="adm-stack" aria-labelledby={`job-${kind}s`}>
+      <h2 className="adm-section-title" id={`job-${kind}s`}>
+        {title}
       </h2>
       {quotes.length === 0 ? (
-        <EmptyState title="Nothing quoted on this job yet">
-          {canCreate ? "Start here if they want a price first." : null}
-        </EmptyState>
+        <EmptyState title={empty}>{canCreate ? when : null}</EmptyState>
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {quotes.map((quote) => (
             <ScreenLink
               key={quote._id}
-              to={{ name: "quote", id: quote._id }}
+              to={{ name: kind, id: quote._id }}
               className="admin-row"
-              onOpen={() => onOpenQuote(quote._id)}
+              onOpen={() => onOpen(quote._id)}
             >
               <span className="admin-row__id">{quote.number}</span>
               <span className="admin-row__main">
                 <span className="admin-row__meta">
-                  Valid until {formatDay(quote.validUntil)}
+                  {formatValidUntil(quote.validUntil)}
                 </span>
               </span>
               <span className="admin-row__amount">
@@ -1087,13 +1133,12 @@ function QuotesSection({
             ariaBusy={busy}
             onClick={() =>
               void run(
-                async () =>
-                  onOpenQuote(await create({ token, jobId: page.job._id })),
-                "The quote was not created. Try again.",
+                async () => onOpen(await create({ token, jobId: job })),
+                `The ${kind} was not created. Try again.`,
               )
             }
           >
-            <Icon name="plus" /> New quote
+            <Icon name="plus" /> New {kind}
           </Button>
           <FailureNote text={error} />
         </div>

@@ -22,6 +22,8 @@ describe("a link to a screen", () => {
       archived: true,
     },
     { name: "quote", id: "q1" as Id<"shopQuotes"> },
+    { name: "proposals", status: ["expired"] },
+    { name: "proposal", id: "p1" as Id<"shopQuotes"> },
     {
       name: "time",
       id: "eli" as Id<"adminUsers">,

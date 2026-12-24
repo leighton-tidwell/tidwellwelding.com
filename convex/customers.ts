@@ -8,6 +8,7 @@ import {
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
 import { isLive, seesArchived } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   changeOf,
@@ -22,6 +23,12 @@ import {
 import { isBilled } from "./lib/documentStatus";
 import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
+import { quoteNoun } from "./lib/proposals";
+import {
+  reasonValidator,
+  requireArchiveReason,
+  requireReason,
+} from "./lib/reason";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -67,24 +74,31 @@ async function moneyFor(
   customerId: Id<"customers">,
 ) {
   if (!access.permissions.has("financials.read")) {
-    return { quotes: null, invoices: null, billedCents: null };
+    return {
+      quotes: null,
+      proposals: null,
+      invoices: null,
+      billedCents: null,
+    };
   }
-  const quotes = (
+  const quoteDocs = (
     await ctx.db
       .query("shopQuotes")
       .withIndex("by_customer", (q) => q.eq("customerId", customerId))
       .order("desc")
       .collect()
-  )
-    .filter(isLive)
-    .map((quote) => ({
-      _id: quote._id,
-      number: quote.number,
-      status: quote.status,
-      issuedAt: quote.issuedAt,
-      validUntil: quote.validUntil,
-      amounts: amountsFor(access, quote),
-    }));
+  ).filter(isLive);
+  const quoteRows = (noun: "quote" | "proposal") =>
+    quoteDocs
+      .filter((quote) => quoteNoun(quote) === noun)
+      .map((quote) => ({
+        _id: quote._id,
+        number: quote.number,
+        status: quote.status,
+        issuedAt: quote.issuedAt,
+        validUntil: quote.validUntil,
+        amounts: amountsFor(access, quote),
+      }));
   let billedCents = 0;
   const invoices = [];
   for (const invoice of await ctx.db
@@ -105,7 +119,12 @@ async function moneyFor(
       amounts,
     });
   }
-  return { quotes, invoices, billedCents };
+  return {
+    quotes: quoteRows("quote"),
+    proposals: quoteRows("proposal"),
+    invoices,
+    billedCents,
+  };
 }
 
 /**
@@ -338,9 +357,11 @@ export const update = mutation({
     /** What the boxes sent said before they were changed. */
     were: v.optional(v.object(customerBoxes)),
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
+    /** Needed when the status changes, as in archive.set. */
+    reason: v.optional(reasonValidator),
   },
-  handler: async (ctx, { token, id, were, ...fields }) => {
-    await requireAccess(ctx, token, "businesses.write");
+  handler: async (ctx, { token, id, were, reason, ...fields }) => {
+    const { user } = await requireAccess(ctx, token, "businesses.write");
     const customer = await loadCustomer(ctx, id);
     assertSeen(keysOf(customerBoxes), customer, fields, were);
     // Only fields actually supplied are touched; omitting a field leaves it be.
@@ -350,6 +371,21 @@ export const update = mutation({
     if (fields.status !== undefined) patch.status = fields.status;
     for (const key of ["address", "email", "phone", "notes"] as const) {
       if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
+    }
+    const before = customer.status ?? "active";
+    const after = fields.status ?? before;
+    if (after !== before) {
+      const archived = after === "archived";
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: `customer.${archived ? "archive" : "restore"}`,
+        recordId: id,
+        before: { status: before },
+        after: { status: after },
+        reason: archived
+          ? requireArchiveReason(reason)
+          : requireReason(reason, "you are restoring them"),
+      });
     }
     await ctx.db.patch(id, patch);
   },

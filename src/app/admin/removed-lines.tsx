@@ -14,17 +14,21 @@ export const newLineId = () => `line-${crypto.randomUUID()}`;
  * lines. Undo puts back one at a time, the last one first. Goes in a
  * `.admin-lines`, whose line groups take the focus of a button that is gone.
  *
+ * The milestones of a proposal use it too, with their own `noun`.
+ *
  * `lines` are the ones on screen, and `stored` the saved ones. `change` gets how
  * to change the lines, not the new lines, so that quick presses each work on
  * what the one before left.
  */
 export function useRemovedLines<
-  Line extends { id: string; description: string },
+  Line extends { id: string; description?: string; name?: string },
 >(
   lines: Line[],
   stored: Line[] | undefined,
   change: (next: (lines: Line[]) => Line[]) => void,
+  noun: "line" | "milestone" = "line",
 ) {
+  const Noun = noun === "line" ? "Line" : "Milestone";
   const [taken, setTaken] = useState<{ line: Line; index: number }[]>([]);
   const [back, setBack] = useState("");
   // Once the lines are saved, that one is back is old news.
@@ -63,7 +67,7 @@ export function useRemovedLines<
     flushSync(() => {
       setTaken((now) => now.filter((one) => one !== last));
       setBack(
-        `Line ${last.index + 1} is back.${left > 0 ? ` ${left} left to undo.` : ""}`,
+        `${Noun} ${last.index + 1} is back.${left > 0 ? ` ${left} left to undo.` : ""}`,
       );
       change((now) => now.toSpliced(last.index, 0, last.line));
     });
@@ -74,7 +78,9 @@ export function useRemovedLines<
   };
 
   const last = removed.at(-1);
-  const words = last?.line.description.trim().replace(/\.$/, "");
+  const words = (last?.line.description ?? last?.line.name)
+    ?.trim()
+    .replace(/\.$/, "");
   const count = removed.length > 1 ? ` ${removed.length} removed so far.` : "";
   const note = (
     <div className="admin-lines__removed">
@@ -84,7 +90,7 @@ export function useRemovedLines<
       >
         {back ||
           (last
-            ? `Removed line ${last.index + 1}${words ? `: ${words}` : ""}.${count}`
+            ? `Removed ${noun} ${last.index + 1}${words ? `: ${words}` : ""}.${count}`
             : null)}
       </p>
       {last ? (

@@ -25,7 +25,7 @@ import {
   punchLocationValidator,
   type storedPunchLocationValidator,
 } from "./lib/punchLocation";
-import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
+import { requireReason } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
   dayMinutes,
@@ -899,16 +899,6 @@ const correctedWork = v.union(
   v.object({ kind: v.literal("shop") }),
   v.object({ kind: v.literal("job"), jobId: v.id("jobs") }),
 );
-
-/** A correction's reason, trimmed; refused when it says nothing or too much. */
-function requireReason(reason: string, what: string): string {
-  const why = reason.trim();
-  if (!saysWhy(why)) refuse(`Say why ${what} (a reason is required).`);
-  if (why.length > MAX_REASON_CHARS) {
-    refuse(`Keep the reason to ${MAX_REASON_CHARS} characters or fewer.`);
-  }
-  return why;
-}
 
 /** The entry as the person correcting it saw it when they opened the form. */
 const seenEntry = v.object({

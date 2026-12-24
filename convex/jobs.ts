@@ -37,6 +37,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { insertJob } from "./lib/jobs";
 import { shownName } from "./lib/names";
 import { JOB_READ, type Permission } from "./lib/permissions";
+import { quoteNoun } from "./lib/proposals";
 import { moveOffJob, runningOnJob } from "./timeClock";
 
 /**
@@ -247,7 +248,7 @@ export const get = query({
             .first()
         : null;
 
-    const quotes = can.money
+    const quoteDocs = can.money
       ? (
           await ctx.db
             .query("shopQuotes")
@@ -256,15 +257,18 @@ export const get = query({
         )
           .filter(isLive)
           .sort((a, b) => b.issuedAt - a.issuedAt)
-          .map((quote) => ({
-            _id: quote._id,
-            number: quote.number,
-            status: quote.status,
-            issuedAt: quote.issuedAt,
-            validUntil: quote.validUntil,
-            amounts: amountsFor(access, quote),
-          }))
       : null;
+    const quoteRows = (noun: "quote" | "proposal") =>
+      quoteDocs
+        ?.filter((quote) => quoteNoun(quote) === noun)
+        .map((quote) => ({
+          _id: quote._id,
+          number: quote.number,
+          status: quote.status,
+          issuedAt: quote.issuedAt,
+          validUntil: quote.validUntil,
+          amounts: amountsFor(access, quote),
+        })) ?? null;
 
     const invoiceDocs = await ctx.db
       .query("invoices")
@@ -358,7 +362,8 @@ export const get = query({
             createdAt: requestDoc.createdAt,
           }
         : null,
-      quotes,
+      quotes: quoteRows("quote"),
+      proposals: quoteRows("proposal"),
       invoices,
       packingSlips: slips
         .filter(isLive)

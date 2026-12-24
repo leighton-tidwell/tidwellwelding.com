@@ -43,6 +43,11 @@ const MONEY: NonNullable<Figures["money"]> = {
     waiting: { count: 4, cents: 450_000 },
     lost: none,
   },
+  proposals: {
+    accepted: none,
+    waiting: { count: 1, cents: 1_800_000 },
+    lost: { count: 1, cents: 700_000 },
+  },
 };
 const HOURS: NonNullable<Figures["hours"]> = {
   jobCount: 6,
@@ -96,8 +101,19 @@ test("each part names itself and its figure, and opens its own list", async () =
   });
 
   const quotes = card("Quotes and proposals");
-  expect(quotes.getByText("2 of 2 answered were accepted.")).toBeVisible();
-  await user.click(quotes.getByRole("link", { name: /^Waiting on them/ }));
+  expect(quotes.getByText("2 of 3 answered were accepted.")).toBeVisible();
+  await user.click(
+    quotes.getByRole("link", { name: "Waiting on them 1 $18,000" }),
+  );
+  expect(onOpen).toHaveBeenLastCalledWith({
+    name: "proposals",
+    status: ["sent"],
+    from: "2026-01-01",
+    to: "2026-12-31",
+  });
+  await user.click(
+    quotes.getByRole("link", { name: "Waiting on them 4 $4,500" }),
+  );
   expect(onOpen).toHaveBeenLastCalledWith({
     name: "quotes",
     status: ["sent"],
@@ -114,6 +130,19 @@ test("a part with nothing in it is still named, and is no link", () => {
   expect(card("What is owed").getAllByRole("link")).toHaveLength(2);
   expect(card("What is owed").getByText("61 or more days late")).toBeVisible();
   expect(card("Billed by month").getAllByRole("link")).toHaveLength(2);
+});
+
+test("a kind that was not sent this year says so under its own heading", () => {
+  open({
+    money: {
+      ...MONEY,
+      proposals: { accepted: none, waiting: none, lost: none },
+    },
+  });
+  const quotes = card("Quotes and proposals");
+  expect(quotes.getByText("No proposals sent this year.")).toBeVisible();
+  expect(quotes.getByRole("link", { name: "Proposals" })).toBeVisible();
+  expect(quotes.getByText("2 of 2 answered were accepted.")).toBeVisible();
 });
 
 test("someone sees only the cards the server sent them", () => {
@@ -140,6 +169,7 @@ test("a new shop is told what will show here", () => {
         lateCents: 0,
       },
       quotes: { accepted: none, waiting: none, lost: none },
+      proposals: { accepted: none, waiting: none, lost: none },
     },
     hours: { jobCount: 0, totalMinutes: 0, most: [] },
   });

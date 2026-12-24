@@ -15,8 +15,14 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
+import {
+  type InvoiceStatus,
+  type QuoteStatus,
+  statusNeedsReason,
+} from "../../../convex/lib/documentStatus";
 import { withIds } from "../../../convex/lib/mergeLines";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
+import type { Schedule } from "../../../convex/proposalMath";
 import {
   ClosedNotice,
   HIDDEN_EDITS,
@@ -24,6 +30,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
+import { useAskWhy } from "./ask";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -34,6 +41,7 @@ import {
   shownLines,
   useFreshLines,
 } from "./edited-lines";
+import { failureText } from "./failure-text";
 import { useFailureInView } from "./focus";
 import LineItemEditor, {
   type EditorLine,
@@ -45,6 +53,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
+import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
@@ -84,9 +93,50 @@ export type DocumentPatch = {
   linesWere?: SavedLine[];
   customerPo?: string;
   notes?: string;
-  date?: number;
+  /** Null for a date that was cleared. */
+  date?: number | null;
   /** What the boxes sent said when they were last drawn. */
   were?: { customerPo?: string; notes?: string; date?: number };
+  proposal?: Schedule;
+  proposalWas?: Schedule;
+};
+
+/** A part of the form that only one kind of document has, such as the
+ * milestones of a proposal. It keeps its own edits, and is saved and dropped
+ * with the rest of the form. */
+export type EditorExtra = {
+  /** Whether what was typed comes down to what is saved. */
+  same: boolean;
+  /** Boxes that hold something that can't be saved. */
+  problems: { id: string; problem: string }[];
+  /** That somebody else has changed it too, or null. */
+  news: string | null;
+  /** What to save, and what to do once it is. Null when nothing was changed. */
+  changes: () => { patch: DocumentPatch; saved: () => void } | null;
+  discard: () => void;
+  render: (form: {
+    /** Of the lines on screen, with tax. */
+    totalCents: number;
+    sending: boolean;
+    /** Above 0 once a save was refused. */
+    reveal: number;
+    markEdited: () => void;
+  }) => ReactNode;
+};
+
+/** What each kind of document calls its parts. */
+const WORDING: Record<
+  "quote" | "proposal" | "invoice",
+  { title: string; notes: string; notesHint?: string }
+> = {
+  quote: {
+    title: "Quote",
+    notes: "Notes",
+    notesHint:
+      "Prints on the quote only. An invoice made from it starts with empty notes.",
+  },
+  proposal: { title: "Proposal", notes: "Notes" },
+  invoice: { title: "Invoice", notes: "Notes / work performed" },
 };
 
 /** What was typed and is not saved yet. A box left alone, or typed back to what
@@ -99,11 +149,13 @@ type Edits = {
 };
 const NO_EDITS: Edits = {};
 
+type DocumentStatus = QuoteStatus | InvoiceStatus;
+
 type Cells = Parameters<typeof TitleBlock>[0]["cells"];
 
 /**
- * The one form behind both the quote and the invoice screen: PO, one date,
- * lines, notes, totals, and who the paper goes to. The two screens differ in
+ * The one form behind the quote, proposal and invoice screens: PO, one date,
+ * lines, notes, totals, and who the paper goes to. The screens differ in
  * their wording, their date and what can be made from them, which they pass in.
  */
 export default function DocumentEditor({
@@ -120,6 +172,7 @@ export default function DocumentEditor({
   totalLabel,
   save,
   generate,
+  extra,
   actions = [],
   aside,
   onOpenJob,
@@ -128,7 +181,7 @@ export default function DocumentEditor({
 }: {
   token: string;
   doc: PricedDocument;
-  noun: "quote" | "invoice";
+  noun: keyof typeof WORDING;
   record: ComponentProps<typeof RecordHeader>["record"];
   canArchive: boolean;
   back: { label: string; to: View; onOpen: () => void };
@@ -144,17 +197,22 @@ export default function DocumentEditor({
     check: (day: string) => string | null;
   };
   status: {
-    value: string;
+    value: DocumentStatus;
     /** How it reads beside the title, such as "overdue" for a sent invoice. */
     mark: ReactNode;
-    options: { value: string; label: string }[];
+    options: { value: DocumentStatus; label: string }[];
     /** What the saved status means for the rest of the screen. */
     hint?: string;
-    set: (value: string) => Promise<unknown>;
+    set: (value: DocumentStatus, reason?: string) => Promise<unknown>;
+    /** Statuses that depend on what the form says, so it is saved first. */
+    saveFirst?: readonly DocumentStatus[];
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
-  generate: () => Promise<ArrayBuffer>;
+  /** Makes the PDF. Without it there is none to download. */
+  generate?: () => Promise<ArrayBuffer>;
+  /** Shown under the lines. */
+  extra?: EditorExtra;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: {
     label: string;
@@ -174,13 +232,14 @@ export default function DocumentEditor({
 
   // Each box shows the saved value until somebody types, then holds its own.
   const [typed, setTyped] = useState<Edits>({});
-  const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
+  const wording = WORDING[noun];
   const { busy, doing, error, failed, setError, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<DocumentStatus | null>(null);
   // What was saved at the time, to tell when somebody else changes it.
   const [pickedFrom, setPickedFrom] = useState(status.value);
   const pick = useUnsavedChanges({ same: picked === null });
+  const askWhy = useAskWhy();
   // What was said about a status, and which. It is old news under another.
   const [news, setNews] = useState({ text: "", about: "" });
   const archived = doc.archivedAt !== undefined;
@@ -206,8 +265,16 @@ export default function DocumentEditor({
     if (failed === "status" && pickedFrom !== status.value) setError("");
   }
   const nextStatus = picked ?? status.value;
-  const labelOf = (value: string) =>
+  const labelOf = (value: DocumentStatus) =>
     status.options.find((option) => option.value === value)?.label;
+  // A change to the form can take the picked one off the list.
+  if (!busy && picked !== null && !labelOf(picked)) {
+    setPicked(null);
+    setNews({
+      text: `The status was not updated. The one you picked no longer fits this ${noun}.`,
+      about: status.value,
+    });
+  }
   // While one is being saved, a change of the saved one can be this person's.
   const statusClash =
     !busy && nextStatus !== status.value && pickedFrom !== status.value
@@ -240,13 +307,13 @@ export default function DocumentEditor({
   );
   const { saved, sending, markEdited, sendEdits, dropEdits } =
     useUnsavedChanges({
-      same: matches(typed, doc, savedDay, storedLines, blank),
+      same:
+        matches(typed, doc, savedDay, storedLines, blank) &&
+        (extra?.same ?? true),
     });
   // Why the status itself was refused stays: the one picked is still not saved.
   const statusRefused =
-    picked !== null &&
-    statusError !== "" &&
-    !statusError.startsWith(NOT_VOIDED);
+    picked !== null && statusError !== "" && !NOT_SAVED_FIRST.test(statusError);
   useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
@@ -298,6 +365,7 @@ export default function DocumentEditor({
     dates.ready([
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
+      ...(extra?.problems ?? []),
     ]);
 
   const stored = {
@@ -325,7 +393,7 @@ export default function DocumentEditor({
   };
 
   const saveForm = useCallback(async () => {
-    const picked = dateChanged ? fromDateInputValue(day) : null;
+    const more = extra?.changes();
     const patch: DocumentPatch = {
       ...(sameLines(editorLines, storedLines)
         ? {}
@@ -336,7 +404,8 @@ export default function DocumentEditor({
           }),
       ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
       ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
-      ...(picked === null ? {} : { date: picked }),
+      ...(dateChanged ? { date: fromDateInputValue(day) } : {}),
+      ...more?.patch,
     };
     if (Object.keys(patch).length === 0) return;
     patch.were = {
@@ -355,6 +424,7 @@ export default function DocumentEditor({
           (line) => !isBlankLine(line),
         ),
       }));
+      more?.saved();
     });
   }, [
     sendEdits,
@@ -369,17 +439,66 @@ export default function DocumentEditor({
     edits,
     day,
     dateChanged,
+    extra,
   ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
   // The PDF button saves too, without `run`.
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
+  // While a save runs, a change of what is saved can be this person's.
+  const extraNews = sending || closed ? null : extra?.news;
+  const partNews = [lineNews, extraNews].filter(Boolean).join(" ") || null;
+
+  const statusChanged = () => {
+    // Another one may have been picked while this one was saved.
+    setPicked((now) => (now === nextStatus ? null : now));
+    setPickedFrom(nextStatus);
+    setNews({
+      text: `Status is now ${labelOf(nextStatus)}.`,
+      about: nextStatus,
+    });
+  };
+  // Nothing can be changed after a void, so what is typed goes first there too.
+  const formBeforeStatus =
+    (nextStatus === "void" || status.saveFirst?.includes(nextStatus)) &&
+    !saved &&
+    !closed;
+  const askWhyStatus = () => {
+    const voiding = nextStatus === "void";
+    let formFirst = formBeforeStatus;
+    if (formFirst && !ready()) return;
+    askWhy({
+      text: voiding
+        ? `Why are you voiding this ${noun}?`
+        : `Why is this ${noun} going from ${labelOf(status.value)} to ${labelOf(nextStatus)}?`,
+      yes: voiding ? `Void ${noun}` : "Update status",
+      why: {
+        kind: "words",
+        example: voiding ? "billed the wrong job" : "picked the wrong one",
+        fallback: "The status was not changed. Try again.",
+        send: async (reason) => {
+          if (formFirst) {
+            await saveForm().catch(
+              refusedAs(
+                voiding ? "voided" : "updated",
+                `set the status to ${labelOf(nextStatus)} again`,
+              ),
+            );
+          }
+          // Not twice, when only what comes next is refused.
+          formFirst = false;
+          await pick.sendEdits(() => status.set(nextStatus, reason));
+        },
+      },
+      onYes: statusChanged,
+      onNo: () => setPicked(null),
+    });
+  };
 
   return (
     <>
       <RecordHeader
-        answers={status.value}
         token={token}
         record={record}
         noun={noun}
@@ -389,6 +508,7 @@ export default function DocumentEditor({
         status={status.mark}
         onDiscard={() => {
           setTyped({});
+          extra?.discard();
           setPicked(null);
           setPickLost(false);
           dropEdits();
@@ -406,7 +526,7 @@ export default function DocumentEditor({
       </ClosedNotice>
 
       <TitleBlock
-        label={`${noun === "quote" ? "Quote" : "Invoice"} particulars`}
+        label={`${wording.title} particulars`}
         cells={[
           ...cells,
           { label: "Job #", value: job?.number ?? "None", mono: true },
@@ -433,9 +553,7 @@ export default function DocumentEditor({
               {origin}
 
               <div className="admin-card">
-                <h2 className="admin-card__title">
-                  {noun === "quote" ? "Quote details" : "Invoice details"}
-                </h2>
+                <h2 className="admin-card__title">{wording.title} details</h2>
                 <div className="admin-grid-2">
                   <Input
                     label="Customer PO #"
@@ -482,20 +600,24 @@ export default function DocumentEditor({
                 />
               </div>
 
+              {extra?.render({
+                totalCents: totals.totalCents,
+                sending,
+                reveal: dates.attempt,
+                markEdited,
+              })}
+
               <div className="admin-card">
-                <h2 className="admin-card__title">{notesLabel}</h2>
+                <h2 className="admin-card__title">{wording.notes}</h2>
                 <NotesField
-                  label={notesLabel}
+                  label={wording.notes}
                   box={INVOICE_NOTES}
                   value={edits.notes ?? doc.notes ?? ""}
                   onChange={edit("notes")}
                   describedBy={describedBy("notes")}
                 />
-                {noun === "quote" ? (
-                  <p className="admin-note">
-                    Prints on the quote only. An invoice made from it starts
-                    with empty notes.
-                  </p>
+                {wording.notesHint ? (
+                  <p className="admin-note">{wording.notesHint}</p>
                 ) : null}
               </div>
             </RecordForms>
@@ -503,7 +625,7 @@ export default function DocumentEditor({
 
           <aside
             className="adm-split__side adm-stack"
-            aria-label={`${noun === "quote" ? "Quote" : "Invoice"} summary`}
+            aria-label={`${wording.title} summary`}
           >
             <div className="admin-summary">
               {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for boxes, and this holds a button and messages too */}
@@ -520,7 +642,11 @@ export default function DocumentEditor({
                   onChange={(value) => {
                     setNews({ text: "", about: "" });
                     // While another one is being saved, the old one is a pick too.
-                    setPicked(value === status.value && !busy ? null : value);
+                    setPicked(
+                      value === status.value && !busy
+                        ? null
+                        : (value as DocumentStatus),
+                    );
                     setPickedFrom(status.value);
                     pick.markEdited();
                     // Back to the saved one, there is nothing left to refuse.
@@ -548,16 +674,21 @@ export default function DocumentEditor({
                         });
                         return;
                       }
-                      // Nothing can be changed after this, so what is typed goes first.
-                      const saveFirst =
-                        nextStatus === "void" && !saved && !closed;
-                      if (saveFirst && !ready()) return;
                       setNews({ text: "", about: "" });
+                      if (statusNeedsReason(status.value, nextStatus)) {
+                        setError("");
+                        askWhyStatus();
+                        return;
+                      }
+                      if (formBeforeStatus && !ready()) return;
                       if (
-                        saveFirst &&
+                        formBeforeStatus &&
                         !(await run(
-                          () => saveForm().catch(notVoided),
-                          `${NOT_VOIDED} Your changes could not be saved. Try again.`,
+                          () =>
+                            saveForm().catch(
+                              refusedAs("updated", "press Update status again"),
+                            ),
+                          "The status was not changed. Try again.",
                           "status",
                         ))
                       ) {
@@ -568,14 +699,7 @@ export default function DocumentEditor({
                         "The status was not changed. Try again.",
                         "status",
                       );
-                      if (!done) return;
-                      // Another one may have been picked while this one was saved.
-                      setPicked((now) => (now === nextStatus ? null : now));
-                      setPickedFrom(nextStatus);
-                      setNews({
-                        text: `Status is now ${labelOf(nextStatus)}.`,
-                        about: nextStatus,
-                      });
+                      if (done) statusChanged();
                     }}
                   >
                     {doing === "status" ? "Saving…" : "Update status"}
@@ -619,21 +743,23 @@ export default function DocumentEditor({
 
               <div>
                 <div className="admin-actions admin-actions--stack">
-                  <DownloadPdfButton
-                    busy={working}
-                    saved={saved}
-                    before={() => {
-                      setError("");
-                      return ready();
-                    }}
-                    generate={async () => {
-                      // Save first so the PDF can never disagree with the screen.
-                      if (!saved && !closed) await saveForm();
-                      return await generate();
-                    }}
-                    filename={`${doc.number}.pdf`}
-                    notes={clashes.join() + (lineNews ?? "")}
-                  />
+                  {generate ? (
+                    <DownloadPdfButton
+                      busy={working}
+                      saved={saved}
+                      before={() => {
+                        setError("");
+                        return ready();
+                      }}
+                      generate={async () => {
+                        // Save first so the PDF can never disagree with the screen.
+                        if (!saved && !closed) await saveForm();
+                        return await generate();
+                      }}
+                      filename={`${doc.number}.pdf`}
+                      notes={clashes.join() + (partNews ?? "")}
+                    />
+                  ) : null}
                   {closed ? null : (
                     <Button
                       variant="secondary"
@@ -703,16 +829,17 @@ export default function DocumentEditor({
                   stored={stored}
                   names={{
                     po: "Customer PO #",
-                    notes: notesLabel,
+                    notes: wording.notes,
                     day: date.label,
                   }}
-                  lines={lineNews}
+                  lines={partNews}
                 />
               </div>
             </div>
 
             <SendTo
               noun={noun}
+              prints={generate !== undefined}
               sendTo={doc.sendTo}
               personNote={personNote}
               job={job?._id}
@@ -724,6 +851,8 @@ export default function DocumentEditor({
           </aside>
         </div>
       </RecordForms>
+
+      <RecordHistory token={token} record={record} />
 
       <div className="admin-sticky-total">
         <span className="admin-sticky-total__label">
@@ -758,21 +887,22 @@ function matches(
   );
 }
 
-const NOT_VOIDED = "Not voided.";
+/** How it starts when the save before a status was refused, not the status. */
+const NOT_SAVED_FIRST = /^Not updated\./;
 
-/** Why the save before a void was refused, for the person who pressed Update
- * status and not Save. */
-function notVoided(err: unknown): never {
-  if (!(err instanceof ConvexError)) throw err;
-  const why = String(err.data)
-    .replace(/^Not saved\. /, "")
-    // That note is not below this one, and lines are far from it.
-    .replace(
-      /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
-      "Check the note under the Save changes button, then press Update status again.",
-    );
-  throw new ConvexError(`${NOT_VOIDED} ${why}`);
-}
+/** Why the save before a status was refused, for the person who asked for the
+ * status and not for a save. */
+const refusedAs =
+  (what: "voided" | "updated", again: string) => (err: unknown) => {
+    const why = failureText(err, "Your changes could not be saved. Try again.")
+      .replace(/^Not saved\. /, "")
+      // That note is not below this one, and lines are far from it.
+      .replace(
+        /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
+        `Check the note under the Save changes button, then ${again}.`,
+      );
+    throw new ConvexError(`Not ${what}. ${why}`);
+  };
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>
   a === stored ||
@@ -815,9 +945,10 @@ function TotalRow({
 }
 
 /** The block the PDF prints, with where to change it. Nothing here is typed on
- * the quote or invoice itself, so this is what answers "why does it say that?" */
+ * the document itself, so this is what answers "why does it say that?" */
 function SendTo({
   noun,
+  prints,
   sendTo,
   personNote,
   job,
@@ -826,6 +957,8 @@ function SendTo({
   onOpenCustomer,
 }: {
   noun: string;
+  /** False for one that has no PDF. */
+  prints: boolean;
   sendTo: Recipient;
   personNote: string;
   job?: Id<"jobs">;
@@ -862,8 +995,8 @@ function SendTo({
       </p>
       <p className="admin-note">
         {sendTo.address || reach
-          ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
-          : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
+          ? `${prints ? `This prints on the ${noun}. ` : ""}The name and address come from the customer's page. ${personNote}`
+          : `No address, email or phone yet${prints ? `, so the ${noun} prints without them` : ""}. Add them on the customer's page.`}
       </p>
       {onOpenCustomer ? (
         <ScreenLink

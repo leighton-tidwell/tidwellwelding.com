@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => h.data,
+  useQuery: (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "history:list" ? undefined : h.data,
   useMutation: (fn: FunctionReference<"mutation">) => async () => {
     h.sent.push(getFunctionName(fn));
     return "c1";
@@ -96,6 +97,7 @@ test("the history says who got the invoices before and after, apart from the pri
       onBack={nothing}
       onOpenJob={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenInvoices={nothing}
@@ -153,6 +155,7 @@ describe("what a customer owes", () => {
       history: [],
       jobs: [],
       quotes: [],
+      proposals: [],
       invoices,
       billedCents,
       packingSlips: [],
@@ -167,6 +170,7 @@ describe("what a customer owes", () => {
         onBack={nothing}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenInvoices={onOpenInvoices}

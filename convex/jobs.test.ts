@@ -744,6 +744,7 @@ describe("creating and editing jobs", () => {
             token,
             record: { kind: "quote", id: p.quoteId },
             archived: true,
+            reason: { kind: "mistake" },
           }),
       ],
       [
@@ -771,6 +772,7 @@ describe("creating and editing jobs", () => {
             token,
             record: { kind: "invoice", id: p.invoiceId },
             archived: true,
+            reason: { kind: "mistake" },
           }),
       ],
     ];
@@ -844,6 +846,7 @@ describe("creating and editing jobs", () => {
           token: s.owner.token,
           record: { kind: "job", id },
           archived: true,
+          reason: { kind: "mistake" },
         });
       }
       await refused(s.quoteRequestOn(s.elsewhere));

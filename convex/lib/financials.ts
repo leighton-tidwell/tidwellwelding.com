@@ -2,13 +2,16 @@ import type { Doc } from "../_generated/dataModel";
 import { computeInvoiceTotals, type InvoiceTotals } from "../invoiceMath";
 import type { Access } from "./access";
 
+/** What the price of a quote or an invoice is worked out from. */
+export type PricedFields = Pick<
+  Doc<"invoices">,
+  "lineItems" | "discountCents" | "taxRateBasisPoints"
+>;
+
 /** What a quote or an invoice comes to. Always worked out from the lines, on
  * the server. A quote has had nothing paid against it. */
 export function totalsFor(
-  document: Pick<
-    Doc<"invoices">,
-    "lineItems" | "discountCents" | "taxRateBasisPoints"
-  > & { paymentsCents?: number; status?: string },
+  document: PricedFields & { paymentsCents?: number; status?: string },
 ): InvoiceTotals {
   return computeInvoiceTotals({
     lines: document.lineItems,

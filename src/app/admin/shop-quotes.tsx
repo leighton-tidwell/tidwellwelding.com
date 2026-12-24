@@ -2,17 +2,19 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useMemo, useState } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  canMarkExpired,
   type QuoteStatus,
   quoteStanding,
-  VALID_UNTIL_MESSAGE,
+  validUntilMessage,
 } from "../../../convex/lib/documentStatus";
+import type { Schedule } from "../../../convex/proposalMath";
 import DocumentEditor from "./document-editor";
-import { formatDay } from "./figures";
+import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
   ArchivedOn,
   FilteredList,
@@ -21,6 +23,7 @@ import {
 } from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
+import { useMilestones } from "./milestones";
 import {
   Dotted,
   EmptyState,
@@ -34,6 +37,7 @@ import {
 const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "draft", label: "Draft" },
   { value: "sent", label: "Sent" },
+  { value: "expired", label: "Expired" },
   { value: "accepted", label: "Accepted" },
   { value: "declined", label: "Declined" },
 ];
@@ -58,19 +62,44 @@ export const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
   archived: quote.archived,
 });
 
+/** A proposal is a quote for a big job, with milestones. Both are kept in
+ * `shopQuotes` and use these screens. */
+type Kind = "quote" | "proposal";
+
+const KINDS = {
+  quote: {
+    title: "Quote",
+    list: "quotes",
+    about: "Every price the shop gives a customer.",
+    when: "Start here if they want a price first. Open a job and press New quote.",
+  },
+  proposal: {
+    title: "Proposal",
+    list: "proposals",
+    about: "Prices for big jobs, paid in steps.",
+    when: "Start here for a big job that is paid in steps. Open a job and press New proposal.",
+  },
+} as const;
+
 /** The prices the shop has given out. What the website sends in is the Quote
  * requests screen. */
 export function QuoteList({
+  kind,
   token,
   onOpen,
   onOpenJobs,
   ...filtering
 }: FilterProps & {
+  kind: Kind;
   token: string;
   onOpen: (id: Id<"shopQuotes">) => void;
   onOpenJobs?: () => void;
 }) {
-  const quotes = useQuery(api.shopQuotes.list, { token });
+  const { title, list, about, when } = KINDS[kind];
+  const quotes = useQuery(
+    kind === "quote" ? api.shopQuotes.list : api.shopQuotes.listProposals,
+    { token },
+  );
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
 
@@ -95,11 +124,7 @@ export function QuoteList({
       {...filtering}
       rows={rows}
       facts={quoteFacts}
-      meta={
-        quotes?.length === 0
-          ? "Every price the shop gives a customer."
-          : undefined
-      }
+      meta={quotes?.length === 0 ? about : undefined}
       stats={
         quotes?.length ? (
           <StatStrip
@@ -117,8 +142,8 @@ export function QuoteList({
         ) : null
       }
       empty={
-        <EmptyState title="No quotes yet">
-          Start here if they want a price first. Open a job and press New quote.{" "}
+        <EmptyState title={`No ${list} yet`}>
+          {when}{" "}
           {onOpenJobs ? (
             <ScreenLink
               className="admin-linkish"
@@ -134,7 +159,7 @@ export function QuoteList({
       {(shown) => (
         <div className="admin-list admin-list--invoices">
           <div className="admin-list__head" aria-hidden="true">
-            <span>Quote</span>
+            <span>{title}</span>
             <span>Customer</span>
             <span className="admin-list__num">Total</span>
             <span>Status</span>
@@ -142,7 +167,7 @@ export function QuoteList({
           {shown.map((quote) => (
             <ScreenLink
               key={quote._id}
-              to={{ name: "quote", id: quote._id }}
+              to={{ name: kind, id: quote._id }}
               className="admin-row"
               onOpen={() => onOpen(quote._id)}
             >
@@ -152,10 +177,7 @@ export function QuoteList({
                 <span className="admin-row__meta">
                   {/* The date first: a phone cuts off the end. */}
                   <Dotted
-                    parts={[
-                      `Valid until ${formatDay(quote.validUntil)}`,
-                      quote.jobTitle,
-                    ]}
+                    parts={[formatValidUntil(quote.validUntil), quote.jobTitle]}
                   />
                 </span>
                 <ArchivedOn at={quote.archivedAt} />
@@ -175,6 +197,7 @@ export function QuoteList({
 }
 
 export function QuoteEditor({
+  kind,
   token,
   id,
   canArchive,
@@ -184,10 +207,12 @@ export function QuoteEditor({
   onOpenJob,
   onOpenCustomer,
 }: {
+  /** What the address calls it. Once it is loaded, it says so itself. */
+  kind: Kind;
   token: string;
   id: Id<"shopQuotes">;
   canArchive: boolean;
-  onBack: () => void;
+  onBack: (list: "quotes" | "proposals") => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
@@ -201,28 +226,82 @@ export function QuoteEditor({
   const makeInvoice = useMutation(api.invoices.createFromQuote);
 
   if (quote === undefined) return <LoadingState rows={5} />;
+  const noun = quote === null ? kind : quote.proposal ? "proposal" : "quote";
+  const { title, list } = KINDS[noun];
   const back = {
-    label: "All quotes",
-    to: { name: "quotes" } as const,
-    onOpen: onBack,
+    label: `All ${list}`,
+    to: { name: list },
+    onOpen: () => onBack(list),
   };
-  if (quote === null) return <RecordGone noun="quote" back={back} />;
+  if (quote === null) return <RecordGone noun={noun} back={back} />;
 
   const { request, invoice } = quote;
+  const form: ComponentProps<typeof DocumentEditor> = {
+    token,
+    doc: quote,
+    noun,
+    record: { kind: "quote", id },
+    canArchive,
+    personNote: "The person is this job's point of contact.",
+    back,
+    cells: [
+      { label: `${title} for`, value: quote.sendTo.name, wide: true },
+      { label: `${title} date`, value: formatDay(quote.issuedAt) },
+      {
+        label: "Valid until",
+        value:
+          quote.validUntil === undefined
+            ? NO_END_DATE
+            : formatDay(quote.validUntil),
+      },
+    ],
+    date: {
+      id: "quote-valid-until",
+      label: "Valid until",
+      hint: `The last day this price holds.${quote.proposal ? "" : " Prints on the quote."} Leave empty for no end date.`,
+      saved: quote.validUntil,
+      check: (day) =>
+        dayProblem(day, {
+          notBefore: {
+            day: dayOf(quote.issuedAt),
+            message: validUntilMessage(noun),
+          },
+        }),
+    },
+    status: {
+      value: quote.status,
+      mark: <StatusMark status={quoteStanding(quote, now)} />,
+      options: STATUS_OPTIONS.filter(
+        ({ value }) => value !== "expired" || canMarkExpired(quote),
+      ),
+      set: (status, reason) =>
+        setStatus({
+          token,
+          id,
+          status: status as QuoteStatus,
+          reason,
+          was: quote.status,
+        }),
+    },
+    totalLabel: `${title} total`,
+    save: ({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
+      update({
+        token,
+        id,
+        ...patch,
+        ...(date === undefined ? {} : { validUntil: date }),
+        were: { ...were, validUntil: dateWas },
+      }),
+    onOpenJob,
+    onOpenCustomer,
+  };
+  if (quote.proposal) {
+    return <ProposalEditor form={form} milestones={quote.proposal} />;
+  }
+
   return (
     <DocumentEditor
-      token={token}
-      doc={quote}
-      noun="quote"
-      record={{ kind: "quote", id }}
-      canArchive={canArchive}
-      personNote="The person is this job's point of contact."
-      back={back}
-      cells={[
-        { label: "Quote for", value: quote.sendTo.name, wide: true },
-        { label: "Quote date", value: formatDay(quote.issuedAt) },
-        { label: "Valid until", value: formatDay(quote.validUntil) },
-      ]}
+      {...form}
       origin={
         request ? (
           <p className="admin-note admin-origin">
@@ -236,42 +315,6 @@ export function QuoteEditor({
             </ScreenLink>
           </p>
         ) : null
-      }
-      date={{
-        id: "quote-valid-until",
-        label: "Valid until",
-        hint: "The last day this price holds. Prints on the quote.",
-        saved: quote.validUntil,
-        check: (day) =>
-          dayProblem(day, {
-            required: true,
-            notBefore: {
-              day: dayOf(quote.issuedAt),
-              message: VALID_UNTIL_MESSAGE,
-            },
-          }),
-      }}
-      status={{
-        value: quote.status,
-        mark: <StatusMark status={quoteStanding(quote, now)} />,
-        options: STATUS_OPTIONS,
-        set: (status) =>
-          setStatus({
-            token,
-            id,
-            status: status as QuoteStatus,
-            was: quote.status,
-          }),
-      }}
-      totalLabel="Quote total"
-      save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
-        update({
-          token,
-          id,
-          ...patch,
-          ...(date === undefined ? {} : { validUntil: date }),
-          were: { ...were, validUntil: dateWas },
-        })
       }
       generate={() => generatePdf({ token, id })}
       actions={[
@@ -294,8 +337,24 @@ export function QuoteEditor({
           <WebsiteEstimate estimate={request.estimate} />
         ) : null
       }
-      onOpenJob={onOpenJob}
-      onOpenCustomer={onOpenCustomer}
+    />
+  );
+}
+
+/** The quote form with milestones, which must add up before it can be sent. */
+function ProposalEditor({
+  form,
+  milestones,
+}: {
+  form: ComponentProps<typeof DocumentEditor>;
+  milestones: Schedule;
+}) {
+  const extra = useMilestones(milestones, form.doc.archivedAt !== undefined);
+  return (
+    <DocumentEditor
+      {...form}
+      status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
+      extra={extra}
     />
   );
 }

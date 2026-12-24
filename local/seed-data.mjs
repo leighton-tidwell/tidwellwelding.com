@@ -10,14 +10,17 @@
 //   requests    new with no estimate, high / medium / low confidence, every
 //               job field, a competitor's price, legacy photo names, saved as
 //               a customer, turned into a quote, a name already in the book
-//   quotes      draft, sent, expired, accepted, declined, made from a website
-//               request, turned into an invoice
+//   quotes      draft, sent, expired, accepted, declined, sent with no end
+//               date, one like that marked expired by hand, made from a
+//               website request, turned into an invoice
+//   proposals   draft with milestones that do not add up yet, sent and split by
+//               percent, accepted and split in dollars
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days, weeks and months), paid, overpaid (credit),
 //               void; discount, no tax, every unit, taxable mix, notes,
 //               customer PO, two on one day, raised from a quote, billed from
 //               a packing slip, on a job and not on one, six months of paid
-//               history
+//               history, a payment taken back off (its History says why)
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
 //   people      one account per role (local/owner.mjs), an invite still
@@ -187,7 +190,9 @@ export const CUSTOMERS = [
 
 // daysAgo sets the issue date. dueInDays moves the due date off the issue
 // date (due on receipt is the default). A paid invoice is paid in full unless
-// paidCents says otherwise; paidCents also records a partial payment. key
+// paidCents says otherwise; paidCents also records a partial payment, and
+// lowered is what was recorded before it and why that changed. reason is why
+// it was voided. key
 // names an invoice a packing slip is made from.
 export const INVOICES = [
   // Draft with no lines yet: the editor's empty state.
@@ -229,6 +234,7 @@ export const INVOICES = [
     status: "sent",
     customerPo: "PO-2287",
     paidCents: 50000,
+    lowered: { fromCents: 130000, reason: "The second check bounced" },
     lineItems: [
       hr(14, "Structural mezzanine stair, fit and weld"),
       part(1, "lot", "Steel, stringers and treads", 128000),
@@ -299,6 +305,7 @@ export const INVOICES = [
     customer: "chen",
     daysAgo: 25,
     status: "void",
+    reason: "Customer cancelled the job",
     notes: "Customer cancelled before work started.",
     lineItems: [part(1, "ea", "Custom fire pit ring, 42in", 65000)],
   },
@@ -755,10 +762,20 @@ export const PEOPLE = {
     },
   ],
 };
+const milestone = (id, name, share, due, daysToPay = 7) => ({
+  id,
+  name,
+  share,
+  due,
+  daysToPay,
+});
+
 // Jobs started by hand, at least one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
-// the job, one per state between them; `invoice: true` bills an accepted one.
+// the job, one per state between them; `invoice: true` bills an accepted one,
+// and one with a `proposal` is a proposal, split into those milestones (shares
+// in basis points of the total with tax, or in cents).
 export const JOBS = [
   {
     customer: "brazos",
@@ -792,6 +809,19 @@ export const JOBS = [
         status: "sent",
         daysAgo: 25,
         lineItems: [hr(16, "Rebuild cradle arms on site", 11500)],
+      },
+      {
+        status: "sent",
+        daysAgo: 12,
+        noEndDate: true,
+        lineItems: [hr(8, "Weld cradle arms, tube supplied by customer")],
+      },
+      // With no date to expire by, somebody has marked it.
+      {
+        status: "expired",
+        daysAgo: 40,
+        noEndDate: true,
+        lineItems: [hr(14, "Cradle arms in steel instead of aluminum")],
       },
     ],
     status: "quoted",
@@ -877,6 +907,69 @@ export const JOBS = [
       },
     ],
     status: "lost",
+  },
+  {
+    customer: "riverbend",
+    title: "Fellowship hall canopy",
+    quotes: [
+      {
+        status: "sent",
+        daysAgo: 4,
+        lineItems: [
+          hr(96, "Fabricate and set canopy frame"),
+          part(1, "lot", "Steel tube, plate and anchors", 1164000),
+          part(1, "lot", "Standing seam roof panels", 685000),
+        ],
+        proposal: {
+          splitBy: "percent",
+          milestones: [
+            milestone("deposit", "Deposit", 4000, "On acceptance"),
+            milestone("frame", "Frame set", 4000, "When the frame is up"),
+            milestone("done", "Final", 2000, "When the job is done", 14),
+          ],
+        },
+      },
+      // A second price, still being written: 60% so far.
+      {
+        status: "draft",
+        daysAgo: 0,
+        lineItems: [
+          hr(140, "Fabricate and set canopy with side walls"),
+          part(1, "lot", "Steel tube, plate and anchors", 1390000),
+        ],
+        proposal: {
+          splitBy: "percent",
+          milestones: [
+            milestone("deposit", "Deposit", 6000, "On acceptance"),
+            milestone("rest", "", 0, ""),
+          ],
+        },
+      },
+    ],
+    status: "quoted",
+    manager: "manager@tidwellwelding.test",
+  },
+  {
+    customer: "school",
+    title: "Practice field gates",
+    quotes: [
+      {
+        status: "accepted",
+        daysAgo: 12,
+        customerPo: "PO-7730",
+        lineItems: [hr(120, "Build and hang four double gates", 10000)],
+        proposal: {
+          splitBy: "amount",
+          milestones: [
+            milestone("materials", "Materials", 500000, "Before we order"),
+            milestone("done", "Gates hung", 700000, "When all four swing", 30),
+          ],
+        },
+      },
+    ],
+    status: "won",
+    manager: "manager@tidwellwelding.test",
+    startsInDays: 5,
   },
 ];
 

@@ -5,7 +5,9 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
+import { proposalValidator } from "./lib/proposals";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
+import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
 
 export default defineSchema({
@@ -222,21 +224,27 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Every change to a person, role, override or supervisor, and every record
-  // archived, restored or given another invoice status. Append-only.
+  // Every change to a person, role, override or supervisor, every record
+  // archived or restored, and every change of a quote's or invoice's status or
+  // of what was paid. Append-only. convex/history.ts shows a record's own rows
+  // to whoever can read the record, so nothing they may not see goes in here.
   auditLog: defineTable({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
     /** The person it was done to. */
     targetId: v.optional(v.id("adminUsers")),
-    /** The job, quote, invoice, slip, request or resource it was done to. */
+    /** The job, quote, invoice, slip, request, customer or resource it was
+     * done to. */
     recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
+    /** Why, for a change that has to say so. */
+    reason: v.optional(reasonValidator),
     at: v.number(),
   })
     .index("by_target", ["targetId", "at"])
+    .index("by_record", ["recordId", "at"])
     .index("by_at", ["at"]),
 
   adminSessions: defineTable({
@@ -398,18 +406,23 @@ export default defineSchema({
   // client-supplied total is never trusted.
   shopQuotes: defineTable({
     ...archiveFields,
-    // TSWS-Q-MMDDYY, then -2 for the second that day.
+    // TSWS-Q-MMDDYY, or TSWS-P-MMDDYY for a proposal, then -2 for the second
+    // that day.
     number: v.string(),
-    // "Expired" is read off validUntil, never stored.
+    // "expired" is stored only on a quote with no validUntil. With one, it is
+    // read off the date.
     status: quoteStatusValidator,
     customerId: v.id("customers"),
     jobId: v.id("jobs"),
+    /** Set on a proposal: a quote for a big job, paid in milestones. */
+    proposal: v.optional(proposalValidator),
     /** The website request this answers, when there was one. */
     requestId: v.optional(v.id("quoteRequests")),
     /** The customer's purchase order number, if they gave one. */
     customerPo: v.optional(v.string()),
     issuedAt: v.number(),
-    validUntil: v.number(),
+    /** The last day the price holds. Without one it never expires by itself. */
+    validUntil: v.optional(v.number()),
     lineItems: v.array(lineItemValidator),
     discountCents: v.number(),
     taxRateBasisPoints: v.number(),

@@ -53,6 +53,7 @@ describe("visibleSections", () => {
       "Jobs",
       "Quote requests",
       "Quotes",
+      "Proposals",
       "Invoices",
       "Packing slips",
       "Customers",

@@ -38,14 +38,18 @@ const ANSWERS: Record<keyof QuoteFigures, string[]> = {
   lost: ["declined", "expired"],
 };
 
-/** The year's quotes with one kind of answer. */
-export const quotesWith = (answer: keyof QuoteFigures, year: string) =>
+/** The year's quotes, or proposals, with one kind of answer. */
+export const answeredWith = (
+  name: "quotes" | "proposals",
+  answer: keyof QuoteFigures,
+  year: string,
+) =>
   ({
-    name: "quotes",
+    name,
     status: ANSWERS[answer],
     from: `${year}-01-01`,
     to: `${year}-12-31`,
-  }) satisfies { name: "quotes" } & Filters;
+  }) satisfies { name: "quotes" | "proposals" } & Filters;
 
 export const jobsUnderWay = {
   name: "jobs",

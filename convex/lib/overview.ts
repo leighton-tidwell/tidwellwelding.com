@@ -34,6 +34,11 @@ type Invoice = {
 const totalOf = (invoice: Invoice) => invoice.totals.totalCents;
 const balanceOf = (invoice: Invoice) => invoice.totals.balanceCents;
 
+/** What the customer still has to pay on one: nothing until it is sent, and
+ * nothing once it is marked paid. */
+export const owedOn = (invoice: Pick<Invoice, "status" | "totals">) =>
+  invoice.status === "sent" ? invoice.totals.balanceCents : 0;
+
 /** The last six months, oldest first, as "YYYY-MM". */
 export function lastSixMonths(now: number): string[] {
   const months = [dayOf(now).slice(0, 7)];
@@ -81,7 +86,7 @@ export function owedByAge(invoices: readonly Invoice[], now: number) {
     age,
     ...tally(
       aged.filter((invoice) => invoice.age === age),
-      balanceOf,
+      owedOn,
     ),
   }));
   const late = ages.filter(({ age }) => age !== "not_due");
@@ -94,12 +99,12 @@ export function owedByAge(invoices: readonly Invoice[], now: number) {
   };
 }
 
-/** What became of the quotes dated this year. */
+/** What became of the quotes, or the proposals, dated this year. */
 export function quotesThisYear(
   quotes: readonly {
     status: QuoteStatus;
     issuedAt: number;
-    validUntil: number;
+    validUntil?: number;
     totals: Pick<InvoiceTotals, "totalCents">;
   }[],
   now: number,

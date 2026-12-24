@@ -57,7 +57,7 @@ async function money(ctx: QueryCtx, now: number) {
       .withIndex("by_status", (q) => q.eq("status", "sent"))
       .collect(),
   );
-  const quotes = priced(
+  const offers = priced(
     await ctx.db
       .query("shopQuotes")
       .withIndex("by_issuedAt", (q) => q.gte("issuedAt", from))
@@ -73,7 +73,14 @@ async function money(ctx: QueryCtx, now: number) {
     everBilled: unpaid.length > 0 || everPaid !== null,
     billed: billedByMonth(invoices, now),
     owed: owedByAge(unpaid, now),
-    quotes: quotesThisYear(quotes, now),
+    quotes: quotesThisYear(
+      offers.filter(({ proposal }) => !proposal),
+      now,
+    ),
+    proposals: quotesThisYear(
+      offers.filter(({ proposal }) => proposal),
+      now,
+    ),
   };
 }
 

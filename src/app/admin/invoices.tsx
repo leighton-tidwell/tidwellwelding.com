@@ -13,6 +13,7 @@ import {
   invoiceStanding,
   isBilled,
 } from "../../../convex/lib/documentStatus";
+import { owedOn } from "../../../convex/lib/overview";
 import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
@@ -66,6 +67,7 @@ export const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
   due: isSettled(invoice.status) ? null : (invoice.dueAt ?? invoice.issuedAt),
   late: invoice.late,
   cents: invoice.totals.totalCents,
+  leftCents: owedOn(invoice),
   archived: invoice.archived,
 });
 
@@ -387,11 +389,12 @@ export function InvoiceEditor({
         hint: isBilled(invoice.status)
           ? "To take this off the lists, set the status to Void."
           : undefined,
-        set: (status) =>
+        set: (status, reason) =>
           setStatus({
             token,
             id,
             status: status as InvoiceStatus,
+            reason,
             was: invoice.status,
           }),
       }}
@@ -401,7 +404,8 @@ export function InvoiceEditor({
           token,
           id,
           ...patch,
-          ...(date === undefined ? {} : { dueAt: date }),
+          // Never null: its box can't be saved empty.
+          ...(date ? { dueAt: date } : {}),
           were: { ...were, dueAt: dateWas },
         })
       }

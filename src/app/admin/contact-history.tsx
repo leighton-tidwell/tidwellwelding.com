@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatDay } from "./figures";
 
 type Change = {
@@ -14,7 +15,17 @@ type Change = {
   changedBy: string | null;
 };
 
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const sentence = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+export function FromTo({ from, to }: { from: ReactNode; to: ReactNode }) {
+  return (
+    <>
+      {from} <span aria-hidden="true">→</span>
+      <span className="admin-sr-only">to</span> {to}
+    </>
+  );
+}
 
 /** Who the contact was and became, newest first. */
 export function ContactChanges({ rows }: { rows: Change[] }) {
@@ -26,14 +37,7 @@ export function ContactChanges({ rows }: { rows: Change[] }) {
         return (
           <li key={row._id} className="adm-history__item">
             <span className="adm-history__change">
-              {from === null ? (
-                `Set to ${to}`
-              ) : (
-                <>
-                  {from} <span aria-hidden="true">→</span>
-                  <span className="admin-sr-only">to</span> {to}
-                </>
-              )}
+              {from === null ? `Set to ${to}` : <FromTo from={from} to={to} />}
             </span>
             <span className="adm-history__meta">
               {row.about ? `${row.about} · ` : null}

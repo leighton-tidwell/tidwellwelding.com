@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { formatMoney } from "@/lib/invoice-format";
 import { addDays, dayToInstant } from "../../../convex/lib/dates";
 import {
   daysLate,
@@ -22,10 +23,11 @@ import {
   LISTS,
   type ListConfig,
   type ListName,
+  resultsLine,
   shownRows,
   tidy,
 } from "./list-filters";
-import { billedIn, owedAt, quotesWith } from "./overview-links";
+import { answeredWith, billedIn, owedAt } from "./overview-links";
 import { quoteFacts } from "./shop-quotes";
 
 /**
@@ -48,10 +50,13 @@ function listed<Row>(
   const { name, ...filters } = to;
   // As the address is read, so a link the list would drop a part of fails.
   const config: ListConfig = LISTS[name];
-  const shown = shownRows(config, rows.map(facts), tidy(config, filters)).map(
-    ({ row }) => row,
-  );
-  return { count: shown.length, cents: sum(shown.map(cents)) };
+  const all = rows.map(facts);
+  const shown = shownRows(config, all, tidy(config, filters));
+  return {
+    count: shown.length,
+    cents: sum(shown.map(({ row }) => cents(row))),
+    line: resultsLine(config, all, shown, filters),
+  };
 }
 
 type InvoiceRow = Parameters<typeof invoiceFacts>[0];
@@ -132,7 +137,7 @@ describe("billed by month", () => {
     for (const { month, count, cents } of months) {
       expect(
         invoicesAt(billedIn(month), ({ totals }) => totals.totalCents),
-      ).toEqual({ count, cents });
+      ).toMatchObject({ count, cents });
     }
   });
 
@@ -168,66 +173,83 @@ test("what is owed, by how late, is what each list shows still to be paid", () =
   ]);
   const balance = ({ totals }: InvoiceRow) => totals.balanceCents;
   for (const { age, count, cents } of owed.ages) {
-    expect(invoicesAt(owedAt(age), balance)).toEqual({ count, cents });
+    const list = invoicesAt(owedAt(age), balance);
+    expect(list).toMatchObject({ count, cents });
+    // The bar's own amount is on the line over the list, part-paid or not.
+    expect(list.line).toContain(formatMoney(cents));
+  }
+  // The two bands with a part-paid one in them, which was billed for more.
+  for (const age of ["not_due", "1-30"] as const) {
+    const cents = owed.ages.find((one) => one.age === age)?.cents ?? 0;
+    expect(invoicesAt(owedAt(age), balance).line).toContain(
+      ` billed, ${formatMoney(cents)} left to pay`,
+    );
   }
   expect(
     invoicesAt({ name: "invoices", status: ["sent", "overdue"] }, balance),
-  ).toEqual({ count: owed.count, cents: owed.cents });
+  ).toMatchObject({ count: owed.count, cents: owed.cents });
   expect(
     invoicesAt({ name: "invoices", status: ["overdue"] }, balance),
-  ).toEqual({ count: owed.lateCount, cents: owed.lateCents });
+  ).toMatchObject({ count: owed.lateCount, cents: owed.lateCents });
 });
 
-test("each answer to this year's quotes is what its list shows", () => {
-  type QuoteRow = Parameters<typeof quoteFacts>[0];
-  const quote = (
-    status: QuoteStatus,
-    issued: string,
-    { until = "2026-12-31", archived = false } = {},
-  ) => {
-    const total = 1000 + ++numbered;
-    const record = {
-      status,
-      issuedAt: on(issued),
-      validUntil: on(until),
-      archived,
-      customerId: "c",
-      customerName: "Carvell Grocers",
-      totals: { totalCents: total, balanceCents: total },
+test.each(["quotes", "proposals"] as const)(
+  "each answer to this year's %s is what its list shows",
+  (name) => {
+    type QuoteRow = Parameters<typeof quoteFacts>[0];
+    const quote = (
+      status: QuoteStatus,
+      issued: string,
+      {
+        until = "2026-12-31",
+        archived = false,
+      }: { until?: string | null; archived?: boolean } = {},
+    ) => {
+      const total = 1000 + ++numbered;
+      const record = {
+        status,
+        issuedAt: on(issued),
+        validUntil: until ? on(until) : undefined,
+        archived,
+        customerId: "c",
+        customerName: "Carvell Grocers",
+        totals: { totalCents: total, balanceCents: total },
+      };
+      return { ...record, standing: quoteStanding(record, NOW) } as QuoteRow;
     };
-    return { ...record, standing: quoteStanding(record, NOW) } as QuoteRow;
-  };
-  const quotes = [
-    quote("accepted", "2025-12-31"),
-    quote("accepted", "2026-01-01"),
-    quote("accepted", "2026-02-01", { until: "2026-02-08" }),
-    quote("sent", "2026-03-10"),
-    quote("sent", "2026-03-08", { until: TODAY }),
-    quote("sent", "2026-02-01", { until: addDays(TODAY, -1) }),
-    quote("declined", "2026-02-01"),
-    quote("draft", "2026-03-10"),
-    quote("accepted", "2026-03-10", { archived: true }),
-  ];
-  const figures = quotesThisYear(
-    quotes.filter(({ archived }) => !archived),
-    NOW,
-  );
-  expect(figures).toMatchObject({
-    accepted: { count: 2 },
-    waiting: { count: 2 },
-    lost: { count: 2 },
-  });
-  for (const answer of ["accepted", "waiting", "lost"] as const) {
-    expect(
-      listed(
-        quotesWith(answer, "2026"),
-        quotes,
-        (row) => ({ row, ...quoteFacts(row) }),
-        ({ totals }) => totals.totalCents,
-      ),
-    ).toEqual(figures[answer]);
-  }
-});
+    const quotes = [
+      quote("accepted", "2025-12-31"),
+      quote("accepted", "2026-01-01"),
+      quote("accepted", "2026-02-01", { until: "2026-02-08" }),
+      quote("sent", "2026-03-10"),
+      quote("sent", "2026-03-08", { until: TODAY }),
+      quote("sent", "2026-01-08", { until: null }),
+      quote("sent", "2026-02-01", { until: addDays(TODAY, -1) }),
+      quote("declined", "2026-02-01"),
+      quote("draft", "2026-03-10"),
+      quote("accepted", "2026-03-10", { archived: true }),
+    ];
+    const figures = quotesThisYear(
+      quotes.filter(({ archived }) => !archived),
+      NOW,
+    );
+    expect(figures).toMatchObject({
+      accepted: { count: 2 },
+      waiting: { count: 3 },
+      lost: { count: 2 },
+    });
+    for (const answer of ["accepted", "waiting", "lost"] as const) {
+      expect(
+        listed(
+          answeredWith(name, answer, "2026"),
+          quotes,
+          (row) => ({ row, ...quoteFacts(row) }),
+          ({ totals }) => totals.totalCents,
+        ),
+      ).toMatchObject(figures[answer]);
+    }
+  },
+);
 
 describe("the money on a job", () => {
   const paid = invoice("paid", "2026-03-01", { total: 30_000 });
