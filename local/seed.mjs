@@ -582,7 +582,7 @@ await mutation("timeClock:recordShift", {
   userId: staffIds["helper@tidwellwelding.test"],
   clockInLocation: SHOP,
   clockOutLocation: SHOP,
-  entries: asEntries(weekAgo(1), 4, [["job", "07:00", "11:00"]]).map((e) => ({
+  entries: asEntries(weekAgo(1), 4, [["job", "12:00", "16:00"]]).map((e) => ({
     ...e,
     jobId: jobByTitle["Trailer gate hinges"],
   })),
