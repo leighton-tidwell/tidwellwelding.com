@@ -13,7 +13,7 @@
 //   quotes      draft, sent, expired, accepted, declined, made from a website
 //               request, turned into an invoice
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               overdue), paid, overpaid (credit), void; discount, no tax,
+//               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
 //               raised from a quote, billed from a packing slip, on a job and
 //               not on one, six months of paid history
@@ -246,6 +246,14 @@ export const INVOICES = [
       part(2, "ea", "Clamp ear, cut and drilled", 4200),
       part(1, "lot", "Mileage, Fort Worth", 7500),
     ],
+  },
+  // Months late, so every choice under Overdue finds one.
+  {
+    customer: "chen",
+    daysAgo: 110,
+    dueInDays: 30,
+    status: "sent",
+    lineItems: [hr(4, "Trailer hitch repair"), part(1, "ea", "Hitch", 8900)],
   },
   // A discount and no sales tax (a tax-exempt school district).
   {

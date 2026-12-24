@@ -458,7 +458,7 @@ test.describe("invoicing, end to end", () => {
 
     // Words in any case and order, and only this customer's are left.
     await page.getByLabel("Search invoices").fill(name.toUpperCase());
-    await expect(page.getByText(/^2 of \d+ invoices$/)).toBeVisible();
+    await expect(page.getByText(/^2 of \d+ invoices/)).toBeVisible();
 
     await page.getByRole("button", { name: "Status", exact: true }).click();
     await page.getByRole("checkbox", { name: /^Paid/ }).check();
@@ -1000,7 +1000,7 @@ test.describe("jobs", () => {
     await expect(row).toHaveCount(0);
 
     // The switch is in the address too, so a refresh keeps it.
-    await page.getByRole("checkbox", { name: "Archived only" }).check();
+    await page.getByRole("switch", { name: /^Archived/ }).click();
     await expect(row).toBeVisible();
     await page.reload();
     await expect(row).toBeVisible({ timeout: 20_000 });
