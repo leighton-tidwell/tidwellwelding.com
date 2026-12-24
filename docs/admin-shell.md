@@ -59,6 +59,9 @@ The structure:
     under Sent, and can be narrowed by how many days late it is.
   - **Order.** Sorted by what is due or expires soonest, settled invoices,
     finished jobs and quotes that are answered or past their last day come last.
+  - **Dates** look back, except a job's due date, which can be past due, in the
+    next 7 days or next month. A last day before the first keeps both days as
+    typed, says which day to pick and leaves the list as it was.
   - **Archived** swaps the list for the archived records, under a notice, with
     the same search and filters and without the figures and the form for a new
     one. Each row says when it was archived, by whom and, where one was given, why.
@@ -101,7 +104,8 @@ The structure:
   record or person, `week` is the Monday of a week on Time, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
-  the status `overdue`); `from` and `to` as dates; `sort`; and `archived=true`. For
+  the status `overdue`); `from` and `to` as dates, or
+  `past=true` for jobs past due; `sort`; and `archived=true`. For
   example, `/admin?screen=invoices&status=overdue&late=31-60`. People keep these
   links, so the names and values must stay. Links from before
   have a `show` in place of these, which `viewIn` still understands. The nav, list rows and ways back are
