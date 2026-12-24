@@ -54,6 +54,9 @@ export type FilterProps = {
 /** Where the filters move from a sheet to a row of buttons. As in admin.css. */
 const WIDE = "(min-width: 900px)";
 
+/** More than anybody types to find one record. */
+const SEARCH_MAX = 200;
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Gives the focus to the first of these that can take it: which ones show
@@ -227,6 +230,13 @@ export function ArchivedOn({ away }: { away: PutAway | undefined }) {
   );
 }
 
+/** A search as the empty list repeats it: a pasted page of text would fill the
+ * screen. */
+function briefly(search: string) {
+  const text = search.trim();
+  return text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text;
+}
+
 /** Says what hid every row, with the ways out: no filters, or the records on
  * the other side of the archived switch. */
 function Nothing({
@@ -266,7 +276,7 @@ function Nothing({
   return (
     <EmptyState title={`No ${kind} match`}>
       <p>
-        {q ? `Nothing for “${q.trim()}”` : "These filters hide everything"}
+        {q ? `Nothing for “${briefly(q)}”` : "These filters hide everything"}
         {q && narrowed ? " with these filters" : ""}.
       </p>
       <Button variant="secondary" size="sm" onClick={onClear} harmless>
@@ -274,8 +284,8 @@ function Nothing({
       </Button>{" "}
       {others > 0 ? (
         <Button variant="secondary" size="sm" onClick={onOther} harmless>
-          {others} {archived ? "not archived" : "archived"}{" "}
-          {others === 1 ? "matches" : "match"}
+          Show {others} {archived ? "not archived" : "archived"}{" "}
+          {others === 1 ? "match" : "matches"}
         </Button>
       ) : null}
     </EmptyState>
@@ -295,7 +305,7 @@ function FilterBar({
   now: number;
 }) {
   const { many, finds, heldBack: held } = config;
-  const bar = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
   const [sheet, setSheet] = useState(false);
   const change = (next: Filters) => onFilters(tidy(config, next));
   const options = { config, rows, filters, onChange: change };
@@ -303,6 +313,8 @@ function FilterBar({
   const sort = sortSection(options);
   const active = activeFilters(config, rows, filters, now);
   const missing = heldBack(config, rows, filters);
+  const said = resultsLine(config, rows, shown, filters);
+  const clearable = active.length + (filters.q ? 1 : 0);
 
   const searchBox = () => bar.current?.querySelector("input");
   const sheetButton = () =>
@@ -332,14 +344,15 @@ function FilterBar({
   ) : null;
 
   return (
-    <div className="adm-filters" ref={bar}>
-      <search className="adm-filters__bar" aria-label={`Find ${many}`}>
+    <search className="adm-filters" aria-label={`Find ${many}`} ref={bar}>
+      <div className="adm-filters__bar">
         <div className="adm-filters__search adm-label-hidden">
           <Input
             label={`Search ${many}`}
             placeholder={finds}
             adornment={<Icon name="search" size={18} />}
             autoComplete="off"
+            maxLength={SEARCH_MAX}
             value={filters.q ?? ""}
             onChange={(q) =>
               onFilters(tidy(config, { ...filters, q }), { typing: true })
@@ -360,6 +373,17 @@ function FilterBar({
             </button>
           ) : null}
         </div>
+        <div className="adm-filters__row">
+          {sections.map((section) => (
+            <Menu key={section.key} section={section} />
+          ))}
+          <div className="adm-filters__end">
+            {sort ? <Menu section={sort} /> : null}
+            {archivedSwitch}
+          </div>
+        </div>
+      </div>
+      <div className="adm-filters__foot">
         {sections.length > 0 || sort || archivedSwitch ? (
           <button
             type="button"
@@ -378,50 +402,55 @@ function FilterBar({
             ) : null}
           </button>
         ) : null}
-        <div className="adm-filters__row">
-          {sections.map((section) => (
-            <Menu key={section.key} section={section} />
-          ))}
-          <div className="adm-filters__end">
-            {sort ? <Menu section={sort} /> : null}
-            {archivedSwitch}
-          </div>
+        <div className="adm-filters__count">
+          <p role="status">
+            {said}
+            {missing > 0 ? (
+              <>
+                <span className="adm-filters__and"> · </span>
+                <span className="adm-nowrap">
+                  {missing} {held} not shown
+                </span>
+              </>
+            ) : null}
+          </p>
+          {held && missing > 0 ? (
+            <>
+              {"\u00a0"}
+              <button
+                type="button"
+                className="admin-linkish"
+                aria-label={`Show ${held} ${many}`}
+                data-harmless
+                onClick={() => {
+                  change({ ...filters, status: [held] });
+                  focusFirst(sheetButton(), firstMenu(bar.current));
+                }}
+              >
+                Show
+              </button>
+            </>
+          ) : null}
         </div>
-      </search>
-      <div className="adm-filters__foot">
-        <p role="status">
-          {resultsLine(config, rows, shown, filters)}
-          {missing > 0 ? ` · ${missing} ${held} not shown` : ""}
-        </p>
-        {held && missing > 0 ? (
-          <button
-            type="button"
-            className="admin-linkish"
-            aria-label={`Show ${held} ${many}`}
-            data-harmless
-            onClick={() => {
-              change({ ...filters, status: [held] });
-              focusFirst(sheetButton(), firstMenu(bar.current));
-            }}
-          >
-            Show
-          </button>
-        ) : null}
         <Chips
           active={active}
           onRemove={onFilters}
           onLast={() => focusFirst(sheetButton(), firstMenu(bar.current))}
-        />
-        {filters.q || active.length > 0 ? (
-          <button
-            type="button"
-            className="admin-linkish"
-            data-harmless
-            onClick={clear}
-          >
-            Clear all
-          </button>
-        ) : null}
+        >
+          {/* An empty list has its own, in the middle of the screen. */}
+          {clearable > 0 && shown.length > 0 ? (
+            <li className={clearable === 1 ? "adm-filters__one" : undefined}>
+              <button
+                type="button"
+                className="admin-linkish"
+                data-harmless
+                onClick={clear}
+              >
+                Clear all
+              </button>
+            </li>
+          ) : null}
+        </Chips>
       </div>
       {sheet ? (
         <Sheet
@@ -433,18 +462,27 @@ function FilterBar({
           ].map(({ key }) => key)}
           found={
             shown.length === 0
-              ? `No ${many} match`
-              : `Show ${shown.length} ${shown.length === 1 ? config.one : many}`
+              ? "None match, close"
+              : `Show ${shown.length} ${lastWord(shown.length === 1 ? config.one : many)}`
           }
+          said={said}
           onClear={() => onFilters(cleared(filters))}
-          onClose={() => setSheet(false)}
+          onClose={() => {
+            setSheet(false);
+            // The button that had the focus before is not there any more.
+            if (window.matchMedia(WIDE).matches)
+              firstMenu(bar.current)?.focus();
+          }}
         >
           {archivedSwitch}
         </Sheet>
       ) : null}
-    </div>
+    </search>
   );
 }
+
+/** "requests" of "quote requests", so that a button fits a small phone. */
+const lastWord = (noun: string) => noun.slice(noun.lastIndexOf(" ") + 1);
 
 const firstMenu = (bar: HTMLElement | null) =>
   bar?.querySelector<HTMLElement>(".adm-filters__row button");
@@ -454,13 +492,16 @@ function Chips({
   active,
   onRemove,
   onLast,
+  children,
 }: {
   active: Active[];
   onRemove: (without: Filters) => void;
   /** Finds the focus a place once no chip is left. */
   onLast: () => void;
+  /** The way to take them all off. */
+  children: ReactNode;
 }) {
-  if (active.length === 0) return null;
+  if (active.length === 0 && !children) return null;
   return (
     <ul aria-label="Filters on">
       {active.map(({ key, label, without }) => (
@@ -472,10 +513,16 @@ function Chips({
             aria-label={`Remove filter: ${label}`}
             onClick={({ currentTarget }) => {
               // This one is gone once the list has changed.
-              const chip = currentTarget.closest("li");
-              const next =
-                chip?.nextElementSibling ?? chip?.previousElementSibling;
-              if (next) next.querySelector("button")?.focus();
+              const item = currentTarget.closest("li");
+              const next = [
+                item?.nextElementSibling,
+                item?.previousElementSibling,
+              ]
+                .map((near) =>
+                  near?.querySelector<HTMLElement>(".adm-filters__chip"),
+                )
+                .find(Boolean);
+              if (next) next.focus();
               else onLast();
               onRemove(without);
             }}
@@ -484,6 +531,7 @@ function Chips({
           </button>
         </li>
       ))}
+      {children}
     </ul>
   );
 }
@@ -510,8 +558,13 @@ function Menu({ section }: { section: FilterSection }) {
   const box = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const right = panel.current?.getBoundingClientRect().right ?? 0;
-    setToEnd(open && right > document.documentElement.clientWidth - 16);
+    if (!open || !panel.current) return setToEnd(false);
+    const { right, top } = panel.current.getBoundingClientRect();
+    setToEnd(right > document.documentElement.clientWidth - 16);
+    // Ends inside the window, unless that leaves too little to choose from.
+    const room = window.innerHeight - top - 16;
+    panel.current.style.maxHeight = `${Math.min(420, Math.max(240, room))}px`;
+    if (room < 240) panel.current.scrollIntoView({ block: "nearest" });
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -577,6 +630,7 @@ function Sheet({
   sections,
   opened,
   found,
+  said,
   onClear,
   onClose,
   children,
@@ -585,8 +639,10 @@ function Sheet({
   sections: FilterSection[];
   /** The ones to start open: those with something picked. */
   opened: string[];
-  /** What the list shows now. */
+  /** What the list shows now, short on the button and in full read aloud: the
+   * line over the list cannot be heard while this covers it. */
   found: string;
+  said: string;
   onClear: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -665,6 +721,9 @@ function Sheet({
         })}
         {children}
       </div>
+      <p role="status" className="admin-sr-only">
+        {said}
+      </p>
       <div className="adm-sheet__foot">
         <Button
           variant="secondary"

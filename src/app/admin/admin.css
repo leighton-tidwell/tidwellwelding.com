@@ -1083,6 +1083,17 @@
   }
 }
 
+/* Low and apart from the search, so the list starts higher on a phone. */
+@media (max-width: 899.98px) {
+  .adm-tb--figures {
+    margin-bottom: var(--adm-space-5);
+  }
+
+  .adm-tb--figures .adm-tb__cell {
+    padding-block: var(--adm-space-3);
+  }
+}
+
 /* Three to a row from 1100px. */
 @media (min-width: 1100px) {
   .adm-tb--thirds .adm-tb__cell {
@@ -1557,6 +1568,10 @@
   padding-right: var(--adm-target);
 }
 
+.adm-filters__search .tsws-control__input::placeholder {
+  text-overflow: ellipsis;
+}
+
 .adm-filters__x {
   display: inline-grid;
   place-items: center;
@@ -1653,11 +1668,11 @@
   width: max-content;
   min-width: 240px;
   max-width: 340px;
-  max-height: 420px;
+  scroll-margin-bottom: var(--adm-space-4);
   overflow-y: auto;
   padding: var(--adm-space-2);
   background: var(--adm-surface);
-  border: var(--adm-hairline) solid var(--adm-rule);
+  border: var(--adm-hairline) solid var(--adm-control-edge);
   border-radius: var(--adm-radius-panel);
   box-shadow: 0 12px 32px -12px rgba(10, 10, 9, 0.35);
 }
@@ -1703,10 +1718,10 @@
 /* One choice of a filter, as a box or as one of a few. */
 .adm .adm-option {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--adm-space-3);
   min-height: var(--adm-target);
-  padding: 0 var(--adm-space-3);
+  padding: 10px var(--adm-space-3);
   border-radius: var(--adm-radius-control);
   font-size: var(--adm-text-body);
   color: var(--adm-ink);
@@ -1724,6 +1739,11 @@
   gap: var(--adm-space-4);
   min-width: 0;
   padding: 0;
+}
+
+/* In the middle of the first line. */
+.adm .adm-option :is(.tsws-check__box, input[type="radio"]) {
+  margin-top: 2px;
 }
 
 .adm-option__label {
@@ -1757,7 +1777,12 @@
   padding: var(--adm-space-1) var(--adm-space-1) var(--adm-space-2);
 }
 
+.adm-sheet .adm-options__find {
+  padding-inline: var(--adm-space-3);
+}
+
 .adm-options__days {
+  scroll-margin-bottom: var(--adm-space-4);
   display: grid;
   gap: var(--adm-space-3);
   padding: var(--adm-space-2) var(--adm-space-3);
@@ -1770,7 +1795,13 @@
   color: var(--adm-ink-2);
 }
 
-/* How many are left, and what hides the others. */
+/* There all the time, so that it is read out when it has something to say. */
+.adm-options__none:empty {
+  padding: 0;
+}
+
+/* How many are left, and what hides the others. A phone has the filters beside
+ * the count. */
 .adm-filters__foot,
 .adm-filters__foot ul {
   display: flex;
@@ -1788,11 +1819,22 @@
   min-height: 32px;
 }
 
-.adm-filters__foot > p {
-  margin: 0;
+.adm-filters__count {
+  flex: 1;
+  min-width: 0;
   font-size: var(--adm-text-small);
   font-variant-numeric: tabular-nums;
+  text-align: right;
   color: var(--adm-ink-2);
+}
+
+.adm-filters__count > p {
+  display: inline;
+  margin: 0;
+}
+
+.adm-filters__foot > ul {
+  flex-basis: 100%;
 }
 
 .adm-filters__foot li {
@@ -1821,10 +1863,15 @@
   color: var(--adm-ink-2);
 }
 
-.adm-filters__foot > .admin-linkish {
+.adm-filters__foot .admin-linkish {
   min-height: var(--adm-target);
   margin: 0;
   font-size: var(--adm-text-small);
+}
+
+/* As tall to a thumb, without pushing the lines of the count apart. */
+.adm-filters__count .admin-linkish {
+  margin-block: -12px;
 }
 
 /* A phone gets the filters from the bottom, over the list. */
@@ -1968,11 +2015,39 @@
 
   .adm .adm-filter__panel .adm-option {
     min-height: 40px;
+    padding-block: 8px;
   }
 
   .adm-filters__chip,
-  .adm-filters__foot > .admin-linkish {
+  .adm-filters__foot .admin-linkish {
     min-height: 32px;
+  }
+
+  .adm-filters__count {
+    flex: none;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .adm-filters__foot > ul {
+    flex-basis: auto;
+  }
+}
+
+/* What is left out starts a line of its own beside the filters. */
+@media (max-width: 899.98px) {
+  .adm-filters__and {
+    display: block;
+    height: 0;
+    overflow: hidden;
+  }
+}
+
+/* The way to clear the only thing there is to clear is on that thing. */
+@media (max-width: 899.98px) {
+  .adm-filters__one,
+  .adm-filters__foot > ul:not(:has(li:not(.adm-filters__one))) {
+    display: none;
   }
 }
 
@@ -2004,6 +2079,7 @@
 }
 
 .adm-archive-note p {
+  max-width: none;
   margin: 0;
 }
 
@@ -2152,8 +2228,11 @@
 
 /* ======================================================== lists ========= */
 
-/* One plate, rows ruled by hairlines, columns that line up: a ledger. */
+/* One plate, rows ruled by hairlines, columns that line up: a ledger. Its rows
+ * go by its own width, for the menu and the panel beside it can leave it
+ * narrower than a tablet. */
 .admin-list {
+  container-type: inline-size;
   overflow: hidden;
   background: var(--adm-surface);
   border: var(--adm-hairline) solid var(--adm-rule);
@@ -2162,6 +2241,14 @@
 
 .admin-list__head {
   display: none;
+  padding: var(--adm-space-3) var(--adm-space-5);
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
+  color: var(--adm-ink-2);
+  background: var(--adm-raised);
+  border-bottom: var(--adm-hairline) solid var(--adm-rule);
 }
 
 .admin-row {
@@ -2381,41 +2468,40 @@
   text-decoration: line-through;
 }
 
-/* Ledgers with columns. On a phone each row is two or three lines, the ID
- * first. From 640px the columns line up under a
- * header. */
-.admin-list--invoices .admin-row,
-.admin-list--requests .admin-row,
-.admin-list--slips .admin-row,
-.admin-list--jobs .admin-row {
+/* Ledgers with columns. Without the room for them a row is a few lines, the ID
+ * first and the status last. */
+:is(
+    .admin-list--invoices,
+    .admin-list--requests,
+    .admin-list--slips,
+    .admin-list--jobs
+  )
+  .admin-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "id amount"
-    "main status";
+    "main main"
+    "status status";
   align-items: center;
-  row-gap: 2px;
+  row-gap: var(--adm-space-1);
+  padding: var(--adm-space-4);
 }
 
 .admin-list--slips .admin-row {
-  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "id status chev"
-    "main main chev";
-}
-
-.admin-list--jobs .admin-row {
-  grid-template-areas:
-    "id status"
-    "main main";
+    "id chev"
+    "main chev"
+    "status chev";
 }
 
 /* A price range is too long to share a line with the date. */
 .admin-list--requests .admin-row {
   grid-template-areas:
-    "id status"
+    "id id"
     "main main"
-    "amount amount";
+    "amount amount"
+    "status status";
 }
 
 .admin-row .admin-row__id {
@@ -2445,58 +2531,50 @@
 .admin-list--slips .admin-row__marks,
 .admin-list--jobs .admin-row__marks {
   grid-area: status;
-  justify-self: end;
-}
-
-/* Side by side they would squeeze the number on a phone. */
-:is(.admin-list--invoices, .admin-list--requests, .admin-list--jobs)
-  .admin-row__marks {
-  flex-direction: column;
-  align-items: flex-end;
+  justify-self: start;
+  justify-content: flex-start;
 }
 
 .admin-list--slips .admin-row__chev {
   grid-area: chev;
 }
 
+/* These name a person or a company, with the marks on a line under it. */
+.admin-list--people .admin-row,
+.admin-list--customers .admin-row {
+  flex-wrap: wrap;
+  row-gap: var(--adm-space-2);
+  padding: var(--adm-space-4);
+}
+
+.admin-list--people .admin-row__marks,
+.admin-list--customers .admin-row__marks {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-start;
+  /* In line with the name, past the round mark before it. */
+  padding-left: calc(40px + var(--adm-space-3));
+}
+
+.admin-list__num {
+  text-align: right;
+}
+
 @media (min-width: 640px) {
   .admin-row {
     padding: var(--adm-space-3) var(--adm-space-5);
   }
+}
 
-  .admin-list__head {
-    display: grid;
-    gap: var(--adm-space-3);
+@container (min-width: 560px) {
+  :is(
+      .admin-list--slips,
+      .admin-list--jobs,
+      .admin-list--people,
+      .admin-list--customers
+    )
+    .admin-row {
     padding: var(--adm-space-3) var(--adm-space-5);
-    font-family: var(--adm-mono);
-    font-size: var(--adm-text-label);
-    letter-spacing: var(--adm-tracking-label);
-    text-transform: uppercase;
-    color: var(--adm-ink-2);
-    background: var(--adm-raised);
-    border-bottom: var(--adm-hairline) solid var(--adm-rule);
-  }
-
-  .admin-list__num {
-    text-align: right;
-  }
-
-  .admin-list--invoices .admin-list__head,
-  .admin-list--invoices .admin-row {
-    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
-    grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-5);
-  }
-
-  .admin-list--requests .admin-list__head,
-  .admin-list--requests .admin-row {
-    grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
-    grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-5);
-  }
-
-  .admin-list--requests .admin-row__amount {
-    justify-self: end;
   }
 
   .admin-list--slips .admin-row {
@@ -2512,30 +2590,78 @@
     column-gap: var(--adm-space-5);
   }
 
-  .admin-list--invoices .admin-row > .adm-status,
-  .admin-list--invoices .admin-row__marks,
-  .admin-list--requests .admin-row__marks {
-    justify-self: start;
+  .admin-list--jobs .admin-row__marks {
+    justify-content: flex-end;
   }
 
-  :is(.admin-list--invoices, .admin-list--requests) .admin-row__marks {
-    align-items: flex-start;
+  .admin-list--people .admin-row,
+  .admin-list--customers .admin-row {
+    flex-wrap: nowrap;
   }
 
-  /* Inside a record's page the column is narrower than a full list, so the
-   * ID and amount columns size to their content and the date keeps room. */
-  .admin-list--invoices.admin-list--inset .admin-row {
+  .admin-list--people .admin-row__marks,
+  .admin-list--customers .admin-row__marks {
+    order: 0;
+    flex-basis: auto;
+    justify-content: flex-end;
+    padding-left: 0;
+  }
+
+  .admin-list--bills .admin-list__head,
+  .admin-list--bills .admin-row {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr) 96px 84px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-4);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+
+  /* Inside a record's page the ID and amount columns size to their content,
+   * so the date keeps room. */
+  .admin-list--inset .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) auto 96px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
   }
 }
 
-/* The invoice list has a panel beside it here, and too little room left for
- * the customer. */
-@media (min-width: 1100px) and (max-width: 1439.98px) {
+/* A million has two digits more than its column holds here. */
+@container (min-width: 560px) and (max-width: 719.98px) {
+  .admin-list--bills .admin-row__amount--long {
+    font-size: var(--adm-text-label);
+  }
+}
+
+@container (min-width: 640px) {
+  .admin-list--quotes .admin-list__head,
+  .admin-list--quotes .admin-row {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+}
+
+@container (min-width: 720px) {
   .admin-list--bills .admin-list__head,
   .admin-list--bills .admin-row {
-    grid-template-columns: 120px minmax(0, 1fr) 96px 84px;
-    column-gap: var(--adm-space-4);
+    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
+    column-gap: var(--adm-space-5);
+  }
+
+  .admin-list--requests .admin-list__head,
+  .admin-list--requests .admin-row {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+
+  .admin-list--requests .admin-row__amount {
+    justify-self: end;
   }
 }
 
@@ -2551,8 +2677,12 @@
 
 .admin-row__put-away {
   display: flex;
-  align-items: center;
   gap: 6px;
+}
+
+.admin-row__put-away > .tsws-icon {
+  flex: none;
+  margin-top: 4px;
 }
 
 @media (hover: hover) {
@@ -3086,6 +3216,12 @@
   border-radius: var(--adm-radius-card);
 }
 
+@media (max-width: 899.98px) {
+  .adm-empty {
+    padding: var(--adm-space-5) var(--adm-space-4);
+  }
+}
+
 .adm-empty__title {
   margin: 0;
   font-weight: var(--adm-weight-medium);
@@ -3093,6 +3229,7 @@
 }
 
 .adm-empty__body {
+  overflow-wrap: anywhere;
   max-width: 44ch;
   margin: var(--adm-space-1) auto 0;
   font-size: var(--adm-text-small);
@@ -3401,8 +3538,6 @@
     flex-wrap: wrap;
   }
 
-  .admin-list--people .admin-row,
-  .admin-list--customers .admin-row,
   .admin-list--overrides .admin-row {
     flex-wrap: wrap;
   }
@@ -3415,8 +3550,6 @@
     margin-left: auto;
   }
 
-  .admin-list--people .admin-row__title,
-  .admin-list--people .admin-row__meta,
   .admin-list--overrides .admin-row__title,
   .admin-list--overrides .admin-row__meta,
   .admin-list--time .admin-row__meta,
@@ -3426,8 +3559,6 @@
     overflow-wrap: break-word;
   }
 
-  .admin-list--people .admin-row__marks,
-  .admin-list--customers .admin-row__marks,
   .admin-list--time .admin-row__marks {
     order: 1;
     flex-basis: 100%;

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -189,6 +190,10 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
   test("one that is left empty says why, and has the way out", () => {
     open({ q: "nothing like it" }, []);
     const empty = screen.getByText("Nothing for “nothing like it”.");
+    // The one over the list would be a second.
+    expect(screen.getAllByRole("button", { name: "Clear all" })).toHaveLength(
+      1,
+    );
     fireEvent.click(
       within(empty.parentElement as HTMLElement).getByRole("button", {
         name: "Clear all",
@@ -202,7 +207,9 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
 
   test("a search that only an archived one answers says so", () => {
     open({ q: "put-away" });
-    fireEvent.click(screen.getByRole("button", { name: "1 archived matches" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show 1 archived match" }),
+    );
     expect(row("PUT-AWAY")).toBeTruthy();
   });
 });
@@ -325,11 +332,62 @@ describe("the invoices", () => {
       screen.getByText("These filters hide everything."),
     ).toBeInTheDocument();
     // The order is no filter, so it is kept.
-    await user.click(
-      screen.getAllByRole("button", { name: "Clear all" })[0] as HTMLElement,
-    );
+    await user.click(screen.getByRole("button", { name: "Clear all" }));
     expect(numbers()).toEqual(["DRAFT-1", "LATE"]);
   });
+
+  test("a pasted page of text is searched and repeated in part", async () => {
+    const user = open();
+    const box = screen.getByLabelText("Search invoices");
+    await user.click(box);
+    await user.paste("made up ".repeat(100));
+    expect((box as HTMLInputElement).value).toHaveLength(200);
+    expect(screen.getByText(/^Nothing for/).textContent).toHaveLength(76);
+  });
+
+  test("the way to clear all follows what it clears, and is left out of a phone when there is one", async () => {
+    const user = open({ status: ["overdue"] });
+    const clear = () => {
+      const list = screen.getByRole("list", { name: "Filters on" });
+      return within(list).getAllByRole("listitem").at(-1) as HTMLElement;
+    };
+    expect(clear()).toHaveTextContent("Clear all");
+    expect(clear()).toHaveClass("adm-filters__one");
+    await user.type(screen.getByLabelText("Search invoices"), "late");
+    expect(clear()).not.toHaveClass("adm-filters__one");
+
+    // It is no filter to go on to, so the focus leaves the list.
+    await user.click(
+      screen.getByRole("button", { name: "Remove filter: Overdue" }),
+    );
+    expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
+  });
+
+  test.each([
+    [700, 420, false],
+    [400, 384, false],
+    [200, 240, true],
+  ])(
+    "a menu in a window with %i px under its button ends inside it",
+    async (room, height, scrolls) => {
+      const user = open();
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        right: 0,
+      } as DOMRect);
+      vi.stubGlobal("innerHeight", 100 + room);
+      await user.click(menu(/^Status/));
+      const panel = document.getElementById(
+        menu(/^Status/).getAttribute("aria-controls") ?? "",
+      );
+      expect(panel?.style.maxHeight).toBe(`${height}px`);
+      expect(scroll).toHaveBeenCalledTimes(scrolls ? 1 : 0);
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    },
+  );
 
   test("a date that can't be used changes nothing", async () => {
     const user = open({ to: "2027-01-31" });
@@ -642,9 +700,49 @@ describe("on a phone", () => {
     expect(section(/^Due date/)).toHaveAttribute("aria-expanded", "false");
 
     await user.click(section(/^Clear all/));
+    expect(
+      sheet.getAllByRole("status").map(({ textContent }) => textContent),
+    ).toContain("2 jobs");
     await user.click(section(/^Show 2 jobs/));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(row("LEAD")).toBeTruthy();
+  });
+
+  test("the sheet's last button is short, and no claim when nothing matches", async () => {
+    const user = userEvent.setup();
+    h.query = "adminQuotes:list";
+    h.rows = ["new", "spam"].map((status) => ({
+      ...ROW,
+      _id: status,
+      name: status,
+      status,
+      fileCount: 0,
+      archived: false,
+    }));
+    render(<Kept name="requests" list={(p) => <RequestList {...p} />} />);
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getByRole("button", { name: "Show 2 requests" })).toBeTruthy();
+    await user.click(sheet.getByRole("switch"));
+    expect(
+      sheet.getByRole("button", { name: "None match, close" }),
+    ).toBeTruthy();
+  });
+
+  test("a window that gets wide closes the sheet, and the focus goes to its first menu", async () => {
+    const user = userEvent.setup();
+    const wide = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", () => wide);
+    h.query = "jobs:list";
+    h.rows = [{ ...ROW, _id: "j1", number: "J1", title: "Gate" }];
+    render(
+      <Kept name="jobs" list={(p) => <JobList {...p} permissions={[]} />} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    wide.matches = true;
+    act(() => void wide.dispatchEvent(new Event("change")));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Status" })).toHaveFocus();
   });
 
   test("Clear all in the sheet also puts away date boxes with nothing in them", async () => {

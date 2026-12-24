@@ -274,7 +274,13 @@ export function InvoiceList({
                 </span>
                 <ArchivedOn away={invoice.putAway} />
               </span>
-              <span className="admin-row__amount">
+              <span
+                className={
+                  Math.abs(invoice.totals.totalCents) >= 100_000_000
+                    ? "admin-row__amount admin-row__amount--long"
+                    : "admin-row__amount"
+                }
+              >
                 <Money cents={invoice.totals.totalCents} />
               </span>
               <RowMarks archived={invoice.archived}>

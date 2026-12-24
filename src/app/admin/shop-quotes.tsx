@@ -140,7 +140,7 @@ export function QuoteList({
       }
     >
       {(shown) => (
-        <div className="admin-list admin-list--invoices">
+        <div className="admin-list admin-list--invoices admin-list--quotes">
           <div className="admin-list__head" aria-hidden="true">
             <span>Quote</span>
             <span>Customer</span>
