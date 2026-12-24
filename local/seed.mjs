@@ -28,6 +28,7 @@ import {
   PAST_WEEKS,
   PAY_RATES,
   PEOPLE,
+  PROPOSAL_DEFAULTS,
   QUOTE_REQUESTS,
   RESOURCES,
   SPAM_REQUEST,
@@ -174,6 +175,10 @@ for (const { people, ...resource } of RESOURCES) {
 }
 
 await mutation("settings:setLaborRate", { rate: 95 });
+await mutation("settings:setProposalDefaults", {
+  token,
+  ...PROPOSAL_DEFAULTS,
+});
 
 // Runs each over items, a few at a time. Each preview call is a `convex run`
 // process, so one after another would take minutes. A batch always settles
@@ -387,6 +392,7 @@ await inBatches(JOBS, async (job) => {
       issuedAt,
       validUntil: quote.noEndDate || quote.proposal ? null : issuedAt + 7 * DAY,
       proposal: quote.proposal,
+      terms: quote.terms,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
