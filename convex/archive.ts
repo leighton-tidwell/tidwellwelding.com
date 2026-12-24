@@ -32,6 +32,7 @@ import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
 import { ARCHIVE_NEEDS } from "./lib/permissions";
 import {
+  ARCHIVE_REASONS,
   reasonValidator,
   requireArchiveReason,
   requireReason,
@@ -211,10 +212,14 @@ export const setAll = mutation({
     }
 
     const actorId = access.user._id;
+    // Without the note: a worker reads this on their own timesheet, and may not
+    // open the record the note is about.
+    const picked = typeof why === "string" ? why : ARCHIVE_REASONS[why.kind];
+    const what = root.kind === "job" ? "job" : "job's customer";
     for (const { user, jobId } of plan.running) {
       await moveOffJob(ctx, user._id, jobId, {
         userId: actorId,
-        archived: why,
+        archived: `The ${what} was archived. Reason picked: ${picked}.`,
       });
     }
     const archivedAt = archived ? Date.now() : undefined;

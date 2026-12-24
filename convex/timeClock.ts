@@ -25,7 +25,7 @@ import {
   punchLocationValidator,
   type storedPunchLocationValidator,
 } from "./lib/punchLocation";
-import { type Reason, reasonText, requireReason } from "./lib/reason";
+import { requireReason } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
   isLongOpenShift,
@@ -327,8 +327,8 @@ export async function runningOnJobs(
  * so no more accrues there. That changes their timesheet, so when someone else
  * does it a reason is required and the trail gets a row. Taking yourself off is
  * the same as switching to shop time on the punch card, which has neither.
- * Archiving the job always leaves the row, with the reason it was archived for,
- * even on the time of the person who archived it: they did not punch.
+ * Archiving the job always leaves the row, with what `archived` says of it, even
+ * on the time of the person who archived it: they did not punch.
  * Called by jobs:unassign and archive:setAll.
  */
 export async function moveOffJob(
@@ -337,7 +337,7 @@ export async function moveOffJob(
   jobId: Id<"jobs">,
   by: { userId: Id<"adminUsers"> } & (
     | { reason: string | undefined }
-    | { archived: Reason }
+    | { archived: string }
   ),
 ): Promise<void> {
   const open = await runningOnJob(ctx, userId, jobId);
@@ -352,7 +352,7 @@ export async function moveOffJob(
   });
   let reason: string;
   if ("archived" in by) {
-    reason = `The job was archived. ${reasonText(by.archived)}`;
+    reason = by.archived;
   } else {
     if (by.userId === userId) return;
     reason = requireReason(

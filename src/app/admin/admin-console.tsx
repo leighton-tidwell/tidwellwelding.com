@@ -215,10 +215,12 @@ function mayOpen(
   // Reading one slip takes less than the list asks for: HR opens it from a
   // customer.
   if (view.name === "slip") return can("jobs.read.all");
-  if (view.name === "archiveJob") return can(ARCHIVE_NEEDS.job);
-  if (view.name === "archiveCustomer") return can(ARCHIVE_NEEDS.customer);
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
+  }
+  if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
+  if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
+    return false;
   }
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }

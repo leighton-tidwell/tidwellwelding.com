@@ -220,6 +220,28 @@ describe("opening a link", () => {
     expect(why()).toBeNull();
   });
 
+  test("to the archiving of a customer also needs what reading one does", () => {
+    server.me = {
+      id: "me",
+      role: "employee",
+      permissions: ["jobs.read.all", "businesses.write"],
+    };
+    server.answers["jobs:list"] = [];
+    server.answers["archive:preview"] = {
+      label: "Example Mill",
+      archived: false,
+      plan: { refused: "Too many for one go." },
+    };
+    window.history.replaceState(
+      null,
+      "",
+      "/admin?screen=archiveCustomer&id=c1",
+    );
+    render(<AdminConsole />);
+    expect(screen.queryByText(/^Archive customer/)).toBeNull();
+    expect(address().screen).not.toBe("archiveCustomer");
+  });
+
   test("to the archiving of a job needs what archiving one does", () => {
     server.me = { id: "me", role: "employee", permissions: ["jobs.read.all"] };
     server.answers["jobs:list"] = [];

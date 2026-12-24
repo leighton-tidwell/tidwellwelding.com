@@ -3,7 +3,6 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_AT_ONCE, type Root } from "./lib/archiveAll";
 import type { Permission, Role } from "./lib/permissions";
-import { MAX_REASON_CHARS } from "./lib/reason";
 import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -311,7 +310,11 @@ describe("someone clocked in", () => {
     expect(after?.endedAt).toBeUndefined();
     const edits = await t.run((ctx) => ctx.db.query("timeEdits").collect());
     expect(edits).toMatchObject([
-      { userId: who.id, reason: "The job was archived. Made by mistake" },
+      {
+        userId: who.id,
+        reason:
+          "The job's customer was archived. Reason picked: Made by mistake.",
+      },
     ]);
 
     const day = await t.query(api.timeClock.myDay, mine);
@@ -319,16 +322,15 @@ describe("someone clocked in", () => {
     expect(await t.query(api.timeClock.myJobs, mine)).toEqual([]);
   });
 
-  test("who archives it themselves is written down too, with the reason", async () => {
+  test("who archives it themselves is written down too, with the reason but not its note", async () => {
     const me = await worker("developer");
     const mine = { token: me.token };
     await t.mutation(api.timeClock.clockIn, { ...mine, jobId: job.id });
-    // The longest note there may be still fits.
-    const note = "Entered twice ".padEnd(MAX_REASON_CHARS, "x");
     await archiveAll(t, {
       ...mine,
       root: job,
-      reason: { kind: "duplicate", note },
+      // Workers read their own timesheet, but not the job's history.
+      reason: { kind: "duplicate", note: "They never pay" },
     });
 
     const [, running] = await entries(me.id);
@@ -341,7 +343,7 @@ describe("someone clocked in", () => {
       {
         entryId: running?._id,
         by: "developer",
-        reason: `The job was archived. Duplicate. ${note}`,
+        reason: "The job was archived. Reason picked: Duplicate.",
         before: { kind: "job", jobId: job.id, startedAt: running?.startedAt },
         after: { kind: "shop", startedAt: running?.startedAt },
       },
