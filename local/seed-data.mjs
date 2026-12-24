@@ -14,7 +14,7 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               overdue), paid, overpaid (credit), void; discount, no tax,
+//               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
 //               raised from a quote, billed from a packing slip, on a job and
 //               not on one, six months of paid history, a payment taken back
@@ -252,6 +252,14 @@ export const INVOICES = [
       part(1, "lot", "Mileage, Fort Worth", 7500),
     ],
   },
+  // Months late, so every choice under Overdue finds one.
+  {
+    customer: "chen",
+    daysAgo: 110,
+    dueInDays: 30,
+    status: "sent",
+    lineItems: [hr(4, "Trailer hitch repair"), part(1, "ea", "Hitch", 8900)],
+  },
   // A discount and no sales tax (a tax-exempt school district).
   {
     customer: "school",
@@ -476,8 +484,6 @@ const estimate = (
   questions,
 });
 
-// Requests from the website form. followUp: "customer" saves the request as a
-// customer with a lead job; "quote" also makes a draft quote from it.
 /** Archived as soon as it is in. */
 export const SPAM_REQUEST = {
   requestId: "Q-0001-099",
@@ -488,6 +494,8 @@ export const SPAM_REQUEST = {
   slot: "Tomorrow 9:00 AM",
 };
 
+// Requests from the website form. followUp: "customer" saves the request as a
+// customer with a lead job; "quote" also makes a draft quote from it.
 export const QUOTE_REQUESTS = [
   {
     requestId: "Q-0001-001",

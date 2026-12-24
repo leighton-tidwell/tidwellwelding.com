@@ -458,10 +458,15 @@ test.describe("invoicing, end to end", () => {
 
     // Words in any case and order, and only this customer's are left.
     await page.getByLabel("Search invoices").fill(name.toUpperCase());
-    await expect(page.getByText(/^2 of \d+ invoices$/)).toBeVisible();
+    await expect(page.getByText(/^2 of \d+ invoices/)).toBeVisible();
 
     await page.getByRole("button", { name: "Status", exact: true }).click();
-    await page.getByRole("checkbox", { name: /^Paid/ }).check();
+    // The words beside the box: the box itself is drawn, over an input of no size.
+    await page
+      .getByRole("group", { name: "Status" })
+      .getByText("Paid", { exact: true })
+      .click();
+    await expect(page.getByRole("checkbox", { name: /^Paid/ })).toBeChecked();
     await expect(paid).toBeVisible();
     await expect(draft).toHaveCount(0);
 
@@ -1072,8 +1077,7 @@ test.describe("jobs", () => {
     await expect(row).toHaveCount(0);
 
     // The switch is in the address too, so a refresh keeps it.
-    // The real box is drawn over and has no size, so press its words.
-    await page.getByText("Archived only", { exact: true }).click();
+    await page.getByRole("switch", { name: /^Archived/ }).click();
     await expect(row).toBeVisible();
     await page.reload();
     await expect(row).toBeVisible({ timeout: 20_000 });

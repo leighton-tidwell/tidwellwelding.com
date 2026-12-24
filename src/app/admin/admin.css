@@ -1196,6 +1196,10 @@
     grid-row: 1;
   }
 
+  .adm-split--alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* A card that comes first on a phone, before the side panel, sits over the
    * main column here. */
   .adm-split--lead {
@@ -1224,6 +1228,11 @@
   padding-left: var(--adm-space-5);
   list-style: disc;
   overflow-wrap: anywhere;
+}
+
+/* Put out of the way, not away: what was typed in the panel stays. */
+.adm-split--alone > .adm-split__side {
+  display: none;
 }
 
 .adm-stack {
@@ -1513,148 +1522,482 @@
 
 /* ====================================================== filters ========= */
 
-/* The search and filters over a list (filter-bar.tsx). */
-.adm-finder {
+/* The search and filters over a list (filter-bar.tsx, filter-options.tsx). */
+.adm-filters {
   display: grid;
   gap: var(--adm-space-3);
   min-width: 0;
+  margin-bottom: var(--adm-space-4);
 }
 
-.adm-finder > .adm-archived {
-  margin: 0;
-}
-
-.adm-finder__bar,
-.adm-finder__more {
+.adm-filters__bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: var(--adm-space-3);
+  gap: var(--adm-space-2);
 }
 
-.adm-finder__bar > .tsws-field {
-  flex: 1 1 100%;
+.adm-filters__search {
+  position: relative;
+  flex: 1;
   min-width: 0;
 }
 
-.adm-finder__more > .tsws-field {
-  flex: 0 1 190px;
-  min-width: 0;
+.adm-filters__search:has(.adm-filters__x) .tsws-control__input {
+  padding-right: var(--adm-target);
 }
 
-.adm-finder__toggle {
-  display: none;
+.adm-filters__x {
+  display: inline-grid;
+  place-items: center;
+  width: var(--adm-target);
+  height: var(--adm-target);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  color: var(--adm-ink-2);
+  cursor: pointer;
 }
 
-.adm-finder__count {
-  font-family: var(--adm-mono);
-  font-size: var(--adm-text-label);
+.adm-filters__search .adm-filters__x {
+  position: absolute;
+  right: 2px;
+  bottom: calc((var(--adm-field-h) - var(--adm-target)) / 2);
+}
+
+.adm-filters__x:focus-visible {
+  outline-offset: -4px;
+}
+
+.adm-filter__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+  min-height: var(--adm-target);
+  padding: 0 var(--adm-space-3);
+  background: var(--adm-surface);
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-control-edge);
+  font: inherit;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.adm-filter__button--on {
+  box-shadow: inset 0 0 0 1.5px var(--adm-ink);
+}
+
+.adm-filter__button > .tsws-icon,
+.adm-filter__name {
   color: var(--adm-ink-2);
 }
 
-.adm-finder__state,
-.adm-finder__state ul {
+.adm-filter__value {
+  overflow: hidden;
+  max-width: 170px;
+  text-overflow: ellipsis;
+  font-weight: var(--adm-weight-medium);
+}
+
+.adm-filters__open {
+  min-height: var(--adm-field-h);
+}
+
+.adm-filters__badge,
+.adm-option__count {
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-filters__badge {
+  min-width: 22px;
+  padding: 1px 6px;
+  background: var(--adm-select);
+  border-radius: 4px;
+  text-align: center;
+  color: var(--adm-on-select);
+}
+
+.adm-option__count {
+  color: var(--adm-ink-2);
+}
+
+.adm-filters__row {
+  display: none;
+}
+
+.adm-filter {
+  position: relative;
+}
+
+.adm-filter__panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  min-width: 240px;
+  max-width: 340px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: var(--adm-space-2);
+  background: var(--adm-surface);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
+  box-shadow: 0 12px 32px -12px rgba(10, 10, 9, 0.35);
+}
+
+.adm-filter__panel--end {
+  right: 0;
+  left: auto;
+}
+
+/* On or off, for the archived ones. */
+.adm-switch__track {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  background: var(--adm-surface);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+}
+
+.adm-switch__track::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 12px;
+  height: 12px;
+  background: var(--adm-ink-2);
+  border-radius: 50%;
+  transition: transform var(--adm-dur-in) var(--adm-ease);
+}
+
+.adm-switch[aria-checked="true"] .adm-switch__track {
+  background: var(--adm-select);
+  box-shadow: none;
+}
+
+.adm-switch[aria-checked="true"] .adm-switch__track::after {
+  background: var(--adm-on-select);
+  transform: translateX(16px);
+}
+
+/* One choice of a filter, as a box or as one of a few. */
+.adm .adm-option {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-3);
+  min-height: var(--adm-target);
+  padding: 0 var(--adm-space-3);
+  border-radius: var(--adm-radius-control);
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
+.adm .adm-option--none {
+  color: var(--adm-ink-2);
+}
+
+.adm-option .tsws-check__label {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--adm-space-4);
+  min-width: 0;
+  padding: 0;
+}
+
+.adm-option__label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.adm-radio input {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  background: var(--adm-surface);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+}
+
+.adm-radio input:checked {
+  box-shadow: inset 0 0 0 6px var(--adm-accent);
+}
+
+.adm-options__sub {
+  margin: 0 0 var(--adm-space-2) 22px;
+  padding-left: var(--adm-space-2);
+  border-left: var(--adm-hairline) solid var(--adm-rule);
+}
+
+.adm-options__find {
+  padding: var(--adm-space-1) var(--adm-space-1) var(--adm-space-2);
+}
+
+.adm-options__days {
+  display: grid;
+  gap: var(--adm-space-3);
+  padding: var(--adm-space-2) var(--adm-space-3);
+}
+
+.adm-options__none {
+  margin: 0;
+  padding: var(--adm-space-3);
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+/* How many are left, and what hides the others. */
+.adm-filters__foot,
+.adm-filters__foot ul {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--adm-space-2);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.adm-finder__state {
-  gap: var(--adm-space-2) var(--adm-space-3);
-  min-height: 36px;
+.adm-filters__foot {
+  column-gap: var(--adm-space-3);
+  min-height: 32px;
 }
 
-.adm-finder__state > p {
+.adm-filters__foot > p {
   margin: 0;
   font-size: var(--adm-text-small);
+  font-variant-numeric: tabular-nums;
   color: var(--adm-ink-2);
 }
 
-.adm-finder__chip {
+.adm-filters__foot li {
+  max-width: 100%;
+}
+
+.adm-filters__chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  min-height: 36px;
-  padding: 4px var(--adm-space-3);
+  min-height: var(--adm-target);
+  padding: 3px 8px 3px 10px;
   background: var(--adm-sunken);
   border: var(--adm-hairline) solid var(--adm-rule);
-  border-radius: var(--adm-radius-control);
+  border-radius: 4px;
   font: inherit;
   font-size: var(--adm-text-small);
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+
+.adm-filters__chip > .tsws-icon {
+  color: var(--adm-ink-2);
+}
+
+.adm-filters__foot > .admin-linkish {
+  min-height: var(--adm-target);
+  margin: 0;
+  font-size: var(--adm-text-small);
+}
+
+/* A phone gets the filters from the bottom, over the list. */
+.adm-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--adm-surface);
+  border: 0;
+  border-radius: var(--adm-radius-card) var(--adm-radius-card) 0 0;
+  color: var(--adm-ink);
+}
+
+.adm-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.adm-sheet::backdrop {
+  background: rgba(10, 10, 9, 0.45);
+}
+
+.adm-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--adm-space-2) var(--adm-space-4);
+  border-bottom: var(--adm-hairline) solid var(--adm-rule);
+}
+
+.adm .adm-sheet h2 {
+  margin: 0;
+  color: inherit;
+  font-size: var(--adm-text-lead);
+}
+
+.adm .adm-sheet h3 {
+  margin: 0;
+  font: inherit;
+}
+
+.adm-sheet__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.adm-sheet__body > section {
+  border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.adm-sheet__section,
+.adm-sheet .adm-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+  width: 100%;
+  min-height: 56px;
+  padding: 0 var(--adm-space-4);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font: inherit;
   text-align: left;
   color: var(--adm-ink);
   cursor: pointer;
 }
 
-.adm-menu {
-  position: relative;
+.adm-sheet__section .adm-filter__value {
+  max-width: none;
+  white-space: nowrap;
 }
 
-.adm-menu__panel {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 4px);
-  left: 0;
-  display: grid;
-  gap: var(--adm-space-3);
-  width: 280px;
-  padding: var(--adm-space-4);
-  background: var(--adm-raised);
-  border: var(--adm-hairline) solid var(--adm-control-edge);
-  border-radius: var(--adm-radius-panel);
+.adm-sheet__section > .tsws-icon {
+  flex: none;
+  margin-left: auto;
+  color: var(--adm-ink-2);
 }
 
-.adm-menu__quick {
+.adm-sheet .adm-switch .adm-switch__track {
+  order: 1;
+}
+
+.adm-sheet .adm-switch .adm-option__count {
+  margin-left: auto;
+}
+
+.adm-sheet__options {
+  padding: 0 var(--adm-space-1) var(--adm-space-3);
+}
+
+/* The edge of the sheet would cut an outline off. */
+.adm .adm-sheet :focus-visible {
+  outline-offset: -2px;
+}
+
+.adm-sheet__foot {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--adm-space-2);
+  padding: var(--adm-space-3) var(--adm-space-4)
+    calc(var(--adm-space-3) + env(safe-area-inset-bottom));
+  border-top: var(--adm-hairline) solid var(--adm-rule);
 }
 
-.adm-menu__quick [aria-pressed="true"] {
-  border-color: var(--adm-accent);
+/* So that both fit on one line of a 320px phone. */
+.adm .adm-sheet__foot > button {
+  padding-inline: var(--adm-space-3);
 }
 
-/* A phone keeps the search in view and the rest behind one button. */
-@media (max-width: 899px) {
-  .adm-finder__toggle {
-    display: block;
-  }
+.adm-sheet__foot > :last-child {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+}
 
-  .adm-finder__more {
+/* As WIDE in filter-bar.tsx. */
+@media (min-width: 900px) {
+  .adm-filters__open {
     display: none;
   }
 
-  .adm-finder__more--open {
-    display: grid;
-    flex: 1 1 100%;
-    min-width: 0;
+  .adm-filters__row {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: var(--adm-space-2);
   }
 
-  .adm-finder__more .tsws-btn,
-  .adm-finder__chip {
-    min-height: var(--adm-target);
+  .adm-filters__end {
+    display: flex;
+    gap: var(--adm-space-2);
+    margin-left: auto;
   }
 
-  .adm-menu > .tsws-btn {
-    width: 100%;
+  .adm .adm-filter__panel .adm-option {
+    min-height: 40px;
   }
 
-  .adm-menu__panel {
-    position: static;
-    width: auto;
-    margin-top: var(--adm-space-2);
+  .adm-filters__chip,
+  .adm-filters__foot > .admin-linkish {
+    min-height: 32px;
   }
 }
 
 @media (hover: hover) {
-  .adm-finder__chip:hover {
-    border-color: var(--adm-control-edge);
+  .adm-filter__button:hover,
+  .adm-filters__chip:hover,
+  .adm-option:hover {
+    background: color-mix(in srgb, var(--adm-ink) 6%, var(--adm-surface));
   }
+}
+
+/* The archived ones, in place of the list. Dashed, so nobody takes them for
+ * records in use. */
+.adm-archive-note {
+  display: flex;
+  gap: var(--adm-space-3);
+  margin-bottom: var(--adm-space-4);
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) dashed var(--adm-control-edge);
+  border-radius: var(--adm-radius-panel);
+  color: var(--adm-ink);
+}
+
+.adm-archive-note > .tsws-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--adm-ink-2);
+}
+
+.adm-archive-note p {
+  margin: 0;
+}
+
+.adm-archive-note strong {
+  font-weight: var(--adm-weight-medium);
 }
 
 /* A status as a pill: a dot and a word, tinted only where it means
@@ -1756,6 +2099,11 @@
 .adm-status--job-won,
 .adm-status--job-in_progress {
   color: var(--adm-ink);
+}
+
+/* Two words, spelled as in the filter: In progress. */
+.adm-status--job-in_progress {
+  text-transform: none;
 }
 
 .adm-status--job-complete,
@@ -1875,8 +2223,14 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--adm-space-2);
+}
+
+/* No gap for a row without any. */
+.admin-row__marks:empty {
+  display: none;
 }
 
 /* Override rows hold their own Remove button, so the row itself is not a
@@ -2073,12 +2427,21 @@
   justify-self: start;
 }
 
-.admin-list--invoices .adm-status,
-.admin-list--requests .adm-status,
-.admin-list--slips .adm-status,
-.admin-list--jobs .adm-status {
+/* The mark alone inside a record's page, or a list's marks together. */
+.admin-list--invoices .admin-row > .adm-status,
+.admin-list--invoices .admin-row__marks,
+.admin-list--requests .admin-row__marks,
+.admin-list--slips .admin-row__marks,
+.admin-list--jobs .admin-row__marks {
   grid-area: status;
   justify-self: end;
+}
+
+/* Side by side they would squeeze the number on a phone. */
+:is(.admin-list--invoices, .admin-list--requests, .admin-list--jobs)
+  .admin-row__marks {
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .admin-list--slips .admin-row__chev {
@@ -2138,9 +2501,14 @@
     column-gap: var(--adm-space-5);
   }
 
-  .admin-list--invoices .adm-status,
-  .admin-list--requests .adm-status {
+  .admin-list--invoices .admin-row > .adm-status,
+  .admin-list--invoices .admin-row__marks,
+  .admin-list--requests .admin-row__marks {
     justify-self: start;
+  }
+
+  :is(.admin-list--invoices, .admin-list--requests) .admin-row__marks {
+    align-items: flex-start;
   }
 
   /* Inside a record's page the column is narrower than a full list, so the
@@ -2148,6 +2516,32 @@
   .admin-list--invoices.admin-list--inset .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) auto 96px;
   }
+}
+
+/* The invoice list has a panel beside it here, and too little room left for
+ * the customer. */
+@media (min-width: 1100px) and (max-width: 1439.98px) {
+  .admin-list--bills .admin-list__head,
+  .admin-list--bills .admin-row {
+    grid-template-columns: 120px minmax(0, 1fr) 96px 84px;
+    column-gap: var(--adm-space-4);
+  }
+}
+
+/* Dashed like the notice over them. */
+.adm-put-away .admin-list {
+  background: var(--adm-raised);
+  border: var(--adm-hairline) dashed var(--adm-control-edge);
+}
+
+.adm-put-away .admin-row:not(:last-child) {
+  border-bottom: var(--adm-hairline) dashed var(--adm-rule);
+}
+
+.admin-row__put-away {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 @media (hover: hover) {
@@ -2997,6 +3391,7 @@
   }
 
   .admin-list--people .admin-row,
+  .admin-list--customers .admin-row,
   .admin-list--overrides .admin-row {
     flex-wrap: wrap;
   }
@@ -3021,6 +3416,7 @@
   }
 
   .admin-list--people .admin-row__marks,
+  .admin-list--customers .admin-row__marks,
   .admin-list--time .admin-row__marks {
     order: 1;
     flex-basis: 100%;

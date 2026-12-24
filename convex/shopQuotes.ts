@@ -239,6 +239,7 @@ export const list = query({
         number: quote.number,
         status: quote.status,
         archived: isArchived(quote),
+        archivedAt: quote.archivedAt,
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerId: quote.customerId,

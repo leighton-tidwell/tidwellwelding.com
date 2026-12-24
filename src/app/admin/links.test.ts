@@ -14,7 +14,8 @@ describe("a link to a screen", () => {
       name: "invoices",
       q: "gate & rail",
       status: ["sent", "overdue"],
-      customer: "c1",
+      late: "31-60",
+      customer: ["c1", "c2"],
       from: "2027-01-01",
       to: "2027-01-31",
       sort: "due",
@@ -26,7 +27,13 @@ describe("a link to a screen", () => {
       id: "eli" as Id<"adminUsers">,
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
-    { name: "resources", q: "clock in & out" },
+    {
+      name: "resources",
+      q: "clock in & out",
+      topic: ["Time clock", "Other"],
+      type: ["pdf"],
+    },
+    { name: "people", role: ["no_role"], status: ["invited"], sort: "role" },
     { name: "resource", id: "r1" as Id<"resources"> },
     { name: "editResource", id: "r1" as Id<"resources"> },
   ];
@@ -85,14 +92,25 @@ describe("a link to a screen", () => {
       { name: "jobs", status: ["lead"] },
     ],
     [
-      "?screen=customers&status=active&from=2027-01-01&customer=c1",
-      { name: "customers" },
+      "?screen=customers&status=active,owes&from=2027-01-01&customer=c1",
+      { name: "customers", status: ["owes"] },
     ],
     [
-      "?screen=quotes&from=soon&sort=sideways&archived=maybe",
-      { name: "quotes" },
+      "?screen=quotes&from=soon&to=2027-03-31&sort=sideways&archived=maybe",
+      { name: "quotes", to: "2027-03-31" },
     ],
-    ["?screen=people&archived=true&q=", { name: "people" }],
+    [
+      "?screen=people&archived=true&role=hr&q=",
+      { name: "people", role: ["hr"] },
+    ],
+    [
+      "?screen=invoices&late=31-60&status=sent",
+      { name: "invoices", status: ["sent"] },
+    ],
+    [
+      "?screen=invoices&status=overdue&late=soon",
+      { name: "invoices", status: ["overdue"] },
+    ],
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);

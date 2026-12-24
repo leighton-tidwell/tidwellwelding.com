@@ -18,7 +18,7 @@ import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import { filtersOf, isList, SECTION_OF, type View } from "./links";
-import { configOf, type Filters, type ListName } from "./list-filters";
+import { configOf, type Filters, type ListName, tidy } from "./list-filters";
 import {
   openingSection,
   type Section,
@@ -223,22 +223,14 @@ function mayOpen(
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }
 
-/** Whether a list has archived records to show this account. The server sends
- * them to nobody else. */
-function mayFindArchived(
-  list: ListName,
-  can: (permission: Permission) => boolean,
-): boolean {
-  const { archive } = configOf(list);
-  return archive !== undefined && can(ARCHIVE_NEEDS[archive]);
-}
-
-/** The view without what this account can't open inside it: archived records,
- * for someone who may not archive them. Only someone who reads other people's
- * hours can open a person on the Time screen. */
+/** The view without what this account can't open inside it: archived records
+ * for someone who may not archive them, or balances for someone who sees no
+ * money. Only someone who reads other people's hours can open a person on the
+ * Time screen. */
 function trimmed(view: View, can: (permission: Permission) => boolean): View {
-  if (isList(view) && view.archived && !mayFindArchived(view.name, can)) {
-    return { ...view, archived: undefined };
+  if (isList(view)) {
+    const { name } = view;
+    return { name, ...tidy(configOf(name, can), view) };
   }
   if (view.name !== "time" || view.id === undefined) return view;
   if (can("time.read.team") || can("time.read.all")) return view;
@@ -318,11 +310,10 @@ function Screens({
     filters: view ? filtersOf(view) : {},
     onFilters: (filters: Filters, how?: { typing: boolean }) =>
       settle({ name, ...filters }, how),
-    canArchive: mayFindArchived(name, can),
+    config: configOf(name, can),
   });
   /** Back to a list the way it was left. */
-  const back = (name: ListName | "resources") => () =>
-    go(lists[name] ?? { name });
+  const back = (name: ListName) => () => go(lists[name] ?? { name });
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
@@ -330,7 +321,7 @@ function Screens({
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
-  const searched = (lists.resources && filtersOf(lists.resources).q) ?? "";
+  const resources = lists.resources ?? { name: "resources" };
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   const openRoot = (root: Root) =>
     root.kind === "job" ? openJob(root.id) : openCustomer(root.id);
@@ -554,10 +545,7 @@ function Screens({
       {view?.name === "resources" && (
         <ResourceList
           token={token}
-          search={view.q ?? ""}
-          onSearch={(q) =>
-            settle({ name: "resources", q: q || undefined }, { typing: true })
-          }
+          {...filtered("resources")}
           onOpen={openResource}
           onAdd={() => go({ name: "newResource" })}
         />
@@ -566,7 +554,7 @@ function Screens({
         <ResourcePage
           token={token}
           id={view.id}
-          search={searched}
+          list={resources}
           onBack={back("resources")}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
@@ -578,7 +566,7 @@ function Screens({
       {view?.name === "newResource" && (
         <NewResource
           token={token}
-          search={searched}
+          list={resources}
           onBack={back("resources")}
           onSaved={openResource}
         />
@@ -587,7 +575,7 @@ function Screens({
         <EditResource
           token={token}
           id={view.id}
-          search={searched}
+          list={resources}
           onBack={back("resources")}
           onOpen={openResource}
         />

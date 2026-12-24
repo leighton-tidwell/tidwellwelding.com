@@ -235,6 +235,15 @@ describe("who finds archived records in a list", () => {
     });
   });
 
+  test("each of them comes with the day it was put away", async () => {
+    for (const kind of ["job", "quote", "invoice", "slip"] as const) {
+      const rows = await t.query(LISTS[kind], { token });
+      expect(rows, kind).toEqual([
+        expect.objectContaining({ archivedAt: expect.any(Number) }),
+      ]);
+    }
+  });
+
   test("being on the job is not enough, for a manager or a worker", async () => {
     for (const role of ["manager", "employee"] as const) {
       const who = await person(t, role);

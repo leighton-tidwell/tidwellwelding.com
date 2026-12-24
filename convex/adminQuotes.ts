@@ -59,6 +59,7 @@ const summaryValidator = v.object({
    * which ones have been answered. */
   quoteNumber: v.optional(v.string()),
   archived: v.boolean(),
+  archivedAt: v.optional(v.number()),
 });
 
 /** A request counts as quoted while a quote answers it. Archive that quote and
@@ -109,6 +110,7 @@ export const list = query({
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
+        archivedAt: row.archivedAt,
         ...(estimate
           ? {
               dollarsLow: estimate.dollarsLow,

@@ -146,7 +146,7 @@ describe("opening a link", () => {
     window.history.replaceState(null, "", "/admin?screen=quotes&show=archived");
     render(<AdminConsole />);
     expect(screen.getByRole("link", { name: /TSWS-Q-1/ })).toBeTruthy();
-    expect(screen.queryByLabelText("Archived only")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     await waitFor(() => expect(address()).toEqual({ screen: "quotes" }));
   });
 
@@ -234,7 +234,7 @@ describe("opening a link", () => {
 
     // A held key would ask for more changes than Safari allows.
     const written = vi.spyOn(window.history, "replaceState");
-    const box = screen.getByLabelText("What do you need to do?");
+    const box = screen.getByLabelText("Search resources");
     for (let i = 0; i < 150; i++) {
       fireEvent.change(box, { target: { value: "gate".repeat((i % 2) + 1) } });
     }
@@ -245,7 +245,7 @@ describe("opening a link", () => {
     window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");
     render(<AdminConsole />);
     const steps = window.history.length;
-    fireEvent.click(screen.getByLabelText("Archived only"));
+    fireEvent.click(screen.getByRole("switch"));
     fireEvent.change(screen.getByLabelText("Search quotes"), {
       target: { value: "q-2" },
     });
@@ -256,8 +256,12 @@ describe("opening a link", () => {
       archived: "true",
     });
     expect(window.history.length).toBe(steps);
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(address()).toEqual({ key: "abc", screen: "quotes" });
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear all" })[0]!);
+    expect(address()).toEqual({
+      key: "abc",
+      screen: "quotes",
+      archived: "true",
+    });
   });
 
   test("going back from a person opens the list as it was filtered", async () => {

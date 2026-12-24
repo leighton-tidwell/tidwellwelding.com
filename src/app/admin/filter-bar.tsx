@@ -4,301 +4,498 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Button, Checkbox, Icon, Input, Select } from "@/components/ds";
-import { dayProblem, MAX_DAY, MIN_DAY } from "../../../convex/lib/dates";
-import DateField from "./date-field";
+import { flushSync } from "react-dom";
+import { Button, Icon, Input } from "@/components/ds";
+import { formatDay } from "./figures";
 import {
+  type FilterSection,
+  filterSections,
+  sortSection,
+} from "./filter-options";
+import { focusScreenHeading } from "./focus";
+import {
+  type Active,
   activeFilters,
-  configOf,
-  customerChoices,
+  cleared,
   type Facts,
   type Filters,
-  type ListName,
-  quickRanges,
-  type Sort,
+  heldBack,
+  type ListConfig,
+  resultsLine,
   settled,
   shownRows,
-  statusChoices,
   tidy,
-  totalOf,
 } from "./list-filters";
-import { countOf, EmptyState } from "./shell";
+import { EmptyState, LoadingState, PageHeader, StatusMark } from "./shell";
 
 /**
- * A list with its search, filters, sort and archived switch over it: one bar
- * for every list, which shows what list-filters.ts says that list can do. What
- * is picked is kept by the caller, in the address (links.tsx).
+ * A list screen: its heading, figures, search, filters, sort and archived
+ * switch, and the rows that are left. One for every list. What a list can do is
+ * in list-filters.ts, and what is picked is kept by the caller, in the address
+ * (links.tsx).
  */
 
 /** What the console gives a list so that its filters stay in the address. */
 export type FilterProps = {
+  /** What the list can do for the person signed in, from `configOf`. */
+  config: ListConfig;
   filters: Filters;
   /** `typing` for a change on each key, which can come in bursts. */
   onFilters: (filters: Filters, how?: { typing: boolean }) => void;
-  /** Only who may archive these finds the archived ones. */
-  canArchive: boolean;
 };
 
+/** Where the filters move from a sheet to a row of buttons. As in admin.css. */
+const WIDE = "(min-width: 900px)";
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Gives the focus to the first of these that can take it: which ones show
+ * depends on the width. */
+function focusFirst(...places: (HTMLElement | null | undefined)[]) {
+  for (const place of places) {
+    place?.focus();
+    if (place && document.activeElement === place) return;
+  }
+}
+
 export function FilteredList<Row>({
-  list,
-  rows,
-  facts,
+  config,
   filters: asked,
   onFilters,
-  canArchive,
+  rows,
+  facts,
+  meta,
+  aside,
+  stats,
+  side,
+  empty,
   children,
 }: FilterProps & {
-  list: ListName;
-  rows: readonly Row[];
+  /** Undefined while they load. The newest first. */
+  rows: readonly Row[] | undefined;
   /** What to search and filter a row by. Declare it outside the component:
    * every row is read again when it changes, or `rows` does. */
   facts: (row: Row) => Omit<Facts, "row">;
+  /** Under the heading, and what goes at the end of it. */
+  meta?: ReactNode;
+  aside?: ReactNode;
+  /** The figures of the whole list. They stay as they are under a filter. */
+  stats?: ReactNode;
+  /** The panel to start a new one with. */
+  side?: ReactNode;
+  /** In place of the list when there never was one. */
+  empty: ReactNode;
   children: (shown: Row[]) => ReactNode;
 }) {
-  const { one, many, finds, statuses, byCustomer, date, sorts } =
-    configOf(list);
+  const { many } = config;
+  // Read once per mount: a range only has to be right to the day.
+  const [now] = useState(() => Date.now());
   const all = useMemo(
-    () => rows.map((row): Facts<Row> => ({ row, ...facts(row) })),
+    () => (rows ?? []).map((row): Facts<Row> => ({ row, ...facts(row) })),
     [rows, facts],
   );
-  const filters = settled(list, all, asked);
+  const loading = rows === undefined;
+  const filters = loading ? asked : settled(config, all, asked);
   const stale = JSON.stringify(filters) !== JSON.stringify(asked);
   useEffect(() => {
     if (stale) onFilters(filters);
   }, [stale, filters, onFilters]);
 
-  const shown = shownRows(list, all, filters);
-  const active = activeFilters(list, all, filters);
-  const total = totalOf(all, filters);
-  const narrowed = active.length > 0 || filters.q !== undefined;
-  const [open, setOpen] = useState(false);
-  const barId = useId();
-  const result = useRef<HTMLParagraphElement>(null);
-  const change = (next: Filters) => onFilters(tidy(list, next));
-  /** For a button that is gone once pressed: the count of what is left takes
-   * the focus, and is read out. */
-  const takeOff = (next: Filters) => {
-    onFilters(next);
-    result.current?.focus();
+  const archived = filters.archived === true;
+  const shown = shownRows(config, all, filters);
+  /** Changes the whole screen, so the focus starts over at its heading. */
+  const showArchived = (on: boolean) => {
+    flushSync(() =>
+      onFilters(tidy(config, { ...filters, archived: on || undefined })),
+    );
+    focusScreenHeading();
   };
-  const kind = filters.archived ? `archived ${one}` : one;
-  const behindButton = active.length + (filters.archived ? 1 : 0);
 
   return (
-    <div className="adm-finder">
-      <search className="adm-finder__bar" aria-label={`Find ${many}`}>
-        <Input
-          label={`Search ${many}`}
-          placeholder={finds}
-          adornment={<Icon name="search" size={16} />}
-          autoComplete="off"
-          value={filters.q ?? ""}
-          onChange={(q) =>
-            onFilters(tidy(list, { ...filters, q }), { typing: true })
-          }
+    <>
+      <PageHeader
+        title={archived ? `Archived ${many}` : capital(many)}
+        meta={meta}
+        aside={aside}
+      />
+      {archived ? (
+        <div className="adm-archive-note">
+          <Icon name="archive" size={20} strokeWidth={1.75} />
+          <p>
+            <strong>You are looking at archived {many}.</strong> They are left
+            out of the normal lists, totals and charts.{" "}
+            <button
+              type="button"
+              className="admin-linkish"
+              data-harmless
+              onClick={() => showArchived(false)}
+            >
+              Back to {many}
+            </button>
+          </p>
+        </div>
+      ) : (
+        stats
+      )}
+      {loading || (all.length === 0 && !archived) ? null : (
+        <FilterBar
+          config={config}
+          rows={all}
+          shown={shown}
+          filters={filters}
+          onFilters={onFilters}
+          now={now}
         />
-        <span className="adm-finder__toggle">
-          <Button
-            variant="secondary"
-            ariaExpanded={open}
-            ariaControls={barId}
-            onClick={() => setOpen(!open)}
-            harmless
-          >
-            <Icon name="filter" size={16} /> Filters
-            {behindButton > 0 ? ` (${behindButton})` : ""}
-          </Button>
-        </span>
-        <div
-          id={barId}
-          className={
-            open
-              ? "adm-finder__more adm-finder__more--open"
-              : "adm-finder__more"
-          }
-        >
-          {statuses ? (
-            <Menu label="Status" picked={filters.status?.length ?? 0}>
-              {statusChoices(list, all, filters).map(
-                ({ value, label, count }) => (
-                  <Checkbox
-                    key={value}
-                    label={
-                      <>
-                        {label}{" "}
-                        <span className="adm-finder__count">{count}</span>
-                      </>
-                    }
-                    checked={filters.status?.includes(value) ?? false}
-                    onChange={(on) => {
-                      const others = (filters.status ?? []).filter(
-                        (picked) => picked !== value,
-                      );
-                      change({
-                        ...filters,
-                        status: on ? [...others, value] : others,
-                      });
-                    }}
-                  />
-                ),
-              )}
-            </Menu>
-          ) : null}
-          {byCustomer ? (
-            <Select
-              label="Customer"
-              value={filters.customer ?? ""}
-              options={[
-                { value: "", label: "All customers" },
-                ...customerChoices(all),
-              ]}
-              onChange={(customer) => change({ ...filters, customer })}
+      )}
+      <div
+        className={
+          side ? `adm-split${archived ? " adm-split--alone" : ""}` : undefined
+        }
+      >
+        <div className="adm-split__main">
+          {loading ? (
+            <LoadingState />
+          ) : shown.length > 0 ? (
+            <div className={archived ? "adm-put-away" : undefined}>
+              {children(shown.map(({ row }) => row))}
+            </div>
+          ) : all.length === 0 && !archived ? (
+            empty
+          ) : (
+            <Nothing
+              config={config}
+              rows={all}
+              filters={filters}
+              onOther={() => showArchived(!archived)}
+              onClear={() => {
+                flushSync(() => onFilters(cleared(filters)));
+                focusScreenHeading();
+              }}
             />
-          ) : null}
-          {date ? (
-            <Menu label={date} picked={filters.from || filters.to ? 1 : 0}>
-              <Dates filters={filters} onChange={change} />
-            </Menu>
-          ) : null}
-          <Select
-            label="Sort"
-            value={filters.sort ?? sorts[0]?.value}
-            options={[...sorts]}
-            onChange={(sort) => change({ ...filters, sort: sort as Sort })}
+          )}
+        </div>
+        {side}
+      </div>
+    </>
+  );
+}
+
+/** A row's own status, and beside it that it is put away. */
+export function RowMarks({
+  archived,
+  children,
+}: {
+  archived: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <span className="admin-row__marks">
+      {children}
+      {archived ? <StatusMark status="archived" /> : null}
+    </span>
+  );
+}
+
+/** When a row was put away, under what it is. */
+export function ArchivedOn({ at }: { at: number | undefined }) {
+  return at === undefined ? null : (
+    <span className="admin-row__meta admin-row__put-away">
+      <Icon name="archive" size={14} /> Archived {formatDay(at)}
+    </span>
+  );
+}
+
+/** Says what hid every row, with the ways out: no filters, or the records on
+ * the other side of the archived switch. */
+function Nothing({
+  config,
+  rows,
+  filters,
+  onOther,
+  onClear,
+}: {
+  config: ListConfig;
+  rows: readonly Facts[];
+  filters: Filters;
+  onOther: () => void;
+  onClear: () => void;
+}) {
+  const { many } = config;
+  const { q, sort: _, archived, ...picked } = filters;
+  const kind = archived ? `archived ${many}` : many;
+  const narrowed = Object.keys(picked).length > 0;
+  if (!q && !narrowed) {
+    return archived ? (
+      <EmptyState title={`No ${kind}`}>
+        When somebody archives one, it moves here and can be brought back.
+      </EmptyState>
+    ) : (
+      <EmptyState title={`No ${many} in use`}>
+        Every one is archived{config.heldBack ? ` or ${config.heldBack}` : ""}.
+      </EmptyState>
+    );
+  }
+  const others = config.archive
+    ? shownRows(config, rows, {
+        ...filters,
+        archived: archived ? undefined : true,
+      }).length
+    : 0;
+  return (
+    <EmptyState title={`No ${kind} match`}>
+      <p>
+        {q ? `Nothing for “${q.trim()}”` : "These filters hide everything"}
+        {q && narrowed ? " with these filters" : ""}.
+      </p>
+      <Button variant="secondary" size="sm" onClick={onClear} harmless>
+        Clear all
+      </Button>{" "}
+      {others > 0 ? (
+        <Button variant="secondary" size="sm" onClick={onOther} harmless>
+          {others} {archived ? "not archived" : "archived"}{" "}
+          {others === 1 ? "matches" : "match"}
+        </Button>
+      ) : null}
+    </EmptyState>
+  );
+}
+
+function FilterBar({
+  config,
+  rows,
+  shown,
+  filters,
+  onFilters,
+  now,
+}: FilterProps & {
+  rows: readonly Facts[];
+  shown: readonly Facts[];
+  now: number;
+}) {
+  const { many, finds, heldBack: held } = config;
+  const bar = useRef<HTMLDivElement>(null);
+  const [sheet, setSheet] = useState(false);
+  const change = (next: Filters) => onFilters(tidy(config, next));
+  const options = { config, rows, filters, onChange: change };
+  const sections = filterSections({ ...options, now });
+  const sort = sortSection(options);
+  const active = activeFilters(config, rows, filters, now);
+  const missing = heldBack(config, rows, filters);
+
+  const searchBox = () => bar.current?.querySelector("input");
+  const sheetButton = () =>
+    bar.current?.querySelector<HTMLElement>(".adm-filters__open");
+  const clear = () => {
+    onFilters(cleared(filters));
+    // On a phone the search box would bring the keyboard up.
+    focusFirst(sheetButton(), searchBox());
+  };
+  const archivedSwitch = config.archive ? (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={filters.archived === true}
+      className="adm-filter__button adm-switch"
+      data-harmless
+      onClick={() =>
+        change({ ...filters, archived: filters.archived ? undefined : true })
+      }
+    >
+      <span className="adm-switch__track" aria-hidden="true" />
+      Archived{" "}
+      <span className="adm-option__count">
+        {rows.filter((row) => row.archived).length}
+      </span>
+    </button>
+  ) : null;
+
+  return (
+    <div className="adm-filters" ref={bar}>
+      <search className="adm-filters__bar" aria-label={`Find ${many}`}>
+        <div className="adm-filters__search adm-label-hidden">
+          <Input
+            label={`Search ${many}`}
+            placeholder={finds}
+            adornment={<Icon name="search" size={18} />}
+            autoComplete="off"
+            value={filters.q ?? ""}
+            onChange={(q) =>
+              onFilters(tidy(config, { ...filters, q }), { typing: true })
+            }
           />
-          {canArchive ? (
-            <Checkbox
-              label="Archived only"
-              checked={filters.archived ?? false}
-              onChange={(on) =>
-                change({ ...filters, archived: on || undefined })
-              }
-            />
+          {filters.q ? (
+            <button
+              type="button"
+              className="adm-filters__x"
+              aria-label="Clear search"
+              data-harmless
+              onClick={() => {
+                change({ ...filters, q: undefined });
+                searchBox()?.focus();
+              }}
+            >
+              <Icon name="x" size={18} />
+            </button>
           ) : null}
         </div>
-      </search>
-      {filters.archived ? (
-        <p className="adm-archived">
-          These are archived {many}, not the ones in use.{" "}
+        {sections.length > 0 || sort || archivedSwitch ? (
           <button
             type="button"
-            className="admin-linkish"
+            className="adm-filter__button adm-filters__open"
+            aria-haspopup="dialog"
             data-harmless
-            onClick={() =>
-              takeOff(tidy(list, { ...filters, archived: undefined }))
-            }
+            onClick={() => setSheet(true)}
           >
-            Back to {many} in use
+            <Icon name="sliders-horizontal" size={18} /> Filters
+            {active.length > 0 ? (
+              <>
+                {" "}
+                <span className="adm-filters__badge">{active.length}</span>{" "}
+                <span className="admin-sr-only">on</span>
+              </>
+            ) : null}
           </button>
-        </p>
-      ) : null}
-      <div className="adm-finder__state">
-        <p role="status" ref={result} tabIndex={-1}>
-          {narrowed
-            ? `${shown.length} of ${countOf(total, kind)}`
-            : countOf(total, kind)}
-        </p>
-        {active.length > 0 ? (
-          <ul aria-label="Filters on">
-            {active.map(({ key, label, without }) => (
-              <li key={key}>
-                <button
-                  type="button"
-                  className="adm-finder__chip"
-                  data-harmless
-                  aria-label={`Remove filter: ${label}`}
-                  onClick={() => takeOff(without)}
-                >
-                  {label} <Icon name="x" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
         ) : null}
-        {Object.keys(filters).length > 0 && shown.length > 0 ? (
+        <div className="adm-filters__row">
+          {sections.map((section) => (
+            <Menu key={section.key} section={section} />
+          ))}
+          <div className="adm-filters__end">
+            {sort ? <Menu section={sort} /> : null}
+            {archivedSwitch}
+          </div>
+        </div>
+      </search>
+      <div className="adm-filters__foot">
+        <p role="status">
+          {resultsLine(config, rows, shown, filters)}
+          {missing > 0 ? ` · ${missing} ${held} not shown` : ""}
+        </p>
+        {held && missing > 0 ? (
+          <button
+            type="button"
+            className="admin-linkish"
+            aria-label={`Show ${held} ${many}`}
+            data-harmless
+            onClick={() => {
+              change({ ...filters, status: [held] });
+              focusFirst(sheetButton(), firstMenu(bar.current));
+            }}
+          >
+            Show
+          </button>
+        ) : null}
+        <Chips
+          active={active}
+          onRemove={onFilters}
+          onLast={() => focusFirst(sheetButton(), firstMenu(bar.current))}
+        />
+        {filters.q || active.length > 0 ? (
           <button
             type="button"
             className="admin-linkish"
             data-harmless
-            onClick={() => takeOff({})}
+            onClick={clear}
           >
-            Clear
+            Clear all
           </button>
         ) : null}
       </div>
-      {shown.length > 0 ? (
-        children(shown.map(({ row }) => row))
-      ) : (
-        <Nothing
-          list={list}
-          filters={filters}
-          by={active.map(({ label }) => label)}
-          onClear={() => takeOff({})}
-        />
-      )}
+      {sheet ? (
+        <Sheet
+          title={`Filter ${filters.archived ? "archived " : ""}${many}`}
+          sections={sort ? [...sections, sort] : sections}
+          opened={[
+            ...sections.filter((section) => section.active),
+            ...(sort && filters.sort ? [sort] : []),
+          ].map(({ key }) => key)}
+          found={
+            shown.length === 0
+              ? `No ${many} match`
+              : `Show ${shown.length} ${shown.length === 1 ? config.one : many}`
+          }
+          onClear={() => onFilters(cleared(filters))}
+          onClose={() => setSheet(false)}
+        >
+          {archivedSwitch}
+        </Sheet>
+      ) : null}
     </div>
   );
 }
 
-/** Says what hid every row, with the way out. */
-function Nothing({
-  list,
-  filters,
-  by,
-  onClear,
+const firstMenu = (bar: HTMLElement | null) =>
+  bar?.querySelector<HTMLElement>(".adm-filters__row button");
+
+/** The filters that are on, each with a press to take it off. */
+function Chips({
+  active,
+  onRemove,
+  onLast,
 }: {
-  list: ListName;
-  filters: Filters;
-  by: string[];
-  onClear: () => void;
+  active: Active[];
+  onRemove: (without: Filters) => void;
+  /** Finds the focus a place once no chip is left. */
+  onLast: () => void;
 }) {
-  const { many } = configOf(list);
-  const kind = filters.archived ? `archived ${many}` : many;
-  const why = [...(filters.q ? [`“${filters.q.trim()}”`] : []), ...by];
-  if (why.length === 0) {
-    return filters.archived ? (
-      <EmptyState title="Nothing archived">
-        <Button variant="secondary" size="sm" onClick={onClear} harmless>
-          Show the {many} in use
-        </Button>
-      </EmptyState>
-    ) : (
-      <EmptyState title={`No ${many} in use`}>
-        {list === "invoices"
-          ? "Every one is archived or void. Pick the Void status to see the void ones."
-          : "Every one is archived."}
-      </EmptyState>
-    );
-  }
+  if (active.length === 0) return null;
   return (
-    <EmptyState title={`No ${kind} match`}>
-      <p>You are looking for: {why.join(", ")}.</p>
-      <Button variant="secondary" size="sm" onClick={onClear} harmless>
-        Clear search and filters
-      </Button>
-    </EmptyState>
+    <ul aria-label="Filters on">
+      {active.map(({ key, label, without }) => (
+        <li key={key}>
+          <button
+            type="button"
+            className="adm-filters__chip"
+            data-harmless
+            aria-label={`Remove filter: ${label}`}
+            onClick={({ currentTarget }) => {
+              // This one is gone once the list has changed.
+              const chip = currentTarget.closest("li");
+              const next =
+                chip?.nextElementSibling ?? chip?.previousElementSibling;
+              if (next) next.querySelector("button")?.focus();
+              else onLast();
+              onRemove(without);
+            }}
+          >
+            {label} <Icon name="x" size={14} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What a filter's button says: its name, and what is picked in it. */
+function Words({ section: { label, value } }: { section: FilterSection }) {
+  return value ? (
+    <>
+      <span className="adm-filter__name">{label}:</span>{" "}
+      <span className="adm-filter__value">{value}</span>
+    </>
+  ) : (
+    label
   );
 }
 
 /** A button that opens a small panel of choices under it. Escape, or a press
  * or a Tab outside it, closes it. */
-function Menu({
-  label,
-  picked,
-  children,
-}: {
-  label: string;
-  /** How many are picked in it. */
-  picked: number;
-  children: ReactNode;
-}) {
+function Menu({ section }: { section: FilterSection }) {
   const [open, setOpen] = useState(false);
+  // Under the end of its button, where it would run off the page.
+  const [toEnd, setToEnd] = useState(false);
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const right = panel.current?.getBoundingClientRect().right ?? 0;
+    setToEnd(open && right > document.documentElement.clientWidth - 16);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onAway = ({ target }: Event) => {
@@ -315,7 +512,7 @@ function Menu({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape is heard here from whichever control inside has the focus.
     <div
-      className="adm-menu"
+      className="adm-filter"
       ref={box}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
@@ -324,112 +521,135 @@ function Menu({
         box.current?.querySelector("button")?.focus();
       }}
     >
-      <Button
-        variant="secondary"
-        ariaExpanded={open}
-        ariaControls={open ? id : undefined}
+      <button
+        type="button"
+        className={
+          section.active
+            ? "adm-filter__button adm-filter__button--on"
+            : "adm-filter__button"
+        }
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        data-harmless
         onClick={() => setOpen(!open)}
-        harmless
       >
-        {label}
-        {picked > 0 ? ` (${picked})` : ""}{" "}
+        <Words section={section} />
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
-      </Button>
+      </button>
       {open ? (
-        // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the panel.
         <div
-          className="adm-menu__panel"
+          className={
+            toEnd
+              ? "adm-filter__panel adm-filter__panel--end"
+              : "adm-filter__panel"
+          }
           id={id}
-          role="group"
-          aria-label={label}
+          ref={panel}
         >
-          {children}
+          {section.body()}
         </div>
       ) : null}
     </div>
   );
 }
 
-function Dates({
-  filters,
-  onChange,
+/** Every filter in one sheet, for a phone. The list behind it follows at once,
+ * so its last button only closes it. */
+function Sheet({
+  title,
+  sections,
+  opened,
+  found,
+  onClear,
+  onClose,
+  children,
 }: {
-  filters: Filters;
-  onChange: (filters: Filters) => void;
+  title: string;
+  sections: FilterSection[];
+  /** The ones to start open: those with something picked. */
+  opened: string[];
+  /** What the list shows now. */
+  found: string;
+  onClear: () => void;
+  onClose: () => void;
+  children: ReactNode;
 }) {
-  const { from, to } = filters;
-  return (
-    <>
-      <div className="adm-menu__quick">
-        {quickRanges(Date.now()).map((range) => (
-          <Button
-            key={range.label}
-            size="sm"
-            variant="secondary"
-            ariaPressed={from === range.from && to === range.to}
-            onClick={() =>
-              onChange({ ...filters, from: range.from, to: range.to })
-            }
-            harmless
-          >
-            {range.label}
-          </Button>
-        ))}
-      </div>
-      <Day
-        label="From"
-        value={from}
-        onChange={(day) => onChange({ ...filters, from: day })}
-      />
-      <Day
-        label="To"
-        value={to}
-        notBefore={from}
-        onChange={(day) => onChange({ ...filters, to: day })}
-      />
-    </>
-  );
-}
-
-/** One end of the range. What is typed stays in the box, and the list follows
- * once it is a date it can use. */
-function Day({
-  label,
-  value = "",
-  notBefore,
-  onChange,
-}: {
-  label: string;
-  value?: string;
-  notBefore?: string;
-  onChange: (day: string | undefined) => void;
-}) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const [typed, setTyped] = useState(value);
-  const [was, setWas] = useState(value);
-  // Picked with a quick choice, or taken off, since.
-  if (was !== value) {
-    setWas(value);
-    setTyped(value);
-  }
-  const problemOf = (day: string) =>
-    dayProblem(day, {
-      notBefore: notBefore
-        ? { day: notBefore, message: "Pick the first day or a later one." }
-        : undefined,
-    });
+  const [open, setOpen] = useState<readonly string[]>(opened);
+  useEffect(() => {
+    if (dialog.current?.open === false) dialog.current.showModal();
+    // A phone turned on its side can be wide enough for the buttons.
+    const wide = window.matchMedia(WIDE);
+    const onWide = () => dialog.current?.close();
+    wide.addEventListener("change", onWide);
+    return () => wide.removeEventListener("change", onWide);
+  }, []);
+  const close = () => dialog.current?.close();
   return (
-    <DateField
-      id={id}
-      label={label}
-      value={typed}
-      min={notBefore ?? MIN_DAY}
-      max={MAX_DAY}
-      problem={problemOf(typed)}
-      onChange={(day) => {
-        setTyped(day);
-        if (problemOf(day) === null) onChange(day || undefined);
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a press beside the sheet closes it. Escape does the same for a keyboard.
+    <dialog
+      ref={dialog}
+      className="adm-sheet"
+      aria-labelledby={`${id}-title`}
+      onClose={onClose}
+      onClick={({ target }) => {
+        if (target === dialog.current) close();
       }}
-    />
+    >
+      <div className="adm-sheet__head">
+        <h2 id={`${id}-title`}>{title}</h2>
+        <button
+          type="button"
+          className="adm-filters__x"
+          aria-label="Close filters"
+          data-harmless
+          onClick={close}
+        >
+          <Icon name="x" size={20} />
+        </button>
+      </div>
+      <div className="adm-sheet__body">
+        {sections.map((section) => {
+          const { key, body } = section;
+          const on = open.includes(key);
+          return (
+            <section key={key}>
+              <h3>
+                <button
+                  type="button"
+                  className="adm-sheet__section"
+                  aria-expanded={on}
+                  aria-controls={on ? `${id}-${key}` : undefined}
+                  data-harmless
+                  onClick={() =>
+                    setOpen(
+                      on ? open.filter((one) => one !== key) : [...open, key],
+                    )
+                  }
+                >
+                  <Words section={section} />
+                  <Icon name={on ? "chevron-up" : "chevron-down"} size={16} />
+                </button>
+              </h3>
+              {on ? (
+                <div className="adm-sheet__options" id={`${id}-${key}`}>
+                  {body()}
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+        {children}
+      </div>
+      <div className="adm-sheet__foot">
+        <Button variant="secondary" onClick={onClear} harmless>
+          Clear all
+        </Button>
+        <Button onClick={close} harmless>
+          {found}
+        </Button>
+      </div>
+    </dialog>
   );
 }
