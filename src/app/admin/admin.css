@@ -2717,6 +2717,12 @@
   }
 }
 
+/* Only a number and a mark: no gap kept for the lines that are not there. */
+.admin-row:has(> .admin-row__main:empty) {
+  row-gap: 0;
+  align-content: center;
+}
+
 /* A million has two digits more than its column holds here. */
 @container (min-width: 560px) and (max-width: 719.98px) {
   .admin-list--bills .admin-row__amount--long {
