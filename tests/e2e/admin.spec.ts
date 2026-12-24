@@ -1039,7 +1039,7 @@ test.describe("jobs", () => {
 
     await status.selectOption("draft");
     await update.click();
-    await why.getByLabel("Reason").fill("Wrong price");
+    await why.getByLabel("Reason").fill("Wrong price\nSteel went up");
     await why.getByRole("button", { name: "Set to Draft" }).click();
     await expect(page.getByText("Status is now Draft.")).toBeVisible();
     await expect(update).toBeFocused();
@@ -1048,6 +1048,9 @@ test.describe("jobs", () => {
       .getByRole("listitem");
     await expect(lines).toHaveCount(2);
     await expect(lines.first()).toContainText("Reason: Wrong price");
+    expect(await lines.first().innerText()).toContain(
+      "Wrong price\nSteel went up",
+    );
   });
 
   test("asking why a status goes back ends when another tab changes it first", async ({

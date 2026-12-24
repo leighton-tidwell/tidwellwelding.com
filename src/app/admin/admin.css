@@ -2486,9 +2486,10 @@
   color: var(--adm-ink);
 }
 
-/* What somebody typed can be one long word. */
+/* What somebody typed can be one long word, or several lines. */
 .adm-history__reason {
   min-width: 0;
+  white-space: pre-line;
   color: var(--adm-ink-2);
   overflow-wrap: anywhere;
 }
@@ -3642,6 +3643,10 @@
 .time-edits .time-edits__why,
 .time-edits .time-edits__who {
   flex: 1 1 100%;
+}
+
+.time-edits .time-edits__why {
+  white-space: pre-line;
 }
 
 .time-edits .time-edits__what {

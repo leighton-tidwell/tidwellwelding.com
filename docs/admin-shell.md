@@ -206,9 +206,10 @@ The structure:
   the rest is a line of text. The question stays until the server has taken the
   answer, so a refusal shows beside the reason and nothing typed is lost. It
   goes away when its screen is left, or when somebody else changes the status,
-  archives or restores the record first. The page then says what changed, and
-  that the reason was not saved. The status picked stays picked, unless it is
-  the one they set, and Update status asks again if it needs to. The rules
+  archives or restores the record first. The page then says what changed,
+  and if anything was typed, that the reason was not saved. After a status
+  change the pick and the reason are kept, unless the status picked is the one
+  they set, and Update status asks again if it needs to. The rules
   are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed

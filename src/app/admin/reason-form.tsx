@@ -14,6 +14,9 @@ import { useWork } from "./use-work";
 
 const charsLeft = (reason: string) => MAX_REASON_CHARS - reason.trim().length;
 
+const count = (chars: number) =>
+  chars === 1 ? "1 character" : `${chars} characters`;
+
 const lengthProblem = (reason: string) =>
   charsLeft(reason) < 0
     ? `Too long. Keep it to ${MAX_REASON_CHARS} characters.`
@@ -77,9 +80,7 @@ export function ReasonInput({
         <>
           {left <= 50 ? (
             <p className="admin-note" aria-hidden="true">
-              {left < 0
-                ? `${-left} characters too many`
-                : `${left} characters left`}
+              {left < 0 ? `${count(-left)} too many` : `${count(left)} left`}
             </p>
           ) : null}
           <span className="admin-sr-only" role="status">
