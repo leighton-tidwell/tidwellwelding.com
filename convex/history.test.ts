@@ -308,7 +308,7 @@ describe("putting a record away says why", () => {
     ) => t.mutation(api.customers.update, { token, id: customerId, ...fields });
     await expect(
       save({ status: "archived", phone: "555-0100" }),
-    ).rejects.toThrow("Reload this page");
+    ).rejects.toThrow("A customer is now archived");
     await save({ phone: "555-0101", status: "active" });
     await expect(
       t.mutation(api.archive.set, {
@@ -316,7 +316,7 @@ describe("putting a record away says why", () => {
         record: { kind: "job", id: jobId },
         archived: true,
       }),
-    ).rejects.toThrow("Reload this page");
+    ).rejects.toThrow("A job is now archived");
     const { rows } = await history({ kind: "customer", id: customerId });
     expect(rows).toEqual([]);
   });

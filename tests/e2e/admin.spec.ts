@@ -1190,7 +1190,7 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Update status" }).click();
     const why = page.getByRole("dialog");
     await why.getByLabel("Reason").fill("Marked the wrong one paid");
-    await why.getByLabel("Reason").press("Enter");
+    await why.getByRole("button", { name: "Set to Sent" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
 
     await page.goto(jobLink);
