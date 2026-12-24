@@ -7,7 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
-import { isLive } from "./lib/archive";
+import { isLive, seesArchived } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   changeOf,
@@ -149,9 +149,11 @@ async function workFor(
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "businesses.read");
+    const access = await requireAccess(ctx, args.token, "businesses.read");
+    const withArchived = seesArchived(access, "customer");
     const rows = [];
     for (const customer of await ctx.db.query("customers").collect()) {
+      if (customer.status === "archived" && !withArchived) continue;
       const primary = customer.primaryContactId
         ? await ctx.db.get(customer.primaryContactId)
         : null;
