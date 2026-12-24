@@ -723,7 +723,7 @@ function PersonDetail({
               Overrides
             </h2>
             {person.overrides.length === 0 ? (
-              <p className="admin-note">
+              <p className="admin-note admin-card__lede">
                 None. This account has exactly its role's permissions.
               </p>
             ) : (

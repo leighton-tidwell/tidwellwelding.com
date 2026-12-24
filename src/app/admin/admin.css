@@ -1120,6 +1120,13 @@
   }
 }
 
+/* Beside the menu four don't fit in a row. In pairs, none is left alone. */
+@media (min-width: 900px) and (max-width: 1199.98px) {
+  .adm-tb--figures:has(> :nth-child(4):last-child) .adm-tb__cell {
+    flex-basis: 40%;
+  }
+}
+
 /* Low and apart from the search, so the list starts higher on a phone. */
 @media (max-width: 899.98px) {
   .adm-tb--figures {
