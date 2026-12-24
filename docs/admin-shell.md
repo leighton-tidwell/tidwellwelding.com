@@ -39,7 +39,12 @@ The structure:
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
-  Phone numbers are shown the way they print, with `formatPhone`.
+  Phone numbers are shown the way they print, with `formatPhone`. Every record
+  that can be archived ends with its History (`record-history.tsx`), once there
+  is something to tell: when it was archived and restored, and on a quote or
+  invoice its status changes too (on an invoice, also the amount paid), newest
+  first, with who, when and any reason. On a phone it opens with the newest
+  three. A customer's is called Record history, next to Contact history.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
@@ -50,7 +55,8 @@ The structure:
   under the date box says what prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
-  list, and each step must not be saved. A line with anything
+  list, and each step must not be saved. A status going back, or to Void, asks
+  why before anything is saved, and Cancel puts the old one back. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
   the box says so when Save or Download is pressed, or at once for a saved line
@@ -117,8 +123,8 @@ The structure:
   and "Archive without saving" drops them. While they are still being sent it
   says that instead. Approving a week makes the same difference. The question
   goes away if somebody else archives the record first. Restoring keeps edits,
-  so it does not ask. A quote request has none to lose. Archiving a customer
-  does not ask and keeps them.
+  so it asks only why. A quote request has none to lose. Archiving a customer
+  asks only why too, and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen
@@ -150,6 +156,17 @@ The structure:
   stays until it is read, in general words if somebody else may read it. Only
   closing or reloading the tab uses the browser's, because a page can't draw
   that one.
+- **Asking why** (`useAskWhy` in `ask.tsx`, `reason-form.tsx`). Archiving,
+  restoring, voiding and moving a status back ask for a reason in the same kind
+  of question. Archiving picks from a list, with a note that only Other needs;
+  the rest is a line of text. The question stays until the server has taken the
+  answer, so a refusal shows beside the reason and nothing typed is lost. It
+  goes away when its screen is left, or when somebody else changes the status,
+  archives or restores the record first. The page then says what changed,
+  and if anything was typed, that the reason was not saved. After a status
+  change the pick and the reason are kept, unless the status picked is the one
+  they set, and Update status asks again if it needs to. The rules
+  are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
@@ -191,31 +208,30 @@ The structure:
   contact, and ticking it is refused the same way (`customers.updateContact`).
   The note about boxes and lines is beside the Save button (`SaveNews`), above
   it in a form that Enter saves. The one about a status is under Update status,
-  and why a save failed is beside the button that was pressed. Update status to
-  Void saves what is typed first, as its own save, and says under itself why
-  that failed. Download PDF saves first too, and does the same. The page scrolls
-  to the reason, and back to it when a later note moves it (a note about a box
-  or a line, or for Update status the note about the status), unless the person
-  had scrolled away from it, or is by then in another box, or has changed what
-  is in the one they were in (`useFailureInView`). When the first scroll takes
-  the button that was pressed, or the box Enter was pressed in, more than two
-  pixels off the screen, the focus goes to the reason. The reason goes away once nothing is
-  left to save (`useClearedOnceSaved`), except why a status was refused: that
-  stays while the status picked is not saved. If the reason had the focus when
-  it went, and no note about somebody else's change is left, the focus goes back
-  to what was pressed. The page scrolls to that if it is off the screen, unless
-  the person had scrolled away from the reason.
-  While a save of a quote,
-  invoice or packing slip runs, the pressed button is `ariaBusy` and the others
-  that save are `ariaDisabled`, so a second save can't overtake the first;
-  Download PDF then says to wait. When somebody else adds or removes lines the
-  page says so, and if the line with the focus went, the line now in its place
-  takes it. A stored line with a quantity or price that can't be used is not in
-  the total; the page says which by the numbers over the lines, and reads it out
-  when the person leaves them. A box put back to what is
-  stored is no longer an edit, and neither is one that only reads differently,
-  such as 10 for 10.00. A job or contact form
-  stays open after a save if something was typed while it ran.
+  and why a save failed is beside the button that was pressed. A void
+  saves what is typed first, as its own save, and says in the question why that
+  failed. Download PDF saves first too, and says why under its own button. The
+  page scrolls to the reason, and back to it when a later note moves it (a note
+  about a box or a line, or for Update status the note about the status),
+  unless the person had scrolled away from it, or is by then in another box, or
+  has changed what is in the one they were in (`useFailureInView`). When the
+  first scroll takes the button that was pressed, or the box Enter was pressed
+  in, more than two pixels off the screen, the focus goes to the reason. The
+  reason goes away once nothing is left to save (`useClearedOnceSaved`), except
+  why a status was refused: that stays while the status picked is not saved. If
+  the reason had the focus when it went, and no note about somebody else's
+  change is left, the focus goes back to what was pressed. The page scrolls to
+  that if it is off the screen, unless the person had scrolled away from the
+  reason. While a save of a quote, invoice or packing slip runs, the pressed
+  button is `ariaBusy` and the others that save are `ariaDisabled`, so a second
+  save can't overtake the first; Download PDF then says to wait. When somebody
+  else adds or removes lines the page says so, and if the line with the focus
+  went, the line now in its place takes it. A stored line with a quantity or
+  price that can't be used is not in the total; the page says which by the
+  numbers over the lines, and reads it out when the person leaves them. A box
+  put back to what is stored is no longer an edit, and neither is one that only
+  reads differently, such as 10 for 10.00. A job or contact form stays open
+  after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left. A line that is back already, such as when the

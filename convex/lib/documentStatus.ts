@@ -26,6 +26,27 @@ export const invoiceStatusValidator = v.union(
   ...INVOICE_STATUSES.map((s) => v.literal(s)),
 );
 
+/** How far along each status is. The three ways a quote can end are equally
+ * far, so going from one to another undoes the first. */
+const RANK: Record<QuoteStatus | InvoiceStatus, number> = {
+  draft: 0,
+  sent: 1,
+  expired: 2,
+  accepted: 2,
+  declined: 2,
+  paid: 2,
+  void: 3,
+};
+
+/** Whether a move has to say why: one that undoes something, or voids an
+ * invoice. The usual way forward asks nothing. */
+export function statusNeedsReason(
+  from: QuoteStatus | InvoiceStatus,
+  to: QuoteStatus | InvoiceStatus,
+): boolean {
+  return from !== to && (to === "void" || RANK[to] <= RANK[from]);
+}
+
 type DatedQuote = { status: QuoteStatus; validUntil?: number };
 
 /** A quote still waiting on the customer after its last day reads as expired. */

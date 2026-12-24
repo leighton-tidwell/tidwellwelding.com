@@ -24,7 +24,6 @@ import {
 import { isPayRate } from "../../../convex/lib/payRate";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
-import { MAX_REASON_CHARS, saysWhy } from "../../../convex/lib/reason";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
@@ -39,6 +38,7 @@ import { formatClock, formatDay, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
   currentSession,
@@ -1259,45 +1259,6 @@ function FormHeading({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-export const reasonProblem = (reason: string) =>
-  saysWhy(reason)
-    ? null
-    : reason.trim()
-      ? "That is too short to explain it. Say why in a few words."
-      : "Enter a reason.";
-
-/** The box every change to someone's time has to fill in. */
-export function ReasonInput({
-  id,
-  label,
-  example,
-  value,
-  onChange,
-  reveal,
-}: {
-  id: string;
-  label: string;
-  /** What a good reason looks like here. */
-  example: string;
-  value: string;
-  onChange: (value: string) => void;
-  /** True once the person tried to go on without one. */
-  reveal: boolean;
-}) {
-  return (
-    <Input
-      id={id}
-      label={label}
-      value={value}
-      onChange={onChange}
-      required
-      maxLength={MAX_REASON_CHARS}
-      hint={`Required. Say why, like: ${example}. Saved with your name and the time.`}
-      error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
-    />
-  );
-}
-
 /** HR's form for a shift nobody clocked out of: when it really ended, and why. */
 function CloseShift({
   token,
@@ -1380,13 +1341,13 @@ function CloseShift({
       <ReasonInput
         id="shift-reason"
         label="Reason"
-        example="forgot to clock out"
         value={reason}
         onChange={(next) => {
           markEdited();
           setReason(next);
         }}
-        reveal={gate.attempt > 0}
+        attempt={gate.attempt}
+        hint={`For example: forgot to clock out. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy}>
@@ -1683,10 +1644,10 @@ function CorrectTime({
       <ReasonInput
         id="entry-reason"
         label={entry ? "Reason for the change" : "Reason for adding hours"}
-        example={entry ? "left early, forgot to punch" : "phone was dead"}
         value={reason}
         onChange={changed(setReason)}
-        reveal={gate.attempt > 0}
+        attempt={gate.attempt}
+        hint={`For example: ${entry ? "left early, forgot to punch" : "phone was dead"}. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy || loading}>
@@ -1746,15 +1707,12 @@ function ReopenWeek({
   const { markEdited, sendEdits } = useUnsavedChanges({
     same: reason.trim() === "",
   });
-  const [tried, setTried] = useState(false);
+  const gate = useDateGate();
 
   const reopenIt = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (!saysWhy(reason)) {
-      setTried(true);
-      document.getElementById("reopen-reason")?.focus();
+    if (!gate.ready([{ id: "reopen-reason", problem: reasonProblem(reason) }]))
       return;
-    }
     const work = () => reopen({ token, userId, weekStart, reason });
     const reopened = await sendEdits(() =>
       run(work, "The week was not reopened. Try again."),
@@ -1767,13 +1725,13 @@ function ReopenWeek({
       <ReasonInput
         id="reopen-reason"
         label="Reason to reopen"
-        example="Friday's hours were missing"
         value={reason}
         onChange={(next) => {
           markEdited();
           setReason(next);
         }}
-        reveal={tried}
+        attempt={gate.attempt}
+        hint={`For example: Friday's hours were missing. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button type="submit" variant="secondary" ariaBusy={busy}>

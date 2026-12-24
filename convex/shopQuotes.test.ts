@@ -170,23 +170,28 @@ describe("a shop quote", () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await quoted(t, token);
-    const set = (status: QuoteStatus) =>
-      t.mutation(api.shopQuotes.setStatus, { token, id, status });
+    const set = (status: QuoteStatus, reason?: string) =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status, reason });
+    const why = "They called back";
     const saved = async () => (await get(t, token, id))?.status;
     const refused = "Only a sent quote with no Valid until date";
 
     await set("sent");
     await expect(set("expired")).rejects.toThrow(refused);
     await t.mutation(api.shopQuotes.update, { token, id, validUntil: null });
-    for (const status of ["draft", "accepted", "declined"] as const) {
-      await set(status);
+    for (const [status, reason] of [
+      ["draft", why],
+      ["accepted", undefined],
+      ["declined", why],
+    ] as const) {
+      await set(status, reason);
       await expect(set("expired")).rejects.toThrow(refused);
       expect(await saved()).toBe(status);
     }
-    await set("sent");
+    await set("sent", why);
     await set("expired");
     expect(await saved()).toBe("expired");
-    await set("accepted");
+    await set("accepted", why);
     expect(await saved()).toBe("accepted");
   });
 
@@ -263,6 +268,12 @@ describe("a shop quote", () => {
       token,
       id: jobId,
       status: "in_progress",
+    });
+    await t.mutation(api.shopQuotes.setStatus, {
+      token,
+      id,
+      status: "sent",
+      reason: "They want to think again",
     });
     await accept();
     expect(await jobStatus(t, jobId)).toBe("in_progress");
@@ -352,6 +363,7 @@ describe("billing a quote", () => {
       token,
       id: first,
       status: "void",
+      reason: "Billed the wrong job",
     });
     const second = await bill();
     expect(second).not.toBe(first);

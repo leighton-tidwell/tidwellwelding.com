@@ -6,6 +6,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
+import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
 
 export default defineSchema({
@@ -222,21 +223,28 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
 
-  // Every change to a person, role, override or supervisor, and every record
-  // archived, restored or given another invoice status. Append-only.
+  // Every change to a person, role, override or supervisor, every record
+  // archived or restored, every change of a quote's or invoice's status or of
+  // what was paid, and every resource added, changed or deleted. Append-only.
+  // convex/history.ts shows a record's own rows to whoever can read the record,
+  // so nothing they may not see goes in here.
   auditLog: defineTable({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
     /** The person it was done to. */
     targetId: v.optional(v.id("adminUsers")),
-    /** The job, quote, invoice, slip, request or resource it was done to. */
+    /** The job, quote, invoice, slip, request, customer or resource it was
+     * done to. */
     recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
+    /** Why, for a change that has to say so. */
+    reason: v.optional(reasonValidator),
     at: v.number(),
   })
     .index("by_target", ["targetId", "at"])
+    .index("by_record", ["recordId", "at"])
     .index("by_at", ["at"]),
 
   adminSessions: defineTable({

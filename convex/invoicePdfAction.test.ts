@@ -173,6 +173,7 @@ describe("invoice PDF generation", () => {
         token,
         id: invoiceId,
         status,
+        reason: status === "void" ? "Billed the wrong job" : undefined,
       });
       const invoice = await extractText(
         new Uint8Array(

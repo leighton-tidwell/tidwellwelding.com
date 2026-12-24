@@ -830,6 +830,9 @@ test.describe("jobs", () => {
     ).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
+    await expect(
+      page.getByText("Reason: A Valid until date was saved"),
+    ).toBeVisible();
 
     // The PO arrives with the customer's yes, and the bill takes it along.
     await page.getByLabel("Customer PO #").fill("PO-4471");
@@ -989,6 +992,87 @@ test.describe("jobs", () => {
     await expect(heading).toHaveText("Quotes");
   });
 
+  test("a status going back asks why, Escape keeps the old one, and the history shows the reason", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Undone"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const status = page.getByLabel("Status", { exact: true });
+    const update = page.getByRole("button", { name: "Update status" });
+    const why = page.getByRole("dialog");
+    await status.selectOption("sent");
+    await update.click();
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+
+    await status.selectOption("draft");
+    await update.click();
+    await expect(why.getByLabel("Reason")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(why).toHaveCount(0);
+    await expect(status).toHaveValue("sent");
+    await expect(update).toBeFocused();
+
+    await status.selectOption("draft");
+    await update.click();
+    await why.getByLabel("Reason").fill("Wrong price\nSteel went up");
+    await why.getByRole("button", { name: "Set to Draft" }).click();
+    await expect(page.getByText("Status is now Draft.")).toBeVisible();
+    await expect(update).toBeFocused();
+    const lines = page
+      .getByRole("region", { name: "History", exact: true })
+      .getByRole("listitem");
+    await expect(lines).toHaveCount(2);
+    await expect(lines.first()).toContainText("Reason: Wrong price");
+    expect(await lines.first().innerText()).toContain(
+      "Wrong price\nSteel went up",
+    );
+  });
+
+  test("asking why a status goes back ends when another tab changes it first", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Raced"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    const set = async (tab: Page, to: string) => {
+      await tab.getByLabel("Status", { exact: true }).selectOption(to);
+      await tab.getByRole("button", { name: "Update status" }).click();
+    };
+    await set(page, "sent");
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(page.url());
+
+    await set(page, "draft");
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Wrong price");
+    await set(other, "accepted");
+    await expect(why).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "This was set to Accepted while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
+      ),
+    ).toBeVisible();
+    const update = page.getByRole("button", { name: "Update status" });
+    await expect(update).toBeFocused();
+    await update.click();
+    await expect(why).toHaveAccessibleName(
+      "Why is this quote going from Accepted to Draft?",
+    );
+    await expect(why.getByLabel("Reason")).toHaveValue("Wrong price");
+  });
+
   test("a copied link opens the same record, and an archived one is off the list", async ({
     page,
     context,
@@ -1012,7 +1096,17 @@ test.describe("jobs", () => {
     await other.close();
 
     await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const why = page.getByRole("dialog");
+    await expect(why.getByLabel("Reason")).toBeFocused();
+    await why.getByLabel("Reason").selectOption({ label: "Other" });
+    await why.getByLabel("Note").fill("Priced the wrong gate");
+    await why.getByRole("button", { name: "Archive" }).click();
     await expect(page.getByText(/This quote is archived\./)).toBeVisible();
+    await expect(why).toHaveCount(0);
+    const history = page.getByRole("region", { name: "History", exact: true });
+    await expect(history.getByRole("listitem").first()).toContainText(
+      "Reason: Priced the wrong gate",
+    );
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
     const row = page.getByRole("link", { name: new RegExp(number) });
@@ -1026,6 +1120,8 @@ test.describe("jobs", () => {
     await expect(row).toBeVisible({ timeout: 20_000 });
     await row.click();
     await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await why.getByLabel("Reason").fill("It was the right gate");
+    await why.getByRole("button", { name: "Restore" }).click();
     await expect(
       page.getByRole("button", { name: "Archive", exact: true }),
     ).toBeVisible();
@@ -1589,7 +1685,7 @@ test.describe("accessibility", () => {
     expect(results.violations).toEqual([]);
   });
 
-  test("the console and invoice editor have no axe violations", async ({
+  test("the console, invoice editor and archive question have no axe violations", async ({
     page,
   }) => {
     await signIn(page);
@@ -1614,6 +1710,16 @@ test.describe("accessibility", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(editorResults.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const question = page.getByRole("dialog");
+    const askResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(askResults.violations).toEqual([]);
+    // Axe passes over words in the very color of what is behind them.
+    const color = await question.evaluate((el) => getComputedStyle(el).color);
+    await expect(question.getByRole("heading")).toHaveCSS("color", color);
   });
 });
 

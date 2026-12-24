@@ -17,7 +17,8 @@
 //               overdue), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
 //               raised from a quote, billed from a packing slip, on a job and
-//               not on one, six months of paid history
+//               not on one, six months of paid history, a payment taken back
+//               off (its History says why)
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
 //   people      one account per role (local/owner.mjs), an invite still
@@ -184,7 +185,9 @@ export const CUSTOMERS = [
 
 // daysAgo sets the issue date. dueInDays moves the due date off the issue
 // date (due on receipt is the default). A paid invoice is paid in full unless
-// paidCents says otherwise; paidCents also records a partial payment. key
+// paidCents says otherwise; paidCents also records a partial payment, and
+// lowered is what was recorded before it and why that changed. reason is why
+// it was voided. key
 // names an invoice a packing slip is made from.
 export const INVOICES = [
   // Draft with no lines yet: the editor's empty state.
@@ -226,6 +229,7 @@ export const INVOICES = [
     status: "sent",
     customerPo: "PO-2287",
     paidCents: 50000,
+    lowered: { fromCents: 130000, reason: "The second check bounced" },
     lineItems: [
       hr(14, "Structural mezzanine stair, fit and weld"),
       part(1, "lot", "Steel, stringers and treads", 128000),
@@ -288,6 +292,7 @@ export const INVOICES = [
     customer: "chen",
     daysAgo: 25,
     status: "void",
+    reason: "Customer cancelled the job",
     notes: "Customer cancelled before work started.",
     lineItems: [part(1, "ea", "Custom fire pit ring, 42in", 65000)],
   },

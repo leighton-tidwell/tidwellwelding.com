@@ -1,0 +1,30 @@
+Calls to the local backend with made-up data, signed in as the owner.
+
+refused  shopQuotes:setStatus sent -> draft, no reason (an old tab)
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus sent -> draft, reason "."
+         Say why the status is changing (a reason is required).
+refused  shopQuotes:setStatus expired -> draft, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> sent, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> accepted, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> declined, no reason
+         Reload this page. This change now needs a reason.
+refused  invoices:setStatus sent -> void, no reason
+         Reload this page. This change now needs a reason.
+refused  invoices:update paymentsCents lowered, no reason
+         Reload this page. This change now needs a reason.
+refused  archive:set quote, no reason (an old tab)
+         Reload this page. This change now needs a reason.
+refused  archive:set quote, Other without a note
+         Say why you are archiving it (Other needs a note).
+refused  customers:update status archived, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus draft -> sent, forward, with a reason
+         This change takes no reason, so nothing was changed. Your reason was not saved.
+refused  invoices:update paymentsCents raised, with a reason
+         This change takes no reason, so nothing was changed. Your reason was not saved.
+
+Nothing changed: true

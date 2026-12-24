@@ -1,0 +1,103 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { RecordHistory } from "./record-history";
+
+const h = vi.hoisted(() => ({ history: {} as object }));
+vi.mock("convex/react", () => ({ useQuery: () => h.history }));
+afterEach(cleanup);
+
+const at = Date.UTC(2027, 0, 8, 18);
+const show = (rows: object[], more = false) => {
+  h.history = { rows, more };
+  render(
+    <RecordHistory
+      token="t"
+      record={{ kind: "invoice", id: "i1" as Id<"invoices"> }}
+    />,
+  );
+};
+const lines = () =>
+  within(screen.getByRole("region", { name: "History" }))
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+
+test("each line says what changed, why, when and who", () => {
+  show([
+    {
+      _id: "h3",
+      at,
+      by: "Rae Holt",
+      change: { kind: "archived" },
+      reason: { kind: "other", note: "The shop closed" },
+    },
+    {
+      _id: "h2",
+      at,
+      by: "Rae Holt",
+      change: { kind: "payments", fromCents: 50000, toCents: 20050 },
+      reason: "The check bounced",
+    },
+    {
+      _id: "h1",
+      at,
+      by: null,
+      change: { kind: "status", from: "draft", to: "sent" },
+      reason: null,
+    },
+  ]);
+  expect(lines()).toEqual([
+    expect.stringMatching(
+      /^Archived.*Reason: The shop closed.*Jan 8, 2027.*Rae Holt$/,
+    ),
+    expect.stringMatching(
+      /^Amount paid \$500\.00.*to \$200\.50.*Reason: The check bounced/,
+    ),
+    expect.stringMatching(/^Draft.*to Sent.*Unknown person$/),
+  ]);
+  expect(lines()[2]).not.toMatch(/Reason/);
+});
+
+test("there is no card before anything changed", () => {
+  show([]);
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("the button for the rest shows them, and moves the focus to the first of them", () => {
+  const rows = ["h1", "h2", "h3", "h4", "h5"].map((_id) => ({
+    _id,
+    at,
+    by: _id,
+    change: { kind: "restored" },
+    reason: null,
+  }));
+  show(rows);
+  fireEvent.click(screen.getByRole("button", { name: "Show all 5 changes" }));
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getAllByRole("listitem")[3]).toHaveFocus();
+  cleanup();
+  show(rows.slice(0, 3));
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("it says when older changes are left out", () => {
+  show(
+    [
+      {
+        _id: "h1",
+        at,
+        by: "Rae Holt",
+        change: { kind: "restored" },
+        reason: "x",
+      },
+    ],
+    true,
+  );
+  expect(screen.getByText("Only the newest changes are shown.")).toBeVisible();
+});

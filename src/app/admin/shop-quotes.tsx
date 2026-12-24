@@ -278,11 +278,12 @@ export function QuoteEditor({
             : undefined,
         dropped:
           "Expired was not saved. Only a sent quote with no Valid until date can be set to Expired.",
-        set: (status) =>
+        set: (status, reason) =>
           setStatus({
             token,
             id,
             status: status as QuoteStatus,
+            reason,
             was: quote.status,
           }),
       }}

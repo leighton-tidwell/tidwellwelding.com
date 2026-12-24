@@ -46,6 +46,8 @@ import { formatDay, formatValidUntil } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
+import { RecordHistory } from "./record-history";
 import {
   countShown,
   Email,
@@ -60,7 +62,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
+import { JobHours } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
@@ -639,6 +641,11 @@ export function JobDetail({
               <ContactChanges rows={page.contactHistory} />
             </section>
           ) : null}
+
+          <RecordHistory
+            token={token}
+            record={{ kind: "job", id: page.job._id }}
+          />
         </div>
       </div>
     </>
@@ -935,13 +942,13 @@ function TakeOffReason({
         <ReasonInput
           id="take-off-reason"
           label="Reason"
-          example="needed at the shop"
           value={reason}
           onChange={(next) => {
             markEdited();
             setReason(next);
           }}
-          reveal={gate.attempt > 0}
+          attempt={gate.attempt}
+          hint={`For example: needed at the shop. ${TIMESHEET_READERS}`}
         />
       ) : null}
       <div className="admin-actions">

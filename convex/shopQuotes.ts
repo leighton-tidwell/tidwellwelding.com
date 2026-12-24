@@ -3,18 +3,25 @@ import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
   canMarkExpired,
   quoteStatusValidator,
+  statusNeedsReason,
   VALID_UNTIL_MESSAGE,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -61,7 +68,7 @@ export const update = mutation({
     was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, existing.jobId);
@@ -98,6 +105,15 @@ export const update = mutation({
         );
       }
       patch.status = "sent";
+      // Nobody is asked why: the date they saved is the reason.
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: "quote.status",
+        recordId: id,
+        before: existing.status,
+        after: patch.status,
+        reason: "A Valid until date was saved",
+      });
     }
     if (args.lineItems !== undefined) {
       patch.lineItems = linesToStore(
@@ -127,20 +143,36 @@ export const setStatus = mutation({
     status: quoteStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
+    /** Needed when statusNeedsReason says so. Tabs from before it was asked
+     * for don't send it, and are refused. */
+    reason: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, status, was }) => {
-    await requireAccess(ctx, token, "financials.write");
+  handler: async (ctx, { token, id, status, was, reason }) => {
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
-    if (quote.status !== status) assertStatusSeen(quote.status, was);
+    if (quote.status === status) return refuseUnusedReason(reason);
+    assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
         "Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.",
       );
     }
+    const why = statusNeedsReason(quote.status, status)
+      ? requireReason(reason, "the status is changing")
+      : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "quote.status",
+      recordId: id,
+      before: quote.status,
+      after: status,
+      reason: why,
+    });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }

@@ -27,7 +27,10 @@ import {
 } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
-import { invoiceStatusValidator } from "./lib/documentStatus";
+import {
+  invoiceStatusValidator,
+  statusNeedsReason,
+} from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import {
@@ -38,6 +41,11 @@ import {
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -117,7 +125,7 @@ export const createFromQuote = mutation({
   args: { token: v.string(), quoteId: v.id("shopQuotes") },
   returns: v.id("invoices"),
   handler: async (ctx, { token, quoteId }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
@@ -151,6 +159,13 @@ export const createFromQuote = mutation({
       await ctx.db.patch(quoteId, {
         status: "accepted",
         updatedAt: Date.now(),
+      });
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: "quote.status",
+        recordId: quoteId,
+        before: quote.status,
+        after: "accepted",
       });
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }
@@ -263,9 +278,11 @@ export const update = mutation({
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
+    /** Needed when the amount paid goes down. */
+    reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.write");
+    const { user } = await requireAccess(ctx, args.token, "financials.write");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
@@ -301,6 +318,7 @@ export const update = mutation({
       customerPo,
       linesWere,
       were: _were,
+      reason,
       ...rest
     } = args;
     // Convex reads undefined as "remove", so only what was sent goes in.
@@ -327,6 +345,13 @@ export const update = mutation({
         "This invoice is paid, so its total can't change. Set its status back to Sent first, or bill the extra work on a new invoice.",
       );
     }
+    const paidWas = existing.paymentsCents;
+    const paid = args.paymentsCents ?? paidWas;
+    const why =
+      paid < paidWas
+        ? requireReason(reason, "the amount paid went down")
+        : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, {
       ...changes,
       ...(customerPo === undefined
@@ -334,6 +359,16 @@ export const update = mutation({
         : { customerPo: optionalText(customerPo) }),
       updatedAt: Date.now(),
     });
+    if (paid !== paidWas) {
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: "invoice.payments",
+        recordId: id,
+        before: paidWas,
+        after: paid,
+        reason: why,
+      });
+    }
   },
 });
 
@@ -344,6 +379,9 @@ export const setStatus = mutation({
     status: invoiceStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(invoiceStatusValidator),
+    /** Needed when statusNeedsReason says so. Tabs from before it was asked
+     * for don't send it, and are refused. */
+    reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "financials.write");
@@ -351,11 +389,15 @@ export const setStatus = mutation({
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
-    if (existing.status === args.status) return;
+    if (existing.status === args.status) return refuseUnusedReason(args.reason);
     assertStatusSeen(existing.status, args.was);
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
     }
+    const why = statusNeedsReason(existing.status, args.status)
+      ? requireReason(args.reason, "the status is changing")
+      : undefined;
+    if (why === undefined) refuseUnusedReason(args.reason, TAKES_NO_REASON);
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
@@ -363,6 +405,7 @@ export const setStatus = mutation({
       recordId: args.id,
       before: existing.status,
       after: args.status,
+      reason: why,
     });
   },
 });
