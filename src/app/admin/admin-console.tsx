@@ -29,6 +29,7 @@ import {
   ResourceList,
   ResourcePage,
 } from "./resources";
+import ShopSettings from "./settings";
 import { AdminShell, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
@@ -198,6 +199,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   slips: { name: "slips" },
   people: { name: "people" },
   time: { name: "time" },
+  settings: { name: "settings" },
   resources: { name: "resources" },
 };
 
@@ -519,6 +521,8 @@ function Screens({
           canMakeInvoice={can("financials.write")}
         />
       )}
+      {view?.name === "settings" && <ShopSettings token={token} />}
+
       {view?.name === "resources" && (
         <ResourceList
           token={token}

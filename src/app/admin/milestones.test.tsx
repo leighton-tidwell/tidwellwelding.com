@@ -110,12 +110,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
+test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
   expect(names()).toEqual(["Deposit", "Finish"]);
   expect(row(1).getByText("$500.00")).toBeInTheDocument();
   expect(card().getByText("Adds up to 100%.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /PDF/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Download PDF" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /invoice/i })).toBeNull();
   expect(screen.getByRole("link", { name: /All proposals/ })).toHaveAttribute(
     "href",

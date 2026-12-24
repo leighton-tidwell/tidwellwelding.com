@@ -12,7 +12,11 @@ import {
   quoteStanding,
   validUntilMessage,
 } from "../../../convex/lib/documentStatus";
-import type { Schedule } from "../../../convex/proposalMath";
+import { type Terms, termsOf } from "../../../convex/lib/proposalTerms";
+import {
+  DEFAULT_DAYS_TO_PAY,
+  type Schedule,
+} from "../../../convex/proposalMath";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
@@ -33,6 +37,7 @@ import {
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useTerms } from "./terms-fields";
 
 const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "draft", label: "Draft" },
@@ -258,7 +263,7 @@ export function QuoteEditor({
     date: {
       id: "quote-valid-until",
       label: "Valid until",
-      hint: `The last day this price holds.${quote.proposal ? "" : " Prints on the quote."} Leave empty for no end date.`,
+      hint: `The last day this price holds. Prints on the ${noun}. Leave empty for no end date.`,
       saved: quote.validUntil,
       check: (day) =>
         dayProblem(day, {
@@ -292,11 +297,18 @@ export function QuoteEditor({
         ...(date === undefined ? {} : { validUntil: date }),
         were: { ...were, validUntil: dateWas },
       }),
+    generate: () => generatePdf({ token, id }),
     onOpenJob,
     onOpenCustomer,
   };
   if (quote.proposal) {
-    return <ProposalEditor form={form} milestones={quote.proposal} />;
+    return (
+      <ProposalEditor
+        form={form}
+        proposal={quote.proposal}
+        defaultDaysToPay={quote.defaultDaysToPay ?? DEFAULT_DAYS_TO_PAY}
+      />
+    );
   }
 
   return (
@@ -316,7 +328,6 @@ export function QuoteEditor({
           </p>
         ) : null
       }
-      generate={() => generatePdf({ token, id })}
       actions={[
         invoice
           ? {
@@ -341,20 +352,25 @@ export function QuoteEditor({
   );
 }
 
-/** The quote form with milestones, which must add up before it can be sent. */
+/** The quote form with milestones, which must add up before it can be sent, and
+ * terms. */
 function ProposalEditor({
   form,
-  milestones,
+  proposal,
+  defaultDaysToPay,
 }: {
   form: ComponentProps<typeof DocumentEditor>;
-  milestones: Schedule;
+  proposal: Schedule & { terms?: Terms };
+  defaultDaysToPay: number;
 }) {
-  const extra = useMilestones(milestones, form.doc.archivedAt !== undefined);
+  const closed = form.doc.archivedAt !== undefined;
+  const milestones = useMilestones(proposal, closed, defaultDaysToPay);
+  const terms = useTerms(termsOf(proposal), closed);
   return (
     <DocumentEditor
       {...form}
       status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
-      extra={extra}
+      extras={[milestones, terms]}
     />
   );
 }

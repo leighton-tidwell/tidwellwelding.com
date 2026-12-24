@@ -21,6 +21,7 @@ import {
   statusNeedsReason,
 } from "../../../convex/lib/documentStatus";
 import { withIds } from "../../../convex/lib/mergeLines";
+import type { TermsEdits } from "../../../convex/lib/proposalTerms";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import type { Schedule } from "../../../convex/proposalMath";
 import {
@@ -99,10 +100,12 @@ export type DocumentPatch = {
   were?: { customerPo?: string; notes?: string; date?: number };
   proposal?: Schedule;
   proposalWas?: Schedule;
+  terms?: TermsEdits;
+  termsWere?: TermsEdits;
 };
 
 /** A part of the form that only one kind of document has, such as the
- * milestones of a proposal. It keeps its own edits, and is saved and dropped
+ * milestones or the terms of a proposal. It keeps its own edits, and is saved and dropped
  * with the rest of the form. */
 export type EditorExtra = {
   /** Whether what was typed comes down to what is saved. */
@@ -114,6 +117,7 @@ export type EditorExtra = {
   /** What to save, and what to do once it is. Null when nothing was changed. */
   changes: () => { patch: DocumentPatch; saved: () => void } | null;
   discard: () => void;
+  /** Its card, with a `key`. */
   render: (form: {
     /** Of the lines on screen, with tax. */
     totalCents: number;
@@ -148,6 +152,7 @@ type Edits = {
   day?: string;
 };
 const NO_EDITS: Edits = {};
+const NO_EXTRAS: EditorExtra[] = [];
 
 type DocumentStatus = QuoteStatus | InvoiceStatus;
 
@@ -172,7 +177,7 @@ export default function DocumentEditor({
   totalLabel,
   save,
   generate,
-  extra,
+  extras = NO_EXTRAS,
   actions = [],
   aside,
   onOpenJob,
@@ -209,10 +214,10 @@ export default function DocumentEditor({
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
-  /** Makes the PDF. Without it there is none to download. */
-  generate?: () => Promise<ArrayBuffer>;
-  /** Shown under the lines. */
-  extra?: EditorExtra;
+  /** Makes the PDF. */
+  generate: () => Promise<ArrayBuffer>;
+  /** Shown under the lines, in this order. */
+  extras?: EditorExtra[];
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: {
     label: string;
@@ -309,7 +314,7 @@ export default function DocumentEditor({
     useUnsavedChanges({
       same:
         matches(typed, doc, savedDay, storedLines, blank) &&
-        (extra?.same ?? true),
+        extras.every((extra) => extra.same),
     });
   // Why the status itself was refused stays: the one picked is still not saved.
   const statusRefused =
@@ -365,7 +370,7 @@ export default function DocumentEditor({
     dates.ready([
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
-      ...(extra?.problems ?? []),
+      ...extras.flatMap((extra) => extra.problems),
     ]);
 
   const stored = {
@@ -393,7 +398,7 @@ export default function DocumentEditor({
   };
 
   const saveForm = useCallback(async () => {
-    const more = extra?.changes();
+    const more = extras.flatMap((extra) => extra.changes() ?? []);
     const patch: DocumentPatch = {
       ...(sameLines(editorLines, storedLines)
         ? {}
@@ -405,7 +410,7 @@ export default function DocumentEditor({
       ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
       ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
       ...(dateChanged ? { date: fromDateInputValue(day) } : {}),
-      ...more?.patch,
+      ...Object.assign({}, ...more.map(({ patch }) => patch)),
     };
     if (Object.keys(patch).length === 0) return;
     patch.were = {
@@ -424,7 +429,7 @@ export default function DocumentEditor({
           (line) => !isBlankLine(line),
         ),
       }));
-      more?.saved();
+      for (const part of more) part.saved();
     });
   }, [
     sendEdits,
@@ -439,7 +444,7 @@ export default function DocumentEditor({
     edits,
     day,
     dateChanged,
-    extra,
+    extras,
   ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
@@ -447,8 +452,8 @@ export default function DocumentEditor({
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
   // While a save runs, a change of what is saved can be this person's.
-  const extraNews = sending || closed ? null : extra?.news;
-  const partNews = [lineNews, extraNews].filter(Boolean).join(" ") || null;
+  const extraNews = sending || closed ? [] : extras.map(({ news }) => news);
+  const partNews = [lineNews, ...extraNews].filter(Boolean).join(" ") || null;
 
   const statusChanged = () => {
     // Another one may have been picked while this one was saved.
@@ -508,7 +513,7 @@ export default function DocumentEditor({
         status={status.mark}
         onDiscard={() => {
           setTyped({});
-          extra?.discard();
+          for (const extra of extras) extra.discard();
           setPicked(null);
           setPickLost(false);
           dropEdits();
@@ -600,12 +605,14 @@ export default function DocumentEditor({
                 />
               </div>
 
-              {extra?.render({
-                totalCents: totals.totalCents,
-                sending,
-                reveal: dates.attempt,
-                markEdited,
-              })}
+              {extras.map((extra) =>
+                extra.render({
+                  totalCents: totals.totalCents,
+                  sending,
+                  reveal: dates.attempt,
+                  markEdited,
+                }),
+              )}
 
               <div className="admin-card">
                 <h2 className="admin-card__title">{wording.notes}</h2>
@@ -743,23 +750,21 @@ export default function DocumentEditor({
 
               <div>
                 <div className="admin-actions admin-actions--stack">
-                  {generate ? (
-                    <DownloadPdfButton
-                      busy={working}
-                      saved={saved}
-                      before={() => {
-                        setError("");
-                        return ready();
-                      }}
-                      generate={async () => {
-                        // Save first so the PDF can never disagree with the screen.
-                        if (!saved && !closed) await saveForm();
-                        return await generate();
-                      }}
-                      filename={`${doc.number}.pdf`}
-                      notes={clashes.join() + (partNews ?? "")}
-                    />
-                  ) : null}
+                  <DownloadPdfButton
+                    busy={working}
+                    saved={saved}
+                    before={() => {
+                      setError("");
+                      return ready();
+                    }}
+                    generate={async () => {
+                      // Save first so the PDF can never disagree with the screen.
+                      if (!saved && !closed) await saveForm();
+                      return await generate();
+                    }}
+                    filename={`${doc.number}.pdf`}
+                    notes={clashes.join() + (partNews ?? "")}
+                  />
                   {closed ? null : (
                     <Button
                       variant="secondary"
@@ -839,7 +844,6 @@ export default function DocumentEditor({
 
             <SendTo
               noun={noun}
-              prints={generate !== undefined}
               sendTo={doc.sendTo}
               personNote={personNote}
               job={job?._id}
@@ -948,7 +952,6 @@ function TotalRow({
  * the document itself, so this is what answers "why does it say that?" */
 function SendTo({
   noun,
-  prints,
   sendTo,
   personNote,
   job,
@@ -957,8 +960,6 @@ function SendTo({
   onOpenCustomer,
 }: {
   noun: string;
-  /** False for one that has no PDF. */
-  prints: boolean;
   sendTo: Recipient;
   personNote: string;
   job?: Id<"jobs">;
@@ -995,8 +996,8 @@ function SendTo({
       </p>
       <p className="admin-note">
         {sendTo.address || reach
-          ? `${prints ? `This prints on the ${noun}. ` : ""}The name and address come from the customer's page. ${personNote}`
-          : `No address, email or phone yet${prints ? `, so the ${noun} prints without them` : ""}. Add them on the customer's page.`}
+          ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
+          : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
       </p>
       {onOpenCustomer ? (
         <ScreenLink
