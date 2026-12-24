@@ -1387,7 +1387,8 @@
 
 .admin-actions + .admin-note,
 .admin-actions + .admin-live:not(:empty),
-.admin-grid-2 + .admin-note {
+.admin-grid-2 + .admin-note,
+.admin-totals + .admin-note {
   margin-top: var(--adm-space-3);
 }
 

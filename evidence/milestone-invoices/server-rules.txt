@@ -1,87 +1,87 @@
 a proposal for $1,000.01 and tax, split 33.33% + 33.33% + 33.34% = 360.80 + 360.80 + 360.91
-  stored status=draft total=1082.51 billed=0.00 paid=0.00 left=1082.51 live=a:- b:- c:-
+  stored status=draft total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=0/0.00 live=a:- b:- c:-
 bill the deposit while it is a draft
   REFUSED: Only an accepted proposal can be billed. Set its status to Accepted first.
-  stored status=draft total=1082.51 billed=0.00 paid=0.00 left=1082.51 live=a:- b:- c:-
+  stored status=draft total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=0/0.00 live=a:- b:- c:-
 accepted: bill it as a whole, as a quote is
   REFUSED: This is a proposal. Bill it one milestone at a time.
-  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 live=a:- b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=0/0.00 live=a:- b:- c:-
 bill the deposit for an amount the screen no longer shows
   REFUSED: The milestones have changed. Check the amount, then try again.
-  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 live=a:- b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=0/0.00 live=a:- b:- c:-
 two people press Invoice this at the same moment
   ok
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
   same invoice for both: true
 change that invoice's line
   REFUSED: This invoice bills a proposal milestone, so its price can't be changed. Bill extra work on a new invoice.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 give that invoice a discount
   REFUSED: This invoice bills a proposal milestone, so its price can't be changed. Bill extra work on a new invoice.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change that invoice's tax rate
   REFUSED: This invoice bills a proposal milestone, so its price can't be changed. Bill extra work on a new invoice.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change that invoice's due date, which is allowed
   ok
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change the proposal's price
-  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change the proposal's milestones
-  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change one box of the proposal's terms
-  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 write own terms on it
-  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 turn own terms off
-  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 change the shop's default terms in Settings, which is allowed
   ok
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
   the billed proposal's terms are as they were: true
 change the proposal's notes, which is allowed
   ok
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 mark the proposal declined
-  REFUSED: Status not changed. A milestone has been billed. Void or archive its invoices before changing the status.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Status not changed. A milestone has an invoice. Void or archive its invoices before changing the status.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 archive the proposal
-  REFUSED: Invoice TSWS-122326-25 bills this proposal. Void or archive the invoice first.
-  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  REFUSED: Invoice TSWS-122326-9 bills this proposal. Void or archive the invoice first.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=1/360.80 live=a:draft b:- c:-
 bill the second milestone
   ok
-  stored status=accepted total=1082.51 billed=721.60 paid=0.00 left=360.91 live=a:draft b:draft c:-
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=2/721.60 live=a:draft b:draft c:-
 bill the third
   ok
-  stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=3/1082.51 live=a:draft b:draft c:draft
   the three invoices: total 360.80 + 360.80 + 360.91 = 1082.51, proposal 1082.51
                       tax   27.50 + 27.49 + 27.51 = 82.50, proposal 82.50
 void the first invoice
   ok
-  stored status=accepted total=1082.51 billed=721.71 paid=0.00 left=360.80 live=a:- b:draft c:draft
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=2/721.71 live=a:- b:draft c:draft
 bill the deposit again
   ok
-  stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=3/1082.51 live=a:draft b:draft c:draft
 un-void the first invoice
-  REFUSED: Invoice TSWS-122326-28 already bills the same milestone. Void or archive it first.
-  stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
+  REFUSED: Invoice TSWS-122326-12 already bills the same milestone. Void or archive it first.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=3/1082.51 live=a:draft b:draft c:draft
 archive the second deposit invoice
   ok
-  stored status=accepted total=1082.51 billed=721.71 paid=0.00 left=360.80 live=a:- b:draft c:draft
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=2/721.71 live=a:- b:draft c:draft
 un-void the first invoice now that the milestone is free
   ok
-  stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=3/1082.51 live=a:draft b:draft c:draft
 restore the second deposit invoice
-  REFUSED: Invoice TSWS-122326-25 already bills the same milestone. Void or archive it first.
-  stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
+  REFUSED: Invoice TSWS-122326-9 already bills the same milestone. Void or archive it first.
+  stored status=accepted total=1082.51 billed=0.00 paid=0.00 left=1082.51 drafts=3/1082.51 live=a:draft b:draft c:draft
 every invoice void: change the price
   ok
-  stored status=accepted total=2165.00 billed=0.00 paid=0.00 left=2165.00 live=a:- b:- c:-
+  stored status=accepted total=2165.00 billed=0.00 paid=0.00 left=2165.00 drafts=0/0.00 live=a:- b:- c:-
 un-void an invoice from the old price
   REFUSED: The proposal has changed since this invoice was made. Bill the milestone again.
-  stored status=accepted total=2165.00 billed=0.00 paid=0.00 left=2165.00 live=a:- b:- c:-
+  stored status=accepted total=2165.00 billed=0.00 paid=0.00 left=2165.00 drafts=0/0.00 live=a:- b:- c:-
