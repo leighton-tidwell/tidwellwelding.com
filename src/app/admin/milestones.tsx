@@ -6,7 +6,6 @@ import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
-  DEFAULT_DAYS_TO_PAY,
   formatPercent,
   MILESTONE_MAX,
   maxShare,
@@ -146,6 +145,8 @@ export function useMilestones(
   saved: Schedule,
   archived: boolean,
   billing: MilestoneBilling | null,
+  /** For the milestones that are added. */
+  defaultDaysToPay: number,
 ): EditorExtra {
   const locked = billing?.locked ?? false;
   const [typed, setTyped] = useState<Typed>();
@@ -177,8 +178,10 @@ export function useMilestones(
     discard: () => setTyped(undefined),
     render: ({ totalCents, sending, reveal, markEdited, step }) => (
       <MilestonesCard
+        key="milestones"
         billing={billing}
         step={step}
+        defaultDaysToPay={defaultDaysToPay}
         form={form}
         savedForm={savedForm}
         totalCents={totalCents}
@@ -212,6 +215,7 @@ type Change<T> = (change: (now: T) => T) => void;
 function MilestonesCard({
   billing,
   step,
+  defaultDaysToPay,
   form,
   savedForm,
   totalCents,
@@ -223,6 +227,7 @@ function MilestonesCard({
 }: {
   billing: MilestoneBilling | null;
   step: StepOf;
+  defaultDaysToPay: number;
   form: Form;
   savedForm: Form;
   totalCents: number;
@@ -301,6 +306,7 @@ function MilestonesCard({
         key={splitBy}
         billing={billing}
         step={step}
+        defaultDaysToPay={defaultDaysToPay}
         splitBy={splitBy}
         rows={rows}
         saved={savedForm.rows}
@@ -345,6 +351,7 @@ function MilestonesCard({
 function MilestoneRows({
   billing,
   step,
+  defaultDaysToPay,
   splitBy,
   rows,
   saved,
@@ -355,6 +362,7 @@ function MilestoneRows({
 }: {
   billing: MilestoneBilling | null;
   step: StepOf;
+  defaultDaysToPay: number;
   splitBy: SplitBy;
   rows: Row[];
   saved: Row[];
@@ -537,7 +545,7 @@ function MilestoneRows({
                   name: "",
                   share: "",
                   due: "",
-                  daysToPay: String(DEFAULT_DAYS_TO_PAY),
+                  daysToPay: String(defaultDaysToPay),
                 },
               ]);
             }}

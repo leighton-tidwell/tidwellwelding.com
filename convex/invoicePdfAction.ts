@@ -7,8 +7,9 @@ import { LOGO_BYTES } from "./invoiceLogo";
 import { renderInvoicePdf } from "./invoicePdf";
 
 /**
- * Builds a quote or invoice PDF and hands the file straight back. Nothing is
- * stored, so a PDF made here has no link that works without signing in. Actions cannot touch the database, so the read lives in
+ * Builds a quote, proposal or invoice PDF and hands the file straight back.
+ * Nothing is stored, so a PDF made here has no link that works without signing
+ * in. Actions cannot touch the database, so the read lives in
  * invoicePdfData.ts. requireAccess runs inside that read, so an
  * unauthenticated caller is rejected before any rendering work happens.
  *
@@ -31,6 +32,7 @@ export const generate = action({
   },
 });
 
+/** A proposal too: it is a quote with milestones. */
 export const generateQuote = action({
   args: { token: v.string(), id: v.id("shopQuotes") },
   returns: v.bytes(),

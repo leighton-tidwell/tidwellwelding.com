@@ -68,7 +68,7 @@ The structure:
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
   invoice"; an invoice has a due date and "Make packing slip", unless it bills a milestone; a proposal is a
-  quote with milestones and no PDF yet. The date boxes
+  quote with milestones and terms. The date boxes
   say in their hint that the date prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
@@ -127,7 +127,7 @@ The structure:
   a photo was taken. A captions file has to start with `WEBVTT`; only the
   browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer and contact forms, a status picked but not updated, the time
+  customer, contact and settings forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
   for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
@@ -259,8 +259,8 @@ The structure:
   was when removed. The empty line of a document with no lines is only on the
   screen. It is stored only once it has a description, or on a packing slip a
   part number or a description.
-- **Milestones** (`milestones.tsx`). A proposal's part of the form, given to the
-  editor as `extra`, so it is saved, checked and dropped with the lines. Each
+- **Milestones** (`milestones.tsx`). A part of a proposal's form, given to the
+  editor in `extras`, so it is saved, checked and dropped with the lines. Each
   milestone has a name, a share of the total with tax, when it is due in the
   shop's own words, and days to pay. The price is split by percent or in dollars,
   and switching works the shares out again. Under them the page says whether they
@@ -273,9 +273,16 @@ The structure:
   has "Invoice this", which saves the form first and opens the new invoice; a
   billed row shows the invoice's status and links to it. A Billing card gives what
   is billed, paid and left to bill. While a milestone is billed, the editor's
-  `priceLocked` shows the lines and milestones as text and says why; the rest of
+  `priceLocked` shows the lines, milestones and terms as text and says why; the rest of
   the form still saves. A price typed before somebody else billed one is dropped,
   and the page says so. An invoice for a milestone is locked the same way.
+- **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
+  swaps the six boxes for one, and the boxes keep their text for when it is
+  turned off. Characters the PDF can't print are not taken. Each box is its own
+  change: only one that two people changed is refused once.
+- **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
+  and days to pay that new proposals start with, in the same boxes. A proposal
+  that exists already does not change.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

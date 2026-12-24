@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import { extractText } from "./pdfText";
@@ -146,9 +146,11 @@ describe("a proposal", () => {
       t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
     ).rejects.toThrow("Bill it one milestone at a time.");
     expect((await get()).status).toBe("draft");
-    await expect(
-      t.action(api.invoicePdfAction.generateQuote, { token, id }),
-    ).rejects.toThrow("Proposals can't be printed yet.");
+    const { input } = await t.query(internal.invoicePdfData.loadQuote, {
+      token,
+      id,
+    });
+    expect(input).toMatchObject({ kind: "proposal", proposal: HALVES });
   });
 
   test("only the money roles can read or write one", async () => {
@@ -309,11 +311,11 @@ describe("saving milestones", () => {
     await expect(
       save({ proposal: DOLLARS, proposalWas: HALVES }),
     ).rejects.toThrow("Someone else has just changed the milestones.");
-    expect((await get()).proposal).toEqual(theirs);
+    expect((await get()).proposal).toMatchObject(theirs);
     // The same change twice is no clash, and one that was seen goes through.
     await save({ proposal: theirs, proposalWas: HALVES });
     await save({ proposal: DOLLARS, proposalWas: theirs });
-    expect((await get()).proposal).toEqual(DOLLARS);
+    expect((await get()).proposal).toMatchObject(DOLLARS);
   });
 
   test("never makes a proposal of a quote", async () => {
@@ -666,8 +668,11 @@ describe("an invoice for a milestone", () => {
 });
 
 describe("a proposal with a billed milestone", () => {
-  test("keeps its price, milestones and status until no invoice bills it", async () => {
-    const { save, set, get, bill, setInvoice, archive } = await accepted();
+  test("keeps its price, milestones, terms and status until no invoice bills it", async () => {
+    const { t, token, save, set, get, bill, setInvoice, archive } =
+      await accepted();
+    await save({ terms: { own: "Our way." } });
+    const { proposal } = await get();
     const one = await bill("a");
     const other = await bill("b");
     const changes = [
@@ -677,6 +682,10 @@ describe("a proposal with a billed milestone", () => {
       { proposal: DOLLARS },
       // Nothing new, but still the locked boxes.
       { proposal: UNEVEN },
+      { terms: { suspend: "Work never stops." } },
+      { terms: { own: "Their way." }, termsWere: { own: "Our way." } },
+      // Turns the shop's own terms off.
+      { terms: { own: null } },
     ];
     const locked = async () => {
       for (const change of changes) {
@@ -693,17 +702,24 @@ describe("a proposal with a billed milestone", () => {
     await locked();
     // The rest is still the shop's to change.
     await save({ notes: "Gate code 1234", customerPo: "PO 7" });
+    await t.mutation(api.settings.setProposalDefaults, {
+      token,
+      terms: { own: "New defaults." },
+      daysToPay: 45,
+    });
     expect(await get()).toMatchObject({
       status: "accepted",
       notes: "Gate code 1234",
       customerPo: "PO 7",
       totals: { totalCents: 541_250 },
+      proposal,
     });
 
     await setInvoice(one, VOID);
     await locked();
     await archive({ kind: "invoice", id: other }, true);
-    await save({ proposal: DOLLARS });
+    await save({ proposal: DOLLARS, terms: { own: null } });
+    expect((await get()).proposal?.terms?.own).toBeUndefined();
     await set("declined", "Changed our minds");
   });
 });

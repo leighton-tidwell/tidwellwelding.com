@@ -13,7 +13,11 @@ import {
   quoteStanding,
   validUntilMessage,
 } from "../../../convex/lib/documentStatus";
-import type { Schedule } from "../../../convex/proposalMath";
+import { type Terms, termsOf } from "../../../convex/lib/proposalTerms";
+import {
+  DEFAULT_DAYS_TO_PAY,
+  type Schedule,
+} from "../../../convex/proposalMath";
 import DocumentEditor, { TotalRow } from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
@@ -34,6 +38,7 @@ import {
   StatStrip,
   StatusMark,
 } from "./shell";
+import { useTerms } from "./terms-fields";
 
 const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "draft", label: "Draft" },
@@ -260,7 +265,7 @@ export function QuoteEditor({
     date: {
       id: "quote-valid-until",
       label: "Valid until",
-      hint: `The last day this price holds.${quote.proposal ? "" : " Prints on the quote."} Leave empty for no end date.`,
+      hint: `The last day this price holds. Prints on the ${noun}. Leave empty for no end date.`,
       saved: quote.validUntil,
       check: (day) =>
         dayProblem(day, {
@@ -294,6 +299,7 @@ export function QuoteEditor({
         ...(date === undefined ? {} : { validUntil: date }),
         were: { ...were, validUntil: dateWas },
       }),
+    generate: () => generatePdf({ token, id }),
     onOpenJob,
     onOpenCustomer,
   };
@@ -302,7 +308,8 @@ export function QuoteEditor({
     return (
       <ProposalEditor
         form={form}
-        milestones={proposal}
+        proposal={proposal}
+        defaultDaysToPay={quote.defaultDaysToPay ?? DEFAULT_DAYS_TO_PAY}
         billing={
           billing && quote.status === "accepted"
             ? {
@@ -345,7 +352,6 @@ export function QuoteEditor({
           </p>
         ) : null
       }
-      generate={() => generatePdf({ token, id })}
       actions={[
         invoice
           ? {
@@ -372,38 +378,44 @@ export function QuoteEditor({
 
 type Billed = { billedCents: number; paidCents: number; leftCents: number };
 
-/** The quote form with milestones, which must add up before it can be sent, and
- * are billed one by one once it is accepted. */
+/** The quote form with terms, and milestones, which must add up before it can be
+ * sent and are billed one by one once it is accepted. */
 function ProposalEditor({
   form,
-  milestones,
+  proposal,
   billing,
+  defaultDaysToPay,
 }: {
   form: ComponentProps<typeof DocumentEditor>;
-  milestones: Schedule;
+  proposal: Schedule & { terms?: Terms };
   billing: (MilestoneBilling & Billed) | null;
+  defaultDaysToPay: number;
 }) {
-  const extra = useMilestones(
-    milestones,
-    form.doc.archivedAt !== undefined,
+  const archived = form.doc.archivedAt !== undefined;
+  const locked = billing?.locked ?? false;
+  const milestones = useMilestones(
+    proposal,
+    archived,
     billing,
+    defaultDaysToPay,
   );
+  const terms = useTerms(termsOf(proposal), archived || locked);
   return (
     <DocumentEditor
       {...form}
       status={{
         ...form.status,
         saveFirst: ["sent", "accepted"],
-        hint: billing?.locked
+        hint: locked
           ? "To change the status, void or archive its invoices first."
           : undefined,
       }}
       priceLocked={
-        billing?.locked
+        locked
           ? "A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them."
           : undefined
       }
-      extra={extra}
+      extras={[milestones, terms]}
       aside={billing ? <BillingCard {...billing} /> : null}
     />
   );

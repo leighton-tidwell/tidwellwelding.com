@@ -133,12 +133,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
+test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
   expect(names()).toEqual(["Deposit", "Finish"]);
   expect(row(1).getByText("$500.00")).toBeInTheDocument();
   expect(card().getByText("Adds up to 100%.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /PDF/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Download PDF" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /invoice/i })).toBeNull();
   expect(screen.getByRole("link", { name: /All proposals/ })).toHaveAttribute(
     "href",
@@ -394,6 +396,10 @@ test("a billed milestone links its invoice, and the price is locked while the re
   expect(row(2).getByRole("button")).toBeEnabled();
   expect(card().queryByRole("textbox")).toBeNull();
   expect(card().queryByRole("combobox")).toBeNull();
+  const terms = within(screen.getByRole("region", { name: "Terms" }));
+  expect(terms.getByText(/Work is billed by/)).toBeVisible();
+  expect(terms.queryByRole("textbox")).toBeNull();
+  expect(terms.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Rate" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add line" })).toBeNull();
   expect(screen.getByText(/milestones and terms are locked/)).toBeVisible();
@@ -439,4 +445,20 @@ test("an archived proposal shows what was billed and bills nothing more", () => 
   expect(row(1).getByRole("link", { name: "TSWS-a" })).toBeInTheDocument();
   expect(card().queryByRole("button")).toBeNull();
   expect(screen.queryByText(/are locked/)).toBeNull();
+});
+
+test("terms typed while somebody else bills it go, and do not come back", () => {
+  const { rerender } = open(HALVES, accepted());
+  const late = () => screen.getByLabelText<HTMLTextAreaElement>("Late payment");
+  const saved = late().value;
+  type(late(), "Mine.");
+  h.quote = proposal(HALVES, accepted({ a: { status: "draft" } }));
+  rerender(editor());
+  expect(screen.getByText(/had typed there was not saved/)).toBeInTheDocument();
+  expect(screen.getByText(saved)).toBeInTheDocument();
+  expect(hasUnsaved()).toBe(false);
+
+  h.quote = proposal(HALVES, accepted());
+  rerender(editor());
+  expect(late()).toHaveValue(saved);
 });

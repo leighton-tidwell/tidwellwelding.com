@@ -6,6 +6,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
+import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
@@ -142,12 +143,16 @@ export default defineSchema({
     refreshRequestedAt: v.optional(v.number()),
   }).index("by_createdAt", ["createdAt"]),
 
-  // Operator-editable shop settings (labor rate today, more later). Lives in
-  // the database, never in code, so the admin console can edit it without a
-  // deploy. Values are confidential and never leave the server.
+  // Operator-editable shop settings, one row for each key. Lives in the
+  // database, never in code, so the admin console can edit it without a
+  // deploy. The labor rate is confidential: only settings.shop reads it.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),
+    /** What a new proposal starts with. */
+    proposalDefaults: v.optional(
+      v.object({ terms: termsValidator, daysToPay: v.number() }),
+    ),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 

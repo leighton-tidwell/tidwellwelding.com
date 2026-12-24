@@ -29,6 +29,7 @@ describe("a link to a screen", () => {
       id: "eli" as Id<"adminUsers">,
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
+    { name: "settings" },
     {
       name: "resources",
       q: "clock in & out",
