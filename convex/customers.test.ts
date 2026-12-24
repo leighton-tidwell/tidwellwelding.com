@@ -399,6 +399,12 @@ describe("who may see a customer", () => {
       ],
     });
 
+    await t.mutation(api.invoices.setStatus, {
+      token: owner.token,
+      id: invoiceId,
+      status: "sent",
+    });
+
     const page = await t.query(api.customers.get, { token, id });
     expect(page?.contacts).toHaveLength(1);
     expect(page).toMatchObject({
@@ -440,11 +446,11 @@ describe("who may see a customer", () => {
     }
   });
 
-  test("a voided invoice is neither listed nor counted as billed", async () => {
+  test("a voided invoice is neither listed nor counted as billed, and a draft is only listed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
-    for (const status of ["sent", "void"] as const) {
+    for (const status of ["sent", "void", "draft"] as const) {
       const invoiceId = await t.mutation(api.invoices.create, {
         token,
         for: { customerId: id },
@@ -470,7 +476,10 @@ describe("who may see a customer", () => {
       });
     }
     const page = await t.query(api.customers.get, { token, id });
-    expect(page?.invoices).toHaveLength(1);
+    expect(page?.invoices?.map(({ status }) => status).sort()).toEqual([
+      "draft",
+      "sent",
+    ]);
     expect(page?.billedCents).toBe(100000);
   });
 });

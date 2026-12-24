@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { addDays, dayOf, dayToInstant } from "./dates";
+import { addDays, dayOf, daysBetween, dayToInstant } from "./dates";
 
 /**
  * Where a quote or an invoice stands. Pure, so the console imports it for
@@ -45,6 +45,37 @@ export function invoiceStanding(
     ? "overdue"
     : invoice.status;
 }
+
+/** How a bill that is still owed is doing, in the words the console says it. */
+export const INVOICE_AGES = {
+  not_due: "Not due yet",
+  late_30: "1 to 30 days late",
+  late_60: "31 to 60 days late",
+  late_61: "61 or more days late",
+} as const;
+export type InvoiceAge = keyof typeof INVOICE_AGES;
+
+/** Which of those a sent invoice is in, by the same rule that calls it
+ * overdue. Null for one that is not owed. */
+export function invoiceAge(
+  invoice: Parameters<typeof invoiceStanding>[0],
+  now: number,
+): InvoiceAge | null {
+  if (invoice.status !== "sent") return null;
+  if (
+    invoice.dueAt === undefined ||
+    invoiceStanding(invoice, now) !== "overdue"
+  ) {
+    return "not_due";
+  }
+  const daysLate = daysBetween(dayOf(invoice.dueAt), dayOf(now));
+  if (daysLate <= 30) return "late_30";
+  return daysLate <= 60 ? "late_60" : "late_61";
+}
+
+/** Whether it has gone to the customer and stands. */
+export const isBilled = (status: InvoiceStatus): boolean =>
+  status === "sent" || status === "paid";
 
 /** How long a quote's price holds when nobody picks a date. */
 export const QUOTE_VALID_DAYS = 7;

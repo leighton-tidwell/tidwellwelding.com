@@ -138,6 +138,32 @@ export type WeekTotals = {
   overtimeMinutes: number;
 };
 
+/** The whole minutes of one stretch, counting an open one up to now. */
+export const entryMinutes = (
+  entry: Pick<EntrySpan, "startedAt" | "endedAt">,
+  now: number,
+): number => Math.round(((entry.endedAt ?? now) - entry.startedAt) / MINUTE);
+
+/** Minutes worked on each day of a workweek, Monday first. Each day is what it
+ * adds to the running total, so the seven add up to `workedMinutes`. */
+export function dayMinutes(
+  entries: readonly EntrySpan[],
+  weekStart: number,
+  now: number,
+): number[] {
+  const monday = shopWallTime(weekStart);
+  const midnight = (day: number) =>
+    shopInstant(monday.year, monday.month, monday.day + day);
+  const upTo = (day: number) => {
+    let ms = 0;
+    for (const e of entries) {
+      if (e.kind !== "break") ms += msWithin(e, weekStart, midnight(day), now);
+    }
+    return Math.round(ms / MINUTE);
+  };
+  return Array.from({ length: 7 }, (_, day) => upTo(day + 1) - upTo(day));
+}
+
 /** Totals for the workweek starting at `weekStart`, split at its edges. */
 export function weekTotals(
   entries: readonly EntrySpan[],

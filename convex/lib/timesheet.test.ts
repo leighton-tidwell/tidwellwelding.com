@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   csvField,
+  dayMinutes,
   isLongOpenShift,
   nextWeekStart,
   payrollCsv,
@@ -226,5 +227,50 @@ describe("shop wall time", () => {
     expect(shopInstant(2026, 7, 15, 16, 45)).toBe(
       central("2026-07-15T16:45:00", 5),
     );
+  });
+});
+
+describe("dayMinutes", () => {
+  const monday = central("2026-12-14T00:00:00", 6);
+  const work = (startedAt: number, endedAt?: number) => ({
+    kind: "shop" as const,
+    startedAt,
+    endedAt,
+  });
+
+  test("splits a stretch at midnight, leaves breaks out and counts an open one", () => {
+    const now = monday + 50 * HOUR;
+    const entries = [
+      work(monday + 22 * HOUR, monday + 27 * HOUR),
+      {
+        ...work(monday + 27 * HOUR, monday + 28 * HOUR),
+        kind: "break" as const,
+      },
+      work(monday + 49 * HOUR),
+    ];
+    expect(dayMinutes(entries, monday, now)).toEqual([
+      120, 180, 60, 0, 0, 0, 0,
+    ]);
+  });
+
+  test("adds up to the week's own total, seconds and all", () => {
+    const entries = Array.from({ length: 7 }, (_, day) =>
+      work(monday + day * 24 * HOUR, monday + day * 24 * HOUR + HOUR + 29_000),
+    );
+    const now = monday + 7 * 24 * HOUR;
+    const days = dayMinutes(entries, monday, now);
+    expect(days.reduce((a, b) => a + b, 0)).toBe(
+      weekTotals(entries, monday, now).workedMinutes,
+    );
+    expect(days.reduce((a, b) => a + b, 0)).toBe(423);
+  });
+
+  test("the day the clocks go forward is an hour short", () => {
+    // Sunday, March 14, 2027.
+    const week = central("2027-03-08T00:00:00", 6);
+    const next = central("2027-03-15T00:00:00", 5);
+    expect(dayMinutes([work(week, next)], week, next)).toEqual([
+      1440, 1440, 1440, 1440, 1440, 1440, 1380,
+    ]);
   });
 });

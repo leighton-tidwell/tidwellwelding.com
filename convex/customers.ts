@@ -19,6 +19,7 @@ import {
   requireText,
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
+import { isBilled } from "./lib/documentStatus";
 import { amountsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
 
@@ -93,7 +94,8 @@ async function moneyFor(
     .collect()) {
     if (!isLive(invoice)) continue;
     const amounts = amountsFor(access, invoice);
-    if (amounts) billedCents += amounts.totalCents;
+    // A draft has not been billed yet.
+    if (amounts && isBilled(invoice.status)) billedCents += amounts.totalCents;
     invoices.push({
       _id: invoice._id,
       number: invoice.number,

@@ -177,6 +177,10 @@ export function addDays(day: string, days: number): string {
   return `${moved.getUTCFullYear()}-${two(moved.getUTCMonth() + 1)}-${two(moved.getUTCDate())}`;
 }
 
+/** How many days after `from` the day `to` is. Both are "YYYY-MM-DD". */
+export const daysBetween = (from: string, to: string): number =>
+  (Date.parse(to) - Date.parse(from)) / (24 * 60 * 60 * 1000);
+
 export type DayRule = {
   /** An empty box is a problem. Without this, empty means "no date". */
   required?: boolean;

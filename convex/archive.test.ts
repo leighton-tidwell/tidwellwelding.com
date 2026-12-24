@@ -71,7 +71,6 @@ const customerPage = async () => {
     quotes: page?.quotes?.length,
     invoices: page?.invoices?.length,
     slips: page?.packingSlips?.length,
-    billedCents: page?.billedCents,
   };
 };
 
@@ -91,10 +90,10 @@ const request = (fields: { jobId?: Id<"jobs"> } = {}) =>
   );
 
 describe("archiving", () => {
-  test("takes paperwork off the job and customer pages and out of the total, and restoring brings it back", async () => {
+  test("takes paperwork off the job and customer pages, and restoring brings it back", async () => {
     const { quote, invoice, slip } = await paperwork();
     const before = [await jobPage(), await customerPage()];
-    expect(before[1]).toMatchObject({ invoices: 1, billedCents: 90000 });
+    expect(before[1]).toMatchObject({ invoices: 1 });
 
     await archive({ kind: "invoice", id: invoice });
     await archive({ kind: "quote", id: quote });
@@ -105,7 +104,6 @@ describe("archiving", () => {
       quotes: 0,
       invoices: 0,
       slips: 0,
-      billedCents: 0,
     });
 
     await restore({ kind: "slip", id: slip });

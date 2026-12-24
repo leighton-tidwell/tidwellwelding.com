@@ -376,6 +376,7 @@ export default defineSchema({
   })
     .index("by_number", ["number"])
     .index("by_customer", ["customerId", "createdAt"])
+    .index("by_status", ["status"])
     .index("by_manager", ["managerId"])
     .index("by_createdAt", ["createdAt"]),
 
@@ -422,6 +423,7 @@ export default defineSchema({
     .index("by_customer", ["customerId", "createdAt"])
     .index("by_request", ["requestId"])
     .index("by_pdf", ["pdfStorageId"])
+    .index("by_issuedAt", ["issuedAt"])
     .index("by_createdAt", ["createdAt"]),
 
   // A bill. Same money rules as a quote.
@@ -464,6 +466,7 @@ export default defineSchema({
     .index("by_shop_quote", ["shopQuoteId"])
     .index("by_job", ["jobId"])
     .index("by_pdf", ["pdfStorageId"])
+    .index("by_issuedAt", ["issuedAt"])
     .index("by_createdAt", ["createdAt"]),
 
   // Goes in the box with a delivery: what shipped, no prices.

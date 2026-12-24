@@ -28,6 +28,8 @@ import {
 import { MAX_REASON_CHARS, saysWhy } from "./lib/reason";
 import {
   payrollCsv as buildPayrollCsv,
+  dayMinutes,
+  entryMinutes,
   isLongOpenShift,
   nextWeekStart,
   rateOn,
@@ -710,6 +712,7 @@ export const team = query({
               : ("working" as const),
         longOpenShift: shift ? isLongOpenShift(shift, now) : false,
         totals: weekTotals(entries, weekStart, now),
+        days: dayMinutes(entries, weekStart, now),
         approval: approval?.status ?? null,
       });
     }
@@ -746,7 +749,7 @@ export const jobHours = query({
         _id: e._id,
         startedAt: e.startedAt,
         endedAt: e.endedAt ?? null,
-        minutes: Math.round(((e.endedAt ?? now) - e.startedAt) / 60_000),
+        minutes: entryMinutes(e, now),
       }));
       people.push({
         userId,
