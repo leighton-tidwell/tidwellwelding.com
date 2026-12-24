@@ -1162,6 +1162,68 @@ test.describe("jobs", () => {
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
+
+  test("a proposal is sent once its milestones add up, and wins the job", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Harbor"), "Dock rail");
+    await page.getByRole("button", { name: "New proposal" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-P-\d{6}/,
+      { timeout: 15_000 },
+    );
+    await expect(page.getByLabel("Valid until")).toHaveValue("");
+    await priceLineOne(page);
+
+    // Two milestones, the second added and moved up with the keyboard alone.
+    const milestone = (n: number) =>
+      page.getByRole("group", { name: `Milestone ${n}`, exact: true });
+    const add = page.getByRole("button", { name: "Add milestone" });
+    await add.click();
+    await milestone(1).getByLabel("Name").fill("Final");
+    await milestone(1).getByLabel("Share (%)").fill("60");
+    await milestone(1).getByLabel("When it is due").fill("When it is done");
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await milestone(2).getByLabel("Name").fill("Deposit");
+    await milestone(2).getByLabel("Share (%)").fill("33.33");
+    await milestone(2).getByLabel("When it is due").fill("On acceptance");
+    await page.getByRole("button", { name: "Move milestone 2 up" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(milestone(1).getByLabel("Name")).toHaveValue("Deposit");
+    await expect(milestone(1).getByText("$324.72")).toBeVisible();
+
+    // A draft saves as it is, but the customer does not get it like that.
+    await saveChanges(page);
+    const status = page.getByLabel("Status", { exact: true });
+    const updateStatus = page.getByRole("button", { name: "Update status" });
+    const wrong = "Milestones add up to 93.33%. They must add up to 100%.";
+    await status.selectOption("sent");
+    await updateStatus.click();
+    await expect(formAlert(page).filter({ hasText: wrong })).toBeVisible();
+
+    // Put right, it saves and is sent in one press.
+    await milestone(2).getByLabel("Share (%)").fill("66.67");
+    await expect(milestone(2).getByText("$649.53")).toBeVisible();
+    await updateStatus.click();
+    await expect(page.getByText("Status is now Sent.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await status.selectOption("accepted");
+    await updateStatus.click();
+    await expect(page.getByText("Status is now Accepted.")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.reload();
+    await expect(milestone(2).getByLabel("Share (%)")).toHaveValue("66.67", {
+      timeout: 20_000,
+    });
+    await page.getByRole("link", { name: "Dock rail" }).click();
+    await expect(page.getByLabel("Status", { exact: true })).toHaveValue("won");
+  });
 });
 
 test.describe("resources", () => {
@@ -1509,6 +1571,31 @@ test.describe("on a phone", () => {
     await expect(page.getByLabel("Due date")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(".admin-sticky-total")).toContainText("$974.25");
     await fitsAcross();
+  });
+
+  test("a proposal's milestones fit the narrowest phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(page);
+    await openSection(page, "Jobs");
+    await startCompanyJob(page, uniqueName("Truck"), "Pipe fence");
+    await page.getByRole("button", { name: "New proposal" }).click();
+    const add = page.getByRole("button", { name: "Add milestone" });
+    await add.click({ timeout: 15_000 });
+    await add.click();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const second = page.getByRole("group", { name: "Milestone 2" });
+    for (const name of ["Move milestone 2 up", "Remove milestone 2"]) {
+      const box = await second.getByRole("button", { name }).boundingBox();
+      expect(box?.height, name).toBeGreaterThanOrEqual(44);
+      expect(box?.width, name).toBeGreaterThanOrEqual(44);
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
   });
 
   test("touch targets are big enough to hit", async ({ page }) => {

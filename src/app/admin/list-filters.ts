@@ -72,28 +72,14 @@ const NAME = { value: "name", label: "Name, A to Z" } as const;
 const choices = (labels: Record<string, string>): Choice[] =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 
-const QUOTES = {
-  one: "quote",
-  many: "quotes",
-  finds: "Number, customer, job or PO",
-  statuses: choices({
-    draft: "Draft",
-    sent: "Sent",
-    expired: "Expired",
-    accepted: "Accepted",
-    declined: "Declined",
-  }),
-  byCustomer: true,
-  date: "Quote date",
-  sorts: [
-    NEWEST,
-    OLDEST,
-    { value: "due", label: "Runs out soonest" },
-    HIGHEST,
-    LOWEST,
-  ],
-  archive: "quote",
-} as const satisfies ListConfig;
+/** A proposal is a quote for a big job, so it stands the same ways. */
+const QUOTE_STATUSES = choices({
+  draft: "Draft",
+  sent: "Sent",
+  accepted: "Accepted",
+  declined: "Declined",
+  expired: "Expired",
+});
 
 export const LISTS = {
   jobs: {
@@ -120,12 +106,36 @@ export const LISTS = {
     sorts: [NEWEST, OLDEST],
     archive: "request",
   },
-  quotes: QUOTES,
+  quotes: {
+    one: "quote",
+    many: "quotes",
+    finds: "Number, customer, job or PO",
+    statuses: QUOTE_STATUSES,
+    byCustomer: true,
+    date: "Quote date",
+    sorts: [
+      NEWEST,
+      OLDEST,
+      { value: "due", label: "Runs out soonest" },
+      HIGHEST,
+      LOWEST,
+    ],
+    archive: "quote",
+  },
   proposals: {
-    ...QUOTES,
     one: "proposal",
     many: "proposals",
+    finds: "Number, customer or job",
+    statuses: QUOTE_STATUSES,
+    byCustomer: true,
     date: "Proposal date",
+    sorts: [
+      NEWEST,
+      OLDEST,
+      { value: "highest", label: "Largest total" },
+      { value: "due", label: "Expires soonest" },
+    ],
+    archive: "quote",
   },
   invoices: {
     one: "invoice",

@@ -59,7 +59,8 @@ The structure:
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip". The date boxes
+  invoice"; an invoice has a due date and "Make packing slip"; a proposal is a
+  quote with milestones and no PDF yet. The date boxes
   say in their hint that the date prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
@@ -239,6 +240,17 @@ The structure:
   was when removed. The empty line of a document with no lines is only on the
   screen. It is stored only once it has a description, or on a packing slip a
   part number or a description.
+- **Milestones** (`milestones.tsx`). A proposal's part of the form, given to the
+  editor as `extra`, so it is saved, checked and dropped with the lines. Each
+  milestone has a name, a share of the total with tax, when it is due in the
+  shop's own words, and days to pay. The price is split by percent or in dollars,
+  and switching works the shares out again. Under them the page says whether they
+  come to the price, and what to add or take off. A draft saves without that; Sent and
+  Accepted save what is typed first, and are refused until it is right. Move
+  up and Move down keep the focus on the button. Removing one has the same undo
+  as a line. Unlike lines, milestones are compared as a whole: when two people
+  change them, the second save is refused once and then replaces the other's,
+  because half of each would not add up.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
