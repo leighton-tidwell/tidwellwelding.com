@@ -253,7 +253,7 @@ function Dates({
   const [last, setLast] = useState<End>("from");
   const [was, setWas] = useState({ from, to });
   /** The days the list goes back to when one is refused: those on the way into
-   * the box, or the last whole date typed in it since. */
+   * the box, or the last ones noted since (see `type`). */
   const entered = useRef({ from, to });
   // Taken off since, with its chip.
   if (was.from !== from || was.to !== to) {
@@ -273,9 +273,10 @@ function Dates({
         : entered.current[one];
     const range = { from: usable("from"), to: usable("to") };
     const next = isBackwards(range) ? entered.current : range;
-    // The year is typed last, a digit at a time, so a day is whole when only its
-    // year was unfinished. After a day that does not exist, the box holds no
-    // year, and the next month or day typed is not a whole day yet.
+    // A day is noted when its year differs from the one the box held a key
+    // before. A box with no day, or one that does not exist, has no year, so
+    // the next value is not noted. That can include February 29 typed by its
+    // year, when the year one digit short has none (202, for 2028).
     const before = /^\d{4}(?=-)/.exec(typed[end])?.[0];
     if (good(day) && before && before !== day.slice(0, 4)) {
       entered.current = next;
