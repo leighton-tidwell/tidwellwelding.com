@@ -22,7 +22,12 @@ import {
   shownLines,
   useFreshLines,
 } from "./edited-lines";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import NotesField from "./notes-field";
@@ -31,9 +36,7 @@ import {
   countOf,
   EmptyState,
   LoadingState,
-  PageHeader,
   RecordGone,
-  StatusMark,
   TitleBlock,
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
@@ -195,8 +198,8 @@ const slipFacts = (slip: SlipRow): Omit<Facts, "row"> => ({
     slip.tracking,
     slip.shippedVia,
   ]),
-  statuses: [],
-  customer: { value: slip.customerId, label: slip.customerName },
+  customer: slip.customerId,
+  name: slip.customerName,
   day: dayOf(slip.shippedAt),
   archived: slip.archived,
 });
@@ -226,64 +229,16 @@ export function PackingSlipList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
-  const live = (slips ?? []).filter((slip) => !slip.archived);
 
   return (
-    <>
-      <PageHeader
-        title="Packing slips"
-        meta={
-          slips === undefined || slips.length === 0
-            ? "What went out the door, and to whom."
-            : countOf(live.length, "slip")
-        }
-      />
-
-      <div className="adm-split adm-split--list">
-        <div className="adm-split__main">
-          {slips === undefined ? (
-            <LoadingState />
-          ) : slips.length === 0 ? (
-            <EmptyState title="No packing slips yet">
-              Make this from the invoice when something ships, or start a blank
-              one here.
-            </EmptyState>
-          ) : (
-            <FilteredList
-              list="slips"
-              rows={slips}
-              facts={slipFacts}
-              {...filtering}
-            >
-              {(shown) => (
-                <div className="admin-list admin-list--slips">
-                  {shown.map((slip) => (
-                    <ScreenLink
-                      key={slip._id}
-                      to={{ name: "slip", id: slip._id }}
-                      className="admin-row"
-                      onOpen={() => onOpen(slip._id)}
-                    >
-                      <span className="admin-row__id">{slip.number}</span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {slip.customerName}
-                        </span>
-                        <span className="admin-row__meta">
-                          To {slip.shipToName} · {slip.lineItems.length} line
-                          {slip.lineItems.length === 1 ? "" : "s"}
-                        </span>
-                      </span>
-                      {slip.archived ? <StatusMark status="archived" /> : null}
-                      <Icon name="chevron-right" className="admin-row__chev" />
-                    </ScreenLink>
-                  ))}
-                </div>
-              )}
-            </FilteredList>
-          )}
-        </div>
-
+    <FilteredList
+      {...filtering}
+      rows={slips}
+      facts={slipFacts}
+      meta={
+        slips?.length === 0 ? "What went out the door, and to whom." : undefined
+      }
+      side={
         <section
           className="admin-card adm-split__side"
           aria-labelledby="new-slip"
@@ -335,8 +290,39 @@ export function PackingSlipList({
             </div>
           )}
         </section>
-      </div>
-    </>
+      }
+      empty={
+        <EmptyState title="No packing slips yet">
+          Make this from the invoice when something ships, or start a blank one
+          here.
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--slips">
+          {shown.map((slip) => (
+            <ScreenLink
+              key={slip._id}
+              to={{ name: "slip", id: slip._id }}
+              className="admin-row"
+              onOpen={() => onOpen(slip._id)}
+            >
+              <span className="admin-row__id">{slip.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{slip.customerName}</span>
+                <span className="admin-row__meta">
+                  To {slip.shipToName} · {slip.lineItems.length} line
+                  {slip.lineItems.length === 1 ? "" : "s"}
+                </span>
+                <ArchivedOn at={slip.archivedAt} />
+              </span>
+              <RowMarks archived={slip.archived} />
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
+        </div>
+      )}
+    </FilteredList>
   );
 }
 

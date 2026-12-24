@@ -7,7 +7,12 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf } from "../../../convex/lib/dates";
 import { formatDay } from "./figures";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import RequestDetail from "./request-detail";
@@ -16,7 +21,6 @@ import {
   EmptyState,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
@@ -36,7 +40,7 @@ const requestFacts = (request: RequestRow): Omit<Facts, "row"> => ({
     request.requestId,
     request.quoteNumber,
   ]),
-  statuses: [request.status],
+  status: request.status,
   day: dayOf(request.createdAt),
   archived: request.archived,
 });
@@ -56,106 +60,97 @@ export function RequestList({
   const newCount = live.filter((request) => request.status === "new").length;
 
   return (
-    <>
-      <PageHeader
-        title="Quote requests"
-        meta={
-          requests === undefined || requests.length === 0
-            ? "Requests from the website's quote form."
-            : `${countOf(live.length, "request")} from the website`
-        }
-      />
-
-      {requests !== undefined && requests.length > 0 ? (
-        <StatStrip
-          stats={[
-            {
-              label: "New",
-              value: newCount,
-              tone: newCount > 0 ? "accent" : undefined,
-            },
-            {
-              label: "Quoted",
-              value: live.filter((request) => request.quoteNumber !== undefined)
-                .length,
-            },
-          ]}
-        />
-      ) : null}
-
-      {requests === undefined ? (
-        <LoadingState />
-      ) : requests.length === 0 ? (
+    <FilteredList
+      {...filtering}
+      rows={requests}
+      facts={requestFacts}
+      meta={
+        requests?.length === 0
+          ? "Requests from the website's quote form."
+          : undefined
+      }
+      stats={
+        requests?.length ? (
+          <StatStrip
+            stats={[
+              {
+                label: "New",
+                value: newCount,
+                tone: newCount > 0 ? "accent" : undefined,
+              },
+              {
+                label: "Quoted",
+                value: live.filter(
+                  (request) => request.quoteNumber !== undefined,
+                ).length,
+              },
+            ]}
+          />
+        ) : null
+      }
+      empty={
         <EmptyState title="No quote requests yet">
           Requests sent from the website&rsquo;s quote form land here, with
           their photos and the draft estimate.
         </EmptyState>
-      ) : (
-        <FilteredList
-          list="requests"
-          rows={requests}
-          facts={requestFacts}
-          {...filtering}
-        >
-          {(shown) => (
-            <div className="admin-list admin-list--requests">
-              <div className="admin-list__head" aria-hidden="true">
-                <span>Came in</span>
-                <span>From</span>
-                <span className="admin-list__num">Estimate</span>
-                <span>Status</span>
-              </div>
-              {shown.map((request) => (
-                <ScreenLink
-                  key={request._id}
-                  to={{ name: "request", id: request._id }}
-                  className="admin-row"
-                  onOpen={() => onOpen(request._id)}
-                >
-                  <span className="admin-row__id">
-                    {formatDay(request.createdAt)}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">
-                      {request.name}
-                      {request.company ? ` · ${request.company}` : ""}
-                    </span>
-                    <span className="admin-row__meta">
-                      {request.jobType} · {request.slot}
-                      {request.fileCount > 0
-                        ? ` · ${countOf(request.fileCount, "file")}`
-                        : ""}
-                      {request.quoteNumber !== undefined ? (
-                        <>
-                          {" · "}
-                          <span className="adm-nowrap">
-                            {request.quoteNumber}
-                          </span>
-                        </>
-                      ) : null}
-                    </span>
-                  </span>
-                  <span className="admin-row__amount">
-                    {request.dollarsLow !== undefined &&
-                    request.dollarsHigh !== undefined ? (
-                      <>
-                        <Money cents={request.dollarsLow * 100} />–
-                        <Money cents={request.dollarsHigh * 100} />
-                      </>
-                    ) : (
-                      "No estimate"
-                    )}
-                  </span>
-                  <StatusMark
-                    status={request.archived ? "archived" : request.status}
-                  />
-                </ScreenLink>
-              ))}
-            </div>
-          )}
-        </FilteredList>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--requests">
+          <div className="admin-list__head" aria-hidden="true">
+            <span>Came in</span>
+            <span>From</span>
+            <span className="admin-list__num">Estimate</span>
+            <span>Status</span>
+          </div>
+          {shown.map((request) => (
+            <ScreenLink
+              key={request._id}
+              to={{ name: "request", id: request._id }}
+              className="admin-row"
+              onOpen={() => onOpen(request._id)}
+            >
+              <span className="admin-row__id">
+                {formatDay(request.createdAt)}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">
+                  {request.name}
+                  {request.company ? ` · ${request.company}` : ""}
+                </span>
+                <span className="admin-row__meta">
+                  {request.jobType} · {request.slot}
+                  {request.fileCount > 0
+                    ? ` · ${countOf(request.fileCount, "file")}`
+                    : ""}
+                  {request.quoteNumber !== undefined ? (
+                    <>
+                      {" · "}
+                      <span className="adm-nowrap">{request.quoteNumber}</span>
+                    </>
+                  ) : null}
+                </span>
+                <ArchivedOn at={request.archivedAt} />
+              </span>
+              <span className="admin-row__amount">
+                {request.dollarsLow !== undefined &&
+                request.dollarsHigh !== undefined ? (
+                  <>
+                    <Money cents={request.dollarsLow * 100} />–
+                    <Money cents={request.dollarsHigh * 100} />
+                  </>
+                ) : (
+                  "No estimate"
+                )}
+              </span>
+              <RowMarks archived={request.archived}>
+                <StatusMark status={request.status} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
+        </div>
       )}
-    </>
+    </FilteredList>
   );
 }
 

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { configOf } from "./list-filters";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { hasUnsaved } from "./unsaved-changes";
 
@@ -125,7 +126,7 @@ test("starting a slip with no customer says what is missing, on the box", () => 
       token="t"
       filters={{}}
       onFilters={() => {}}
-      canArchive
+      config={configOf("slips")}
       onOpen={onOpen}
     />,
   );

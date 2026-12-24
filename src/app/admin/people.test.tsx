@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
+import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
@@ -27,7 +28,7 @@ function People({ token, me }: { token: string; me: Me }) {
       onBack={() => leaveSafely(() => setOpen(undefined))}
       filters={{}}
       onFilters={() => {}}
-      canArchive={false}
+      config={configOf("people")}
       onGone={() => setOpen(undefined)}
     />
   );

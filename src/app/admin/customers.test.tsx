@@ -5,6 +5,7 @@ import { getFunctionName } from "convex/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CustomerDetail, CustomerList } from "./customers";
+import { configOf } from "./list-filters";
 
 const h = vi.hoisted(() => ({
   sent: [] as string[],
@@ -30,7 +31,7 @@ test("a new company without its names is not sent, and each box says what it nee
       canAdd
       filters={{}}
       onFilters={() => {}}
-      canArchive
+      config={configOf("customers")}
       onOpen={onOpen}
     />,
   );
