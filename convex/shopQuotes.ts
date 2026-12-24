@@ -208,7 +208,7 @@ export const setStatus = mutation({
     assertStatusSeen(quote.status, was);
     if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
       throw new ConvexError(
-        "Status not changed. A milestone has been billed. Void or archive its invoices before changing the status.",
+        "Status not changed. A milestone has an invoice. Void or archive its invoices before changing the status.",
       );
     }
     if (status === "expired" && !canMarkExpired(quote)) {

@@ -1418,12 +1418,25 @@ test.describe("jobs", () => {
     ).toContainText("$324.72");
     await expect(page.getByLabel("Rate")).toHaveCount(0);
     const invoice = (await title.innerText()).trim();
-    await setStatus("paid", "Paid");
 
+    // A draft takes the milestone and locks the price, but is not billed yet.
     await page.getByRole("link", { name: proposal }).click();
     const billing = page.getByRole("region", { name: "Billing" });
     const figure = (label: string) =>
       billing.locator(".admin-total-row", { hasText: label });
+    await expect(figure("Billed")).toContainText("$0.00");
+    await expect(figure("Left to bill")).toContainText("$974.25");
+    await expect(
+      billing.getByText("1 draft invoice for $324.72 not counted until sent."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^A milestone has an invoice, so/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Rate")).toHaveCount(0);
+
+    await milestone(1).getByRole("link", { name: invoice }).click();
+    await setStatus("paid", "Paid");
+    await page.getByRole("link", { name: proposal }).click();
     await expect(figure("Billed")).toContainText("$324.72");
     await expect(figure("Paid")).toContainText("$324.72");
     await expect(figure("Left to bill")).toContainText("$649.53");

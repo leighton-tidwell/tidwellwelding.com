@@ -429,9 +429,10 @@ describe("billing a milestone", () => {
     const { billing, totals } = await get();
     expect(totals.taxCents).toBe(41_250);
     expect(billing).toMatchObject({
-      billedCents: 541_250,
+      billedCents: 0,
       paidCents: 0,
-      leftCents: 0,
+      leftCents: 541_250,
+      drafts: { count: 3, cents: 541_250 },
     });
   });
 
@@ -553,6 +554,7 @@ describe("billing a milestone", () => {
       billedCents: 370_625,
       paidCents: 250_000,
       leftCents: 170_625,
+      drafts: { count: 0, cents: 0 },
       milestones: [
         { id: "a", cents: 200_000, invoice: { _id: paid, status: "paid" } },
         { id: "b", cents: 170_625, invoice: { _id: part, status: "sent" } },
@@ -562,6 +564,36 @@ describe("billing a milestone", () => {
     // Paid over what the invoice says: not paid towards the next milestone.
     await pay(200_000);
     expect((await get()).billing?.paidCents).toBe(370_625);
+  });
+
+  test("counts a draft apart from the money, until it is sent", async () => {
+    const { t, token, bill, setInvoice, archive, get } = await accepted();
+    const money = async () => {
+      const { billing } = await get();
+      if (!billing) throw new Error("no billing");
+      const { billedCents, paidCents, leftCents, drafts } = billing;
+      return [billedCents, paidCents, leftCents, drafts.count, drafts.cents];
+    };
+    const a = await bill("a");
+    expect(await money()).toEqual([0, 0, 541_250, 1, 200_000]);
+    // Still the one invoice for its milestone.
+    expect(await bill("a")).toBe(a);
+
+    await setInvoice(a, { status: "sent" });
+    const b = await bill("b");
+    expect(await money()).toEqual([200_000, 0, 341_250, 1, 170_625]);
+
+    await t.mutation(api.invoices.update, {
+      token,
+      id: a,
+      paymentsCents: 50_000,
+    });
+    const c = await bill("c");
+    expect(await money()).toEqual([200_000, 50_000, 341_250, 2, 341_250]);
+
+    await setInvoice(b, VOID);
+    await archive({ kind: "invoice", id: c }, true);
+    expect(await money()).toEqual([200_000, 50_000, 341_250, 0, 0]);
   });
 });
 
@@ -667,7 +699,7 @@ describe("an invoice for a milestone", () => {
   });
 });
 
-describe("a proposal with a billed milestone", () => {
+describe("a proposal with an invoice for a milestone", () => {
   test("keeps its price, milestones, terms and status until no invoice bills it", async () => {
     const { t, token, save, set, get, bill, setInvoice, archive } =
       await accepted();
@@ -690,12 +722,12 @@ describe("a proposal with a billed milestone", () => {
     const locked = async () => {
       for (const change of changes) {
         await expect(save(change)).rejects.toThrow(
-          "A milestone has been billed",
+          "A milestone has an invoice",
         );
       }
       for (const status of ["draft", "sent", "declined"] as const) {
         await expect(set(status, "Changed our minds")).rejects.toThrow(
-          "A milestone has been billed",
+          "A milestone has an invoice",
         );
       }
     };

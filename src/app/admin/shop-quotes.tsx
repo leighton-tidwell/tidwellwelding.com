@@ -3,6 +3,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { type ComponentProps, useMemo, useState } from "react";
+import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
@@ -30,6 +31,7 @@ import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { type MilestoneBilling, useMilestones } from "./milestones";
 import {
+  countOf,
   Dotted,
   EmptyState,
   LoadingState,
@@ -376,7 +378,12 @@ export function QuoteEditor({
   );
 }
 
-type Billed = { billedCents: number; paidCents: number; leftCents: number };
+type Billed = {
+  billedCents: number;
+  paidCents: number;
+  leftCents: number;
+  drafts: { count: number; cents: number };
+};
 
 /** The quote form with terms, and milestones, which must add up before it can be
  * sent and are billed one by one once it is accepted. */
@@ -412,7 +419,7 @@ function ProposalEditor({
       }}
       priceLocked={
         locked
-          ? "A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them."
+          ? "A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them."
           : undefined
       }
       extras={[milestones, terms]}
@@ -422,7 +429,7 @@ function ProposalEditor({
 }
 
 /** How far the proposal has been billed and paid. */
-function BillingCard({ billedCents, paidCents, leftCents }: Billed) {
+function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
   const width = (cents: number) => ({
     width: `${(100 * cents) / (billedCents + leftCents)}%`,
   });
@@ -440,6 +447,12 @@ function BillingCard({ billedCents, paidCents, leftCents }: Billed) {
         <TotalRow label="Paid" cents={paidCents} />
         <TotalRow label="Left to bill" cents={leftCents} />
       </div>
+      {drafts.count > 0 && (
+        <p className="admin-note">
+          {countOf(drafts.count, "draft invoice")} for{" "}
+          {formatMoney(drafts.cents)} not counted until sent.
+        </p>
+      )}
     </section>
   );
 }

@@ -78,6 +78,10 @@ export function invoiceStanding(
     : invoice.status;
 }
 
+/** Whether it has gone to the customer and stands. */
+export const isBilled = (status: InvoiceStatus): boolean =>
+  status === "sent" || status === "paid";
+
 /** How many days past its due date something is, in the shop's days. */
 export function daysLate(dueAt: number, now: number): number {
   const start = (ms: number) => dayToInstant(dayOf(ms)) as number;

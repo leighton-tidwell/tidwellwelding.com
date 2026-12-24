@@ -272,7 +272,8 @@ The structure:
   because half of each would not add up. Once the proposal is accepted, each row
   has "Invoice this", which saves the form first and opens the new invoice; a
   billed row shows the invoice's status and links to it. A Billing card gives what
-  is billed, paid and left to bill. While a milestone is billed, the editor's
+  is billed, paid and left to bill, with drafts in a note under it, as they are not
+  billed until sent. While a milestone has an invoice, a draft too, the editor's
   `priceLocked` shows the lines, milestones and terms as text and says why; the rest of
   the form still saves. A price typed before somebody else billed one is dropped,
   and the page says so. An invoice for a milestone is locked the same way.

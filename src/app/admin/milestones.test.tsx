@@ -75,8 +75,12 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
 });
 
 /** An accepted one worth $1,000.00 in halves, with an invoice for some. */
-const accepted = (billed: { [milestone: string]: object } = {}) => {
-  const cents = 50_000 * Object.keys(billed).length;
+const accepted = (
+  billed: { [milestone: string]: { status: string; dueAt?: number } } = {},
+) => {
+  const all = Object.values(billed);
+  const drafts = all.filter(({ status }) => status === "draft").length;
+  const cents = 50_000 * (all.length - drafts);
   return {
     status: "accepted",
     billing: {
@@ -90,6 +94,7 @@ const accepted = (billed: { [milestone: string]: object } = {}) => {
       billedCents: cents,
       paidCents: 0,
       leftCents: 100_000 - cents,
+      drafts: { count: drafts, cents: 50_000 * drafts },
     },
   };
 };
@@ -416,6 +421,19 @@ test("a billed milestone links its invoice, and the price is locked while the re
   ] as const) {
     expect(billing.getByText(label).parentElement).toHaveTextContent(amount);
   }
+  expect(billing.queryByText(/draft/)).toBeNull();
+});
+
+test("a draft locks the price and is a note under the money, not part of it", () => {
+  open(HALVES, accepted({ a: { status: "draft" } }));
+  expect(
+    screen.getByText(/^A milestone has an invoice, so the price/),
+  ).toBeVisible();
+  const billing = within(screen.getByRole("region", { name: "Billing" }));
+  expect(billing.getByText("Billed").parentElement).toHaveTextContent("$0.00");
+  expect(
+    billing.getByText("1 draft invoice for $500.00 not counted until sent."),
+  ).toBeVisible();
 });
 
 test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
