@@ -1539,7 +1539,8 @@
   display: grid;
 }
 
-.admin-fields + .admin-actions--stack {
+.admin-fields + .admin-actions--stack,
+.adm-save-news + .admin-actions--stack {
   margin-top: var(--adm-space-5);
 }
 

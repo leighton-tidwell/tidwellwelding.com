@@ -1,52 +1,67 @@
 Calls made straight to the local backend, past the screens. Seed data only.
 
 # A customer with money received
-$ archive:setAll {"root":{"kind":"customer","id":"k571k9g92q0te2nygr0jjcw7458mp6xc"},"archived":true,"seen":"0207e8f6877d69ee4fcbcf075ced2527c3f0139b68d3bd93efb6d1f079090cfa","reason":{"kind":"duplicate"}}
-REFUSED Invoice TSWS-081526 has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.
+$ archive:setAll {"root":{"kind":"customer","id":"k57ec3ky646wamya6pqh0wr8gn8mp2ct"},"archived":true,"seen":"10479478f91283c7251a2dbb4003f3431bc41dd6ad6a26c3e6e3e45f1507bddc","reason":{"kind":"duplicate"}}
+REFUSED Invoice TSWS-081626 has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.
 
 # One paid invoice, on its own
-$ archive:set {"record":{"kind":"invoice","id":"kh765nx3g59a3kf3bdk7q8kg9x8mp8ty"},"archived":true,"reason":{"kind":"duplicate"}}
+$ archive:set {"record":{"kind":"invoice","id":"kh79bagca04qbm4t378b2mtpbh8mqa5q"},"archived":true,"reason":{"kind":"duplicate"}}
 REFUSED This invoice has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.
 
 # A quote was added after the list was opened
-$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"70f8de18153d55bb00a72cf178a75647e305f7efb4f67e55d866a8cc17fdabf3","reason":{"kind":"duplicate"}}
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"a03518dca38d14296d3d28b8333e3f5e9595f7260740d71da596e8bff151f348","reason":{"kind":"duplicate"}}
 REFUSED Nothing was archived. Something on this job changed since you opened the list. Check the new list first.
 
-# Restore one invoice whose job is archived
-$ archive:set {"record":{"kind":"invoice","id":"kh7ax7bgwybc20qvtbp6v0gca98mq1vx"},"archived":false,"reason":"wrong one"}
-REFUSED It was archived with the job TSWS-J-122326. Restore the job instead, and it comes back too.
-
-# Restore with no reason
-$ archive:setAll {"root":{"kind":"job","id":"ks702dxt54cawctywzp7n35r218mq6zv"},"archived":false,"seen":"d3f770e810b778e7cf8827b0761ea4538537267ee4b7c1289a2dc3c11ca7816b","reason":" "}
-REFUSED Say why you are restoring it (a reason is required).
-
-# A worker clocks in to the archived job
-$ timeClock:switchTo {"kind":"job","jobId":"ks702dxt54cawctywzp7n35r218mq6zv"}
-REFUSED That job is no longer taking time.
-
 # A manager archives a whole job
-$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"a9dc50ed78a71c89cd0cfc2010a563408135e8cee8ebd812111457398ebc52f6","reason":{"kind":"duplicate"}}
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":{"kind":"duplicate"}}
 REFUSED You do not have access to that.
 
 # A worker archives a whole job
-$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"x","reason":{"kind":"duplicate"}}
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":{"kind":"duplicate"}}
 REFUSED You do not have access to that.
 
 # An old tab archives a job the old way
-$ archive:set {"record":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true}
+$ archive:set {"record":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true}
 REFUSED Reload this page. A job is now archived and restored with everything on it.
 
 # An old tab archives a customer the old way
-$ customers:update {"id":"k571k9g92q0te2nygr0jjcw7458mp6xc","status":"archived"}
+$ customers:update {"id":"k5723jf6b7qd80yg6ahzyy0f9h8mqt7p","status":"archived"}
 REFUSED Reload this page. A customer is now archived and restored with everything on them.
 
+# Archive with no reason
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":""}
+REFUSED Reload this page. This change now needs a reason.
+
+# Archive for "Other" with no note
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":{"kind":"other"}}
+REFUSED Say why you are archiving it (Other needs a note).
+
+# The job, with the current list and a reason
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":true,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":{"kind":"duplicate"}}
+ACCEPTED
+
+# Restore one invoice whose job is archived
+$ archive:set {"record":{"kind":"invoice","id":"kh76zvtd3p24xkevrpjgf2bc5x8mpqdh"},"archived":false,"reason":"wrong one"}
+REFUSED It was archived with the job TSWS-J-122426-11. Restore the job instead, and it comes back too.
+
+# Restore with no reason
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":false,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":" "}
+REFUSED Say why you are restoring it (a reason is required).
+
+# A worker clocks in to the archived job
+$ timeClock:switchTo {"kind":"job","jobId":"ks77cfng5de9968ctxbqfae96d8mqxg7"}
+REFUSED That job is no longer taking time.
+
+# Restore the job, with a reason
+$ archive:setAll {"root":{"kind":"job","id":"ks77cfng5de9968ctxbqfae96d8mqxg7"},"archived":false,"seen":"64e82fc19065a4272aa2900aacdf5dd3508576f373e18d52f349eb6bd56ded73","reason":"wrong one"}
+ACCEPTED
+
 # 500 records is the most in one go
-made 500 in 10455 ms
-preview 59 ms 500 records
-archive 372 ms
-preview 54 ms 500 records
-restore 212 ms
+made 500 in 9075 ms
+preview 93 ms blockers 0, clockedIn 0, records 500
+archive 174 ms
+preview 32 ms blockers 0, clockedIn 0, records 500
+restore 125 ms
 
 # 501
-made 501 in 8389 ms
-preview 20 ms There are more than 500 records on this customer, which is too many for one go. Archive some of its jobs and paperwork first. What you archive that way does not come back with the customer: restore it by itself too.
+preview 25 ms There are more than 500 records on this customer, which is too many for one go. Archive some of its jobs and paperwork first. What you archive that way does not come back with the customer: restore it by itself too.
