@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "@/components/ds";
 import { focusScreenHeading } from "./focus";
+import { ReasonForm, type Why } from "./reason-form";
 
 /** A question or a notice over the page. Without `no`, it only informs. */
 type Question = {
@@ -15,6 +16,9 @@ type Question = {
   /** What a notice says instead once the session it was about has ended,
    * because the next person at this device may be the one who reads it. */
   afterwards?: string;
+  /** Asks for a reason too. A yes sends it, and the question stays until the
+   * server has taken it. */
+  why?: Why;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;
 };
@@ -22,6 +26,8 @@ type Question = {
 /** Waiting to be answered, the oldest on screen. */
 let waiting: readonly Question[] = [];
 const watchers = new Set<() => void>();
+/** The one whose reason is on its way to the server. */
+let sending: Question | null = null;
 /** What had the focus before the first of the questions now open. */
 let asker: HTMLElement | null = null;
 
@@ -80,9 +86,33 @@ export function dropQuestions() {
   }
 }
 
-/** Drops the questions whose reason has ended, such as a save that finished
- * while its form was being asked about. */
-export const recheckQuestions = () => keepOnly((q) => q.holds?.() ?? true);
+/** Drops the questions that no longer make sense, such as when a save finished
+ * while its form was being asked about. The change that one is making itself
+ * does not drop it. */
+export const recheckQuestions = () =>
+  keepOnly((q) => q === sending || (q.holds?.() ?? true));
+
+/** Asks why before something is undone or put away. The question goes with the
+ * screen that asked, or Back would leave it over another one. */
+export function useAskWhy() {
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      recheckQuestions();
+    };
+  }, []);
+  return useCallback(
+    (question: Omit<Question, "no" | "afterwards"> & { why: Why }) =>
+      ask({
+        ...question,
+        no: "Cancel",
+        holds: () => here.current && (question.holds?.() ?? true),
+      }),
+    [],
+  );
+}
 
 /** Shows what `ask` was given. The console renders it once, over any screen. */
 export function Questions() {
@@ -121,7 +151,7 @@ function QuestionDialog({ question }: { question: Question }) {
     // button, the next space or Enter would close it unread.
     if (question.no === undefined) words.current?.focus();
   }, [question]);
-  const { text, yes, no, onYes, onNo } = question;
+  const { text, yes, no, why, onYes, onNo } = question;
 
   // Not left to the close event: it comes a moment later, and by then the same
   // thing may be asked again and must not be taken as answered.
@@ -134,15 +164,26 @@ function QuestionDialog({ question }: { question: Question }) {
     else onNo?.();
   }
 
+  async function send(work: () => Promise<boolean>) {
+    sending = question;
+    const done = await work();
+    sending = null;
+    if (done) answer(true);
+    else recheckQuestions();
+  }
+
   return (
     <dialog
       ref={dialog}
       className="adm adm-ask"
-      role="alertdialog"
+      role={why ? undefined : "alertdialog"}
       aria-labelledby="adm-ask-text"
       // Escape closes it too, which is a no.
       onClose={(event) => {
-        if (!event.currentTarget.open) answer(false);
+        if (event.currentTarget.open) return;
+        // Too late for a no. Its answer has to have somewhere to show.
+        if (sending === question) event.currentTarget.showModal();
+        else answer(false);
       }}
     >
       <p
@@ -155,16 +196,26 @@ function QuestionDialog({ question }: { question: Question }) {
       >
         {text}
       </p>
-      {/* The safe answer is first, so it is the one that gets the focus. */}
-      <div className="admin-actions">
-        {no ? <Button onClick={() => answer(false)}>{no}</Button> : null}
-        <Button
-          variant={no ? "secondary" : "primary"}
-          onClick={() => answer(true)}
-        >
-          {yes}
-        </Button>
-      </div>
+      {why && no ? (
+        <ReasonForm
+          why={why}
+          yes={yes}
+          no={no}
+          onSend={(work) => void send(work)}
+          onCancel={() => answer(false)}
+        />
+      ) : (
+        // The safe answer is first, so it is the one that gets the focus.
+        <div className="admin-actions">
+          {no ? <Button onClick={() => answer(false)}>{no}</Button> : null}
+          <Button
+            variant={no ? "secondary" : "primary"}
+            onClick={() => answer(true)}
+          >
+            {yes}
+          </Button>
+        </div>
+      )}
     </dialog>
   );
 }

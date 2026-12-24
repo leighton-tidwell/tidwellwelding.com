@@ -1961,6 +1961,12 @@
   color: var(--adm-ink);
 }
 
+/* What somebody typed can be one long word. */
+.adm-history__reason {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .adm-history__meta {
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);

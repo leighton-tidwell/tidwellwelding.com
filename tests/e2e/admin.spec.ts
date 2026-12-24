@@ -969,6 +969,43 @@ test.describe("jobs", () => {
     await expect(heading).toHaveText("Quotes");
   });
 
+  test("a status going back asks why, Escape keeps the old one, and the history shows the reason", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Undone"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const status = page.getByLabel("Status", { exact: true });
+    const update = page.getByRole("button", { name: "Update status" });
+    const why = page.getByRole("dialog");
+    await status.selectOption("sent");
+    await update.click();
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+
+    await status.selectOption("draft");
+    await update.click();
+    await expect(why.getByLabel("Reason")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(why).toHaveCount(0);
+    await expect(status).toHaveValue("sent");
+    await expect(update).toBeFocused();
+
+    await status.selectOption("draft");
+    await update.click();
+    await why.getByLabel("Reason").fill("Wrong price");
+    await why.getByRole("button", { name: "Update status" }).click();
+    await expect(page.getByText("Status is now Draft.")).toBeVisible();
+    await expect(update).toBeFocused();
+    const lines = page
+      .getByRole("region", { name: "History", exact: true })
+      .getByRole("listitem");
+    await expect(lines).toHaveCount(2);
+    await expect(lines.first()).toContainText("Reason: Wrong price");
+  });
+
   test("a copied link opens the same record, and an archived one is off the list", async ({
     page,
     context,
@@ -992,7 +1029,17 @@ test.describe("jobs", () => {
     await other.close();
 
     await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const why = page.getByRole("dialog");
+    await expect(why.getByLabel("Reason")).toBeFocused();
+    await why.getByLabel("Reason").selectOption({ label: "Other" });
+    await why.getByLabel("Note").fill("Priced the wrong gate");
+    await why.getByRole("button", { name: "Archive" }).click();
     await expect(page.getByText(/This quote is archived\./)).toBeVisible();
+    await expect(why).toHaveCount(0);
+    const history = page.getByRole("region", { name: "History", exact: true });
+    await expect(history.getByRole("listitem").first()).toContainText(
+      "Reason: Other. Priced the wrong gate",
+    );
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
     const row = page.getByRole("link", { name: new RegExp(number) });
@@ -1006,6 +1053,8 @@ test.describe("jobs", () => {
     await expect(row).toBeVisible({ timeout: 20_000 });
     await row.click();
     await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await why.getByLabel("Reason").fill("It was the right gate");
+    await why.getByLabel("Reason").press("Enter");
     await expect(
       page.getByRole("button", { name: "Archive", exact: true }),
     ).toBeVisible();
