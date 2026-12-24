@@ -136,7 +136,13 @@ test("a quote's last day can be cleared", async () => {
   expect(h.sent).toEqual([
     [
       "shopQuotes:update",
-      { token: "t", id: "d1", validUntil: null, were: { validUntil: DAY } },
+      {
+        token: "t",
+        id: "d1",
+        validUntil: null,
+        were: { validUntil: DAY },
+        was: "draft",
+      },
     ],
   ]);
 });
@@ -169,8 +175,66 @@ test("Expired that was only picked goes, and says so, once the quote has a last 
   expect(status).toHaveValue("sent");
   expect(hasUnsaved()).toBe(false);
   expect(
-    screen.getByText(/^The status was not updated/).closest("[role=status]"),
+    screen
+      .getByText(
+        "Expired was not saved. Only a sent quote with no Valid until date can be set to Expired.",
+      )
+      .closest("[role=status]"),
   ).not.toBeNull();
+});
+
+test("a half-typed last day is unsaved, and Save says how to finish or clear it", () => {
+  render(quote({ status: "sent", validUntil: undefined }));
+  const box = screen.getByLabelText("Valid until");
+  Object.defineProperty(box, "validity", { value: { badInput: true } });
+  fireEvent.keyUp(box);
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    screen.getByText(
+      "Enter a full date, like 03/14/2027, or clear it for no end date.",
+    ),
+  ).toBeInTheDocument();
+  expect(h.sent).toEqual([]);
+});
+
+test("a date that makes an expired quote Sent again says so, once and in view", async () => {
+  const undated = { status: "expired", validUntil: undefined };
+  const { rerender } = render(quote(undated));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  fireEvent.change(screen.getByLabelText("Valid until"), {
+    target: { value: "2027-01-08" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  rerender(quote({ status: "sent", validUntil: DAY }));
+  // Fails on two of them as well.
+  const said = screen.getByText("Saved. This quote is Sent again.");
+  expect(said.closest("[role=status]")).not.toBeNull();
+  await waitFor(() =>
+    expect(scrolled.mock.contexts.at(-1)).toContainElement(said),
+  );
+  // The other announcement of a save keeps quiet.
+  expect(screen.queryByText("All changes are saved")).toBeNull();
+  scrolled.mockRestore();
+});
+
+test("only a sent quote with a last day says how to mark it Expired by hand", () => {
+  const hinted = (over: object) => {
+    cleanup();
+    render(quote(over));
+    return screen.queryByText(/^To mark it Expired by hand/) !== null;
+  };
+  expect(hinted({ status: "sent" })).toBe(true);
+  expect(hinted({ status: "sent", validUntil: undefined })).toBe(false);
+  expect(hinted({ status: "accepted" })).toBe(false);
+});
+
+test("an archived quote with no last day says so", () => {
+  render(quote({ validUntil: undefined, archivedAt: DAY }));
+  // Under the title, and in the details.
+  expect(screen.getAllByText("No end date")).toHaveLength(2);
 });
 
 test("an invoice's line in the list says which job it is for, or that it has none", () => {

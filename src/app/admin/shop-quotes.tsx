@@ -11,6 +11,7 @@ import {
   quoteStanding,
   VALID_UNTIL_MESSAGE,
 } from "../../../convex/lib/documentStatus";
+import { HALF_TYPED } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import { ScreenLink } from "./links";
@@ -251,15 +252,19 @@ export function QuoteEditor({
       date={{
         id: "quote-valid-until",
         label: "Valid until",
-        hint: "The last day this price holds. Prints on the quote. Leave empty for no end date.",
+        hint: "The last day this price holds. Leave empty for no end date, and the PDF prints N/A.",
+        empty: NO_END_DATE,
+        remove: "Remove end date",
         saved: quote.validUntil,
         check: (day) =>
-          dayProblem(day, {
-            notBefore: {
-              day: dayOf(quote.issuedAt),
-              message: VALID_UNTIL_MESSAGE,
-            },
-          }),
+          day === HALF_TYPED
+            ? "Enter a full date, like 03/14/2027, or clear it for no end date."
+            : dayProblem(day, {
+                notBefore: {
+                  day: dayOf(quote.issuedAt),
+                  message: VALID_UNTIL_MESSAGE,
+                },
+              }),
       }}
       status={{
         value: quote.status,
@@ -267,6 +272,12 @@ export function QuoteEditor({
         options: STATUS_OPTIONS.filter(
           ({ value }) => value !== "expired" || canMarkExpired(quote),
         ),
+        hint:
+          quote.status === "sent" && quote.validUntil !== undefined
+            ? "To mark it Expired by hand, first save it with no end date."
+            : undefined,
+        dropped:
+          "Expired was not saved. Only a sent quote with no Valid until date can be set to Expired.",
         set: (status) =>
           setStatus({
             token,
@@ -276,15 +287,23 @@ export function QuoteEditor({
           }),
       }}
       totalLabel="Quote total"
-      save={({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
-        update({
+      save={async ({
+        date,
+        were: { date: dateWas, ...were } = {},
+        ...patch
+      }) => {
+        await update({
           token,
           id,
           ...patch,
           ...(date === undefined ? {} : { validUntil: date }),
           were: { ...were, validUntil: dateWas },
-        })
-      }
+          was: quote.status,
+        });
+        return quote.status === "expired" && date
+          ? { text: "Saved. This quote is Sent again.", about: "sent" }
+          : null;
+      }}
       generate={() => generatePdf({ token, id })}
       actions={[
         invoice
