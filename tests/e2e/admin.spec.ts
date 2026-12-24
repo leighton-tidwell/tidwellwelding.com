@@ -1286,8 +1286,11 @@ test.describe("jobs", () => {
     // get there first: the box says what is wrong and is marked invalid.
     const due = page.getByLabel("Due", { exact: true });
     await due.focus();
-    await page.keyboard.type("0314");
+    // The last digit is still held when Enter goes down, as in quick typing.
+    await page.keyboard.type("031");
+    await page.keyboard.down("4");
     await page.keyboard.press("Enter");
+    await page.keyboard.up("4");
     await expect(
       page.getByText("Enter a full date, like 03/14/2027."),
     ).toBeVisible();

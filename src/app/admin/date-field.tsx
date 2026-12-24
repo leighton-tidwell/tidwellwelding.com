@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -128,8 +129,9 @@ export default function DateField({
   const error = typing ? typing.error : left || reveal > 0 ? problem : null;
   const emptyNote = useRef<HTMLParagraphElement>(null);
   // Enter can save while a digit is still held down, before `read` has run. The
-  // form needs to know what stopped it, or it has no message to show.
-  useEffect(() => {
+  // form needs to know what stopped it, or it has no message to show. Before the
+  // next key comes up, as `read` would take that for more typing.
+  useLayoutEffect(() => {
     if (reveal > 0 && value !== HALF_TYPED && isHalfTyped(id)) {
       onChange(HALF_TYPED);
     }
