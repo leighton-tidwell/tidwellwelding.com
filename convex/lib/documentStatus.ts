@@ -46,6 +46,13 @@ export function invoiceStanding(
     : invoice.status;
 }
 
+/** How many days past its due date something is, in the shop's days. */
+export function daysLate(dueAt: number, now: number): number {
+  const start = (ms: number) => dayToInstant(dayOf(ms)) as number;
+  // Rounded: a day the clocks change on is not 24 hours.
+  return Math.round((start(now) - start(dueAt)) / (24 * 60 * 60 * 1000));
+}
+
 /** How long a quote's price holds when nobody picks a date. */
 export const QUOTE_VALID_DAYS = 7;
 

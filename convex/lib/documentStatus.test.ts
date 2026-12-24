@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  daysLate,
   defaultValidUntil,
   invoiceStanding,
   quoteStanding,
@@ -33,6 +34,13 @@ describe("where a quote stands", () => {
       /^2027-03-17/,
     );
   });
+});
+
+test("days late are the shop's days, also across a clock change", () => {
+  expect(daysLate(central(20, 12), central(20, 23))).toBe(0);
+  expect(daysLate(central(20, 23), central(21, 0))).toBe(1);
+  // Clocks go forward on 14 March 2027.
+  expect(daysLate(Date.UTC(2027, 2, 13, 18), Date.UTC(2027, 2, 15, 5))).toBe(2);
 });
 
 describe("where an invoice stands", () => {

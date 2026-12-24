@@ -114,6 +114,7 @@ export const list = query({
         dueAt: job.dueAt ?? null,
         updatedAt: job.updatedAt,
         archived: isArchived(job),
+        archivedAt: job.archivedAt,
       });
     }
     return rows;
