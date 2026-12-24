@@ -218,6 +218,44 @@ describe("a shop quote", () => {
     expect(quoteStanding(quote, issuedAt + 2 * DAY)).toBe("expired");
   });
 
+  test("a date saved from a page that had not seen it marked expired is refused", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await quoted(t, token);
+    const save = (args: {
+      validUntil?: number | null;
+      notes?: string;
+      was?: QuoteStatus;
+    }) => t.mutation(api.shopQuotes.update, { token, id, ...args });
+    const saved = async () => (await get(t, token, id))?.status;
+    const issuedAt = (await get(t, token, id))?.issuedAt ?? 0;
+    await save({ validUntil: null });
+    const expire = async () => {
+      for (const status of ["sent", "expired"] as const) {
+        await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+      }
+    };
+    await expire();
+
+    await expect(save({ validUntil: issuedAt, was: "sent" })).rejects.toThrow(
+      "Someone else has just set this quote to Expired.",
+    );
+    expect(await saved()).toBe("expired");
+    // Nothing else a save does touches the status.
+    await save({ notes: "Steel went up", was: "sent" });
+    await save({ validUntil: null, was: "sent" });
+    expect(await saved()).toBe("expired");
+
+    await save({ validUntil: issuedAt, was: "expired" });
+    expect(await saved()).toBe("sent");
+
+    // A tab from before pages said what they showed.
+    await save({ validUntil: null });
+    await expire();
+    await save({ validUntil: issuedAt });
+    expect(await saved()).toBe("sent");
+  });
+
   test("the customer's yes wins the job, and never pulls a further one back", async () => {
     const t = setup();
     const { token } = await person(t, "owner");

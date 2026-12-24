@@ -804,7 +804,19 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
     await expect(expired).toHaveCount(0);
-    await validUntil.fill("");
+    await page.getByRole("button", { name: "Remove end date" }).click();
+    await expect(page.locator("#quote-valid-until-empty")).toBeFocused();
+    // Half a date is not an empty box, and only a real browser has one.
+    await validUntil.focus();
+    await page.keyboard.type("03");
+    await page.getByRole("button", { name: "Save changes" }).press("Enter");
+    await expect(
+      page.getByText(
+        "Enter a full date, like 03/14/2027, or clear it for no end date.",
+      ),
+    ).toBeVisible();
+    await expect(validUntil).toBeFocused();
+    await page.keyboard.press("Backspace");
     const undated = await downloadedText(page, /^TSWS-Q-\d{6}(-\d+)?\.pdf$/);
     expect(undated).toMatch(/VALID UNTIL\s+N\/A/);
     await status.selectOption("Expired");
@@ -813,7 +825,9 @@ test.describe("jobs", () => {
     // A date takes over again.
     await validUntil.fill("2031-03-14");
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await expect(
+      page.getByText("Saved. This quote is Sent again."),
+    ).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
     await expect(

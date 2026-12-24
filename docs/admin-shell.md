@@ -48,8 +48,8 @@ The structure:
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip". The date boxes
-  say in their hint that the date prints. The totals follow what is typed. A
+  invoice"; an invoice has a due date and "Make packing slip". The hint
+  under the date box says what prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
@@ -239,21 +239,27 @@ The structure:
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
   function that stores the date; `date-field.tsx` itself only spots a
-  half-typed date, decides when a problem shows, and moves the focus. A
+  half-typed date (the form holds `HALF_TYPED` for it, so it is unsaved and
+  refused like any other bad date), decides when a problem shows, and moves the
+  focus. A
   date must be a real calendar day in a year from 2000 to 2100. On top of that: a permission override's expiry
   cannot be in the past, a quote cannot expire before its quote date, an
   invoice cannot be due before its invoice date, and a job cannot be due
   before it starts. A problem shows under the box, in place of its hint, once the box is left or its
-  Save or Download button is pressed, and the first box with a problem
-  takes the focus (`useDateGate`). A `<form>` that holds a date box is
-  `noValidate`, so the browser's own bubble does not run first. A
-  half-typed date counts as a problem, not as an empty box. On quotes, invoices,
+  Save or Download button is pressed, never while a date is being typed, and the
+  first box with a problem takes the focus (`useDateGate`). The message stays
+  until the date is right. A `<form>` that holds a date box is
+  `noValidate`, so the browser's own bubble does not run first. On quotes, invoices,
   jobs and packing slips a date is checked only when it changes, so a
   record saved before these rules can still be saved; the time clock and
   permission overrides check on every save. The one exception is a quote's
   valid-until date, which the server checks on every save. An invoice's due date
   cannot be left empty. A quote's valid-until date can, for a price with no last
-  day; the Status box offers Expired only on such a quote, once it is sent. The server accepts a hire
+  day. Safari shows today's date in an empty date box, so that box says "No end
+  date" under it (`empty`), and "Remove end date" empties it, since a phone's
+  picker may have no way to (`remove`). The Status box offers Expired only on a
+  quote with no last day, once it is sent. Saving a date on an expired one makes
+  it Sent again, and the page says so unless that date has passed. The server accepts a hire
   date back to 1950; no form sends one yet.
 
 ## Pieces

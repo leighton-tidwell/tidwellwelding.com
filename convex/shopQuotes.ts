@@ -60,6 +60,8 @@ export const update = mutation({
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
+    /** The status the page showed. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
@@ -93,6 +95,11 @@ export const update = mutation({
     };
     // From here on the date says whether it has expired.
     if (validUntil !== undefined && existing.status === "expired") {
+      if (args.was !== undefined && args.was !== "expired") {
+        throw new ConvexError(
+          "Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.",
+        );
+      }
       patch.status = "sent";
       // Nobody is asked why: the date they saved is the reason.
       await writeAudit(ctx, {

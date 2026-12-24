@@ -33,3 +33,15 @@ declined
 declined with no date -> expired
   REFUSED: Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.
   stored status=declined validUntil=none
+sent with no date -> expired
+  ok
+  stored status=expired validUntil=none
+save a date in a tab that still shows it as sent
+  REFUSED: Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.
+  stored status=expired validUntil=none
+save only the notes in that tab
+  ok
+  stored status=expired validUntil=none
+save the date in a tab that shows it as expired
+  ok
+  stored status=sent validUntil=2027-01-29

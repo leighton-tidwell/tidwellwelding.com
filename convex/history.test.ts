@@ -116,15 +116,19 @@ describe("a status that goes back says why", () => {
 
     test("given a last day, is sent again and says that is why", async () => {
       const saved = await t.query(api.shopQuotes.get, { token, id: quote });
-      const save = () =>
+      const save = (was: "sent" | "expired") =>
         t.mutation(api.shopQuotes.update, {
           token,
           id: quote,
           validUntil: saved?.issuedAt,
+          was,
         });
-      await save();
+      // From a page that had not seen it expired: refused, and not in History.
+      await expect(save("sent")).rejects.toThrow("just set this quote");
+      expect(await newest()).toMatchObject({ to: "expired" });
+      await save("expired");
       // Already sent by then: a second save changes no status.
-      await save();
+      await save("sent");
       const { rows } = await history({ kind: "quote", id: quote });
       expect(rows.map(told)).toEqual([
         {
