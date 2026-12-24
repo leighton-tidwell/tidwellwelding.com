@@ -80,6 +80,55 @@ describe("a status that goes back says why", () => {
     ]);
   });
 
+  test("a reason for a change somebody else made first is refused, not dropped", async () => {
+    const late = "Someone else has just made this change.";
+    await setQuote("sent");
+    await setQuote("draft", WHY);
+    await expect(setQuote("draft", "Mine")).rejects.toThrow(late);
+    await setInvoice("sent");
+    await setInvoice("void", WHY);
+    await expect(setInvoice("void", "Mine")).rejects.toThrow(late);
+    for (const archived of [true, false]) {
+      const putAway = (note: string) =>
+        t.mutation(api.archive.set, {
+          token,
+          record: { kind: "job", id: jobId },
+          archived,
+          reason: archived ? { kind: "other", note } : note,
+        });
+      const change = (note: string) =>
+        t.mutation(api.customers.update, {
+          token,
+          id: customerId,
+          status: archived ? "archived" : "active",
+          reason: archived ? { kind: "other", note } : note,
+        });
+      await putAway(WHY);
+      await expect(putAway("Mine")).rejects.toThrow(late);
+      await change(WHY);
+      await expect(change("Mine")).rejects.toThrow(late);
+    }
+    // Without one there is nothing to lose.
+    await setQuote("draft");
+  });
+
+  test("a reason is not kept for another change than it was written for", async () => {
+    await setInvoice("sent");
+    await setInvoice("paid");
+    // Written to take it from Sent to Draft.
+    await expect(
+      t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoice,
+        status: "draft",
+        was: "sent",
+        reason: WHY,
+      }),
+    ).rejects.toThrow("Someone else has just set it to Paid.");
+    const { rows } = await history({ kind: "invoice", id: invoice });
+    expect(rows.map((row) => row.reason)).toEqual([null, null]);
+  });
+
   describe("a quote marked expired by hand", () => {
     beforeEach(async () => {
       await setQuote("sent");

@@ -245,8 +245,13 @@ test("asking why ends when somebody else archives it first, or the record is lef
   press("Archive");
   rerender(header(true));
   expect(screen.queryByRole("dialog")).toBeNull();
+  const lost = "Any reason you typed was not saved.";
+  expect(screen.getByText(/^This quote is archived/)).toHaveTextContent(lost);
   press("Restore");
   expect(dialog()).toBeInTheDocument();
+  expect(screen.getByText(/^This quote is archived/)).not.toHaveTextContent(
+    lost,
+  );
   rerender(<Questions />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });

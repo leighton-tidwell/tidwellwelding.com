@@ -31,6 +31,10 @@ const PRINTED = new Set(["quote", "invoice", "packing slip"]);
 export const HIDDEN_EDITS =
   " What you typed is not saved, so it is not shown now. If this is opened for changes again while you stay on this page, it comes back.";
 
+/** For a question about why that went away because somebody else had changed what
+ * it was about. */
+export const REASON_LOST = " Any reason you typed was not saved.";
+
 /**
  * The header of one record: its status beside the title, and the button that
  * puts it away or brings it back. Nothing is deleted (convex/lib/archive.ts).
@@ -75,6 +79,7 @@ export function RecordHeader({
     setRestored(was);
   }
 
+  const [reasonLost, setReasonLost] = useState(false);
   // A question about archiving it, or restoring it, has no point once somebody
   // else has.
   const archivedNow = useRef(archived);
@@ -93,7 +98,8 @@ export function RecordHeader({
       setSending(false);
     }
   };
-  const press = () =>
+  const press = () => {
+    setReasonLost(false);
     askWhy({
       text: `Why are you ${archived ? "restoring" : "archiving"} this ${noun}?`,
       yes: archived ? "Restore" : "Archive",
@@ -105,7 +111,9 @@ export function RecordHeader({
         fallback: `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
         send,
       },
+      onNo: () => setReasonLost(archivedNow.current !== archived),
     });
+  };
   // Restoring keeps what was typed, so only archiving asks about it.
   const pressSafely = () =>
     archived
@@ -159,9 +167,9 @@ export function RecordHeader({
       />
       <ClosedNotice closed={archived}>
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${sending ? "" : lost}`
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${sending ? "" : lost}${reasonLost ? REASON_LOST : ""}`
           : restored
-            ? `This ${noun} is restored.`
+            ? `This ${noun} is restored.${reasonLost ? REASON_LOST : ""}`
             : null}
       </ClosedNotice>
     </>

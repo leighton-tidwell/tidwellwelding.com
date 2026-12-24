@@ -15,6 +15,7 @@ import { requireJobScope } from "./lib/jobs";
 import { JOB_READ, type Permission } from "./lib/permissions";
 import {
   reasonValidator,
+  refuseUnusedReason,
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
@@ -106,7 +107,10 @@ export const set = mutation({
     if (record.kind !== "request" && "jobId" in existing) {
       await requireJobScope(ctx, token, existing.jobId);
     }
-    if (isArchived(existing) === archived) return null;
+    if (isArchived(existing) === archived) {
+      refuseUnusedReason(reason);
+      return null;
+    }
     if (archived) await assertMayArchive(ctx, record);
     else await assertMayRestore(ctx, record);
     const why = archived

@@ -17,7 +17,7 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
-import { requireReason } from "./lib/reason";
+import { refuseUnusedReason, requireReason } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -149,7 +149,7 @@ export const setStatus = mutation({
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
-    if (quote.status === status) return;
+    if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(

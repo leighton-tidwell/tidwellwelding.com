@@ -1029,6 +1029,46 @@ test.describe("jobs", () => {
     await expect(lines.first()).toContainText("Reason: Wrong price");
   });
 
+  test("asking why a status goes back ends when another tab changes it first", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Raced"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    const set = async (tab: Page, to: string) => {
+      await tab.getByLabel("Status", { exact: true }).selectOption(to);
+      await tab.getByRole("button", { name: "Update status" }).click();
+    };
+    await set(page, "sent");
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(page.url());
+
+    await set(page, "draft");
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Wrong price");
+    await set(other, "accepted");
+    await expect(why).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "The status is now Accepted. Update status puts yours in its place. Any reason you typed was not saved.",
+      ),
+    ).toBeVisible();
+    const update = page.getByRole("button", { name: "Update status" });
+    await expect(update).toBeFocused();
+    await update.click();
+    await expect(why).toHaveAccessibleName(
+      "Why is this quote going from Accepted to Draft?",
+    );
+  });
+
   test("a copied link opens the same record, and an archived one is off the list", async ({
     page,
     context,

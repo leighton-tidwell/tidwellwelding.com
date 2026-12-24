@@ -13,7 +13,7 @@ import {
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import type { Reason } from "../../../convex/lib/reason";
-import { ClosedNotice, useReopened } from "./archive";
+import { ClosedNotice, REASON_LOST, useReopened } from "./archive";
 import { recheckQuestions, useAskWhy } from "./ask";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
@@ -267,6 +267,8 @@ export function CustomerDetail({
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
+  // Said at the top, where the focus goes when somebody else archives them.
+  const [reasonLost, setReasonLost] = useState(false);
   const back = {
     label: "All customers",
     to: { name: "customers" as const },
@@ -419,6 +421,7 @@ export function CustomerDetail({
       <ArchivedNotice
         archived={customer.status === "archived"}
         canEdit={canEdit}
+        lost={reasonLost ? REASON_LOST : ""}
       />
       <TitleBlock
         label="Customer particulars"
@@ -450,7 +453,11 @@ export function CustomerDetail({
       {canEdit ? (
         <div className="adm-split">
           {main}
-          <DetailsCard token={token} customer={customer} />
+          <DetailsCard
+            token={token}
+            customer={customer}
+            onReasonLost={setReasonLost}
+          />
         </div>
       ) : (
         <div className="adm-stack">{main}</div>
@@ -463,9 +470,12 @@ export function CustomerDetail({
 function ArchivedNotice({
   archived,
   canEdit,
+  lost,
 }: {
   archived: boolean;
   canEdit: boolean;
+  /** What came to nothing when somebody else archived or restored them. */
+  lost: string;
 }) {
   const [restored] = useReopened(archived);
   const wayBack = canEdit
@@ -474,9 +484,9 @@ function ArchivedNotice({
   return (
     <ClosedNotice closed={archived}>
       {archived
-        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}`
+        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}${lost}`
         : restored
-          ? "This customer is restored."
+          ? `This customer is restored.${lost}`
           : null}
     </ClosedNotice>
   );
@@ -549,9 +559,11 @@ function Records({
 function DetailsCard({
   token,
   customer,
+  onReasonLost,
 }: {
   token: string;
   customer: Customer;
+  onReasonLost: (lost: boolean) => void;
 }) {
   const update = useMutation(api.customers.update);
   const stored = {
@@ -647,7 +659,8 @@ function DetailsCard({
       throw err;
     }
   };
-  const askStatus = () =>
+  const askStatus = () => {
+    onReasonLost(false);
     askWhy({
       text: `Why are you ${active ? "archiving" : "restoring"} this customer?`,
       yes: active ? "Archive" : "Restore",
@@ -659,7 +672,9 @@ function DetailsCard({
         fallback: "Could not change the status. Try again.",
         send: changeStatus,
       },
+      onNo: () => onReasonLost(activeNow.current !== active),
     });
+  };
 
   return (
     <form

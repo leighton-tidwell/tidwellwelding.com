@@ -24,6 +24,7 @@ import { amountsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
 import {
   reasonValidator,
+  refuseUnusedReason,
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
@@ -337,7 +338,7 @@ export const update = mutation({
           ? requireArchiveReason(reason)
           : requireReason(reason, "you are restoring them"),
       });
-    }
+    } else refuseUnusedReason(reason);
     await ctx.db.patch(id, patch);
   },
 });

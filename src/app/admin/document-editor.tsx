@@ -6,7 +6,9 @@ import {
   type ComponentProps,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
@@ -25,11 +27,12 @@ import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
   HIDDEN_EDITS,
+  REASON_LOST,
   RecordForms,
   RecordHeader,
   useReopened,
 } from "./archive";
-import { useAskWhy } from "./ask";
+import { recheckQuestions, useAskWhy } from "./ask";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -219,12 +222,14 @@ export default function DocumentEditor({
   // Old news once it is archived, and "restored" is what comes after that.
   if (archived && reopened) setReopened(false);
   // An archived one can't be changed, so a pick can't be saved or taken back.
-  const [pickLost, setPickLost] = useState(false);
+  const [lost, setLost] = useState("");
   if (archived && picked !== null) {
     setPicked(null);
-    setPickLost(picked !== status.value);
+    if (picked !== status.value) {
+      setLost(" The status you picked was not updated.");
+    }
   }
-  if (!archived && pickLost) setPickLost(false);
+  if (!archived && lost) setLost("");
   if (archived && news.text) setNews(NO_NEWS);
   const said = news.about === status.value ? news.text : "";
   // The one picked is what is stored: somebody else set it, or a save of
@@ -427,6 +432,12 @@ export default function DocumentEditor({
       about: nextStatus,
     });
   };
+  // A question about one change must not be answered for another.
+  const stands = useRef({ status: status.value, archived });
+  useEffect(() => {
+    stands.current = { status: status.value, archived };
+    recheckQuestions();
+  }, [status.value, archived]);
   const askWhyStatus = () => {
     const voiding = nextStatus === "void";
     // Nothing can be changed after a void, so what is typed goes first.
@@ -437,6 +448,8 @@ export default function DocumentEditor({
         ? `Why are you voiding this ${noun}?`
         : `Why is this ${noun} going from ${labelOf(status.value)} to ${labelOf(nextStatus)}?`,
       yes: voiding ? `Void ${noun}` : "Update status",
+      holds: () =>
+        stands.current.status === status.value && !stands.current.archived,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",
@@ -449,7 +462,22 @@ export default function DocumentEditor({
         },
       },
       onYes: statusChanged,
-      onNo: () => setPicked(null),
+      onNo: () => {
+        const now = stands.current;
+        if (now.archived) setLost((said) => said + REASON_LOST);
+        else if (now.status === status.value) setPicked(null);
+        // The pick stays: they may still want it, now that they know.
+        else {
+          const already =
+            now.status === nextStatus
+              ? `The status is already ${labelOf(nextStatus)}.`
+              : "";
+          setNews({
+            text: `${already}${REASON_LOST}`.trim(),
+            about: now.status,
+          });
+        }
+      },
     });
   };
 
@@ -461,12 +489,12 @@ export default function DocumentEditor({
         noun={noun}
         archived={archived}
         canArchive={canArchive}
-        lost={pickLost ? " The status you picked was not updated." : ""}
+        lost={lost}
         status={status.mark}
         onDiscard={() => {
           setTyped({});
           setPicked(null);
-          setPickLost(false);
+          setLost("");
           dropEdits();
         }}
         back={back}
@@ -662,7 +690,9 @@ export default function DocumentEditor({
                   }
                   role="status"
                 >
-                  {statusClash || said}
+                  {statusClash && !saidBySave
+                    ? `${statusClash} ${said}`.trim()
+                    : statusClash || said}
                 </p>
               </div>
               <div className="admin-totals">

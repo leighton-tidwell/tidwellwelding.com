@@ -1592,6 +1592,116 @@ test("a quote is marked expired unasked, and taken back only with a reason", asy
   ]);
 });
 
+test.each([
+  {
+    now: "set to the one picked",
+    from: "sent",
+    to: "draft",
+    next: "draft",
+    said: "The status is already Draft. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "voided by somebody else",
+    from: "sent",
+    to: "void",
+    next: "void",
+    said: "The status is already Void. Any reason you typed was not saved.",
+    left: "void",
+  },
+  {
+    now: "set to another one",
+    from: "sent",
+    to: "draft",
+    next: "paid",
+    said: "The status is now Paid. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "voided when another was picked",
+    from: "sent",
+    to: "draft",
+    next: "void",
+    said: "The status is now Void. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "set to one that needs no reason",
+    from: "paid",
+    to: "sent",
+    next: "draft",
+    said: "The status is now Draft. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "sent",
+  },
+])("asking why a status changes ends once it is $now", async (change) => {
+  const { from, to, next, said, left } = change;
+  const { rerender } = render(invoice({ status: from, standing: from }));
+  render(<Questions />);
+  await pickStatus(to);
+  type(within(screen.getByRole("dialog")).getByLabelText(/^Reason/), "Wrong");
+  rerender(invoice({ status: next, standing: next }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(said)).toHaveRole("status");
+  expect(screen.getByLabelText("Status")).toHaveValue(left);
+  expect(h.sent).toEqual([]);
+  // What it asks next is about the change on screen now.
+  if (left === next) return;
+  await pickStatus(to);
+  expect(screen.queryByText(said)).toBeNull();
+  if (next === "draft") {
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]?.[1]).toMatchObject({ status: "sent", was: "draft" });
+  } else {
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      `Why is this invoice going from ${next === "paid" ? "Paid" : "Void"} to Draft?`,
+    );
+  }
+});
+
+test("asking why a status changes ends once somebody else archives it", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  rerender(invoice({ status: "sent", standing: "sent", archivedAt: DAY }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/^This invoice is archived/)).toHaveTextContent(
+    "The status you picked was not updated. Any reason you typed was not saved.",
+  );
+});
+
+test("a reason refused because the status had changed goes with its question", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  // The change shows here while the reason is still on its way.
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  await sendReason("Update status", "Wrong total");
+  rerender(invoice({ status: "paid", standing: "paid" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => refuse(new ConvexError("Status not changed.")));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    screen.getByText(
+      /^The status is now Paid\..*reason you typed was not saved/,
+    ),
+  ).toHaveRole("status");
+});
+
+test("asking why a customer is archived ends once somebody else has, and says so at the top", () => {
+  const { rerender } = render(customerPage({}));
+  render(<Questions />);
+  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+  rerender(customerPage({ status: "archived" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const notice = screen.getByText(/^This customer is archived/);
+  expect(notice).toHaveTextContent("Any reason you typed was not saved.");
+  expect(notice).toHaveFocus();
+});
+
 test("the save before a void is not sent twice when only the void is refused", async () => {
   render(invoice({}));
   render(<Questions />);

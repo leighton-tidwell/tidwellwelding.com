@@ -41,7 +41,7 @@ import {
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
-import { requireReason } from "./lib/reason";
+import { refuseUnusedReason, requireReason } from "./lib/reason";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -384,7 +384,7 @@ export const setStatus = mutation({
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
-    if (existing.status === args.status) return;
+    if (existing.status === args.status) return refuseUnusedReason(args.reason);
     assertStatusSeen(existing.status, args.was);
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
