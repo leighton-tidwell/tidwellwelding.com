@@ -41,6 +41,13 @@ export type ArchiveReason = typeof archiveReasonValidator.type;
 export const reasonValidator = v.union(v.string(), archiveReasonValidator);
 export type Reason = typeof reasonValidator.type;
 
+/** A reason as people read it. */
+export function reasonText(reason: Reason): string {
+  if (typeof reason === "string") return reason;
+  const label = ARCHIVE_REASONS[reason.kind];
+  return reason.note ? `${label}. ${reason.note}` : label;
+}
+
 /** Tabs from before a change needed a reason don't send one. */
 const RELOAD = "Reload this page. This change now needs a reason.";
 const TOO_LONG = `Keep the reason to ${MAX_REASON_CHARS} characters or fewer.`;

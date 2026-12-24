@@ -3,6 +3,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_AT_ONCE, type Root } from "./lib/archiveAll";
 import type { Permission, Role } from "./lib/permissions";
+import { MAX_REASON_CHARS } from "./lib/reason";
 import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -309,12 +310,41 @@ describe("someone clocked in", () => {
     expect(after?.endedAt).toBeUndefined();
     const edits = await t.run((ctx) => ctx.db.query("timeEdits").collect());
     expect(edits).toMatchObject([
-      { userId: who.id, reason: "The job was archived." },
+      { userId: who.id, reason: "The job was archived. Made by mistake" },
     ]);
 
     const day = await t.query(api.timeClock.myDay, mine);
     expect(day.open).toMatchObject({ kind: "shop", job: null });
     expect(await t.query(api.timeClock.myJobs, mine)).toEqual([]);
+  });
+
+  test("who archives it themselves is written down too, with the reason", async () => {
+    const me = await worker("developer");
+    const mine = { token: me.token };
+    await t.mutation(api.timeClock.clockIn, { ...mine, jobId: job.id });
+    // The longest note there may be still fits.
+    const note = "Entered twice ".padEnd(MAX_REASON_CHARS, "x");
+    await archiveAll(t, {
+      ...mine,
+      root: job,
+      reason: { kind: "duplicate", note },
+    });
+
+    const [, running] = await entries(me.id);
+    const week = await t.query(api.timeClock.week, {
+      ...mine,
+      userId: me.id,
+      weekStart: Date.now(),
+    });
+    expect(week.edits).toMatchObject([
+      {
+        entryId: running?._id,
+        by: "developer",
+        reason: `The job was archived. Duplicate. ${note}`,
+        before: { kind: "job", jobId: job.id, startedAt: running?.startedAt },
+        after: { kind: "shop", startedAt: running?.startedAt },
+      },
+    ]);
   });
 
   test("on a break from the job, comes back to shop time", async () => {

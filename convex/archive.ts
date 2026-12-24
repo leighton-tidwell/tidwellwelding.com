@@ -197,7 +197,7 @@ export const setAll = mutation({
     for (const { user, jobId } of plan.running) {
       await moveOffJob(ctx, user._id, jobId, {
         userId: actorId,
-        reason: "The job was archived.",
+        archived: why,
       });
     }
     const archivedAt = archived ? Date.now() : undefined;

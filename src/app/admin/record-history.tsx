@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import { ARCHIVE_REASONS, type Reason } from "../../../convex/lib/reason";
+import { reasonText } from "../../../convex/lib/reason";
 import { FromTo, sentence } from "./contact-history";
 import { formatClock, formatDay } from "./figures";
 import { Money } from "./shell";
@@ -76,10 +76,4 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
     default:
       return sentence(change.kind);
   }
-}
-
-function reasonText(reason: Reason): string {
-  if (typeof reason === "string") return reason;
-  const label = ARCHIVE_REASONS[reason.kind];
-  return reason.note ? `${label}. ${reason.note}` : label;
 }
