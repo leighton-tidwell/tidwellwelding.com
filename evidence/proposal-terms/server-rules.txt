@@ -61,6 +61,15 @@ print it
 employee prints it
   REFUSED: You do not have access to that.
   stored proposal status=draft suspend="Work stops after 5 days." own=none
+send it
+  ok
+  stored proposal status=sent suspend="Work stops after 5 days." own=none
+take it back to draft with no reason
+  REFUSED: Reload this page. This change now needs a reason.
+  stored proposal status=sent suspend="Work stops after 5 days." own=none
+take it back to draft with a reason
+  ok
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
 give a plain quote terms
   REFUSED: Uncaught Error: Only a proposal has terms
   stored quote status=draft proposal=none
