@@ -84,15 +84,16 @@ The structure:
   invoice its status changes too (on an invoice, also the amount paid), newest
   first, with who, when and any reason. On a phone it opens with the newest
   three. A customer's is called Record history, next to Contact history.
-- **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
-  the left; on the right a panel with status, totals and the document's
+- **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for
+  all three, on the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
-  print and links to the customer's page to change them. Quotes and invoices
-  each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip"; a proposal is a
-  quote with milestones and terms. The hint under the date box says what prints.
-  The totals follow what is typed. A status takes effect on "Update status", not as it is picked, and so do a
+  print and links to the customer's page to change them. Each adds only what is
+  its own: a quote has a "Valid until" box and "Make invoice"; an invoice has a
+  due date and "Make packing slip"; a proposal has "Valid until", milestones
+  and terms,
+  and no "Make invoice" yet. The hint under the date box says what prints. The totals follow what is typed. A
+  status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. A line with anything
@@ -302,11 +303,14 @@ The structure:
   shop's own words, and days to pay. The price is split by percent or in dollars,
   and switching works the shares out again. Under them the page says whether they
   come to the price, and what to add or take off. A draft saves without that; Sent and
-  Accepted save what is typed first, and are refused until it is right. Move
+  Accepted save what is typed first, and are refused until it is right. The one
+  exception is an Expired proposal with a new date: that date sets it to Sent by
+  itself, so nothing is saved first. Move
   up and Move down keep the focus on the button. Removing one has the same undo
-  as a line. Unlike lines, milestones are compared as a whole: when two people
-  change them, the second save is refused once and then replaces the other's,
-  because half of each would not add up.
+  as a line. Unlike lines, milestones are compared as a whole, because half of
+  each would not add up: when two people change them, the form says so, and
+  saving puts this person's milestones in place of the other's. As with lines, a
+  save sent before its page could show the change is refused.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. Characters the PDF can't print are not taken. Each box is its own

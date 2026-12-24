@@ -59,8 +59,16 @@ async function proposed(proposal?: Schedule) {
     Parameters<typeof t.mutation<typeof api.shopQuotes.update>>[1],
     "token" | "id"
   >;
-  const save = (boxes: Boxes) =>
-    t.mutation(api.shopQuotes.update, { token, id, ...boxes });
+  /** As the page does: milestones go with the ones they were typed over. */
+  const save = async (boxes: Boxes) => {
+    const quote = await t.query(api.shopQuotes.get, { token, id });
+    return await t.mutation(api.shopQuotes.update, {
+      token,
+      id,
+      ...(boxes.proposal && { proposalWas: quote?.proposal }),
+      ...boxes,
+    });
+  };
   await save({ lineItems: [line], proposal });
   return {
     t,
@@ -289,6 +297,8 @@ describe("saving milestones", () => {
       { daysToPay: 366 },
       { daysToPay: 1.5 },
       { name: "n".repeat(81) },
+      { id: "" },
+      { id: "i".repeat(65) },
       { due: "d".repeat(121) },
     ]) {
       await expect(
@@ -324,6 +334,10 @@ describe("saving milestones", () => {
       save({ proposal: DOLLARS, proposalWas: HALVES }),
     ).rejects.toThrow("Someone else has just changed the milestones.");
     expect((await get()).proposal).toMatchObject(theirs);
+    // One that does not say what it was typed over may not have seen it.
+    await expect(
+      save({ proposal: DOLLARS, proposalWas: undefined }),
+    ).rejects.toThrow("Someone else has just changed the milestones.");
     // The same change twice is no clash, and one that was seen goes through.
     await save({ proposal: theirs, proposalWas: HALVES });
     await save({ proposal: DOLLARS, proposalWas: theirs });

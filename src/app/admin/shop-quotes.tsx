@@ -392,12 +392,7 @@ function ProposalEditor({
   return (
     <DocumentEditor
       {...form}
-      status={{
-        ...form.status,
-        // Saving a date on an expired one sets it to Sent, so with that first
-        // the status picked, and the reason for it, would be refused.
-        saveFirst: form.status.value === "expired" ? [] : ["sent", "accepted"],
-      }}
+      status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
       extras={[milestones, terms]}
     />
   );

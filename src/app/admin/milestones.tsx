@@ -236,6 +236,12 @@ function MilestonesCard({
   // Read out once a box is left, not at every key.
   const [told, setTold] = useState("");
   if (told && told !== summary) setTold("");
+  // A press can change it too, and is told once what it left is drawn.
+  const [pressed, setPressed] = useState(false);
+  if (pressed) {
+    setPressed(false);
+    setTold(summary);
+  }
 
   // The other way of counting has no room for these, so they would be lost.
   const stuck =
@@ -265,11 +271,12 @@ function MilestonesCard({
         value={splitBy}
         disabled={stuck !== undefined}
         hint={stuck}
-        onChange={(to) =>
+        onChange={(to) => {
           onChange((now) =>
             toForm(switchSplit(toSchedule(now), to as SplitBy, totalCents)),
-          )
-        }
+          );
+          setPressed(true);
+        }}
       />
       {/* Its own Undo would bring back dollars as a percent, so it goes when
        * the split changes. */}
@@ -285,6 +292,7 @@ function MilestonesCard({
           onChange((now) => ({ ...now, rows: change(now.rows) }))
         }
         onLeaveBox={() => setTold(summary)}
+        onRemove={() => setPressed(true)}
       />
       {summary ? (
         <p className={added && !left ? "admin-note" : "admin-clash"}>
@@ -292,7 +300,11 @@ function MilestonesCard({
         </p>
       ) : closed ? (
         <p className="admin-note">No milestones yet.</p>
-      ) : null}
+      ) : (
+        <p className="admin-note">
+          No milestones yet. Add at least one before you send this.
+        </p>
+      )}
       <p className="admin-sr-only" role="status">
         {told}
       </p>
@@ -326,6 +338,7 @@ function MilestoneRows({
   reveal,
   onChange,
   onLeaveBox,
+  onRemove,
 }: {
   defaultDaysToPay: number;
   splitBy: SplitBy;
@@ -336,6 +349,7 @@ function MilestoneRows({
   reveal: number;
   onChange: Change<Row[]>;
   onLeaveBox: () => void;
+  onRemove: () => void;
 }) {
   const closed = useContext(ReadOnlyFields);
   const { remove, list, note } = useRemovedLines(
@@ -360,7 +374,9 @@ function MilestoneRows({
       onChange((now) =>
         now.filter(({ id }) => id !== row.id).toSpliced(to, 0, row),
       );
-      setMoved(`Moved to ${to + 1} of ${rows.length}.`);
+      setMoved(
+        `Moved ${row.name.trim() || "it"} to ${to + 1} of ${rows.length}.`,
+      );
     });
     // The browser drops the focus of what is moved in the page.
     list.current?.children[to]
@@ -397,7 +413,16 @@ function MilestoneRows({
                 className="admin-milestone-name"
               />
               <Input
-                label={splitBy === "percent" ? "Share (%)" : "Share"}
+                label="When it is due"
+                value={row.due}
+                maxLength={MILESTONE_MAX.due}
+                placeholder="On acceptance"
+                onChange={(due) => update(row.id, { due })}
+                onBlur={onLeaveBox}
+                className="admin-milestone-due"
+              />
+              <Input
+                label={splitBy === "percent" ? "Share (%)" : "Share ($)"}
                 id={boxId(row, "share")}
                 error={errorIn(boxId(row, "share"))}
                 value={row.share}
@@ -406,15 +431,6 @@ function MilestoneRows({
                 onChange={(share) => update(row.id, { share })}
                 onBlur={onLeaveBox}
                 className="admin-milestone-share"
-              />
-              <Input
-                label="When it is due"
-                value={row.due}
-                maxLength={MILESTONE_MAX.due}
-                placeholder="On acceptance, before procurement"
-                onChange={(due) => update(row.id, { due })}
-                onBlur={onLeaveBox}
-                className="admin-milestone-due"
               />
               <Input
                 label="Days to pay"
@@ -457,6 +473,7 @@ function MilestoneRows({
                   onClick={() => {
                     setMoved("");
                     remove(row, index);
+                    onRemove();
                   }}
                 >
                   <Icon name="x" /> Remove
@@ -479,17 +496,22 @@ function MilestoneRows({
           <Button
             variant="secondary"
             onClick={() => {
-              setMoved("");
-              onChange((now) => [
-                ...now,
-                {
-                  id: newLineId(),
-                  name: "",
-                  share: "",
-                  due: "",
-                  daysToPay: String(defaultDaysToPay),
-                },
-              ]);
+              flushSync(() => {
+                setMoved("");
+                onChange((now) => [
+                  ...now,
+                  {
+                    id: newLineId(),
+                    name: "",
+                    share: "",
+                    due: "",
+                    daysToPay: String(defaultDaysToPay),
+                  },
+                ]);
+              });
+              list.current?.children[rows.length]
+                ?.querySelector("input")
+                ?.focus();
             }}
           >
             <Icon name="plus" /> Add milestone

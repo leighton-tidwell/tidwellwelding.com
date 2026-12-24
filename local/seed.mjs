@@ -400,7 +400,10 @@ await inBatches(JOBS, async (job) => {
       id: quoteId,
       issuedAt,
       validUntil: quote.noEndDate || quote.proposal ? null : issuedAt + 7 * DAY,
-      proposal: quote.proposal,
+      ...(quote.proposal && {
+        proposal: quote.proposal,
+        proposalWas: { splitBy: "percent", milestones: [] },
+      }),
       terms: quote.terms,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,

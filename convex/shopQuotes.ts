@@ -45,8 +45,8 @@ import { readProposalDefaults } from "./settings";
  * The shop's own quotes: a price offered for a job, often with a date it
  * holds until. What a visitor sends through the website is a `quoteRequests` row
  * (convex/quotes.ts); this is the answer to it, or a quote with no request
- * behind it at all. An accepted one becomes an invoice through
- * invoices.createFromQuote.
+ * behind it at all. An accepted quote becomes an invoice through
+ * invoices.createFromQuote, which refuses a proposal.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
  * statuses, with the milestones it is paid in and its terms. It has its own
@@ -100,7 +100,8 @@ export const update = mutation({
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
     proposal: v.optional(proposalValidator),
-    /** The milestones as they were before they were changed. */
+    /** The milestones as they were before they were changed. A change without
+     * it is refused. */
     proposalWas: v.optional(proposalValidator),
     terms: v.optional(v.object(termsBoxes)),
     /** What the terms boxes sent said before they were changed. */
