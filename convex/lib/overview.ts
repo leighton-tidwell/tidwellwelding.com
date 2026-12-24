@@ -32,12 +32,15 @@ type Invoice = {
   totals: Pick<InvoiceTotals, "totalCents" | "balanceCents">;
 };
 const totalOf = (invoice: Invoice) => invoice.totals.totalCents;
-const balanceOf = (invoice: Invoice) => invoice.totals.balanceCents;
 
 /** What the customer still has to pay on one: nothing until it is sent, and
- * nothing once it is marked paid. */
-export const owedOn = (invoice: Pick<Invoice, "status" | "totals">) =>
-  invoice.status === "sent" ? invoice.totals.balanceCents : 0;
+ * nothing once it is marked paid. Paid past its total, it is a credit on that
+ * invoice alone and never comes off what is owed on another. */
+export const owedOn = (invoice: {
+  status: InvoiceStatus;
+  totals: Pick<InvoiceTotals, "balanceCents">;
+}) =>
+  invoice.status === "sent" ? Math.max(0, invoice.totals.balanceCents) : 0;
 
 /** The last six months, oldest first, as "YYYY-MM". */
 export function lastSixMonths(now: number): string[] {
@@ -125,11 +128,12 @@ export function quotesThisYear(
 export type QuoteFigures = ReturnType<typeof quotesThisYear>;
 
 /** How far the money is on work the customer agreed to. `left` and `over` are
- * what is still to bill, or billed past what was agreed. */
+ * what is still to bill, or billed past what was agreed. Paid is the part of
+ * what was billed that is settled, so a credit is not in it. */
 export function moneyOn(agreedCents: number, invoices: readonly Invoice[]) {
   const billed = invoices.filter((invoice) => isBilled(invoice.status));
   const billedCents = tally(billed, totalOf).cents;
-  const openCents = tally(billed, balanceOf).cents;
+  const openCents = tally(billed, owedOn).cents;
   return {
     agreedCents,
     billedCents,

@@ -278,8 +278,12 @@ export function ChartTips() {
   ) : null;
 }
 
-const percent = (share: number) =>
-  share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;
+/** Never "100%" while a part of it is still something else. */
+const percent = (share: number) => {
+  if (share < 0.01) return "under 1%";
+  if (share < 1 && share > 0.99) return "over 99%";
+  return `${Math.round(share * 100)}%`;
+};
 
 type Part = {
   key: string;

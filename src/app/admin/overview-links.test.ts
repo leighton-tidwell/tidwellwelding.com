@@ -268,6 +268,15 @@ describe("the money on a job", () => {
     });
   });
 
+  test("one paid past its total takes nothing off another", () => {
+    const credit = invoice("sent", "2026-03-01", { total: 1_000, paid: 4_000 });
+    expect(moneyOn(80_000, [credit, part])).toMatchObject({
+      billedCents: 21_000,
+      paidCents: 6_000,
+      openCents: 15_000,
+    });
+  });
+
   test("billing past it says by how much, but only when something was agreed", () => {
     expect(moneyOn(40_000, [paid, part])).toMatchObject({
       leftCents: 0,

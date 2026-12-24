@@ -13,6 +13,7 @@ import {
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
+import { owedOn } from "../../../convex/lib/overview";
 import type { Reason } from "../../../convex/lib/reason";
 import { ClosedNotice, useReopened } from "./archive";
 import { recheckQuestions, useAskWhy } from "./ask";
@@ -516,7 +517,11 @@ function CustomerMoney({
   const late = sent.filter((one) => invoiceStanding(one, now) === "overdue");
   const billed = invoices.filter(({ status }) => isBilled(status));
   const balance = (rows: typeof invoices) =>
-    rows.reduce((sum, { amounts }) => sum + (amounts?.balanceCents ?? 0), 0);
+    rows.reduce(
+      (sum, { status, amounts }) =>
+        sum + (amounts ? owedOn({ status, totals: amounts }) : 0),
+      0,
+    );
   const figure = (cents: number, count: number, status: string[]) => {
     if (count === 0) return <Money cents={cents} />;
     const to = invoicesOf(customer, status);

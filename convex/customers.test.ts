@@ -492,7 +492,9 @@ describe("who may see a customer", () => {
       token,
       customer: { kind: "individual", name: "Boyd" },
     });
-    for (const [status, dueAt, dollars] of [
+    for (const [status, dueAt, dollars, paymentsCents = 0] of [
+      // Paid past its total: a credit takes nothing off the others.
+      ["sent", 1_700_000_000_000, 5, 900],
       ["sent", undefined, 1],
       ["sent", 2_000_000_000_000, 10],
       ["sent", 1_900_000_000_000, 100],
@@ -510,6 +512,7 @@ describe("who may see a customer", () => {
           status: status === "archived" ? "sent" : status,
           archivedAt: status === "archived" ? 1 : undefined,
           dueAt,
+          paymentsCents,
           taxRateBasisPoints: 0,
           lineItems: [
             {

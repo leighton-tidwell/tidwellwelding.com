@@ -54,6 +54,7 @@ import {
   usePunchPending,
   useUnsavedChanges,
 } from "./unsaved-changes";
+import { useMinuteTick } from "./use-minute-tick";
 import { useSlow } from "./use-slow";
 import { useWork } from "./use-work";
 
@@ -112,16 +113,6 @@ function span(startedAt: number, endedAt?: number, running = "now"): string {
 function workOf(entry: Entry): string {
   if (entry.kind === "break") return "Break";
   return entry.job?.number ?? "Shop time";
-}
-
-/** Re-render once a minute so running totals tick without a refetch. */
-function useMinuteTick(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
 }
 
 /** A time state in the shell's status-mark style. Tones are styled in

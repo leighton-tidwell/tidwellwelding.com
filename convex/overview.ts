@@ -1,10 +1,10 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { type QueryCtx, query } from "./_generated/server";
 import { requireWidest } from "./lib/access";
 import { isArchived, isLive } from "./lib/archive";
 import { customerName } from "./lib/customers";
-import { dayOf, dayToInstant } from "./lib/dates";
+import { dayToInstant } from "./lib/dates";
 import { totalsFor } from "./lib/financials";
 import {
   billedByMonth,
@@ -17,20 +17,30 @@ import { entryMinutes, shopDayStart } from "./lib/timesheet";
 /** Everything the Overview shows, in one read. A part the caller may not see
  * comes back null, so the page can leave it out. */
 export const get = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
+  args: {
+    token: v.string(),
+    // The shop's day, "YYYY-MM-DD", by the caller's clock, as the lists behind
+    // the charts have it. A query runs again only when a record or an argument
+    // changes, so by its own clock a page left open would keep yesterday.
+    day: v.string(),
+  },
+  handler: async (ctx, { token, day }) => {
     const access = await requireWidest(ctx, token, [
       "financials.read",
       "time.read.all",
     ]);
-    const now = Date.now();
+    const noon = dayToInstant(day);
+    if (noon === null) throw new ConvexError("That is not a date.");
     return {
-      today: dayOf(now),
       money: access.permissions.has("financials.read")
-        ? await money(ctx, now)
+        ? await money(ctx, noon)
         : null,
       hours: access.permissions.has("time.read.all")
-        ? await hoursByJob(ctx, now, access.permissions.has("jobs.read.all"))
+        ? await hoursByJob(
+            ctx,
+            Date.now(),
+            access.permissions.has("jobs.read.all"),
+          )
         : null,
     };
   },

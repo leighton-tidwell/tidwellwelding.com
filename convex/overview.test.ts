@@ -147,7 +147,8 @@ async function job(
   return jobId;
 }
 
-const overview = (token = owner) => t.query(api.overview.get, { token });
+const overview = (token = owner, day = "2026-12-15") =>
+  t.query(api.overview.get, { token, day });
 
 describe("the money", () => {
   test("counts what was sent and stands: no drafts, void or archived ones", async () => {
@@ -164,6 +165,15 @@ describe("the money", () => {
     });
     expect(money?.billed.yearCents).toBe(2_100);
     expect(money?.owed).toMatchObject({ count: 1, cents: 1_500 });
+  });
+
+  test("goes by the day it is asked about, so a page open past midnight moves on", async () => {
+    await invoice(700, { status: "sent", dueAt: NOW });
+    expect((await overview()).money?.owed.lateCents).toBe(0);
+    expect((await overview(owner, "2026-12-16")).money?.owed.lateCents).toBe(
+      700,
+    );
+    await expect(overview(owner, "2026-02-30")).rejects.toThrow("not a date");
   });
 
   test("an old invoice nobody paid is still owed, though no month shows it", async () => {

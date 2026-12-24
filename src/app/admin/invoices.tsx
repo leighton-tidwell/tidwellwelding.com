@@ -83,15 +83,19 @@ function invoiceStats(
   }[],
   now: number,
 ) {
-  const sum = (keep: (invoice: (typeof invoices)[number]) => boolean) =>
+  type Invoice = (typeof invoices)[number];
+  const sum = (
+    keep: (invoice: Invoice) => boolean,
+    centsOf: (invoice: Invoice) => number = owedOn,
+  ) =>
     invoices
       .filter(keep)
-      .reduce((total, invoice) => total + invoice.totals.balanceCents, 0);
+      .reduce((total, invoice) => total + centsOf(invoice), 0);
   const overdue = sum((invoice) => invoiceStanding(invoice, now) === "overdue");
   return [
     {
       label: "Outstanding",
-      value: <Money cents={sum((invoice) => invoice.status === "sent")} />,
+      value: <Money cents={sum(() => true)} />,
     },
     {
       label: "Overdue",
@@ -100,7 +104,14 @@ function invoiceStats(
     },
     {
       label: "In draft",
-      value: <Money cents={sum((invoice) => invoice.status === "draft")} />,
+      value: (
+        <Money
+          cents={sum(
+            (invoice) => invoice.status === "draft",
+            (invoice) => invoice.totals.balanceCents,
+          )}
+        />
+      ),
     },
     {
       label: "Paid",

@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
+import { dayOf } from "../../../convex/lib/dates";
 import type { InvoiceAge } from "../../../convex/lib/documentStatus";
 import type { QuoteFigures } from "../../../convex/lib/overview";
 import {
@@ -19,6 +20,7 @@ import { hoursAndMinutes, wholeDollars } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { answeredWith, billedIn, jobsUnderWay, owedAt } from "./overview-links";
 import { countOf, LoadingState, Money, PageHeader } from "./shell";
+import { useMinuteTick } from "./use-minute-tick";
 
 type Figures = FunctionReturnType<typeof api.overview.get>;
 type MoneyFigures = NonNullable<Figures["money"]>;
@@ -44,7 +46,8 @@ export default function Overview({
   readsJobs: boolean;
   onOpen: Open;
 }) {
-  const figures = useQuery(api.overview.get, { token });
+  const today = dayOf(useMinuteTick());
+  const figures = useQuery(api.overview.get, { token, day: today });
   if (figures === undefined) {
     return (
       <>
@@ -53,7 +56,7 @@ export default function Overview({
       </>
     );
   }
-  const { today, money, hours } = figures;
+  const { money, hours } = figures;
   return (
     <>
       <PageHeader
@@ -321,28 +324,30 @@ function Hours({
       </ChartCard>
     );
   }
+  const leftOut =
+    jobCount > most.length &&
+    (most.length === 5
+      ? "The five with the most hours."
+      : "Jobs with no hours yet are left out.");
   return (
     <ChartCard
       title={title}
       foot={
-        <>
-          {jobCount > most.length && (
-            <>
-              {most.length === 5
-                ? "The five with the most hours."
-                : "Jobs with no hours yet are left out."}{" "}
-            </>
-          )}
-          {onOpen && (
-            <ScreenLink
-              className="adm-chart__all"
-              to={jobsUnderWay}
-              onOpen={() => onOpen(jobsUnderWay)}
-            >
-              All jobs in progress
-            </ScreenLink>
-          )}
-        </>
+        (leftOut || onOpen) && (
+          <>
+            {leftOut}
+            {leftOut && " "}
+            {onOpen && (
+              <ScreenLink
+                className="adm-chart__all"
+                to={jobsUnderWay}
+                onOpen={() => onOpen(jobsUnderWay)}
+              >
+                All jobs in progress
+              </ScreenLink>
+            )}
+          </>
+        )
       }
     >
       <Headline figure={hoursAndMinutes(totalMinutes)}>

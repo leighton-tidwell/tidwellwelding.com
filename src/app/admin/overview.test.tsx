@@ -1,16 +1,26 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReturnType } from "convex/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import Overview from "./overview";
 
 type Figures = FunctionReturnType<typeof api.overview.get>;
 
-const h = vi.hoisted(() => ({ data: undefined as unknown }));
-vi.mock("convex/react", () => ({ useQuery: () => h.data }));
-afterEach(cleanup);
+const h = vi.hoisted(() => ({ data: undefined as unknown, day: "" }));
+vi.mock("convex/react", () => ({
+  useQuery: (_: unknown, { day }: { day: string }) => {
+    h.day = day;
+    return h.data;
+  },
+}));
+// Noon in the shop.
+beforeEach(() => vi.setSystemTime("2026-12-15T18:00:00Z"));
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const none = { count: 0, cents: 0 };
 const MONEY: NonNullable<Figures["money"]> = {
@@ -64,7 +74,7 @@ const HOURS: NonNullable<Figures["hours"]> = {
 };
 
 function open(figures: Partial<Figures>, readsJobs = true) {
-  h.data = { today: "2026-12-15", money: null, hours: null, ...figures };
+  h.data = { money: null, hours: null, ...figures };
   const onOpen = vi.fn();
   render(<Overview token="t" readsJobs={readsJobs} onOpen={onOpen} />);
   return onOpen;
@@ -151,6 +161,16 @@ test("someone sees only the cards the server sent them", () => {
   // Jobs they may not open are not links.
   expect(card("Hours by job").queryAllByRole("link")).toEqual([]);
   expect(card("Hours by job").getByText("10h 30m")).toBeVisible();
+});
+
+test("a page left open past the shop's midnight asks about the new day", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime("2026-12-16T05:59:30Z");
+  open({ hours: HOURS });
+  expect(h.day).toBe("2026-12-15");
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(h.day).toBe("2026-12-16");
+  expect(screen.getByText("Wednesday, Dec 16, 2026")).toBeVisible();
 });
 
 test("a new shop is told what will show here", () => {
