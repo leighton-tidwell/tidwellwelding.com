@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   quote: {} as Record<string, unknown>,
   /** Every change sent, by function name. */
   sent: [] as [string, Record<string, unknown>][],
-  answer: async (_name: string): Promise<unknown> => {},
+  answer: async (_name: string): Promise<unknown> => undefined,
 }));
 
 vi.mock("convex/react", () => ({
