@@ -3,10 +3,14 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
+  assertActiveCustomer,
   assertNotArchived,
   isArchived,
   isLive,
   liveQuoteFor,
+  putAway,
+  putAwayValidator,
+  requestStanding,
 } from "./lib/archive";
 import {
   customerName,
@@ -58,14 +62,8 @@ const summaryValidator = v.object({
    * which ones have been answered. */
   quoteNumber: v.optional(v.string()),
   archived: v.boolean(),
-  archivedAt: v.optional(v.number()),
+  putAway: v.optional(putAwayValidator),
 });
-
-/** A request counts as quoted while a quote answers it. Archive that quote and
- * the request is waiting for one again. */
-function statusNow(row: Doc<"quoteRequests">, hasQuote: boolean): string {
-  return row.status === "quoted" && !hasQuote ? "new" : row.status;
-}
 
 /**
  * Newest first — an inbox is read from the top. Unfiltered on purpose: the
@@ -92,6 +90,14 @@ export const list = query({
         numberByRequest.set(quote.requestId, quote.number);
     }
 
+    const away = new Map(
+      await Promise.all(
+        rows.map(
+          async (row) => [row._id, await putAway(ctx, "request", row)] as const,
+        ),
+      ),
+    );
+
     return rows.map((row) => {
       const estimate = readEstimate(row.estimate);
       const quoteNumber = numberByRequest.get(row._id);
@@ -105,11 +111,11 @@ export const list = query({
         jobType: row.job.type,
         jobDesc: row.job.desc,
         slot: row.slot,
-        status: statusNow(row, quoteNumber !== undefined),
+        status: requestStanding(row, quoteNumber !== undefined),
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
-        archivedAt: row.archivedAt,
+        putAway: away.get(row._id),
         ...(estimate
           ? {
               dollarsLow: estimate.dollarsLow,
@@ -218,7 +224,7 @@ export const get = query({
       files,
       estimate: readEstimate(row.estimate),
       slot: row.slot,
-      status: statusNow(row, quote !== null),
+      status: requestStanding(row, quote !== null),
       createdAt: row.createdAt,
       archived: isArchived(row),
       customer: customer
@@ -277,6 +283,7 @@ async function openLeadJob(
   const live = request.jobId ? await ctx.db.get(request.jobId) : null;
   const kept =
     live?.customerId === customer._id && isLive(live) ? live._id : undefined;
+  if (!kept) assertActiveCustomer(customer);
   const jobId =
     kept ??
     (await insertJob(ctx, {
@@ -356,10 +363,13 @@ export const createCustomerFromQuote = mutation({
     if (name === "") throw new Error("That request has no name to save");
 
     if (createAnyway !== true) {
-      const existing = await ctx.db
+      const named = await ctx.db
         .query("customers")
         .withIndex("by_name", (q) => q.eq("name", name))
-        .first();
+        .collect();
+      // An archived one can't be linked to until it is restored.
+      const existing =
+        named.find((customer) => customer.status !== "archived") ?? named[0];
       if (existing) {
         return {
           outcome: "nameTaken" as const,

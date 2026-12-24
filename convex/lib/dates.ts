@@ -182,6 +182,8 @@ export type DayRule = {
   required?: boolean;
   /** The earliest day allowed, as "YYYY-MM-DD", and what to say before it. */
   notBefore?: { day: string; message: string };
+  /** The latest one, and what to say after it. */
+  notAfter?: { day: string; message: string };
 };
 
 /**
@@ -197,6 +199,9 @@ export function dayProblem(value: string, rule: DayRule = {}): string | null {
   if (!parsed.success) return firstMessage(parsed.error);
   if (rule.notBefore && parsed.data < rule.notBefore.day) {
     return rule.notBefore.message;
+  }
+  if (rule.notAfter && parsed.data > rule.notAfter.day) {
+    return rule.notAfter.message;
   }
   return null;
 }

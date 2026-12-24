@@ -46,7 +46,10 @@ export type Filters = Partial<Record<PickKey, string[]>> & {
   q?: string;
   /** Narrows the status "overdue". */
   late?: Lateness;
-  /** The first and last day, "YYYY-MM-DD". Either can stand alone. */
+  /** Only what is late, in place of the two days. */
+  past?: true;
+  /** The first and last day, "YYYY-MM-DD". Either can stand alone. An end
+   * before the start is kept, to be put right, and hides nothing. */
   from?: string;
   to?: string;
   sort?: Sort;
@@ -80,6 +83,8 @@ export type ListConfig = {
   picks: readonly ListPick[];
   /** The date that matters in this list. */
   date?: string;
+  /** That date is mostly still to come, so its ranges look ahead. */
+  ahead?: true;
   /** The first is how the list stands when none is picked. */
   sorts: readonly (Choice<Sort> & Needing)[];
   /** Whose permission shows the archived ones. */
@@ -137,6 +142,7 @@ export const LISTS = {
       CUSTOMER,
     ],
     date: "Due date",
+    ahead: true,
     sorts: [NEWEST, { value: "due", label: "Due soonest" }, BY_CUSTOMER],
     archive: "job",
   },
@@ -300,7 +306,7 @@ export function configOf(
 /** What of `filters` this list can do, in one shape: nothing empty, unknown or
  * already so. An address can hold anything. */
 export function tidy(config: ListConfig, filters: Filters): Filters {
-  const { picks, date, sorts, archive } = config;
+  const { picks, date, ahead, sorts, archive } = config;
   const { q, late, archived } = filters;
   const picked: Filters = {};
   for (const { key, choices, open } of picks) {
@@ -311,21 +317,25 @@ export function tidy(config: ListConfig, filters: Filters): Filters {
   }
   const day = (value?: string) =>
     date && dayInput.safeParse(value).success ? value : undefined;
-  const from = day(filters.from);
-  const last = day(filters.to);
-  // Backwards, the two would hide everything.
-  const to = from && last && last < from ? undefined : last;
+  const past = ahead && filters.past;
+  const from = past ? undefined : day(filters.from);
+  const to = past ? undefined : day(filters.to);
   const sort = sorts.slice(1).find((s) => s.value === filters.sort)?.value;
   return {
     ...(q?.trim() ? { q } : {}),
     ...picked,
     ...(late && saysHowLate(config, picked) ? { late } : {}),
+    ...(past ? { past } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
     ...(sort ? { sort } : {}),
     ...(archive && archived ? { archived } : {}),
   };
 }
+
+/** Whether the range ends before it starts. */
+export const isBackwards = ({ from, to }: Pick<Filters, "from" | "to">) =>
+  Boolean(from && to && to < from);
 
 const is = (value: string) => (choice: Choice) => choice.value === value;
 
@@ -345,9 +355,10 @@ export type Facts<Row = unknown> = Partial<Record<PickKey, string>> & {
   name?: string;
   /** The day of the date that matters, "YYYY-MM-DD". */
   day?: string;
-  /** When it is due or expires, in milliseconds. */
+  /** When it is due or expires, in milliseconds. None once it is settled,
+   * finished or closed, so that those sort last. */
   due?: number | null;
-  /** How many days an overdue one is late. */
+  /** How many days a late one is late. None once it is settled or finished. */
   late?: number;
   cents?: number;
   /** What is still to be paid of `cents`, where that can be less. */
@@ -382,7 +393,8 @@ function keeps(
   filters: Filters,
   except?: PickKey,
 ): (row: Facts) => boolean {
-  const { q = "", from, to, archived } = filters;
+  const { q = "", past, archived } = filters;
+  const { from, to } = isBackwards(filters) ? {} : filters;
   const found = matcher(q);
   const late = LATENESS.find(({ value }) => value === filters.late);
   const inPick = (row: Facts, key: PickKey) => {
@@ -403,6 +415,7 @@ function keeps(
     if (config.picks.some(({ key }) => key !== except && !inPick(row, key))) {
       return false;
     }
+    if (past && !row.late) return false;
     if (!from && !to) return true;
     const { day } = row;
     return day !== undefined && (!from || day >= from) && (!to || day <= to);
@@ -577,15 +590,29 @@ export function pickedLabel(
     : labelOf(pick, rows, first);
 }
 
+/** The range with a name that is picked now. */
+export const namedRange = (
+  ranges: readonly Range[],
+  { past, from, to }: Filters,
+): Range | undefined =>
+  ranges.find((r) => r.past === past && r.from === from && r.to === to);
+
 /** The days picked, by name when they are a range with one. */
-export function daysLabel(filters: Filters, now: number): string | undefined {
+export function daysLabel(
+  config: ListConfig,
+  filters: Filters,
+  now: number,
+): string | undefined {
   const { from, to } = filters;
-  const range = quickRanges(now).find((r) => r.from === from && r.to === to);
+  const range = namedRange(quickRanges(config, now), filters);
   if (range) return range.label;
   const say = (day: string) => formatDay(dayToInstant(day) as number);
   if (!to) return from && `from ${say(from)}`;
   if (!from) return `up to ${say(to)}`;
-  return from === to ? say(from) : `${say(from)} to ${say(to)}`;
+  if (from === to) return say(from);
+  // It narrows nothing until it is put right.
+  const wrong = isBackwards(filters) ? ", not in order" : "";
+  return `${say(from)} to ${say(to)}${wrong}`;
 }
 
 export type Active = {
@@ -615,12 +642,17 @@ export function activeFilters(
       without: { ...filters, [pick.key]: all.filter((v) => v !== value) },
     })),
   );
-  const days = daysLabel(filters, now);
+  const days = daysLabel(config, filters, now);
   if (days) {
     active.push({
       key: "date",
       label: `${config.date}: ${days}`,
-      without: { ...filters, from: undefined, to: undefined },
+      without: {
+        ...filters,
+        past: undefined,
+        from: undefined,
+        to: undefined,
+      },
     });
   }
   return active.map((one) => ({ ...one, without: tidy(config, one.without) }));
@@ -633,16 +665,28 @@ export const cleared = ({ sort, archived }: Filters): Filters => ({
   ...(archived ? { archived } : {}),
 });
 
-/** The ranges to pick with one press, as whole months or years. */
-export function quickRanges(now: number) {
+export type Range = Pick<Filters, "past" | "from" | "to"> & { label: string };
+
+/** The ranges to pick with one press. */
+export function quickRanges({ ahead }: ListConfig, now: number): Range[] {
   const today = dayOf(now);
   const first = `${today.slice(0, 8)}01`;
   // The 28th and four days is always in the next month.
   const next = `${addDays(`${today.slice(0, 8)}28`, 4).slice(0, 8)}01`;
+  const month = { label: "This month", from: first, to: addDays(next, -1) };
+  if (ahead) {
+    const after = `${addDays(next, 31).slice(0, 8)}01`;
+    return [
+      { label: "Past due", past: true },
+      { label: "Next 7 days", from: today, to: addDays(today, 6) },
+      month,
+      { label: "Next month", from: next, to: addDays(after, -1) },
+    ];
+  }
   const lastEnd = addDays(first, -1);
   const year = today.slice(0, 4);
   return [
-    { label: "This month", from: first, to: addDays(next, -1) },
+    month,
     { label: "Last month", from: `${lastEnd.slice(0, 8)}01`, to: lastEnd },
     { label: "This year", from: `${year}-01-01`, to: `${year}-12-31` },
   ];

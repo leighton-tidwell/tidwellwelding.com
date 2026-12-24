@@ -14,8 +14,8 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   proposals   draft with milestones that do not add up yet, sent and split by
-//               percent, accepted and split in dollars with one milestone
-//               paid, one sent and one not billed yet
+//               percent, accepted and split in dollars with its own terms, one
+//               milestone paid, one sent and one not billed yet
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days, weeks and months), paid, overpaid (credit),
 //               void; discount, no tax, every unit, taxable mix, notes,
@@ -32,8 +32,8 @@
 //               dates; one with an invoice and a slip; a crew the manager
 //               only partly leads; something on the job list of every role
 //               account
-//   archived    a job, quote, invoice, packing slip and request, beside the
-//               archived customer
+//   archived    a customer; a job with its proposal, invoice, slip and
+//               hours; and a quote and a request archived by themselves
 //   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
@@ -771,12 +771,19 @@ const milestone = (id, name, share, due, daysToPay = 7) => ({
   daysToPay,
 });
 
+// What new proposals start with. The other terms boxes keep the built-in words.
+export const PROPOSAL_DEFAULTS = {
+  terms: { exclusions: "Concrete, paint and permits, unless listed above." },
+  daysToPay: 10,
+};
+
 // Jobs started by hand, at least one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
 // the job, one per state between them; `invoice: true` bills an accepted one,
 // and one with a `proposal` is a proposal, split into those milestones (shares
-// in basis points of the total with tax, or in cents).
+// in basis points of the total with tax, or in cents). `terms` are changes to
+// the shop's default terms.
 export const JOBS = [
   {
     customer: "brazos",
@@ -969,6 +976,9 @@ export const JOBS = [
         },
         // By milestone id: the status of the invoice for it.
         billed: { materials: "paid", posts: "sent" },
+        terms: {
+          own: "The gates are built and hung during school holidays.\n\nThe school keeps the field clear while we work and gives us a key to the service road.\n\nWe fix any weld that fails in the first year at no charge.",
+        },
       },
     ],
     status: "won",

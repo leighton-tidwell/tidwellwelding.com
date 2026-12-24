@@ -2,18 +2,24 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
+import { shownName } from "./names";
 import { ARCHIVE_NEEDS, type ArchiveKind } from "./permissions";
+import { reasonValidator } from "./reason";
 
 /**
  * Records are archived, not deleted: the row stays and its number is never
  * used again, but every list, total and picker leaves it out until somebody
- * restores it. A void invoice is left out the same way. Customers have their
- * own active/archived status, and people are deactivated.
+ * restores it. A void invoice is left out the same way. A customer or a job
+ * goes with everything on it (lib/archiveAll.ts). Customers have their own
+ * active/archived status, and people are deactivated.
  */
 
 export const archiveFields = {
   archivedAt: v.optional(v.number()),
   archivedBy: v.optional(v.id("adminUsers")),
+  /** Shared by a customer or a job and everything archived with it, so that
+   * restoring it brings back those and nothing archived on its own before. */
+  archiveBatch: v.optional(v.string()),
 };
 
 /** A record archive.set can put away. */
@@ -29,6 +35,39 @@ export type ArchivableId = ArchivableRef["id"];
 
 export function isArchived(record: { archivedAt?: number }): boolean {
   return record.archivedAt !== undefined;
+}
+
+/** What a list says about a record that is put away. */
+export const putAwayValidator = v.object({
+  /** Null for a customer from before it was written down. */
+  at: v.union(v.number(), v.null()),
+  /** Null when nobody knows, or the account is gone. */
+  by: v.union(v.string(), v.null()),
+  /** Null for one from before a reason was asked for. */
+  reason: v.union(reasonValidator, v.null()),
+});
+export type PutAway = typeof putAwayValidator.type;
+
+/** When a record was archived, by whom and why: the newest such row of its
+ * History (convex/history.ts). Undefined for a live one. */
+export async function putAway(
+  ctx: Pick<QueryCtx, "db">,
+  kind: ArchiveKind,
+  record: { _id: string; archivedAt?: number; status?: string },
+): Promise<PutAway | undefined> {
+  if (!isArchived(record) && record.status !== "archived") return undefined;
+  const row = await ctx.db
+    .query("auditLog")
+    .withIndex("by_record", (q) => q.eq("recordId", record._id))
+    .order("desc")
+    .filter((q) => q.eq(q.field("action"), `${kind}.archive`))
+    .first();
+  const by = row?.actorId && (await ctx.db.get(row.actorId));
+  return {
+    at: row?.at ?? record.archivedAt ?? null,
+    by: by ? shownName(by) : null,
+    reason: row?.reason ?? null,
+  };
 }
 
 /** May this caller find archived records of a kind in its list? The rest see
@@ -53,6 +92,13 @@ export function assertNotArchived(
   if (isArchived(record)) {
     throw new ConvexError(`That ${what} is archived. Restore it first.`);
   }
+}
+
+/** Money came in on it. It stays in sight, whatever its status says now. */
+export function hasPayment(
+  invoice: Pick<Doc<"invoices">, "status" | "paymentsCents">,
+): boolean {
+  return invoice.status === "paid" || invoice.paymentsCents > 0;
 }
 
 /** Refuse to work on a voided invoice as if it were still owed. */
@@ -101,23 +147,20 @@ type Billed = Pick<
   | "fromPackingSlipId"
 >;
 
-/** Refuse a second live invoice for the same work: one that bills the goods on
- * the same packing slip, or the same quote. Two invoices each made from a slip
- * are compared by slip only, since one quote can ship in parts. An invoice made
- * from the quote bills all of it, whatever slips were made from it. A proposal
- * is billed by milestone, each once. `except` is the invoice being brought
- * back. */
-export async function assertNotBilledTwice(
-  ctx: Pick<QueryCtx, "db">,
+/** The live invoice among `others` for the same work: one that bills the goods
+ * on the same packing slip, or the same quote. Two invoices each made from a
+ * slip are compared by slip only, since one quote can ship in parts. An invoice
+ * made from the quote bills all of it, whatever slips were made from it. A
+ * proposal is billed by milestone, each once. */
+export function alreadyBilledBy(
   bill: Billed,
-  except?: Id<"invoices">,
-): Promise<void> {
-  const invoices = await ctx.db
-    .query("invoices")
-    .withIndex("by_customer", (q) => q.eq("customerId", bill.customerId))
-    .collect();
-  for (const other of invoices) {
-    if (other._id === except || !isLive(other)) continue;
+  others: readonly Doc<"invoices">[],
+): {
+  invoice: Doc<"invoices">;
+  what: "packing slip" | "quote" | "milestone";
+} | null {
+  for (const other of others) {
+    if (!isLive(other)) continue;
     const what = bill.packingSlipIds?.some((id) =>
       other.packingSlipIds?.includes(id),
     )
@@ -134,11 +177,30 @@ export async function assertNotBilledTwice(
           ? "milestone"
           : "quote"
         : null;
-    if (what) {
-      throw new ConvexError(
-        `Invoice ${other.number} already bills the same ${what}. Void or archive it first.`,
-      );
-    }
+    if (what) return { invoice: other, what };
+  }
+  return null;
+}
+
+/** Refuse a second live invoice for the same work. `except` is the invoice
+ * being brought back. */
+export async function assertNotBilledTwice(
+  ctx: Pick<QueryCtx, "db">,
+  bill: Billed,
+  except?: Id<"invoices">,
+): Promise<void> {
+  const invoices = await ctx.db
+    .query("invoices")
+    .withIndex("by_customer", (q) => q.eq("customerId", bill.customerId))
+    .collect();
+  const clash = alreadyBilledBy(
+    bill,
+    invoices.filter((other) => other._id !== except),
+  );
+  if (clash) {
+    throw new ConvexError(
+      `Invoice ${clash.invoice.number} already bills the same ${clash.what}. Void or archive it first.`,
+    );
   }
 }
 
@@ -153,4 +215,13 @@ export async function liveQuoteFor(
     .withIndex("by_request", (q) => q.eq("requestId", requestId))
     .collect();
   return quotes.find(isLive) ?? null;
+}
+
+/** A request counts as quoted while a quote answers it. Archive that quote and
+ * the request is waiting for one again. */
+export function requestStanding(
+  row: Doc<"quoteRequests">,
+  hasQuote: boolean,
+): string {
+  return row.status === "quoted" && !hasQuote ? "new" : row.status;
 }

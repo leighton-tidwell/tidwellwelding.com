@@ -13,11 +13,12 @@ import {
 } from "../../../convex/lib/resources";
 import { FilteredList, type FilterProps } from "./filter-bar";
 import { cannotFocus } from "./focus";
-import { ScreenLink, type View } from "./links";
+import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { useResourceFiles } from "./resource-files";
 import { ResourceForm } from "./resource-form";
 import {
+  type Back,
   Dotted,
   EmptyState,
   ErrorState,
@@ -181,23 +182,14 @@ function Cover({ row, files }: { row: Row; files: Files }) {
 
 /* ----------------------------------------------------------------- page --- */
 
-/** The way back to the list, as they had left it. */
-type Leave = { list: View; onBack: () => void };
-
-const backTo = ({ list, onBack }: Leave) => ({
-  label: "Resources",
-  to: list,
-  onOpen: onBack,
-});
-
 export function ResourcePage({
   token,
   id,
-  list,
-  onBack,
+  back,
   onEdit,
   onDeleted,
-}: Leave & {
+}: {
+  back: Back;
   token: string;
   id: string;
   onEdit: (id: Id<"resources">) => void;
@@ -212,14 +204,13 @@ export function ResourcePage({
   const page = resource ?? (asking ? last.current : null);
 
   if (resource === undefined) return <LoadingState rows={4} />;
-  if (!page)
-    return <RecordGone noun="resource" back={backTo({ list, onBack })} />;
+  if (!page) return <RecordGone noun="resource" back={back} />;
 
   return (
     <>
       <PageHeader
         title={page.name}
-        back={backTo({ list, onBack })}
+        back={back}
         aside={
           page.manage ? (
             <Button
@@ -578,14 +569,17 @@ function DeleteDialog({
 
 export function NewResource({
   token,
-  list,
-  onBack,
+  back,
   onSaved,
-}: Leave & { token: string; onSaved: (id: Id<"resources">) => void }) {
+}: {
+  back: Back;
+  token: string;
+  onSaved: (id: Id<"resources">) => void;
+}) {
   const people = useQuery(api.resources.people, { token });
   return (
     <>
-      <PageHeader title="Add resource" back={backTo({ list, onBack })} />
+      <PageHeader title="Add resource" back={back} />
       {people ? (
         <ResourceForm
           token={token}
@@ -603,10 +597,10 @@ export function NewResource({
 export function EditResource({
   token,
   id,
-  list,
-  onBack,
+  back,
   onOpen,
-}: Leave & {
+}: {
+  back: Back;
   token: string;
   id: string;
   onOpen: (id: Id<"resources">) => void;
@@ -617,7 +611,7 @@ export function EditResource({
     return <LoadingState rows={4} />;
   }
   if (!resource?.manage) {
-    return <RecordGone noun="resource" back={backTo({ list, onBack })} />;
+    return <RecordGone noun="resource" back={back} />;
   }
   return (
     <>

@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -15,19 +16,22 @@ import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  daysLate,
   invoiceStanding,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import {
+  isJobFinished,
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import { moneyOn } from "../../../convex/lib/overview";
 import type { Permission } from "../../../convex/lib/permissions";
-import { RecordHeader } from "./archive";
+import { HIDDEN_EDITS, listedOn, RootHeader } from "./archive";
 import { MoneyBar } from "./charts";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
@@ -55,9 +59,11 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
-import { ReasonInput, reasonProblem } from "./reason-form";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
+  type Back,
+  Dotted,
   Email,
   EmptyState,
   LoadingState,
@@ -68,7 +74,12 @@ import {
   TitleBlock,
 } from "./shell";
 import { JobHours } from "./time-clock";
-import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  leaveSafely,
+  sameForm,
+  useHasUnsaved,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
 
@@ -93,7 +104,7 @@ function JobStatusMark({ status }: { status: JobStatus }) {
 
 type JobRow = FunctionReturnType<typeof api.jobs.list>[number];
 
-const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
+const jobFacts = (job: JobRow & { late?: number }): Omit<Facts, "row"> => ({
   text: textOf([
     job.number,
     job.title,
@@ -105,7 +116,8 @@ const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
   status: job.status,
   customer: job.customerId,
   day: job.dueAt === null ? undefined : dayOf(job.dueAt),
-  due: job.dueAt,
+  due: isJobFinished(job.status) ? null : job.dueAt,
+  late: job.late,
   name: job.customerName,
   archived: job.archived,
 });
@@ -122,6 +134,19 @@ export function JobList({
 }) {
   const jobs = useQuery(api.jobs.list, { token });
   const canCreate = permissions.includes("jobs.write");
+  // Read once per mount: due dates only have to be right to the day.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      jobs?.map((job) => ({
+        ...job,
+        late:
+          job.dueAt === null || isJobFinished(job.status)
+            ? undefined
+            : Math.max(0, daysLate(job.dueAt, now)),
+      })),
+    [jobs, now],
+  );
 
   const live = (jobs ?? []).filter((job) => !job.archived);
   const count = (...statuses: JobStatus[]) =>
@@ -130,7 +155,7 @@ export function JobList({
   return (
     <FilteredList
       {...filtering}
-      rows={jobs}
+      rows={rows}
       facts={jobFacts}
       meta={
         jobs?.length === 0
@@ -177,12 +202,14 @@ export function JobList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{job.title}</span>
                 <span className="admin-row__meta">
-                  {job.customerName}
-                  {job.crew.length > 0
-                    ? ` · ${job.crew.join(", ")}`
-                    : " · No crew"}
+                  <Dotted
+                    parts={[
+                      job.customerName,
+                      job.crew.length > 0 ? job.crew.join(", ") : "No crew",
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={job.archivedAt} />
+                <ArchivedOn away={job.putAway} />
               </span>
               <RowMarks archived={job.archived}>
                 <JobStatusMark status={job.status} />
@@ -426,37 +453,35 @@ export function JobDetail({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenSlip,
   onOpenRequest,
   onOpenQuote,
   onOpenProposal,
   onOpenCustomer,
+  onArchive,
+  onOpenRoot,
 }: {
   token: string;
   id: Id<"jobs">;
   canArchive: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
+  onArchive: () => void;
+  onOpenRoot: (root: Root) => void;
 }) {
   const loaded = useQuery(api.jobs.get, { token, id });
   const [editing, setEditing] = useState(false);
   // Counts the times the edit form was started over with the newest details.
   const [fresh, setFresh] = useState(0);
-  // The same for the crew forms, when the job is archived without them.
-  const [crewForms, setCrewForms] = useState(0);
+  const unsaved = useHasUnsaved();
 
-  const back = {
-    label: "All jobs",
-    to: { name: "jobs" as const },
-    onOpen: onBack,
-  };
   const archived = loaded?.job.archivedAt !== undefined;
   const page = loaded && archived ? readOnly(loaded) : loaded;
   if (page === undefined) return <LoadingState rows={4} />;
@@ -478,22 +503,24 @@ export function JobDetail({
 
   return (
     <>
-      <RecordHeader
+      <RootHeader
         token={token}
-        record={{ kind: "job", id }}
-        noun="job"
+        root={{ kind: "job", id }}
         archived={archived}
         canArchive={canArchive}
-        onDiscard={() => {
-          setEditing(false);
-          setCrewForms((n) => n + 1);
-        }}
+        archivedNote={`It is off the lists and totals, and nobody can clock in to it.${unsaved ? HIDDEN_EDITS : ""}`}
+        onArchive={onArchive}
+        onOpenRoot={onOpenRoot}
         back={back}
         title={job.title}
         meta={customerName}
         status={
           <>
-            <JobStatusMark status={job.status} />
+            {archived ? (
+              <StatusMark status="archived" />
+            ) : (
+              <JobStatusMark status={job.status} />
+            )}
             {can.edit && !editing ? (
               <span id="edit-job">
                 <Button
@@ -565,7 +592,7 @@ export function JobDetail({
             )}
           </section>
 
-          <CrewCard key={crewForms} token={token} page={page} />
+          <CrewCard token={token} page={page} />
           <JobHours token={token} jobId={job._id} />
 
           {page.quotes ? (
@@ -596,13 +623,15 @@ export function JobDetail({
               onOpenInvoice={onOpenInvoice}
             />
           ) : null}
-          <SlipsSection
-            token={token}
-            page={page}
-            canCreate={can.edit}
-            canOpen={can.openSlips}
-            onOpenSlip={onOpenSlip}
-          />
+          {listedOn(archived, page.packingSlips) ? (
+            <SlipsSection
+              token={token}
+              page={page}
+              canCreate={can.edit}
+              canOpen={can.openSlips}
+              onOpenSlip={onOpenSlip}
+            />
+          ) : null}
 
           {request ? (
             <section className="admin-card" aria-labelledby="job-request">
@@ -655,6 +684,9 @@ function readOnly(page: Page): Page {
     ...page,
     can: { ...page.can, edit: false, assign: false, bill: false },
     crew: page.crew.map((row) => ({ ...row, movable: false })),
+    quotes: listedOn(true, page.quotes),
+    proposals: listedOn(true, page.proposals),
+    invoices: listedOn(true, page.invoices),
   };
 }
 
@@ -939,13 +971,13 @@ function TakeOffReason({
         <ReasonInput
           id="take-off-reason"
           label="Reason"
-          example="needed at the shop"
           value={reason}
           onChange={(next) => {
             markEdited();
             setReason(next);
           }}
-          reveal={gate.attempt > 0}
+          attempt={gate.attempt}
+          hint={`For example: needed at the shop. ${TIMESHEET_READERS}`}
         />
       ) : null}
       <div className="admin-actions">

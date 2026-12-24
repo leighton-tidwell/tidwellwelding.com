@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { RecordHistory } from "./record-history";
@@ -48,7 +54,7 @@ test("each line says what changed, why, when and who", () => {
   ]);
   expect(lines()).toEqual([
     expect.stringMatching(
-      /^Archived.*Reason: Other\. The shop closed.*Jan 8, 2027.*Rae Holt$/,
+      /^Archived.*Reason: The shop closed.*Jan 8, 2027.*Rae Holt$/,
     ),
     expect.stringMatching(
       /^Amount paid \$500\.00.*to \$200\.50.*Reason: The check bounced/,
@@ -58,10 +64,29 @@ test("each line says what changed, why, when and who", () => {
   expect(lines()[2]).not.toMatch(/Reason/);
 });
 
-test("it says when nothing changed, and when older changes are left out", () => {
+test("there is no card before anything changed", () => {
   show([]);
-  expect(screen.getByText("No changes yet.")).toBeVisible();
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("the button for the rest shows them, and moves the focus to the first of them", () => {
+  const rows = ["h1", "h2", "h3", "h4", "h5"].map((_id) => ({
+    _id,
+    at,
+    by: _id,
+    change: { kind: "restored" },
+    reason: null,
+  }));
+  show(rows);
+  fireEvent.click(screen.getByRole("button", { name: "Show all 5 changes" }));
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getAllByRole("listitem")[3]).toHaveFocus();
   cleanup();
+  show(rows.slice(0, 3));
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("it says when older changes are left out", () => {
   show(
     [
       {
@@ -75,4 +100,18 @@ test("it says when nothing changed, and when older changes are left out", () => 
     true,
   );
   expect(screen.getByText("Only the newest changes are shown.")).toBeVisible();
+});
+
+test("a record that went with its customer says so, and hides a name the reader may not see", () => {
+  const went = (label: string | null) => ({
+    _id: `h${label}`,
+    at,
+    by: "Rae Holt",
+    change: { kind: "archived" },
+    with: { kind: "customer", label },
+    reason: null,
+  });
+  show([went("Example Mill"), went(null)]);
+  expect(lines()[0]).toMatch(/^Archived with customer Example Mill/);
+  expect(lines()[1]).toMatch(/^Archived with its customer/);
 });

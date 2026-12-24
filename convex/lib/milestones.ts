@@ -7,6 +7,7 @@ import {
   splitMilestones,
 } from "../proposalMath";
 import { assertNotArchived, liveInvoicesOf } from "./archive";
+import { isBilled } from "./documentStatus";
 import { totalsFor } from "./financials";
 
 /** Billing a proposal one milestone at a time. The arithmetic is in
@@ -54,8 +55,26 @@ export function milestoneBill(
   };
 }
 
-/** Refuse to bring back an invoice for a milestone that the proposal no longer
- * has at that price: together the invoices would come to more or less than it. */
+/** Whether the proposal is accepted and still has the milestone an invoice bills,
+ * at that price. If not, together its invoices would come to more or less than
+ * it. */
+export function milestoneFits(
+  proposal: Doc<"shopQuotes">,
+  invoice: Doc<"invoices">,
+): boolean {
+  const bill =
+    invoice.milestone && proposal.status === "accepted"
+      ? milestoneBill(proposal, invoice.milestone.id)
+      : null;
+  const totals = totalsFor(invoice);
+  return (
+    bill?.cents === totals.totalCents &&
+    bill.milestone.taxCents === totals.taxCents &&
+    bill.taxedCents === totals.taxableSubtotalCents
+  );
+}
+
+/** Refuse to bring back an invoice for a milestone that no longer fits. */
 export async function assertMilestoneStillFits(
   ctx: Pick<QueryCtx, "db">,
   invoice: Doc<"invoices">,
@@ -64,23 +83,14 @@ export async function assertMilestoneStillFits(
   const proposal = await ctx.db.get(invoice.shopQuoteId);
   if (!proposal) throw new Error("That invoice's proposal no longer exists");
   assertNotArchived(proposal, "proposal");
-  const bill =
-    proposal.status === "accepted"
-      ? milestoneBill(proposal, invoice.milestone.id)
-      : null;
-  const totals = totalsFor(invoice);
-  if (
-    bill?.cents !== totals.totalCents ||
-    bill.milestone.taxCents !== totals.taxCents ||
-    bill.taxedCents !== totals.taxableSubtotalCents
-  ) {
+  if (!milestoneFits(proposal, invoice)) {
     throw new ConvexError(
       "The proposal has changed since this invoice was made. Bill the milestone again.",
     );
   }
 }
 
-/** What can still be saved on a proposal once a milestone is billed. The rest
+/** What can still be saved on a proposal once a milestone has an invoice. The rest
  * is what the customer is paying for, so anything added later is locked too. */
 const OPEN_ONCE_BILLED: ReadonlySet<string> = new Set([
   "customerPo",
@@ -88,6 +98,7 @@ const OPEN_ONCE_BILLED: ReadonlySet<string> = new Set([
   "validUntil",
   "notes",
   "were",
+  "was",
 ]);
 
 /** Refuse a change to the price, milestones or terms of a proposal while an
@@ -103,13 +114,14 @@ export async function assertPriceOpen(
   );
   if (locked && (await liveInvoicesOf(ctx, quote._id)).length > 0) {
     throw new ConvexError(
-      "Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.",
+      "Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.",
     );
   }
 }
 
 /** How far a proposal has been billed and paid, milestone by milestone.
- * `invoices` are its live ones. */
+ * `invoices` are its live ones. A draft has not gone to the customer, so it takes
+ * its milestone but none of the money, as on the job page. */
 export function billingOf(
   schedule: Schedule,
   totalCents: number,
@@ -131,16 +143,19 @@ export function billingOf(
         : null,
     };
   });
-  const totals = invoices.map(totalsFor);
-  const billedCents = totals.reduce((sum, t) => sum + t.totalCents, 0);
+  const billed = invoices.filter(({ status }) => isBilled(status));
+  const drafts = invoices.filter(({ status }) => status === "draft");
+  const comesTo = (some: Doc<"invoices">[]) =>
+    some.reduce((sum, invoice) => sum + totalsFor(invoice).totalCents, 0);
+  const billedCents = comesTo(billed);
   return {
     milestones,
     billedCents,
     // More than an invoice comes to is a credit, not a payment for the rest.
-    paidCents: totals.reduce(
-      (sum, t) => sum + Math.min(t.paymentsCents, t.totalCents),
-      0,
-    ),
+    paidCents: billed
+      .map(totalsFor)
+      .reduce((sum, t) => sum + Math.min(t.paymentsCents, t.totalCents), 0),
     leftCents: totalCents - billedCents,
+    drafts: { count: drafts.length, cents: comesTo(drafts) },
   };
 }

@@ -59,6 +59,7 @@ describe("visibleSections", () => {
       "Customers",
       "People",
       "Time",
+      "Settings",
       "Resources",
     ]);
   });

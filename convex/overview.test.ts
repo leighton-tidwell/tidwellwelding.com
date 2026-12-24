@@ -6,6 +6,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { Role } from "./lib/permissions";
 import schema from "./schema";
+import { archiveAll } from "./testing.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -261,6 +262,107 @@ describe("the hours", () => {
       expect(minutes).toBe(own?.totalMinutes);
     }
   });
+});
+
+describe("a job or a customer archived with everything on it", () => {
+  /** A job under way with its hours, a quote, a sent invoice, and an accepted
+   * proposal with one milestone billed. */
+  async function busyJob() {
+    const token = owner;
+    const jobId = await job("Rail", 2);
+    const make = async (
+      create:
+        | typeof api.shopQuotes.create
+        | typeof api.shopQuotes.createProposal,
+      cents: number,
+    ) => {
+      const id = await t.mutation(create, { token, jobId });
+      await t.mutation(api.shopQuotes.update, {
+        token,
+        id,
+        lineItems: lines(cents),
+        taxRateBasisPoints: 0,
+      });
+      return id;
+    };
+    const answer = async (id: Id<"shopQuotes">) => {
+      for (const status of ["sent", "accepted"] as const) {
+        await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+      }
+    };
+    await answer(await make(api.shopQuotes.create, 7_000));
+    const proposal = await make(api.shopQuotes.createProposal, 100_000);
+    await t.mutation(api.shopQuotes.update, {
+      token,
+      id: proposal,
+      proposal: {
+        splitBy: "percent",
+        milestones: ["a", "b"].map((id) => ({
+          id,
+          name: id,
+          share: 5_000,
+          due: "When done",
+          daysToPay: 0,
+        })),
+      },
+    });
+    await answer(proposal);
+    const milestone = await t.mutation(api.invoices.createFromMilestone, {
+      token,
+      id: proposal,
+      milestoneId: "a",
+      cents: 50_000,
+    });
+    const plain = await t.mutation(api.invoices.create, {
+      token,
+      for: { jobId },
+    });
+    await t.mutation(api.invoices.update, {
+      token,
+      id: plain,
+      lineItems: lines(3_000),
+      taxRateBasisPoints: 0,
+    });
+    for (const id of [milestone, plain]) {
+      await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    }
+    return jobId;
+  }
+
+  test.each(["job", "customer"] as const)(
+    "leaves every figure with the %s, and comes back to the same ones",
+    async (kind) => {
+      const empty = await overview();
+      const jobId = await busyJob();
+      const full = await overview();
+      expect(full.money).toMatchObject({
+        billed: { yearCents: 53_000 },
+        owed: { cents: 53_000 },
+        quotes: { accepted: { count: 1, cents: 7_000 } },
+        proposals: { accepted: { count: 1, cents: 100_000 } },
+      });
+      expect(full.hours).toMatchObject({ jobCount: 1, totalMinutes: 120 });
+
+      const root =
+        kind === "job"
+          ? ({ kind, id: jobId } as const)
+          : ({ kind, id: customerId } as const);
+      await archiveAll(t, { token: owner, root });
+      expect(await overview()).toEqual(empty);
+      if (kind === "job") {
+        const [customer] = await t.query(api.customers.list, { token: owner });
+        expect(customer?.owed?.cents).toBe(0);
+        const page = await t.query(api.customers.get, {
+          token: owner,
+          id: customerId,
+        });
+        expect(page?.billedCents).toBe(0);
+      }
+
+      await archiveAll(t, { token: owner, root, archived: false });
+      expect(await overview()).toEqual(full);
+    },
+  );
 });
 
 describe("who sees what", () => {

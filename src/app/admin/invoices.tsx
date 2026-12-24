@@ -6,12 +6,13 @@ import { useMemo, useState } from "react";
 import { Button, Icon, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { hasPayment } from "../../../convex/lib/archive";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   daysLate,
   type InvoiceStatus,
   invoiceStanding,
-  isBilled,
 } from "../../../convex/lib/documentStatus";
 import { owedOn } from "../../../convex/lib/overview";
 import { useDateGate } from "./date-field";
@@ -26,6 +27,7 @@ import {
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import {
+  type Back,
   countOf,
   Dotted,
   EmptyState,
@@ -281,9 +283,15 @@ export function InvoiceList({
                     ]}
                   />
                 </span>
-                <ArchivedOn at={invoice.archivedAt} />
+                <ArchivedOn away={invoice.putAway} />
               </span>
-              <span className="admin-row__amount">
+              <span
+                className={
+                  Math.abs(invoice.totals.totalCents) >= 100_000_000
+                    ? "admin-row__amount admin-row__amount--long"
+                    : "admin-row__amount"
+                }
+              >
                 <Money cents={invoice.totals.totalCents} />
               </span>
               <RowMarks archived={invoice.archived}>
@@ -301,8 +309,9 @@ export function InvoiceEditor({
   token,
   id,
   canArchive,
+  onOpenRoot,
   canMakeSlip,
-  onBack,
+  back,
   onOpenQuote,
   onOpenProposal,
   onOpenSlip,
@@ -312,8 +321,9 @@ export function InvoiceEditor({
   token: string;
   id: Id<"invoices">;
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   canMakeSlip: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
@@ -329,11 +339,6 @@ export function InvoiceEditor({
   const makeSlip = useMutation(api.packingSlips.createFromInvoice);
 
   if (invoice === undefined) return <LoadingState rows={5} />;
-  const back = {
-    label: "All invoices",
-    to: { name: "invoices" } as const,
-    onOpen: onBack,
-  };
   if (invoice === null) return <RecordGone noun="invoice" back={back} />;
 
   const { quote, milestone, milestoneName } = invoice;
@@ -343,13 +348,10 @@ export function InvoiceEditor({
       doc={invoice}
       noun="invoice"
       record={{ kind: "invoice", id }}
-      // A bill that went out stays on the books until it is void.
       canArchive={
-        canArchive &&
-        (invoice.archivedAt !== undefined ||
-          invoice.status === "draft" ||
-          invoice.status === "void")
+        canArchive && (invoice.archivedAt !== undefined || !hasPayment(invoice))
       }
+      onOpenRoot={onOpenRoot}
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
       back={back}
       cells={[
@@ -405,8 +407,8 @@ export function InvoiceEditor({
           <StatusMark status={invoiceStanding(invoice, now)} />
         ),
         options: STATUS_OPTIONS,
-        hint: isBilled(invoice.status)
-          ? "To take this off the lists, set the status to Void."
+        hint: hasPayment(invoice)
+          ? "It has a payment on it, so it can't be archived."
           : undefined,
         set: (status, reason) =>
           setStatus({

@@ -6,6 +6,7 @@ import {
   assertNotArchived,
   isArchived,
   liveInvoicesOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -28,11 +29,18 @@ import {
   proposalValidator,
   quoteNoun,
   scheduleToStore,
+  withTerms,
 } from "./lib/proposals";
-import { requireReason } from "./lib/reason";
+import { termsBoxes } from "./lib/proposalTerms";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
+import { readProposalDefaults } from "./settings";
 
 /**
  * The shop's own quotes: a price offered for a job, often with a date it
@@ -42,7 +50,7 @@ import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
  * invoices.createFromQuote.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, and the milestones it is paid in, each billed through
+ * statuses, its terms, and the milestones it is paid in, each billed through
  * invoices.createFromMilestone. It has its own list, and the quotes' list leaves
  * it out.
  */
@@ -63,10 +71,12 @@ export const createProposal = mutation({
   handler: async (ctx, { token, jobId }) => {
     await requireAccess(ctx, token, "financials.write");
     const job = await loadVisibleJob(ctx, token, jobId);
+    // Copied, so changing the defaults never changes what a customer was sent.
+    const { terms } = await readProposalDefaults(ctx);
     return await insertShopQuote(ctx, {
       customerId: job.customerId,
       jobId,
-      proposal: { splitBy: "percent", milestones: [] },
+      proposal: { splitBy: "percent", milestones: [], terms },
     });
   },
 });
@@ -94,6 +104,11 @@ export const update = mutation({
     proposal: v.optional(proposalValidator),
     /** The milestones as they were before they were changed. */
     proposalWas: v.optional(proposalValidator),
+    terms: v.optional(v.object(termsBoxes)),
+    /** What the terms boxes sent said before they were changed. */
+    termsWere: v.optional(v.object(termsBoxes)),
+    /** The status the page showed. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
@@ -129,6 +144,11 @@ export const update = mutation({
     };
     // From here on the date says whether it has expired.
     if (validUntil !== undefined && existing.status === "expired") {
+      if (args.was !== undefined && args.was !== "expired") {
+        throw new ConvexError(
+          `Not saved. Someone else has just set this ${noun} to Expired. If you save again, your date decides whether it is Sent or Expired.`,
+        );
+      }
       patch.status = "sent";
       // Nobody is asked why: the date they saved is the reason.
       await writeAudit(ctx, {
@@ -163,6 +183,13 @@ export const update = mutation({
         args.proposalWas,
       );
     }
+    if (args.terms !== undefined) {
+      patch.proposal = withTerms(
+        patch.proposal ?? existing.proposal,
+        args.terms,
+        args.termsWere,
+      );
+    }
     // Here, where the price and the milestones can change together.
     const changed = { ...existing, ...patch };
     assertCanStandAs(changed.status, changed, "Not saved.");
@@ -189,11 +216,11 @@ export const setStatus = mutation({
     await requireJobScope(ctx, token, quote.jobId);
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
-    if (quote.status === status) return;
+    if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
       throw new ConvexError(
-        "Status not changed. A milestone has been billed. Void or archive its invoices before changing the status.",
+        "Status not changed. A milestone has an invoice. Void or archive its invoices before changing the status.",
       );
     }
     if (status === "expired" && !canMarkExpired(quote)) {
@@ -205,6 +232,7 @@ export const setStatus = mutation({
     const why = statusNeedsReason(quote.status, status)
       ? requireReason(reason, "the status is changing")
       : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
@@ -240,6 +268,11 @@ export const get = query({
     const invoice = quote.proposal ? undefined : invoices[0];
     return {
       ...quote,
+      /** For a milestone that is added. Here because whoever writes proposals
+       * may not open the shop's settings. */
+      defaultDaysToPay: quote.proposal
+        ? (await readProposalDefaults(ctx)).daysToPay
+        : undefined,
       customerName: customerName(customer),
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "job"),
@@ -293,7 +326,7 @@ async function listed(
       number: quote.number,
       status: quote.status,
       archived: isArchived(quote),
-      archivedAt: quote.archivedAt,
+      putAway: await putAway(ctx, "quote", quote),
       issuedAt: quote.issuedAt,
       validUntil: quote.validUntil,
       customerId: quote.customerId,

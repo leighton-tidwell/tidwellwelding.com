@@ -22,5 +22,9 @@ refused  archive:set quote, Other without a note
          Say why you are archiving it (Other needs a note).
 refused  customers:update status archived, no reason
          Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus draft -> sent, forward, with a reason
+         This change takes no reason, so nothing was changed. Your reason was not saved.
+refused  invoices:update paymentsCents raised, with a reason
+         This change takes no reason, so nothing was changed. Your reason was not saved.
 
 Nothing changed: true

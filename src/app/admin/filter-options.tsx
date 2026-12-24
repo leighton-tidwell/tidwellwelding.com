@@ -1,19 +1,29 @@
 "use client";
 
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Checkbox, Icon, Input } from "@/components/ds";
-import { dayProblem, MAX_DAY, MIN_DAY } from "../../../convex/lib/dates";
+import {
+  type DayRule,
+  dayProblem,
+  dayToInstant,
+  MAX_DAY,
+  MIN_DAY,
+} from "../../../convex/lib/dates";
 import { LATENESS, type Lateness } from "../../../convex/lib/documentStatus";
 import DateField from "./date-field";
+import { formatDay } from "./figures";
 import {
   type Choice,
   choicesOf,
   daysLabel,
   type Facts,
   type Filters,
+  isBackwards,
   type ListConfig,
   type ListPick,
   matcher,
+  namedRange,
   pickedLabel,
   quickRanges,
   type Sort,
@@ -59,7 +69,7 @@ export function filterSections(
     };
   });
   if (config.date) {
-    const value = daysLabel(filters, now);
+    const value = daysLabel(config, filters, now);
     sections.push({
       key: "date",
       label: config.date,
@@ -172,11 +182,9 @@ function Picks({
           </div>
         );
       })}
-      {shown.length === 0 ? (
-        <p className="adm-options__none">
-          No {label.toLowerCase()} by that name.
-        </p>
-      ) : null}
+      <p className="adm-options__none" role="status">
+        {shown.length === 0 ? `No ${label.toLowerCase()} by that name.` : ""}
+      </p>
     </div>
   );
 }
@@ -215,18 +223,84 @@ function Radios({
 const ANY = "any";
 const OWN = "own";
 
+type End = "from" | "to";
+
+const say = (day: string) => formatDay(dayToInstant(day) as number);
+
+/** What is typed in the two boxes stays there, and the list follows once it is
+ * a range it can use. */
 function Dates({
   config,
   filters,
   now,
   onChange,
 }: OptionsProps & { now: number }) {
+  const id = useId();
   const { from, to } = filters;
-  const ranges = quickRanges(now);
-  const named = ranges.find((r) => r.from === from && r.to === to)?.label;
-  // Asked for before any day is in the boxes.
-  const [own, setOwn] = useState(false);
-  const picked = own ? OWN : (named ?? (from || to ? OWN : ANY));
+  const ranges = quickRanges(config, now);
+  const named = namedRange(ranges, filters)?.label;
+  // Kept, so the boxes stay while a day in them is cleared or typed again, or
+  // when the two happen to be one of the ranges. Clearing the filters closes
+  // the panel or starts it over (filter-bar.tsx), which forgets this.
+  const [own, setOwn] = useState(named === undefined && Boolean(from || to));
+  const boxes = useRef<HTMLDivElement>(null);
+  const [typed, setTyped] = useState({ from: from ?? "", to: to ?? "" });
+  /** The box that says so when the two are not in order. */
+  const [last, setLast] = useState<End>("from");
+  const [was, setWas] = useState({ from, to });
+  /** The list's days when the box being typed in was entered. */
+  const entered = useRef({ from, to });
+  // Taken off since, with its chip.
+  if (was.from !== from || was.to !== to) {
+    setWas({ from, to });
+    setTyped({ from: from ?? "", to: to ?? "" });
+  }
+
+  const type = (end: End, day: string) => {
+    const days = { ...typed, [end]: day };
+    setTyped(days);
+    setLast(end);
+    // A day is typed a digit at a time, so the "2" of "20" was used already.
+    // One that is refused goes back to what was there before the first digit.
+    const usable = (one: End) =>
+      dayProblem(days[one]) === null
+        ? days[one] || undefined
+        : entered.current[one];
+    const range = { from: usable("from"), to: usable("to") };
+    const next = isBackwards(range) ? entered.current : range;
+    setWas(next);
+    onChange({ ...filters, past: undefined, ...next });
+  };
+  const good = (day: string) =>
+    day !== "" && dayProblem(day) === null ? day : undefined;
+  const box = (end: End, label: string) => {
+    const first = end === "to" ? good(typed.from) : undefined;
+    const final = end === "from" ? good(typed.to) : undefined;
+    const order: DayRule = {};
+    if (first) {
+      const message = `Pick ${say(first)} or a later day.`;
+      order.notBefore = { day: first, message };
+    }
+    if (final) {
+      const message = `Pick ${say(final)} or an earlier day.`;
+      order.notAfter = { day: final, message };
+    }
+    return (
+      <DateField
+        id={`${id}-${end}`}
+        label={label}
+        value={typed[end]}
+        min={first ?? MIN_DAY}
+        max={final ?? MAX_DAY}
+        problem={dayProblem(typed[end], end === last ? order : {})}
+        // A link can hold two that are not in order.
+        reveal={isBackwards(filters) ? 1 : 0}
+        onChange={(day) => type(end, day)}
+      />
+    );
+  };
+
+  const picked = own ? OWN : (named ?? ANY);
   return (
     <>
       <Radios
@@ -238,70 +312,40 @@ function Dates({
         ]}
         picked={picked}
         onPick={(value) => {
-          setOwn(value === OWN);
-          if (value === OWN) return;
+          if (value === OWN) {
+            flushSync(() => setOwn(true));
+            // They open below the fold on a short phone. The focus stays, so
+            // that no keyboard comes up.
+            boxes.current?.scrollIntoView({ block: "nearest" });
+            // The boxes are empty, so the list can't stay at the late ones.
+            if (filters.past) onChange({ ...filters, past: undefined });
+            return;
+          }
+          setOwn(false);
           const range = ranges.find(({ label }) => label === value);
-          onChange({ ...filters, from: range?.from, to: range?.to });
+          // Nothing refused is kept, or it would come back unexplained.
+          setTyped({ from: range?.from ?? "", to: range?.to ?? "" });
+          onChange({
+            ...filters,
+            past: range?.past,
+            from: range?.from,
+            to: range?.to,
+          });
         }}
       />
       {picked === OWN ? (
-        <div className="adm-options__days">
-          <Day
-            label="From"
-            value={from}
-            onChange={(day) => onChange({ ...filters, from: day })}
-          />
-          <Day
-            label="To"
-            value={to}
-            notBefore={from}
-            onChange={(day) => onChange({ ...filters, to: day })}
-          />
+        // biome-ignore lint/a11y/noStaticElementInteractions: only notes that a box inside took the focus; there is nothing to press.
+        <div
+          className="adm-options__days"
+          ref={boxes}
+          onFocus={() => {
+            entered.current = { from, to };
+          }}
+        >
+          {box("from", "From")}
+          {box("to", "To")}
         </div>
       ) : null}
     </>
-  );
-}
-
-/** One end of the range. What is typed stays in the box, and the list follows
- * once it is a date it can use. */
-function Day({
-  label,
-  value = "",
-  notBefore,
-  onChange,
-}: {
-  label: string;
-  value?: string;
-  notBefore?: string;
-  onChange: (day: string | undefined) => void;
-}) {
-  const id = useId();
-  const [typed, setTyped] = useState(value);
-  const [was, setWas] = useState(value);
-  // Taken off since, with its chip.
-  if (was !== value) {
-    setWas(value);
-    setTyped(value);
-  }
-  const problemOf = (day: string) =>
-    dayProblem(day, {
-      notBefore: notBefore
-        ? { day: notBefore, message: "Pick the first day or a later one." }
-        : undefined,
-    });
-  return (
-    <DateField
-      id={id}
-      label={label}
-      value={typed}
-      min={notBefore ?? MIN_DAY}
-      max={MAX_DAY}
-      problem={problemOf(typed)}
-      onChange={(day) => {
-        setTyped(day);
-        if (problemOf(day) === null) onChange(day || undefined);
-      }}
-    />
   );
 }

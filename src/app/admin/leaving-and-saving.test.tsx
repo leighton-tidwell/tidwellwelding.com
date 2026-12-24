@@ -20,7 +20,7 @@ import {
   trackUpload,
   useUnsavedChanges,
 } from "./unsaved-changes";
-import { useScreens } from "./use-screens";
+import { listsBefore, useScreens } from "./use-screens";
 import { useWork } from "./use-work";
 
 afterEach(() => {
@@ -509,4 +509,11 @@ test("the address follows a search at every key, and a long burst once it pauses
   expect(pushed).toHaveBeenCalledTimes(1);
   act(() => vi.advanceTimersByTime(300));
   expect(written).toHaveBeenCalledTimes(52);
+});
+
+test("the next person on this tab does not get how the last one left a list", () => {
+  const adminLists = { jobs: { name: "jobs", q: "gate" } };
+  window.history.replaceState({ adminViewer: "a", adminLists }, "");
+  expect(listsBefore("a")).toEqual(adminLists);
+  expect(listsBefore("b")).toEqual({});
 });

@@ -6,6 +6,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
+import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
@@ -59,7 +60,8 @@ export default defineSchema({
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_requestId", ["requestId"])
-    .index("by_job", ["jobId"]),
+    .index("by_job", ["jobId"])
+    .index("by_customer", ["customerId"]),
 
   /**
    * Submissions that did not persist as requests: verification refused, a cap
@@ -142,12 +144,16 @@ export default defineSchema({
     refreshRequestedAt: v.optional(v.number()),
   }).index("by_createdAt", ["createdAt"]),
 
-  // Operator-editable shop settings (labor rate today, more later). Lives in
-  // the database, never in code, so the admin console can edit it without a
-  // deploy. Values are confidential and never leave the server.
+  // Operator-editable shop settings, one row for each key. Lives in the
+  // database, never in code, so the admin console can edit it without a
+  // deploy. The labor rate is confidential: only settings.shop reads it.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),
+    /** What a new proposal starts with. */
+    proposalDefaults: v.optional(
+      v.object({ terms: termsValidator, daysToPay: v.number() }),
+    ),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
@@ -225,9 +231,10 @@ export default defineSchema({
   }).index("by_user", ["userId"]),
 
   // Every change to a person, role, override or supervisor, every record
-  // archived or restored, and every change of a quote's or invoice's status or
-  // of what was paid. Append-only. convex/history.ts shows a record's own rows
-  // to whoever can read the record, so nothing they may not see goes in here.
+  // archived or restored, every change of a quote's or invoice's status or of
+  // what was paid, and every resource added, changed or deleted. Append-only.
+  // convex/history.ts shows a record's own rows to whoever can read the record,
+  // so nothing they may not see goes in here.
   auditLog: defineTable({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
@@ -314,6 +321,8 @@ export default defineSchema({
     phone: v.optional(v.string()),
     notes: v.optional(v.string()),
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
+    /** Missing on customers archived before their records went with them. */
+    archiveBatch: archiveFields.archiveBatch,
     // Only a company has contacts, and one may have none on file yet.
     primaryContactId: v.optional(v.id("contacts")),
     /** Who invoices are addressed to, when that is not the job's contact. */

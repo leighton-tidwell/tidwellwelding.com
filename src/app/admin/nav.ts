@@ -162,7 +162,7 @@ export const SECTIONS: readonly Section[] = [
     label: "Settings",
     icon: "settings",
     group: "admin",
-    ready: false,
+    ready: true,
     needs: ["settings.shop"],
   },
   {

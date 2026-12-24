@@ -76,8 +76,12 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
 });
 
 /** An accepted one worth $1,000.00 in halves, with an invoice for some. */
-const accepted = (billed: { [milestone: string]: object } = {}) => {
-  const cents = 50_000 * Object.keys(billed).length;
+const accepted = (
+  billed: { [milestone: string]: { status: string; dueAt?: number } } = {},
+) => {
+  const all = Object.values(billed);
+  const drafts = all.filter(({ status }) => status === "draft").length;
+  const cents = 50_000 * (all.length - drafts);
   return {
     status: "accepted",
     billing: {
@@ -91,6 +95,7 @@ const accepted = (billed: { [milestone: string]: object } = {}) => {
       billedCents: cents,
       paidCents: 0,
       leftCents: 100_000 - cents,
+      drafts: { count: drafts, cents: 50_000 * drafts },
     },
   };
 };
@@ -104,7 +109,8 @@ const editor = () => (
     token="t"
     id={"p1" as Id<"shopQuotes">}
     canArchive
-    onBack={nothing}
+    onOpenRoot={nothing}
+    back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={opened}
     onOpenRequest={nothing}
   />
@@ -134,12 +140,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
+test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
   expect(names()).toEqual(["Deposit", "Finish"]);
   expect(row(1).getByText("$500.00")).toBeInTheDocument();
   expect(card().getByText("Adds up to 100%.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /PDF/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Download PDF" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /invoice/i })).toBeNull();
   expect(screen.getByRole("link", { name: /All proposals/ })).toHaveAttribute(
     "href",
@@ -280,19 +288,22 @@ test("going back to Sent asks why first, then saves the form and sends the reaso
   expect(
     why.getByText("Why is this proposal going from Accepted to Sent?"),
   ).toBeInTheDocument();
+  expect(
+    why.getByText("Your other changes on this page will be saved first."),
+  ).toBeInTheDocument();
   expect(h.sent).toEqual([]);
 
   h.answer = async () => {
     throw new ConvexError("Not saved. No.");
   };
   type(why.getByLabelText(/^Reason/), "Picked the wrong one");
-  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  fireEvent.click(why.getByRole("button", { name: "Set to Sent" }));
   expect(await why.findByText("Not updated. No.")).toBeInTheDocument();
   expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:update"]);
 
   h.sent = [];
   h.answer = async () => {};
-  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  fireEvent.click(why.getByRole("button", { name: "Set to Sent" }));
   await waitFor(() =>
     expect(h.sent.map(([name]) => name)).toEqual([
       "shopQuotes:update",
@@ -304,6 +315,52 @@ test("going back to Sent asks why first, then saves the form and sends the reaso
     was: "accepted",
     reason: "Picked the wrong one",
   });
+});
+
+test("an expired proposal does not save its form before a status", async () => {
+  // A date saved first would set it to Sent, and then the pick is refused.
+  render(<Questions />);
+  open(HALVES, { status: "expired" });
+  type(row(1).getByLabelText("Name"), "Start");
+  type(screen.getByLabelText("Valid until"), "2027-02-08");
+  type(screen.getByLabelText("Status"), "accepted");
+  press("Update status");
+  const why = within(await screen.findByRole("dialog"));
+  expect(why.queryByText(/will be saved first/)).toBeNull();
+  type(why.getByLabelText(/^Reason/), "They said yes after all");
+  fireEvent.click(why.getByRole("button", { name: "Set to Accepted" }));
+  await waitFor(() =>
+    expect(h.sent).toEqual([
+      [
+        "shopQuotes:setStatus",
+        expect.objectContaining({ status: "accepted", was: "expired" }),
+      ],
+    ]),
+  );
+  expect(names()[0]).toBe("Start");
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("the status says how to mark it Expired by hand, or once billed, what to void", () => {
+  const { rerender } = open(HALVES, { status: "sent", validUntil: DAY });
+  const status = screen.getByLabelText("Status");
+  expect(status).toHaveAccessibleDescription(/^To mark it Expired by hand/);
+  const billed = accepted({ a: { status: "sent", dueAt: DAY } });
+  h.quote = proposal(HALVES, { ...billed, validUntil: DAY });
+  rerender(editor());
+  expect(status).toHaveAccessibleDescription(/^To change the status, void/);
+});
+
+test("a date that makes an expired proposal Sent again says so", async () => {
+  const { rerender } = open(HALVES, { status: "expired" });
+  type(screen.getByLabelText("Valid until"), "2099-02-08");
+  press("Save changes");
+  await waitFor(() => expect(updates()).toMatchObject([{ was: "expired" }]));
+  h.quote = proposal(HALVES, { status: "sent" });
+  rerender(editor());
+  expect(
+    await screen.findByText("Saved. This proposal is Sent again."),
+  ).toBeInTheDocument();
 });
 
 test("somebody else's change is told, and can be taken instead", async () => {
@@ -395,6 +452,10 @@ test("a billed milestone links its invoice, and the price is locked while the re
   expect(row(2).getByRole("button")).toBeEnabled();
   expect(card().queryByRole("textbox")).toBeNull();
   expect(card().queryByRole("combobox")).toBeNull();
+  const terms = within(screen.getByRole("region", { name: "Terms" }));
+  expect(terms.getByText(/Work is billed by/)).toBeVisible();
+  expect(terms.queryByRole("textbox")).toBeNull();
+  expect(terms.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Rate" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add line" })).toBeNull();
   expect(screen.getByText(/milestones and terms are locked/)).toBeVisible();
@@ -416,6 +477,19 @@ test("a billed milestone links its invoice, and the price is locked while the re
   expect(
     billing.getAllByRole("listitem").map(({ textContent }) => textContent),
   ).toEqual(["Billed, not paid 50%", "Left to bill 50%"]);
+  expect(billing.queryByText(/draft/)).toBeNull();
+});
+
+test("a draft locks the price and is a note under the money, not part of it", () => {
+  open(HALVES, accepted({ a: { status: "draft" } }));
+  expect(
+    screen.getByText(/^A milestone has an invoice, so the price/),
+  ).toBeVisible();
+  const billing = within(screen.getByRole("region", { name: "Billing" }));
+  expect(billing.getByText("Billed").parentElement).toHaveTextContent("$0.00");
+  expect(
+    billing.getByText("1 draft invoice for $500.00 not counted until sent."),
+  ).toBeVisible();
 });
 
 test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
@@ -445,4 +519,20 @@ test("an archived proposal shows what was billed and bills nothing more", () => 
   expect(row(1).getByRole("link", { name: "TSWS-a" })).toBeInTheDocument();
   expect(card().queryByRole("button")).toBeNull();
   expect(screen.queryByText(/are locked/)).toBeNull();
+});
+
+test("terms typed while somebody else bills it go, and do not come back", () => {
+  const { rerender } = open(HALVES, accepted());
+  const late = () => screen.getByLabelText<HTMLTextAreaElement>("Late payment");
+  const saved = late().value;
+  type(late(), "Mine.");
+  h.quote = proposal(HALVES, accepted({ a: { status: "draft" } }));
+  rerender(editor());
+  expect(screen.getByText(/had typed there was not saved/)).toBeInTheDocument();
+  expect(screen.getByText(saved)).toBeInTheDocument();
+  expect(hasUnsaved()).toBe(false);
+
+  h.quote = proposal(HALVES, accepted());
+  rerender(editor());
+  expect(late()).toHaveValue(saved);
 });

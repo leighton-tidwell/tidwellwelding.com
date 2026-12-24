@@ -26,7 +26,6 @@ import {
 import { isPayRate } from "../../../convex/lib/payRate";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
-import { saysWhy } from "../../../convex/lib/reason";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
@@ -42,7 +41,7 @@ import { formatClock, formatDay, hoursAndMinutes, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
-import { ReasonInput, reasonProblem } from "./reason-form";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
   currentSession,
@@ -923,7 +922,10 @@ function PersonWeek({
                   </span>
                   <span className="time-entry__what">
                     {entry.job ? (
-                      <span className="time-entry__job">{entry.job.title}</span>
+                      <span className="time-entry__job">
+                        {entry.job.title}
+                        {entry.job.archived ? " (archived job)" : null}
+                      </span>
                     ) : null}
                     <span className="time-entry__when">
                       {span(entry.startedAt, entry.endedAt)}
@@ -1400,13 +1402,13 @@ function CloseShift({
       <ReasonInput
         id="shift-reason"
         label="Reason"
-        example="forgot to clock out"
         value={reason}
         onChange={(next) => {
           markEdited();
           setReason(next);
         }}
-        reveal={gate.attempt > 0}
+        attempt={gate.attempt}
+        hint={`For example: forgot to clock out. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy}>
@@ -1703,10 +1705,10 @@ function CorrectTime({
       <ReasonInput
         id="entry-reason"
         label={entry ? "Reason for the change" : "Reason for adding hours"}
-        example={entry ? "left early, forgot to punch" : "phone was dead"}
         value={reason}
         onChange={changed(setReason)}
-        reveal={gate.attempt > 0}
+        attempt={gate.attempt}
+        hint={`For example: ${entry ? "left early, forgot to punch" : "phone was dead"}. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy || loading}>
@@ -1766,15 +1768,12 @@ function ReopenWeek({
   const { markEdited, sendEdits } = useUnsavedChanges({
     same: reason.trim() === "",
   });
-  const [tried, setTried] = useState(false);
+  const gate = useDateGate();
 
   const reopenIt = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (!saysWhy(reason)) {
-      setTried(true);
-      document.getElementById("reopen-reason")?.focus();
+    if (!gate.ready([{ id: "reopen-reason", problem: reasonProblem(reason) }]))
       return;
-    }
     const work = () => reopen({ token, userId, weekStart, reason });
     const reopened = await sendEdits(() =>
       run(work, "The week was not reopened. Try again."),
@@ -1787,13 +1786,13 @@ function ReopenWeek({
       <ReasonInput
         id="reopen-reason"
         label="Reason to reopen"
-        example="Friday's hours were missing"
         value={reason}
         onChange={(next) => {
           markEdited();
           setReason(next);
         }}
-        reveal={tried}
+        attempt={gate.attempt}
+        hint={`For example: Friday's hours were missing. ${TIMESHEET_READERS}`}
       />
       <div className="admin-actions">
         <Button type="submit" variant="secondary" ariaBusy={busy}>

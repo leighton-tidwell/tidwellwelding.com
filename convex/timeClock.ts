@@ -205,7 +205,7 @@ async function assertWeeksOpen(
 }
 
 /** May this caller read this person's time? */
-async function canReadTimeOf(
+export async function canReadTimeOf(
   ctx: Ctx,
   access: Access,
   userId: Id<"adminUsers">,
@@ -307,18 +307,40 @@ export async function runningOnJob(
   return open?.kind === "job" && open.jobId === jobId ? open : null;
 }
 
+/** Everyone clocked in to one of these jobs now, and which. Looked up by
+ * person, because a job can have years of entries and a person has one open. */
+export async function runningOnJobs(
+  ctx: Ctx,
+  jobIds: ReadonlySet<Id<"jobs">>,
+): Promise<{ user: Doc<"adminUsers">; jobId: Id<"jobs"> }[]> {
+  const running = [];
+  for (const user of await ctx.db.query("adminUsers").collect()) {
+    const shift = await openShiftOf(ctx, user._id);
+    const open = shift ? await openEntryOf(ctx, shift._id) : null;
+    if (open?.jobId && jobIds.has(open.jobId)) {
+      running.push({ user, jobId: open.jobId });
+    }
+  }
+  return running;
+}
+
 /**
  * When someone comes off a job, their running time on it moves to shop time
  * so no more accrues there. That changes their timesheet, so when someone else
- * does it a reason is required and the trail gets a row. Doing it to yourself
- * is the same as switching to shop time on the punch card, which has neither.
- * Called by jobs:unassign.
+ * does it a reason is required and the trail gets a row. Taking yourself off is
+ * the same as switching to shop time on the punch card, which has neither.
+ * Archiving the job always leaves the row, with what `archived` says of it, even
+ * on the time of the person who archived it: they did not punch.
+ * Called by jobs:unassign and archive:setAll.
  */
 export async function moveOffJob(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
   jobId: Id<"jobs">,
-  by: { userId: Id<"adminUsers">; reason: string | undefined },
+  by: { userId: Id<"adminUsers"> } & (
+    | { reason: string | undefined }
+    | { archived: string }
+  ),
 ): Promise<void> {
   const open = await runningOnJob(ctx, userId, jobId);
   if (!open) return;
@@ -330,15 +352,21 @@ export async function moveOffJob(
     kind: "shop",
     startedAt: now,
   });
-  if (by.userId === userId) return;
+  let reason: string;
+  if ("archived" in by) {
+    reason = by.archived;
+  } else {
+    if (by.userId === userId) return;
+    reason = requireReason(
+      by.reason ?? "",
+      "they are coming off the job while clocked in to it",
+    );
+  }
   await ctx.db.insert("timeEdits", {
     entryId,
     userId,
     editedBy: by.userId,
-    reason: requireReason(
-      by.reason ?? "",
-      "they are coming off the job while clocked in to it",
-    ),
+    reason,
     before: { startedAt: now, kind: "job", jobId },
     after: { startedAt: now, kind: "shop" },
     at: now,
@@ -369,7 +397,9 @@ async function resumeAfterBreak(ctx: Ctx, shift: Doc<"shifts">) {
 async function jobLabel(ctx: Ctx, jobId: Id<"jobs"> | undefined) {
   if (!jobId) return null;
   const job = await ctx.db.get(jobId);
-  return job ? { _id: job._id, number: job.number, title: job.title } : null;
+  if (!job) return null;
+  const { _id, number, title } = job;
+  return { _id, number, title, archived: isArchived(job) };
 }
 
 /** Entries with the job each one is on, for the screens that list them. */
@@ -868,7 +898,9 @@ async function workLabel(
   if (!side?.kind) return undefined;
   if (side.kind === "break") return "Break";
   if (!side.jobId) return "Shop time";
-  return (await ctx.db.get(side.jobId))?.number ?? "a removed job";
+  const job = await ctx.db.get(side.jobId);
+  if (!job) return "a removed job";
+  return isArchived(job) ? `${job.number} (archived)` : job.number;
 }
 
 /** Every job a person has been on, now or before, that is not archived: where

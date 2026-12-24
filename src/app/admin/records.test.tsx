@@ -22,6 +22,8 @@ import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 /** What each query answers, by function name; anything else stays loading. */
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
+  /** What an archived record went with. */
+  parent: null as object | null,
   /** Every change sent, by function name. */
   sent: [] as [string, Record<string, unknown>][],
   /** How the server takes a change. */
@@ -30,7 +32,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0]) =>
-    h.data[getFunctionName(fn)],
+    ({ "archive:parent": h.parent, ...h.data })[getFunctionName(fn)],
   useMutation:
     (fn: Parameters<typeof getFunctionName>[0]) =>
     (args: Record<string, unknown>) => {
@@ -42,11 +44,17 @@ vi.mock("convex/react", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   h.answer = async () => {};
   h.sent = [];
 });
 
 const nothing = () => {};
+const BACK = {
+  label: "All jobs",
+  to: { name: "jobs" },
+  onOpen: () => {},
+} as const;
 const DAY = Date.UTC(2027, 0, 8, 18);
 const DOC = {
   _id: "d1",
@@ -107,11 +115,11 @@ test("a quote with no last day says so, and one marked expired is under Expired"
       { ...undated, _id: "q2", number: "TSWS-Q-2", status: "expired" },
     ],
   };
-  const list = (show: string) => (
+  const list = (status: string) => (
     <QuoteList
       kind="quote"
       token="t"
-      filters={{ status: [show] }}
+      filters={{ status: [status] }}
       onFilters={nothing}
       config={configOf("quotes")}
       onOpen={nothing}
@@ -137,7 +145,8 @@ const quote = (over: object) => {
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      onBack={nothing}
+      onOpenRoot={nothing}
+      back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />
@@ -154,7 +163,13 @@ test("a quote's last day can be cleared", async () => {
   expect(h.sent).toEqual([
     [
       "shopQuotes:update",
-      { token: "t", id: "d1", validUntil: null, were: { validUntil: DAY } },
+      {
+        token: "t",
+        id: "d1",
+        validUntil: null,
+        were: { validUntil: DAY },
+        was: "draft",
+      },
     ],
   ]);
 });
@@ -183,12 +198,92 @@ test("Expired that was only picked goes, and says so, once the quote has a last 
   const status = screen.getByLabelText("Status");
   fireEvent.change(status, { target: { value: "expired" } });
   expect(hasUnsaved()).toBe(true);
+  vi.useFakeTimers();
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
   rerender(quote({ ...sent, validUntil: DAY }));
   expect(status).toHaveValue("sent");
   expect(hasUnsaved()).toBe(false);
   expect(
-    screen.getByText(/^The status was not updated/).closest("[role=status]"),
+    screen
+      .getByText(
+        "Expired was not saved. Only a sent quote with no Valid until date can be set to Expired.",
+      )
+      .closest("[role=status]"),
   ).not.toBeNull();
+  // Somebody else saved that day, so the page stays where this person is.
+  vi.runAllTimers();
+  expect(scrolled).not.toHaveBeenCalled();
+  scrolled.mockRestore();
+});
+
+test("a half-typed last day is unsaved, and Save says how to finish or clear it", () => {
+  render(quote({ status: "sent", validUntil: undefined }));
+  const box = screen.getByLabelText("Valid until");
+  Object.defineProperty(box, "validity", { value: { badInput: true } });
+  fireEvent.keyUp(box);
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    screen.getByText(
+      "Enter a full date, like 03/14/2027, or clear it for no end date.",
+    ),
+  ).toBeInTheDocument();
+  expect(h.sent).toEqual([]);
+});
+
+test("only a date that makes an expired quote Sent again says so, once and in view", async () => {
+  const undated = { status: "expired", validUntil: undefined };
+  const { rerender } = render(quote(undated));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  fireEvent.change(screen.getByLabelText("Valid until"), {
+    target: { value: "2099-01-08" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  rerender(quote({ status: "sent", validUntil: Date.UTC(2099, 0, 8, 18) }));
+  // Fails on two of them as well.
+  const said = screen.getByText("Saved. This quote is Sent again.");
+  expect(said.closest("[role=status]")).not.toBeNull();
+  await waitFor(() =>
+    expect(scrolled.mock.contexts.at(-1)).toContainElement(said),
+  );
+  // The other announcement of a save keeps quiet.
+  expect(screen.queryByText("All changes are saved")).toBeNull();
+  scrolled.mockRestore();
+
+  // With a date that has passed, the quote still reads as Expired.
+  cleanup();
+  const past = { issuedAt: 0, validUntil: undefined };
+  const late = render(quote({ ...past, status: "expired" }));
+  fireEvent.change(screen.getByLabelText("Valid until"), {
+    target: { value: "2020-01-08" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  late.rerender(
+    quote({ ...past, status: "sent", validUntil: Date.UTC(2020, 0, 8, 18) }),
+  );
+  expect(screen.queryByText(/Sent again/)).toBeNull();
+  expect(screen.getByText("All changes are saved")).toBeInTheDocument();
+});
+
+test("only a sent quote with a last day says how to mark it Expired by hand", () => {
+  const hinted = (over: object) => {
+    cleanup();
+    render(quote(over));
+    return screen.queryByText(/^To mark it Expired by hand/) !== null;
+  };
+  expect(hinted({ status: "sent" })).toBe(true);
+  expect(hinted({ status: "sent", validUntil: undefined })).toBe(false);
+  expect(hinted({ status: "accepted" })).toBe(false);
+});
+
+test("an archived quote with no last day says so", () => {
+  render(quote({ validUntil: undefined, archivedAt: DAY }));
+  // Under the title, and in the details.
+  expect(screen.getAllByText("No end date")).toHaveLength(2);
 });
 
 test("an invoice's line in the list says which job it is for, or that it has none", () => {
@@ -240,16 +335,49 @@ test("an invoice's line in the list says what it came to, also once it is paid",
   );
 });
 
+test("an invoice with a payment on it can't be archived, and says why", () => {
+  const open = (over: object) => {
+    cleanup();
+    h.data = { "invoices:get": { ...DOC, status: "sent", ...over } };
+    render(
+      <InvoiceEditor
+        onOpenRoot={nothing}
+        onOpenProposal={nothing}
+        token="t"
+        id={"d1" as Id<"invoices">}
+        canArchive
+        canMakeSlip
+        back={BACK}
+        onOpenQuote={nothing}
+        onOpenSlip={nothing}
+      />,
+    );
+    return {
+      button: screen.queryByRole("button", { name: /^(Archive|Restore)/ }),
+      hint: screen.queryByText(/It has a payment on it/),
+    };
+  };
+  const owed = open({ paymentsCents: 0 });
+  expect(owed.button).not.toBeNull();
+  expect(owed.hint).toBeNull();
+  const paid = open({ paymentsCents: 100 });
+  expect(paid.button).toBeNull();
+  expect(paid.hint).not.toBeNull();
+  // One archived before this rule can still come back.
+  expect(open({ paymentsCents: 100, archivedAt: 1 }).button).not.toBeNull();
+});
+
 test("an invoice mentions the job's point of contact only when it has a job", () => {
   const open = (job: object | null) => {
     h.data = { "invoices:get": { ...DOC, job } };
     render(
       <InvoiceEditor
+        onOpenRoot={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
         canArchive
         canMakeSlip
-        onBack={nothing}
+        back={BACK}
         onOpenQuote={nothing}
         onOpenProposal={nothing}
         onOpenSlip={nothing}
@@ -270,10 +398,11 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   render(
     <QuoteEditor
       kind="quote"
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      onBack={nothing}
+      back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />,
@@ -326,7 +455,9 @@ describe("the money on a job", () => {
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
+        onArchive={nothing}
+        onOpenRoot={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -389,10 +520,12 @@ test("Edit job sits in the page header beside the status", () => {
   };
   render(
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -454,10 +587,12 @@ test.each([
     };
     render(
       <JobDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -486,10 +621,12 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
   render(
     <>
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenProposal={nothing}
@@ -525,10 +662,12 @@ test("starting on another contact asks before the typing in the first is lost", 
   render(
     <>
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenProposal={nothing}
@@ -555,10 +694,12 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
   const onBack = vi.fn();
   render(
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"cut" as Id<"jobs">}
       canArchive
-      onBack={onBack}
+      back={{ ...BACK, onOpen: onBack }}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -611,11 +752,12 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
     });
   render(
     <InvoiceEditor
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenProposal={nothing}
       onOpenSlip={nothing}
@@ -635,11 +777,12 @@ const invoice = (over: object) => {
   h.data = { "invoices:get": { ...DOC, ...over } };
   return (
     <InvoiceEditor
+      onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenProposal={nothing}
       onOpenSlip={nothing}
@@ -763,16 +906,20 @@ test("a customer somebody else archives says so, and its button does not turn ro
         history: [],
         jobs: [],
         quotes: [],
+        proposals: [],
         invoices: [],
         packingSlips: [],
+        billedCents: 0,
       },
     };
     return (
       <CustomerDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenProposal={nothing}
@@ -783,9 +930,14 @@ test("a customer somebody else archives says so, and its button does not turn ro
     );
   };
   const { rerender } = render(page("active"));
+  expect(screen.getByText("Nothing billed to this customer yet")).toBeVisible();
+  expect(screen.getByText("Billed so far")).toBeVisible();
   screen.getByRole("button", { name: "Archive" }).focus();
   rerender(page("archived"));
   expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
+  // What went with it is not listed, so it can't say there never was any.
+  expect(screen.queryByText(/this customer yet$/)).toBeNull();
+  expect(screen.queryByText("Billed so far")).toBeNull();
   screen.getByRole("button", { name: "Restore" }).focus();
   rerender(page("active"));
   expect(screen.getByText("This customer is restored.")).toHaveFocus();
@@ -963,10 +1115,12 @@ test.each([
       };
       return (
         <CustomerDetail
+          onArchive={() => {}}
+          onOpenRoot={() => {}}
           token="t"
           id={"c1" as Id<"customers">}
           canEdit
-          onBack={nothing}
+          back={BACK}
           onOpenJob={nothing}
           onOpenQuote={nothing}
           onOpenProposal={nothing}
@@ -1031,10 +1185,12 @@ test("the form for a job stays open for what is typed while it saves", async () 
     };
     return (
       <JobDetail
+        onArchive={() => {}}
+        onOpenRoot={() => {}}
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -1090,10 +1246,12 @@ const customerPage = (over: object, contact: object = {}) => {
   };
   return (
     <CustomerDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenProposal={nothing}
@@ -1161,27 +1319,13 @@ test("a customer's details do not say saved about what was typed since", async (
   expect(screen.queryByText("Details saved.")).toBeNull();
 });
 
-test("archiving a customer yourself keeps the focus on the button", async () => {
-  const { rerender } = render(customerPage({}));
-  const button = screen.getByRole("button", { name: "Archive" });
-  button.focus();
-  render(<Questions />);
-  const end = holdSaves();
-  fireEvent.click(button);
-  await sendReason("Archive", "duplicate");
-  // The new status and the end of the save can come in one draw.
-  await end();
-  rerender(customerPage({ status: "archived" }));
-  expect(screen.getByRole("button", { name: "Restore" })).toHaveFocus();
-});
-
 test("a status picked on an invoice somebody else archives is said to be lost", () => {
   const { rerender } = render(invoice({}));
   type(screen.getByLabelText("Status"), "sent");
   rerender(invoice({ archivedAt: DAY }));
-  expect(screen.getByText(/^This invoice is archived/)).toHaveTextContent(
-    "The status you picked was not updated.",
-  );
+  expect(
+    screen.getByText(/The status you picked was not updated\.$/),
+  ).toBeVisible();
 });
 
 test("the invoices don't ask for a first customer while the customers are still loading", () => {
@@ -1400,25 +1544,6 @@ test("an invoice says when somebody else saves the box being typed in", async ()
     screen.getByText(/Customer PO # to “PO-9”/).closest("[role=status]"),
   ).not.toBeNull();
   expect(po).toHaveAccessibleDescription(/Someone else changed Customer PO/);
-});
-
-test("a customer archived here says so by the button too, until the next change", async () => {
-  const { rerender } = render(customerPage({}));
-  render(<Questions />);
-  const end = holdSaves();
-  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  await sendReason("Archive", "duplicate");
-  rerender(customerPage({ status: "archived" }));
-  // The new status is here first, and the prompt still waits for its answer.
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  await end();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  const form = screen
-    .getByRole("button", { name: "Restore" })
-    .closest("form") as HTMLElement;
-  expect(within(form).getByText("This customer is archived.")).toBeVisible();
-  type(screen.getByLabelText(/^(Company|Customer) name|^Name/), "Other");
-  expect(within(form).queryByText("This customer is archived.")).toBeNull();
 });
 
 /** Holds each save until it is let through or refused. */
@@ -1651,7 +1776,7 @@ test("a status going back asks why before anything is sent, and Cancel puts it b
   expect(screen.getByLabelText("Status")).toHaveValue("sent");
 
   await pickStatus("draft");
-  await sendReason("Update status", "Wrong total");
+  await sendReason("Set to Draft", "Wrong total");
   expect(h.sent).toEqual([
     [
       "invoices:setStatus",
@@ -1694,10 +1819,128 @@ test("a quote is marked expired unasked, and taken back only with a reason", asy
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     }
   }
-  await sendReason("Update status", "They called back");
+  await sendReason("Set to Sent", "They called back");
   expect(h.sent.slice(1)).toEqual([
     change({ status: "sent", was: "expired", reason: "They called back" }),
   ]);
+});
+
+test.each([
+  {
+    now: "set to the one picked",
+    from: "sent",
+    to: "draft",
+    next: "draft",
+    said: "This was already set to Draft. Your reason was not saved.",
+    left: "draft",
+  },
+  {
+    now: "voided by somebody else",
+    from: "sent",
+    to: "void",
+    next: "void",
+    said: "This was already set to Void. Your reason was not saved.",
+    left: "void",
+  },
+  {
+    now: "set to another one",
+    from: "sent",
+    to: "draft",
+    next: "paid",
+    said: "This was set to Paid while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
+    left: "draft",
+  },
+  {
+    now: "voided when another was picked",
+    from: "sent",
+    to: "draft",
+    next: "void",
+    said: "This was set to Void while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
+    left: "draft",
+  },
+  {
+    now: "set to one that needs no reason",
+    from: "paid",
+    to: "sent",
+    next: "draft",
+    said: "This was set to Draft while you were typing. Your reason was not saved. To set it to Sent instead, press Update status.",
+    left: "sent",
+  },
+])("asking why a status changes ends once it is $now", async (change) => {
+  const { from, to, next, said, left } = change;
+  const { rerender } = render(invoice({ status: from, standing: from }));
+  render(<Questions />);
+  await pickStatus(to);
+  type(within(screen.getByRole("dialog")).getByLabelText(/^Reason/), "Wrong");
+  rerender(invoice({ status: next, standing: next }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(said)).toHaveRole("status");
+  expect(screen.getByLabelText("Status")).toHaveValue(left);
+  expect(h.sent).toEqual([]);
+  // What it asks next is about the change on screen now.
+  if (left === next) return;
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Update status" }));
+  });
+  expect(screen.queryByText(said)).toBeNull();
+  if (next === "draft") {
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]?.[1]).toMatchObject({ status: "sent", was: "draft" });
+  } else {
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      `Why is this invoice going from ${next === "paid" ? "Paid" : "Void"} to Draft?`,
+    );
+    // Nobody types the same reason twice.
+    expect(screen.getByLabelText(/^Reason/)).toHaveValue("Wrong");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await pickStatus(to);
+    expect(screen.getByLabelText(/^Reason/)).toHaveValue("");
+  }
+});
+
+test.each([
+  [
+    "Wrong",
+    /^This invoice was archived while you were typing\. Your reason was not saved, and the status you picked was not updated\.This invoice is archived/,
+  ],
+  [
+    "",
+    /^This invoice was archived first\. The status you picked was not updated\.This invoice is archived/,
+  ],
+])(
+  "asking why a status changes ends once somebody else archives it, with %j typed",
+  async (reason, said) => {
+    const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+    render(<Questions />);
+    await pickStatus("draft");
+    type(screen.getByLabelText(/^Reason/), reason);
+    rerender(invoice({ status: "sent", standing: "sent", archivedAt: DAY }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const notice = screen.getByText(/^This invoice is archived/).parentElement;
+    expect(notice).toHaveTextContent(said);
+  },
+);
+
+test("a reason refused because the status had changed goes with its question", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  // The change shows here while the reason is still on its way.
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  await sendReason("Set to Draft", "Wrong total");
+  rerender(invoice({ status: "paid", standing: "paid" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => refuse(new ConvexError("Status not changed.")));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    screen.getByText(
+      /^This was set to Paid while you were typing\. Your reason was not saved\./,
+    ),
+  ).toHaveRole("status");
 });
 
 test("the save before a void is not sent twice when only the void is refused", async () => {
@@ -1708,6 +1951,9 @@ test("the save before a void is not sent twice when only the void is refused", a
     if (h.sent.at(-1)?.[0] === "invoices:setStatus") throw new Error("no");
   };
   await pickStatus("void");
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+    /You can undo this.*Your other changes on this page will be saved first\.$/,
+  );
   await sendReason("Void invoice", "Billed the wrong job");
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The status was not changed. Try again.",

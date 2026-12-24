@@ -845,7 +845,19 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
     await expect(expired).toHaveCount(0);
-    await validUntil.fill("");
+    await page.getByRole("button", { name: "Remove end date" }).click();
+    await expect(page.locator("#quote-valid-until-empty")).toBeFocused();
+    // Half a date is not an empty box, and only a real browser has one.
+    await validUntil.focus();
+    await page.keyboard.type("03");
+    await page.getByRole("button", { name: "Save changes" }).press("Enter");
+    await expect(
+      page.getByText(
+        "Enter a full date, like 03/14/2027, or clear it for no end date.",
+      ),
+    ).toBeVisible();
+    await expect(validUntil).toBeFocused();
+    await page.keyboard.press("Backspace");
     const undated = await downloadedText(page, /^TSWS-Q-\d{6}(-\d+)?\.pdf$/);
     expect(undated).toMatch(/VALID UNTIL\s+N\/A/);
     await status.selectOption("Expired");
@@ -854,7 +866,9 @@ test.describe("jobs", () => {
     // A date takes over again.
     await validUntil.fill("2031-03-14");
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await expect(
+      page.getByText("Saved. This quote is Sent again."),
+    ).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
     await expect(
@@ -1048,8 +1062,8 @@ test.describe("jobs", () => {
 
     await status.selectOption("draft");
     await update.click();
-    await why.getByLabel("Reason").fill("Wrong price");
-    await why.getByRole("button", { name: "Update status" }).click();
+    await why.getByLabel("Reason").fill("Wrong price\nSteel went up");
+    await why.getByRole("button", { name: "Set to Draft" }).click();
     await expect(page.getByText("Status is now Draft.")).toBeVisible();
     await expect(update).toBeFocused();
     const lines = page
@@ -1057,6 +1071,50 @@ test.describe("jobs", () => {
       .getByRole("listitem");
     await expect(lines).toHaveCount(2);
     await expect(lines.first()).toContainText("Reason: Wrong price");
+    expect(await lines.first().innerText()).toContain(
+      "Wrong price\nSteel went up",
+    );
+  });
+
+  test("asking why a status goes back ends when another tab changes it first", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Raced"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    const set = async (tab: Page, to: string) => {
+      await tab.getByLabel("Status", { exact: true }).selectOption(to);
+      await tab.getByRole("button", { name: "Update status" }).click();
+    };
+    await set(page, "sent");
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(page.url());
+
+    await set(page, "draft");
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Wrong price");
+    await set(other, "accepted");
+    await expect(why).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "This was set to Accepted while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
+      ),
+    ).toBeVisible();
+    const update = page.getByRole("button", { name: "Update status" });
+    await expect(update).toBeFocused();
+    await update.click();
+    await expect(why).toHaveAccessibleName(
+      "Why is this quote going from Accepted to Draft?",
+    );
+    await expect(why.getByLabel("Reason")).toHaveValue("Wrong price");
   });
 
   test("a copied link opens the same record, and an archived one is off the list", async ({
@@ -1091,7 +1149,7 @@ test.describe("jobs", () => {
     await expect(why).toHaveCount(0);
     const history = page.getByRole("region", { name: "History", exact: true });
     await expect(history.getByRole("listitem").first()).toContainText(
-      "Reason: Other. Priced the wrong gate",
+      "Reason: Priced the wrong gate",
     );
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
@@ -1107,7 +1165,7 @@ test.describe("jobs", () => {
     await row.click();
     await page.getByRole("button", { name: "Restore", exact: true }).click();
     await why.getByLabel("Reason").fill("It was the right gate");
-    await why.getByLabel("Reason").press("Enter");
+    await why.getByRole("button", { name: "Restore" }).click();
     await expect(
       page.getByRole("button", { name: "Archive", exact: true }),
     ).toBeVisible();
@@ -1119,6 +1177,104 @@ test.describe("jobs", () => {
     ).toBeVisible({
       timeout: 20_000,
     });
+  });
+
+  test("a job is archived and restored with all that is on it, in one go", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Twice"), "Loading ramp");
+    const jobLink = page.url();
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const quoteLink = page.url();
+    await priceLineOne(page);
+    await page.getByRole("button", { name: "Make invoice" }).click();
+    await expect(heading).toContainText(/^TSWS-\d{6}/, { timeout: 15_000 });
+    const invoice = (await heading.innerText()).match(/TSWS-\d+(?:-\d+)?/)![0];
+    const invoiceLink = page.url();
+
+    // Money that came in is never hidden: the screen names the invoice.
+    await markAs(page, "Paid");
+    await page.goto(jobLink);
+    const archive = page.getByRole("button", { name: "Archive", exact: true });
+    await archive.click();
+    const blockers = page.getByRole("region", {
+      name: "Can't be archived yet",
+    });
+    await expect(blockers).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel("Reason")).toHaveCount(0);
+    await blockers.getByRole("link", { name: invoice }).click();
+    await expect(heading).toContainText(invoice);
+    await page.getByLabel("Status", { exact: true }).selectOption("sent");
+    await page.getByRole("button", { name: "Update status" }).click();
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Marked the wrong one paid");
+    await why.getByRole("button", { name: "Set to Sent" }).click();
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+
+    await page.goto(jobLink);
+    await archive.click();
+    const goes = page.getByRole("region", { name: "What goes" });
+    await expect(goes).toContainText("The job, with 1 quote and 1 invoice.", {
+      timeout: 15_000,
+    });
+    await expect(goes).toContainText("$974.25 unpaid leaves the totals.");
+    await expect(
+      page
+        .getByRole("region", { name: "Invoices (1)" })
+        .getByRole("link", { name: new RegExp(invoice) }),
+    ).toBeVisible();
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+
+    // Someone adds to the job while this list is open.
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(jobLink);
+    await other.getByRole("button", { name: "New quote" }).click();
+    await expect(other.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 20_000 },
+    );
+    await other.close();
+    await expect(page.getByText(/changed since you opened the/)).toBeVisible();
+    await page.getByLabel("Reason").selectOption({ label: "Duplicate" });
+    await page.getByRole("button", { name: "Archive all" }).click();
+    await expect(formAlert(page)).toContainText("changed");
+    await page.getByRole("button", { name: "Show the new list" }).click();
+    await expect(goes).toContainText("2 quotes and 1 invoice");
+    await page.getByRole("button", { name: "Archive all" }).click();
+    await expect(page.getByText(/This job is archived\./)).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // One record of it does not come back alone.
+    await page.goto(quoteLink);
+    await expect(page.getByText(/It was archived with the job/)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      page.getByRole("button", { name: "Restore", exact: true }),
+    ).toHaveCount(0);
+
+    await page.goto(jobLink);
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await page.getByLabel("Reason").fill("It was the right ramp");
+    await page.getByRole("button", { name: "Restore all" }).click();
+    await expect(
+      page.getByText(/is restored, with all that was archived with it/),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.goto(invoiceLink);
+    await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
+      "sent",
+      { timeout: 20_000 },
+    );
   });
 
   test("Back stays in the console, and unsaved work is never lost silently", async ({
@@ -1251,18 +1407,69 @@ test.describe("jobs", () => {
     // click this fast is what the double-click guard drops.
     await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
-    // Month and day but no year, then Enter. The browser's own bubble must not
+    // A month and no more, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
     const due = page.getByLabel("Due", { exact: true });
     await due.focus();
-    await page.keyboard.type("0314");
+    // The month's key is still held when Enter goes down, as in quick typing.
+    await page.keyboard.down("3");
     await page.keyboard.press("Enter");
+    await page.keyboard.up("3");
     await expect(
       page.getByText("Enter a full date, like 03/14/2027."),
     ).toBeVisible();
     await expect(due).toHaveAttribute("aria-invalid", "true");
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+
+  test("a new proposal starts with the shop's terms, and prints its own copy", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeFocused();
+    const late = page.getByLabel("Late payment");
+    const first = `Work stops when a bill is late ${uniqueName("A")}.`;
+    await late.fill(first, { timeout: 15_000 });
+    await page.getByLabel("Days to pay").fill("21");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Harbor"), "Mooring frame");
+    await page.getByRole("button", { name: "New proposal" }).click();
+    await expect(late).toHaveValue(first, { timeout: 15_000 });
+    const proposal = page.url();
+    await priceLineOne(page);
+    await page.getByRole("button", { name: "Add milestone" }).click();
+    await expect(page.getByLabel("Days to pay")).toHaveValue("21");
+    await page.getByLabel("Name", { exact: true }).fill("All of it");
+    await page.getByLabel("Share (%)").fill("100");
+    await page.getByLabel("When it is due").fill("When it is done");
+    await saveChanges(page);
+
+    // The defaults change, and this proposal does not.
+    await page.getByRole("link", { name: "Settings" }).click();
+    await late.fill("Something else.", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+    await page.goto(proposal);
+    await expect(late).toHaveValue(first, { timeout: 20_000 });
+    const boxes = await downloadedText(page, /^TSWS-P-\d{6}(-\d+)?\.pdf$/);
+    expect(boxes).toMatch(/PROPOSAL #/);
+    expect(boxes).toMatch(/PAYMENT SCHEDULE[\s\S]*All of it[\s\S]*\$974\.25/);
+    expect(boxes).toContain("Late payment");
+
+    // Own terms take the place of the boxes, never of the payment schedule.
+    await page.getByText("Write my own terms", { exact: true }).click();
+    await page.getByLabel("Your terms").fill("We shake hands on it.");
+    const own = await downloadedText(page, /^TSWS-P-/);
+    expect(own).toMatch(/PAYMENT SCHEDULE[\s\S]*All of it[\s\S]*\$974\.25/);
+    expect(own).toContain("We shake hands on it.");
+    expect(own).not.toContain("Late payment");
   });
 
   test("a proposal is sent once its milestones add up, and wins the job", async ({
@@ -1329,7 +1536,7 @@ test.describe("jobs", () => {
     await updateStatus.click();
     const why = page.getByRole("dialog");
     await why.getByLabel("Reason").fill("They have not signed yet");
-    await why.getByRole("button", { name: "Update status" }).click();
+    await why.getByRole("button", { name: "Set to Sent" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
     const lines = page
       .getByRole("region", { name: "History", exact: true })
@@ -1392,12 +1599,25 @@ test.describe("jobs", () => {
     ).toContainText("$324.72");
     await expect(page.getByLabel("Rate")).toHaveCount(0);
     const invoice = (await title.innerText()).trim();
-    await setStatus("paid", "Paid");
 
+    // A draft takes the milestone and locks the price, but is not billed yet.
     await page.getByRole("link", { name: proposal }).click();
     const billing = page.getByRole("region", { name: "Billing" });
     const figure = (label: string) =>
       billing.locator(".admin-total-row", { hasText: label });
+    await expect(figure("Billed")).toContainText("$0.00");
+    await expect(figure("Left to bill")).toContainText("$974.25");
+    await expect(
+      billing.getByText("1 draft invoice for $324.72 not counted until sent."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^A milestone has an invoice, so/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Rate")).toHaveCount(0);
+
+    await milestone(1).getByRole("link", { name: invoice }).click();
+    await setStatus("paid", "Paid");
+    await page.getByRole("link", { name: proposal }).click();
     await expect(figure("Billed")).toContainText("$324.72");
     await expect(figure("Paid")).toContainText("$324.72");
     await expect(figure("Left to bill")).toContainText("$649.53");
@@ -1815,6 +2035,53 @@ test.describe("on a phone", () => {
     expect(results.violations).toEqual([]);
   });
 
+  test("the terms in Settings fit the narrowest phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(page);
+    await openSection(page, "Settings");
+    const own = page.locator("label", { hasText: "Write my own terms" });
+    await expect(own).toBeVisible({ timeout: 15_000 });
+    expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("tabbing down the filter sheet keeps the choice in view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await openSection(page, "Invoices");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    for (const name of [/^Status/, /^Customer/]) {
+      const section = sheet.getByRole("button", { name });
+      if ((await section.getAttribute("aria-expanded")) === "false") {
+        await section.click();
+      }
+    }
+    const rows = sheet.locator(".adm-option");
+    await expect(rows.last()).not.toBeInViewport();
+
+    await rows.first().getByRole("checkbox").focus();
+    const seen = new Set<string>();
+    // Every choice, as one half under the bottom edge hides its name too.
+    while (!seen.has(await rows.last().innerText())) {
+      const row = sheet.locator(".adm-option:focus-within");
+      if ((await row.count()) === 1) {
+        await expect(row).toBeInViewport({ ratio: 0.99 });
+        seen.add(await row.innerText());
+      }
+      await page.keyboard.press("Tab");
+    }
+    expect(seen.size).toBeGreaterThan(10);
+  });
+
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
@@ -1873,7 +2140,7 @@ test.describe("accessibility", () => {
     expect(results.violations).toEqual([]);
   });
 
-  test("the console and invoice editor have no axe violations", async ({
+  test("the console, invoice editor and archive question have no axe violations", async ({
     page,
   }) => {
     await signIn(page);
@@ -1908,6 +2175,16 @@ test.describe("accessibility", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(editorResults.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const question = page.getByRole("dialog");
+    const askResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(askResults.violations).toEqual([]);
+    // Axe passes over words in the very color of what is behind them.
+    const color = await question.evaluate((el) => getComputedStyle(el).color);
+    await expect(question.getByRole("heading")).toHaveCSS("color", color);
   });
 });
 

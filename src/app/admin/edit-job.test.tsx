@@ -23,6 +23,11 @@ vi.mock("convex/react", () => ({
 afterEach(cleanup);
 
 const nothing = () => {};
+const BACK = {
+  label: "All jobs",
+  to: { name: "jobs" },
+  onOpen: () => {},
+} as const;
 const jobIs = (over: object) => {
   h.data = {
     "jobs:get": {
@@ -46,10 +51,12 @@ const jobIs = (over: object) => {
 };
 const detail = () => (
   <JobDetail
+    onArchive={() => {}}
+    onOpenRoot={() => {}}
     token="t"
     id={"j1" as Id<"jobs">}
     canArchive={false}
-    onBack={nothing}
+    back={BACK}
     onOpenInvoice={nothing}
     onOpenSlip={nothing}
     onOpenRequest={nothing}

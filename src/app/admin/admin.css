@@ -245,6 +245,20 @@
   color: var(--adm-ink-3);
 }
 
+/* A browser fills an empty date box with mm/dd/yyyy, or with today's date.
+ * Safari greys that by itself, too dark in light mode and too faint in dark;
+ * only the fill colour overrides it. */
+.adm .admin-date--empty .tsws-control__input {
+  -webkit-text-fill-color: var(--adm-ink-3);
+}
+
+/* As tall as its button, so nothing below moves while a date is typed. */
+.adm .admin-date__under {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
 .adm .tsws-control__adorn {
   padding-left: var(--adm-space-4);
   font-family: var(--adm-mono);
@@ -265,12 +279,23 @@
 }
 
 .adm .tsws-check {
+  position: relative;
   align-items: center;
   min-height: var(--adm-target);
   font-size: var(--adm-text-body);
   color: var(--adm-ink);
   /* A long email in the words must not push a phone sideways. */
   overflow-wrap: anywhere;
+}
+
+/* Hidden, but as big as its row, so tabbing to it scrolls the whole row into
+ * view. The label takes the press. */
+.tsws-check input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  pointer-events: none;
 }
 
 .adm .tsws-check__box {
@@ -474,11 +499,28 @@
 }
 
 .adm-ask h2 {
+  color: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+.adm-ask .adm-ask__more {
+  margin-top: var(--adm-space-2);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--adm-ink-2);
 }
 
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
+  .adm-ask {
+    max-height: calc(100dvh - 16px);
+    padding: var(--adm-space-4);
+  }
+
   .adm-ask .admin-actions {
     display: grid;
   }
@@ -903,6 +945,15 @@
   color: var(--adm-ink);
 }
 
+/* What just happened, and under it what the record is now. */
+.adm-archived__line {
+  margin: 0;
+}
+
+.adm-archived__line + .adm-archived__line {
+  margin-top: var(--adm-space-2);
+}
+
 /* A pick that saves at once: its line for "saved" or a mistake is always
  * there, so the page does not jump when one shows. */
 .adm-pick .tsws-field:not(:has(.tsws-field__hint, .tsws-field__error))::after {
@@ -1063,6 +1114,24 @@
   }
 }
 
+/* Beside the menu four don't fit in a row. In pairs, none is left alone. */
+@media (min-width: 900px) and (max-width: 1199.98px) {
+  .adm-tb--figures:has(> :nth-child(4):last-child) .adm-tb__cell {
+    flex-basis: 40%;
+  }
+}
+
+/* Low and apart from the search, so the list starts higher on a phone. */
+@media (max-width: 899.98px) {
+  .adm-tb--figures {
+    margin-bottom: var(--adm-space-5);
+  }
+
+  .adm-tb--figures .adm-tb__cell {
+    padding-block: var(--adm-space-3);
+  }
+}
+
 /* Three to a row from 1100px. */
 @media (min-width: 1100px) {
   .adm-tb--thirds .adm-tb__cell {
@@ -1212,6 +1281,31 @@
   .adm-split--lead .adm-split__side {
     grid-row: 1 / span 2;
   }
+
+  /* One that comes last on a phone, after the side panel, sits under the main
+   * column here. */
+  .adm-split--tail {
+    grid-template-rows: auto 1fr;
+  }
+
+  .adm-split__tail {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .adm-split--tail > .adm-split__side {
+    grid-row: 1 / span 2;
+  }
+}
+
+/* What an archive takes with it, or what stands in its way. */
+.adm-goes {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: 0;
+  padding-left: var(--adm-space-5);
+  list-style: disc;
+  overflow-wrap: anywhere;
 }
 
 /* Put out of the way, not away: what was typed in the panel stays. */
@@ -1313,6 +1407,12 @@
   gap: var(--adm-space-5);
 }
 
+/* Focused only to be read out: a ring around the group, clear of its boxes. */
+.adm .admin-status-form:focus-visible {
+  outline-offset: 8px;
+  box-shadow: none;
+}
+
 .admin-summary {
   display: grid;
   gap: var(--adm-space-5);
@@ -1381,7 +1481,8 @@
 
 .admin-actions + .admin-note,
 .admin-actions + .admin-live:not(:empty),
-.admin-grid-2 + .admin-note {
+.admin-grid-2 + .admin-note,
+.admin-totals + .admin-note {
   margin-top: var(--adm-space-3);
 }
 
@@ -1442,7 +1543,8 @@
   display: grid;
 }
 
-.admin-fields + .admin-actions--stack {
+.admin-fields + .admin-actions--stack,
+.adm-save-news + .admin-actions--stack {
   margin-top: var(--adm-space-5);
 }
 
@@ -1467,7 +1569,8 @@
 
 /* Phone: small buttons get the 44px touch floor too. */
 @media (max-width: 899px) {
-  .adm .tsws-btn--sm {
+  .adm .tsws-btn--sm,
+  .adm .admin-date__under {
     min-height: var(--adm-target);
   }
 }
@@ -1537,6 +1640,10 @@
 
 .adm-filters__search:has(.adm-filters__x) .tsws-control__input {
   padding-right: var(--adm-target);
+}
+
+.adm-filters__search .tsws-control__input::placeholder {
+  text-overflow: ellipsis;
 }
 
 .adm-filters__x {
@@ -1635,11 +1742,11 @@
   width: max-content;
   min-width: 240px;
   max-width: 340px;
-  max-height: 420px;
+  scroll-margin-bottom: var(--adm-space-4);
   overflow-y: auto;
   padding: var(--adm-space-2);
   background: var(--adm-surface);
-  border: var(--adm-hairline) solid var(--adm-rule);
+  border: var(--adm-hairline) solid var(--adm-control-edge);
   border-radius: var(--adm-radius-panel);
   box-shadow: 0 12px 32px -12px rgba(10, 10, 9, 0.35);
 }
@@ -1685,10 +1792,10 @@
 /* One choice of a filter, as a box or as one of a few. */
 .adm .adm-option {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--adm-space-3);
   min-height: var(--adm-target);
-  padding: 0 var(--adm-space-3);
+  padding: 10px var(--adm-space-3);
   border-radius: var(--adm-radius-control);
   font-size: var(--adm-text-body);
   color: var(--adm-ink);
@@ -1706,6 +1813,11 @@
   gap: var(--adm-space-4);
   min-width: 0;
   padding: 0;
+}
+
+/* In the middle of the first line. */
+.adm .adm-option :is(.tsws-check__box, input[type="radio"]) {
+  margin-top: 2px;
 }
 
 .adm-option__label {
@@ -1739,7 +1851,12 @@
   padding: var(--adm-space-1) var(--adm-space-1) var(--adm-space-2);
 }
 
+.adm-sheet .adm-options__find {
+  padding-inline: var(--adm-space-3);
+}
+
 .adm-options__days {
+  scroll-margin-bottom: var(--adm-space-4);
   display: grid;
   gap: var(--adm-space-3);
   padding: var(--adm-space-2) var(--adm-space-3);
@@ -1752,7 +1869,13 @@
   color: var(--adm-ink-2);
 }
 
-/* How many are left, and what hides the others. */
+/* There all the time, so that it is read out when it has something to say. */
+.adm-options__none:empty {
+  padding: 0;
+}
+
+/* How many are left, and what hides the others. A phone has the filters beside
+ * the count. */
 .adm-filters__foot,
 .adm-filters__foot ul {
   display: flex;
@@ -1770,11 +1893,22 @@
   min-height: 32px;
 }
 
-.adm-filters__foot > p {
-  margin: 0;
+.adm-filters__count {
+  flex: 1;
+  min-width: 0;
   font-size: var(--adm-text-small);
   font-variant-numeric: tabular-nums;
+  text-align: right;
   color: var(--adm-ink-2);
+}
+
+.adm-filters__count > p {
+  display: inline;
+  margin: 0;
+}
+
+.adm-filters__foot > ul {
+  flex-basis: 100%;
 }
 
 .adm-filters__foot li {
@@ -1803,10 +1937,15 @@
   color: var(--adm-ink-2);
 }
 
-.adm-filters__foot > .admin-linkish {
+.adm-filters__foot .admin-linkish {
   min-height: var(--adm-target);
   margin: 0;
   font-size: var(--adm-text-small);
+}
+
+/* As tall to a thumb, without pushing the lines of the count apart. */
+.adm-filters__count .admin-linkish {
+  margin-block: -12px;
 }
 
 /* A phone gets the filters from the bottom, over the list. */
@@ -1950,11 +2089,39 @@
 
   .adm .adm-filter__panel .adm-option {
     min-height: 40px;
+    padding-block: 8px;
   }
 
   .adm-filters__chip,
-  .adm-filters__foot > .admin-linkish {
+  .adm-filters__foot .admin-linkish {
     min-height: 32px;
+  }
+
+  .adm-filters__count {
+    flex: none;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .adm-filters__foot > ul {
+    flex-basis: auto;
+  }
+}
+
+/* What is left out starts a line of its own beside the filters. */
+@media (max-width: 899.98px) {
+  .adm-filters__and {
+    display: block;
+    height: 0;
+    overflow: hidden;
+  }
+}
+
+/* The way to clear the only thing there is to clear is on that thing. */
+@media (max-width: 899.98px) {
+  .adm-filters__one,
+  .adm-filters__foot > ul:not(:has(li:not(.adm-filters__one))) {
+    display: none;
   }
 }
 
@@ -1986,6 +2153,7 @@
 }
 
 .adm-archive-note p {
+  max-width: none;
   margin: 0;
 }
 
@@ -2134,8 +2302,11 @@
 
 /* ======================================================== lists ========= */
 
-/* One plate, rows ruled by hairlines, columns that line up: a ledger. */
+/* One plate, rows ruled by hairlines, columns that line up: a ledger. Its rows
+ * go by its own width, for the menu and the panel beside it can leave it
+ * narrower than a tablet. */
 .admin-list {
+  container-type: inline-size;
   overflow: hidden;
   background: var(--adm-surface);
   border: var(--adm-hairline) solid var(--adm-rule);
@@ -2144,6 +2315,14 @@
 
 .admin-list__head {
   display: none;
+  padding: var(--adm-space-3) var(--adm-space-5);
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  letter-spacing: var(--adm-tracking-label);
+  text-transform: uppercase;
+  color: var(--adm-ink-2);
+  background: var(--adm-raised);
+  border-bottom: var(--adm-hairline) solid var(--adm-rule);
 }
 
 .admin-row {
@@ -2323,24 +2502,53 @@
 
 .adm-history__item {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   padding: var(--adm-space-3) 0;
   border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+.adm-history__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .adm-history__change {
+  font-weight: var(--adm-weight-medium);
   color: var(--adm-ink);
 }
 
-/* What somebody typed can be one long word. */
+/* What somebody typed can be one long word, or several lines. */
 .adm-history__reason {
   min-width: 0;
+  white-space: pre-line;
+  color: var(--adm-ink-2);
   overflow-wrap: anywhere;
 }
 
 .adm-history__meta {
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+}
+
+.adm-history__all {
+  display: none;
+}
+
+.adm-history__more {
+  margin: var(--adm-space-3) 0 0;
+}
+
+/* The newest three on a phone (ON_PHONE in record-history.tsx), then a button
+ * for the rest. */
+@media (max-width: 479.98px) {
+  .adm-history-cut .adm-history__item:nth-child(n + 4),
+  .adm-history-cut .adm-history__more {
+    display: none;
+  }
+
+  .adm-history__all {
+    display: block;
+  }
 }
 
 .admin-row__avatar {
@@ -2363,41 +2571,40 @@
   text-decoration: line-through;
 }
 
-/* Ledgers with columns. On a phone each row is two or three lines, the ID
- * first. From 640px the columns line up under a
- * header. */
-.admin-list--invoices .admin-row,
-.admin-list--requests .admin-row,
-.admin-list--slips .admin-row,
-.admin-list--jobs .admin-row {
+/* Ledgers with columns. Without the room for them a row is a few lines, the ID
+ * first and the status last. */
+:is(
+    .admin-list--invoices,
+    .admin-list--requests,
+    .admin-list--slips,
+    .admin-list--jobs
+  )
+  .admin-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "id amount"
-    "main status";
+    "main main"
+    "status status";
   align-items: center;
-  row-gap: 2px;
+  row-gap: var(--adm-space-1);
+  padding: var(--adm-space-4);
 }
 
 .admin-list--slips .admin-row {
-  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "id status chev"
-    "main main chev";
-}
-
-.admin-list--jobs .admin-row {
-  grid-template-areas:
-    "id status"
-    "main main";
+    "id chev"
+    "main chev"
+    "status chev";
 }
 
 /* A price range is too long to share a line with the date. */
 .admin-list--requests .admin-row {
   grid-template-areas:
-    "id status"
+    "id id"
     "main main"
-    "amount amount";
+    "amount amount"
+    "status status";
 }
 
 .admin-row .admin-row__id {
@@ -2427,58 +2634,50 @@
 .admin-list--slips .admin-row__marks,
 .admin-list--jobs .admin-row__marks {
   grid-area: status;
-  justify-self: end;
-}
-
-/* Side by side they would squeeze the number on a phone. */
-:is(.admin-list--invoices, .admin-list--requests, .admin-list--jobs)
-  .admin-row__marks {
-  flex-direction: column;
-  align-items: flex-end;
+  justify-self: start;
+  justify-content: flex-start;
 }
 
 .admin-list--slips .admin-row__chev {
   grid-area: chev;
 }
 
+/* These name a person or a company, with the marks on a line under it. */
+.admin-list--people .admin-row,
+.admin-list--customers .admin-row {
+  flex-wrap: wrap;
+  row-gap: var(--adm-space-2);
+  padding: var(--adm-space-4);
+}
+
+.admin-list--people .admin-row__marks,
+.admin-list--customers .admin-row__marks {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-start;
+  /* In line with the name, past the round mark before it. */
+  padding-left: calc(40px + var(--adm-space-3));
+}
+
+.admin-list__num {
+  text-align: right;
+}
+
 @media (min-width: 640px) {
   .admin-row {
     padding: var(--adm-space-3) var(--adm-space-5);
   }
+}
 
-  .admin-list__head {
-    display: grid;
-    gap: var(--adm-space-3);
+@container (min-width: 560px) {
+  :is(
+      .admin-list--slips,
+      .admin-list--jobs,
+      .admin-list--people,
+      .admin-list--customers
+    )
+    .admin-row {
     padding: var(--adm-space-3) var(--adm-space-5);
-    font-family: var(--adm-mono);
-    font-size: var(--adm-text-label);
-    letter-spacing: var(--adm-tracking-label);
-    text-transform: uppercase;
-    color: var(--adm-ink-2);
-    background: var(--adm-raised);
-    border-bottom: var(--adm-hairline) solid var(--adm-rule);
-  }
-
-  .admin-list__num {
-    text-align: right;
-  }
-
-  .admin-list--invoices .admin-list__head,
-  .admin-list--invoices .admin-row {
-    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
-    grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-5);
-  }
-
-  .admin-list--requests .admin-list__head,
-  .admin-list--requests .admin-row {
-    grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
-    grid-template-areas: "id main amount status";
-    column-gap: var(--adm-space-5);
-  }
-
-  .admin-list--requests .admin-row__amount {
-    justify-self: end;
   }
 
   .admin-list--slips .admin-row {
@@ -2494,30 +2693,84 @@
     column-gap: var(--adm-space-5);
   }
 
-  .admin-list--invoices .admin-row > .adm-status,
-  .admin-list--invoices .admin-row__marks,
-  .admin-list--requests .admin-row__marks {
-    justify-self: start;
+  .admin-list--jobs .admin-row__marks {
+    justify-content: flex-end;
   }
 
-  :is(.admin-list--invoices, .admin-list--requests) .admin-row__marks {
-    align-items: flex-start;
+  .admin-list--people .admin-row,
+  .admin-list--customers .admin-row {
+    flex-wrap: nowrap;
   }
 
-  /* Inside a record's page the column is narrower than a full list, so the
-   * ID and amount columns size to their content and the date keeps room. */
-  .admin-list--invoices.admin-list--inset .admin-row {
+  .admin-list--people .admin-row__marks,
+  .admin-list--customers .admin-row__marks {
+    order: 0;
+    flex-basis: auto;
+    justify-content: flex-end;
+    padding-left: 0;
+  }
+
+  .admin-list--bills .admin-list__head,
+  .admin-list--bills .admin-row {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr) 96px 84px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-4);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+
+  /* Inside a record's page the ID and amount columns size to their content,
+   * so the date keeps room. */
+  .admin-list--inset .admin-row {
     grid-template-columns: 150px minmax(0, 1fr) auto 96px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
   }
 }
 
-/* The invoice list has a panel beside it here, and too little room left for
- * the customer. */
-@media (min-width: 1100px) and (max-width: 1439.98px) {
+/* Only a number and a mark: no gap kept for the lines that are not there. */
+.admin-row:has(> .admin-row__main:empty) {
+  row-gap: 0;
+  align-content: center;
+}
+
+/* A million has two digits more than its column holds here. */
+@container (min-width: 560px) and (max-width: 719.98px) {
+  .admin-list--bills .admin-row__amount--long {
+    font-size: var(--adm-text-label);
+  }
+}
+
+@container (min-width: 640px) {
+  .admin-list--quotes .admin-list__head,
+  .admin-list--quotes .admin-row {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+}
+
+@container (min-width: 720px) {
   .admin-list--bills .admin-list__head,
   .admin-list--bills .admin-row {
-    grid-template-columns: 120px minmax(0, 1fr) 96px 84px;
-    column-gap: var(--adm-space-4);
+    grid-template-columns: 150px minmax(0, 1fr) 104px 88px;
+    column-gap: var(--adm-space-5);
+  }
+
+  .admin-list--requests .admin-list__head,
+  .admin-list--requests .admin-row {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) 190px 96px;
+    grid-template-areas: "id main amount status";
+    column-gap: var(--adm-space-5);
+    padding: var(--adm-space-3) var(--adm-space-5);
+  }
+
+  .admin-list--requests .admin-row__amount {
+    justify-self: end;
   }
 }
 
@@ -2533,8 +2786,12 @@
 
 .admin-row__put-away {
   display: flex;
-  align-items: center;
   gap: 6px;
+}
+
+.admin-row__put-away > .tsws-icon {
+  flex: none;
+  margin-top: 4px;
 }
 
 @media (hover: hover) {
@@ -2700,25 +2957,33 @@
   }
 }
 
+/* The amount's own margin keeps what is before it on the left. From the end, so
+ * a Remove that wraps on a phone stays under the amount. */
 .admin-line-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--adm-space-3);
   margin-top: var(--adm-space-3);
   padding-top: var(--adm-space-2);
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
-/* A slip has no amount, so Remove goes where it is on a quote. */
-.admin-line-grid--slip + .admin-line-foot {
-  justify-content: flex-end;
-}
-
 .admin-milestone-moves,
 .admin-milestone-invoice {
   display: flex;
+}
+
+.adm .admin-milestone-moves .tsws-btn {
+  color: var(--adm-ink);
+}
+
+/* No box: a filled arrow looks like the one to press. */
+.adm .admin-milestone-moves .tsws-btn[aria-disabled="true"] {
+  background: none;
+  border-color: transparent;
+  color: var(--adm-ink-3);
 }
 
 .admin-milestone-invoice {
@@ -3123,6 +3388,12 @@
   border-radius: var(--adm-radius-card);
 }
 
+@media (max-width: 899.98px) {
+  .adm-empty {
+    padding: var(--adm-space-5) var(--adm-space-4);
+  }
+}
+
 .adm-empty__title {
   margin: 0;
   font-weight: var(--adm-weight-medium);
@@ -3130,6 +3401,7 @@
 }
 
 .adm-empty__body {
+  overflow-wrap: anywhere;
   max-width: 44ch;
   margin: var(--adm-space-1) auto 0;
   font-size: var(--adm-text-small);
@@ -3438,8 +3710,6 @@
     flex-wrap: wrap;
   }
 
-  .admin-list--people .admin-row,
-  .admin-list--customers .admin-row,
   .admin-list--overrides .admin-row {
     flex-wrap: wrap;
   }
@@ -3452,8 +3722,6 @@
     margin-left: auto;
   }
 
-  .admin-list--people .admin-row__title,
-  .admin-list--people .admin-row__meta,
   .admin-list--overrides .admin-row__title,
   .admin-list--overrides .admin-row__meta,
   .admin-list--time .admin-row__meta,
@@ -3463,8 +3731,6 @@
     overflow-wrap: break-word;
   }
 
-  .admin-list--people .admin-row__marks,
-  .admin-list--customers .admin-row__marks,
   .admin-list--time .admin-row__marks {
     order: 1;
     flex-basis: 100%;
@@ -3477,6 +3743,10 @@
 .time-edits .time-edits__why,
 .time-edits .time-edits__who {
   flex: 1 1 100%;
+}
+
+.time-edits .time-edits__why {
+  white-space: pre-line;
 }
 
 .time-edits .time-edits__what {

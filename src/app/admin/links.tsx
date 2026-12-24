@@ -28,6 +28,7 @@ export type View =
   | { name: "overview" }
   | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
+  | { name: "archiveJob"; id: Id<"jobs"> }
   | ({ name: "invoices" } & Filters)
   | { name: "invoice"; id: Id<"invoices"> }
   | ({ name: "requests" } & Filters)
@@ -38,10 +39,12 @@ export type View =
   | { name: "proposal"; id: Id<"shopQuotes"> }
   | ({ name: "customers" } & Filters)
   | { name: "customer"; id: Id<"customers"> }
+  | { name: "archiveCustomer"; id: Id<"customers"> }
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
+  | { name: "settings" }
   | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
   | { name: "newResource" }
@@ -53,6 +56,7 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
   overview: "overview",
   jobs: "jobs",
   job: "jobs",
+  archiveJob: "jobs",
   invoices: "invoices",
   invoice: "invoices",
   requests: "requests",
@@ -63,10 +67,12 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
   proposal: "proposals",
   customers: "customers",
   customer: "customers",
+  archiveCustomer: "customers",
   slips: "slips",
   slip: "slips",
   people: "people",
   time: "time",
+  settings: "settings",
   resources: "resources",
   resource: "resources",
   newResource: "resources",
@@ -76,11 +82,13 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
 /** Screens that show one record, and nothing without it. */
 const RECORDS: ReadonlySet<string> = new Set([
   "job",
+  "archiveJob",
   "invoice",
   "request",
   "quote",
   "proposal",
   "customer",
+  "archiveCustomer",
   "slip",
   "resource",
   "editResource",
@@ -115,6 +123,7 @@ const filterParams = {
   role: picks,
   topic: picks,
   type: picks,
+  past: parseAsBoolean,
   from: parseAsString,
   to: parseAsString,
   sort: parseAsStringLiteral(SORTS),
@@ -151,16 +160,17 @@ export function viewIn(search: string): View | null {
     ...(week !== null && screen === "time" ? { week } : {}),
   } as View;
   if (!isList(view)) return view;
-  const old: Filters =
-    show === null
-      ? {}
-      : show === "archived"
-        ? { archived: true }
-        : { status: [show] };
+  // "Sent" took in the late ones too, back then.
+  const sentAndLate = view.name === "invoices" && show === "sent";
+  const old: Filters = !show
+    ? {}
+    : show === "archived"
+      ? { archived: true }
+      : { status: sentAndLate ? ["sent", "overdue"] : [show] };
   const filters = Object.fromEntries(
     Object.entries(asked).filter(([, value]) => value !== null),
   ) as Filters;
-  return { ...view, ...tidy(configOf(view.name), { ...filters, ...old }) };
+  return { ...view, ...tidy(configOf(view.name), { ...old, ...filters }) };
 }
 
 /** The address of a screen. It keeps what else is in the address now, such as

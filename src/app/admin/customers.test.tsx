@@ -89,12 +89,19 @@ test("the history says who got the invoices before and after, apart from the pri
     packingSlips: [],
   };
   const nothing = () => {};
+  const BACK = {
+    label: "All customers",
+    to: { name: "customers" },
+    onOpen: () => {},
+  } as const;
   render(
     <CustomerDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenProposal={nothing}
@@ -167,13 +174,19 @@ describe("what a customer owes", () => {
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={{
+          label: "All customers",
+          to: { name: "customers" },
+          onOpen: nothing,
+        }}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenInvoices={onOpenInvoices}
+        onArchive={nothing}
+        onOpenRoot={nothing}
       />,
     );
     return onOpenInvoices;

@@ -1,4 +1,6 @@
-new proposal, priced at $5,000.00 and tax
+new proposal
+  stored status=draft total=0 split=percent shares=none
+price it at $5,000.00 and tax
   ok
   stored status=draft total=541250 split=percent shares=none
 send it with no milestones
@@ -44,6 +46,9 @@ accept it
   ok
   stored status=accepted total=649500 split=amount shares=349500+300000
   job status=won
+back to sent with no reason
+  REFUSED: Reload this page. This change now needs a reason.
+  stored status=accepted total=649500 split=amount shares=349500+300000
 print it
   REFUSED: Proposals can't be printed yet.
   stored status=accepted total=649500 split=amount shares=349500+300000
