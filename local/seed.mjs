@@ -391,17 +391,18 @@ await inBatches(JOBS, async (job) => {
       token,
       id: quoteId,
       issuedAt,
-      validUntil: issuedAt + 7 * DAY,
+      validUntil: quote.noEndDate ? null : issuedAt + 7 * DAY,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
     });
     if (quote.status !== "draft") {
-      await mutation("shopQuotes:setStatus", {
-        token,
-        id: quoteId,
-        status: quote.status,
-      });
+      // Only a sent quote can be marked expired.
+      const steps =
+        quote.status === "expired" ? ["sent", "expired"] : [quote.status];
+      for (const status of steps) {
+        await mutation("shopQuotes:setStatus", { token, id: quoteId, status });
+      }
       // Accepting a quote moves the job to Won; put back the status it is here
       // to show.
       await mutation("jobs:update", { token, id, status: job.status });

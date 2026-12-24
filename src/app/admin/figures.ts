@@ -52,3 +52,10 @@ export function formatDay(ms: number): string {
     year: "numeric",
   });
 }
+
+export const NO_END_DATE = "No end date";
+
+/** How long a quote's price holds, on its line in a list. */
+export function formatValidUntil(ms: number | undefined): string {
+  return ms === undefined ? NO_END_DATE : `Valid until ${formatDay(ms)}`;
+}

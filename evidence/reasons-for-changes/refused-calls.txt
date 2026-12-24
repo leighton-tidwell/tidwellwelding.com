@@ -4,6 +4,14 @@ refused  shopQuotes:setStatus sent -> draft, no reason (an old tab)
          Reload this page. This change now needs a reason.
 refused  shopQuotes:setStatus sent -> draft, reason "."
          Say why the status is changing (a reason is required).
+refused  shopQuotes:setStatus expired -> draft, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> sent, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> accepted, no reason
+         Reload this page. This change now needs a reason.
+refused  shopQuotes:setStatus expired -> declined, no reason
+         Reload this page. This change now needs a reason.
 refused  invoices:setStatus sent -> void, no reason
          Reload this page. This change now needs a reason.
 refused  invoices:update paymentsCents lowered, no reason

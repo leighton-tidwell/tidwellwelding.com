@@ -93,7 +93,8 @@ export type DocumentPatch = {
   linesWere?: SavedLine[];
   customerPo?: string;
   notes?: string;
-  date?: number;
+  /** Null for a date that was cleared. */
+  date?: number | null;
   /** What the boxes sent said when they were last drawn. */
   were?: { customerPo?: string; notes?: string; date?: number };
 };
@@ -222,6 +223,14 @@ export default function DocumentEditor({
   const nextStatus = picked ?? status.value;
   const labelOf = (value: DocumentStatus) =>
     status.options.find((option) => option.value === value)?.label;
+  // A change to the form can take the picked one off the list.
+  if (!busy && picked !== null && !labelOf(picked)) {
+    setPicked(null);
+    setNews({
+      text: `The status was not updated. The one you picked no longer fits this ${noun}.`,
+      about: status.value,
+    });
+  }
   // While one is being saved, a change of the saved one can be this person's.
   const statusClash =
     !busy && nextStatus !== status.value && pickedFrom !== status.value
@@ -336,7 +345,6 @@ export default function DocumentEditor({
   };
 
   const saveForm = useCallback(async () => {
-    const picked = dateChanged ? fromDateInputValue(day) : null;
     const patch: DocumentPatch = {
       ...(sameLines(editorLines, storedLines)
         ? {}
@@ -347,7 +355,7 @@ export default function DocumentEditor({
           }),
       ...(edits.po === undefined ? {} : { customerPo: edits.po.trim() }),
       ...(edits.notes === undefined ? {} : { notes: edits.notes.trim() }),
-      ...(picked === null ? {} : { date: picked }),
+      ...(dateChanged ? { date: fromDateInputValue(day) } : {}),
     };
     if (Object.keys(patch).length === 0) return;
     patch.were = {

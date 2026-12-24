@@ -2,6 +2,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { QuoteStatus } from "./lib/documentStatus";
 import { person, setup, type T } from "./testing.setup";
 
 const RELOAD = "Reload this page. This change now needs a reason.";
@@ -36,10 +37,8 @@ const history = (record: Ref, as = token) =>
   t.query(api.history.list, { token: as, record });
 const told = ({ change, reason }: Entry) => ({ ...change, reason });
 
-const setQuote = (
-  status: "draft" | "sent" | "accepted" | "declined",
-  reason?: string,
-) => t.mutation(api.shopQuotes.setStatus, { token, id: quote, status, reason });
+const setQuote = (status: QuoteStatus, reason?: string) =>
+  t.mutation(api.shopQuotes.setStatus, { token, id: quote, status, reason });
 const setInvoice = (
   status: "draft" | "sent" | "paid" | "void",
   reason?: string,
@@ -79,6 +78,75 @@ describe("a status that goes back says why", () => {
       WHY,
       null,
     ]);
+  });
+
+  describe("a quote marked expired by hand", () => {
+    beforeEach(async () => {
+      await setQuote("sent");
+      await t.mutation(api.shopQuotes.update, {
+        token,
+        id: quote,
+        validUntil: null,
+      });
+      await setQuote("expired");
+    });
+    const newest = async () => {
+      const { rows } = await history({ kind: "quote", id: quote });
+      return rows.map(told)[0];
+    };
+
+    test("asks nothing going in, and why for every way out", async () => {
+      expect(await newest()).toEqual({
+        kind: "status",
+        from: "sent",
+        to: "expired",
+        reason: null,
+      });
+      for (const to of ["draft", "sent", "accepted", "declined"] as const) {
+        await expect(setQuote(to), to).rejects.toThrow(RELOAD);
+      }
+      await setQuote("sent", WHY);
+      expect(await newest()).toEqual({
+        kind: "status",
+        from: "expired",
+        to: "sent",
+        reason: WHY,
+      });
+    });
+
+    test("given a last day, is sent again and says that is why", async () => {
+      const saved = await t.query(api.shopQuotes.get, { token, id: quote });
+      const save = () =>
+        t.mutation(api.shopQuotes.update, {
+          token,
+          id: quote,
+          validUntil: saved?.issuedAt,
+        });
+      await save();
+      // Already sent by then: a second save changes no status.
+      await save();
+      const { rows } = await history({ kind: "quote", id: quote });
+      expect(rows.map(told)).toEqual([
+        {
+          kind: "status",
+          from: "expired",
+          to: "sent",
+          reason: "A Valid until date was saved",
+        },
+        { kind: "status", from: "sent", to: "expired", reason: null },
+        { kind: "status", from: "draft", to: "sent", reason: null },
+      ]);
+    });
+
+    test("billed, goes from expired to accepted", async () => {
+      await t.mutation(api.invoices.createFromQuote, { token, quoteId: quote });
+      expect(await newest()).toEqual({
+        kind: "status",
+        from: "expired",
+        to: "accepted",
+        reason: null,
+      });
+    });
   });
 
   test("a reason nobody asked for is not kept", async () => {

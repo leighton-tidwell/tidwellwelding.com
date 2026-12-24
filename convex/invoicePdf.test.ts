@@ -166,6 +166,17 @@ describe("the reference invoice", () => {
     ).toBe(1);
   });
 
+  it("says N/A on a quote with no last day, and nothing on an invoice with no due date", async () => {
+    const undated = { ...REFERENCE, dueAt: undefined };
+    const quote = await extractText(
+      await renderInvoicePdf({ ...undated, kind: "quote" }),
+    );
+    expect(quote).toMatch(/VALID UNTIL\s+N\/A/);
+    const invoice = await extractText(await renderInvoicePdf(undated));
+    expect(invoice).toContain("DUE DATE");
+    expect(invoice).not.toContain("N/A");
+  });
+
   it("labels every field of the header grid", async () => {
     const text = await extractText(await renderInvoicePdf(REFERENCE));
 
