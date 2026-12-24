@@ -54,6 +54,7 @@ export const loadInvoice = internalQuery({
       input: {
         kind: "invoice" as const,
         ...(await sharedInput(ctx, invoice, "invoice")),
+        fixedTaxCents: invoice.milestone?.taxCents,
         dueAt: invoice.dueAt,
         paymentsCents: invoice.paymentsCents,
         paid: invoice.status === "paid",

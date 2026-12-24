@@ -450,6 +450,9 @@ export default defineSchema({
     customerId: v.id("customers"),
     /** The quote this bills, when it was made from one. */
     shopQuoteId: v.optional(v.id("shopQuotes")),
+    /** The milestone of that proposal this bills, and its part of the
+     * proposal's tax. Its price can't be changed. */
+    milestone: v.optional(v.object({ id: v.string(), taxCents: v.number() })),
     /** The packing slips whose goods this bills (lib/archive.ts). */
     packingSlipIds: v.optional(v.array(v.id("packingSlips"))),
     /** The packing slip this was made to bill. Slips made from this invoice

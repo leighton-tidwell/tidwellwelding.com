@@ -12,6 +12,7 @@ import {
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
+import { assertMilestoneStillFits } from "./lib/milestones";
 import { ARCHIVE_NEEDS, JOB_READ } from "./lib/permissions";
 import {
   reasonValidator,
@@ -38,7 +39,7 @@ async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
     const invoice = await liveInvoiceOf(ctx, record.id);
     if (invoice) {
       throw new ConvexError(
-        `Invoice ${invoice.number} bills this quote. Void or archive the invoice first.`,
+        `Invoice ${invoice.number} bills this ${invoice.milestone ? "proposal" : "quote"}. Void or archive the invoice first.`,
       );
     }
   }
@@ -68,6 +69,7 @@ async function assertMayRestore(ctx: MutationCtx, record: ArchivableRef) {
     const invoice = await ctx.db.get(record.id);
     if (invoice && invoice.status !== "void") {
       await assertNotBilledTwice(ctx, invoice, invoice._id);
+      await assertMilestoneStillFits(ctx, invoice);
     }
   }
 }
