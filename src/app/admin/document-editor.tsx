@@ -105,8 +105,8 @@ export type DocumentPatch = {
 };
 
 /** A part of the form that only one kind of document has, such as the
- * milestones or the terms of a proposal. It keeps its own edits, and is saved and dropped
- * with the rest of the form. */
+ * milestones or the terms of a proposal. It keeps its own edits, and is saved
+ * and dropped with the rest of the form. */
 export type EditorExtra = {
   /** Whether what was typed comes down to what is saved. */
   same: boolean;

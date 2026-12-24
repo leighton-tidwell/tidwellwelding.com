@@ -9,7 +9,8 @@ import { renderInvoicePdf } from "./invoicePdf";
 /**
  * Builds a quote, proposal or invoice PDF and hands the file straight back.
  * Nothing is stored, so a PDF made here has no link that works without signing
- * in. Actions cannot touch the database, so the read lives in invoicePdfData.ts. requireAccess runs inside that read, so an
+ * in. Actions cannot touch the database, so the read lives in
+ * invoicePdfData.ts. requireAccess runs inside that read, so an
  * unauthenticated caller is rejected before any rendering work happens.
  *
  * Runs on the Node runtime: the renderer is built on @react-pdf/renderer, whose

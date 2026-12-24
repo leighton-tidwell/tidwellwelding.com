@@ -7,9 +7,9 @@ import { addressee, jobOf } from "./lib/customers";
 import { quoteNoun } from "./lib/proposals";
 
 /**
- * Database access for quote, proposal and invoice PDFs. Kept out of invoicePdfAction.ts
- * because that file runs in the Node runtime ("use node"), which may only
- * contain actions.
+ * Database access for quote, proposal and invoice PDFs. Kept out of
+ * invoicePdfAction.ts because that file runs in the Node runtime ("use node"),
+ * which may only contain actions.
  */
 
 /** What a quote and an invoice print alike. */

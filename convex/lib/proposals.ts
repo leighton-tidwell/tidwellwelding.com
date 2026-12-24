@@ -46,8 +46,8 @@ export const quoteNoun = (quote: {
 const wholeUpTo = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;
 
-/** The proposal with the schedule that was sent, or a refusal. For drafts too: it
- * need not be finished, but every part of it has to be usable. */
+/** The proposal with the schedule that was sent, or a refusal. For drafts too:
+ * it need not be finished, but every part of it has to be usable. */
 export function scheduleToStore(
   stored: Proposal | undefined,
   sent: Schedule,

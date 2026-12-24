@@ -44,8 +44,8 @@ import { readProposalDefaults } from "./settings";
  * invoices.createFromQuote.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, and the milestones it is paid in and its terms. It has its own list, and the
- * quotes' list leaves it out.
+ * statuses, with the milestones it is paid in and its terms. It has its own
+ * list, and the quotes' list leaves it out.
  */
 
 export const create = mutation({

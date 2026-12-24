@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import type { Milestone, Schedule } from "./proposalMath";
@@ -139,12 +139,17 @@ describe("a proposal", () => {
     }
   });
 
-  test("is not billed as a quote", async () => {
+  test("is not billed or printed as a quote", async () => {
     const { t, token, id, get } = await proposed(HALVES);
     await expect(
       t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
     ).rejects.toThrow("Bill it one milestone at a time.");
     expect((await get()).status).toBe("draft");
+    const { input } = await t.query(internal.invoicePdfData.loadQuote, {
+      token,
+      id,
+    });
+    expect(input).toMatchObject({ kind: "proposal", proposal: HALVES });
   });
 
   test("only the money roles can read or write one", async () => {

@@ -151,8 +151,8 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const { customer } = input;
   const isInvoice = input.kind === "invoice";
   const title = input.kind.toUpperCase();
-  // Nothing is owed on a quote or proposal: it says how long the price holds in place of
-  // the due date, and ends on a total with no payments or balance.
+  // Nothing is owed on a quote or proposal: it says how long the price holds in
+  // place of the due date, and ends on a total with no payments or balance.
   const dateLabel = isInvoice ? "DUE DATE" : "VALID UNTIL";
   const dateValue = isInvoice ? input.dueAt : input.validUntil;
   const emailLines = emailLinesFor(customer.email);
@@ -177,7 +177,8 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
           [string, string]
         >)),
     // Blank when unset, like the other cells. On a quote or proposal that
-    // would read as forgotten, and the customer has to know that the price has no last day.
+    // would read as forgotten, and the customer has to know that the price has
+    // no last day.
     [
       dateLabel,
       dateValue !== undefined ? formatDate(dateValue) : isInvoice ? "" : "N/A",
