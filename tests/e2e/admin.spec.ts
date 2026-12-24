@@ -461,7 +461,12 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByText(/^2 of \d+ invoices/)).toBeVisible();
 
     await page.getByRole("button", { name: "Status", exact: true }).click();
-    await page.getByRole("checkbox", { name: /^Paid/ }).check();
+    // The words beside the box: the box itself is drawn, over an input of no size.
+    await page
+      .getByRole("group", { name: "Status" })
+      .getByText("Paid", { exact: true })
+      .click();
+    await expect(page.getByRole("checkbox", { name: /^Paid/ })).toBeChecked();
     await expect(paid).toBeVisible();
     await expect(draft).toHaveCount(0);
 
