@@ -323,9 +323,9 @@ test("an archived job does not say it was never quoted, billed or shipped", () =
   const none = { quotes: [], proposals: [], invoices: [], packingSlips: [] };
   h.page = { ...h.page, ...none };
   const { rerender } = render(page);
-  expect(screen.getAllByText(/^No.* on this job yet$/)).toHaveLength(4);
+  expect(screen.getAllByText(/(on|for) this job yet$/)).toHaveLength(4);
   const archived = jobPage(true);
   h.page = { ...h.page, ...none, job: { ...job, archivedAt: 1 } };
   rerender(archived);
-  expect(screen.queryByText(/^No.* on this job yet$/)).toBeNull();
+  expect(screen.queryByText(/(on|for) this job yet$/)).toBeNull();
 });
