@@ -483,6 +483,30 @@ function MilestoneRows({
               </div>
             </RecordForms>
             <div className="admin-line-foot admin-line-foot--milestone">
+              <span className="admin-milestone-money">
+                <span className="admin-line-amount">
+                  {usable ? formatMoney(cents[index] ?? 0) : "—"}
+                </span>
+                {billing && invoice ? (
+                  <span className="admin-milestone-invoice">
+                    <StatusMark status={invoice.standing} />
+                    <ScreenLink
+                      className="admin-linkish"
+                      to={{ name: "invoice", id: invoice._id }}
+                      onOpen={() => billing.onOpen(invoice._id)}
+                    >
+                      {invoice.number}
+                    </ScreenLink>
+                  </span>
+                ) : billing && !archived ? (
+                  <BillButton
+                    name={row.name.trim() || `Milestone ${index + 1}`}
+                    {...step(`Invoice milestone ${index + 1}`, () =>
+                      billing.bill(row.id, cents[index] ?? 0),
+                    )}
+                  />
+                ) : null}
+              </span>
               {closed ? null : (
                 <span className="admin-milestone-moves">
                   {([-1, 1] as const).map((by) => (
@@ -498,44 +522,20 @@ function MilestoneRows({
                       <Icon name={by < 0 ? "chevron-up" : "chevron-down"} />
                     </Button>
                   ))}
-                </span>
-              )}
-              <span className="admin-line-amount">
-                {usable ? formatMoney(cents[index] ?? 0) : "—"}
-              </span>
-              {billing && invoice ? (
-                <span className="admin-milestone-invoice">
-                  <StatusMark status={invoice.standing} />
-                  <ScreenLink
-                    className="admin-linkish"
-                    to={{ name: "invoice", id: invoice._id }}
-                    onOpen={() => billing.onOpen(invoice._id)}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    harmless
+                    ariaLabel={`Remove milestone ${index + 1}`}
+                    onClick={() => {
+                      setMoved("");
+                      remove(row, index);
+                      onRemove();
+                    }}
                   >
-                    {invoice.number}
-                  </ScreenLink>
+                    <Icon name="x" /> Remove
+                  </Button>
                 </span>
-              ) : billing && !archived ? (
-                <BillButton
-                  name={row.name.trim() || `Milestone ${index + 1}`}
-                  {...step(`Invoice milestone ${index + 1}`, () =>
-                    billing.bill(row.id, cents[index] ?? 0),
-                  )}
-                />
-              ) : null}
-              {closed ? null : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  harmless
-                  ariaLabel={`Remove milestone ${index + 1}`}
-                  onClick={() => {
-                    setMoved("");
-                    remove(row, index);
-                    onRemove();
-                  }}
-                >
-                  <Icon name="x" /> Remove
-                </Button>
               )}
             </div>
           </div>

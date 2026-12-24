@@ -3054,12 +3054,33 @@
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+/* What a milestone comes to and its invoice, then what moves or removes it. On a
+ * phone the second goes under the first. */
+.admin-line-foot--milestone {
+  justify-content: space-between;
+}
+
+.admin-milestone-money,
 .admin-milestone-moves,
 .admin-milestone-invoice {
   display: flex;
+  flex-wrap: wrap;
 }
 
+.admin-milestone-money {
+  align-items: center;
+  gap: var(--adm-space-3);
+}
+
+.admin-milestone-moves {
+  gap: var(--adm-space-2);
+  margin-left: auto;
+}
+
+/* Narrow sides, so all three fit one row on the smallest phone. */
 .adm .admin-milestone-moves .tsws-btn {
+  min-width: 44px;
+  padding-inline: var(--adm-space-2);
   color: var(--adm-ink);
 }
 
@@ -3077,19 +3098,7 @@
 
 /* Billing is done on site too, so on a phone it gets a full thumb's height. */
 @media (max-width: 639.98px) {
-  /* The amount has a row of its own, so the buttons fit on the one below. */
-  .admin-line-foot--milestone .admin-line-amount {
-    order: -1;
-    flex-basis: 100%;
-    text-align: right;
-  }
-
-  .admin-milestone-moves {
-    gap: var(--adm-space-2);
-    margin-right: auto;
-  }
-
-  .admin-line-foot > .tsws-btn--secondary,
+  .admin-milestone-money > .tsws-btn--secondary,
   .admin-milestone-invoice .admin-linkish {
     min-height: 44px;
   }
@@ -3108,6 +3117,10 @@
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   color: var(--adm-ink);
+}
+
+.admin-milestone-money .admin-line-amount {
+  margin-left: 0;
 }
 
 /* ======================================================== totals ======== */
