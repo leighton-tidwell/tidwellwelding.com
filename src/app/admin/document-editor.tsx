@@ -623,7 +623,7 @@ export default function DocumentEditor({
                 <h2 className="admin-card__title">Work and materials</h2>
                 <div className="admin-live" role="status">
                   {locked && !closed ? (
-                    <p className="admin-note">
+                    <p className="admin-note admin-card__lede">
                       {priceLocked}
                       {priceLost
                         ? " What you had typed there was not saved."
@@ -888,6 +888,7 @@ export default function DocumentEditor({
               </div>
             </div>
 
+            {aside}
             <SendTo
               noun={noun}
               prints={generate !== undefined}
@@ -898,7 +899,6 @@ export default function DocumentEditor({
               customer={doc.customerId}
               onOpenCustomer={onOpenCustomer}
             />
-            {aside}
           </aside>
         </div>
       </RecordForms>
