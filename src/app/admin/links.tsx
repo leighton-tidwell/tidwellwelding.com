@@ -108,6 +108,7 @@ const filterParams = {
   role: picks,
   topic: picks,
   type: picks,
+  past: parseAsBoolean,
   from: parseAsString,
   to: parseAsString,
   sort: parseAsStringLiteral(SORTS),
@@ -144,16 +145,17 @@ export function viewIn(search: string): View | null {
     ...(week !== null && screen === "time" ? { week } : {}),
   } as View;
   if (!isList(view)) return view;
-  const old: Filters =
-    show === null
-      ? {}
-      : show === "archived"
-        ? { archived: true }
-        : { status: [show] };
+  // "Sent" took in the late ones too, back then.
+  const sentAndLate = view.name === "invoices" && show === "sent";
+  const old: Filters = !show
+    ? {}
+    : show === "archived"
+      ? { archived: true }
+      : { status: sentAndLate ? ["sent", "overdue"] : [show] };
   const filters = Object.fromEntries(
     Object.entries(asked).filter(([, value]) => value !== null),
   ) as Filters;
-  return { ...view, ...tidy(configOf(view.name), { ...filters, ...old }) };
+  return { ...view, ...tidy(configOf(view.name), { ...old, ...filters }) };
 }
 
 /** The address of a screen. It keeps what else is in the address now, such as

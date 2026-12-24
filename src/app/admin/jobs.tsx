@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -17,6 +18,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  daysLate,
   invoiceStanding,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
@@ -91,7 +93,7 @@ function JobStatusMark({ status }: { status: JobStatus }) {
 
 type JobRow = FunctionReturnType<typeof api.jobs.list>[number];
 
-const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
+const jobFacts = (job: JobRow & { late?: number }): Omit<Facts, "row"> => ({
   text: textOf([
     job.number,
     job.title,
@@ -104,6 +106,7 @@ const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
   customer: job.customerId,
   day: job.dueAt === null ? undefined : dayOf(job.dueAt),
   due: isJobFinished(job.status) ? null : job.dueAt,
+  late: job.late,
   name: job.customerName,
   archived: job.archived,
 });
@@ -120,6 +123,19 @@ export function JobList({
 }) {
   const jobs = useQuery(api.jobs.list, { token });
   const canCreate = permissions.includes("jobs.write");
+  // Read once per mount: due dates only have to be right to the day.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      jobs?.map((job) => ({
+        ...job,
+        late:
+          job.dueAt === null || isJobFinished(job.status)
+            ? undefined
+            : Math.max(0, daysLate(job.dueAt, now)),
+      })),
+    [jobs, now],
+  );
 
   const live = (jobs ?? []).filter((job) => !job.archived);
   const count = (...statuses: JobStatus[]) =>
@@ -128,7 +144,7 @@ export function JobList({
   return (
     <FilteredList
       {...filtering}
-      rows={jobs}
+      rows={rows}
       facts={jobFacts}
       meta={
         jobs?.length === 0

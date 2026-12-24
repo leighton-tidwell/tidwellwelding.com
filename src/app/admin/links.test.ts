@@ -21,6 +21,7 @@ describe("a link to a screen", () => {
       sort: "due",
       archived: true,
     },
+    { name: "jobs", past: true },
     { name: "quote", id: "q1" as Id<"shopQuotes"> },
     {
       name: "time",
@@ -47,6 +48,9 @@ describe("a link to a screen", () => {
   test.each([
     ["invoices", "overdue", { status: ["overdue"] }],
     ["invoices", "paid", { status: ["paid"] }],
+    // "Sent" took in the late ones too.
+    ["invoices", "sent", { status: ["sent", "overdue"] }],
+    ["quotes", "sent", { status: ["sent"] }],
     ["slips", "archived", { archived: true }],
   ])(
     "one from before there was more to pick still works: %s, %s",
@@ -86,6 +90,14 @@ describe("a link to a screen", () => {
   test.each([
     ["?screen=invoices&id=i1", { name: "invoices" }],
     ["?screen=invoices&show=nope", { name: "invoices" }],
+    [
+      "?screen=invoices&show=&status=paid",
+      { name: "invoices", status: ["paid"] },
+    ],
+    [
+      "?screen=invoices&show=sent&status=paid",
+      { name: "invoices", status: ["paid"] },
+    ],
     ["?screen=job&id=j1&show=archived", { name: "job", id: "j1" }],
     [
       "?screen=jobs&sort=highest&status=paid,lead",

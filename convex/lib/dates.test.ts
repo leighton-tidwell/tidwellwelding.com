@@ -74,6 +74,12 @@ describe("a date typed into a date box", () => {
     expect(dayProblem("2026-12-21", rule)).toBeNull();
     expect(dayProblem("2026-12-22", rule)).toBeNull();
   });
+
+  it("refuses a day after the latest one allowed, and says why", () => {
+    const rule = { notAfter: { day: "2026-12-21", message: "Too late." } };
+    expect(dayProblem("2026-12-22", rule)).toBe("Too late.");
+    expect(dayProblem("2026-12-21", rule)).toBeNull();
+  });
 });
 
 describe("a date and time typed into a time box", () => {

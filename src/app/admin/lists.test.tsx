@@ -342,9 +342,69 @@ describe("the invoices", () => {
       expect(screen.getByLabelText("Any time")).toBeChecked();
     });
 
+    test("keep both days when they are not in order, and say what to pick", async () => {
+      const user = open({ from: "2027-01-02", to: "2027-01-31" });
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      const before = count();
+      const from = screen.getByLabelText("From");
+      type("From", "2027-02-01");
+      fireEvent.blur(from);
+      expect(screen.getByLabelText("To")).toHaveValue("2027-01-31");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Pick Jan 31, 2027 or an earlier day.",
+      );
+      expect(from).toBeInvalid();
+      expect(from).toHaveAccessibleDescription(
+        "Pick Jan 31, 2027 or an earlier day.",
+      );
+      expect(count()).toBe(before);
+      expect(
+        screen.getByRole("button", {
+          name: "Remove filter: Invoice date: Jan 2, 2027 to Jan 31, 2027",
+        }),
+      ).toBeTruthy();
+
+      // Either box puts it right.
+      type("To", "2027-01-20");
+      fireEvent.blur(screen.getByLabelText("To"));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Pick Feb 1, 2027 or a later day.",
+      );
+      type("To", "2027-02-10");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        screen.getByRole("button", {
+          name: "Remove filter: Invoice date: Feb 1, 2027 to Feb 10, 2027",
+        }),
+      ).toBeTruthy();
+    });
+
+    test("say at once that a link's days are not in order, and hide nothing", async () => {
+      const user = open({ from: "2027-02-01", to: "2027-01-01" });
+      expect(row("LATE")).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      expect(screen.getByLabelText("To")).toHaveValue("2027-01-01");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Pick Jan 1, 2027 or an earlier day.",
+      );
+    });
+
+    test("come into view when they open, without taking the focus", async () => {
+      const user = open();
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+      await user.click(screen.getByLabelText("Pick dates"));
+      expect(seen.mock.contexts[0]).toContainElement(
+        screen.getByLabelText("To"),
+      );
+      expect(screen.getByLabelText("Pick dates")).toHaveFocus();
+    });
+
     test("stay when the dates typed are a quick range, until another is picked", async () => {
-      const year = quickRanges(Date.now()).find((r) => r.label === "This year");
-      if (!year) throw new Error("no such range");
+      const year = quickRanges(configOf("invoices"), Date.now()).find(
+        (r) => r.label === "This year",
+      );
+      if (!year?.to) throw new Error("no such range");
       const user = open({ from: year.from });
       await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
       type("To", year.to);
@@ -423,6 +483,25 @@ describe("soonest first puts what is over and done with last", () => {
     ]);
   });
 
+  test("a job that is past due, picked on its own", () => {
+    h.query = "jobs:list";
+    h.rows = [
+      one("COMPLETE-ONE", "complete", -9),
+      one("LOST-ONE", "lost", -6),
+      one("TODAY-ONE", "lead", 0),
+      one("LATE-ONE", "in_progress", -2),
+      { ...one("UNDATED-ONE", "lead", 0), dueAt: null },
+    ];
+    render(
+      <Kept
+        name="jobs"
+        list={(p) => <JobList {...p} permissions={[]} />}
+        start={{ past: true }}
+      />,
+    );
+    expect(order()).toEqual(["LATE-ONE"]);
+  });
+
   test("a quote that is answered or past its last day", () => {
     h.query = "shopQuotes:list";
     h.rows = [
@@ -452,14 +531,14 @@ describe("soonest first puts what is over and done with last", () => {
 });
 
 describe("the customers", () => {
-  const open = (may: boolean) => {
+  const open = (may: boolean, sends = true) => {
     const one = (name: string, owed: object) => ({
       ...ROW,
       _id: name,
       name,
       status: "active",
       // The server sends none to someone who may not see money.
-      owed: may ? owed : null,
+      owed: sends ? (may ? owed : null) : undefined,
     });
     h.query = "customers:list";
     h.rows = [
@@ -483,6 +562,12 @@ describe("the customers", () => {
     await user.click(screen.getByLabelText("Owes but not late 1"));
     expect(row("SMALL")).toHaveTextContent("Owes $10.00");
     expect(row("LARGE")).toBeNull();
+  });
+
+  test("open without amounts from a server that does not send them yet", () => {
+    open(true, false);
+    expect(row("LARGE")).toBeTruthy();
+    expect(screen.queryByText(/Owes/)).toBeNull();
   });
 
   test("show no money to someone who may not see it", () => {
