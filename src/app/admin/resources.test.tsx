@@ -169,7 +169,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const LIST = { name: "resources" } as const;
+const BACK = {
+  label: "Resources",
+  to: { name: "resources" },
+  onOpen: () => {},
+} as const;
 
 /** Keeps the search, as the address does. */
 function Searched({ from }: { from: string }) {
@@ -409,9 +413,7 @@ describe("adding", () => {
   const start = async () => {
     const user = userEvent.setup({ applyAccept: false });
     const onSaved = vi.fn();
-    render(
-      <NewResource token="t" list={LIST} onBack={() => {}} onSaved={onSaved} />,
-    );
+    render(<NewResource token="t" back={BACK} onSaved={onSaved} />);
     return { user, onSaved, add: screen.getByRole("button", { name: /^Add/ }) };
   };
 
@@ -675,15 +677,7 @@ describe("adding", () => {
 
 const edit = () => {
   const user = userEvent.setup({ applyAccept: false });
-  render(
-    <EditResource
-      token="t"
-      id="r1"
-      list={LIST}
-      onBack={() => {}}
-      onOpen={() => {}}
-    />,
-  );
+  render(<EditResource token="t" id="r1" back={BACK} onOpen={() => {}} />);
   return user;
 };
 
@@ -750,8 +744,7 @@ describe("one resource", () => {
       <ResourcePage
         token="t"
         id="r1"
-        list={LIST}
-        onBack={() => {}}
+        back={BACK}
         onEdit={() => {}}
         onDeleted={onDeleted}
       />,

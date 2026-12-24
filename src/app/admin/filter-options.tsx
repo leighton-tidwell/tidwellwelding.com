@@ -225,9 +225,11 @@ function Dates({
   const { from, to } = filters;
   const ranges = quickRanges(now);
   const named = ranges.find((r) => r.from === from && r.to === to)?.label;
-  // Asked for before any day is in the boxes.
-  const [own, setOwn] = useState(false);
-  const picked = own ? OWN : (named ?? (from || to ? OWN : ANY));
+  // Kept, so the boxes stay while a day in them is cleared or typed again, or
+  // when the two happen to be one of the ranges. Clearing the filters closes
+  // the panel or starts it over (filter-bar.tsx), which forgets this.
+  const [own, setOwn] = useState(named === undefined && Boolean(from || to));
+  const picked = own ? OWN : (named ?? ANY);
   return (
     <>
       <Radios

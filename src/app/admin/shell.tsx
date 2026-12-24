@@ -332,7 +332,7 @@ export function PageHeader({
 }: {
   title: ReactNode;
   meta?: ReactNode;
-  back?: { label: string; to: View; onOpen: () => void };
+  back?: Back;
   aside?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -486,6 +486,9 @@ export function Email({ address }: { address: string }) {
   );
 }
 
+/** The link over a heading, to the list a record is in. */
+export type Back = { label: string; to: View; onOpen: () => void };
+
 /** For an address whose record does not exist or is not for them, with the way to its list. */
 export function RecordGone({
   noun,
@@ -493,7 +496,7 @@ export function RecordGone({
 }: {
   /** "packing slip" */
   noun: string;
-  back: { label: string; to: View; onOpen: () => void };
+  back: Back;
 }) {
   return (
     <>

@@ -55,6 +55,7 @@ import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import {
+  type Back,
   Email,
   EmptyState,
   LoadingState,
@@ -423,7 +424,7 @@ export function JobDetail({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenSlip,
   onOpenRequest,
@@ -433,7 +434,7 @@ export function JobDetail({
   token: string;
   id: Id<"jobs">;
   canArchive: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
@@ -447,11 +448,6 @@ export function JobDetail({
   // The same for the crew forms, when the job is archived without them.
   const [crewForms, setCrewForms] = useState(0);
 
-  const back = {
-    label: "All jobs",
-    to: { name: "jobs" as const },
-    onOpen: onBack,
-  };
   const archived = loaded?.job.archivedAt !== undefined;
   const page = loaded && archived ? readOnly(loaded) : loaded;
   if (page === undefined) return <LoadingState rows={4} />;

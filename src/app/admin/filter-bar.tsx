@@ -577,6 +577,8 @@ function Sheet({
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [open, setOpen] = useState<readonly string[]>(opened);
+  // Clearing starts the choices over: date boxes and what is half typed go too.
+  const [clears, setClears] = useState(0);
   useEffect(() => {
     if (dialog.current?.open === false) dialog.current.showModal();
     // A phone turned on its side can be wide enough for the buttons.
@@ -633,7 +635,11 @@ function Sheet({
                 </button>
               </h3>
               {on ? (
-                <div className="adm-sheet__options" id={`${id}-${key}`}>
+                <div
+                  className="adm-sheet__options"
+                  id={`${id}-${key}`}
+                  key={clears}
+                >
                   {body()}
                 </div>
               ) : null}
@@ -643,7 +649,14 @@ function Sheet({
         {children}
       </div>
       <div className="adm-sheet__foot">
-        <Button variant="secondary" onClick={onClear} harmless>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setClears(clears + 1);
+            onClear();
+          }}
+          harmless
+        >
           Clear all
         </Button>
         <Button onClick={close} harmless>

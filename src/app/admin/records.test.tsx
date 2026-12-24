@@ -47,6 +47,11 @@ afterEach(() => {
 });
 
 const nothing = () => {};
+const BACK = {
+  label: "All jobs",
+  to: { name: "jobs" },
+  onOpen: () => {},
+} as const;
 const DAY = Date.UTC(2027, 0, 8, 18);
 const DOC = {
   _id: "d1",
@@ -156,7 +161,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         id={"d1" as Id<"invoices">}
         canArchive
         canMakeSlip
-        onBack={nothing}
+        back={BACK}
         onOpenQuote={nothing}
         onOpenSlip={nothing}
       />,
@@ -178,7 +183,7 @@ test("a quote's notes are not called work performed, and its phone reads as prin
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />,
@@ -204,7 +209,7 @@ test("Edit job sits in the page header beside the status", () => {
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -268,7 +273,7 @@ test.each([
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -299,7 +304,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -336,7 +341,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -364,7 +369,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
       token="t"
       id={"cut" as Id<"jobs">}
       canArchive
-      onBack={onBack}
+      back={{ ...BACK, onOpen: onBack }}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -420,7 +425,7 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenSlip={nothing}
     />,
@@ -443,7 +448,7 @@ const invoice = (over: object) => {
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenSlip={nothing}
     />
@@ -542,7 +547,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -734,7 +739,7 @@ test.each([
           token="t"
           id={"c1" as Id<"customers">}
           canEdit
-          onBack={nothing}
+          back={BACK}
           onOpenJob={nothing}
           onOpenQuote={nothing}
           onOpenInvoice={nothing}
@@ -800,7 +805,7 @@ test("the form for a job stays open for what is typed while it saves", async () 
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -858,7 +863,7 @@ const customerPage = (over: object, contact: object = {}) => {
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenInvoice={nothing}

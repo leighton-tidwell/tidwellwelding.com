@@ -34,6 +34,7 @@ import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import {
+  type Back,
   Dotted,
   Email,
   EmptyState,
@@ -256,7 +257,7 @@ export function CustomerDetail({
   token,
   id,
   canEdit,
-  onBack,
+  back,
   onOpenJob,
   onOpenQuote,
   onOpenInvoice,
@@ -265,7 +266,7 @@ export function CustomerDetail({
   token: string;
   id: Id<"customers">;
   canEdit: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenJob: (id: Id<"jobs">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
@@ -274,11 +275,6 @@ export function CustomerDetail({
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
-  const back = {
-    label: "All customers",
-    to: { name: "customers" as const },
-    onOpen: onBack,
-  };
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null) return <RecordGone noun="customer" back={back} />;
 

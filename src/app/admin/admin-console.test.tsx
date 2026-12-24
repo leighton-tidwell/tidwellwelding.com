@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { PERMISSIONS } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
 import { startSession, trackPunch } from "./unsaved-changes";
 
@@ -31,8 +32,11 @@ const server = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (fn: FunctionReference<"query">) =>
-    server.answers[getFunctionName(fn)] ?? server.me,
+  // Null is an answer: a record that is not there.
+  useQuery: (fn: FunctionReference<"query">) => {
+    const name = getFunctionName(fn);
+    return name in server.answers ? server.answers[name] : server.me;
+  },
   useAction: () => async () => null,
   useMutation: (fn: FunctionReference<"mutation">) => async (args: unknown) => {
     server.calls.push({ name: getFunctionName(fn), args });
@@ -108,6 +112,17 @@ describe("opening a link", () => {
     jobTitle: null,
     totals: { totalCents: 0 },
     archived: false,
+  };
+  const ELI = {
+    id: "eli",
+    email: "eli@example.com",
+    role: "employee",
+    name: "Eli Park",
+    title: null,
+    status: "invited",
+    supervisorId: null,
+    linkExpiresAt: null,
+    overrides: [],
   };
   const address = () =>
     Object.fromEntries(new URLSearchParams(location.search));
@@ -238,19 +253,7 @@ describe("opening a link", () => {
   });
 
   test("going back from a person opens the list as it was filtered", async () => {
-    server.answers["people:list"] = [
-      {
-        id: "eli",
-        email: "eli@example.com",
-        role: "employee",
-        name: "Eli Park",
-        title: null,
-        status: "invited",
-        supervisorId: null,
-        linkExpiresAt: null,
-        overrides: [],
-      },
-    ];
+    server.answers["people:list"] = [ELI];
     window.history.replaceState(
       null,
       "",
@@ -263,6 +266,48 @@ describe("opening a link", () => {
     fireEvent.click(screen.getByRole("link", { name: "All people" }));
     expect(address()).toEqual(asked);
   });
+
+  test.each([
+    ["job", "jobs:get", "All jobs", "jobs"],
+    ["request", "adminQuotes:get", "All quote requests", "requests"],
+    ["quote", "shopQuotes:get", "All quotes", "quotes"],
+    ["invoice", "invoices:get", "All invoices", "invoices"],
+    ["slip", "packingSlips:get", "All packing slips", "slips"],
+    ["customer", "customers:get", "All customers", "customers"],
+    ["people", "people:list", "All people", "people"],
+    ["resource", "resources:get", "Resources", "resources"],
+  ])(
+    "the link back from a %s has the list's filters, for a new tab",
+    (screenName, query, label, list) => {
+      server.me = {
+        id: "me",
+        role: "owner",
+        permissions: PERMISSIONS,
+        seesResources: true,
+      };
+      // Only a person needs to be there for the link to be drawn.
+      server.answers[query] = screenName === "people" ? [ELI] : null;
+      window.history.replaceState(
+        {
+          adminViewer: "me",
+          adminAt: 1,
+          adminLists: { [list]: { name: list, q: "park" } },
+        },
+        "",
+        `/admin?screen=${screenName}&id=eli`,
+      );
+      render(<AdminConsole />);
+      const link = within(
+        screen.getByRole("main"),
+      ).getByRole<HTMLAnchorElement>("link", { name: label });
+      expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+        screen: list,
+        q: "park",
+      });
+      fireEvent.click(link);
+      expect(address()).toEqual({ screen: list, q: "park" });
+    },
+  );
 
   test("a click with a key held is left to the browser, for a new tab", () => {
     window.history.replaceState(null, "", "/admin?screen=quotes");

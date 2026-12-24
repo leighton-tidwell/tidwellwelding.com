@@ -13,7 +13,12 @@ import { CustomerList } from "./customers";
 import type { FilterProps } from "./filter-bar";
 import { InvoiceList } from "./invoices";
 import { JobList } from "./jobs";
-import { configOf, type Filters, type ListName } from "./list-filters";
+import {
+  configOf,
+  type Filters,
+  type ListName,
+  quickRanges,
+} from "./list-filters";
 import { PackingSlipList } from "./packing-slips";
 import { RequestList } from "./quote-requests";
 import { QuoteList } from "./shop-quotes";
@@ -318,6 +323,36 @@ describe("the invoices", () => {
       }),
     ).toBeTruthy();
   });
+
+  describe("the date boxes of a link with dates of its own", () => {
+    const type = (box: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(box), { target: { value } });
+
+    test("stay while its only date is typed again, until the filter is taken off", async () => {
+      const user = open({ from: "2027-01-02" });
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      type("From", "");
+      expect(screen.getByLabelText("Pick dates")).toBeChecked();
+      type("From", "2027-01-03");
+      await user.click(
+        screen.getByRole("button", { name: /^Remove filter: Invoice date/ }),
+      );
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      expect(screen.queryByLabelText("From")).toBeNull();
+      expect(screen.getByLabelText("Any time")).toBeChecked();
+    });
+
+    test("stay when the dates typed are a quick range, until another is picked", async () => {
+      const year = quickRanges(Date.now()).find((r) => r.label === "This year");
+      if (!year) throw new Error("no such range");
+      const user = open({ from: year.from });
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      type("To", year.to);
+      expect(screen.getByLabelText("To")).toHaveValue(year.to);
+      await user.click(screen.getByLabelText("This year"));
+      expect(screen.queryByLabelText("To")).toBeNull();
+    });
+  });
 });
 
 test("a request status that no request has is dropped, once they are loaded", () => {
@@ -504,5 +539,21 @@ describe("on a phone", () => {
     await user.click(section(/^Show 2 jobs/));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(row("LEAD")).toBeTruthy();
+  });
+
+  test("Clear all in the sheet also puts away date boxes with nothing in them", async () => {
+    const user = userEvent.setup();
+    h.query = "jobs:list";
+    h.rows = [{ ...ROW, _id: "j1", number: "J1", title: "Gate" }];
+    render(
+      <Kept name="jobs" list={(p) => <JobList {...p} permissions={[]} />} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const sheet = within(screen.getByRole("dialog"));
+    await user.click(sheet.getByRole("button", { name: /^Due date/ }));
+    await user.click(sheet.getByLabelText("Pick dates"));
+    expect(sheet.getByLabelText("From")).toBeTruthy();
+    await user.click(sheet.getByRole("button", { name: "Clear all" }));
+    expect(sheet.queryByLabelText("From")).toBeNull();
   });
 });

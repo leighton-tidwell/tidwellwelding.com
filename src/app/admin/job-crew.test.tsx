@@ -51,12 +51,17 @@ function jobPage(
     packingSlips: [],
   };
   const nothing = () => {};
+  const BACK = {
+    label: "All jobs",
+    to: { name: "jobs" },
+    onOpen: () => {},
+  } as const;
   return (
     <JobDetail
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive={false}
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}

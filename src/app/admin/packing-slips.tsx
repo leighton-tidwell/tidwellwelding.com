@@ -2,7 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ComponentProps, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -33,6 +33,7 @@ import { type Facts, textOf } from "./list-filters";
 import NotesField from "./notes-field";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import {
+  type Back,
   countOf,
   EmptyState,
   LoadingState,
@@ -339,7 +340,7 @@ export function PackingSlipEditor({
   /** To change it, and to archive or restore it. */
   canEdit: boolean;
   /** The list this person can open. */
-  back: ComponentProps<typeof RecordGone>["back"];
+  back: Back;
   /** Left out for someone who may not read invoices. */
   onOpenInvoice?: (id: Id<"invoices">) => void;
   canMakeInvoice: boolean;

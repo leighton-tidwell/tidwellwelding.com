@@ -17,6 +17,7 @@ import { ScreenLink } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import RequestDetail from "./request-detail";
 import {
+  type Back,
   countOf,
   EmptyState,
   LoadingState,
@@ -163,7 +164,7 @@ export function RequestInbox({
   canArchive,
   canSaveCustomer,
   canMakeQuote,
-  onBack,
+  back,
   onOpenCustomer,
   onOpenQuote,
 }: {
@@ -172,7 +173,7 @@ export function RequestInbox({
   canArchive: boolean;
   canSaveCustomer: boolean;
   canMakeQuote: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenCustomer: (id: Id<"customers">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
 }) {
@@ -215,24 +216,14 @@ export function RequestInbox({
     );
 
   if (request === undefined) return <LoadingState rows={4} />;
-  if (request === null)
-    return (
-      <RecordGone
-        noun="request"
-        back={{
-          label: "All quote requests",
-          to: { name: "requests" },
-          onOpen: onBack,
-        }}
-      />
-    );
+  if (request === null) return <RecordGone noun="request" back={back} />;
   return (
     <RequestDetail
       token={token}
       id={id}
       canArchive={canArchive}
       request={request}
-      onBack={onBack}
+      back={back}
       actions={{
         busy,
         error,

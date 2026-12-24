@@ -108,7 +108,9 @@ The structure:
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
-  its list (`RecordGone`). The two look the same on purpose.
+  its list (`RecordGone`). The two look the same on purpose. The link from a
+  record back to its list has the filters the list was left with, also when it
+  is copied or opened in a new tab.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
   list by topic. The address follows every key, so a reload keeps the search. After
   50 keys in ten seconds it waits for a pause, because Safari refuses more than

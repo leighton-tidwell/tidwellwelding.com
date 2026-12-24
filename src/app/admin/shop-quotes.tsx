@@ -23,6 +23,7 @@ import {
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import {
+  type Back,
   Dotted,
   EmptyState,
   LoadingState,
@@ -181,7 +182,7 @@ export function QuoteEditor({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenRequest,
   onOpenJob,
@@ -190,7 +191,7 @@ export function QuoteEditor({
   token: string;
   id: Id<"shopQuotes">;
   canArchive: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
@@ -204,11 +205,6 @@ export function QuoteEditor({
   const makeInvoice = useMutation(api.invoices.createFromQuote);
 
   if (quote === undefined) return <LoadingState rows={5} />;
-  const back = {
-    label: "All quotes",
-    to: { name: "quotes" } as const,
-    onOpen: onBack,
-  };
   if (quote === null) return <RecordGone noun="quote" back={back} />;
 
   const { request, invoice } = quote;

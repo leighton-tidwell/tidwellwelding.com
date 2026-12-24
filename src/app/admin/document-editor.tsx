@@ -43,10 +43,10 @@ import LineItemEditor, {
   lineProblem,
   toSavedLines,
 } from "./line-item-editor";
-import { ScreenLink, type View } from "./links";
+import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
 import { newLineId } from "./removed-lines";
-import { Dotted, Email, Money, TitleBlock } from "./shell";
+import { type Back, Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
@@ -131,7 +131,7 @@ export default function DocumentEditor({
   noun: "quote" | "invoice";
   record: ComponentProps<typeof RecordHeader>["record"];
   canArchive: boolean;
-  back: { label: string; to: View; onOpen: () => void };
+  back: Back;
   /** The strip under the title. The PO and job cells are added here. */
   cells: Cells;
   /** Where it came from: a website request, a quote. */
