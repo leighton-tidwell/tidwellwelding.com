@@ -5,6 +5,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import type { FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
@@ -16,7 +18,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => h.slip,
+  useQuery: (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "history:list" ? undefined : h.slip,
   useMutation: () => h.update,
   useAction: () => vi.fn(),
 }));

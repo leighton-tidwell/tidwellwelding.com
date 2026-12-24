@@ -46,6 +46,8 @@ import { formatDay } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
+import { ReasonInput, reasonProblem } from "./reason-form";
+import { RecordHistory } from "./record-history";
 import {
   countShown,
   Email,
@@ -60,7 +62,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
+import { JobHours } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
@@ -639,6 +641,11 @@ export function JobDetail({
               <ContactChanges rows={page.contactHistory} />
             </section>
           ) : null}
+
+          <RecordHistory
+            token={token}
+            record={{ kind: "job", id: page.job._id }}
+          />
         </div>
       </div>
     </>

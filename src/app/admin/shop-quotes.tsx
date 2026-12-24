@@ -262,11 +262,12 @@ export function QuoteEditor({
         value: quote.status,
         mark: <StatusMark status={quoteStanding(quote, now)} />,
         options: STATUS_OPTIONS,
-        set: (status) =>
+        set: (status, reason) =>
           setStatus({
             token,
             id,
             status: status as QuoteStatus,
+            reason,
             was: quote.status,
           }),
       }}

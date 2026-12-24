@@ -394,11 +394,12 @@ export function InvoiceEditor({
         hint: isBilled(invoice.status)
           ? "To take this off the lists, set the status to Void."
           : undefined,
-        set: (status) =>
+        set: (status, reason) =>
           setStatus({
             token,
             id,
             status: status as InvoiceStatus,
+            reason,
             was: invoice.status,
           }),
       }}

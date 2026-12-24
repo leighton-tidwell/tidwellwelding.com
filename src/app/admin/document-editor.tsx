@@ -15,6 +15,11 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
+import {
+  type InvoiceStatus,
+  type QuoteStatus,
+  statusNeedsReason,
+} from "../../../convex/lib/documentStatus";
 import { withIds } from "../../../convex/lib/mergeLines";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
@@ -24,6 +29,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
+import { useAskWhy } from "./ask";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -34,6 +40,7 @@ import {
   shownLines,
   useFreshLines,
 } from "./edited-lines";
+import { failureText } from "./failure-text";
 import { useFailureInView } from "./focus";
 import LineItemEditor, {
   type EditorLine,
@@ -45,6 +52,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
+import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
@@ -99,6 +107,8 @@ type Edits = {
 };
 const NO_EDITS: Edits = {};
 
+type DocumentStatus = QuoteStatus | InvoiceStatus;
+
 type Cells = Parameters<typeof TitleBlock>[0]["cells"];
 
 /**
@@ -144,13 +154,13 @@ export default function DocumentEditor({
     check: (day: string) => string | null;
   };
   status: {
-    value: string;
+    value: DocumentStatus;
     /** How it reads beside the title, such as "overdue" for a sent invoice. */
     mark: ReactNode;
-    options: { value: string; label: string }[];
+    options: { value: DocumentStatus; label: string }[];
     /** What the saved status means for the rest of the screen. */
     hint?: string;
-    set: (value: string) => Promise<unknown>;
+    set: (value: DocumentStatus, reason?: string) => Promise<unknown>;
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
@@ -177,10 +187,11 @@ export default function DocumentEditor({
   const notesLabel = noun === "quote" ? "Notes" : "Notes / work performed";
   const { busy, doing, error, failed, setError, run } = useWork();
   // Picked but not saved. Arrowing through the list must not mark it paid.
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<DocumentStatus | null>(null);
   // What was saved at the time, to tell when somebody else changes it.
   const [pickedFrom, setPickedFrom] = useState(status.value);
   const pick = useUnsavedChanges({ same: picked === null });
+  const askWhy = useAskWhy();
   // What was said about a status, and which. It is old news under another.
   const [news, setNews] = useState({ text: "", about: "" });
   const archived = doc.archivedAt !== undefined;
@@ -206,7 +217,7 @@ export default function DocumentEditor({
     if (failed === "status" && pickedFrom !== status.value) setError("");
   }
   const nextStatus = picked ?? status.value;
-  const labelOf = (value: string) =>
+  const labelOf = (value: DocumentStatus) =>
     status.options.find((option) => option.value === value)?.label;
   // While one is being saved, a change of the saved one can be this person's.
   const statusClash =
@@ -243,10 +254,7 @@ export default function DocumentEditor({
       same: matches(typed, doc, savedDay, storedLines, blank),
     });
   // Why the status itself was refused stays: the one picked is still not saved.
-  const statusRefused =
-    picked !== null &&
-    statusError !== "" &&
-    !statusError.startsWith(NOT_VOIDED);
+  const statusRefused = picked !== null && statusError !== "";
   useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
@@ -376,10 +384,44 @@ export default function DocumentEditor({
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
 
+  const statusChanged = () => {
+    // Another one may have been picked while this one was saved.
+    setPicked((now) => (now === nextStatus ? null : now));
+    setPickedFrom(nextStatus);
+    setNews({
+      text: `Status is now ${labelOf(nextStatus)}.`,
+      about: nextStatus,
+    });
+  };
+  const askWhyStatus = () => {
+    const voiding = nextStatus === "void";
+    // Nothing can be changed after a void, so what is typed goes first.
+    let formFirst = voiding && !saved && !closed;
+    if (formFirst && !ready()) return;
+    askWhy({
+      text: voiding
+        ? `Why are you voiding this ${noun}?`
+        : `Why is this ${noun} going from ${labelOf(status.value)} to ${labelOf(nextStatus)}?`,
+      yes: voiding ? `Void ${noun}` : "Update status",
+      why: {
+        kind: "words",
+        example: voiding ? "billed the wrong job" : "picked the wrong one",
+        fallback: "The status was not changed. Try again.",
+        send: async (reason) => {
+          if (formFirst) await saveForm().catch(notVoided);
+          // Not twice, when only what comes next is refused.
+          formFirst = false;
+          await pick.sendEdits(() => status.set(nextStatus, reason));
+        },
+      },
+      onYes: statusChanged,
+      onNo: () => setPicked(null),
+    });
+  };
+
   return (
     <>
       <RecordHeader
-        answers={status.value}
         token={token}
         record={record}
         noun={noun}
@@ -520,7 +562,11 @@ export default function DocumentEditor({
                   onChange={(value) => {
                     setNews({ text: "", about: "" });
                     // While another one is being saved, the old one is a pick too.
-                    setPicked(value === status.value && !busy ? null : value);
+                    setPicked(
+                      value === status.value && !busy
+                        ? null
+                        : (value as DocumentStatus),
+                    );
                     setPickedFrom(status.value);
                     pick.markEdited();
                     // Back to the saved one, there is nothing left to refuse.
@@ -548,19 +594,10 @@ export default function DocumentEditor({
                         });
                         return;
                       }
-                      // Nothing can be changed after this, so what is typed goes first.
-                      const saveFirst =
-                        nextStatus === "void" && !saved && !closed;
-                      if (saveFirst && !ready()) return;
                       setNews({ text: "", about: "" });
-                      if (
-                        saveFirst &&
-                        !(await run(
-                          () => saveForm().catch(notVoided),
-                          `${NOT_VOIDED} Your changes could not be saved. Try again.`,
-                          "status",
-                        ))
-                      ) {
+                      if (statusNeedsReason(status.value, nextStatus)) {
+                        setError("");
+                        askWhyStatus();
                         return;
                       }
                       const done = await run(
@@ -568,14 +605,7 @@ export default function DocumentEditor({
                         "The status was not changed. Try again.",
                         "status",
                       );
-                      if (!done) return;
-                      // Another one may have been picked while this one was saved.
-                      setPicked((now) => (now === nextStatus ? null : now));
-                      setPickedFrom(nextStatus);
-                      setNews({
-                        text: `Status is now ${labelOf(nextStatus)}.`,
-                        about: nextStatus,
-                      });
+                      if (done) statusChanged();
                     }}
                   >
                     {doing === "status" ? "Saving…" : "Update status"}
@@ -725,6 +755,8 @@ export default function DocumentEditor({
         </div>
       </RecordForms>
 
+      <RecordHistory token={token} record={record} />
+
       <div className="admin-sticky-total">
         <span className="admin-sticky-total__label">
           {balance.label}
@@ -758,20 +790,17 @@ function matches(
   );
 }
 
-const NOT_VOIDED = "Not voided.";
-
-/** Why the save before a void was refused, for the person who pressed Update
- * status and not Save. */
+/** Why the save before a void was refused, for the person who asked for the
+ * void and not for a save. */
 function notVoided(err: unknown): never {
-  if (!(err instanceof ConvexError)) throw err;
-  const why = String(err.data)
+  const why = failureText(err, "Your changes could not be saved. Try again.")
     .replace(/^Not saved\. /, "")
     // That note is not below this one, and lines are far from it.
     .replace(
       /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
-      "Check the note under the Save changes button, then press Update status again.",
+      "Check the note under the Save changes button, then set the status to Void again.",
     );
-  throw new ConvexError(`${NOT_VOIDED} ${why}`);
+  throw new ConvexError(`Not voided. ${why}`);
 }
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>

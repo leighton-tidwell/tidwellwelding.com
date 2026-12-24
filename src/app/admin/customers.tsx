@@ -12,7 +12,9 @@ import {
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
+import type { Reason } from "../../../convex/lib/reason";
 import { ClosedNotice, useReopened } from "./archive";
+import { recheckQuestions, useAskWhy } from "./ask";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -31,6 +33,7 @@ import { formatDay } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
+import { RecordHistory } from "./record-history";
 import {
   countShown,
   Dotted,
@@ -52,7 +55,7 @@ import {
   useUnsavedChanges,
 } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
-import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
+import { useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
@@ -385,6 +388,11 @@ export function CustomerDetail({
           )}
         </section>
       ) : null}
+
+      <RecordHistory
+        token={token}
+        record={{ kind: "customer", id: customer._id }}
+      />
     </div>
   );
 
@@ -562,9 +570,9 @@ function DetailsCard({
     describedBy,
     saved,
   } = useBoxes(stored);
-  const { busy, doing, error, setError, run } = useWork();
+  const { busy, error, setError, run } = useWork();
   useClearedOnceSaved(saved, setError);
-  const stateOf = (name: string) => buttonState(name, { doing, working: busy });
+  const askWhy = useAskWhy();
   const gate = useDateGate();
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
@@ -602,6 +610,12 @@ function DetailsCard({
   };
 
   const active = customer.status === "active";
+  // A question about it has no point once somebody else has done it.
+  const activeNow = useRef(active);
+  useEffect(() => {
+    activeNow.current = active;
+    recheckQuestions();
+  }, [active]);
   // When somebody else turns the button round, it is a new one, as in
   // RecordHeader. Their own press keeps it, and the focus with it: the notice
   // is far up the page, and a screen reader reads it out from there.
@@ -616,28 +630,36 @@ function DetailsCard({
     setOwn(false);
     setTurned(own);
   }
-  const changeStatus = async () => {
+  const changeStatus = async (reason: Reason) => {
     setSaid("");
     setTurned(false);
     // The notice over the page says when it is done.
-    await run(
-      async () => {
-        setOwn(true);
-        try {
-          await update({
-            token,
-            id: customer._id,
-            status: active ? "archived" : "active",
-          });
-        } catch (err) {
-          setOwn(false);
-          throw err;
-        }
-      },
-      "Could not change the status. Try again.",
-      "status",
-    );
+    setOwn(true);
+    try {
+      await update({
+        token,
+        id: customer._id,
+        status: active ? "archived" : "active",
+        reason,
+      });
+    } catch (err) {
+      setOwn(false);
+      throw err;
+    }
   };
+  const askStatus = () =>
+    askWhy({
+      text: `Why are you ${active ? "archiving" : "restoring"} this customer?`,
+      yes: active ? "Archive" : "Restore",
+      holds: () => activeNow.current === active,
+      why: {
+        ...(active
+          ? { kind: "pick" }
+          : { kind: "words", example: "they called about new work" }),
+        fallback: "Could not change the status. Try again.",
+        send: changeStatus,
+      },
+    });
 
   return (
     <form
@@ -714,23 +736,19 @@ function DetailsCard({
         }}
       />
       <div className="admin-actions admin-actions--stack">
-        <Button type="submit" block {...stateOf("save")}>
-          {doing === "save" ? "Saving…" : "Save details"}
+        <Button type="submit" block ariaBusy={busy}>
+          {busy ? "Saving…" : "Save details"}
         </Button>
         <Button
           key={`status-${button.id}`}
           variant="secondary"
           block
-          {...stateOf("status")}
-          onClick={() => void changeStatus()}
+          ariaDisabled={busy}
+          onClick={() => {
+            if (!busy) askStatus();
+          }}
         >
-          {doing === "status" && own
-            ? active
-              ? "Archiving…"
-              : "Restoring…"
-            : active
-              ? "Archive"
-              : "Restore"}
+          {active ? "Archive" : "Restore"}
         </Button>
       </div>
       {turned ? (

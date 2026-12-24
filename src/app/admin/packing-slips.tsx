@@ -23,6 +23,7 @@ import {
 } from "./edited-lines";
 import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
+import { RecordHistory } from "./record-history";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import {
   countOf,
@@ -806,6 +807,8 @@ export function PackingSlipEditor({
           </aside>
         </div>
       </RecordForms>
+
+      <RecordHistory token={token} record={{ kind: "slip", id }} />
     </>
   );
 }

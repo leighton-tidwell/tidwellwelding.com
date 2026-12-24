@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatDay } from "./figures";
 import { ScreenLink } from "./links";
+import { RecordHistory } from "./record-history";
 import RequestDetail from "./request-detail";
 import {
   countOf,
@@ -276,28 +277,31 @@ export function RequestInbox({
       />
     );
   return (
-    <RequestDetail
-      token={token}
-      id={id}
-      canArchive={canArchive}
-      request={request}
-      onBack={onBack}
-      actions={{
-        busy,
-        error,
-        nameConflict,
-        onCreateCustomer: canSaveCustomer
-          ? () => void saveCustomer()
-          : undefined,
-        onLinkExistingCustomer: () =>
-          void saveCustomer({ linkTo: nameConflict?.customerId }),
-        onCreateSeparateCustomer: () =>
-          void saveCustomer({ createAnyway: true }),
-        onCreateQuote: canMakeQuote ? () => void makeQuote() : undefined,
-        onOpenCustomer: (customerId) =>
-          onOpenCustomer(customerId as Id<"customers">),
-        onOpenQuote: (quoteId) => onOpenQuote(quoteId as Id<"shopQuotes">),
-      }}
-    />
+    <>
+      <RequestDetail
+        token={token}
+        id={id}
+        canArchive={canArchive}
+        request={request}
+        onBack={onBack}
+        actions={{
+          busy,
+          error,
+          nameConflict,
+          onCreateCustomer: canSaveCustomer
+            ? () => void saveCustomer()
+            : undefined,
+          onLinkExistingCustomer: () =>
+            void saveCustomer({ linkTo: nameConflict?.customerId }),
+          onCreateSeparateCustomer: () =>
+            void saveCustomer({ createAnyway: true }),
+          onCreateQuote: canMakeQuote ? () => void makeQuote() : undefined,
+          onOpenCustomer: (customerId) =>
+            onOpenCustomer(customerId as Id<"customers">),
+          onOpenQuote: (quoteId) => onOpenQuote(quoteId as Id<"shopQuotes">),
+        }}
+      />
+      <RecordHistory token={token} record={{ kind: "request", id }} />
+    </>
   );
 }
