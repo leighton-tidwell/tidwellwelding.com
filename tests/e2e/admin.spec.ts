@@ -798,7 +798,7 @@ test.describe("jobs", () => {
     expect(quoteText).not.toContain("DUE DATE");
 
     // With no last day it prints N/A, and somebody has to say that it expired.
-    const status = page.getByLabel("Status");
+    const status = page.getByLabel("Status", { exact: true });
     const expired = status.getByRole("option", { name: "Expired" });
     await status.selectOption("Sent");
     await page.getByRole("button", { name: "Update status" }).click();
@@ -813,12 +813,15 @@ test.describe("jobs", () => {
     // A date takes over again.
     await validUntil.fill("2031-03-14");
     await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
 
     // The PO arrives with the customer's yes, and the bill takes it along.
     await page.getByLabel("Customer PO #").fill("PO-4471");
-    await page.getByRole("button", { name: "Make invoice" }).click();
+    // By keyboard: it can land where "Save changes" was just clicked, and a
+    // second click this fast is what the double-click guard drops.
+    await page.getByRole("button", { name: "Make invoice" }).press("Enter");
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,
     });
