@@ -509,12 +509,13 @@ export function RecordGone({
   );
 }
 
-/** Joins what is there with a middle dot. */
+/** Joins what is there with a middle dot, which stays with the word before it
+ * when the line breaks. */
 export function Dotted({ parts }: { parts: ReactNode[] }) {
   return parts.filter(Boolean).map((part, i) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of particulars, in a fixed order
     <Fragment key={i}>
-      {i > 0 ? " · " : null}
+      {i > 0 ? "\u00a0· " : null}
       {part}
     </Fragment>
   ));

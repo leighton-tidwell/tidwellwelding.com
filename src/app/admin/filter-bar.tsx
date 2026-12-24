@@ -11,6 +11,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input } from "@/components/ds";
+import type { PutAway } from "../../../convex/lib/archive";
 import { formatDay } from "./figures";
 import {
   type FilterSection,
@@ -31,6 +32,7 @@ import {
   shownRows,
   tidy,
 } from "./list-filters";
+import { reasonText } from "./record-history";
 import { EmptyState, LoadingState, PageHeader, StatusMark } from "./shell";
 
 /**
@@ -201,12 +203,27 @@ export function RowMarks({
   );
 }
 
-/** When a row was put away, under what it is. */
-export function ArchivedOn({ at }: { at: number | undefined }) {
-  return at === undefined ? null : (
-    <span className="admin-row__meta admin-row__put-away">
-      <Icon name="archive" size={14} /> Archived {formatDay(at)}
-    </span>
+/** When a row was put away, by whom and why, under what it is. */
+export function ArchivedOn({ away }: { away: PutAway | undefined }) {
+  if (!away) return null;
+  const { at, by, reason } = away;
+  return (
+    <>
+      <span className="admin-row__meta admin-row__put-away">
+        <Icon name="archive" size={14} />{" "}
+        <span>
+          <span className="adm-nowrap">
+            {at === null
+              ? "Archived, date not recorded"
+              : `Archived ${formatDay(at)}`}
+          </span>
+          {by ? ` by ${by}` : ""}
+        </span>
+      </span>
+      {reason === null ? null : (
+        <span className="admin-row__meta">Reason: {reasonText(reason)}</span>
+      )}
+    </>
   );
 }
 

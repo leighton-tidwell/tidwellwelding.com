@@ -15,6 +15,7 @@ import {
   isArchived,
   isLive,
   liveInvoiceOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -449,6 +450,7 @@ export const list = query({
         customerName: customerName(await ctx.db.get(invoice.customerId)),
         jobTitle: (await jobOf(ctx, invoice))?.title ?? null,
         archived: isArchived(invoice),
+        putAway: await putAway(ctx, "invoice", invoice),
         totals: totalsFor(invoice),
       });
     }

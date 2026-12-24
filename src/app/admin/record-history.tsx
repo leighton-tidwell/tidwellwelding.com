@@ -75,7 +75,7 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
   }
 }
 
-function reasonText(reason: Reason): string {
+export function reasonText(reason: Reason): string {
   if (typeof reason === "string") return reason;
   const label = ARCHIVE_REASONS[reason.kind];
   return reason.note ? `${label}. ${reason.note}` : label;

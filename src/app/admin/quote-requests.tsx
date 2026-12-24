@@ -20,6 +20,7 @@ import RequestDetail from "./request-detail";
 import {
   type Back,
   countOf,
+  Dotted,
   EmptyState,
   LoadingState,
   Money,
@@ -117,22 +118,24 @@ export function RequestList({
               </span>
               <span className="admin-row__main">
                 <span className="admin-row__title">
-                  {request.name}
-                  {request.company ? ` · ${request.company}` : ""}
+                  <Dotted parts={[request.name, request.company]} />
                 </span>
                 <span className="admin-row__meta">
-                  {request.jobType} · {request.slot}
-                  {request.fileCount > 0
-                    ? ` · ${countOf(request.fileCount, "file")}`
-                    : ""}
-                  {request.quoteNumber !== undefined ? (
-                    <>
-                      {" · "}
-                      <span className="adm-nowrap">{request.quoteNumber}</span>
-                    </>
-                  ) : null}
+                  <Dotted
+                    parts={[
+                      request.jobType,
+                      request.slot,
+                      request.fileCount > 0 &&
+                        countOf(request.fileCount, "file"),
+                      request.quoteNumber !== undefined && (
+                        <span className="adm-nowrap">
+                          {request.quoteNumber}
+                        </span>
+                      ),
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={request.archivedAt} />
+                <ArchivedOn away={request.putAway} />
               </span>
               <span className="admin-row__amount">
                 {request.dollarsLow !== undefined &&

@@ -2,6 +2,7 @@ import type { FunctionArgs } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { Reason } from "./lib/reason";
 import { person, setup, type T } from "./testing.setup";
 
 const LINE = {
@@ -229,13 +230,44 @@ describe("who finds archived records in a list", () => {
     });
   });
 
-  test("each of them comes with the day it was put away", async () => {
-    for (const kind of ["job", "quote", "invoice", "slip"] as const) {
-      const rows = await t.query(LISTS[kind], { token });
-      expect(rows, kind).toEqual([
-        expect.objectContaining({ archivedAt: expect.any(Number) }),
+  test("each of them comes with when, by whom and why it was put away", async () => {
+    const putAway = {
+      at: expect.any(Number),
+      by: expect.stringMatching(/./),
+      reason: { kind: "mistake" },
+    };
+    await archive({ kind: "request", id: await request() });
+    for (const [kind, list] of Object.entries({
+      ...LISTS,
+      request: api.adminQuotes.list,
+    })) {
+      if (kind === "customer") continue;
+      expect(await t.query(list, { token }), kind).toEqual([
+        expect.objectContaining({ putAway }),
       ]);
     }
+  });
+
+  test("a customer does too, once that is written down", async () => {
+    const line = async () =>
+      (await t.query(api.customers.list, { token }))[0]?.putAway;
+    expect(await line()).toEqual({ at: null, by: null, reason: null });
+
+    const change = (status: "active" | "archived", reason: Reason) =>
+      t.mutation(api.customers.update, {
+        token,
+        id: customerId,
+        status,
+        reason,
+      });
+    await change("active", WHY);
+    expect(await line()).toBeUndefined();
+    await change("archived", { kind: "duplicate" });
+    expect(await line()).toEqual({
+      at: expect.any(Number),
+      by: expect.stringMatching(/./),
+      reason: { kind: "duplicate" },
+    });
   });
 
   test("being on the job is not enough, for a manager or a worker", async () => {

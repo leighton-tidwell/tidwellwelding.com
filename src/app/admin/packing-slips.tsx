@@ -36,6 +36,7 @@ import { newLineId, useRemovedLines } from "./removed-lines";
 import {
   type Back,
   countOf,
+  Dotted,
   EmptyState,
   LoadingState,
   RecordGone,
@@ -313,10 +314,15 @@ export function PackingSlipList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{slip.customerName}</span>
                 <span className="admin-row__meta">
-                  To {slip.shipToName} · {slip.lineItems.length} line
-                  {slip.lineItems.length === 1 ? "" : "s"}
+                  <Dotted
+                    parts={[
+                      slip.shipToName !== slip.customerName &&
+                        `To ${slip.shipToName}`,
+                      countOf(slip.lineItems.length, "line"),
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={slip.archivedAt} />
+                <ArchivedOn away={slip.putAway} />
               </span>
               <RowMarks archived={slip.archived} />
               <Icon name="chevron-right" className="admin-row__chev" />

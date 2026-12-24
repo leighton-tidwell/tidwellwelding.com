@@ -60,6 +60,7 @@ import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
   type Back,
+  Dotted,
   Email,
   EmptyState,
   LoadingState,
@@ -193,12 +194,14 @@ export function JobList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{job.title}</span>
                 <span className="admin-row__meta">
-                  {job.customerName}
-                  {job.crew.length > 0
-                    ? ` · ${job.crew.join(", ")}`
-                    : " · No crew"}
+                  <Dotted
+                    parts={[
+                      job.customerName,
+                      job.crew.length > 0 ? job.crew.join(", ") : "No crew",
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={job.archivedAt} />
+                <ArchivedOn away={job.putAway} />
               </span>
               <RowMarks archived={job.archived}>
                 <JobStatusMark status={job.status} />

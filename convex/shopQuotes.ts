@@ -6,6 +6,7 @@ import {
   assertNotArchived,
   isArchived,
   liveInvoiceOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -246,7 +247,7 @@ export const list = query({
         number: quote.number,
         status: quote.status,
         archived: isArchived(quote),
-        archivedAt: quote.archivedAt,
+        putAway: await putAway(ctx, "quote", quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerId: quote.customerId,

@@ -53,6 +53,12 @@ const ROW = {
   owed: null,
 };
 
+const AWAY = {
+  at: DAY,
+  by: "Hana Reyes",
+  reason: { kind: "duplicate", note: "Made twice" },
+};
+
 type Shown = FilterProps & { onOpen: () => void; token: string };
 
 /** A list with its filters kept the way the console keeps them. */
@@ -129,6 +135,7 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
       name,
       company: name,
       archived,
+      ...(archived ? { putAway: AWAY } : {}),
       ...(query === "customers:list" && archived ? { status: "archived" } : {}),
     });
     h.query = query;
@@ -163,6 +170,9 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
     expect(row("PUT-AWAY")).toBeTruthy();
     expect(row("KEPT")).toBeNull();
     expect(count()).toMatch(/^1 archived /);
+    expect(row("PUT-AWAY")).toHaveTextContent(
+      /Archived Jan 8, 2027 by Hana Reyes ?Reason: Duplicate. Made twice/,
+    );
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent(/^Archived /);
     fireEvent.click(screen.getByRole("button", { name: /^Back to / }));
@@ -195,6 +205,17 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
     fireEvent.click(screen.getByRole("button", { name: "1 archived matches" }));
     expect(row("PUT-AWAY")).toBeTruthy();
   });
+});
+
+test("a packing slip names whom it goes to only when that is not the customer", () => {
+  h.query = "packingSlips:list";
+  h.rows = [
+    { ...ROW, _id: "1", number: "SAME" },
+    { ...ROW, _id: "2", number: "OTHER", shipToName: "Example Yard" },
+  ];
+  render(<Kept name="slips" list={(p) => <PackingSlipList {...p} />} />);
+  expect(row("SAME")).not.toHaveTextContent("To ");
+  expect(row("OTHER")).toHaveTextContent("To Example Yard · 0 lines");
 });
 
 describe("the invoices", () => {

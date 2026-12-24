@@ -30,7 +30,12 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { FilteredList, type FilterProps, RowMarks } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
@@ -148,15 +153,25 @@ export function CustomerList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{customer.name}</span>
                 <span className="admin-row__meta">
-                  {[
-                    customer.kind === "individual"
-                      ? "Individual"
-                      : customer.contactName,
-                    customer.phone && formatPhone(customer.phone),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "No contact details"}
+                  <Dotted
+                    parts={[
+                      customer.kind === "individual"
+                        ? "Individual"
+                        : customer.contactName,
+                      customer.phone && (
+                        <span className="adm-nowrap">
+                          {formatPhone(customer.phone)}
+                        </span>
+                      ),
+                    ]}
+                  />
+                  {customer.kind === "company" &&
+                  !customer.contactName &&
+                  !customer.phone
+                    ? "No contact details"
+                    : null}
                 </span>
+                <ArchivedOn away={customer.putAway} />
               </span>
               <RowMarks archived={customer.status === "archived"}>
                 {customer.owed && customer.owed.cents > 0 ? (

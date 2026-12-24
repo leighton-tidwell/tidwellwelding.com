@@ -272,7 +272,7 @@ export function InvoiceList({
                     ]}
                   />
                 </span>
-                <ArchivedOn at={invoice.archivedAt} />
+                <ArchivedOn away={invoice.putAway} />
               </span>
               <span className="admin-row__amount">
                 <Money cents={invoice.totals.totalCents} />

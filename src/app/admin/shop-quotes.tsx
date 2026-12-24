@@ -163,7 +163,7 @@ export function QuoteList({
                     parts={[formatValidUntil(quote.validUntil), quote.jobTitle]}
                   />
                 </span>
-                <ArchivedOn at={quote.archivedAt} />
+                <ArchivedOn away={quote.putAway} />
               </span>
               <span className="admin-row__amount">
                 <Money cents={quote.totals.balanceCents} />

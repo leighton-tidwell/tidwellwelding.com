@@ -13,6 +13,7 @@ import {
   assertNotVoid,
   isArchived,
   isLive,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -209,6 +210,7 @@ export const list = query({
         ...slip,
         customerName: customerName(customer),
         archived: isArchived(slip),
+        putAway: await putAway(ctx, "slip", slip),
       });
     }
     return rows;

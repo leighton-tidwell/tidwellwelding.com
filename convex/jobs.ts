@@ -21,6 +21,7 @@ import {
   assertNotArchived,
   isArchived,
   isLive,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -114,7 +115,7 @@ export const list = query({
         dueAt: job.dueAt ?? null,
         updatedAt: job.updatedAt,
         archived: isArchived(job),
-        archivedAt: job.archivedAt,
+        putAway: await putAway(ctx, "job", job),
       });
     }
     return rows;
