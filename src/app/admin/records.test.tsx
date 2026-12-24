@@ -198,7 +198,7 @@ test("a half-typed last day is unsaved, and Save says how to finish or clear it"
   expect(h.sent).toEqual([]);
 });
 
-test("a date that makes an expired quote Sent again says so, once and in view", async () => {
+test("only a date that makes an expired quote Sent again says so, once and in view", async () => {
   const undated = { status: "expired", validUntil: undefined };
   const { rerender } = render(quote(undated));
   const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
@@ -218,18 +218,18 @@ test("a date that makes an expired quote Sent again says so, once and in view", 
   // The other announcement of a save keeps quiet.
   expect(screen.queryByText("All changes are saved")).toBeNull();
   scrolled.mockRestore();
-});
 
-test("a date that has passed does not make an expired quote read as Sent again", async () => {
+  // With a date that has passed, the quote still reads as Expired.
+  cleanup();
   const past = { issuedAt: 0, validUntil: undefined };
-  const { rerender } = render(quote({ ...past, status: "expired" }));
+  const late = render(quote({ ...past, status: "expired" }));
   fireEvent.change(screen.getByLabelText("Valid until"), {
     target: { value: "2020-01-08" },
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   });
-  rerender(
+  late.rerender(
     quote({ ...past, status: "sent", validUntil: Date.UTC(2020, 0, 8, 18) }),
   );
   expect(screen.queryByText(/Sent again/)).toBeNull();
