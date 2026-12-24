@@ -567,9 +567,12 @@ test("a customer somebody else archives says so, and its button does not turn ro
     );
   };
   const { rerender } = render(page("active"));
+  expect(screen.getByText("Nothing billed to this customer yet")).toBeVisible();
   screen.getByRole("button", { name: "Archive" }).focus();
   rerender(page("archived"));
   expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
+  // What went with it is not listed, so it can't say there never was any.
+  expect(screen.queryByText(/to this customer yet$/)).toBeNull();
   screen.getByRole("button", { name: "Restore" }).focus();
   rerender(page("active"));
   expect(screen.getByText("This customer is restored.")).toHaveFocus();

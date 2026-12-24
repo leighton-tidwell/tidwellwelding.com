@@ -1222,6 +1222,7 @@
   gap: var(--adm-space-3);
   margin: 0;
   padding-left: var(--adm-space-5);
+  list-style: disc;
   overflow-wrap: anywhere;
 }
 

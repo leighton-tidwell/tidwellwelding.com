@@ -27,7 +27,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Permission } from "../../../convex/lib/permissions";
-import { HIDDEN_EDITS, RootHeader } from "./archive";
+import { HIDDEN_EDITS, listedOn, RootHeader } from "./archive";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -593,13 +593,15 @@ export function JobDetail({
               onOpenInvoice={onOpenInvoice}
             />
           ) : null}
-          <SlipsSection
-            token={token}
-            page={page}
-            canCreate={can.edit}
-            canOpen={can.openSlips}
-            onOpenSlip={onOpenSlip}
-          />
+          {listedOn(archived, page.packingSlips) ? (
+            <SlipsSection
+              token={token}
+              page={page}
+              canCreate={can.edit}
+              canOpen={can.openSlips}
+              onOpenSlip={onOpenSlip}
+            />
+          ) : null}
 
           {request ? (
             <section className="admin-card" aria-labelledby="job-request">
@@ -652,6 +654,8 @@ function readOnly(page: Page): Page {
     ...page,
     can: { ...page.can, edit: false, assign: false, bill: false },
     crew: page.crew.map((row) => ({ ...row, movable: false })),
+    quotes: listedOn(true, page.quotes),
+    invoices: listedOn(true, page.invoices),
   };
 }
 

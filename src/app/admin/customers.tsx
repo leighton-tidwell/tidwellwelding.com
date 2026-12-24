@@ -13,7 +13,7 @@ import {
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
-import { RootHeader } from "./archive";
+import { listedOn, RootHeader } from "./archive";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -273,6 +273,11 @@ export function CustomerDetail({
 
   const { customer, contacts, history, billedCents } = page;
   const company = customer.kind === "company";
+  const archived = customer.status === "archived";
+  const jobs = listedOn(archived, page.jobs);
+  const quotes = listedOn(archived, page.quotes);
+  const invoices = listedOn(archived, page.invoices);
+  const slips = listedOn(archived, page.packingSlips);
   const primary = contacts.find((c) => c._id === customer.primaryContactId);
   const email = primary?.email || customer.email;
   const main = (
@@ -286,13 +291,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.jobs ? (
+      {jobs ? (
         <RecordLinks
           id="customer-jobs"
           title="Jobs"
           empty="No jobs for this customer yet"
           kind="jobs"
-          rows={page.jobs.map((job) => ({
+          rows={jobs.map((job) => ({
             key: job._id,
             number: job.number,
             title: job.title,
@@ -307,13 +312,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.quotes ? (
+      {quotes ? (
         <RecordLinks
           id="customer-quotes"
           title="Quotes"
           empty="Nothing quoted to this customer yet"
           kind="invoices"
-          rows={page.quotes.map((quote) => ({
+          rows={quotes.map((quote) => ({
             key: quote._id,
             number: quote.number,
             meta: `Issued ${formatDay(quote.issuedAt)}`,
@@ -325,13 +330,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.invoices ? (
+      {invoices ? (
         <RecordLinks
           id="customer-invoices"
           title="Invoices"
           empty="Nothing billed to this customer yet"
           kind="invoices"
-          rows={page.invoices.map((invoice) => ({
+          rows={invoices.map((invoice) => ({
             key: invoice._id,
             number: invoice.number,
             meta: `Issued ${formatDay(invoice.issuedAt)}`,
@@ -343,13 +348,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.packingSlips ? (
+      {slips ? (
         <RecordLinks
           id="customer-slips"
           title="Packing slips"
           empty="Nothing shipped to this customer yet"
           kind="slips"
-          rows={page.packingSlips.map((slip) => ({
+          rows={slips.map((slip) => ({
             key: slip._id,
             number: slip.number,
             meta: `Shipped ${formatDay(slip.shippedAt)}${slip.invoiced ? " · Invoiced" : ""}`,
@@ -397,7 +402,7 @@ export function CustomerDetail({
       <RootHeader
         token={token}
         root={{ kind: "customer", id: customer._id }}
-        archived={customer.status === "archived"}
+        archived={archived}
         canArchive={canEdit}
         archivedNote="It is off the lists and can't be picked for anything new. Its details can still be changed."
         onArchive={onArchive}

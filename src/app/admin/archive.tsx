@@ -92,6 +92,13 @@ function ArchiveButton({
 }
 
 /**
+ * One list on the page of a customer or job, or null to leave it out. What was
+ * archived with it is not sent, so an empty list would say there never was any.
+ */
+export const listedOn = <Row,>(archived: boolean, rows: Row[] | null) =>
+  archived && rows?.length === 0 ? null : rows;
+
+/**
  * The header of a customer or a job. Its button opens the screen that lists
  * everything on it (archive-all.tsx), because it all goes together.
  */
@@ -145,7 +152,7 @@ export function RootHeader({
             {!canArchive ? (
               "Ask someone who can edit it to restore it."
             ) : alone ? (
-              "To use it again, press Restore."
+              "To use it again, press Restore. You see all that comes back first."
             ) : parent ? (
               <ParentNote parent={parent} onOpen={onOpenRoot} />
             ) : null}
