@@ -82,7 +82,15 @@ test("a quote's line in the list gives its last day first, then the job", () => 
       { ...DOC, _id: "q2", number: "TSWS-Q-2", jobTitle: null },
     ],
   };
-  render(<QuoteList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <QuoteList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      canArchive
+      onOpen={nothing}
+    />,
+  );
   const line = (number: string) =>
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-Q-1")).toMatch(/Valid until Jan 8, 2027.*Gate/);
@@ -97,7 +105,15 @@ test("an invoice's line in the list says which job it is for, or that it has non
     ],
     "customers:list": [],
   };
-  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <InvoiceList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      canArchive
+      onOpen={nothing}
+    />,
+  );
   const line = (number: string) =>
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-1")).toMatch(/· Gate/);
@@ -116,7 +132,15 @@ test("an invoice's line in the list says what it came to, also once it is paid",
     ],
     "customers:list": [],
   };
-  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <InvoiceList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      canArchive
+      onOpen={nothing}
+    />,
+  );
   expect(screen.getByRole("link", { name: /TSWS-010827/ })).toHaveTextContent(
     "$864.20",
   );
@@ -372,8 +396,9 @@ test("a customer's phone reads as printed in the list", () => {
     <CustomerList
       token="t"
       canAdd={false}
-      show=""
-      onShow={nothing}
+      filters={{}}
+      onFilters={nothing}
+      canArchive
       onOpen={nothing}
     />,
   );
@@ -921,7 +946,15 @@ test("a status picked on an invoice somebody else archives is said to be lost", 
 test("the invoices don't ask for a first customer while the customers are still loading", () => {
   const list = (customers?: object[]) => {
     h.data = { "invoices:list": [], "customers:list": customers };
-    return <InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />;
+    return (
+      <InvoiceList
+        token="t"
+        filters={{}}
+        onFilters={nothing}
+        canArchive
+        onOpen={nothing}
+      />
+    );
   };
   const { rerender } = render(list());
   expect(screen.queryByText(/^Add a customer first/)).toBeNull();

@@ -1,18 +1,19 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import type { FunctionReturnType } from "convex/server";
+import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { dayOf } from "../../../convex/lib/dates";
 import { formatDay } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { ScreenLink } from "./links";
+import { type Facts, phoneText, textOf } from "./list-filters";
 import RequestDetail from "./request-detail";
 import {
   countOf,
-  countShown,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
   PageHeader,
@@ -22,60 +23,36 @@ import {
 } from "./shell";
 import { useWork } from "./use-work";
 
-const capitalised = (word: string) =>
-  word.charAt(0).toUpperCase() + word.slice(1);
+type RequestRow = FunctionReturnType<typeof api.adminQuotes.list>[number];
+
+const requestFacts = (request: RequestRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    request.name,
+    request.company,
+    phoneText(request.phone),
+    request.email,
+    request.jobType,
+    request.jobDesc,
+    request.requestId,
+    request.quoteNumber,
+  ]),
+  statuses: [request.status],
+  day: dayOf(request.createdAt),
+  archived: request.archived,
+});
 
 /** What the website's quote form sends in. The prices the shop gives back are
  * the Quotes screen (shop-quotes.tsx). */
 export function RequestList({
   token,
-  show: asked,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"quoteRequests">) => void;
 }) {
   const requests = useQuery(api.adminQuotes.list, { token });
-  const { live, archived } = useMemo(
-    () => ({
-      live: (requests ?? []).filter((request) => !request.archived),
-      archived: (requests ?? []).filter((request) => request.archived),
-    }),
-    [requests],
-  );
-
-  // Statuses on requests are free-form strings set by the submit path, not a
-  // fixed union like invoices', so the chips are built from what is actually
-  // in the inbox instead of a hard-coded list that could go stale.
-  const statuses = useMemo(() => {
-    const tally = new Map<string, number>();
-    for (const request of live) {
-      tally.set(request.status, (tally.get(request.status) ?? 0) + 1);
-    }
-    return [...tally.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [live]);
-
-  // The address can ask for a status that no unarchived request has. That is no
-  // filter, except for "new" and "archived": those always have a chip.
-  const known =
-    requests === undefined ||
-    ["", "new", "archived"].includes(asked) ||
-    statuses.some(([name]) => name === asked);
-  const show = known ? asked : "";
-  useEffect(() => {
-    if (!known) onShow("");
-  }, [known, onShow]);
-
-  const shown =
-    show === ""
-      ? live
-      : show === "archived"
-        ? archived
-        : live.filter((request) => request.status === show);
+  const live = (requests ?? []).filter((request) => !request.archived);
   const newCount = live.filter((request) => request.status === "new").length;
 
   return (
@@ -85,9 +62,7 @@ export function RequestList({
         meta={
           requests === undefined || requests.length === 0
             ? "Requests from the website's quote form."
-            : show === "archived"
-              ? countShown(show, live.length, archived.length, "request")
-              : `${countOf(live.length, "request")} from the website`
+            : `${countOf(live.length, "request")} from the website`
         }
       />
 
@@ -116,32 +91,13 @@ export function RequestList({
           their photos and the draft estimate.
         </EmptyState>
       ) : (
-        <>
-          <FilterChips
-            label="Filter quote requests by status"
-            value={show}
-            onChange={onShow}
-            options={[
-              { value: "", label: "All", count: live.length },
-              ...statuses.map(([name, count]) => ({
-                value: name,
-                label: capitalised(name),
-                count,
-              })),
-              {
-                value: "archived",
-                label: "Archived",
-                count: archived.length,
-              },
-            ]}
-          />
-
-          <Filtered
-            what="quote requests"
-            show={show}
-            onShow={onShow}
-            empty={shown.length === 0}
-          >
+        <FilteredList
+          list="requests"
+          rows={requests}
+          facts={requestFacts}
+          {...filtering}
+        >
+          {(shown) => (
             <div className="admin-list admin-list--requests">
               <div className="admin-list__head" aria-hidden="true">
                 <span>Came in</span>
@@ -196,8 +152,8 @@ export function RequestList({
                 </ScreenLink>
               ))}
             </div>
-          </Filtered>
-        </>
+          )}
+        </FilteredList>
       )}
     </>
   );

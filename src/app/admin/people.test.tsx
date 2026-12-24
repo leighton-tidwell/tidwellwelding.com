@@ -24,6 +24,10 @@ function People({ token, me }: { token: string; me: Me }) {
       me={me}
       openId={open}
       onOpen={(id) => leaveSafely(() => setOpen(id))}
+      onBack={() => leaveSafely(() => setOpen(undefined))}
+      filters={{}}
+      onFilters={() => {}}
+      canArchive={false}
       onGone={() => setOpen(undefined)}
     />
   );

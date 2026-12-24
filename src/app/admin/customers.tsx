@@ -28,16 +28,15 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
+import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import {
-  countShown,
   Dotted,
   Email,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
   PageHeader,
@@ -56,24 +55,33 @@ import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
+type CustomerRow = FunctionReturnType<typeof api.customers.list>[number];
+
+const customerFacts = (customer: CustomerRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    customer.name,
+    customer.contactName,
+    phoneText(customer.phone),
+    customer.email,
+    customer.address,
+  ]),
+  statuses: [],
+  name: customer.name,
+  archived: customer.status === "archived",
+});
+
 export function CustomerList({
   token,
   canAdd,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   canAdd: boolean;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
   const live = (customers ?? []).filter((c) => c.status !== "archived");
-  const archived = (customers ?? []).filter((c) => c.status === "archived");
-  const shown = show === "archived" ? archived : live;
 
   return (
     <>
@@ -82,9 +90,7 @@ export function CustomerList({
         meta={
           customers === undefined || customers.length === 0
             ? "Everyone the shop works for."
-            : show === "archived"
-              ? countShown(show, live.length, archived.length, "customer")
-              : `${live.length} saved`
+            : `${live.length} saved`
         }
       />
 
@@ -99,26 +105,13 @@ export function CustomerList({
                 : "Customers appear here once someone with edit access adds them."}
             </EmptyState>
           ) : (
-            <>
-              <FilterChips
-                label="Filter customers"
-                value={show}
-                onChange={onShow}
-                options={[
-                  { value: "", label: "All", count: live.length },
-                  {
-                    value: "archived",
-                    label: "Archived",
-                    count: archived.length,
-                  },
-                ]}
-              />
-              <Filtered
-                what="customers"
-                show={show}
-                onShow={onShow}
-                empty={shown.length === 0}
-              >
+            <FilteredList
+              list="customers"
+              rows={customers}
+              facts={customerFacts}
+              {...filtering}
+            >
+              {(shown) => (
                 <div className="admin-list">
                   {shown.map((customer) => (
                     <ScreenLink
@@ -152,8 +145,8 @@ export function CustomerList({
                     </ScreenLink>
                   ))}
                 </div>
-              </Filtered>
-            </>
+              )}
+            </FilteredList>
           )}
         </div>
         {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
