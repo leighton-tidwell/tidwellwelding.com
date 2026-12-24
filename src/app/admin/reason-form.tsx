@@ -18,6 +18,11 @@ export const reasonProblem = (reason: string) =>
       ? "That is too short to explain it. Say why in a few words."
       : "Enter a reason.";
 
+/** Who reads the reason for a change to someone's hours: it is kept on their
+ * timesheet, not in a record's History. */
+export const TIMESHEET_READERS =
+  "The worker can read it, and so can anyone who can open their timesheet.";
+
 /** The box for a change that has to say why in the person's own words. */
 export function ReasonInput({
   id,
@@ -26,6 +31,7 @@ export function ReasonInput({
   value,
   onChange,
   reveal,
+  readers = "Anyone who can open this record can read it.",
 }: {
   id: string;
   label: string;
@@ -35,6 +41,8 @@ export function ReasonInput({
   onChange: (value: string) => void;
   /** True once the person tried to go on without one. */
   reveal: boolean;
+  /** Who will be able to read it, as a sentence. */
+  readers?: string;
 }) {
   return (
     <Input
@@ -44,7 +52,7 @@ export function ReasonInput({
       onChange={onChange}
       required
       maxLength={MAX_REASON_CHARS}
-      hint={`Required. Say why, like: ${example}. Saved with your name and the time. Anyone who can open this record can read it.`}
+      hint={`Required. Say why, like: ${example}. Saved with your name and the time. ${readers}`}
       error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
     />
   );

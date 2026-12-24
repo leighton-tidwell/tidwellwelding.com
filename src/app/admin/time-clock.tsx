@@ -39,7 +39,7 @@ import { formatClock, formatDay, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
-import { ReasonInput, reasonProblem } from "./reason-form";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
   currentSession,
@@ -1349,6 +1349,7 @@ function CloseShift({
           setReason(next);
         }}
         reveal={gate.attempt > 0}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy}>
@@ -1649,6 +1650,7 @@ function CorrectTime({
         value={reason}
         onChange={changed(setReason)}
         reveal={gate.attempt > 0}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy || loading}>
@@ -1736,6 +1738,7 @@ function ReopenWeek({
           setReason(next);
         }}
         reveal={tried}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button type="submit" variant="secondary" ariaBusy={busy}>

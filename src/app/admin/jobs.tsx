@@ -46,7 +46,7 @@ import { formatDay, formatValidUntil } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { monogram } from "./monogram";
-import { ReasonInput, reasonProblem } from "./reason-form";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
   countShown,
@@ -949,6 +949,7 @@ function TakeOffReason({
             setReason(next);
           }}
           reveal={gate.attempt > 0}
+          readers={TIMESHEET_READERS}
         />
       ) : null}
       <div className="admin-actions">
