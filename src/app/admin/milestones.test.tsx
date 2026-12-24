@@ -65,6 +65,7 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   ],
   discountCents: 0,
   taxRateBasisPoints: 0,
+  totals: { totalCents: 100_000 },
   sendTo: { name: "Example Mill" },
   job: null,
   request: null,
@@ -121,6 +122,27 @@ test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
     "href",
     expect.stringContaining("screen=proposals"),
   );
+});
+
+test("what each milestone will bill shows once the proposal is accepted", () => {
+  const split: Schedule = {
+    splitBy: "percent",
+    milestones: [
+      { ...half("a", "Deposit"), share: 3000 },
+      { ...half("b", "Finish"), share: 7000 },
+    ],
+  };
+  const bar = () =>
+    screen.queryByRole("region", { name: "How it will be billed" });
+  open(split, { status: "sent" });
+  expect(bar()).toBeNull();
+  cleanup();
+  open(split, { status: "accepted" });
+  expect(bar()).toHaveTextContent("Deposit $300 · 30%");
+  expect(bar()).toHaveTextContent("Finish $700 · 70%");
+  // It says what was agreed, not what is being typed.
+  type(row(1).getByLabelText("Share (%)"), "50");
+  expect(bar()).toHaveTextContent("Deposit $300 · 30%");
 });
 
 test("one Save sends the milestones with what they were", async () => {

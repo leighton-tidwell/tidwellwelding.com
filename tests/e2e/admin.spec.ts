@@ -1269,7 +1269,7 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Harbor"), "Dock rail");
     await page.getByRole("button", { name: "New proposal" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(
@@ -1324,6 +1324,13 @@ test.describe("jobs", () => {
       timeout: 20_000,
     });
 
+    // Once it is accepted, the page shows how it will be billed.
+    const bar = page.getByRole("region", { name: "How it will be billed" });
+    await expect(bar.getByRole("listitem")).toHaveText([
+      "Deposit $325 · 33%",
+      "Final $650 · 67%",
+    ]);
+
     // Going back asks why, and the proposal's own history keeps the answer.
     await status.selectOption("sent");
     await updateStatus.click();
@@ -1331,6 +1338,7 @@ test.describe("jobs", () => {
     await why.getByLabel("Reason").fill("They have not signed yet");
     await why.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
+    await expect(bar).toHaveCount(0);
     const lines = page
       .getByRole("region", { name: "History", exact: true })
       .getByRole("listitem");

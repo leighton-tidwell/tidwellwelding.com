@@ -10,6 +10,8 @@ import {
 import { Icon } from "@/components/ds/icon";
 import { formatMoney } from "@/lib/invoice-format";
 import type { moneyOn } from "../../../convex/lib/overview";
+import { milestoneCents, type Schedule } from "../../../convex/proposalMath";
+import { wholeDollars } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { countOf, Money } from "./shell";
 
@@ -279,6 +281,47 @@ export function ChartTips() {
 const percent = (share: number) =>
   share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;
 
+type Part = {
+  key: string;
+  tone: "paid" | "open" | "left";
+  label: string;
+  value: string;
+  cents: number;
+};
+
+/** One bar cut into parts by what each comes to, and its key in words. */
+function SplitBar({ parts }: { parts: Part[] }) {
+  // The dots tell one tone from another. With a single tone they say nothing,
+  // and a row of outlined ones reads as empty checkboxes.
+  const dots = new Set(parts.map(({ tone }) => tone)).size > 1;
+  return (
+    <>
+      <div className="adm-seg" aria-hidden="true">
+        {parts.map(({ key, tone, cents }) => (
+          <span
+            key={key}
+            className={`adm-seg--${tone}`}
+            style={{ flexGrow: cents }}
+          />
+        ))}
+      </div>
+      <ul className="adm-seg__key">
+        {parts.map(({ key, tone, label, value }) => (
+          <li key={key}>
+            {dots && (
+              <span
+                className={`adm-seg__dot adm-seg--${tone}`}
+                aria-hidden="true"
+              />
+            )}
+            {label} <span className="adm-seg__share">{value}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** How far the money is on agreed work: what is paid, billed and still to
  * bill. `agreed` and `over` name the first figure and the one past it. */
 export function MoneyBar({
@@ -302,11 +345,19 @@ export function MoneyBar({
         : []),
   ];
   const whole = Math.max(agreedCents, billedCents);
-  const parts = [
-    { id: "paid", label: "Paid", cents: paidCents },
-    { id: "open", label: "Billed, not paid", cents: money.openCents },
-    { id: "left", label: "Left to bill", cents: money.leftCents },
-  ].filter(({ cents }) => cents > 0);
+  const parts = (
+    [
+      { tone: "paid", label: "Paid", cents: paidCents },
+      { tone: "open", label: "Billed, not paid", cents: money.openCents },
+      { tone: "left", label: "Left to bill", cents: money.leftCents },
+    ] satisfies Pick<Part, "tone" | "label" | "cents">[]
+  )
+    .filter(({ cents }) => cents > 0)
+    .map((part) => ({
+      ...part,
+      key: part.tone,
+      value: percent(part.cents / whole),
+    }));
   return (
     <section className="admin-card adm-strip" aria-label="Money">
       <dl className="adm-strip__figures">
@@ -317,37 +368,41 @@ export function MoneyBar({
           </div>
         ))}
       </dl>
-      {parts.length > 0 && (
-        <>
-          <div className="adm-seg" aria-hidden="true">
-            {parts.map(({ id, cents }) => (
-              <span
-                key={id}
-                className={`adm-seg--${id}`}
-                style={{ flexGrow: cents }}
-              />
-            ))}
-          </div>
-          <ul className="adm-seg__key">
-            {parts.map(({ id, label, cents }) => (
-              <li key={id}>
-                <span
-                  className={`adm-seg__dot adm-seg--${id}`}
-                  aria-hidden="true"
-                />
-                {label}{" "}
-                <span className="adm-seg__share">{percent(cents / whole)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      {parts.length > 0 && <SplitBar parts={parts} />}
       {drafts.count > 0 && (
         <p className="admin-note">
           {countOf(drafts.count, "draft invoice")} for{" "}
           {formatMoney(drafts.cents)} not counted until sent.
         </p>
       )}
+    </section>
+  );
+}
+
+/** What was agreed, cut up the way it will be billed. Every part is still to
+ * bill: nothing links an invoice to its milestone yet. */
+export function ScheduleBar({
+  schedule,
+  totalCents,
+}: {
+  schedule: Schedule;
+  totalCents: number;
+}) {
+  const cents = milestoneCents(schedule, totalCents);
+  return (
+    <section className="admin-card adm-strip" aria-labelledby="schedule-bar">
+      <h2 className="admin-card__title" id="schedule-bar">
+        How it will be billed
+      </h2>
+      <SplitBar
+        parts={schedule.milestones.map(({ id, name }, i) => ({
+          key: id,
+          tone: "left",
+          label: name,
+          value: `${wholeDollars(cents[i] ?? 0)} · ${percent((cents[i] ?? 0) / totalCents)}`,
+          cents: cents[i] ?? 0,
+        }))}
+      />
     </section>
   );
 }

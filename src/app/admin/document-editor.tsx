@@ -166,6 +166,7 @@ export default function DocumentEditor({
   canArchive,
   back,
   cells,
+  summary,
   origin,
   date,
   status,
@@ -187,6 +188,8 @@ export default function DocumentEditor({
   back: { label: string; to: View; onOpen: () => void };
   /** The strip under the title. The PO and job cells are added here. */
   cells: Cells;
+  /** Shown under the strip, over everything that can be changed. */
+  summary?: ReactNode;
   /** Where it came from: a website request, a quote. */
   origin?: ReactNode;
   date: {
@@ -533,6 +536,7 @@ export default function DocumentEditor({
           { label: "Customer PO #", value: customerPo.trim() || "None" },
         ]}
       />
+      {summary}
 
       <RecordForms closed={archived}>
         <div className="adm-split adm-split--editor">

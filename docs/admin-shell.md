@@ -43,7 +43,8 @@ The structure:
   archived switch for someone who may not archive those records. The search
   ignores case and accents and wants every word typed. Each choice says how many
   picking it would show. The line under the bar counts what shows and, for
-  quotes, proposals and invoices, adds it up without drafts and void ones. Void invoices
+  quotes, proposals and invoices, adds it up without drafts and void ones. On
+  invoices it also says what is left to pay of that, when some is paid. Void invoices
   stay out until Void is picked, and that line says how many there are. An
   overdue invoice counts under Overdue and not under Sent, and can be narrowed by how
   many days late it is. "Archived" swaps the list for the archived records, under
@@ -54,7 +55,8 @@ The structure:
   Time has no bar: it shows one person's week, and has its own way through the
   weeks and people.
 - **Overview** (`overview.tsx`, `charts.tsx`). What was billed in each of the last
-  six months, what is owed and how late, what became of this year's quotes, and
+  six months, what is owed and how late, what became of this year's quotes and
+  proposals, and
   the hours on jobs in progress. One query, `overview.get`, sends all of it. The money cards
   need `financials.read` and the hours `time.read.all`, both checked on the
   server; someone with neither has no Overview. The sums are in
@@ -65,8 +67,9 @@ The structure:
   are the shop's, and "late" is the list's "overdue". A chart is a list of
   labelled rows or links, so a screen reader and the keyboard get every figure
   without the bars. Bars show whole dollars; the headline and the tips have cents.
-- **Figures elsewhere.** With `financials.read`, a job says how much of what was
-  quoted is billed, paid and left to bill, and a customer's page says what they
+- **Figures elsewhere.** With `financials.read`, a job says how much of its
+  accepted quotes and proposals is billed, paid and left to bill, an accepted
+  proposal shows how its milestones cut up the price (`ScheduleBar`), and a customer's page says what they
   owe, what of it is overdue and what was billed, each a link to those invoices.
   Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,

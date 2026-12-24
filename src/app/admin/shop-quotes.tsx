@@ -13,6 +13,7 @@ import {
   validUntilMessage,
 } from "../../../convex/lib/documentStatus";
 import type { Schedule } from "../../../convex/proposalMath";
+import { ScheduleBar } from "./charts";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
@@ -296,7 +297,13 @@ export function QuoteEditor({
     onOpenCustomer,
   };
   if (quote.proposal) {
-    return <ProposalEditor form={form} milestones={quote.proposal} />;
+    return (
+      <ProposalEditor
+        form={form}
+        milestones={quote.proposal}
+        totalCents={quote.totals.totalCents}
+      />
+    );
   }
 
   return (
@@ -345,15 +352,23 @@ export function QuoteEditor({
 function ProposalEditor({
   form,
   milestones,
+  totalCents,
 }: {
   form: ComponentProps<typeof DocumentEditor>;
   milestones: Schedule;
+  /** As saved, not as typed. */
+  totalCents: number;
 }) {
   const extra = useMilestones(milestones, form.doc.archivedAt !== undefined);
   return (
     <DocumentEditor
       {...form}
       status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
+      summary={
+        form.status.value === "accepted" ? (
+          <ScheduleBar schedule={milestones} totalCents={totalCents} />
+        ) : null
+      }
       extra={extra}
     />
   );

@@ -3850,6 +3850,13 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   gap: var(--adm-space-4);
 }
 
+/* Between a record's title block and its columns, as far off as they are apart. */
+@media (min-width: 640px) {
+  .adm-tb + .adm-strip {
+    margin-bottom: var(--adm-space-5);
+  }
+}
+
 .adm-strip__figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
