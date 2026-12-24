@@ -452,6 +452,7 @@ export function JobDetail({
   onOpenSlip,
   onOpenRequest,
   onOpenQuote,
+  onOpenProposal,
   onOpenCustomer,
 }: {
   token: string;
@@ -462,6 +463,7 @@ export function JobDetail({
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenCustomer: (id: Id<"customers">) => void;
 }) {
   const loaded = useQuery(api.jobs.get, { token, id });
@@ -581,12 +583,24 @@ export function JobDetail({
           <CrewCard key={crewForms} token={token} page={page} />
           <JobHours token={token} jobId={job._id} />
 
-          {page.quotes !== null ? (
+          {page.quotes ? (
             <QuotesSection
+              kind="quote"
               token={token}
-              page={page}
+              job={job._id}
+              quotes={page.quotes}
               canCreate={can.bill}
-              onOpenQuote={onOpenQuote}
+              onOpen={onOpenQuote}
+            />
+          ) : null}
+          {page.proposals ? (
+            <QuotesSection
+              kind="proposal"
+              token={token}
+              job={job._id}
+              quotes={page.proposals}
+              canCreate={can.bill}
+              onOpen={onOpenProposal}
             />
           ) : null}
           {page.invoices !== null ? (
@@ -1028,39 +1042,56 @@ function AssignCrew({
   );
 }
 
+const QUOTE_SECTIONS = {
+  quote: {
+    title: "Quotes",
+    empty: "Nothing quoted on this job yet",
+    when: "Start here if they want a price first.",
+  },
+  proposal: {
+    title: "Proposals",
+    empty: "No proposal for this job yet",
+    when: "For a big job that is paid in steps.",
+  },
+};
+
 function QuotesSection({
+  kind,
   token,
-  page,
+  job,
+  quotes,
   canCreate,
-  onOpenQuote,
+  onOpen,
 }: {
+  kind: "quote" | "proposal";
   token: string;
-  page: Page;
+  job: Id<"jobs">;
+  quotes: NonNullable<Page["quotes"]>;
   canCreate: boolean;
-  onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpen: (id: Id<"shopQuotes">) => void;
 }) {
-  const create = useMutation(api.shopQuotes.create);
+  const create = useMutation(
+    kind === "quote" ? api.shopQuotes.create : api.shopQuotes.createProposal,
+  );
   const { busy, error, run } = useWork();
-  const quotes = page.quotes ?? [];
+  const { title, empty, when } = QUOTE_SECTIONS[kind];
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
   return (
-    <section className="adm-stack" aria-labelledby="job-quotes">
-      <h2 className="adm-section-title" id="job-quotes">
-        Quotes
+    <section className="adm-stack" aria-labelledby={`job-${kind}s`}>
+      <h2 className="adm-section-title" id={`job-${kind}s`}>
+        {title}
       </h2>
       {quotes.length === 0 ? (
-        <EmptyState title="Nothing quoted on this job yet">
-          {canCreate ? "Start here if they want a price first." : null}
-        </EmptyState>
+        <EmptyState title={empty}>{canCreate ? when : null}</EmptyState>
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">
           {quotes.map((quote) => (
             <ScreenLink
               key={quote._id}
-              to={{ name: "quote", id: quote._id }}
+              to={{ name: kind, id: quote._id }}
               className="admin-row"
-              onOpen={() => onOpenQuote(quote._id)}
+              onOpen={() => onOpen(quote._id)}
             >
               <span className="admin-row__id">{quote.number}</span>
               <span className="admin-row__main">
@@ -1086,13 +1117,12 @@ function QuotesSection({
             ariaBusy={busy}
             onClick={() =>
               void run(
-                async () =>
-                  onOpenQuote(await create({ token, jobId: page.job._id })),
-                "The quote was not created. Try again.",
+                async () => onOpen(await create({ token, jobId: job })),
+                `The ${kind} was not created. Try again.`,
               )
             }
           >
-            <Icon name="plus" /> New quote
+            <Icon name="plus" /> New {kind}
           </Button>
           <FailureNote text={error} />
         </div>

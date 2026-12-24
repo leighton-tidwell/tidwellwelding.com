@@ -54,6 +54,7 @@ const detail = () => (
     onOpenSlip={nothing}
     onOpenRequest={nothing}
     onOpenQuote={nothing}
+    onOpenProposal={nothing}
     onOpenCustomer={nothing}
   />
 );

@@ -88,6 +88,7 @@ test("the history says who got the invoices before and after, apart from the pri
       onBack={nothing}
       onOpenJob={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
     />,

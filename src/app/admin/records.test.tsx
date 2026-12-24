@@ -82,7 +82,15 @@ test("a quote's line in the list gives its last day first, then the job", () => 
       { ...DOC, _id: "q2", number: "TSWS-Q-2", jobTitle: null },
     ],
   };
-  render(<QuoteList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <QuoteList
+      kind="quote"
+      token="t"
+      show=""
+      onShow={nothing}
+      onOpen={nothing}
+    />,
+  );
   const line = (number: string) =>
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-Q-1")).toMatch(/Valid until Jan 8, 2027.*Gate/);
@@ -150,6 +158,7 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   h.data = { "shopQuotes:get": DOC };
   render(
     <QuoteEditor
+      kind="quote"
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
@@ -184,6 +193,7 @@ test("Edit job sits in the page header beside the status", () => {
       onOpenSlip={nothing}
       onOpenRequest={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenCustomer={nothing}
     />,
   );
@@ -248,6 +258,7 @@ test.each([
         onOpenSlip={nothing}
         onOpenRequest={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenCustomer={nothing}
       />,
     );
@@ -277,6 +288,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         onBack={nothing}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -314,6 +326,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         onBack={nothing}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -344,6 +357,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
       onOpenSlip={nothing}
       onOpenRequest={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenCustomer={nothing}
     />,
   );
@@ -518,6 +532,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         onBack={nothing}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -710,6 +725,7 @@ test.each([
           onBack={nothing}
           onOpenJob={nothing}
           onOpenQuote={nothing}
+          onOpenProposal={nothing}
           onOpenInvoice={nothing}
           onOpenSlip={nothing}
         />
@@ -778,6 +794,7 @@ test("the form for a job stays open for what is typed while it saves", async () 
         onOpenSlip={nothing}
         onOpenRequest={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenCustomer={nothing}
       />
     );
@@ -834,6 +851,7 @@ const customerPage = (over: object, contact: object = {}) => {
       onBack={nothing}
       onOpenJob={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
     />

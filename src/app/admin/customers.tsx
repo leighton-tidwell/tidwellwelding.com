@@ -249,6 +249,7 @@ export function CustomerDetail({
   onBack,
   onOpenJob,
   onOpenQuote,
+  onOpenProposal,
   onOpenInvoice,
   onOpenSlip,
 }: {
@@ -258,6 +259,7 @@ export function CustomerDetail({
   onBack: () => void;
   onOpenJob: (id: Id<"jobs">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
 }) {
@@ -322,6 +324,24 @@ export function CustomerDetail({
             end: <StatusMark status={quoteStanding(quote, now)} />,
             to: { name: "quote", id: quote._id },
             open: () => onOpenQuote(quote._id),
+          }))}
+        />
+      ) : null}
+
+      {page.proposals ? (
+        <Records
+          id="customer-proposals"
+          title="Proposals"
+          empty="No proposals for this customer yet"
+          kind="invoices"
+          rows={page.proposals.map((proposal) => ({
+            key: proposal._id,
+            number: proposal.number,
+            meta: `Issued ${formatDay(proposal.issuedAt)}`,
+            cents: proposal.amounts?.totalCents,
+            end: <StatusMark status={quoteStanding(proposal, now)} />,
+            to: { name: "proposal", id: proposal._id },
+            open: () => onOpenProposal(proposal._id),
           }))}
         />
       ) : null}

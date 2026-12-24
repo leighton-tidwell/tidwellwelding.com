@@ -31,6 +31,8 @@ export type View =
   | { name: "request"; id: Id<"quoteRequests"> }
   | ({ name: "quotes" } & List)
   | { name: "quote"; id: Id<"shopQuotes"> }
+  | ({ name: "proposals" } & List)
+  | { name: "proposal"; id: Id<"shopQuotes"> }
   | ({ name: "customers" } & List)
   | { name: "customer"; id: Id<"customers"> }
   | ({ name: "slips" } & List)
@@ -53,6 +55,8 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
   request: "requests",
   quotes: "quotes",
   quote: "quotes",
+  proposals: "proposals",
+  proposal: "proposals",
   customers: "customers",
   customer: "customers",
   slips: "slips",
@@ -71,6 +75,7 @@ const RECORDS: ReadonlySet<string> = new Set([
   "invoice",
   "request",
   "quote",
+  "proposal",
   "customer",
   "slip",
   "resource",
@@ -84,6 +89,7 @@ const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
   jobs: [...JOB_STATUSES, "archived"],
   invoices: [...INVOICE_STATUSES, "overdue", "archived"],
   quotes: [...QUOTE_STATUSES, "archived"],
+  proposals: [...QUOTE_STATUSES, "archived"],
   requests: "any",
   customers: ["archived"],
   slips: ["archived"],

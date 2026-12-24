@@ -2174,6 +2174,29 @@
   .admin-slip-uom {
     grid-area: uom;
   }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 1fr) 150px;
+    grid-template-areas:
+      "name share"
+      "due days";
+  }
+
+  .admin-milestone-name {
+    grid-area: name;
+  }
+
+  .admin-milestone-share {
+    grid-area: share;
+  }
+
+  .admin-milestone-due {
+    grid-area: due;
+  }
+
+  .admin-milestone-days {
+    grid-area: days;
+  }
 }
 
 @container (min-width: 760px) {
@@ -2185,6 +2208,11 @@
   .admin-line-grid--slip {
     grid-template-columns: 160px minmax(0, 1fr) 90px 90px;
     grid-template-areas: "part desc qty uom";
+  }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 3fr) 130px minmax(0, 4fr) 110px;
+    grid-template-areas: "name share due days";
   }
 }
 
@@ -2202,6 +2230,10 @@
 /* A slip has no amount, so Remove goes where it is on a quote. */
 .admin-line-grid--slip + .admin-line-foot {
   justify-content: flex-end;
+}
+
+.admin-milestone-moves {
+  display: flex;
 }
 
 .admin-line-amount {
