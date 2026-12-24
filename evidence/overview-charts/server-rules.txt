@@ -1,0 +1,14 @@
+overview.get as owner
+  ok: money=owed 11073.08, late 4759.12 hours=1382 minutes on 3 jobs
+overview.get as hr
+  ok: money=null hours=1382 minutes on 3 jobs
+overview.get as manager
+  REFUSED: You do not have access to that.
+overview.get as employee
+  REFUSED: You do not have access to that.
+as nobody, with a made-up token
+  REFUSED: Not signed in.
+as owner, for a day that is not a date (2026-02-30)
+  REFUSED: That is not a date.
+as owner, with no day
+  REFUSED: [Request ID: 50ca47b763f57d50] Server Error
