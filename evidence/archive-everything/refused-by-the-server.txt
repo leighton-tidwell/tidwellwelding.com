@@ -1,0 +1,52 @@
+Calls made straight to the local backend, past the screens. Seed data only.
+
+# A customer with money received
+$ archive:setAll {"root":{"kind":"customer","id":"k571k9g92q0te2nygr0jjcw7458mp6xc"},"archived":true,"seen":"0207e8f6877d69ee4fcbcf075ced2527c3f0139b68d3bd93efb6d1f079090cfa","reason":{"kind":"duplicate"}}
+REFUSED Invoice TSWS-081526 has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.
+
+# One paid invoice, on its own
+$ archive:set {"record":{"kind":"invoice","id":"kh765nx3g59a3kf3bdk7q8kg9x8mp8ty"},"archived":true,"reason":{"kind":"duplicate"}}
+REFUSED This invoice has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.
+
+# A quote was added after the list was opened
+$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"70f8de18153d55bb00a72cf178a75647e305f7efb4f67e55d866a8cc17fdabf3","reason":{"kind":"duplicate"}}
+REFUSED Nothing was archived. Something on this job changed since you opened the list. Check the new list first.
+
+# Restore one invoice whose job is archived
+$ archive:set {"record":{"kind":"invoice","id":"kh7ax7bgwybc20qvtbp6v0gca98mq1vx"},"archived":false,"reason":"wrong one"}
+REFUSED It was archived with the job TSWS-J-122326. Restore the job instead, and it comes back too.
+
+# Restore with no reason
+$ archive:setAll {"root":{"kind":"job","id":"ks702dxt54cawctywzp7n35r218mq6zv"},"archived":false,"seen":"d3f770e810b778e7cf8827b0761ea4538537267ee4b7c1289a2dc3c11ca7816b","reason":" "}
+REFUSED Say why you are restoring it (a reason is required).
+
+# A worker clocks in to the archived job
+$ timeClock:switchTo {"kind":"job","jobId":"ks702dxt54cawctywzp7n35r218mq6zv"}
+REFUSED That job is no longer taking time.
+
+# A manager archives a whole job
+$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"a9dc50ed78a71c89cd0cfc2010a563408135e8cee8ebd812111457398ebc52f6","reason":{"kind":"duplicate"}}
+REFUSED You do not have access to that.
+
+# A worker archives a whole job
+$ archive:setAll {"root":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true,"seen":"x","reason":{"kind":"duplicate"}}
+REFUSED You do not have access to that.
+
+# An old tab archives a job the old way
+$ archive:set {"record":{"kind":"job","id":"ks7ffwhd06nb1xhsc0qqrfhpz18mq7x4"},"archived":true}
+REFUSED Reload this page. A job is now archived and restored with everything on it.
+
+# An old tab archives a customer the old way
+$ customers:update {"id":"k571k9g92q0te2nygr0jjcw7458mp6xc","status":"archived"}
+REFUSED Reload this page. A customer is now archived and restored with everything on them.
+
+# 500 records is the most in one go
+made 500 in 10455 ms
+preview 59 ms 500 records
+archive 372 ms
+preview 54 ms 500 records
+restore 212 ms
+
+# 501
+made 501 in 13481 ms
+preview 44 ms There are more than 500 records on this customer, which is too many for one go. Archive its jobs first, then the rest with the customer.
