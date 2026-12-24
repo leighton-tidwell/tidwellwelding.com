@@ -8,8 +8,11 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  type InvoiceAge,
   type InvoiceStatus,
+  invoiceAge,
   invoiceStanding,
+  isBilled,
 } from "../../../convex/lib/documentStatus";
 import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
@@ -39,23 +42,23 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "void", label: "Void" },
 ];
 
-/** Whether it has gone to the customer and stands. */
-const isBilled = (status: InvoiceStatus) =>
-  status === "sent" || status === "paid";
-
 type InvoiceRow = FunctionReturnType<typeof api.invoices.list>[number] & {
   standing: string;
+  age: InvoiceAge | null;
 };
 
-const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
+export const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
   text: textOf([
     invoice.number,
     invoice.customerName,
     invoice.jobTitle,
     invoice.customerPo,
   ]),
-  // An overdue one has been sent too.
-  statuses: [...new Set([invoice.status, invoice.standing])],
+  // An overdue one has been sent too, and is so many days late.
+  statuses: [
+    ...new Set([invoice.status, invoice.standing]),
+    ...(invoice.age ? [invoice.age] : []),
+  ],
   customer: { value: invoice.customerId, label: invoice.customerName },
   day: dayOf(invoice.issuedAt),
   // Without a due date it is due on receipt.
@@ -138,6 +141,7 @@ export function InvoiceList({
       (invoices ?? []).map((invoice) => ({
         ...invoice,
         standing: invoiceStanding(invoice, now),
+        age: invoiceAge(invoice, now),
       })),
     [invoices, now],
   );

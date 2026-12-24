@@ -29,14 +29,14 @@ const ABBOT = { value: "c2", label: "Abbot Steel" };
 const INVOICES = [
   row("INV-5", { statuses: ["draft"], customer: ABBOT, cents: 900 }),
   row("INV-4", {
-    statuses: ["sent", "overdue"],
+    statuses: ["sent", "overdue", "late_30"],
     customer: CARVELL,
     day: "2026-12-01",
     due: 30,
     cents: 5000,
   }),
   row("INV-3", {
-    statuses: ["sent"],
+    statuses: ["sent", "not_due"],
     customer: ABBOT,
     day: "2026-11-30",
     due: 20,
@@ -137,15 +137,33 @@ describe("the choices", () => {
           s.count,
         ]),
       );
-    const all = { draft: 1, sent: 2, overdue: 1, paid: 0, void: 1 };
+    const none = {
+      draft: 0,
+      sent: 0,
+      not_due: 0,
+      overdue: 0,
+      late_30: 0,
+      late_60: 0,
+      late_61: 0,
+      paid: 0,
+      void: 0,
+    };
+    const all = {
+      ...none,
+      draft: 1,
+      sent: 2,
+      not_due: 1,
+      overdue: 1,
+      late_30: 1,
+      void: 1,
+    };
     expect(counts({})).toEqual(all);
     expect(counts({ status: ["paid"] })).toEqual(all);
     expect(counts({ customer: "c2" })).toEqual({
+      ...none,
       draft: 1,
       sent: 1,
-      overdue: 0,
-      paid: 0,
-      void: 0,
+      not_due: 1,
     });
     expect(counts({ archived: true }).draft).toBe(1);
   });

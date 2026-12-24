@@ -39,7 +39,7 @@ type QuoteRow = FunctionReturnType<typeof api.shopQuotes.list>[number] & {
   standing: string;
 };
 
-const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
+export const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
   text: textOf([
     quote.number,
     quote.customerName,

@@ -9,6 +9,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import {
   invoiceStanding,
+  isBilled,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
@@ -33,7 +34,9 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
+import { invoicesOf } from "./overview-links";
 import {
+  countOf,
   Dotted,
   Email,
   EmptyState,
@@ -41,6 +44,7 @@ import {
   Money,
   PageHeader,
   RecordGone,
+  StatStrip,
   StatusMark,
   TitleBlock,
 } from "./shell";
@@ -244,6 +248,7 @@ export function CustomerDetail({
   onOpenQuote,
   onOpenInvoice,
   onOpenSlip,
+  onOpenInvoices,
 }: {
   token: string;
   id: Id<"customers">;
@@ -253,6 +258,7 @@ export function CustomerDetail({
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
+  onOpenInvoices: (filtered: View) => void;
 }) {
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
@@ -393,18 +399,20 @@ export function CustomerDetail({
               ? `Primary contact: ${primary.name}`
               : "No primary contact"
         }
-        aside={
-          billedCents !== null ? (
-            <span className="adm-figure">
-              <Money cents={billedCents} /> billed
-            </span>
-          ) : null
-        }
       />
       <ArchivedNotice
         archived={customer.status === "archived"}
         canEdit={canEdit}
       />
+      {page.invoices && billedCents !== null ? (
+        <CustomerMoney
+          customer={customer._id}
+          invoices={page.invoices}
+          billedCents={billedCents}
+          now={now}
+          onOpen={onOpenInvoices}
+        />
+      ) : null}
       <TitleBlock
         label="Customer particulars"
         cells={[
@@ -441,6 +449,56 @@ export function CustomerDetail({
         <div className="adm-stack">{main}</div>
       )}
     </>
+  );
+}
+
+/** What they owe, how much of it is late and what they were billed. Each figure
+ * opens the invoices it adds up. */
+function CustomerMoney({
+  customer,
+  invoices,
+  billedCents,
+  now,
+  onOpen,
+}: {
+  customer: Id<"customers">;
+  invoices: NonNullable<Page["invoices"]>;
+  billedCents: number;
+  now: number;
+  onOpen: (filtered: View) => void;
+}) {
+  const sent = invoices.filter(({ status }) => status === "sent");
+  const late = sent.filter((one) => invoiceStanding(one, now) === "overdue");
+  const billed = invoices.filter(({ status }) => isBilled(status));
+  const balance = (rows: typeof invoices) =>
+    rows.reduce((sum, { amounts }) => sum + (amounts?.balanceCents ?? 0), 0);
+  const figure = (cents: number, count: number, status: string[]) => {
+    if (count === 0) return <Money cents={cents} />;
+    const to = invoicesOf(customer, status);
+    return (
+      <ScreenLink className="adm-figure-link" to={to} onOpen={() => onOpen(to)}>
+        <Money cents={cents} />{" "}
+        <span className="adm-figure-link__count">
+          {countOf(count, "invoice")}
+        </span>
+      </ScreenLink>
+    );
+  };
+  return (
+    <StatStrip
+      stats={[
+        { label: "Owes", value: figure(balance(sent), sent.length, ["sent"]) },
+        {
+          label: "Overdue",
+          value: figure(balance(late), late.length, ["overdue"]),
+          tone: balance(late) > 0 ? "accent" : undefined,
+        },
+        {
+          label: "Billed so far",
+          value: figure(billedCents, billed.length, ["sent", "paid"]),
+        },
+      ]}
+    />
   );
 }
 

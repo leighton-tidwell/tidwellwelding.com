@@ -1,0 +1,168 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FunctionReturnType } from "convex/server";
+import { afterEach, expect, test, vi } from "vitest";
+import type { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import Overview from "./overview";
+
+type Figures = FunctionReturnType<typeof api.overview.get>;
+
+const h = vi.hoisted(() => ({ data: undefined as unknown }));
+vi.mock("convex/react", () => ({ useQuery: () => h.data }));
+afterEach(cleanup);
+
+const none = { count: 0, cents: 0 };
+const MONEY: NonNullable<Figures["money"]> = {
+  everBilled: true,
+  billed: {
+    months: [
+      { month: "2026-07", ...none },
+      { month: "2026-08", ...none },
+      { month: "2026-09", ...none },
+      { month: "2026-10", ...none },
+      { month: "2026-11", count: 3, cents: 1_234_567 },
+      { month: "2026-12", count: 1, cents: 89_010 },
+    ],
+    yearCents: 1_323_577,
+  },
+  owed: {
+    ages: [
+      { age: "not_due", count: 1, cents: 50_050 },
+      { age: "late_30", ...none },
+      { age: "late_60", count: 2, cents: 100_000 },
+      { age: "late_61", ...none },
+    ],
+    count: 3,
+    cents: 150_050,
+    lateCount: 2,
+    lateCents: 100_000,
+  },
+  quotes: {
+    accepted: { count: 2, cents: 900_000 },
+    waiting: { count: 4, cents: 450_000 },
+    lost: none,
+  },
+};
+const HOURS: NonNullable<Figures["hours"]> = {
+  jobCount: 6,
+  totalMinutes: 750,
+  most: [
+    {
+      _id: "j1" as Id<"jobs">,
+      number: "TSWS-J-121526",
+      title: "Dock rail",
+      customerName: "Example Mill",
+      minutes: 630,
+    },
+  ],
+};
+
+function open(figures: Partial<Figures>, readsJobs = true) {
+  h.data = { today: "2026-12-15", money: null, hours: null, ...figures };
+  const onOpen = vi.fn();
+  render(<Overview token="t" readsJobs={readsJobs} onOpen={onOpen} />);
+  return onOpen;
+}
+const card = (name: string) => within(screen.getByRole("region", { name }));
+
+test("each part names itself and its figure, and opens its own list", async () => {
+  const onOpen = open({ money: MONEY, hours: HOURS });
+  const billed = card("Billed by month");
+  expect(
+    screen.getByRole("region", { name: "Billed by month" }),
+  ).toHaveTextContent("$890.10");
+  expect(
+    billed.getByText("billed in December so far. $13,235.77 this year."),
+  ).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(billed.getByRole("link", { name: "Nov 2026 $12,346" }));
+  expect(onOpen).toHaveBeenLastCalledWith({
+    name: "invoices",
+    status: ["sent", "paid"],
+    from: "2026-11-01",
+    to: "2026-11-30",
+  });
+
+  await user.click(
+    card("What is owed").getByRole("link", {
+      name: "31 to 60 days late 2 invoices $1,000",
+    }),
+  );
+  expect(onOpen).toHaveBeenLastCalledWith({
+    name: "invoices",
+    status: ["late_60"],
+  });
+
+  const quotes = card("Quotes and proposals");
+  expect(quotes.getByText("2 of 2 answered were accepted.")).toBeVisible();
+  await user.click(quotes.getByRole("link", { name: /^Waiting on them/ }));
+  expect(onOpen).toHaveBeenLastCalledWith({
+    name: "quotes",
+    status: ["sent"],
+    from: "2026-01-01",
+    to: "2026-12-31",
+  });
+
+  await user.click(card("Hours by job").getByRole("link", { name: /Dock/ }));
+  expect(onOpen).toHaveBeenLastCalledWith({ name: "job", id: "j1" });
+});
+
+test("a part with nothing in it is still named, and is no link", () => {
+  open({ money: MONEY });
+  expect(card("What is owed").getAllByRole("link")).toHaveLength(2);
+  expect(card("What is owed").getByText("61 or more days late")).toBeVisible();
+  expect(card("Billed by month").getAllByRole("link")).toHaveLength(2);
+});
+
+test("someone sees only the cards the server sent them", () => {
+  open({ hours: HOURS }, false);
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  // Jobs they may not open are not links.
+  expect(card("Hours by job").queryAllByRole("link")).toEqual([]);
+  expect(card("Hours by job").getByText("10h 30m")).toBeVisible();
+});
+
+test("a new shop is told what will show here", () => {
+  open({
+    money: {
+      everBilled: false,
+      billed: {
+        months: MONEY.billed.months.map(({ month }) => ({ month, ...none })),
+        yearCents: 0,
+      },
+      owed: {
+        ages: [],
+        count: 0,
+        cents: 0,
+        lateCount: 0,
+        lateCents: 0,
+      },
+      quotes: { accepted: none, waiting: none, lost: none },
+    },
+    hours: { jobCount: 0, totalMinutes: 0, most: [] },
+  });
+  for (const words of [
+    "No invoices sent yet. The first one you send shows here.",
+    "Nobody owes the shop anything right now.",
+    "No quotes or proposals sent this year yet.",
+    "No hours on a job under way yet.",
+  ]) {
+    expect(screen.getByText(words)).toBeVisible();
+  }
+  expect(screen.queryAllByRole("link")).toEqual([]);
+});
+
+test("the exact figure shows to the keyboard as well as the pointer, and Escape puts it away", async () => {
+  open({ money: MONEY });
+  const user = userEvent.setup();
+  const tip = "November: $12,345.67 on 3 invoices";
+  await user.tab();
+  expect(screen.getByText(tip)).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText(tip)).toBeNull();
+  await user.hover(
+    card("What is owed").getByRole("link", { name: /^Not due yet/ }),
+  );
+  expect(screen.getByText("Not due yet: $500.50 on 1 invoice")).toBeVisible();
+});

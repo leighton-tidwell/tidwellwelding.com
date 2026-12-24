@@ -110,6 +110,11 @@
   --adm-danger-tint: rgba(179, 38, 30, 0.07);
   --adm-focus: #c90314;
   --adm-grid-dot: rgba(26, 25, 23, 0.1);
+  /* Chart bars. */
+  --adm-bar: var(--adm-info);
+  --adm-bar-ok: var(--adm-ok);
+  --adm-bar-late: var(--adm-accent);
+  --adm-bar-mute: var(--adm-ink-3);
 
   color-scheme: light;
 }
@@ -147,6 +152,10 @@
     --adm-danger-tint: rgba(255, 138, 128, 0.1);
     --adm-focus: #ff6b73;
     --adm-grid-dot: rgba(239, 237, 233, 0.07);
+    /* Deeper than the text colours, which glare as solid shapes. */
+    --adm-bar: #4b93e6;
+    --adm-bar-ok: #35a86b;
+    --adm-bar-late: #ef5560;
 
     color-scheme: dark;
   }

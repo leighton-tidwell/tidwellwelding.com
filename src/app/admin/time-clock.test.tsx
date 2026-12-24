@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
@@ -108,6 +109,7 @@ beforeEach(() => {
         now: "out",
         longOpenShift: false,
         approval: null,
+        days: [270, 0, 0, 0, 0, 0, 0],
         totals: { workedMinutes: 270, breakMinutes: 0, overtimeMinutes: 0 },
       },
     ],
@@ -718,4 +720,34 @@ describe("setting a pay rate", () => {
     expect(rate).toHaveValue("");
     expect(hasUnsaved()).toBe(false);
   });
+});
+
+test("the week's hours by day add up everyone on the page, and days to come are not zeros", () => {
+  const [eli] = server.queries["timeClock:team"] as Record<string, unknown>[];
+  server.queries["timeClock:team"] = [
+    { ...eli, days: [270, 0, 0, 0, 0, 0, 0] },
+    {
+      ...eli,
+      userId: "ana",
+      name: "Ana Ruiz",
+      totals: { workedMinutes: 90, breakMinutes: 0, overtimeMinutes: 0 },
+      days: [30, 60, 0, 0, 0, 0, 0],
+    },
+  ];
+  render(<TimeClock token="t" me={HR} />);
+  const chart = screen.getByRole("region", { name: "Hours by day" });
+  expect(chart).toHaveTextContent("6h 00m");
+  expect(
+    within(chart)
+      .getAllByRole("listitem")
+      .map((day) => day.textContent),
+  ).toEqual([
+    "Mon 5h 00m",
+    "Tue 1h 00m",
+    "Wed 0m",
+    "Thu 0m",
+    "Fri 0m",
+    "Sat (today) 0m",
+    "Sun Not yet",
+  ]);
 });

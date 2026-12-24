@@ -25,8 +25,10 @@ import {
   JOB_STATUSES,
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
+import { moneyOn } from "../../../convex/lib/overview";
 import type { Permission } from "../../../convex/lib/permissions";
 import { RecordHeader } from "./archive";
+import { MoneyBar } from "./charts";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -550,6 +552,8 @@ export function JobDetail({
             </div>
           ) : null}
 
+          <JobMoney quotes={page.quotes} invoices={page.invoices} />
+
           <section className="admin-card" aria-labelledby="job-scope">
             <h2 className="admin-card__title" id="job-scope">
               Scope of work
@@ -1008,6 +1012,28 @@ function AssignCrew({
         </p>
       ) : null}
     </form>
+  );
+}
+
+/** How far the money is on what the customer agreed to. */
+function JobMoney({ quotes, invoices }: Pick<Page, "quotes" | "invoices">) {
+  if (!quotes || !invoices || quotes.length + invoices.length === 0) {
+    return null;
+  }
+  const agreedCents = quotes
+    .filter((quote) => quote.status === "accepted")
+    .reduce((sum, { amounts }) => sum + (amounts?.totalCents ?? 0), 0);
+  return (
+    <MoneyBar
+      money={moneyOn(
+        agreedCents,
+        invoices.flatMap(({ amounts, ...invoice }) =>
+          amounts ? [{ ...invoice, totals: amounts }] : [],
+        ),
+      )}
+      agreed="Quoted"
+      over="Over the quote"
+    />
   );
 }
 

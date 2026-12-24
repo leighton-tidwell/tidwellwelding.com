@@ -16,6 +16,8 @@ import { parseMoneyToCents } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
+  addDays,
+  dayOf,
   dayProblem,
   dayTimeProblem,
   dayTimeToInstant,
@@ -33,9 +35,10 @@ import {
   weekLabel,
 } from "../../../convex/lib/timesheet";
 import { ask, isAsking } from "./ask";
+import { BarColumns, ChartCard, Headline, NoChart } from "./charts";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
-import { formatClock, formatDay, unbroken } from "./figures";
+import { formatClock, formatDay, hoursAndMinutes, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
@@ -108,12 +111,6 @@ function span(startedAt: number, endedAt?: number, running = "now"): string {
 function workOf(entry: Entry): string {
   if (entry.kind === "break") return "Break";
   return entry.job?.number ?? "Shop time";
-}
-
-function hoursAndMinutes(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
 /** Re-render once a minute so running totals tick without a refetch. */
@@ -595,66 +592,136 @@ function Timesheets({
           People appear here once HR sets who reports to whom.
         </EmptyState>
       ) : (
-        <div className="admin-list admin-list--time">
-          {team.map((row) => (
-            <Fragment key={row.userId}>
-              <button
-                type="button"
-                className="admin-row"
-                aria-expanded={row.userId === openId}
-                onClick={() => toggle(row.userId)}
-              >
-                <span className="admin-row__avatar" aria-hidden="true">
-                  {monogram(row.name)}
-                </span>
-                <span className="admin-row__main">
-                  <span className="admin-row__title">{row.name}</span>
-                  <span className="admin-row__meta">
-                    {hoursAndMinutes(row.totals.workedMinutes)} worked
-                    {row.totals.overtimeMinutes
-                      ? ` · ${hoursAndMinutes(row.totals.overtimeMinutes)} overtime`
-                      : ""}
-                    {row.totals.breakMinutes
-                      ? ` · ${hoursAndMinutes(row.totals.breakMinutes)} breaks`
-                      : ""}
+        <div className="adm-stack">
+          <WeekHours team={team} weekStart={weekStart} />
+          <div className="admin-list admin-list--time">
+            {team.map((row) => (
+              <Fragment key={row.userId}>
+                <button
+                  type="button"
+                  className="admin-row"
+                  aria-expanded={row.userId === openId}
+                  onClick={() => toggle(row.userId)}
+                >
+                  <span className="admin-row__avatar" aria-hidden="true">
+                    {monogram(row.name)}
                   </span>
-                </span>
-                <span className="admin-row__marks">
-                  {row.longOpenShift ? (
-                    <TimeMark tone="long">Open over 12h</TimeMark>
-                  ) : row.now === "working" ? (
-                    <TimeMark tone="working">Clocked in</TimeMark>
-                  ) : row.now === "break" ? (
-                    <TimeMark tone="break">On break</TimeMark>
-                  ) : null}
-                  {row.approval === "approved" ? (
-                    <TimeMark tone="approved">Approved</TimeMark>
-                  ) : row.approval === "reopened" ? (
-                    <TimeMark tone="reopened">Reopened</TimeMark>
-                  ) : null}
-                </span>
-                <Icon
-                  className="admin-row__chev"
-                  name={
-                    row.userId === openId ? "chevron-down" : "chevron-right"
-                  }
-                />
-              </button>
-              {row.userId === openId ? (
-                <PersonWeek
-                  key={weekStart}
-                  token={token}
-                  me={me}
-                  userId={row.userId}
-                  name={row.name}
-                  weekStart={weekStart}
-                />
-              ) : null}
-            </Fragment>
-          ))}
+                  <span className="admin-row__main">
+                    <span className="admin-row__title">{row.name}</span>
+                    <span className="admin-row__meta">
+                      {hoursAndMinutes(row.totals.workedMinutes)} worked
+                      {row.totals.overtimeMinutes
+                        ? ` · ${hoursAndMinutes(row.totals.overtimeMinutes)} overtime`
+                        : ""}
+                      {row.totals.breakMinutes
+                        ? ` · ${hoursAndMinutes(row.totals.breakMinutes)} breaks`
+                        : ""}
+                    </span>
+                  </span>
+                  <span className="admin-row__marks">
+                    {row.longOpenShift ? (
+                      <TimeMark tone="long">Open over 12h</TimeMark>
+                    ) : row.now === "working" ? (
+                      <TimeMark tone="working">Clocked in</TimeMark>
+                    ) : row.now === "break" ? (
+                      <TimeMark tone="break">On break</TimeMark>
+                    ) : null}
+                    {row.approval === "approved" ? (
+                      <TimeMark tone="approved">Approved</TimeMark>
+                    ) : row.approval === "reopened" ? (
+                      <TimeMark tone="reopened">Reopened</TimeMark>
+                    ) : null}
+                  </span>
+                  <Icon
+                    className="admin-row__chev"
+                    name={
+                      row.userId === openId ? "chevron-down" : "chevron-right"
+                    }
+                  />
+                </button>
+                {row.userId === openId ? (
+                  <PersonWeek
+                    key={weekStart}
+                    token={token}
+                    me={me}
+                    userId={row.userId}
+                    name={row.name}
+                    weekStart={weekStart}
+                  />
+                ) : null}
+              </Fragment>
+            ))}
+          </div>
         </div>
       )}
     </section>
+  );
+}
+
+const weekday = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "short",
+});
+
+/** The hours of everyone in the list below, by day. */
+function WeekHours({
+  team,
+  weekStart,
+}: {
+  team: FunctionReturnType<typeof api.timeClock.team>;
+  weekStart: number;
+}) {
+  const now = useMinuteTick();
+  const thisWeek = weekStart === shopWeekStart(now);
+  const title = "Hours by day";
+  const total = team.reduce((sum, row) => sum + row.totals.workedMinutes, 0);
+  if (total === 0) {
+    return (
+      <ChartCard title={title} level={3}>
+        <NoChart>No hours {thisWeek ? "this week yet" : "that week"}.</NoChart>
+      </ChartCard>
+    );
+  }
+  const monday = dayOf(weekStart);
+  const today = dayOf(now);
+  return (
+    <ChartCard title={title} level={3}>
+      <Headline figure={hoursAndMinutes(total)}>
+        worked by the crew {thisWeek ? "this week so far" : "that week"}.
+      </Headline>
+      <BarColumns
+        className="adm-cols--week"
+        columns={Array.from({ length: 7 }, (_, i) => {
+          const day = addDays(monday, i);
+          const minutes = team.reduce(
+            (sum, row) => sum + (row.days[i] ?? 0),
+            0,
+          );
+          return {
+            key: day,
+            label: (
+              <>
+                {weekday.format(new Date(`${day}T12:00:00Z`))}
+                {day === today && (
+                  <>
+                    {" "}
+                    <span className="admin-sr-only">(today)</span>
+                  </>
+                )}
+              </>
+            ),
+            value:
+              day > today ? (
+                <span className="admin-sr-only">Not yet</span>
+              ) : (
+                hoursAndMinutes(minutes)
+              ),
+            size: minutes,
+            current: day === today,
+          };
+        })}
+      />
+    </ChartCard>
   );
 }
 

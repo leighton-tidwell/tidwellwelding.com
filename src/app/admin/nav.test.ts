@@ -49,6 +49,7 @@ describe("visibleSections", () => {
 
   it("gives the owner every built section", () => {
     expect(labelsFor("owner")).toEqual([
+      "Overview",
       "Jobs",
       "Quote requests",
       "Quotes",
@@ -61,8 +62,9 @@ describe("visibleSections", () => {
     ]);
   });
 
-  it("gives HR jobs, customers, People and the time clock, with no money screens", () => {
+  it("gives HR the overview for its hours, jobs, customers, People and the time clock, with no money screens", () => {
     expect(labelsFor("hr")).toEqual([
+      "Overview",
       "Jobs",
       "Customers",
       "People",
@@ -155,14 +157,28 @@ describe("openingSection", () => {
     ["employee", "time"],
     ["manager", "jobs"],
     ["hr", "time"],
-    ["owner", "invoices"],
+    ["owner", "overview"],
     ["developer", "jobs"],
   ] as const)("opens %s on %s", (role, section) => {
     expect(opensOn(role)).toBe(section);
   });
 
   it("falls back to the first section in the nav when an override hides the usual one", () => {
-    expect(opensOn("owner", ["financials.read"])).toBe("jobs");
+    expect(opensOn("employee", ["time.own"])).toBe("jobs");
+  });
+
+  it("keeps the owner on Overview while one of its cards is left", () => {
+    expect(opensOn("owner", ["financials.read"])).toBe("overview");
+    expect(opensOn("owner", ["financials.read", "time.read.all"])).toBe("jobs");
+  });
+
+  it("stands Overview in only when there is nothing else", () => {
+    const only = (...ids: string[]) =>
+      visibleSections(() => true).filter(({ id }) => ids.includes(id));
+    expect(openingSection("employee", only("overview", "invoices"))).toBe(
+      "invoices",
+    );
+    expect(openingSection("employee", only("overview"))).toBe("overview");
   });
 
   it("opens on nothing when no section is visible", () => {

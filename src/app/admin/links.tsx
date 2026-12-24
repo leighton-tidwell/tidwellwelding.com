@@ -23,6 +23,7 @@ import {
 import type { SectionId } from "./nav";
 
 export type View =
+  | { name: "overview" }
   | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
   | ({ name: "invoices" } & Filters)
@@ -45,6 +46,7 @@ export type View =
 /** Which nav section a screen belongs to, so detail screens keep their
  * section lit. */
 export const SECTION_OF: Record<View["name"], SectionId> = {
+  overview: "overview",
   jobs: "jobs",
   job: "jobs",
   invoices: "invoices",

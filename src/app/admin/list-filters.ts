@@ -4,6 +4,7 @@ import {
   dayOf,
   dayToInstant,
 } from "../../../convex/lib/dates";
+import { INVOICE_AGES } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import {
   type ArchiveKind,
@@ -126,7 +127,11 @@ export const LISTS = {
     statuses: choices({
       draft: "Draft",
       sent: "Sent",
+      not_due: INVOICE_AGES.not_due,
       overdue: "Overdue",
+      late_30: INVOICE_AGES.late_30,
+      late_60: INVOICE_AGES.late_60,
+      late_61: INVOICE_AGES.late_61,
       paid: "Paid",
       void: "Void",
     }),

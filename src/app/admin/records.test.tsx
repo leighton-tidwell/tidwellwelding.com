@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
@@ -186,6 +186,83 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   expect(screen.getByText("(817) 555-0142")).toBeInTheDocument();
 });
 
+describe("the money on a job", () => {
+  const quote = (status: string, totalCents: number) => ({
+    _id: `q${totalCents}`,
+    number: `TSWS-Q-${totalCents}`,
+    status,
+    issuedAt: 0,
+    validUntil: 0,
+    amounts: { totalCents, balanceCents: totalCents },
+  });
+  const invoice = (
+    status: string,
+    totalCents: number,
+    balanceCents: number,
+  ) => ({
+    _id: `i${totalCents}`,
+    number: `TSWS-I-${totalCents}`,
+    status,
+    issuedAt: 0,
+    amounts: { totalCents, balanceCents },
+  });
+  const open = (quotes: unknown[] | null, invoices: unknown[] | null) => {
+    h.data = {
+      "jobs:get": {
+        job: { _id: "j1", number: "TSWS-J-1", title: "Gate", status: "lead" },
+        can: {},
+        contact: null,
+        crew: [],
+        pastCrew: [],
+        contactHistory: [],
+        packingSlips: [],
+        quotes,
+        invoices,
+      },
+    };
+    render(
+      <JobDetail
+        token="t"
+        id={"j1" as Id<"jobs">}
+        canArchive
+        onBack={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+        onOpenRequest={nothing}
+        onOpenQuote={nothing}
+        onOpenCustomer={nothing}
+      />,
+    );
+    return screen.queryByRole("region", { name: "Money" });
+  };
+
+  test("counts what was accepted, sent and paid, and says a draft is left out", () => {
+    const money = open(
+      [quote("accepted", 800_00), quote("sent", 9_000_00)],
+      [
+        invoice("paid", 300_00, 0),
+        invoice("sent", 200_00, 150_00),
+        invoice("draft", 90_00, 90_00),
+      ],
+    );
+    for (const text of [
+      "Quoted$800.00",
+      "Billed$500.00",
+      "Paid$350.00",
+      "Left to bill$300.00",
+      "1 draft invoice for $90.00 not counted until sent.",
+    ]) {
+      expect(money).toHaveTextContent(text);
+    }
+  });
+
+  test("is not there for someone who may not see money, or before there is any", () => {
+    expect(open(null, null)).toBeNull();
+    cleanup();
+    expect(open([], [])).toBeNull();
+  });
+});
+
 test("Edit job sits in the page header beside the status", () => {
   h.data = {
     "jobs:get": {
@@ -303,6 +380,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
       <Questions />
     </>,
@@ -340,6 +418,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
       <Questions />
     </>,
@@ -545,6 +624,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
     );
   };
@@ -737,6 +817,7 @@ test.each([
           onOpenQuote={nothing}
           onOpenInvoice={nothing}
           onOpenSlip={nothing}
+          onOpenInvoices={nothing}
         />
       );
     };
@@ -861,6 +942,7 @@ const customerPage = (over: object, contact: object = {}) => {
       onOpenQuote={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
+      onOpenInvoices={nothing}
     />
   );
 };

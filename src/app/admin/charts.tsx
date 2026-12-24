@@ -1,0 +1,353 @@
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Icon } from "@/components/ds/icon";
+import { formatMoney } from "@/lib/invoice-format";
+import type { moneyOn } from "../../../convex/lib/overview";
+import { ScreenLink, type View } from "./links";
+import { countOf, Money } from "./shell";
+
+/**
+ * The console's small charts, in plain HTML. Every bar has its name and its
+ * figure beside it as text, so the bars themselves are hidden from a screen
+ * reader and nothing is told by colour alone.
+ */
+
+/** A card with a chart in it. A `foot` says what the figures leave out. */
+export function ChartCard({
+  title,
+  level = 2,
+  children,
+  foot,
+}: {
+  title: string;
+  level?: 2 | 3;
+  children: ReactNode;
+  foot?: ReactNode;
+}) {
+  const id = useId();
+  const Heading = level === 2 ? "h2" : "h3";
+  return (
+    <section className="admin-card adm-chart" aria-labelledby={id}>
+      <Heading className="admin-card__title" id={id}>
+        {title}
+      </Heading>
+      {children}
+      {foot && <p className="adm-chart__foot">{foot}</p>}
+    </section>
+  );
+}
+
+/** The one figure to take away, and the words that say what it is. */
+export function Headline({
+  figure,
+  children,
+}: {
+  figure: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="adm-chart__lead">
+      <p className="adm-chart__figure">{figure}</p>
+      <p className="admin-note">{children}</p>
+    </div>
+  );
+}
+
+export function NoChart({ children }: { children: ReactNode }) {
+  return <p className="adm-chart__none">{children}</p>;
+}
+
+type Tone = "ok" | "late" | "mute";
+
+function Bar({ share, tone }: { share: number; tone?: Tone }) {
+  return (
+    <span
+      className={tone ? `adm-bar adm-bar--${tone}` : "adm-bar"}
+      style={{ "--v": share } as CSSProperties}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** One row or column of a chart. */
+export type Mark = {
+  key: string;
+  label: ReactNode;
+  value: ReactNode;
+  /** What the bar measures. No bar at zero. */
+  size: number;
+  /** What it opens. Left out when there is nothing in it, or nothing they may
+   * see. */
+  to?: View;
+  /** The exact figure, for whoever points at it. */
+  tip?: string;
+};
+/** A `note` goes under the label, and a short one beside it where there is
+ * room. */
+export type Row = Mark & {
+  note?: ReactNode;
+  shortNote?: boolean;
+  tone?: Tone;
+};
+
+function MarkBox({
+  mark: { to, tip },
+  className,
+  onOpen,
+  children,
+}: {
+  mark: Mark;
+  className: string;
+  onOpen?: (to: View) => void;
+  children: ReactNode;
+}) {
+  if (!to || !onOpen) return <div className={className}>{children}</div>;
+  return (
+    <ScreenLink
+      className={className}
+      to={to}
+      onOpen={() => onOpen(to)}
+      data-tip={tip}
+    >
+      {children}
+      <Icon
+        className="adm-chart__chev"
+        name="chevron-right"
+        size={16}
+        color="var(--adm-ink-3)"
+      />
+    </ScreenLink>
+  );
+}
+
+/** Bars lying down, one to a row. `max` puts several of these on one scale. */
+export function BarRows({
+  rows,
+  max = Math.max(...rows.map((row) => row.size)),
+  onOpen,
+}: {
+  rows: Row[];
+  max?: number;
+  onOpen?: (to: View) => void;
+}) {
+  return (
+    <ul className="adm-rows">
+      {rows.map((row) => (
+        <li key={row.key}>
+          <MarkBox mark={row} className="adm-rows__item" onOpen={onOpen}>
+            <span className="adm-rows__label">
+              <span className="adm-rows__name">{row.label}</span>{" "}
+              {row.note && (
+                <span
+                  className={
+                    row.shortNote
+                      ? "adm-rows__note adm-rows__note--beside"
+                      : "adm-rows__note"
+                  }
+                >
+                  {row.note}
+                </span>
+              )}
+            </span>{" "}
+            <span className="adm-rows__value">{row.value}</span>
+            {row.size > 0 && (
+              <span className="adm-rows__plot">
+                <Bar share={row.size / max} tone={row.tone} />
+              </span>
+            )}
+          </MarkBox>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Bars standing up, for time from left to right. They lie down where the card
+ * is too narrow to stand them side by side. */
+export function BarColumns({
+  columns,
+  className = "",
+  onOpen,
+}: {
+  columns: (Mark & { current?: boolean })[];
+  className?: string;
+  onOpen?: (to: View) => void;
+}) {
+  const max = Math.max(...columns.map((column) => column.size));
+  return (
+    <ol className={`adm-cols ${className}`}>
+      {columns.map((column) => (
+        <li key={column.key}>
+          <MarkBox
+            mark={column}
+            className={
+              column.current
+                ? "adm-cols__item adm-cols__item--current"
+                : "adm-cols__item"
+            }
+            onOpen={onOpen}
+          >
+            <span className="adm-cols__name">{column.label}</span>{" "}
+            <span className="adm-cols__plot">
+              {column.size > 0 && <Bar share={column.size / max} />}
+              <span className="adm-cols__value">{column.value}</span>
+            </span>
+          </MarkBox>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Shows the `data-tip` of whatever is pointed at or has the keyboard focus.
+ * It only repeats, to the cent, what is on the page or one click away, so a
+ * finger gets none and a screen reader is not told twice. */
+export function ChartTips() {
+  const [over, setOver] = useState<{ text: string; mark: Element } | null>(
+    null,
+  );
+  const tip = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    const on = { signal: stop.signal };
+    const hide = () => setOver(null);
+    const show = (target: EventTarget | null) => {
+      const link =
+        target instanceof Element
+          ? target.closest<HTMLElement>("[data-tip]")
+          : null;
+      setOver((was) =>
+        link?.dataset.tip
+          ? was?.mark === link
+            ? was
+            : { text: link.dataset.tip, mark: link }
+          : null,
+      );
+    };
+    document.addEventListener(
+      "pointerover",
+      (event) => event.pointerType !== "touch" && show(event.target),
+      on,
+    );
+    document.addEventListener(
+      "focusin",
+      ({ target }) =>
+        target instanceof Element && target.matches(":focus-visible")
+          ? show(target)
+          : hide(),
+      on,
+    );
+    document.addEventListener("focusout", hide, on);
+    document.addEventListener("scroll", hide, { ...on, capture: true });
+    document.addEventListener(
+      "keydown",
+      (event) => event.key === "Escape" && hide(),
+      on,
+    );
+    return () => stop.abort();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!over || !tip.current) return;
+    const { style, offsetWidth, offsetHeight } = tip.current;
+    const mark = (
+      over.mark.querySelector(".adm-cols__value, .adm-bar") ?? over.mark
+    ).getBoundingClientRect();
+    const edge = 8;
+    const middle = mark.left + mark.width / 2 - offsetWidth / 2;
+    const right = document.documentElement.clientWidth - offsetWidth - edge;
+    const above = mark.top - offsetHeight - edge;
+    style.left = `${Math.max(edge, Math.min(right, middle))}px`;
+    style.top = `${above < edge ? mark.bottom + edge : above}px`;
+  }, [over]);
+
+  return over ? (
+    <p className="adm-tip" ref={tip} aria-hidden="true">
+      {over.text}
+    </p>
+  ) : null;
+}
+
+const percent = (share: number) =>
+  share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;
+
+/** How far the money is on agreed work: what is paid, billed and still to
+ * bill. `agreed` and `over` name the first figure and the one past it. */
+export function MoneyBar({
+  money,
+  agreed,
+  over,
+}: {
+  money: ReturnType<typeof moneyOn>;
+  agreed: string;
+  over: string;
+}) {
+  const { agreedCents, billedCents, paidCents, drafts } = money;
+  const figures = [
+    { label: agreed, cents: agreedCents || null },
+    { label: "Billed", cents: billedCents },
+    { label: "Paid", cents: paidCents },
+    ...(money.overCents > 0
+      ? [{ label: over, cents: money.overCents }]
+      : agreedCents > 0
+        ? [{ label: "Left to bill", cents: money.leftCents }]
+        : []),
+  ];
+  const whole = Math.max(agreedCents, billedCents);
+  const parts = [
+    { id: "paid", label: "Paid", cents: paidCents },
+    { id: "open", label: "Billed, not paid", cents: money.openCents },
+    { id: "left", label: "Left to bill", cents: money.leftCents },
+  ].filter(({ cents }) => cents > 0);
+  return (
+    <section className="admin-card adm-strip" aria-label="Money">
+      <dl className="adm-strip__figures">
+        {figures.map(({ label, cents }) => (
+          <div key={label}>
+            <dt className="adm-tb__label">{label}</dt>
+            <dd>{cents === null ? "None" : <Money cents={cents} />}</dd>
+          </div>
+        ))}
+      </dl>
+      {parts.length > 0 && (
+        <>
+          <div className="adm-seg" aria-hidden="true">
+            {parts.map(({ id, cents }) => (
+              <span
+                key={id}
+                className={`adm-seg--${id}`}
+                style={{ flexGrow: cents }}
+              />
+            ))}
+          </div>
+          <ul className="adm-seg__key">
+            {parts.map(({ id, label, cents }) => (
+              <li key={id}>
+                <span
+                  className={`adm-seg__dot adm-seg--${id}`}
+                  aria-hidden="true"
+                />
+                {label}{" "}
+                <span className="adm-seg__share">{percent(cents / whole)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {drafts.count > 0 && (
+        <p className="admin-note">
+          {countOf(drafts.count, "draft invoice")} for{" "}
+          {formatMoney(drafts.cents)} not counted until sent.
+        </p>
+      )}
+    </section>
+  );
+}

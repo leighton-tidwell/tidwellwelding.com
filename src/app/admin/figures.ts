@@ -20,6 +20,18 @@ export function splitMoney(cents: number): {
   return { lead, whole, fraction };
 }
 
+/** "$1,988": a bar's own figure, where cents would only crowd it. */
+export function wholeDollars(cents: number): string {
+  return formatMoney(Math.round(cents / 100) * 100).replace(/\.00$/, "");
+}
+
+/** "3h 05m", or "45m". */
+export function hoursAndMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+
 /** Paid and void are final: those records get a stamp rather than a tag. */
 export function isSettled(status: InvoiceStatus): status is "paid" | "void" {
   return status === "paid" || status === "void";

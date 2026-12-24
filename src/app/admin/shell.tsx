@@ -120,9 +120,11 @@ export function AdminShell({
         <nav className="adm-nav" id="adm-nav" aria-label="Sections" ref={nav}>
           {groupSections(sections).map((group) => (
             <div className="adm-nav__group" key={group.id}>
-              <p className="adm-nav__heading" aria-hidden="true">
-                {group.label}
-              </p>
+              {group.label && (
+                <p className="adm-nav__heading" aria-hidden="true">
+                  {group.label}
+                </p>
+              )}
               <ul className="adm-nav__list">
                 {group.sections.map((section) => {
                   const on = section.id === current;
