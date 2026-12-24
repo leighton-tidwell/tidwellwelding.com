@@ -478,13 +478,17 @@ describe("the invoices", () => {
       expect(screen.getByLabelText("From")).toHaveValue("2026-12-20");
     });
 
-    test("forget a refused day once a range is picked", async () => {
-      const user = open({ from: "2027-01-02", to: "2027-01-31" });
+    test("forget a refused day when the same range is picked again", async () => {
+      const user = open();
       await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
-      type("From", "2027-02-01");
-      await user.click(screen.getByLabelText("Any time"));
+      await user.click(screen.getByLabelText("This month"));
       await user.click(screen.getByLabelText("Pick dates"));
-      expect(screen.getByLabelText("From")).toHaveValue("");
+      const to = screen.getByLabelText<HTMLInputElement>("To").value;
+      await user.click(screen.getByLabelText("To"));
+      type("To", "2020-01-01");
+      await user.click(screen.getByLabelText("This month"));
+      await user.click(screen.getByLabelText("Pick dates"));
+      expect(screen.getByLabelText("To")).toHaveValue(to);
     });
 
     test("say at once that a link's days are not in order, and hide nothing", async () => {
