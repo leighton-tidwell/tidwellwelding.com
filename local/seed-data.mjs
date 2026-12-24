@@ -480,8 +480,6 @@ const estimate = (
   questions,
 });
 
-// Requests from the website form. followUp: "customer" saves the request as a
-// customer with a lead job; "quote" also makes a draft quote from it.
 /** Archived as soon as it is in. */
 export const SPAM_REQUEST = {
   requestId: "Q-0001-099",
@@ -492,6 +490,8 @@ export const SPAM_REQUEST = {
   slot: "Tomorrow 9:00 AM",
 };
 
+// Requests from the website form. followUp: "customer" saves the request as a
+// customer with a lead job; "quote" also makes a draft quote from it.
 export const QUOTE_REQUESTS = [
   {
     requestId: "Q-0001-001",
