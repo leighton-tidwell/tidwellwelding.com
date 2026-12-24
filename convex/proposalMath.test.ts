@@ -107,7 +107,10 @@ describe("what keeps a proposal from being sent", () => {
       "Milestones come to $5,412.51. The proposal is $5,412.50. Take off $0.01.",
     );
     expect(problem(schedule("percent", 5000, 4550))).toBe(
-      "Milestones add up to 95.5%. They must add up to 100%.",
+      "Milestones add up to 95.5%. They must add up to 100%. Add 4.5%.",
+    );
+    expect(problem(schedule("percent", 5000, 6000))).toBe(
+      "Milestones add up to 110%. They must add up to 100%. Take off 10%.",
     );
     expect(problem(schedule("percent", 5000, 5000))).toBeNull();
     expect(problem(schedule("amount", 241_250, 300_000))).toBeNull();

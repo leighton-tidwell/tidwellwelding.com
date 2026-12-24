@@ -58,7 +58,10 @@ export function scheduleToStore(
   if (new Set(milestones.map(({ id }) => id)).size !== milestones.length) {
     throw new Error("Two milestones have the same id");
   }
-  for (const { name, due, share, daysToPay } of milestones) {
+  for (const { id, name, due, share, daysToPay } of milestones) {
+    if (id === "" || id.length > MILESTONE_MAX.id) {
+      throw new Error("A milestone's id is empty or too long");
+    }
     if (name.length > MILESTONE_MAX.name || due.length > MILESTONE_MAX.due) {
       throw new ConvexError(
         `Not saved. A milestone's name can be up to ${MILESTONE_MAX.name} characters, and when it is due up to ${MILESTONE_MAX.due}.`,
@@ -72,7 +75,9 @@ export function scheduleToStore(
     }
   }
   // Whole, not row by row: two people's rows together may not add up.
-  if (was && !sameSchedule(stored, was) && !sameSchedule(stored, next)) {
+  // A change that does not say what it was typed over is refused too.
+  const seen = was !== undefined && sameSchedule(stored, was);
+  if (!seen && !sameSchedule(stored, next)) {
     throw new ConvexError(
       "Not saved. Someone else has just changed the milestones. Check them, then save again.",
     );

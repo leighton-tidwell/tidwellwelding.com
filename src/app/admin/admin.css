@@ -1623,7 +1623,7 @@
 }
 
 /* Phone: small buttons get the 44px touch floor too. */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) {
   .adm .tsws-btn--sm,
   .adm .admin-date__under {
     min-height: var(--adm-target);
@@ -2894,6 +2894,11 @@
   gap: var(--adm-space-2) var(--adm-space-3);
 }
 
+.admin-lines__removed p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .admin-lines > .admin-lines__removed:not(:has(.admin-note)) {
   margin-top: 0;
 }
@@ -2924,6 +2929,33 @@
   display: grid;
   gap: var(--adm-space-3);
   grid-template-columns: 1fr;
+}
+
+/* Side by side on most phones, not on the narrowest. */
+@container (min-width: 300px) {
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-areas:
+      "name name"
+      "due due"
+      "share days";
+  }
+
+  .admin-milestone-name {
+    grid-area: name;
+  }
+
+  .admin-milestone-due {
+    grid-area: due;
+  }
+
+  .admin-milestone-share {
+    grid-area: share;
+  }
+
+  .admin-milestone-days {
+    grid-area: days;
+  }
 }
 
 @container (min-width: 440px) {
@@ -2984,26 +3016,10 @@
   }
 
   .admin-line-grid--milestone {
-    grid-template-columns: minmax(0, 1fr) 150px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
-      "name share"
-      "due days";
-  }
-
-  .admin-milestone-name {
-    grid-area: name;
-  }
-
-  .admin-milestone-share {
-    grid-area: share;
-  }
-
-  .admin-milestone-due {
-    grid-area: due;
-  }
-
-  .admin-milestone-days {
-    grid-area: days;
+      "name due"
+      "share days";
   }
 }
 
@@ -3019,8 +3035,8 @@
   }
 
   .admin-line-grid--milestone {
-    grid-template-columns: minmax(0, 3fr) 130px minmax(0, 4fr) 110px;
-    grid-template-areas: "name share due days";
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) 130px 110px;
+    grid-template-areas: "name due share days";
   }
 }
 

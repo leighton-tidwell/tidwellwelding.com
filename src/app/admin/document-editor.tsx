@@ -502,7 +502,11 @@ export default function DocumentEditor({
     });
   };
   // Nothing can be changed after a void, so what is typed goes first there too.
+  // But a date saved on an expired one sets it to Sent by itself, and then the
+  // status picked, and the reason for it, would be refused.
+  const dateSetsStatus = status.value === "expired" && dateChanged;
   const formBeforeStatus =
+    !dateSetsStatus &&
     (nextStatus === "void" || status.saveFirst?.includes(nextStatus)) &&
     !saved &&
     !closed;
