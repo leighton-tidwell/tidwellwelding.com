@@ -41,6 +41,7 @@ vi.mock("convex/react", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   h.answer = async () => {};
   h.sent = [];
 });
@@ -171,6 +172,8 @@ test("Expired that was only picked goes, and says so, once the quote has a last 
   const status = screen.getByLabelText("Status");
   fireEvent.change(status, { target: { value: "expired" } });
   expect(hasUnsaved()).toBe(true);
+  vi.useFakeTimers();
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
   rerender(quote({ ...sent, validUntil: DAY }));
   expect(status).toHaveValue("sent");
   expect(hasUnsaved()).toBe(false);
@@ -181,6 +184,10 @@ test("Expired that was only picked goes, and says so, once the quote has a last 
       )
       .closest("[role=status]"),
   ).not.toBeNull();
+  // Somebody else saved that day, so the page stays where this person is.
+  vi.runAllTimers();
+  expect(scrolled).not.toHaveBeenCalled();
+  scrolled.mockRestore();
 });
 
 test("a half-typed last day is unsaved, and Save says how to finish or clear it", () => {

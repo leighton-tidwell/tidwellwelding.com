@@ -29,6 +29,12 @@ export type DateCheck = {
   problem: string | null;
 };
 
+/** Asked again at the save: a key still held down has not told the form yet. */
+function isHalfTyped(id: string): boolean {
+  const box = document.getElementById(id);
+  return box instanceof HTMLInputElement && box.validity.badInput;
+}
+
 /**
  * The check a form runs before it saves. `ready` returns false while any of
  * the given boxes has a problem, shows every problem and moves the focus to the
@@ -45,7 +51,9 @@ export function useDateGate() {
     (box?.closest(".tsws-field") ?? box)?.scrollIntoView({ block: "nearest" });
   }, [attempt]);
   const ready = useCallback((boxes: DateCheck[]) => {
-    const first = boxes.find((box) => box.problem !== null);
+    const first = boxes.find(
+      (box) => box.problem !== null || isHalfTyped(box.id),
+    );
     if (!first) return true;
     firstWrong.current = first.id;
     setAttempt((n) => n + 1);

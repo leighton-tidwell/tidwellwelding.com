@@ -162,6 +162,18 @@ describe("the check a form runs before it saves", () => {
     expect(screen.getByText(PROBLEM)).toBeInTheDocument();
     expect(screen.getByLabelText("Due date")).toHaveFocus();
   });
+
+  // No key has come up yet, so the form still holds "", the same as an empty
+  // box. Saving it would clear a date nobody meant to clear.
+  test("a half-typed date stops the save, though its value reads as empty", () => {
+    const onSave = vi.fn();
+    render(<Form problem={null} onSave={onSave} />);
+    const box = screen.getByLabelText("Due date");
+    Object.defineProperty(box, "validity", { value: { badInput: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(box).toHaveFocus();
+  });
 });
 
 test("a Save that finds a problem brings the whole field into view, with its message", async () => {
