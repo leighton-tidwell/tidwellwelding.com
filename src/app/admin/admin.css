@@ -361,7 +361,12 @@
 }
 
 @media (hover: hover) {
-  .adm .tsws-control:not(.tsws-control--focused, :has(> :disabled)):hover {
+  .adm
+    .tsws-control:not(
+      .tsws-control--focused,
+      .tsws-control--error,
+      :has(> :disabled)
+    ):hover {
     box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink-3);
   }
 
