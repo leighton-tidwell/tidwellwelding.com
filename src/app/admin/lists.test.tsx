@@ -498,6 +498,29 @@ describe("the invoices", () => {
       },
     );
 
+    test.each([
+      { again: "with the keyboard", press: false, good: "2026-12-15" },
+      { again: "after a press in the box", press: true, good: "2026-12-10" },
+    ])(
+      "keep the day just typed when the next one in the box is refused, $again",
+      async ({ press, good }) => {
+        const user = open({ from: "2026-11-01" });
+        const chip = () =>
+          screen.getByRole("button", { name: /^Remove filter: Invoice date/ })
+            .textContent;
+        await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+        await user.click(screen.getByLabelText("To"));
+        type("To", "2026-12-15");
+        type("To", good);
+        const before = chip();
+        if (press) await user.click(screen.getByLabelText("To"));
+        type("To", "2026-11-03");
+        expect(chip()).not.toBe(before);
+        type("To", "2150-11-03");
+        expect(chip()).toBe(before);
+      },
+    );
+
     test("forget a refused day when the same range is picked again", async () => {
       const user = open();
       await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
