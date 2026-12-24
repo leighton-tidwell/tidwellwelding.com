@@ -98,6 +98,98 @@ test("a quote's line in the list gives its last day first, then the job", () => 
   expect(line("TSWS-Q-2")).not.toMatch(/null|No job/);
 });
 
+test("a quote with no last day says so, and one marked expired is under Expired", () => {
+  const undated = { ...DOC, validUntil: undefined };
+  h.data = {
+    "shopQuotes:list": [
+      { ...undated, _id: "q1", number: "TSWS-Q-1", status: "sent" },
+      { ...undated, _id: "q2", number: "TSWS-Q-2", status: "expired" },
+    ],
+  };
+  const list = (show: string) => (
+    <QuoteList
+      kind="quote"
+      token="t"
+      filters={{ status: [show] }}
+      onFilters={nothing}
+      canArchive
+      onOpen={nothing}
+    />
+  );
+  const { rerender } = render(list("sent"));
+  expect(screen.getByRole("link", { name: /TSWS-Q-1/ })).toHaveTextContent(
+    "No end date",
+  );
+  expect(screen.queryByRole("link", { name: /TSWS-Q-2/ })).toBeNull();
+  rerender(list("expired"));
+  expect(screen.getByRole("link", { name: /TSWS-Q-2/ })).toHaveTextContent(
+    "expired",
+  );
+  expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+});
+
+const quote = (over: object) => {
+  h.data = { "shopQuotes:get": { ...DOC, ...over } };
+  return (
+    <QuoteEditor
+      kind="quote"
+      token="t"
+      id={"d1" as Id<"shopQuotes">}
+      canArchive
+      onBack={nothing}
+      onOpenInvoice={nothing}
+      onOpenRequest={nothing}
+    />
+  );
+};
+
+test("a quote's last day can be cleared", async () => {
+  render(quote({}));
+  const box = screen.getByLabelText("Valid until");
+  fireEvent.change(box, { target: { value: "" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  expect(h.sent).toEqual([
+    [
+      "shopQuotes:update",
+      { token: "t", id: "d1", validUntil: null, were: { validUntil: DAY } },
+    ],
+  ]);
+});
+
+test("the Status box offers Expired only on a sent quote with no last day", () => {
+  const offered = (over: object) => {
+    cleanup();
+    render(quote(over));
+    const status = within(screen.getByLabelText("Status"));
+    return status.queryByRole("option", { name: "Expired" }) !== null;
+  };
+  const undated = { validUntil: undefined };
+  expect(offered({ ...undated, status: "sent" })).toBe(true);
+  expect(offered({ ...undated, status: "expired" })).toBe(true);
+  expect(screen.getByLabelText("Status")).toHaveValue("expired");
+  expect(offered({ ...undated, status: "draft" })).toBe(false);
+  expect(offered({ ...undated, status: "accepted" })).toBe(false);
+  // Long past its last day, so it reads as expired already.
+  const past = { issuedAt: 0, validUntil: DAY - 400 * 24 * 60 * 60 * 1000 };
+  expect(offered({ ...past, status: "sent" })).toBe(false);
+});
+
+test("Expired that was only picked goes, and says so, once the quote has a last day", () => {
+  const sent = { status: "sent", validUntil: undefined };
+  const { rerender } = render(quote(sent));
+  const status = screen.getByLabelText("Status");
+  fireEvent.change(status, { target: { value: "expired" } });
+  expect(hasUnsaved()).toBe(true);
+  rerender(quote({ ...sent, validUntil: DAY }));
+  expect(status).toHaveValue("sent");
+  expect(hasUnsaved()).toBe(false);
+  expect(
+    screen.getByText(/^The status was not updated/).closest("[role=status]"),
+  ).not.toBeNull();
+});
+
 test("an invoice's line in the list says which job it is for, or that it has none", () => {
   h.data = {
     "invoices:list": [

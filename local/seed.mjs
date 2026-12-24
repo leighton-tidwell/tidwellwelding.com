@@ -288,7 +288,12 @@ await inBatches(invoicesOldestFirst, async (inv) => {
     await mutation("invoices:update", { token, id, paymentsCents });
   }
   if (inv.status !== "draft") {
-    await mutation("invoices:setStatus", { token, id, status: inv.status });
+    await mutation("invoices:setStatus", {
+      token,
+      id,
+      status: inv.status,
+      reason: inv.status === "void" ? "Sent to the wrong company" : undefined,
+    });
   }
   if (inv.key) invoiceId[inv.key] = id;
 });
@@ -368,19 +373,19 @@ await inBatches(JOBS, async (job) => {
       token,
       id: quoteId,
       issuedAt,
-      // The proposals show a price that has no end date.
-      validUntil: quote.proposal ? undefined : issuedAt + 7 * DAY,
+      validUntil: quote.noEndDate || quote.proposal ? null : issuedAt + 7 * DAY,
       proposal: quote.proposal,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
     });
     if (quote.status !== "draft") {
-      await mutation("shopQuotes:setStatus", {
-        token,
-        id: quoteId,
-        status: quote.status,
-      });
+      // Only a sent quote can be marked expired.
+      const steps =
+        quote.status === "expired" ? ["sent", "expired"] : [quote.status];
+      for (const status of steps) {
+        await mutation("shopQuotes:setStatus", { token, id: quoteId, status });
+      }
       // Accepting a quote moves the job to Won; put back the status it is here
       // to show.
       await mutation("jobs:update", { token, id, status: job.status });
