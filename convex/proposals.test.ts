@@ -879,7 +879,7 @@ describe("a job or customer with billed milestones", () => {
     if (!job) throw new Error("no job");
     await expect(
       archiveAll(t, { token, root: { kind: "job", id: job._id } }),
-    ).rejects.toThrow("but is not on this job");
+    ).rejects.toThrow("has a payment on");
     const row = await t.run((ctx) => ctx.db.get(id));
     expect(row?.archivedAt).toBeUndefined();
   });
