@@ -26,14 +26,14 @@ export const invoiceStatusValidator = v.union(
   ...INVOICE_STATUSES.map((s) => v.literal(s)),
 );
 
-/** How far along each status is. The ways a quote ends are equally far, so
- * going from one to another undoes the first. */
+/** How far along each status is. The three ways a quote can end are equally
+ * far, so going from one to another undoes the first. */
 const RANK: Record<QuoteStatus | InvoiceStatus, number> = {
   draft: 0,
   sent: 1,
+  expired: 2,
   accepted: 2,
   declined: 2,
-  expired: 2,
   paid: 2,
   void: 3,
 };

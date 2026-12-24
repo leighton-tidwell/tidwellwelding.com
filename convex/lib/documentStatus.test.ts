@@ -76,6 +76,7 @@ describe("which status changes have to say why", () => {
       ["draft", "accepted"],
       ["sent", "accepted"],
       ["sent", "declined"],
+      ["sent", "expired"],
       ["sent", "paid"],
       ["sent", "sent"],
     ] as const) {
@@ -89,8 +90,10 @@ describe("which status changes have to say why", () => {
       ["accepted", "sent"],
       ["accepted", "declined"],
       ["declined", "accepted"],
+      ["expired", "draft"],
       ["expired", "sent"],
       ["expired", "accepted"],
+      ["expired", "declined"],
       ["paid", "sent"],
       ["draft", "void"],
       ["paid", "void"],

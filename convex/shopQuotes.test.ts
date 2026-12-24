@@ -175,7 +175,7 @@ describe("a shop quote", () => {
         token,
         id,
         status,
-        reason: "They want to think again",
+        reason: "They called back",
       });
     const saved = async () => (await get(t, token, id))?.status;
     const refused = "Only a sent quote with no Valid until date";

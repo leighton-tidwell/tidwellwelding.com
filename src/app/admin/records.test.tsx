@@ -1531,6 +1531,39 @@ test("a status going back asks why before anything is sent, and Cancel puts it b
   expect(screen.getByText("Status is now Draft.")).toHaveRole("status");
 });
 
+test("a quote is marked expired unasked, and taken back only with a reason", async () => {
+  const undated = { validUntil: undefined };
+  const { rerender } = render(quote({ ...undated, status: "sent" }));
+  render(<Questions />);
+  await pickStatus("expired");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const change = (over: object) => [
+    "shopQuotes:setStatus",
+    expect.objectContaining(over),
+  ];
+  expect(h.sent).toEqual([change({ status: "expired", was: "sent" })]);
+
+  rerender(quote({ ...undated, status: "expired" }));
+  for (const [to, label] of [
+    ["draft", "Draft"],
+    ["accepted", "Accepted"],
+    ["declined", "Declined"],
+    ["sent", "Sent"],
+  ] as const) {
+    await pickStatus(to);
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      `Why is this quote going from Expired to ${label}?`,
+    );
+    if (to !== "sent") {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    }
+  }
+  await sendReason("Update status", "They called back");
+  expect(h.sent.slice(1)).toEqual([
+    change({ status: "sent", was: "expired", reason: "They called back" }),
+  ]);
+});
+
 test("the save before a void is not sent twice when only the void is refused", async () => {
   render(invoice({}));
   render(<Questions />);

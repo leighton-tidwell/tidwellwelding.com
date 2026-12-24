@@ -832,6 +832,9 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
+    await expect(
+      page.getByText("Reason: A Valid until date was saved"),
+    ).toBeVisible();
 
     // The PO arrives with the customer's yes, and the bill takes it along.
     await page.getByLabel("Customer PO #").fill("PO-4471");
