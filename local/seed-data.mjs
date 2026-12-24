@@ -10,8 +10,9 @@
 //   requests    new with no estimate, high / medium / low confidence, every
 //               job field, a competitor's price, legacy photo names, saved as
 //               a customer, turned into a quote, a name already in the book
-//   quotes      draft, sent, expired, accepted, declined, made from a website
-//               request, turned into an invoice
+//   quotes      draft, sent, expired, accepted, declined, sent with no end
+//               date, one like that marked expired by hand, made from a
+//               website request, turned into an invoice
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
@@ -770,6 +771,19 @@ export const JOBS = [
         status: "sent",
         daysAgo: 25,
         lineItems: [hr(16, "Rebuild cradle arms on site", 11500)],
+      },
+      {
+        status: "sent",
+        daysAgo: 12,
+        noEndDate: true,
+        lineItems: [hr(8, "Weld cradle arms, tube supplied by customer")],
+      },
+      // With no date to expire by, somebody has marked it.
+      {
+        status: "expired",
+        daysAgo: 40,
+        noEndDate: true,
+        lineItems: [hr(14, "Cradle arms in steel instead of aluminum")],
       },
     ],
     status: "quoted",
