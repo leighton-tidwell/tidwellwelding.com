@@ -11,7 +11,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input } from "@/components/ds";
-import type { PutAway } from "../../../convex/lib/archive";
+import type { PutAway } from "../../../convex/lib/putAway";
 import { formatDay } from "./figures";
 import {
   type FilterSection,

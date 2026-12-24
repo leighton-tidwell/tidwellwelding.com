@@ -1303,7 +1303,22 @@
   }
 }
 
-/* What an archive takes with it, or what stands in its way. */
+/* A record's number, kept on one line. */
+.adm-number {
+  white-space: nowrap;
+}
+
+/* What stands in the way of an archive. */
+.adm-blocker,
+.adm-blocker > p {
+  margin: 0;
+}
+
+.adm-blocker + .adm-blocker {
+  margin-top: var(--adm-space-4);
+}
+
+/* What an archive takes with it. */
 .adm-goes {
   display: grid;
   gap: var(--adm-space-3);
@@ -1311,6 +1326,36 @@
   padding-left: var(--adm-space-5);
   list-style: disc;
   overflow-wrap: anywhere;
+}
+
+.adm-blocker > .adm-goes {
+  margin-top: var(--adm-space-3);
+}
+
+/* Room for a thumb. */
+@media (max-width: 639.98px) {
+  .adm-blocker a {
+    display: inline-block;
+    padding-block: var(--adm-space-3);
+  }
+
+  .adm-blocker > .adm-goes {
+    gap: 0;
+  }
+
+  /* A heading belongs to the list under it, not to the card before it. */
+  .adm-split__main > .adm-stack {
+    margin-top: var(--adm-space-3);
+  }
+
+  /* Side by side, or full width with the one that does it on top. */
+  .adm-split__side .admin-actions--flush {
+    flex-wrap: wrap-reverse;
+  }
+
+  .adm-split__side .admin-actions--flush > * {
+    flex: 1 1 auto;
+  }
 }
 
 /* Put out of the way, not away: what was typed in the panel stays. */

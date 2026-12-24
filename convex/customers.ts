@@ -7,7 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
-import { isLive, putAway, seesArchived } from "./lib/archive";
+import { isLive, seesArchived } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   changeOf,
@@ -24,6 +24,7 @@ import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
 import { owedOn } from "./lib/overview";
 import { quoteNoun } from "./lib/proposals";
+import { putAway } from "./lib/putAway";
 import { reasonValidator, refuseUnusedReason } from "./lib/reason";
 
 /**
@@ -212,7 +213,7 @@ export const list = query({
         name: customerName(customer),
         kind: customer.kind,
         status: customer.status ?? "active",
-        putAway: await putAway(ctx, "customer", customer),
+        putAway: await putAway(ctx, access, "customer", customer),
         primaryContactId: customer.primaryContactId ?? null,
         contactName: primary?.name ?? null,
         email: primary?.email ?? customer.email ?? null,

@@ -49,6 +49,7 @@ export function AdminShell({
   onSignOut,
   moved,
   screenKey,
+  news,
   children,
 }: {
   workspace: string;
@@ -64,6 +65,9 @@ export function AdminShell({
   /** Changes whenever the screen does, so a failed screen recovers on
    * navigation rather than staying stuck on its error. */
   screenKey: string;
+  /** Over every screen, and kept while they change: a screen reader reads out
+   * words that come into it, but not a region that arrives with its words. */
+  news?: ReactNode;
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -193,6 +197,7 @@ export function AdminShell({
           key={`title ${screenKey}`}
           name={sections.find(({ id }) => id === current)?.label}
         />
+        {news}
         <MovedContext value={moved}>
           <ScreenBoundary key={screenKey}>{children}</ScreenBoundary>
         </MovedContext>

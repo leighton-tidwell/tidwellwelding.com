@@ -1650,7 +1650,7 @@ function CorrectTime({
                     : jobs
                   ).map((j) => ({
                     value: j._id,
-                    label: `${j.number} · ${j.title}`,
+                    label: `${j.number} · ${j.title}${j.archived ? " (archived job)" : ""}`,
                   })),
                 ]
               : [{ value: workedOn, label: "Loading jobs…" }]

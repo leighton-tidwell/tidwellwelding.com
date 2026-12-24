@@ -307,18 +307,24 @@ export async function runningOnJob(
   return open?.kind === "job" && open.jobId === jobId ? open : null;
 }
 
+export type Running = {
+  user: Doc<"adminUsers">;
+  jobId: Id<"jobs">;
+  entryId: Id<"timeEntries">;
+};
+
 /** Everyone clocked in to one of these jobs now, and which. Looked up by
  * person, because a job can have years of entries and a person has one open. */
 export async function runningOnJobs(
   ctx: Ctx,
   jobIds: ReadonlySet<Id<"jobs">>,
-): Promise<{ user: Doc<"adminUsers">; jobId: Id<"jobs"> }[]> {
-  const running = [];
+): Promise<Running[]> {
+  const running: Running[] = [];
   for (const user of await ctx.db.query("adminUsers").collect()) {
     const shift = await openShiftOf(ctx, user._id);
     const open = shift ? await openEntryOf(ctx, shift._id) : null;
     if (open?.jobId && jobIds.has(open.jobId)) {
-      running.push({ user, jobId: open.jobId });
+      running.push({ user, jobId: open.jobId, entryId: open._id });
     }
   }
   return running;

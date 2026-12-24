@@ -477,7 +477,9 @@ export function CustomerDetail({
               : "No primary contact"
         }
       />
-      {/* An archived one's invoices went with it, so this would say $0. */}
+      {/* What went with an archived one is not counted, so this would say $0.
+          One archived before its records went with it may still have invoices;
+          its total is left off too. */}
       {page.invoices && billedCents !== null && !archived ? (
         <CustomerMoney
           customer={customer._id}
