@@ -1282,15 +1282,14 @@ test.describe("jobs", () => {
     // click this fast is what the double-click guard drops.
     await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
-    // Month and day but no year, then Enter. The browser's own bubble must not
+    // A month and no more, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
     const due = page.getByLabel("Due", { exact: true });
     await due.focus();
-    // The last digit is still held when Enter goes down, as in quick typing.
-    await page.keyboard.type("031");
-    await page.keyboard.down("4");
+    // The month's key is still held when Enter goes down, as in quick typing.
+    await page.keyboard.down("3");
     await page.keyboard.press("Enter");
-    await page.keyboard.up("4");
+    await page.keyboard.up("3");
     await expect(
       page.getByText("Enter a full date, like 03/14/2027."),
     ).toBeVisible();
