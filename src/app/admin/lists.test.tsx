@@ -478,6 +478,26 @@ describe("the invoices", () => {
       expect(screen.getByLabelText("From")).toHaveValue("2026-12-20");
     });
 
+    test.each([
+      { box: "From", half: "2026-11-10", typed: "1800-11-10" },
+      { box: "To", half: "2026-12-20", typed: "2150-12-20" },
+    ])(
+      "put the list back when $box ends up on $typed",
+      async ({ box, half, typed }) => {
+        const user = open({ from: "2026-11-01", to: "2026-12-15" });
+        const chip = () =>
+          screen.getByRole("button", { name: /^Remove filter: Invoice date/ })
+            .textContent;
+        await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+        const before = chip();
+        await user.click(screen.getByLabelText(box));
+        type(box, half);
+        expect(chip()).not.toBe(before);
+        type(box, typed);
+        expect(chip()).toBe(before);
+      },
+    );
+
     test("forget a refused day when the same range is picked again", async () => {
       const user = open();
       await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
