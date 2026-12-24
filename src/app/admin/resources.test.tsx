@@ -534,6 +534,7 @@ describe("adding", () => {
   });
 
   test("the end of an upload is said while the rest is saved", async () => {
+    videoFails();
     const { user, add } = await start();
     await fillVideo(user);
     h.hold = true;
@@ -542,6 +543,8 @@ describe("adding", () => {
       "role",
       "status",
     );
+    // Its save would else begin in a later test.
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
   });
 
   test("a cover still being read when the form is sent goes with it", async () => {
