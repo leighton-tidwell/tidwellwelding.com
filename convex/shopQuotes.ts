@@ -62,7 +62,7 @@ export const update = mutation({
     linesWere: v.optional(v.array(lineItemValidator)),
   },
   handler: async (ctx, { token, id, ...args }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const existing = await ctx.db.get(id);
     if (!existing) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, existing.jobId);
@@ -94,6 +94,15 @@ export const update = mutation({
     // From here on the date says whether it has expired.
     if (validUntil !== undefined && existing.status === "expired") {
       patch.status = "sent";
+      // Nobody is asked why: the date they saved is the reason.
+      await writeAudit(ctx, {
+        actorId: user._id,
+        action: "quote.status",
+        recordId: id,
+        before: existing.status,
+        after: patch.status,
+        reason: "A Valid until date was saved",
+      });
     }
     if (args.lineItems !== undefined) {
       patch.lineItems = linesToStore(
