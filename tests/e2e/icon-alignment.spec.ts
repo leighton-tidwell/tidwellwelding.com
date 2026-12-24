@@ -19,7 +19,7 @@ test("icons are vertically centred against their button label", async ({
   await page.getByLabel("Email").fill(creds.email);
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({
     timeout: 20_000,
   });
 

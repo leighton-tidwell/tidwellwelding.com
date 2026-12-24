@@ -322,7 +322,7 @@ await inBatches(PACKING_SLIPS, async (slip) => {
   }
 });
 
-// Jobs started by hand, one per status, with crews.
+// Jobs started by hand, at least one per status, with crews.
 const idOf = (email) => (email === owner.email ? null : staffIds[email]);
 const jobByTitle = {};
 await inBatches(JOBS, async (job) => {
@@ -549,6 +549,15 @@ await mutation("timeClock:recordShift", {
   entries: asEntries(weekAgo(1), 3, [["job", "07:00", "12:00"]]).map((e) => ({
     ...e,
     jobId: stairJob,
+  })),
+});
+await mutation("timeClock:recordShift", {
+  userId: staffIds["helper@tidwellwelding.test"],
+  clockInLocation: SHOP,
+  clockOutLocation: SHOP,
+  entries: asEntries(weekAgo(1), 4, [["job", "07:00", "11:00"]]).map((e) => ({
+    ...e,
+    jobId: jobByTitle["Trailer gate hinges"],
   })),
 });
 // On a break that began 30 minutes ago.

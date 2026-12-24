@@ -13,19 +13,21 @@
 //   quotes      draft, sent, expired, accepted, declined, made from a website
 //               request, turned into an invoice
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               overdue), paid, overpaid (credit), void; discount, no tax,
-//               every unit, taxable mix, notes, customer PO, two on one day,
-//               raised from a quote, billed from a packing slip, on a job and
-//               not on one, six months of paid history
+//               overdue by days, weeks and months), paid, overpaid (credit),
+//               void; discount, no tax, every unit, taxable mix, notes,
+//               customer PO, two on one day, raised from a quote, billed from
+//               a packing slip, on a job and not on one, six months of paid
+//               history
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
 //   people      one account per role (local/owner.mjs), an invite still
 //               waiting on its link, a deactivated account, a granted and a
 //               denied permission override, one of them expiring
-//   jobs        every status; with and without a manager, crew, past crew,
-//               a contact pinned or changed, and dates; one with an invoice
-//               and a slip; a crew the manager only partly leads; something
-//               on the job list of every role account
+//   jobs        every status, two of them in progress; with and without a
+//               manager, crew, past crew, a contact pinned or changed, and
+//               dates; one with an invoice and a slip; a crew the manager
+//               only partly leads; something on the job list of every role
+//               account
 //   archived    a job, quote, invoice, packing slip and request, beside the
 //               archived customer
 //   resources   links shared by role, by name and with nobody
@@ -246,6 +248,14 @@ export const INVOICES = [
       part(2, "ea", "Clamp ear, cut and drilled", 4200),
       part(1, "lot", "Mileage, Fort Worth", 7500),
     ],
+  },
+  // Late by more than two months, the oldest band on the Overview.
+  {
+    customer: "brazos",
+    daysAgo: 100,
+    dueInDays: 30,
+    status: "sent",
+    lineItems: [hr(4, "Cattle guard, reset two rails")],
   },
   // A discount and no sales tax (a tax-exempt school district).
   {
@@ -745,7 +755,7 @@ export const PEOPLE = {
     },
   ],
 };
-// Jobs started by hand, one per status. `crew` is on the job now; `pastCrew`
+// Jobs started by hand, at least one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
 // the job, one per state between them; `invoice: true` bills an accepted one.
@@ -838,6 +848,13 @@ export const JOBS = [
     // Pinned to Wade for this job while the company's primary is the foreman.
     pinFirstContact: true,
     slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
+  },
+  // Under way with fewer hours on it, so the Overview has two to compare.
+  {
+    customer: "patel",
+    title: "Trailer gate hinges",
+    status: "in_progress",
+    crew: ["helper@tidwellwelding.test"],
   },
   {
     customer: "school",

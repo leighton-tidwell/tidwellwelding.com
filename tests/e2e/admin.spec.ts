@@ -56,7 +56,7 @@ async function signIn(page: Page) {
       ["tsws_admin_session", cachedSessionToken] as const,
     );
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({
       timeout: 20_000,
     });
     return;
@@ -66,7 +66,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({
     timeout: 20_000,
   });
   cachedSessionToken = await page.evaluate(() =>
@@ -135,11 +135,13 @@ async function pickCustomer(page: Page, name: string) {
     .selectOption({ label: name });
 }
 
-/** Set the open invoice to paid and wait until it is stored. */
-async function markPaid(page: Page) {
-  await page.getByLabel("Status", { exact: true }).selectOption("paid");
+/** Set the status of the open invoice and wait until it is stored. */
+async function markAs(page: Page, status: "Sent" | "Paid") {
+  await page
+    .getByLabel("Status", { exact: true })
+    .selectOption({ label: status });
   await page.getByRole("button", { name: "Update status" }).click();
-  await expect(page.getByText("Status is now Paid.")).toBeVisible({
+  await expect(page.getByText(`Status is now ${status}.`)).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -199,7 +201,7 @@ test.describe("access control", () => {
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
     // Nothing from the console may render behind the gate.
-    await expect(page.getByRole("heading", { name: "Invoices" })).toHaveCount(
+    await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(
       0,
     );
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
@@ -220,7 +222,7 @@ test.describe("access control", () => {
     await expect(formAlert(page)).toContainText(
       /incorrect|did not match|too many/i,
     );
-    await expect(page.getByRole("heading", { name: "Invoices" })).toHaveCount(
+    await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(
       0,
     );
   });
@@ -237,7 +239,7 @@ test.describe("access control", () => {
     await expect(formAlert(page)).toContainText(
       /incorrect|did not match|too many/i,
     );
-    await expect(page.getByRole("heading", { name: "Invoices" })).toHaveCount(
+    await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(
       0,
     );
   });
@@ -326,7 +328,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name, { Phone: "(972) 555-0142" });
 
     // Start an invoice for them. No job and no quote is fine.
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
@@ -377,7 +379,7 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
@@ -429,14 +431,14 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
     });
     const paidNumber = await page.locator("h1.admin-title").textContent();
-    await markPaid(page);
+    await markAs(page, "Paid");
 
     await page.getByRole("link", { name: "All invoices" }).click();
     await pickCustomer(page, name);
@@ -498,7 +500,7 @@ test.describe("invoicing, end to end", () => {
       Address: "1200 Test Road, Granbury TX 76048",
     });
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -556,7 +558,7 @@ test.describe("invoicing, end to end", () => {
     await expect(button).toBeEnabled({ timeout: 30_000 });
   });
 
-  test("a customer's invoices and billed total appear on their page", async ({
+  test("a sent invoice counts on its customer's page and on the overview", async ({
     page,
   }) => {
     await signIn(page);
@@ -565,7 +567,7 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
@@ -576,12 +578,30 @@ test.describe("invoicing, end to end", () => {
     await saveChanges(page);
     await expect(page.getByText("$1,082.50").first()).toBeVisible();
 
-    // The customer page rolls it up.
+    await markAs(page, "Sent");
+
+    // The customer page rolls it up, and its figure opens their invoices.
     await page.getByRole("link", { name: "Customers" }).click();
     await page.getByRole("link", { name: new RegExp(name) }).click();
-    await expect(page.getByText("$1,082.50 billed")).toBeVisible({
-      timeout: 15_000,
-    });
+    const owes = page
+      .getByRole("link", { name: "$1,082.50 1 invoice", exact: true })
+      .first();
+    await owes.click({ timeout: 15_000 });
+    await expect(page.getByText(/^1 of \d+ invoices$/)).toBeVisible();
+
+    // A part of an overview chart opens the list it counted. Other tests add
+    // invoices at the same time, so the count is read and followed until the
+    // two agree.
+    await expect(async () => {
+      await page.getByRole("link", { name: "Overview" }).click();
+      const part = page.getByRole("link", { name: /^Not due yet/ });
+      const count = /(\d+) invoices?/.exec((await part.textContent()) ?? "");
+      expect(count).not.toBeNull();
+      await part.click();
+      await expect(
+        page.getByText(new RegExp(`^${count![1]} of \\d+ invoices$`)),
+      ).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
   });
 
   test("status is the owner's to set by hand", async ({ page }) => {
@@ -591,11 +611,11 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
-    await markPaid(page);
+    await markAs(page, "Paid");
     await page.getByRole("link", { name: "All invoices" }).click();
     await expect(page.getByText("paid").first()).toBeVisible({
       timeout: 15_000,
@@ -666,7 +686,7 @@ test.describe("packing slips", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByLabel("Customer PO #").fill("PO-5521");
@@ -705,7 +725,7 @@ test.describe("packing slips", () => {
     const name = uniqueName("SlipForHr");
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByRole("button", { name: "Make packing slip" }).click();
@@ -768,7 +788,7 @@ test.describe("jobs", () => {
   test("a job goes from quote to invoice to packing slip", async ({ page }) => {
     await signIn(page);
     const company = uniqueName("Carvell");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, company, "Dock rail");
     await expect(page.getByText(/^TSWS-J-\d{6}/).first()).toBeVisible();
 
@@ -844,7 +864,7 @@ test.describe("jobs", () => {
   }) => {
     await signIn(page);
     const company = uniqueName("Billing");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, company, "Stair rail");
 
     await page.getByRole("link", { name: "Customers" }).click();
@@ -860,7 +880,7 @@ test.describe("jobs", () => {
       0,
     );
 
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await page
       .getByRole("link", { name: new RegExp(`Stair rail.*${company}`) })
       .click();
@@ -930,16 +950,16 @@ test.describe("jobs", () => {
     // The section already open is not a new screen, so Back gains no step.
     const steps = () => page.evaluate(() => window.history.length);
     const before = await steps();
-    await page.getByRole("link", { name: "Invoices", exact: true }).click();
+    await page.getByRole("link", { name: "Overview", exact: true }).click();
     expect(await steps()).toBe(before);
 
-    await page.getByRole("link", { name: "Quotes", exact: true }).click();
+    await page.getByRole("navigation").getByText("Quotes").click();
     const heading = page.locator("h1.admin-title");
     await expect(heading).toHaveText("Quotes");
     await page.reload();
     await expect(heading).toHaveText("Quotes", { timeout: 20_000 });
 
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     // Two spaces: a tab name closes them up, and must not be set again forever.
     await startCompanyJob(page, uniqueName("Refresh"), "Gate  hinge");
     await page.getByRole("button", { name: "New quote" }).click();
@@ -1023,7 +1043,7 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Backtrack"), "Gate latch");
     // Two clicks in the same instant, before React can disable the button.
     await page
@@ -1066,7 +1086,7 @@ test.describe("jobs", () => {
     await signIn(page);
     const heading = page.locator("h1.admin-title");
 
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await page.getByLabel("Job title").fill("Trailer hitch");
     await page.getByRole("link", { name: "Customers" }).click();
     await keepEditing(page);
@@ -1080,7 +1100,7 @@ test.describe("jobs", () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
     await page.getByLabel("Company name").fill("Half a company");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await keepEditing(page);
     await expect(heading).toHaveText("Customers");
   });
@@ -1091,7 +1111,7 @@ test.describe("jobs", () => {
     await signIn(page);
     const heading = page.locator("h1.admin-title");
     const company = uniqueName("Contacts");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, company, "Gate latch");
     await page.getByRole("link", { name: "Customers" }).click();
     await page.getByRole("link", { name: new RegExp(company) }).click();
@@ -1100,20 +1120,20 @@ test.describe("jobs", () => {
       .getByRole("form", { name: "Add a contact" })
       .getByLabel("Contact name");
     await name.fill("Priya Shah");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await keepEditing(page);
     await expect(name).toHaveValue("Priya Shah");
 
     await page.getByRole("button", { name: "Add contact" }).click();
     await expect(name).toHaveValue("");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await expect(heading).toHaveText("Jobs");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("a packing slip refuses a quantity below zero", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Slip"), "Bollards");
     await page.getByRole("button", { name: "New packing slip" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-/, {
@@ -1136,7 +1156,7 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await page.getByLabel("Job title").fill("Handrail");
     await page
       .getByLabel("Company or individual?")
@@ -1573,7 +1593,17 @@ test.describe("accessibility", () => {
     page,
   }) => {
     await signIn(page);
+    await expect(
+      page.getByRole("heading", { name: "What is owed" }),
+    ).toBeVisible({ timeout: 15_000 });
 
+    const overviewResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(overviewResults.violations).toEqual([]);
+
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
+    await expect(page.getByLabel("Search invoices")).toBeVisible();
     const listResults = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
@@ -1583,7 +1613,7 @@ test.describe("accessibility", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
 
-    await page.getByRole("link", { name: "Invoices" }).click();
+    await page.getByRole("link", { name: "Invoices", exact: true }).click();
     await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
@@ -1616,7 +1646,7 @@ test.describe("signing out", () => {
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Invoices" })).toHaveCount(
+    await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(
       0,
     );
 
