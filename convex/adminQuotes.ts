@@ -356,10 +356,13 @@ export const createCustomerFromQuote = mutation({
     if (name === "") throw new Error("That request has no name to save");
 
     if (createAnyway !== true) {
-      const existing = await ctx.db
+      const named = await ctx.db
         .query("customers")
         .withIndex("by_name", (q) => q.eq("name", name))
-        .first();
+        .collect();
+      // An archived one can't be linked to until it is restored.
+      const existing =
+        named.find((customer) => customer.status !== "archived") ?? named[0];
       if (existing) {
         return {
           outcome: "nameTaken" as const,
