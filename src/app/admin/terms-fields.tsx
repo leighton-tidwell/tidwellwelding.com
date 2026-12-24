@@ -82,7 +82,8 @@ export function termsPatch(
   };
 }
 
-/** The boxes for the terms of a proposal, or for what new ones start with. */
+/** The boxes for the terms of a proposal, or for what new ones start with. Put
+ * them in an `adm-stack`. */
 export function TermsFields({
   form,
   error,
@@ -97,7 +98,7 @@ export function TermsFields({
 }) {
   const closed = useContext(ReadOnlyFields);
   return (
-    <div className="admin-fields">
+    <>
       {closed ? null : (
         <Checkbox
           label={OWN_TERMS}
@@ -125,7 +126,6 @@ export function TermsFields({
             key={box}
             label={heading}
             multiline
-            rows={3}
             maxLength={TERMS_MAX.box}
             value={form[box]}
             onChange={(typed) => onChange(box, printableNote(typed))}
@@ -133,7 +133,7 @@ export function TermsFields({
           />
         ))
       )}
-    </div>
+    </>
   );
 }
 

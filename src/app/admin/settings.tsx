@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import { MILESTONE_MAX } from "../../../convex/proposalMath";
 import { SaveNews } from "./clashes";
 import { useDateGate } from "./date-field";
-import { LoadingState } from "./shell";
+import { LoadingState, PageHeader } from "./shell";
 import {
   formProblem,
   OWN_BOX_ID,
@@ -25,8 +25,16 @@ import { useClearedOnceSaved, useWork } from "./use-work";
 /** What the shop sets once for all of its paperwork. */
 export default function ShopSettings({ token }: { token: string }) {
   const defaults = useQuery(api.settings.getProposalDefaults, { token });
-  if (defaults === undefined) return <LoadingState rows={5} />;
-  return <ProposalDefaults token={token} defaults={defaults} />;
+  return (
+    <>
+      <PageHeader title="Settings" />
+      {defaults === undefined ? (
+        <LoadingState rows={5} />
+      ) : (
+        <ProposalDefaults token={token} defaults={defaults} />
+      )}
+    </>
+  );
 }
 
 const DAYS_ID = "default-days-to-pay";
@@ -127,7 +135,7 @@ function ProposalDefaults({
         onChange={(days) => change("daysToPay", days)}
         describedBy={describedBy("daysToPay")}
       />
-      <h3 className="adm-subhead">Terms</h3>
+      <h3 className="admin-card__title">Terms</h3>
       <p className="admin-note">An empty box does not print.</p>
       <TermsFields
         form={terms}
@@ -142,7 +150,7 @@ function ProposalDefaults({
         stored={stored}
         names={{ ...TERMS_NAMES, daysToPay: "Days to pay" }}
       />
-      <div className="admin-actions admin-actions--stack">
+      <div className="admin-actions admin-actions--flush">
         <Button type="submit" ariaBusy={busy}>
           {busy ? "Saving…" : "Save settings"}
         </Button>

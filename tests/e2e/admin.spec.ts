@@ -1247,6 +1247,9 @@ test.describe("jobs", () => {
   }) => {
     await signIn(page);
     await page.getByRole("link", { name: "Settings" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeFocused();
     const late = page.getByLabel("Late payment");
     const first = `Work stops when a bill is late ${uniqueName("A")}.`;
     await late.fill(first, { timeout: 15_000 });
