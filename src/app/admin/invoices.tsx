@@ -8,13 +8,19 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  daysLate,
   type InvoiceStatus,
   invoiceStanding,
 } from "../../../convex/lib/documentStatus";
 import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import {
@@ -23,7 +29,6 @@ import {
   EmptyState,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   Stamp,
   StatStrip,
@@ -45,6 +50,8 @@ const isBilled = (status: InvoiceStatus) =>
 
 type InvoiceRow = FunctionReturnType<typeof api.invoices.list>[number] & {
   standing: string;
+  /** Whole days past its due date, while it is overdue. */
+  late?: number;
 };
 
 const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
@@ -54,16 +61,15 @@ const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
     invoice.jobTitle,
     invoice.customerPo,
   ]),
-  // An overdue one has been sent too.
-  statuses: [...new Set([invoice.status, invoice.standing])],
-  customer: { value: invoice.customerId, label: invoice.customerName },
+  status: invoice.standing,
+  customer: invoice.customerId,
+  name: invoice.customerName,
   day: dayOf(invoice.issuedAt),
   // Without a due date it is due on receipt.
   due: isSettled(invoice.status) ? null : (invoice.dueAt ?? invoice.issuedAt),
+  late: invoice.late,
   cents: invoice.totals.totalCents,
   archived: invoice.archived,
-  // Never money owed, so it shows only when asked for.
-  setAside: invoice.status === "void",
 });
 
 /** The figures over the invoice list. "Outstanding" is what has been sent
@@ -135,98 +141,41 @@ export function InvoiceList({
   );
   const rows = useMemo(
     () =>
-      (invoices ?? []).map((invoice) => ({
-        ...invoice,
-        standing: invoiceStanding(invoice, now),
-      })),
+      invoices?.map((invoice): InvoiceRow => {
+        const standing = invoiceStanding(invoice, now);
+        return {
+          ...invoice,
+          standing,
+          late:
+            standing === "overdue" && invoice.dueAt !== undefined
+              ? daysLate(invoice.dueAt, now)
+              : undefined,
+        };
+      }),
     [invoices, now],
   );
-  const live = rows.filter(
+  const live = rows?.filter(
     (invoice) => !invoice.archived && invoice.status !== "void",
   );
 
   return (
-    <>
-      <PageHeader
-        title="Invoices"
-        meta={
-          invoices === undefined || invoices.length === 0
-            ? "Every bill the shop sends."
-            : countOf(live.length, "invoice")
-        }
-      />
-
-      {invoices !== undefined && invoices.length > 0 ? (
-        <StatStrip stats={invoiceStats(live, now)} />
-      ) : null}
-
-      <div className="adm-split adm-split--list">
-        <div className="adm-split__main">
-          {invoices === undefined ? (
-            <LoadingState />
-          ) : invoices.length === 0 ? (
-            <EmptyState title="No invoices yet">
-              Make one from an accepted quote, or start a blank one here for a
-              customer.
-            </EmptyState>
-          ) : (
-            <FilteredList
-              list="invoices"
-              rows={rows}
-              facts={invoiceFacts}
-              {...filtering}
-            >
-              {(shown) => (
-                <div className="admin-list admin-list--invoices">
-                  <div className="admin-list__head" aria-hidden="true">
-                    <span>Invoice</span>
-                    <span>Customer</span>
-                    <span className="admin-list__num">Total</span>
-                    <span>Status</span>
-                  </div>
-                  {shown.map((invoice) => (
-                    <ScreenLink
-                      key={invoice._id}
-                      to={{ name: "invoice", id: invoice._id }}
-                      className={
-                        invoice.status === "void"
-                          ? "admin-row admin-row--void"
-                          : "admin-row"
-                      }
-                      onOpen={() => onOpen(invoice._id)}
-                    >
-                      <span className="admin-row__id">{invoice.number}</span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {invoice.customerName}
-                        </span>
-                        <span className="admin-row__meta">
-                          <Dotted
-                            parts={[
-                              invoice.dueAt === undefined
-                                ? "Due on receipt"
-                                : `Due ${formatDay(invoice.dueAt)}`,
-                              invoice.jobTitle ?? "No job",
-                            ]}
-                          />
-                        </span>
-                      </span>
-                      <span className="admin-row__amount">
-                        <Money cents={invoice.totals.totalCents} />
-                      </span>
-                      <StatusMark
-                        status={
-                          invoice.archived ? "archived" : invoice.standing
-                        }
-                      />
-                    </ScreenLink>
-                  ))}
-                </div>
-              )}
-            </FilteredList>
-          )}
-        </div>
-
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={invoiceFacts}
+      meta={invoices?.length === 0 ? "Every bill the shop sends." : undefined}
+      stats={
+        live && invoices?.length ? (
+          <StatStrip stats={invoiceStats(live, now)} />
+        ) : null
+      }
+      empty={
+        <EmptyState title="No invoices yet">
+          Make one from an accepted quote, or start a blank one here for a
+          customer.
+        </EmptyState>
+      }
+      side={
         <section
           className="admin-card adm-split__side"
           aria-labelledby="new-invoice"
@@ -284,8 +233,57 @@ export function InvoiceList({
             </div>
           )}
         </section>
-      </div>
-    </>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--invoices admin-list--bills">
+          <div className="admin-list__head" aria-hidden="true">
+            <span>Invoice</span>
+            <span>Customer</span>
+            <span className="admin-list__num">Total</span>
+            <span>Status</span>
+          </div>
+          {shown.map((invoice) => (
+            <ScreenLink
+              key={invoice._id}
+              to={{ name: "invoice", id: invoice._id }}
+              className={
+                invoice.status === "void"
+                  ? "admin-row admin-row--void"
+                  : "admin-row"
+              }
+              onOpen={() => onOpen(invoice._id)}
+            >
+              <span className="admin-row__id">{invoice.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{invoice.customerName}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      invoice.dueAt === undefined
+                        ? "Due on receipt"
+                        : `Due ${formatDay(invoice.dueAt)}${
+                            invoice.late === undefined
+                              ? ""
+                              : `, ${countOf(invoice.late, "day")} late`
+                          }`,
+                      invoice.jobTitle ?? "No job",
+                    ]}
+                  />
+                </span>
+                <ArchivedOn at={invoice.archivedAt} />
+              </span>
+              <span className="admin-row__amount">
+                <Money cents={invoice.totals.totalCents} />
+              </span>
+              <RowMarks archived={invoice.archived}>
+                <StatusMark status={invoice.standing} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
+        </div>
+      )}
+    </FilteredList>
   );
 }
 

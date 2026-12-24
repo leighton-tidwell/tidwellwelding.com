@@ -20,7 +20,7 @@ import {
   requireText,
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
-import { amountsFor } from "./lib/financials";
+import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
 import { quoteNoun } from "./lib/proposals";
 import {
@@ -125,6 +125,35 @@ async function moneyFor(
   };
 }
 
+/**
+ * What each customer has been billed and not yet paid, and the earliest day any
+ * of it is due. Null for a caller without financials.read. Whether it is late
+ * is for the console to say: that changes at midnight with nothing written.
+ */
+async function owedByCustomer(ctx: QueryCtx, access: Access) {
+  if (!access.permissions.has("financials.read")) return null;
+  const owed = new Map<
+    Id<"customers">,
+    { cents: number; firstDueAt: number | null }
+  >();
+  // One pass over them, not a lookup for each customer.
+  const sent = await ctx.db
+    .query("invoices")
+    .withIndex("by_status", (q) => q.eq("status", "sent"))
+    .collect();
+  for (const invoice of sent.filter(isLive)) {
+    const cents = totalsFor(invoice).balanceCents;
+    if (cents <= 0) continue;
+    const so = owed.get(invoice.customerId);
+    const due = [so?.firstDueAt, invoice.dueAt].filter((day) => day != null);
+    owed.set(invoice.customerId, {
+      cents: (so?.cents ?? 0) + cents,
+      firstDueAt: due.length > 0 ? Math.min(...due) : null,
+    });
+  }
+  return owed;
+}
+
 /** Jobs and packing slips, for a caller who may open any of them. */
 async function workFor(
   ctx: QueryCtx,
@@ -170,6 +199,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const access = await requireAccess(ctx, args.token, "businesses.read");
     const withArchived = seesArchived(access, "customer");
+    const owed = await owedByCustomer(ctx, access);
     const rows = [];
     for (const customer of await ctx.db.query("customers").collect()) {
       if (customer.status === "archived" && !withArchived) continue;
@@ -186,6 +216,8 @@ export const list = query({
         email: primary?.email ?? customer.email ?? null,
         phone: primary?.phone ?? customer.phone ?? null,
         address: customer.address ?? null,
+        owed:
+          owed && (owed.get(customer._id) ?? { cents: 0, firstDueAt: null }),
       });
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));

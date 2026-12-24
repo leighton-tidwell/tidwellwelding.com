@@ -43,7 +43,12 @@ import {
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
 import { formatDay, formatValidUntil } from "./figures";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
@@ -51,12 +56,10 @@ import { monogram } from "./monogram";
 import { ReasonInput, reasonProblem } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
-  countOf,
   Email,
   EmptyState,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
@@ -97,8 +100,8 @@ const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
     job.siteAddress,
     ...job.crew,
   ]),
-  statuses: [job.status],
-  customer: { value: job.customerId, label: job.customerName },
+  status: job.status,
+  customer: job.customerId,
   day: job.dueAt === null ? undefined : dayOf(job.dueAt),
   due: job.dueAt,
   name: job.customerName,
@@ -121,83 +124,72 @@ export function JobList({
   const live = (jobs ?? []).filter((job) => !job.archived);
   const count = (...statuses: JobStatus[]) =>
     live.filter((job) => statuses.includes(job.status)).length;
-  const list =
-    jobs === undefined ? (
-      <LoadingState />
-    ) : jobs.length === 0 ? (
-      <EmptyState title="No jobs yet">
-        {canCreate
-          ? "Start one with the form, or save a quote request to a customer."
-          : "Jobs this account is put on show up here."}
-      </EmptyState>
-    ) : (
-      <FilteredList list="jobs" rows={jobs} facts={jobFacts} {...filtering}>
-        {(shown) => (
-          <div className="admin-list admin-list--jobs">
-            {shown.map((job) => (
-              <ScreenLink
-                key={job._id}
-                to={{ name: "job", id: job._id }}
-                className="admin-row"
-                onOpen={() => onOpen(job._id)}
-              >
-                <span className="admin-row__id">{job.number}</span>
-                <span className="admin-row__main">
-                  <span className="admin-row__title">{job.title}</span>
-                  <span className="admin-row__meta">
-                    {job.customerName}
-                    {job.crew.length > 0
-                      ? ` · ${job.crew.join(", ")}`
-                      : " · No crew"}
-                  </span>
-                </span>
-                {job.archived ? (
-                  <StatusMark status="archived" />
-                ) : (
-                  <JobStatusMark status={job.status} />
-                )}
-              </ScreenLink>
-            ))}
-          </div>
-        )}
-      </FilteredList>
-    );
 
   return (
-    <>
-      <PageHeader
-        title="Jobs"
-        meta={
-          jobs === undefined || jobs.length === 0
-            ? canCreate
-              ? "Every job the shop is on."
-              : "The jobs this account can see."
-            : countOf(live.length, "job")
-        }
-      />
-      {jobs !== undefined && jobs.length > 0 ? (
-        <StatStrip
-          stats={[
-            {
-              label: "Won or under way",
-              value: count("won", "in_progress"),
-            },
-            {
-              label: "Leads and quoted",
-              value: count("lead", "quoted"),
-            },
-          ]}
-        />
-      ) : null}
-      {canCreate ? (
-        <div className="adm-split adm-split--list">
-          <div className="adm-split__main">{list}</div>
-          <NewJob token={token} onCreated={onOpen} />
+    <FilteredList
+      {...filtering}
+      rows={jobs}
+      facts={jobFacts}
+      meta={
+        jobs?.length === 0
+          ? canCreate
+            ? "Every job the shop is on."
+            : "The jobs this account can see."
+          : undefined
+      }
+      stats={
+        jobs?.length ? (
+          <StatStrip
+            stats={[
+              {
+                label: "Won or under way",
+                value: count("won", "in_progress"),
+              },
+              {
+                label: "Leads and quoted",
+                value: count("lead", "quoted"),
+              },
+            ]}
+          />
+        ) : null
+      }
+      side={canCreate ? <NewJob token={token} onCreated={onOpen} /> : null}
+      empty={
+        <EmptyState title="No jobs yet">
+          {canCreate
+            ? "Start one with the form, or save a quote request to a customer."
+            : "Jobs this account is put on show up here."}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--jobs">
+          {shown.map((job) => (
+            <ScreenLink
+              key={job._id}
+              to={{ name: "job", id: job._id }}
+              className="admin-row"
+              onOpen={() => onOpen(job._id)}
+            >
+              <span className="admin-row__id">{job.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{job.title}</span>
+                <span className="admin-row__meta">
+                  {job.customerName}
+                  {job.crew.length > 0
+                    ? ` · ${job.crew.join(", ")}`
+                    : " · No crew"}
+                </span>
+                <ArchivedOn at={job.archivedAt} />
+              </span>
+              <RowMarks archived={job.archived}>
+                <JobStatusMark status={job.status} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
         </div>
-      ) : (
-        list
       )}
-    </>
+    </FilteredList>
   );
 }
 

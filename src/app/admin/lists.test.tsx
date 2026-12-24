@@ -8,12 +8,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { type ReactElement, useState } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CustomerList } from "./customers";
 import type { FilterProps } from "./filter-bar";
 import { InvoiceList } from "./invoices";
 import { JobList } from "./jobs";
-import type { Filters } from "./list-filters";
+import { configOf, type Filters, type ListName } from "./list-filters";
 import { PackingSlipList } from "./packing-slips";
 import { RequestList } from "./quote-requests";
 import { QuoteList } from "./shop-quotes";
@@ -45,28 +45,35 @@ const ROW = {
   files: [],
   totals: { totalCents: 50_000, balanceCents: 50_000, paidCents: 0 },
   crew: [],
+  owed: null,
 };
 
 type Shown = FilterProps & { onOpen: () => void; token: string };
 
 /** A list with its filters kept the way the console keeps them. */
 function Kept({
+  name,
   list,
   start = {},
-  canArchive = true,
+  may = true,
 }: {
+  name: ListName;
   list: (props: Shown) => ReactElement;
   start?: Filters;
-  canArchive?: boolean;
+  may?: boolean;
 }) {
   const [filters, onFilters] = useState(start);
-  return list({
-    token: "t",
-    onOpen: () => {},
-    filters,
-    onFilters,
-    canArchive,
-  });
+  return (
+    <div className="adm">
+      {list({
+        token: "t",
+        onOpen: () => {},
+        filters,
+        onFilters,
+        config: configOf(name, () => may),
+      })}
+    </div>
+  );
 }
 
 const row = (name: string) =>
@@ -74,7 +81,7 @@ const row = (name: string) =>
 /** The count over the list, which a screen reader hears change. */
 const count = () => screen.getByRole("status").textContent;
 
-describe.each<[string, string, (p: Shown) => ReactElement, object]>([
+describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
   [
     "jobs",
     "jobs:list",
@@ -82,7 +89,7 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
     { status: "lead" },
   ],
   [
-    "quote requests",
+    "requests",
     "adminQuotes:list",
     (p) => <RequestList {...p} />,
     { status: "new" },
@@ -105,15 +112,15 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
     (p) => <InvoiceList {...p} />,
     { status: "sent" },
   ],
-  ["packing slips", "packingSlips:list", (p) => <PackingSlipList {...p} />, {}],
+  ["slips", "packingSlips:list", (p) => <PackingSlipList {...p} />, {}],
   [
     "customers",
     "customers:list",
     (p) => <CustomerList {...p} canAdd={false} />,
     { status: "active" },
   ],
-])("the list of %s", (_, query, list, fields) => {
-  const open = (start: Filters = {}, put = ["PUT-AWAY"], canArchive = true) => {
+])("the list of %s", (name, query, list, fields) => {
+  const open = (start: Filters = {}, put = ["PUT-AWAY"], may = true) => {
     const one = (name: string, archived: boolean) => ({
       ...ROW,
       ...fields,
@@ -131,7 +138,7 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
       one("OTHER", false),
       ...put.map((name) => one(name, true)),
     ];
-    render(<Kept list={list} start={start} canArchive={canArchive} />);
+    render(<Kept name={name} list={list} start={start} may={may} />);
   };
 
   test("leaves an archived one out, and out of the count", () => {
@@ -151,32 +158,43 @@ describe.each<[string, string, (p: Shown) => ReactElement, object]>([
 
   test("the switch shows the archived ones alone, says so, and leads back", () => {
     open();
-    fireEvent.click(screen.getByLabelText("Archived only"));
+    const archived = () => screen.getByRole("switch", { name: "Archived 1" });
+    fireEvent.click(archived());
+    expect(archived()).toBeChecked();
     expect(row("PUT-AWAY")).toBeTruthy();
     expect(row("KEPT")).toBeNull();
     expect(count()).toMatch(/^1 archived /);
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Back to .* in use$/ }),
-    );
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent(/^Archived /);
+    fireEvent.click(screen.getByRole("button", { name: /^Back to / }));
     expect(row("KEPT")).toBeTruthy();
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
   test("the switch is not there for someone who may not archive these", () => {
-    open({}, [], false);
-    expect(screen.queryByLabelText("Archived only")).toBeNull();
+    open({ archived: true }, [], false);
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(row("KEPT")).toBeTruthy();
   });
 
   test("one that is left empty says why, and has the way out", () => {
     open({ q: "nothing like it" }, []);
-    expect(screen.getByText(/nothing like it/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Clear search/ }));
+    const empty = screen.getByText("Nothing for “nothing like it”.");
+    fireEvent.click(
+      within(empty.parentElement as HTMLElement).getByRole("button", {
+        name: "Clear all",
+      }),
+    );
     expect(row("KEPT")).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText("Archived only"));
-    expect(screen.getByText("Nothing archived")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Show the/ }));
-    expect(row("KEPT")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Archived 0" }));
+    expect(screen.getByText(/^No archived /)).toBeTruthy();
+  });
+
+  test("a search that only an archived one answers says so", () => {
+    open({ q: "put-away" });
+    fireEvent.click(screen.getByRole("button", { name: "1 archived matches" }));
+    expect(row("PUT-AWAY")).toBeTruthy();
   });
 });
 
@@ -203,29 +221,41 @@ describe("the invoices", () => {
       }),
       invoice("VOIDED", { status: "void" }),
     ];
-    render(<Kept list={(props) => <InvoiceList {...props} />} start={start} />);
+    render(
+      <Kept
+        name="invoices"
+        list={(props) => <InvoiceList {...props} />}
+        start={start}
+      />,
+    );
     return userEvent.setup();
   };
 
-  test("a void one shows only when asked for", async () => {
+  const menu = (name: RegExp) => screen.getByRole("button", { name });
+
+  test("a void one shows only when asked for, and the list says it is there", async () => {
     const user = open();
     expect(row("VOIDED")).toBeNull();
-    expect(count()).toBe("2 invoices");
-    await user.click(screen.getByRole("button", { name: /^Status/ }));
-    await user.click(screen.getByLabelText("Void 1"));
+    expect(count()).toBe("2 invoices, $500.00 billed · 1 void not shown");
+    await user.click(
+      screen.getByRole("button", { name: "Show void invoices" }),
+    );
     expect(row("VOIDED")).toBeTruthy();
     expect(row("LATE")).toBeNull();
+    expect(count()).toBe("1 of 3 invoices");
+    expect(menu(/^Status: Void$/)).toBeTruthy();
   });
 
   test("statuses add up, and each can be taken off again", async () => {
     const user = open();
-    const button = screen.getByRole("button", { name: /^Status/ });
+    const button = menu(/^Status/);
     await user.click(button);
     await user.click(screen.getByLabelText("Overdue 1"));
     expect(row("DRAFT-1")).toBeNull();
     await user.click(screen.getByLabelText("Draft 1"));
     expect(row("DRAFT-1")).toBeTruthy();
     expect(row("LATE")).toBeTruthy();
+    expect(button).toHaveTextContent("Status: 2 picked");
 
     await user.keyboard("{Escape}");
     expect(button).toHaveFocus();
@@ -235,7 +265,20 @@ describe("the invoices", () => {
       screen.getByRole("button", { name: "Remove filter: Overdue" }),
     );
     expect(row("LATE")).toBeNull();
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Remove filter: Draft" }),
+    ).toHaveFocus();
+  });
+
+  test("overdue ones can be narrowed by how late they are", async () => {
+    const user = open();
+    await user.click(menu(/^Status/));
+    expect(screen.queryByLabelText("1 to 30 days")).toBeNull();
+    await user.click(screen.getByLabelText("Overdue 1"));
+    await user.click(screen.getByLabelText("1 to 30 days"));
+    expect(row("LATE")).toBeNull();
+    await user.click(screen.getByLabelText("61 days or more"));
+    expect(row("LATE")).toBeTruthy();
   });
 
   test("a customer, a date and an order can be picked together", async () => {
@@ -244,21 +287,28 @@ describe("the invoices", () => {
       screen
         .getAllByRole("link")
         .map((link) => /LATE|DRAFT-1/.exec(link.textContent ?? "")?.[0]);
-    await user.selectOptions(screen.getByLabelText("Sort"), "Oldest first");
+    await user.click(menu(/^Sort/));
+    await user.click(screen.getByLabelText("Oldest first"));
     expect(numbers()).toEqual(["DRAFT-1", "LATE"]);
 
-    const bar = within(screen.getByLabelText("Find invoices"));
-    await user.selectOptions(bar.getByLabelText("Customer"), "Sample Yard");
+    await user.click(menu(/^Customer/));
+    await user.click(screen.getByLabelText("Sample Yard 1"));
     expect(numbers()).toEqual(["DRAFT-1"]);
 
-    await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+    await user.click(menu(/^Invoice date/));
+    await user.click(screen.getByLabelText("Pick dates"));
     fireEvent.change(screen.getByLabelText("From"), {
       target: { value: "2027-01-01" },
     });
     expect(row("DRAFT-1")).toBeNull();
-    expect(screen.getByText(/^You are looking for/)).toHaveTextContent(
-      "Sample Yard, Invoice date from Jan 1, 2027",
+    expect(
+      screen.getByText("These filters hide everything."),
+    ).toBeInTheDocument();
+    // The order is no filter, so it is kept.
+    await user.click(
+      screen.getAllByRole("button", { name: "Clear all" })[0] as HTMLElement,
     );
+    expect(numbers()).toEqual(["DRAFT-1", "LATE"]);
   });
 
   test("a date that can't be used changes nothing", async () => {
@@ -270,7 +320,7 @@ describe("the invoices", () => {
     expect(row("LATE")).toBeTruthy();
     expect(
       screen.getByRole("button", {
-        name: "Remove filter: Invoice date up to Jan 31, 2027",
+        name: "Remove filter: Invoice date: up to Jan 31, 2027",
       }),
     ).toBeTruthy();
   });
@@ -285,7 +335,7 @@ test("a request status that no request has is dropped, once they are loaded", ()
       token="t"
       filters={{ status: [status] }}
       onFilters={onFilters}
-      canArchive
+      config={configOf("requests")}
       onOpen={() => {}}
     />
   );
@@ -299,4 +349,95 @@ test("a request status that no request has is dropped, once they are loaded", ()
   rerender(list("new"));
   expect(row("KEPT")).toBeNull();
   expect(onFilters).not.toHaveBeenCalled();
+});
+
+describe("the customers", () => {
+  const open = (may: boolean) => {
+    const one = (name: string, owed: object) => ({
+      ...ROW,
+      _id: name,
+      name,
+      status: "active",
+      // The server sends none to someone who may not see money.
+      owed: may ? owed : null,
+    });
+    h.query = "customers:list";
+    h.rows = [
+      one("CLEAR", { cents: 0, firstDueAt: null }),
+      one("SMALL", { cents: 1_000, firstDueAt: DAY + 1000 * DAY_MS }),
+      one("LARGE", { cents: 90_000, firstDueAt: DAY - 1000 * DAY_MS }),
+    ];
+    render(
+      <Kept
+        name="customers"
+        list={(p) => <CustomerList {...p} canAdd={false} />}
+        may={may}
+      />,
+    );
+  };
+
+  test("can be picked by what they owe", async () => {
+    const user = userEvent.setup();
+    open(true);
+    await user.click(screen.getByRole("button", { name: /^Balance/ }));
+    await user.click(screen.getByLabelText("Owes but not late 1"));
+    expect(row("SMALL")).toHaveTextContent("Owes $10.00");
+    expect(row("LARGE")).toBeNull();
+  });
+
+  test("show no money to someone who may not see it", () => {
+    open(false);
+    expect(row("LARGE")).not.toHaveTextContent(/owe|\$/i);
+    expect(screen.queryByRole("button", { name: /^Balance|^Sort/ })).toBeNull();
+  });
+});
+
+describe("on a phone", () => {
+  // jsdom has no modal dialogs and no widths.
+  const { showModal, close } = HTMLDialogElement.prototype;
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new Event("close"));
+    };
+    vi.stubGlobal("matchMedia", () => new EventTarget());
+  });
+  afterEach(() => {
+    Object.assign(HTMLDialogElement.prototype, { showModal, close });
+    vi.unstubAllGlobals();
+  });
+
+  test("one sheet holds every filter, open where something is picked", async () => {
+    const user = userEvent.setup();
+    h.query = "jobs:list";
+    h.rows = ["lead", "won"].map((status) => ({
+      ...ROW,
+      _id: status,
+      number: status.toUpperCase(),
+      title: "Gate",
+      status,
+      archived: false,
+    }));
+    render(
+      <Kept
+        name="jobs"
+        list={(p) => <JobList {...p} permissions={[]} />}
+        start={{ status: ["won"] }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filters 1 on" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Filter jobs" }));
+    const section = (name: RegExp) => sheet.getByRole("button", { name });
+    expect(section(/^Status: Won/)).toHaveAttribute("aria-expanded", "true");
+    expect(section(/^Customer/)).toHaveAttribute("aria-expanded", "false");
+    expect(section(/^Due date/)).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(section(/^Clear all/));
+    await user.click(section(/^Show 2 jobs/));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(row("LEAD")).toBeTruthy();
+  });
 });

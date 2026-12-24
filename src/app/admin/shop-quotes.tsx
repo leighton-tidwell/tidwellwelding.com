@@ -15,17 +15,20 @@ import {
 import type { Schedule } from "../../../convex/proposalMath";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { useMilestones } from "./milestones";
 import {
-  countOf,
   Dotted,
   EmptyState,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
@@ -50,8 +53,9 @@ const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
     quote.jobTitle,
     quote.customerPo,
   ]),
-  statuses: [quote.standing],
-  customer: { value: quote.customerId, label: quote.customerName },
+  status: quote.standing,
+  customer: quote.customerId,
+  name: quote.customerName,
   day: dayOf(quote.issuedAt),
   due: quote.validUntil,
   cents: quote.totals.balanceCents,
@@ -101,13 +105,13 @@ export function QuoteList({
 
   const rows = useMemo(
     () =>
-      (quotes ?? []).map((quote) => ({
+      quotes?.map((quote) => ({
         ...quote,
         standing: quoteStanding(quote, now),
       })),
     [quotes, now],
   );
-  const live = rows.filter((row) => !row.archived);
+  const live = (rows ?? []).filter((row) => !row.archived);
   const standing = (as: string) => live.filter((row) => row.standing === as);
   const count = (as: string) => standing(as).length;
   const waiting = standing("sent").reduce(
@@ -116,29 +120,13 @@ export function QuoteList({
   );
 
   return (
-    <>
-      <PageHeader
-        title={`${title}s`}
-        meta={rows.length === 0 ? about : countOf(live.length, kind)}
-      />
-
-      {quotes === undefined ? (
-        <LoadingState />
-      ) : rows.length === 0 ? (
-        <EmptyState title={`No ${list} yet`}>
-          {when}{" "}
-          {onOpenJobs ? (
-            <ScreenLink
-              className="admin-linkish"
-              to={{ name: "jobs" }}
-              onOpen={onOpenJobs}
-            >
-              Go to jobs
-            </ScreenLink>
-          ) : null}
-        </EmptyState>
-      ) : (
-        <>
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={quoteFacts}
+      meta={quotes?.length === 0 ? about : undefined}
+      stats={
+        quotes?.length ? (
           <StatStrip
             stats={[
               { label: "Waiting on them", value: <Money cents={waiting} /> },
@@ -151,56 +139,60 @@ export function QuoteList({
               { label: "Accepted", value: count("accepted"), tone: "ok" },
             ]}
           />
-          <FilteredList
-            list={list}
-            rows={rows}
-            facts={quoteFacts}
-            {...filtering}
-          >
-            {(shown) => (
-              <div className="admin-list admin-list--invoices">
-                <div className="admin-list__head" aria-hidden="true">
-                  <span>{title}</span>
-                  <span>Customer</span>
-                  <span className="admin-list__num">Total</span>
-                  <span>Status</span>
-                </div>
-                {shown.map((quote) => (
-                  <ScreenLink
-                    key={quote._id}
-                    to={{ name: kind, id: quote._id }}
-                    className="admin-row"
-                    onOpen={() => onOpen(quote._id)}
-                  >
-                    <span className="admin-row__id">{quote.number}</span>
-                    <span className="admin-row__main">
-                      <span className="admin-row__title">
-                        {quote.customerName}
-                      </span>
-                      <span className="admin-row__meta">
-                        {/* The date first: a phone cuts off the end. */}
-                        <Dotted
-                          parts={[
-                            formatValidUntil(quote.validUntil),
-                            quote.jobTitle,
-                          ]}
-                        />
-                      </span>
-                    </span>
-                    <span className="admin-row__amount">
-                      <Money cents={quote.totals.balanceCents} />
-                    </span>
-                    <StatusMark
-                      status={quote.archived ? "archived" : quote.standing}
-                    />
-                  </ScreenLink>
-                ))}
-              </div>
-            )}
-          </FilteredList>
-        </>
+        ) : null
+      }
+      empty={
+        <EmptyState title={`No ${list} yet`}>
+          {when}{" "}
+          {onOpenJobs ? (
+            <ScreenLink
+              className="admin-linkish"
+              to={{ name: "jobs" }}
+              onOpen={onOpenJobs}
+            >
+              Go to jobs
+            </ScreenLink>
+          ) : null}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--invoices">
+          <div className="admin-list__head" aria-hidden="true">
+            <span>{title}</span>
+            <span>Customer</span>
+            <span className="admin-list__num">Total</span>
+            <span>Status</span>
+          </div>
+          {shown.map((quote) => (
+            <ScreenLink
+              key={quote._id}
+              to={{ name: kind, id: quote._id }}
+              className="admin-row"
+              onOpen={() => onOpen(quote._id)}
+            >
+              <span className="admin-row__id">{quote.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{quote.customerName}</span>
+                <span className="admin-row__meta">
+                  {/* The date first: a phone cuts off the end. */}
+                  <Dotted
+                    parts={[formatValidUntil(quote.validUntil), quote.jobTitle]}
+                  />
+                </span>
+                <ArchivedOn at={quote.archivedAt} />
+              </span>
+              <span className="admin-row__amount">
+                <Money cents={quote.totals.balanceCents} />
+              </span>
+              <RowMarks archived={quote.archived}>
+                <StatusMark status={quote.standing} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
+        </div>
       )}
-    </>
+    </FilteredList>
   );
 }
 

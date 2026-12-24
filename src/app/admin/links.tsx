@@ -14,7 +14,9 @@ import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
 import {
+  configOf,
   type Filters,
+  LATENESS,
   LISTS,
   type ListName,
   SORTS,
@@ -39,7 +41,7 @@ export type View =
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
-  | { name: "resources"; q?: string }
+  | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
   | { name: "newResource" }
   | { name: "editResource"; id: Id<"resources"> };
@@ -86,11 +88,9 @@ const RECORDS: ReadonlySet<string> = new Set([
 export const isList = (view: View): view is View & { name: ListName } =>
   view.name in LISTS && !("id" in view && view.id);
 
-/** What a list is searched and filtered by. Resources has the search alone. */
-export function filtersOf(view: View): Filters {
-  if (view.name === "resources") return view.q ? { q: view.q } : {};
-  return isList(view) ? tidy(view.name, view) : {};
-}
+/** What a list is searched and filtered by. */
+export const filtersOf = (view: View): Filters =>
+  isList(view) ? tidy(configOf(view.name), view) : {};
 
 /** A week as the date of its first day. Any day in it finds the same week. */
 const parseAsWeek = createParser({
@@ -101,19 +101,30 @@ const parseAsWeek = createParser({
   serialize: toDateInputValue,
 });
 
-const params = {
-  screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
-  id: parseAsString,
-  week: parseAsWeek,
-  // The filters of a list, which `tidy` checks: what one list allows, another
-  // does not. Resources has the search alone.
+/** The filters of a list, which `tidy` checks: what one list allows, another
+ * does not. Links to filtered lists are kept and sent around, so a name or a
+ * value here stays what it is. */
+const picks = parseAsArrayOf(parseAsString);
+const filterParams = {
   q: parseAsString,
-  status: parseAsArrayOf(parseAsString),
-  customer: parseAsString,
+  status: picks,
+  late: parseAsStringLiteral(LATENESS.map(({ value }) => value)),
+  customer: picks,
+  role: picks,
+  topic: picks,
+  type: picks,
   from: parseAsString,
   to: parseAsString,
   sort: parseAsStringLiteral(SORTS),
   archived: parseAsBoolean,
+} satisfies Record<keyof Filters, unknown>;
+const FILTER_KEYS = Object.keys(filterParams) as (keyof Filters)[];
+
+const params = {
+  screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
+  id: parseAsString,
+  week: parseAsWeek,
+  ...filterParams,
   /** One status or "archived", in links from before there was more to pick.
    * Read, and never written. */
   show: parseAsString,
@@ -136,7 +147,6 @@ export function viewIn(search: string): View | null {
     name: screen,
     ...(id && opensOne ? { id } : {}),
     ...(week !== null && screen === "time" ? { week } : {}),
-    ...(asked.q && screen === "resources" ? { q: asked.q } : {}),
   } as View;
   if (!isList(view)) return view;
   const old: Filters =
@@ -145,16 +155,10 @@ export function viewIn(search: string): View | null {
       : show === "archived"
         ? { archived: true }
         : { status: [show] };
-  const filters: Filters = {
-    q: asked.q ?? undefined,
-    status: asked.status ?? undefined,
-    customer: asked.customer ?? undefined,
-    from: asked.from ?? undefined,
-    to: asked.to ?? undefined,
-    sort: asked.sort ?? undefined,
-    archived: asked.archived || undefined,
-  };
-  return { ...view, ...tidy(view.name, { ...filters, ...old }) };
+  const filters = Object.fromEntries(
+    Object.entries(asked).filter(([, value]) => value !== null),
+  ) as Filters;
+  return { ...view, ...tidy(configOf(view.name), { ...filters, ...old }) };
 }
 
 /** The address of a screen. It keeps what else is in the address now, such as
@@ -165,13 +169,9 @@ export function hrefOf(view: View): string {
     screen: view.name,
     id: "id" in view ? (view.id ?? null) : null,
     week: "week" in view ? (view.week ?? null) : null,
-    q: filters.q ?? null,
-    status: filters.status ?? null,
-    customer: filters.customer ?? null,
-    from: filters.from ?? null,
-    to: filters.to ?? null,
-    sort: filters.sort ?? null,
-    archived: filters.archived ?? null,
+    ...Object.fromEntries(
+      FILTER_KEYS.map((key) => [key, filters[key] ?? null]),
+    ),
     show: null,
   });
 }

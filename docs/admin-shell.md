@@ -34,19 +34,25 @@ The structure:
   gives its last day ("No end date" without one) and an invoice its due date,
   then the job, because a phone cuts off the end.
 - **Finding things in a list** (`filter-bar.tsx`, `list-filters.ts`). Every
-  list of records has the same bar over it: a search, then status, customer, a
-  date range, a sort and "Archived only", each only where that list has it.
-  `LISTS` says what each one has and which date counts: a job's due date, the
-  quote or invoice date, a slip's ship date, the day a request came in. The
-  search ignores case and accents and wants every word typed. "Archived only"
-  swaps the list for the archived records, under a notice that says so; the
-  same search and filters work on them. Counts by a status say how many picking
-  it would show. What hides rows is listed under the bar, each with a way to
-  take it off, and an empty list says what emptied it. On a phone all but the
-  search is behind a "Filters" button. The figures over a list are always the
-  live totals, whatever is picked. The rows are all in the browser, so nothing is
-  asked of the server. Time has no bar: it shows one person's week, and has its
-  own way through the weeks and people.
+  list is a `FilteredList`: heading, figures, a search, then filters on the left
+  and sort and "Archived" on the right, and the rows that are left. `LISTS`
+  holds what each list can be searched, filtered and sorted by, and which date
+  counts. Another list is one more entry there, a name in `links.tsx` and a
+  `Facts` function that says what a row holds. A choice with `needs` (what a
+  customer owes) is left out for someone without that permission, and the
+  archived switch for someone who may not archive those records. The search
+  ignores case and accents and wants every word typed. Each choice says how many
+  picking it would show. The line under the bar counts what shows and, for
+  quotes, proposals and invoices, adds it up without drafts and void ones. Void invoices
+  stay out until Void is picked, and that line says how many there are. An
+  overdue invoice counts under Overdue and not under Sent, and can be narrowed by how
+  many days late it is. "Archived" swaps the list for the archived records, under
+  a notice, with the same search and filters and without the figures and the
+  form for a new one. On a phone all but the search is in a sheet behind
+  "Filters". The figures over a list are always the live totals, whatever is
+  picked. The rows are all in the browser, so nothing is asked of the server.
+  Time has no bar: it shows one person's week, and has its own way through the
+  weeks and people.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
@@ -77,9 +83,11 @@ The structure:
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `week` is the Monday of a week on Time, and the rest is what a list
-  is filtered by: `q`, `status` (several, with commas), `customer`, `from`,
-  `to`, `sort` and `archived`. For example,
-  `/admin?screen=invoices&status=overdue&from=2027-01-01`. Links from before
+  is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
+  which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
+  the status `overdue`); `from` and `to` as dates; `sort`; and `archived=true`. For
+  example, `/admin?screen=invoices&status=overdue&late=31-60`. People keep these
+  links, so the names and values must stay. Links from before
   have a `show` in place of these, which `viewIn` still understands. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the

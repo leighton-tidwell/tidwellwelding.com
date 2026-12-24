@@ -11,13 +11,13 @@ import {
   RESOURCE_KIND_LABELS,
   RESOURCE_TOPICS,
 } from "../../../convex/lib/resources";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { cannotFocus } from "./focus";
-import { ScreenLink } from "./links";
-import { matcher, textOf } from "./list-filters";
+import { ScreenLink, type View } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import { useResourceFiles } from "./resource-files";
 import { ResourceForm } from "./resource-form";
 import {
-  countOf,
   Dotted,
   EmptyState,
   ErrorState,
@@ -30,9 +30,6 @@ import { useWork } from "./use-work";
 type Row = FunctionReturnType<typeof api.resources.list>["rows"][number];
 type Resource = NonNullable<FunctionReturnType<typeof api.resources.get>>;
 type Files = ReturnType<typeof useResourceFiles>;
-
-/** Fewer than this are found faster by looking. */
-const SEARCH_FROM = 6;
 
 const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
@@ -50,92 +47,56 @@ function sharedShort({ roles, people }: NonNullable<Row["sharedWith"]>) {
 
 /* ----------------------------------------------------------------- list --- */
 
+const resourceFacts = (row: Row): Omit<Facts, "row"> => ({
+  text: textOf([row.name, row.description, row.topic]),
+  topic: row.topic,
+  type: row.kind,
+});
+
 export function ResourceList({
   token,
-  search,
-  onSearch,
   onOpen,
   onAdd,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  search: string;
-  onSearch: (search: string) => void;
   onOpen: (id: Id<"resources">) => void;
   onAdd: () => void;
 }) {
   const page = useQuery(api.resources.list, { token });
   const files = useResourceFiles(token);
-  // A search in the address needs its box, however few there are.
-  const [cameSearching] = useState(search !== "");
-  const rows = page?.rows ?? [];
-  const matches = matcher(search);
-  const found = rows.filter((row) =>
-    matches(textOf([row.name, row.description, row.topic])),
-  );
-  const topics = RESOURCE_TOPICS.flatMap((topic) => {
-    const inTopic = found.filter((row) => row.topic === topic);
-    return inTopic.length > 0 ? [{ topic, rows: inTopic }] : [];
-  });
-
   return (
-    <>
-      <PageHeader
-        title="Resources"
-        meta="How do I do X, Y or Z? Start here."
-        aside={
-          page?.canManage ? (
-            <Button onClick={onAdd} harmless>
-              <Icon name="plus" /> Add resource
-            </Button>
-          ) : null
-        }
-      />
-      {page === undefined ? (
-        <LoadingState />
-      ) : rows.length === 0 ? (
-        page.canManage ? (
+    <FilteredList
+      {...filtering}
+      rows={page?.rows}
+      facts={resourceFacts}
+      meta="How do I do X, Y or Z? Start here."
+      aside={
+        page?.canManage ? (
+          <Button onClick={onAdd} harmless>
+            <Icon name="plus" /> Add resource
+          </Button>
+        ) : null
+      }
+      empty={
+        page?.canManage ? (
           <EmptyState title="No resources yet">
             Add a video, a PDF or a link, and choose who can see it.
           </EmptyState>
         ) : (
           <EmptyState title="Nothing here right now" />
         )
-      ) : (
+      }
+    >
+      {(shown) => (
         <div className="adm-stack">
-          {rows.length >= SEARCH_FROM || cameSearching ? (
-            <Input
-              id="resource-search"
-              label="What do you need to do?"
-              adornment={<Icon name="search" size={16} />}
-              value={search}
-              onChange={onSearch}
-            />
-          ) : null}
-          <span className="admin-sr-only" role="status">
-            {search.trim() ? `${countOf(found.length, "resource")} found` : ""}
-          </span>
-          {found.length === 0 ? (
-            <EmptyState title={`Nothing matches “${search.trim()}”`}>
-              <p>Try another word.</p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  onSearch("");
-                  document.getElementById("resource-search")?.focus();
-                }}
-              >
-                Clear search
-              </Button>
-            </EmptyState>
-          ) : null}
-          {topics.map(({ topic, rows: inTopic }) => (
+          {byTopic(shown).map(({ topic, rows }) => (
             <section className="adm-stack adm-resource-topic" key={topic}>
-              {rows.length > 1 ? (
+              {page && page.rows.length > 1 ? (
                 <h2 className="adm-subhead">{topic}</h2>
               ) : null}
               <ul className="admin-list adm-resource-list">
-                {inTopic.map((row) => (
+                {rows.map((row) => (
                   <li key={row.id}>
                     <ScreenLink
                       to={{ name: "resource", id: row.id }}
@@ -174,9 +135,15 @@ export function ResourceList({
           ))}
         </div>
       )}
-    </>
+    </FilteredList>
   );
 }
+
+const byTopic = (rows: Row[]) =>
+  RESOURCE_TOPICS.map((topic) => ({
+    topic,
+    rows: rows.filter((row) => row.topic === topic),
+  })).filter(({ rows }) => rows.length > 0);
 
 const KIND_ICONS = {
   video: "play",
@@ -214,19 +181,19 @@ function Cover({ row, files }: { row: Row; files: Files }) {
 
 /* ----------------------------------------------------------------- page --- */
 
-/** The way back to the list, as they had searched it. */
-type Leave = { search: string; onBack: () => void };
+/** The way back to the list, as they had left it. */
+type Leave = { list: View; onBack: () => void };
 
-const backTo = ({ search, onBack }: Leave) => ({
+const backTo = ({ list, onBack }: Leave) => ({
   label: "Resources",
-  to: { name: "resources" as const, q: search || undefined },
+  to: list,
   onOpen: onBack,
 });
 
 export function ResourcePage({
   token,
   id,
-  search,
+  list,
   onBack,
   onEdit,
   onDeleted,
@@ -246,13 +213,13 @@ export function ResourcePage({
 
   if (resource === undefined) return <LoadingState rows={4} />;
   if (!page)
-    return <RecordGone noun="resource" back={backTo({ search, onBack })} />;
+    return <RecordGone noun="resource" back={backTo({ list, onBack })} />;
 
   return (
     <>
       <PageHeader
         title={page.name}
-        back={backTo({ search, onBack })}
+        back={backTo({ list, onBack })}
         aside={
           page.manage ? (
             <Button
@@ -611,14 +578,14 @@ function DeleteDialog({
 
 export function NewResource({
   token,
-  search,
+  list,
   onBack,
   onSaved,
 }: Leave & { token: string; onSaved: (id: Id<"resources">) => void }) {
   const people = useQuery(api.resources.people, { token });
   return (
     <>
-      <PageHeader title="Add resource" back={backTo({ search, onBack })} />
+      <PageHeader title="Add resource" back={backTo({ list, onBack })} />
       {people ? (
         <ResourceForm
           token={token}
@@ -636,7 +603,7 @@ export function NewResource({
 export function EditResource({
   token,
   id,
-  search,
+  list,
   onBack,
   onOpen,
 }: Leave & {
@@ -650,7 +617,7 @@ export function EditResource({
     return <LoadingState rows={4} />;
   }
   if (!resource?.manage) {
-    return <RecordGone noun="resource" back={backTo({ search, onBack })} />;
+    return <RecordGone noun="resource" back={backTo({ list, onBack })} />;
   }
   return (
     <>

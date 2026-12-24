@@ -15,6 +15,7 @@ import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
+import { configOf } from "./list-filters";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
@@ -88,7 +89,7 @@ test("a quote's line in the list gives its last day first, then the job", () => 
       token="t"
       filters={{}}
       onFilters={nothing}
-      canArchive
+      config={configOf("quotes")}
       onOpen={nothing}
     />,
   );
@@ -112,7 +113,7 @@ test("a quote with no last day says so, and one marked expired is under Expired"
       token="t"
       filters={{ status: [show] }}
       onFilters={nothing}
-      canArchive
+      config={configOf("quotes")}
       onOpen={nothing}
     />
   );
@@ -203,7 +204,7 @@ test("an invoice's line in the list says which job it is for, or that it has non
       token="t"
       filters={{}}
       onFilters={nothing}
-      canArchive
+      config={configOf("invoices")}
       onOpen={nothing}
     />,
   );
@@ -230,7 +231,7 @@ test("an invoice's line in the list says what it came to, also once it is paid",
       token="t"
       filters={{}}
       onFilters={nothing}
-      canArchive
+      config={configOf("invoices")}
       onOpen={nothing}
     />,
   );
@@ -488,6 +489,7 @@ test("a customer's phone reads as printed in the list", () => {
         contactName: "Jo Reyes",
         phone: "8175550142",
         status: "active",
+        owed: null,
       },
     ],
   };
@@ -497,7 +499,7 @@ test("a customer's phone reads as printed in the list", () => {
       canAdd={false}
       filters={{}}
       onFilters={nothing}
-      canArchive
+      config={configOf("customers")}
       onOpen={nothing}
     />,
   );
@@ -1056,7 +1058,7 @@ test("the invoices don't ask for a first customer while the customers are still 
         token="t"
         filters={{}}
         onFilters={nothing}
-        canArchive
+        config={configOf("invoices")}
         onOpen={nothing}
       />
     );
