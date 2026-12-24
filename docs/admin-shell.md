@@ -31,7 +31,7 @@ The structure:
   a plain list under topic headings instead. All but Customers, Packing slips
   and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
-  gives its last day and an invoice its due date, then the job, because a phone
+  gives its last day ("No end date" without one) and an invoice its due date, then the job, because a phone
   cuts off the end. A filter that matches nothing says so and offers the way
   back to the whole list (`Filtered`).
 - **Record screens.** A title block of particulars: who it is for, dates,
@@ -251,8 +251,9 @@ The structure:
   jobs and packing slips a date is checked only when it changes, so a
   record saved before these rules can still be saved; the time clock and
   permission overrides check on every save. The one exception is a quote's
-  valid-until date, which the server checks on every save. An invoice's due date and
-  a quote's valid-until date cannot be left empty. The server accepts a hire
+  valid-until date, which the server checks on every save. An invoice's due date
+  cannot be left empty. A quote's valid-until date can, for a price with no last
+  day; the Status box offers Expired only on such a quote, once it is sent. The server accepts a hire
   date back to 1950; no form sends one yet.
 
 ## Pieces

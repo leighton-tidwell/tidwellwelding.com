@@ -44,7 +44,7 @@ export type InvoicePdfInput = {
   number: string;
   issuedAt: number;
   dueAt?: number;
-  /** Printed on a quote only, in place of the due date. */
+  /** Printed on a quote only, in place of the due date. N/A without one. */
   validUntil?: number;
   customerPo?: string;
   job?: { number: string; title: string };
@@ -169,8 +169,12 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
       : ([["CUSTOMER PO #", input.customerPo ?? ""]] as Array<
           [string, string]
         >)),
-    // Blank when unset, like the other cells.
-    [dateLabel, dateValue === undefined ? "" : formatDate(dateValue)],
+    // Blank when unset, like the other cells. On a quote that would read as
+    // forgotten, and the customer has to know that the price has no last day.
+    [
+      dateLabel,
+      dateValue !== undefined ? formatDate(dateValue) : isQuote ? "N/A" : "",
+    ],
   ];
 
   // Zeros print as $0.00, never -$0.00 — the paper form lists these rows even
