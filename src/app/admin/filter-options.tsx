@@ -261,10 +261,13 @@ function Dates({
     const days = { ...typed, [end]: day };
     setTyped(days);
     setLast(end);
-    const usable = (one: End) =>
-      dayProblem(days[one]) === null ? days[one] || undefined : filters[one];
-    const range = { from: usable("from"), to: usable("to") };
     // A day is typed a digit at a time, so the "2" of "20" was used already.
+    // One that is refused goes back to what was there before the first digit.
+    const usable = (one: End) =>
+      dayProblem(days[one]) === null
+        ? days[one] || undefined
+        : entered.current[one];
+    const range = { from: usable("from"), to: usable("to") };
     const next = isBackwards(range) ? entered.current : range;
     setWas(next);
     onChange({ ...filters, past: undefined, ...next });
