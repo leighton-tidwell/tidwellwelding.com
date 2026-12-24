@@ -48,5 +48,5 @@ preview 54 ms 500 records
 restore 212 ms
 
 # 501
-made 501 in 13481 ms
-preview 44 ms There are more than 500 records on this customer, which is too many for one go. Archive its jobs first, then the rest with the customer.
+made 501 in 8389 ms
+preview 20 ms There are more than 500 records on this customer, which is too many for one go. Archive some of its jobs and paperwork first. What you archive that way does not come back with the customer: restore it by itself too.
