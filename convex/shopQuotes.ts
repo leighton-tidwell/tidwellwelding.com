@@ -94,7 +94,7 @@ export const update = mutation({
     if (validUntil !== undefined && existing.status === "expired") {
       if (args.was !== undefined && args.was !== "expired") {
         throw new ConvexError(
-          "Not saved. Someone else has just set this quote to Expired. Saving it with a date makes it Sent again. If that is right, save again.",
+          "Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.",
         );
       }
       patch.status = "sent";

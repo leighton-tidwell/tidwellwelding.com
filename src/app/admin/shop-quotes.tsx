@@ -300,7 +300,11 @@ export function QuoteEditor({
           were: { ...were, validUntil: dateWas },
           was: quote.status,
         });
-        return quote.status === "expired" && date
+        // A date that has passed leaves it reading as expired.
+        return quote.status === "expired" &&
+          date &&
+          quoteStanding({ status: "sent", validUntil: date }, Date.now()) ===
+            "sent"
           ? { text: "Saved. This quote is Sent again.", about: "sent" }
           : null;
       }}

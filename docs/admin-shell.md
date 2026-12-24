@@ -248,7 +248,7 @@ The structure:
   date" under it (`empty`), and "Remove end date" empties it, since a phone's
   picker may have no way to (`remove`). The Status box offers Expired only on a
   quote with no last day, once it is sent. Saving a date on an expired one makes
-  it Sent again, and the page says so. The server accepts a hire
+  it Sent again, and the page says so unless that date has passed. The server accepts a hire
   date back to 1950; no form sends one yet.
 
 ## Pieces
