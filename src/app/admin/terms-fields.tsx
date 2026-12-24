@@ -12,7 +12,6 @@ import {
   termsProblem,
 } from "../../../convex/lib/proposalTerms";
 import { printableNote } from "../../../convex/noteLines";
-import { RecordForms } from "./archive";
 import { listed } from "./clashes";
 import type { EditorExtra } from "./document-editor";
 import { without } from "./use-boxes";
@@ -189,7 +188,7 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
     },
     discard: () => setTyped(NOTHING),
     render: ({ sending, markEdited }) => (
-      <RecordForms key="terms" closed={closed}>
+      <ReadOnlyFields key="terms" value={closed}>
         <TermsCard
           form={form}
           news={sending || closed ? null : news}
@@ -216,7 +215,7 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
               setTyped((now) => withoutBoxes(now, settled));
           }}
         />
-      </RecordForms>
+      </ReadOnlyFields>
     ),
   };
 }
