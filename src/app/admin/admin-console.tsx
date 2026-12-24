@@ -41,7 +41,13 @@ import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { listsBefore, sameScreen, useScreens, withList } from "./use-screens";
+import {
+  forgetSearches,
+  listsBefore,
+  sameScreen,
+  useScreens,
+  withList,
+} from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -71,6 +77,7 @@ export default function AdminConsole() {
             endSession();
             setLeft(true);
             signOut();
+            forgetSearches();
             logout({ token }).catch(() => {});
           }}
         />

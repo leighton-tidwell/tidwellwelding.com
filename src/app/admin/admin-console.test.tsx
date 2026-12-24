@@ -387,6 +387,21 @@ describe("signing out", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  test("leaves no search in the address or the history", async () => {
+    render(<AdminConsole />);
+    const lists = { customers: { name: "customers", q: "555-0120" } };
+    window.history.replaceState(
+      { ...window.history.state, adminLists: lists },
+      "",
+      "/admin?key=abc&screen=customers&q=555-0120&sort=highest",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(window.location.search).toBe(
+      "?key=abc&screen=customers&sort=highest",
+    );
+    expect(window.history.state).not.toHaveProperty("adminLists");
+  });
+
   test("still leaves the console when the server cannot be reached", async () => {
     server.failure = new Error("offline");
     render(<AdminConsole />);

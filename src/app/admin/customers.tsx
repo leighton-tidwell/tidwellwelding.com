@@ -63,10 +63,11 @@ type CustomerRow = FunctionReturnType<typeof api.customers.list>[number] & {
 
 /** Whether they are behind goes by the bill that was due first. */
 function balanceOf(
-  owed: CustomerRow["owed"],
+  owed: CustomerRow["owed"] | undefined,
   now: number,
 ): CustomerRow["balance"] {
-  if (owed === null) return undefined;
+  // Not sent at all by a server older than this page.
+  if (!owed) return undefined;
   if (owed.cents <= 0) return "clear";
   const dueAt = owed.firstDueAt ?? undefined;
   return invoiceStanding({ status: "sent", dueAt }, now) === "overdue"

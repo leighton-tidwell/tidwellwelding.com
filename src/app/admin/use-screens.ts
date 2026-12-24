@@ -44,6 +44,15 @@ export const listsBefore = (viewer: string): Lists => {
   return state?.adminViewer === viewer ? (state.adminLists ?? {}) : {};
 };
 
+/** Takes what was searched for out of the address and the history entry, for
+ * whoever sits down at this tab next. */
+export function forgetSearches() {
+  const { adminLists: _, ...state } = window.history.state ?? {};
+  const address = new URL(window.location.href);
+  address.searchParams.delete("q");
+  window.history.replaceState(state, "", address);
+}
+
 /** Those with this view in its place, when it is a list. */
 export const withList = (lists: Lists, view: View | null): Lists =>
   view && isList(view) && !sameScreen(lists[view.name] ?? null, view)
