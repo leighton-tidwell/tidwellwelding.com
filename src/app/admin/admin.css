@@ -279,6 +279,8 @@
 }
 
 .adm .tsws-check {
+  /* Holds the hidden input, so tabbing to it scrolls this row into view. */
+  position: relative;
   align-items: center;
   min-height: var(--adm-target);
   font-size: var(--adm-text-body);

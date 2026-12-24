@@ -1647,6 +1647,29 @@ test.describe("on a phone", () => {
     await fitsAcross();
   });
 
+  test("tabbing down the filter sheet keeps the choice in view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await openSection(page, "Invoices");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: /^Customer/ }).click();
+    const rows = sheet
+      .getByRole("group", { name: "Customer" })
+      .locator(".adm-option");
+    await expect(rows.first()).toBeVisible();
+    const last = rows.last();
+    await expect(last).not.toBeInViewport();
+
+    await rows.first().getByRole("checkbox").focus();
+    for (let left = (await rows.count()) - 1; left > 0; left -= 1) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(last.getByRole("checkbox")).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+  });
+
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
