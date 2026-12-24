@@ -213,6 +213,24 @@ describe("sending a proposal", () => {
     });
   });
 
+  test("an archived one says who put it away and why", async () => {
+    const { t, token, id } = await proposed();
+    const reason = { kind: "mistake" as const, note: "Entered twice" };
+    const put = (archived: boolean, why: typeof reason | string) =>
+      t.mutation(api.archive.set, {
+        token,
+        record: { kind: "quote", id },
+        archived,
+        reason: why,
+      });
+    const row = async () =>
+      (await t.query(api.shopQuotes.listProposals, { token }))[0];
+    await put(true, reason);
+    expect(await row()).toMatchObject({ archived: true, putAway: { reason } });
+    await put(false, "It was the right one");
+    expect((await row())?.putAway).toBeUndefined();
+  });
+
   test("a new price needs new dollar shares, saved with it", async () => {
     const { save, set, get } = await proposed(DOLLARS);
     await set("sent");

@@ -16,9 +16,12 @@ import { useUnsavedChanges } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   sent: [] as unknown[],
   failure: null as Error | null,
+  /** What a save waits for before it answers. */
+  held: null as Promise<void> | null,
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => async (args: unknown) => {
+    await h.held;
     if (h.failure) throw h.failure;
     h.sent.push(args);
   },
@@ -27,6 +30,7 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
+  h.held = null;
 });
 afterEach(cleanup);
 
@@ -66,6 +70,9 @@ test("Archive asks why and puts a record away, and Restore on the same spot brin
   const { rerender } = render(header(false));
   press("Archive");
   expect(dialog()).toHaveAccessibleName("Why are you archiving this quote?");
+  expect(within(dialog()).getByRole("heading")).toHaveTextContent(
+    "Why are you archiving this quote?",
+  );
   expect(h.sent).toEqual([]);
   fill(/^Reason/, "duplicate");
   fireEvent.click(inDialog("Archive"));
@@ -224,9 +231,39 @@ test("archiving needs a reason picked, and Other needs a note", async () => {
   fireEvent.click(inDialog("Archive"));
   expect(within(dialog()).getByLabelText(/^Reason/)).toHaveFocus();
   expect(within(dialog()).getByText("Pick a reason.")).toBeVisible();
+  const note = () => within(dialog()).getByLabelText(/^Note/);
+  expect(note()).not.toBeRequired();
+  fill(/^Reason/, "other");
+  // Not wrong yet: nobody has tried to go on without it.
+  expect(note()).toBeRequired();
+  expect(note()).not.toHaveAccessibleDescription(/Enter a note/);
+  fireEvent.click(inDialog("Archive"));
+  expect(note()).toHaveFocus();
+  expect(note()).toHaveAccessibleDescription(/^Enter a note\..*can read it\.$/);
+  // What is wrong goes as soon as they type, and comes back when they press.
+  fill(/^Note/, "no");
+  expect(note()).not.toHaveAccessibleDescription(/Enter a note|Too short/);
+  fireEvent.click(inDialog("Archive"));
+  expect(note()).toHaveAccessibleDescription(/Too short\. Say why/);
+  expect(h.sent).toEqual([]);
+});
+
+test("a reason that is too long is not cut off, and says by how much", () => {
+  render(header(false));
+  press("Archive");
+  fill(/^Reason/, "test");
+  fill(/^Note/, "a".repeat(460));
+  expect(within(dialog()).getByText("40 characters left")).toBeVisible();
+  fill(/^Note/, "a".repeat(512));
+  expect(within(dialog()).getByText("12 characters too many")).toBeVisible();
+  fill(/^Note/, "a".repeat(499));
+  expect(within(dialog()).getByText("1 character left")).toBeVisible();
+  fill(/^Note/, "a".repeat(501));
+  expect(within(dialog()).getByText("1 character too many")).toBeVisible();
+  // The one kind whose note is required has the same limit.
   fill(/^Reason/, "other");
   fireEvent.click(inDialog("Archive"));
-  expect(within(dialog()).getByLabelText(/^Note/)).toHaveFocus();
+  expect(within(dialog()).getByLabelText(/^Note/)).toBeInvalid();
   expect(h.sent).toEqual([]);
 });
 
@@ -240,11 +277,56 @@ test("Cancel archives nothing, and gives the focus back to the button", () => {
   expect(h.sent).toEqual([]);
 });
 
+test("neither Escape nor Cancel closes the question while its reason is being sent", async () => {
+  let finish = () => {};
+  h.held = new Promise((done) => {
+    finish = done;
+  });
+  render(header(false));
+  press("Archive");
+  fill(/^Reason/, "test");
+  fireEvent.click(inDialog("Archive"));
+  const question = dialog() as HTMLDialogElement;
+
+  // Escape closes the dialog without a button.
+  const closed = new Promise((done) =>
+    question.addEventListener("close", done, { once: true }),
+  );
+  question.close();
+  await act(() => closed);
+  expect(dialog()).toBe(question);
+  fireEvent.click(inDialog("Cancel"));
+  expect(dialog()).toBe(question);
+  expect(h.sent).toEqual([]);
+
+  await act(async () => finish());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(h.sent).toHaveLength(1);
+});
+
 test("asking why ends when somebody else archives it first, or the record is left", () => {
   const { rerender } = render(header(false));
+  // The question has a status of its own.
+  const notice = () => screen.getAllByRole("status")[0] as HTMLElement;
   press("Archive");
+  fill(/^Reason/, "duplicate");
   rerender(header(true));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(notice()).toHaveTextContent(
+    /^This quote was archived while you were typing. Your reason was not saved.This quote is archived./,
+  );
+  expect(notice()).toHaveFocus();
+  press("Restore");
+  expect(notice()).toHaveTextContent(/^This quote is archived/);
+  fill(/^Reason/, "Still wanted");
+  rerender(header(false));
+  expect(notice()).toHaveTextContent(
+    /^This quote was already restored. Your reason was not saved.$/,
+  );
+  // Nothing typed, nothing lost.
+  press("Archive");
+  rerender(header(true));
+  expect(notice()).toHaveTextContent(/^This quote is archived/);
   press("Restore");
   expect(dialog()).toBeInTheDocument();
   rerender(<Questions />);

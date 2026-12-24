@@ -89,12 +89,17 @@ test("the history says who got the invoices before and after, apart from the pri
     packingSlips: [],
   };
   const nothing = () => {};
+  const BACK = {
+    label: "All customers",
+    to: { name: "customers" },
+    onOpen: () => {},
+  } as const;
   render(
     <CustomerDetail
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenProposal={nothing}

@@ -491,6 +491,8 @@ describe("who may see a customer", () => {
       ["paid", 1_800_000_000_000, 1000],
       ["void", 1_800_000_000_000, 1000],
       ["archived", 1_800_000_000_000, 1000],
+      // Paid in full, so its day no longer counts.
+      ["settled", 1_700_000_000_000, 1000],
     ] as const) {
       const invoice = await t.mutation(api.invoices.create, {
         token,
@@ -498,7 +500,9 @@ describe("who may see a customer", () => {
       });
       await t.run((ctx) =>
         ctx.db.patch(invoice, {
-          status: status === "archived" ? "sent" : status,
+          status:
+            status === "archived" || status === "settled" ? "sent" : status,
+          paymentsCents: status === "settled" ? dollars * 100 : 0,
           archivedAt: status === "archived" ? 1 : undefined,
           dueAt,
           taxRateBasisPoints: 0,

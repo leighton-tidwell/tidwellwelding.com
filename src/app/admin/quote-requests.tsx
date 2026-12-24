@@ -18,7 +18,9 @@ import { type Facts, phoneText, textOf } from "./list-filters";
 import { RecordHistory } from "./record-history";
 import RequestDetail from "./request-detail";
 import {
+  type Back,
   countOf,
+  Dotted,
   EmptyState,
   LoadingState,
   Money,
@@ -116,22 +118,24 @@ export function RequestList({
               </span>
               <span className="admin-row__main">
                 <span className="admin-row__title">
-                  {request.name}
-                  {request.company ? ` · ${request.company}` : ""}
+                  <Dotted parts={[request.name, request.company]} />
                 </span>
                 <span className="admin-row__meta">
-                  {request.jobType} · {request.slot}
-                  {request.fileCount > 0
-                    ? ` · ${countOf(request.fileCount, "file")}`
-                    : ""}
-                  {request.quoteNumber !== undefined ? (
-                    <>
-                      {" · "}
-                      <span className="adm-nowrap">{request.quoteNumber}</span>
-                    </>
-                  ) : null}
+                  <Dotted
+                    parts={[
+                      request.jobType,
+                      request.slot,
+                      request.fileCount > 0 &&
+                        countOf(request.fileCount, "file"),
+                      request.quoteNumber !== undefined && (
+                        <span className="adm-nowrap">
+                          {request.quoteNumber}
+                        </span>
+                      ),
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={request.archivedAt} />
+                <ArchivedOn away={request.putAway} />
               </span>
               <span className="admin-row__amount">
                 {request.dollarsLow !== undefined &&
@@ -164,7 +168,7 @@ export function RequestInbox({
   canArchive,
   canSaveCustomer,
   canMakeQuote,
-  onBack,
+  back,
   onOpenCustomer,
   onOpenQuote,
 }: {
@@ -173,7 +177,7 @@ export function RequestInbox({
   canArchive: boolean;
   canSaveCustomer: boolean;
   canMakeQuote: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenCustomer: (id: Id<"customers">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
 }) {
@@ -216,17 +220,7 @@ export function RequestInbox({
     );
 
   if (request === undefined) return <LoadingState rows={4} />;
-  if (request === null)
-    return (
-      <RecordGone
-        noun="request"
-        back={{
-          label: "All quote requests",
-          to: { name: "requests" },
-          onOpen: onBack,
-        }}
-      />
-    );
+  if (request === null) return <RecordGone noun="request" back={back} />;
   return (
     <>
       <RequestDetail
@@ -234,7 +228,7 @@ export function RequestInbox({
         id={id}
         canArchive={canArchive}
         request={request}
-        onBack={onBack}
+        back={back}
         actions={{
           busy,
           error,

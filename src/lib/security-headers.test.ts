@@ -38,6 +38,14 @@ describe("next.config security headers", () => {
 
     expect(sent).toEqual(BASELINE);
   });
+
+  it("keeps the admin's addresses out of the Referer header", async () => {
+    const last = (await nextConfig.headers?.())?.at(-1);
+    expect(last?.source).toBe("/admin/:path*");
+    expect(last?.headers).toEqual([
+      { key: "Referrer-Policy", value: "strict-origin" },
+    ]);
+  });
 });
 
 // Cloudflare answers for static files (public/ and /_next/static) without

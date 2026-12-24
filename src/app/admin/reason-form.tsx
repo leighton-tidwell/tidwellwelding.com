@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type RefObject, useId, useState } from "react";
 import { Button, Input, Select } from "@/components/ds";
 import {
   ARCHIVE_REASONS,
@@ -9,53 +9,111 @@ import {
   saysWhy,
 } from "../../../convex/lib/reason";
 import { useDateGate } from "./date-field";
+import { useSlow } from "./use-slow";
 import { useWork } from "./use-work";
 
-export const reasonProblem = (reason: string) =>
-  saysWhy(reason)
-    ? null
-    : reason.trim()
-      ? "That is too short to explain it. Say why in a few words."
-      : "Enter a reason.";
+const charsLeft = (reason: string) => MAX_REASON_CHARS - reason.trim().length;
 
-/** The box for a change that has to say why in the person's own words. */
+const count = (chars: number) =>
+  chars === 1 ? "1 character" : `${chars} characters`;
+
+const lengthProblem = (reason: string) =>
+  charsLeft(reason) < 0
+    ? `Too long. Keep it to ${MAX_REASON_CHARS} characters.`
+    : null;
+
+export const reasonProblem = (reason: string, missing = "Enter a reason.") =>
+  saysWhy(reason)
+    ? lengthProblem(reason)
+    : reason.trim()
+      ? "Too short. Say why in a few words."
+      : missing;
+
+/** What the box says about the reason for a change to someone's hours. It is
+ * kept on their timesheet, not in a record's History. */
+export const TIMESHEET_READERS =
+  "Saved with your name on their timesheet. Write it as if the worker will read it.";
+
+const recordReaders = (noun: string) =>
+  `Saved with your name. Anyone who can open this ${noun} can read it.`;
+
+/** The box for a change that has to say why in the person's own words. What is
+ * wrong shows once they try to go on, and goes as soon as they type: a message
+ * that changed under their hands would be read out at every step. */
 export function ReasonInput({
   id,
   label,
-  example,
   value,
   onChange,
-  reveal,
+  required = true,
+  problem = reasonProblem(value),
+  attempt,
+  hint,
 }: {
   id: string;
   label: string;
-  /** What a good reason looks like here. */
-  example: string;
   value: string;
   onChange: (value: string) => void;
-  /** True once the person tried to go on without one. */
-  reveal: boolean;
+  required?: boolean;
+  /** Why it can't be sent like this, or null. */
+  problem?: string | null;
+  /** `attempt` from useDateGate: how often they tried to go on. */
+  attempt: number;
+  hint: string;
 }) {
+  const [typedAt, setTypedAt] = useState(0);
+  const left = charsLeft(value);
   return (
     <Input
       id={id}
       label={label}
       value={value}
-      onChange={onChange}
-      required
-      maxLength={MAX_REASON_CHARS}
-      hint={`Required. Say why, like: ${example}. Saved with your name and the time.`}
-      error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
+      onChange={(next) => {
+        setTypedAt(attempt);
+        onChange(next);
+      }}
+      multiline
+      rows={2}
+      required={required}
+      // No maxLength: that would cut off the end of a pasted one unsaid.
+      under={
+        <>
+          {left <= 50 ? (
+            <p className="admin-note" aria-hidden="true">
+              {left < 0 ? `${count(-left)} too many` : `${count(left)} left`}
+            </p>
+          ) : null}
+          <span className="admin-sr-only" role="status">
+            {left < 0 ? lengthProblem(value) : null}
+          </span>
+        </>
+      }
+      hint={hint}
+      keepHint
+      error={attempt > typedAt ? (problem ?? undefined) : undefined}
     />
   );
 }
 
+/** What was picked and typed, for the screen that asked: it outlives the
+ * question when somebody else's change closes that. */
+export type ReasonDraft = { pick: ArchiveReason["kind"] | ""; words: string };
+export const NO_DRAFT: ReasonDraft = { pick: "", words: "" };
+export const isDrafted = ({ pick, words }: ReasonDraft) =>
+  pick !== "" || words.trim() !== "";
+
 /** What a question that needs a reason does with it. `send` rejects when the
  * server refuses, and `fallback` is for a fault it did not word for people. */
-export type Why = { fallback: string } & (
+export type Why = {
+  /** "quote", "customer": whoever can open it can read the reason. */
+  noun: string;
+  fallback: string;
+  draft: RefObject<ReasonDraft>;
+} & (
   | { kind: "pick"; send: (reason: ArchiveReason) => Promise<unknown> }
   | {
       kind: "words";
+      /** What a good reason looks like here. */
       example: string;
       send: (reason: string) => Promise<unknown>;
     }
@@ -85,13 +143,23 @@ export function ReasonForm({
   const id = useId();
   const gate = useDateGate();
   const { busy, error, run } = useWork();
-  const [pick, setPick] = useState<ArchiveReason["kind"] | "">("");
-  const [words, setWords] = useState("");
+  const slow = useSlow(busy);
+  const [draft, setDraft] = useState(() => why.draft.current);
+  // A note asked for only since Other was picked has not been tried without.
+  const [pickedAt, setPickedAt] = useState(0);
+  const { pick, words } = draft;
+  const change = (next: Partial<ReasonDraft>) => {
+    why.draft.current = { ...draft, ...next };
+    setDraft(why.draft.current);
+  };
   const boxes = { pick: `${id}-pick`, words: `${id}-words` };
-  const needsWords = why.kind === "words" || pick === "other";
   const pickProblem = why.kind === "pick" && !pick ? "Pick a reason." : null;
-  const wordsProblem = needsWords ? reasonProblem(words) : null;
-  const reveal = gate.attempt > 0;
+  const wordsProblem =
+    why.kind === "words"
+      ? reasonProblem(words)
+      : pick === "other"
+        ? reasonProblem(words, "Enter a note.")
+        : lengthProblem(words);
 
   const send = () => {
     if (
@@ -127,33 +195,32 @@ export function ReasonForm({
             options={PICKS}
             placeholder="Pick a reason"
             value={pick}
-            onChange={(value) => setPick(value as ArchiveReason["kind"])}
+            onChange={(value) => {
+              setPickedAt(gate.attempt);
+              change({ pick: value as ArchiveReason["kind"] });
+            }}
             required
-            error={reveal ? (pickProblem ?? undefined) : undefined}
+            error={gate.attempt > 0 ? (pickProblem ?? undefined) : undefined}
           />
-          <Input
+          <ReasonInput
             id={boxes.words}
-            label="Note"
+            label={pick === "other" ? "Note" : "Note (optional)"}
             value={words}
-            onChange={setWords}
-            required={needsWords}
-            maxLength={MAX_REASON_CHARS}
-            hint={
-              needsWords
-                ? "Required for Other. Saved with your name and the time."
-                : "Optional. Saved with your name and the time."
-            }
-            error={reveal ? (wordsProblem ?? undefined) : undefined}
+            onChange={(next) => change({ words: next })}
+            required={pick === "other"}
+            problem={gate.attempt > pickedAt ? wordsProblem : null}
+            attempt={gate.attempt}
+            hint={recordReaders(why.noun)}
           />
         </>
       ) : (
         <ReasonInput
           id={boxes.words}
           label="Reason"
-          example={why.example}
           value={words}
-          onChange={setWords}
-          reveal={reveal}
+          onChange={(next) => change({ words: next })}
+          attempt={gate.attempt}
+          hint={`For example: ${why.example}. ${recordReaders(why.noun)}`}
         />
       )}
       {error ? (
@@ -161,6 +228,14 @@ export function ReasonForm({
           {error}
         </p>
       ) : null}
+      {/* The page says this too (SlowSave), but nothing under a dialog is read. */}
+      <div role="status">
+        {slow ? (
+          <p className="admin-note">Not saved yet. Keep this page open.</p>
+        ) : busy ? (
+          <span className="admin-sr-only">Saving…</span>
+        ) : null}
+      </div>
       <div className="admin-actions admin-actions--flush">
         <Button
           ariaDisabled={busy}
@@ -173,7 +248,7 @@ export function ReasonForm({
           {no}
         </Button>
         <Button type="submit" ariaBusy={busy}>
-          {yes}
+          {busy ? "Saving…" : yes}
         </Button>
       </div>
     </form>

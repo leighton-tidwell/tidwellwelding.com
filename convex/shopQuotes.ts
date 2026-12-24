@@ -6,6 +6,7 @@ import {
   assertNotArchived,
   isArchived,
   liveInvoiceOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -28,7 +29,11 @@ import {
   quoteNoun,
   scheduleToStore,
 } from "./lib/proposals";
-import { requireReason } from "./lib/reason";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -92,6 +97,8 @@ export const update = mutation({
     proposal: v.optional(proposalValidator),
     /** The milestones as they were before they were changed. */
     proposalWas: v.optional(proposalValidator),
+    /** The status the page showed. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
@@ -126,6 +133,11 @@ export const update = mutation({
     };
     // From here on the date says whether it has expired.
     if (validUntil !== undefined && existing.status === "expired") {
+      if (args.was !== undefined && args.was !== "expired") {
+        throw new ConvexError(
+          `Not saved. Someone else has just set this ${noun} to Expired. If you save again, your date decides whether it is Sent or Expired.`,
+        );
+      }
       patch.status = "sent";
       // Nobody is asked why: the date they saved is the reason.
       await writeAudit(ctx, {
@@ -186,7 +198,7 @@ export const setStatus = mutation({
     await requireJobScope(ctx, token, quote.jobId);
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
-    if (quote.status === status) return;
+    if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
@@ -197,6 +209,7 @@ export const setStatus = mutation({
     const why = statusNeedsReason(quote.status, status)
       ? requireReason(reason, "the status is changing")
       : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
@@ -280,7 +293,7 @@ async function listed(
       number: quote.number,
       status: quote.status,
       archived: isArchived(quote),
-      archivedAt: quote.archivedAt,
+      putAway: await putAway(ctx, "quote", quote),
       issuedAt: quote.issuedAt,
       validUntil: quote.validUntil,
       customerId: quote.customerId,

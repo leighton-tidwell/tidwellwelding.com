@@ -825,7 +825,19 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
     await expect(expired).toHaveCount(0);
-    await validUntil.fill("");
+    await page.getByRole("button", { name: "Remove end date" }).click();
+    await expect(page.locator("#quote-valid-until-empty")).toBeFocused();
+    // Half a date is not an empty box, and only a real browser has one.
+    await validUntil.focus();
+    await page.keyboard.type("03");
+    await page.getByRole("button", { name: "Save changes" }).press("Enter");
+    await expect(
+      page.getByText(
+        "Enter a full date, like 03/14/2027, or clear it for no end date.",
+      ),
+    ).toBeVisible();
+    await expect(validUntil).toBeFocused();
+    await page.keyboard.press("Backspace");
     const undated = await downloadedText(page, /^TSWS-Q-\d{6}(-\d+)?\.pdf$/);
     expect(undated).toMatch(/VALID UNTIL\s+N\/A/);
     await status.selectOption("Expired");
@@ -834,7 +846,9 @@ test.describe("jobs", () => {
     // A date takes over again.
     await validUntil.fill("2031-03-14");
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await expect(
+      page.getByText("Saved. This quote is Sent again."),
+    ).toBeVisible();
     await expect(status).toHaveValue("sent");
     await expect(expired).toHaveCount(0);
     await expect(
@@ -1025,8 +1039,8 @@ test.describe("jobs", () => {
 
     await status.selectOption("draft");
     await update.click();
-    await why.getByLabel("Reason").fill("Wrong price");
-    await why.getByRole("button", { name: "Update status" }).click();
+    await why.getByLabel("Reason").fill("Wrong price\nSteel went up");
+    await why.getByRole("button", { name: "Set to Draft" }).click();
     await expect(page.getByText("Status is now Draft.")).toBeVisible();
     await expect(update).toBeFocused();
     const lines = page
@@ -1034,6 +1048,50 @@ test.describe("jobs", () => {
       .getByRole("listitem");
     await expect(lines).toHaveCount(2);
     await expect(lines.first()).toContainText("Reason: Wrong price");
+    expect(await lines.first().innerText()).toContain(
+      "Wrong price\nSteel went up",
+    );
+  });
+
+  test("asking why a status goes back ends when another tab changes it first", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Raced"), "Gate hinge");
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 15_000 },
+    );
+    const set = async (tab: Page, to: string) => {
+      await tab.getByLabel("Status", { exact: true }).selectOption(to);
+      await tab.getByRole("button", { name: "Update status" }).click();
+    };
+    await set(page, "sent");
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(page.url());
+
+    await set(page, "draft");
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Wrong price");
+    await set(other, "accepted");
+    await expect(why).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "This was set to Accepted while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
+      ),
+    ).toBeVisible();
+    const update = page.getByRole("button", { name: "Update status" });
+    await expect(update).toBeFocused();
+    await update.click();
+    await expect(why).toHaveAccessibleName(
+      "Why is this quote going from Accepted to Draft?",
+    );
+    await expect(why.getByLabel("Reason")).toHaveValue("Wrong price");
   });
 
   test("a copied link opens the same record, and an archived one is off the list", async ({
@@ -1068,7 +1126,7 @@ test.describe("jobs", () => {
     await expect(why).toHaveCount(0);
     const history = page.getByRole("region", { name: "History", exact: true });
     await expect(history.getByRole("listitem").first()).toContainText(
-      "Reason: Other. Priced the wrong gate",
+      "Reason: Priced the wrong gate",
     );
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
@@ -1084,7 +1142,7 @@ test.describe("jobs", () => {
     await row.click();
     await page.getByRole("button", { name: "Restore", exact: true }).click();
     await why.getByLabel("Reason").fill("It was the right gate");
-    await why.getByLabel("Reason").press("Enter");
+    await why.getByRole("button", { name: "Restore" }).click();
     await expect(
       page.getByRole("button", { name: "Archive", exact: true }),
     ).toBeVisible();
@@ -1228,12 +1286,14 @@ test.describe("jobs", () => {
     // click this fast is what the double-click guard drops.
     await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
-    // Month and day but no year, then Enter. The browser's own bubble must not
+    // A month and no more, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
     const due = page.getByLabel("Due", { exact: true });
     await due.focus();
-    await page.keyboard.type("0314");
+    // The month's key is still held when Enter goes down, as in quick typing.
+    await page.keyboard.down("3");
     await page.keyboard.press("Enter");
+    await page.keyboard.up("3");
     await expect(
       page.getByText("Enter a full date, like 03/14/2027."),
     ).toBeVisible();
@@ -1693,6 +1753,36 @@ test.describe("on a phone", () => {
     expect(results.violations).toEqual([]);
   });
 
+  test("tabbing down the filter sheet keeps the choice in view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await openSection(page, "Invoices");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    for (const name of [/^Status/, /^Customer/]) {
+      const section = sheet.getByRole("button", { name });
+      if ((await section.getAttribute("aria-expanded")) === "false") {
+        await section.click();
+      }
+    }
+    const rows = sheet.locator(".adm-option");
+    await expect(rows.last()).not.toBeInViewport();
+
+    await rows.first().getByRole("checkbox").focus();
+    const seen = new Set<string>();
+    // Every choice, as one half under the bottom edge hides its name too.
+    while (!seen.has(await rows.last().innerText())) {
+      const row = sheet.locator(".adm-option:focus-within");
+      if ((await row.count()) === 1) {
+        await expect(row).toBeInViewport({ ratio: 0.99 });
+        seen.add(await row.innerText());
+      }
+      await page.keyboard.press("Tab");
+    }
+    expect(seen.size).toBeGreaterThan(10);
+  });
+
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
@@ -1751,7 +1841,7 @@ test.describe("accessibility", () => {
     expect(results.violations).toEqual([]);
   });
 
-  test("the console and invoice editor have no axe violations", async ({
+  test("the console, invoice editor and archive question have no axe violations", async ({
     page,
   }) => {
     await signIn(page);
@@ -1776,6 +1866,16 @@ test.describe("accessibility", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(editorResults.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const question = page.getByRole("dialog");
+    const askResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(askResults.violations).toEqual([]);
+    // Axe passes over words in the very color of what is behind them.
+    const color = await question.evaluate((el) => getComputedStyle(el).color);
+    await expect(question.getByRole("heading")).toHaveCSS("color", color);
   });
 });
 
