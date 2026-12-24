@@ -1244,7 +1244,7 @@ test.describe("jobs", () => {
       timeout: 20_000,
     });
     await page.getByRole("link", { name: "Dock rail" }).click();
-    await expect(page.getByLabel("Status", { exact: true })).toHaveValue("won");
+    await expect(page.getByText("Won", { exact: true })).toBeVisible();
   });
 });
 

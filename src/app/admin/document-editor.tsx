@@ -787,6 +787,7 @@ export default function DocumentEditor({
 
             <SendTo
               noun={noun}
+              prints={generate !== undefined}
               sendTo={doc.sendTo}
               personNote={personNote}
               job={job?._id}
@@ -893,6 +894,7 @@ function TotalRow({
  * the document itself, so this is what answers "why does it say that?" */
 function SendTo({
   noun,
+  prints,
   sendTo,
   personNote,
   job,
@@ -901,6 +903,8 @@ function SendTo({
   onOpenCustomer,
 }: {
   noun: string;
+  /** False for one that has no PDF. */
+  prints: boolean;
   sendTo: Recipient;
   personNote: string;
   job?: Id<"jobs">;
@@ -937,8 +941,8 @@ function SendTo({
       </p>
       <p className="admin-note">
         {sendTo.address || reach
-          ? `This prints on the ${noun}. The name and address come from the customer's page. ${personNote}`
-          : `No address, email or phone yet, so the ${noun} prints without them. Add them on the customer's page.`}
+          ? `${prints ? `This prints on the ${noun}. ` : ""}The name and address come from the customer's page. ${personNote}`
+          : `No address, email or phone yet${prints ? `, so the ${noun} prints without them` : ""}. Add them on the customer's page.`}
       </p>
       {onOpenCustomer ? (
         <ScreenLink

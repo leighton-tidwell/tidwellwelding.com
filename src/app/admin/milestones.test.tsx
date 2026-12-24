@@ -154,9 +154,21 @@ test("the split changes to dollars before anything is saved", () => {
   expect(updates()).toHaveLength(0);
 });
 
-test("shares of no price stay as they are: they can't become dollars", () => {
+test("the split does not change while that would lose a share", () => {
   open(HALVES, { lineItems: [] });
-  expect(card().getByLabelText("Split the price by")).toBeDisabled();
+  const split = () => card().getByLabelText("Split the price by");
+  expect(split()).toBeDisabled();
+  cleanup();
+
+  open(HALVES);
+  type(row(1).getByLabelText("Share (%)"), "5o");
+  expect(split()).toBeDisabled();
+  type(row(1).getByLabelText("Share (%)"), "50");
+  type(split(), "amount");
+  expect(split()).toBeEnabled();
+  // The price is $1,000.00 so far.
+  type(row(1).getByLabelText("Share"), "5000");
+  expect(split()).toBeDisabled();
 });
 
 test("a share or day that can't be used is not saved, and its box takes the focus", () => {

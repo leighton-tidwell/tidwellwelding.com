@@ -125,6 +125,9 @@ export function scheduleProblem(
   if (nameless >= 0) return `Milestone ${nameless + 1} needs a name.`;
   const undated = milestones.findIndex((m) => m.due.trim() === "");
   if (undated >= 0) return `Milestone ${undated + 1} needs when it is due.`;
+  // Before the sum: the last one could get a cent that rounding left over.
+  const shareless = milestones.findIndex((m) => m.share <= 0);
+  if (shareless >= 0) return `Milestone ${shareless + 1} needs a share.`;
   const wrong = sumProblem(schedule, totalCents);
   if (wrong) return wrong;
   const free = milestoneCents(schedule, totalCents).findIndex((c) => c <= 0);

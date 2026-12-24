@@ -1276,6 +1276,15 @@
   margin: 0;
 }
 
+/* The stack's own gap is enough, and a message not yet there takes none. */
+:where(.admin-card.adm-stack) > .admin-card__title {
+  margin-bottom: 0;
+}
+
+:where(.admin-card.adm-stack) > .admin-live:empty {
+  position: absolute;
+}
+
 /* A titled list sits closer to its own heading and button than to the next. */
 .adm-stack > section.adm-stack + section.adm-stack {
   margin-top: var(--adm-space-4);

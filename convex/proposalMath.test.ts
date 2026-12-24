@@ -123,6 +123,10 @@ describe("what keeps a proposal from being sent", () => {
     expect(problem(halves, 100, { due: "" })).toBe(
       "Milestone 2 needs when it is due.",
     );
+    // The first three leave a cent, which must not pass for the last one's.
+    expect(problem(schedule("percent", 3333, 3333, 3334, 0), 100)).toBe(
+      "Milestone 4 needs a share.",
+    );
     // It adds up, but the second half of a cent is nothing.
     expect(problem(halves, 1)).toBe(
       "Milestone 2 must come to more than $0.00.",

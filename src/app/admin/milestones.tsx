@@ -229,9 +229,14 @@ function MilestonesCard({
   const [told, setTold] = useState("");
   if (told && told !== summary) setTold("");
 
-  // Dollars can't be worked out of a price of nothing, and would be lost.
+  // The other way of counting has no room for these, so they would be lost.
   const stuck =
-    totalCents <= 0 && rows.some(({ share }) => share.trim() !== "");
+    unusable >= 0
+      ? "To change this, fix the shares first."
+      : (splitBy === "amount" || totalCents <= 0) &&
+          schedule.milestones.some(({ share }) => share > totalCents)
+        ? "To change this, make the price more than each share first."
+        : undefined;
 
   return (
     <section className="admin-card adm-stack" aria-labelledby="milestones">
@@ -250,8 +255,8 @@ function MilestonesCard({
         label="Split the price by"
         options={SPLIT_OPTIONS}
         value={splitBy}
-        disabled={stuck}
-        hint={stuck ? "To change this, add a price first." : undefined}
+        disabled={stuck !== undefined}
+        hint={stuck}
         onChange={(to) =>
           onChange((now) =>
             toForm(switchSplit(toSchedule(now), to as SplitBy, totalCents)),
