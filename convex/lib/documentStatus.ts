@@ -66,6 +66,18 @@ export function canMarkExpired({ status, validUntil }: DatedQuote): boolean {
   );
 }
 
+/** A quote the customer can still say yes to, or that can still be sent. One
+ * with no date stays open until it is answered. */
+export function isQuoteOpen(
+  { status, validUntil }: DatedQuote,
+  now: number,
+): boolean {
+  return (
+    (status === "draft" || status === "sent") &&
+    (validUntil === undefined || dayOf(validUntil) >= dayOf(now))
+  );
+}
+
 /** A sent invoice the day after it was due reads as overdue. */
 export function invoiceStanding(
   invoice: { status: InvoiceStatus; dueAt?: number },
