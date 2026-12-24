@@ -16,9 +16,12 @@ import { useUnsavedChanges } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   sent: [] as unknown[],
   failure: null as Error | null,
+  /** What a save waits for before it answers. */
+  held: null as Promise<void> | null,
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => async (args: unknown) => {
+    await h.held;
     if (h.failure) throw h.failure;
     h.sent.push(args);
   },
@@ -27,6 +30,7 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
+  h.held = null;
 });
 afterEach(cleanup);
 
@@ -238,6 +242,33 @@ test("Cancel archives nothing, and gives the focus back to the button", () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(button("Archive")).toHaveFocus();
   expect(h.sent).toEqual([]);
+});
+
+test("neither Escape nor Cancel closes the question while its reason is being sent", async () => {
+  let finish = () => {};
+  h.held = new Promise((done) => {
+    finish = done;
+  });
+  render(header(false));
+  press("Archive");
+  fill(/^Reason/, "test");
+  fireEvent.click(inDialog("Archive"));
+  const question = dialog() as HTMLDialogElement;
+
+  // Escape closes the dialog without a button.
+  const closed = new Promise((done) =>
+    question.addEventListener("close", done, { once: true }),
+  );
+  question.close();
+  await act(() => closed);
+  expect(dialog()).toBe(question);
+  fireEvent.click(inDialog("Cancel"));
+  expect(dialog()).toBe(question);
+  expect(h.sent).toEqual([]);
+
+  await act(async () => finish());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(h.sent).toHaveLength(1);
 });
 
 test("asking why ends when somebody else archives it first, or the record is left", () => {

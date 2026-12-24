@@ -44,7 +44,7 @@ export function ReasonInput({
       onChange={onChange}
       required
       maxLength={MAX_REASON_CHARS}
-      hint={`Required. Say why, like: ${example}. Saved with your name and the time.`}
+      hint={`Required. Say why, like: ${example}. Saved with your name and the time. Anyone who can open this record can read it.`}
       error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
     />
   );
@@ -140,8 +140,8 @@ export function ReasonForm({
             maxLength={MAX_REASON_CHARS}
             hint={
               needsWords
-                ? "Required for Other. Saved with your name and the time."
-                : "Optional. Saved with your name and the time."
+                ? "Required for Other. Saved with your name and the time. Anyone who can open this record can read it."
+                : "Optional. Saved with your name and the time. Anyone who can open this record can read it."
             }
             error={reveal ? (wordsProblem ?? undefined) : undefined}
           />
