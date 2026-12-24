@@ -5,6 +5,7 @@ import {
   invoiceStanding,
   QUOTE_STATUSES,
   quoteStanding,
+  statusNeedsReason,
 } from "./documentStatus";
 
 /** A moment in Granbury. Winter, so six hours behind UTC. */
@@ -65,5 +66,38 @@ describe("where an invoice stands", () => {
       ).toBe(status);
     }
     expect(invoiceStanding({ status: "sent" }, central(20, 12))).toBe("sent");
+  });
+});
+
+describe("which status changes have to say why", () => {
+  test("the usual way forward does not, skipping a step or not", () => {
+    for (const [from, to] of [
+      ["draft", "sent"],
+      ["draft", "accepted"],
+      ["sent", "accepted"],
+      ["sent", "declined"],
+      ["sent", "paid"],
+      ["sent", "sent"],
+    ] as const) {
+      expect(statusNeedsReason(from, to), `${from} to ${to}`).toBe(false);
+    }
+  });
+
+  test("going back, changing the answer, and anything about void do", () => {
+    for (const [from, to] of [
+      ["sent", "draft"],
+      ["accepted", "sent"],
+      ["accepted", "declined"],
+      ["declined", "accepted"],
+      ["expired", "sent"],
+      ["expired", "accepted"],
+      ["paid", "sent"],
+      ["draft", "void"],
+      ["paid", "void"],
+      ["void", "draft"],
+      ["void", "paid"],
+    ] as const) {
+      expect(statusNeedsReason(from, to), `${from} to ${to}`).toBe(true);
+    }
   });
 });

@@ -8,12 +8,14 @@ import {
   liveInvoiceOf,
   seesArchived,
 } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
   canMarkExpired,
   quoteStatusValidator,
+  statusNeedsReason,
   validUntilMessage,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
@@ -26,6 +28,7 @@ import {
   quoteNoun,
   scheduleToStore,
 } from "./lib/proposals";
+import { requireReason } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -163,22 +166,37 @@ export const setStatus = mutation({
     status: quoteStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
+    /** Needed when statusNeedsReason says so. Tabs from before it was asked
+     * for don't send it, and are refused. */
+    reason: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, status, was }) => {
-    await requireAccess(ctx, token, "financials.write");
+  handler: async (ctx, { token, id, status, was, reason }) => {
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
-    if (quote.status !== status) assertStatusSeen(quote.status, was);
+    if (quote.status === status) return;
+    assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
         `Status not changed. Only a sent ${noun} with no Valid until date can be set to Expired. One with a date expires by itself.`,
       );
     }
     assertCanStandAs(status, quote, "Status not changed.");
+    const why = statusNeedsReason(quote.status, status)
+      ? requireReason(reason, "the status is changing")
+      : undefined;
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "quote.status",
+      recordId: id,
+      before: quote.status,
+      after: status,
+      reason: why,
+    });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }

@@ -69,8 +69,8 @@ async function proposed(proposal?: Schedule) {
     jobId,
     id,
     save,
-    set: (status: QuoteStatus) =>
-      t.mutation(api.shopQuotes.setStatus, { token, id, status }),
+    set: (status: QuoteStatus, reason?: string) =>
+      t.mutation(api.shopQuotes.setStatus, { token, id, status, reason }),
     get: async () => {
       const quote = await t.query(api.shopQuotes.get, { token, id });
       if (!quote) throw new Error("no proposal");
@@ -115,6 +115,7 @@ describe("a proposal", () => {
       token,
       record: { kind: "job", id: jobId },
       archived: true,
+      reason: { kind: "mistake" },
     });
     await expect(
       t.mutation(api.shopQuotes.createProposal, { token, jobId }),
@@ -191,9 +192,25 @@ describe("sending a proposal", () => {
     await set("declined");
 
     await save({ proposal: HALVES });
-    await set("sent");
+    await set("sent", "They asked again");
     await set("accepted");
     expect(await jobStatus(t, jobId)).toBe("won");
+  });
+
+  test("going back says why, and its history keeps it", async () => {
+    const { t, token, id, set } = await proposed(HALVES);
+    await set("sent");
+    await set("accepted");
+    await expect(set("draft")).rejects.toThrow("needs a reason");
+    await set("draft", "They changed the drawings");
+    const { rows } = await t.query(api.history.list, {
+      token,
+      record: { kind: "quote", id },
+    });
+    expect(rows[0]).toMatchObject({
+      change: { kind: "status", from: "accepted", to: "draft" },
+      reason: "They changed the drawings",
+    });
   });
 
   test("a new price needs new dollar shares, saved with it", async () => {

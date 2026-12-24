@@ -17,9 +17,15 @@ export const archiveFields = {
 };
 
 /** A record archive.set can put away. */
-export type ArchivableId = Id<
-  "quoteRequests" | "jobs" | "shopQuotes" | "invoices" | "packingSlips"
->;
+export const archivableValidator = v.union(
+  v.object({ kind: v.literal("request"), id: v.id("quoteRequests") }),
+  v.object({ kind: v.literal("job"), id: v.id("jobs") }),
+  v.object({ kind: v.literal("quote"), id: v.id("shopQuotes") }),
+  v.object({ kind: v.literal("invoice"), id: v.id("invoices") }),
+  v.object({ kind: v.literal("slip"), id: v.id("packingSlips") }),
+);
+export type ArchivableRef = typeof archivableValidator.type;
+export type ArchivableId = ArchivableRef["id"];
 
 export function isArchived(record: { archivedAt?: number }): boolean {
   return record.archivedAt !== undefined;
