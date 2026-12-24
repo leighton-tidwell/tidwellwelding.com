@@ -132,9 +132,17 @@ async function pick<T>(
   return picked;
 }
 
-/** What an invoice with a payment on it is refused with, after its number. */
-export const PAID =
-  "has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.";
+/** What an invoice with a payment on it is refused with, after its number. An
+ * archived or a void one can't be changed until that is undone. */
+export function whyPaid(invoice: Doc<"invoices">): string {
+  if (isArchived(invoice)) {
+    return "is archived but has a payment on it. If that is wrong, first restore it, then change the payment back, with a reason.";
+  }
+  if (invoice.status === "void") {
+    return "is void but has a payment on it. If that is wrong, first change its status back, then the amount paid, with a reason.";
+  }
+  return "has a payment on it. If that is wrong, first change its status or the amount paid back, with a reason.";
+}
 
 /** The records to change, and the invoices on it that have a payment, whether
  * or not they are live. A void invoice is on it like any other. */
@@ -220,7 +228,7 @@ async function archiveBlockers(
 ): Promise<Blocker[]> {
   const blockers: Blocker[] = paid.map((doc) => ({
     row: { kind: "invoice", doc },
-    why: PAID,
+    why: whyPaid(doc),
   }));
   const going = new Set<string>(rows.map((row) => row.doc._id));
   for (const { kind, doc } of rows) {
@@ -336,16 +344,24 @@ export async function planAll(
 ): Promise<Plan | { refused: string }> {
   const { access, row, archived } = found;
   const { rows, paid } = await recordsOn(ctx, root, found);
-  const blockers = archived
-    ? await restoreBlockers(ctx, rows)
-    : await archiveBlockers(ctx, rows, paid);
-  if (!(await seesAll(ctx, access, [...rows, ...blockers.map((b) => b.row)]))) {
-    return { refused: NOT_ALL_YOURS };
-  }
+  if (!(await seesAll(ctx, access, rows))) return { refused: NOT_ALL_YOURS };
+  // Before the blockers, which take reads of their own for each record.
   if (rows.length > MAX_AT_ONCE) {
     return {
       refused: `There are more than ${MAX_AT_ONCE} records on this ${root.kind}, which is too many for one go. Archive ${root.kind === "customer" ? "its jobs" : "its paperwork"} first, then the rest with the ${root.kind}.`,
     };
+  }
+  const blockers = archived
+    ? await restoreBlockers(ctx, rows)
+    : await archiveBlockers(ctx, rows, paid);
+  if (
+    !(await seesAll(
+      ctx,
+      access,
+      blockers.map((b) => b.row),
+    ))
+  ) {
+    return { refused: NOT_ALL_YOURS };
   }
 
   const jobIds = rows.flatMap((r) => (r.kind === "job" ? [r.doc._id] : []));

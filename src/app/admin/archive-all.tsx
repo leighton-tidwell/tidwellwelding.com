@@ -196,6 +196,9 @@ export function ArchiveAll({
               </div>
             ) : null}
             <ReasonForm
+              // Somebody else may have archived it meanwhile: the reason
+              // typed for that is not one for restoring it.
+              key={verb}
               why={why}
               yes={plan.records.length > 0 ? `${verb} all` : verb}
               no="Cancel"

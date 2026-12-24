@@ -137,6 +137,18 @@ test("a list that changes is shown only when asked for, and the reason stays", a
   ]);
 });
 
+test("a reason typed for archiving is not kept for restoring", async () => {
+  const { rerender } = render(page(PLAN, true));
+  fireEvent.change(screen.getByLabelText(/^Reason/), {
+    target: { value: "They called again" },
+  });
+  rerender(page({ ...PLAN, seen: "second" }));
+  await press("Show the new list");
+  rerender(page({ ...PLAN, seen: "third" }, true));
+  await press("Show the new list");
+  expect(screen.getByLabelText(/^Reason/)).toHaveValue("");
+});
+
 test("a refusal stays on the page with the reason", async () => {
   h.failure = new Error("offline");
   render(page(PLAN));

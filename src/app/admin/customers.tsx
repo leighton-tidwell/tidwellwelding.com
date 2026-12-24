@@ -417,7 +417,8 @@ export function CustomerDetail({
               : "No primary contact"
         }
         status={
-          billedCents !== null ? (
+          // An archived one's invoices went with it, so this would say $0.
+          billedCents !== null && !archived ? (
             <span className="adm-figure">
               <Money cents={billedCents} /> billed
             </span>

@@ -18,13 +18,13 @@ import {
 } from "./lib/archive";
 import {
   archivedParent,
-  PAID,
   parentFirst,
   parentValidator,
   planAll,
   planValidator,
   requireRoot,
   rootValidator,
+  whyPaid,
 } from "./lib/archiveAll";
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
@@ -52,7 +52,7 @@ async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
   if (record.kind === "invoice") {
     const invoice = await ctx.db.get(record.id);
     if (invoice && hasPayment(invoice)) {
-      throw new ConvexError(`This invoice ${PAID}`);
+      throw new ConvexError(`This invoice ${whyPaid(invoice)}`);
     }
   }
 }

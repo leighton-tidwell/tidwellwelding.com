@@ -239,6 +239,37 @@ test("an invoice's line in the list says what it came to, also once it is paid",
   );
 });
 
+test("an invoice with a payment on it can't be archived, and says why", () => {
+  const open = (over: object) => {
+    cleanup();
+    h.data = { "invoices:get": { ...DOC, status: "sent", ...over } };
+    render(
+      <InvoiceEditor
+        onOpenRoot={nothing}
+        token="t"
+        id={"d1" as Id<"invoices">}
+        canArchive
+        canMakeSlip
+        onBack={nothing}
+        onOpenQuote={nothing}
+        onOpenSlip={nothing}
+      />,
+    );
+    return {
+      button: screen.queryByRole("button", { name: /^(Archive|Restore)/ }),
+      hint: screen.queryByText(/It has a payment on it/),
+    };
+  };
+  const owed = open({ paymentsCents: 0 });
+  expect(owed.button).not.toBeNull();
+  expect(owed.hint).toBeNull();
+  const paid = open({ paymentsCents: 100 });
+  expect(paid.button).toBeNull();
+  expect(paid.hint).not.toBeNull();
+  // One archived before this rule can still come back.
+  expect(open({ paymentsCents: 100, archivedAt: 1 }).button).not.toBeNull();
+});
+
 test("an invoice mentions the job's point of contact only when it has a job", () => {
   const open = (job: object | null) => {
     h.data = { "invoices:get": { ...DOC, job } };
@@ -640,6 +671,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         quotes: [],
         invoices: [],
         packingSlips: [],
+        billedCents: 0,
       },
     };
     return (
@@ -659,11 +691,13 @@ test("a customer somebody else archives says so, and its button does not turn ro
   };
   const { rerender } = render(page("active"));
   expect(screen.getByText("Nothing billed to this customer yet")).toBeVisible();
+  expect(screen.getByText("billed")).toBeVisible();
   screen.getByRole("button", { name: "Archive" }).focus();
   rerender(page("archived"));
   expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
   // What went with it is not listed, so it can't say there never was any.
   expect(screen.queryByText(/to this customer yet$/)).toBeNull();
+  expect(screen.queryByText("billed")).toBeNull();
   screen.getByRole("button", { name: "Restore" }).focus();
   rerender(page("active"));
   expect(screen.getByText("This customer is restored.")).toHaveFocus();

@@ -225,10 +225,19 @@ describe("everything goes together and comes back together", () => {
 
 describe("money that came in is never hidden", () => {
   test.each([
-    ["paid", async (id: Id<"invoices">) => setStatus(id, "paid")],
-    ["part paid", async (id: Id<"invoices">) => pay(id, 100)],
+    [
+      "paid",
+      "first change its status",
+      async (id: Id<"invoices">) => setStatus(id, "paid"),
+    ],
+    [
+      "part paid",
+      "first change its status or the amount paid",
+      async (id: Id<"invoices">) => pay(id, 100),
+    ],
     [
       "part paid, then void",
+      "first change its status back, then the amount paid",
       async (id: Id<"invoices">) => {
         await pay(id, 100);
         await setStatus(id, "void");
@@ -236,6 +245,7 @@ describe("money that came in is never hidden", () => {
     ],
     [
       "part paid, and archived long ago",
+      "first restore it, then change the payment back",
       async (id: Id<"invoices">) => {
         await pay(id, 100);
         await t.run((ctx) => ctx.db.patch(id, { archivedAt: 1 }));
@@ -243,12 +253,16 @@ describe("money that came in is never hidden", () => {
     ],
   ])(
     "an invoice that is %s stops its job and its customer",
-    async (_, make) => {
+    async (_, wayOut, make) => {
       const { invoice } = await paperwork();
       await make(invoice);
       for (const root of [job, customer]) {
         expect((await planFor(root)).blockers).toMatchObject([
-          { kind: "invoice", id: invoice },
+          {
+            kind: "invoice",
+            id: invoice,
+            why: expect.stringContaining(wayOut),
+          },
         ]);
         await expect(put(root)).rejects.toThrow("has a payment on it");
       }

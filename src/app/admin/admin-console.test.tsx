@@ -170,11 +170,28 @@ describe("opening a link", () => {
   test("to the archiving of a job needs what archiving one does", () => {
     server.me = { id: "me", role: "employee", permissions: ["jobs.read.all"] };
     server.answers["jobs:list"] = [];
+    server.answers["archive:preview"] = {
+      label: "TSWS-J-010127",
+      archived: false,
+      plan: { refused: "Too many for one go." },
+    };
     window.history.replaceState(null, "", "/admin?screen=archiveJob&id=j1");
-    render(<AdminConsole />);
+    const { unmount } = render(<AdminConsole />);
     expect(screen.getByRole("heading", { name: "Jobs" })).toBeTruthy();
     expect(address()).toEqual({ screen: "jobs" });
     expect(screen.queryByText(/^Archive job/)).toBeNull();
+    unmount();
+
+    server.me = {
+      id: "me",
+      role: "owner",
+      permissions: ["jobs.read.all", "jobs.write"],
+    };
+    window.history.replaceState(null, "", "/admin?screen=archiveJob&id=j1");
+    render(<AdminConsole />);
+    expect(
+      screen.getByRole("heading", { name: "Archive job TSWS-J-010127" }),
+    ).toBeTruthy();
   });
 
   test.each([

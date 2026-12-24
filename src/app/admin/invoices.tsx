@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Button, Icon, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { hasPayment } from "../../../convex/lib/archive";
 import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
@@ -39,10 +40,6 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
   { value: "paid", label: "Paid" },
   { value: "void", label: "Void" },
 ];
-
-/** Whether it has gone to the customer and stands. */
-const isBilled = (status: InvoiceStatus) =>
-  status === "sent" || status === "paid";
 
 type InvoiceRow = FunctionReturnType<typeof api.invoices.list>[number] & {
   standing: string;
@@ -336,7 +333,9 @@ export function InvoiceEditor({
       doc={invoice}
       noun="invoice"
       record={{ kind: "invoice", id }}
-      canArchive={canArchive}
+      canArchive={
+        canArchive && (invoice.archivedAt !== undefined || !hasPayment(invoice))
+      }
       onOpenRoot={onOpenRoot}
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}
       back={back}
@@ -387,8 +386,8 @@ export function InvoiceEditor({
           <StatusMark status={invoiceStanding(invoice, now)} />
         ),
         options: STATUS_OPTIONS,
-        hint: isBilled(invoice.status)
-          ? "To take this off the lists, set the status to Void."
+        hint: hasPayment(invoice)
+          ? "It has a payment on it, so it can't be archived."
           : undefined,
         set: (status, reason) =>
           setStatus({
