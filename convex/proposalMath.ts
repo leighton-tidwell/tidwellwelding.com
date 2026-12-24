@@ -1,4 +1,4 @@
-import { formatMoney } from "./invoiceMath";
+import { formatMoney, type InvoiceTotals } from "./invoiceMath";
 
 /**
  * How a proposal's price is split into milestones. Pure functions, no Convex
@@ -37,10 +37,13 @@ export const DEFAULT_DAYS_TO_PAY = 7;
 const sum = (numbers: number[]) => numbers.reduce((all, n) => all + n, 0);
 const sharesOf = ({ milestones }: Schedule) => milestones.map((m) => m.share);
 
-/** Half-up. A total is at most $2 billion with tax, so the product stays below
- * 2^53 and is exact. */
+/** Half-up, of whole numbers from 0. Two amounts in cents multiply past 2^53,
+ * where a plain number would lose cents. */
 const part = (amount: number, share: number, of: number) =>
-  Math.round((amount * share) / of);
+  Number(
+    (BigInt(2) * BigInt(amount) * BigInt(share) + BigInt(of)) /
+      (BigInt(2) * BigInt(of)),
+  );
 
 /** Rounds every part, and has the last one take what rounding left over, so
  * they come to exactly `whole`. */
@@ -61,6 +64,49 @@ export function milestoneCents(
   return schedule.splitBy === "amount"
     ? sharesOf(schedule)
     : partsOf(totalCents, sharesOf(schedule), WHOLE);
+}
+
+/** What one milestone bills. The three parts come to `cents`. */
+export type MilestonePrice = {
+  cents: number;
+  taxCents: number;
+  taxedCents: number;
+  untaxedCents: number;
+};
+
+/**
+ * Each milestone's part of the tax and of the taxed and untaxed work, after the
+ * discount. Every part is what the milestones so far should have, less what the
+ * ones before got, so all of them together come to exactly the proposal's own
+ * tax and work. Rounding each by itself, or taxing each at the rate, would not.
+ * Always in the order of the schedule, whichever is billed first. For a
+ * proposal that has a price.
+ */
+export function splitMilestones(
+  schedule: Schedule,
+  price: Pick<
+    InvoiceTotals,
+    "totalCents" | "taxCents" | "taxableSubtotalCents"
+  >,
+): MilestonePrice[] {
+  const workCents = price.totalCents - price.taxCents;
+  const untaxedWorkCents = workCents - price.taxableSubtotalCents;
+  let soFar = { cents: 0, tax: 0, untaxed: 0 };
+  return milestoneCents(schedule, price.totalCents).map((cents) => {
+    const before = soFar;
+    const reached = before.cents + cents;
+    const tax = part(price.taxCents, reached, price.totalCents);
+    const untaxed = part(untaxedWorkCents, reached - tax, workCents);
+    soFar = { cents: reached, tax, untaxed };
+    const taxCents = tax - before.tax;
+    const untaxedCents = untaxed - before.untaxed;
+    return {
+      cents,
+      taxCents,
+      taxedCents: cents - taxCents - untaxedCents,
+      untaxedCents,
+    };
+  });
 }
 
 /** The largest share that may be stored. */

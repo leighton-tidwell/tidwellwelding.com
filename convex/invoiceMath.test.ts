@@ -401,6 +401,38 @@ describe("formatMoney", () => {
   });
 });
 
+describe("an invoice for a milestone", () => {
+  const input = {
+    lines: REFERENCE_LINES,
+    discountCents: 0,
+    taxRateBasisPoints: 825,
+    paymentsCents: 0,
+  };
+
+  test("charges the tax it was given instead of the rate", () => {
+    const atTheRate = computeInvoiceTotals(input);
+    const given = computeInvoiceTotals({
+      ...input,
+      fixedTaxCents: atTheRate.taxCents - 1,
+    });
+    expect(given).toEqual({
+      ...atTheRate,
+      taxCents: atTheRate.taxCents - 1,
+      totalCents: atTheRate.totalCents - 1,
+      balanceCents: atTheRate.balanceCents - 1,
+    });
+    expect(computeInvoiceTotals({ ...input, fixedTaxCents: 0 }).taxCents).toBe(
+      0,
+    );
+  });
+
+  test("is not given a part of a cent", () => {
+    expect(() =>
+      computeInvoiceTotals({ ...input, fixedTaxCents: 0.5 }),
+    ).toThrow("Tax");
+  });
+});
+
 describe("formatRate", () => {
   test("appends the unit only for hourly lines, matching the paper invoice", () => {
     expect(formatRate(16500, "hr")).toBe("$165.00/hr");

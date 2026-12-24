@@ -20,6 +20,9 @@ export type InvoiceTotalsInput = {
   lines: InvoiceLine[];
   discountCents: number;
   taxRateBasisPoints: number;
+  /** The tax itself, on an invoice for a milestone: its part of the proposal's
+   * tax, which can be a cent or two off the rate. */
+  fixedTaxCents?: number;
   paymentsCents: number;
   /** Marked as paid: at least what it comes to has been paid. */
   paid?: boolean;
@@ -64,6 +67,7 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
 
   assertWholeCents(discountCents, "Discount");
   assertWholeCents(input.paymentsCents, "Payments");
+  assertWholeCents(input.fixedTaxCents ?? 0, "Tax");
   if (!Number.isFinite(taxRateBasisPoints) || taxRateBasisPoints < 0) {
     throw new Error(`Tax rate must be zero or more, got ${taxRateBasisPoints}`);
   }
@@ -85,9 +89,9 @@ export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
   const discountOnTaxable = roundHalfUp(clampedDiscount * taxableShare);
   const taxableSubtotalCents = Math.max(rawTaxableCents - discountOnTaxable, 0);
 
-  const taxCents = roundHalfUp(
-    (taxableSubtotalCents * taxRateBasisPoints) / 10000,
-  );
+  const taxCents =
+    input.fixedTaxCents ??
+    roundHalfUp((taxableSubtotalCents * taxRateBasisPoints) / 10000);
   const totalCents = subtotalCents - clampedDiscount + taxCents;
   // More than that is a credit, and still shows as one.
   const paymentsCents = input.paid
