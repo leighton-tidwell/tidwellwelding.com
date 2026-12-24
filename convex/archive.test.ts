@@ -314,7 +314,6 @@ describe("archiving money records", () => {
         token,
         id: invoice,
         status,
-        reason: WHY,
       });
       await expect(archive({ kind: "invoice", id: invoice })).rejects.toThrow(
         "Set its status to Void instead",

@@ -79,9 +79,9 @@ test("someone clocked in to the job comes off only with a reason", async () => {
   expect(
     screen.getByRole("heading", { name: "Take Eli Park off this job?" }),
   ).toHaveFocus();
-  // It is kept on the timesheet, which the worker reads.
+  // It is kept on the timesheet.
   expect(
-    screen.getByText(/The worker can read it, and so can anyone who can open/),
+    screen.getByText(/their timesheet. Write it as if the worker will read it/),
   ).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Take off job" }));

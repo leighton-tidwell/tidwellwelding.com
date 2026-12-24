@@ -1040,7 +1040,7 @@ test.describe("jobs", () => {
     await status.selectOption("draft");
     await update.click();
     await why.getByLabel("Reason").fill("Wrong price");
-    await why.getByRole("button", { name: "Update status" }).click();
+    await why.getByRole("button", { name: "Set to Draft" }).click();
     await expect(page.getByText("Status is now Draft.")).toBeVisible();
     await expect(update).toBeFocused();
     const lines = page
@@ -1079,7 +1079,7 @@ test.describe("jobs", () => {
     await expect(why).toHaveCount(0);
     await expect(
       page.getByText(
-        "The status is now Accepted. Update status puts yours in its place. Any reason you typed was not saved.",
+        "This was set to Accepted while you were typing. Your reason was not saved. To set it to Draft instead, press Update status.",
       ),
     ).toBeVisible();
     const update = page.getByRole("button", { name: "Update status" });
@@ -1088,6 +1088,7 @@ test.describe("jobs", () => {
     await expect(why).toHaveAccessibleName(
       "Why is this quote going from Accepted to Draft?",
     );
+    await expect(why.getByLabel("Reason")).toHaveValue("Wrong price");
   });
 
   test("a copied link opens the same record, and an archived one is off the list", async ({
@@ -1122,7 +1123,7 @@ test.describe("jobs", () => {
     await expect(why).toHaveCount(0);
     const history = page.getByRole("region", { name: "History", exact: true });
     await expect(history.getByRole("listitem").first()).toContainText(
-      "Reason: Other. Priced the wrong gate",
+      "Reason: Priced the wrong gate",
     );
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
@@ -1138,7 +1139,7 @@ test.describe("jobs", () => {
     await row.click();
     await page.getByRole("button", { name: "Restore", exact: true }).click();
     await why.getByLabel("Reason").fill("It was the right gate");
-    await why.getByLabel("Reason").press("Enter");
+    await why.getByRole("button", { name: "Restore" }).click();
     await expect(
       page.getByRole("button", { name: "Archive", exact: true }),
     ).toBeVisible();
@@ -1704,7 +1705,7 @@ test.describe("accessibility", () => {
     expect(results.violations).toEqual([]);
   });
 
-  test("the console and invoice editor have no axe violations", async ({
+  test("the console, invoice editor and archive question have no axe violations", async ({
     page,
   }) => {
     await signIn(page);
@@ -1729,6 +1730,16 @@ test.describe("accessibility", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(editorResults.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    const question = page.getByRole("dialog");
+    const askResults = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(askResults.violations).toEqual([]);
+    // Axe passes over words in the very color of what is behind them.
+    const color = await question.evaluate((el) => getComputedStyle(el).color);
+    await expect(question.getByRole("heading")).toHaveCSS("color", color);
   });
 });
 

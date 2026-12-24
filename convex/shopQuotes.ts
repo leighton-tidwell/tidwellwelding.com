@@ -23,7 +23,11 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
-import { refuseUnusedReason, requireReason } from "./lib/reason";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -165,6 +169,7 @@ export const setStatus = mutation({
     const why = statusNeedsReason(quote.status, status)
       ? requireReason(reason, "the status is changing")
       : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
