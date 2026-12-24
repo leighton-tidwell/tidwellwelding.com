@@ -13,7 +13,6 @@ import {
   assertNotVoid,
   isArchived,
   isLive,
-  putAway,
   seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -23,6 +22,7 @@ import { nextNumber } from "./lib/documentNumbers";
 import { loadVisibleJob } from "./lib/jobs";
 import { slipLineValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { putAway } from "./lib/putAway";
 import { assertQuantity } from "./lib/quantity";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
@@ -210,7 +210,7 @@ export const list = query({
         ...slip,
         customerName: customerName(customer),
         archived: isArchived(slip),
-        putAway: await putAway(ctx, "slip", slip),
+        putAway: await putAway(ctx, access, "slip", slip),
       });
     }
     return rows;

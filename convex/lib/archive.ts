@@ -2,9 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
-import { shownName } from "./names";
 import { ARCHIVE_NEEDS, type ArchiveKind } from "./permissions";
-import { reasonValidator } from "./reason";
 
 /**
  * Records are archived, not deleted: the row stays and its number is never
@@ -35,39 +33,6 @@ export type ArchivableId = ArchivableRef["id"];
 
 export function isArchived(record: { archivedAt?: number }): boolean {
   return record.archivedAt !== undefined;
-}
-
-/** What a list says about a record that is put away. */
-export const putAwayValidator = v.object({
-  /** Null for a customer from before it was written down. */
-  at: v.union(v.number(), v.null()),
-  /** Null when nobody knows, or the account is gone. */
-  by: v.union(v.string(), v.null()),
-  /** Null for one from before a reason was asked for. */
-  reason: v.union(reasonValidator, v.null()),
-});
-export type PutAway = typeof putAwayValidator.type;
-
-/** When a record was archived, by whom and why: the newest such row of its
- * History (convex/history.ts). Undefined for a live one. */
-export async function putAway(
-  ctx: Pick<QueryCtx, "db">,
-  kind: ArchiveKind,
-  record: { _id: string; archivedAt?: number; status?: string },
-): Promise<PutAway | undefined> {
-  if (!isArchived(record) && record.status !== "archived") return undefined;
-  const row = await ctx.db
-    .query("auditLog")
-    .withIndex("by_record", (q) => q.eq("recordId", record._id))
-    .order("desc")
-    .filter((q) => q.eq(q.field("action"), `${kind}.archive`))
-    .first();
-  const by = row?.actorId && (await ctx.db.get(row.actorId));
-  return {
-    at: row?.at ?? record.archivedAt ?? null,
-    by: by ? shownName(by) : null,
-    reason: row?.reason ?? null,
-  };
 }
 
 /** May this caller find archived records of a kind in its list? The rest see

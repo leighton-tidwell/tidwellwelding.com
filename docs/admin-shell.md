@@ -210,9 +210,10 @@ The structure:
   stays until it is read, in general words if somebody else may read it. Only
   closing or reloading the tab uses the browser's, because a page can't draw
   that one.
-- **Asking why** (`useAskWhy` in `ask.tsx`, `reason-form.tsx`). Archiving,
-  restoring, voiding and moving a status back ask for a reason in the same kind
-  of question. Archiving picks from a list, with a note that only Other needs;
+- **Asking why** (`useAskWhy` in `ask.tsx`, `reason-form.tsx`). Voiding, moving a
+  status back, and archiving or restoring a quote request, quote, invoice or
+  packing slip ask for a reason in the same kind of question (a customer or a
+  job asks on its archive screen instead, with the same boxes). Archiving picks from a list, with a note that only Other needs;
   the rest is a line of text. The question stays until the server has taken the
   answer, so a refusal shows beside the reason and nothing typed is lost. It
   goes away when its screen is left, or when somebody else changes the status,

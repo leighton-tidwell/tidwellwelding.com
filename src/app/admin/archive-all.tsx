@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Root } from "../../../convex/lib/archiveAll";
@@ -79,7 +80,11 @@ export function ArchiveAll({
   // The list must not change under the person who is reading it. One with
   // nothing to agree to yet always shows the latest.
   const [agreed, setAgreed] = useState<Preview | null>(null);
-  const list = useRef<HTMLHeadingElement>(null);
+  // Where the reader goes on after asking for the new list, whichever it is.
+  const list = useRef<HTMLElement>(null);
+  const listRef = (node: HTMLElement | null) => {
+    list.current = node;
+  };
   const draft = useRef(NO_DRAFT);
   if (live && agreed === null && canGo(live)) setAgreed(live);
   const shown = agreed ?? live;
@@ -94,14 +99,26 @@ export function ArchiveAll({
     onOpen: () => onOpen(page),
   };
   const verb = archived ? "Restore" : "Archive";
+  const stuck = "refused" in plan || plan.blockers.length > 0;
   const header = (
     <PageHeader
       back={toRecord}
-      title={`${verb} ${root.kind} ${label}`}
+      title={
+        <>
+          {verb} {root.kind}{" "}
+          {root.kind === "job" ? (
+            <span className="adm-number">{label}</span>
+          ) : (
+            label
+          )}
+        </>
+      }
       meta={
-        archived
-          ? "Brings back everything that was archived with it."
-          : "Everything on it goes with it. Nothing is deleted, and you can restore it later."
+        stuck
+          ? `Nothing has been ${verb.toLowerCase()}d.`
+          : archived
+            ? "Brings back everything that was archived with it."
+            : "Everything on it goes with it. Nothing is deleted, and you can restore it later."
       }
     />
   );
@@ -109,7 +126,7 @@ export function ArchiveAll({
     return (
       <>
         {header}
-        <p className="adm-archived">
+        <p className="adm-archived" ref={listRef} tabIndex={-1}>
           {typeof plan.refused === "string" ? (
             plan.refused
           ) : (
@@ -123,7 +140,25 @@ export function ArchiveAll({
     );
   }
 
-  const blocked = plan.blockers.length > 0;
+  if (plan.blockers.length > 0) {
+    return (
+      <>
+        {header}
+        <section className="admin-card" aria-labelledby="archive-blockers">
+          <h2
+            className="admin-card__title"
+            id="archive-blockers"
+            ref={listRef}
+            tabIndex={-1}
+          >
+            Can't be {verb.toLowerCase()}d yet
+          </h2>
+          <Blockers blockers={plan.blockers} onOpen={onOpen} />
+        </section>
+      </>
+    );
+  }
+
   const changed = !sending && seenOf(live) !== seenOf(shown);
   // By somebody else: this person's own leaves the page.
   const turned = live.archived !== archived;
@@ -143,33 +178,11 @@ export function ArchiveAll({
       {header}
       <div className="adm-split">
         <div className="adm-split__main">
-          {blocked ? (
-            <section className="admin-card" aria-labelledby="archive-blockers">
-              <h2 className="admin-card__title" id="archive-blockers">
-                Can't be {verb.toLowerCase()}d yet
-              </h2>
-              <ul className="adm-goes">
-                {plan.blockers.map((blocker) => (
-                  <li key={blocker.id + blocker.why}>
-                    <ScreenLink
-                      className="admin-linkish"
-                      to={viewOf(blocker)}
-                      onOpen={() => onOpen(viewOf(blocker))}
-                    >
-                      {blocker.label}
-                    </ScreenLink>{" "}
-                    {blocker.why}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
           <section className="admin-card" aria-labelledby="archive-summary">
             <h2
               className="admin-card__title"
               id="archive-summary"
-              ref={list}
+              ref={listRef}
               tabIndex={-1}
             >
               {archived ? "What comes back" : "What goes"}
@@ -202,55 +215,53 @@ export function ArchiveAll({
           })}
         </div>
 
-        {blocked ? null : (
-          <section
-            className="adm-split__side admin-card"
-            aria-labelledby="archive-why"
-          >
-            <h2 className="admin-card__title" id="archive-why">
-              Why are you {archived ? "restoring" : "archiving"} it?
-            </h2>
-            <div role="status">
-              {changed ? (
-                <p className="admin-note">
-                  {turned
-                    ? `This ${root.kind} was ${live.archived ? "archived" : "restored"} since you opened the list. A reason typed here is not saved.`
-                    : `Something on this ${root.kind} changed since you opened the list.`}
-                </p>
-              ) : null}
-            </div>
+        <section
+          className="adm-split__side admin-card"
+          aria-labelledby="archive-why"
+        >
+          <h2 className="admin-card__title" id="archive-why">
+            Why are you {archived ? "restoring" : "archiving"} it?
+          </h2>
+          <div role="status">
             {changed ? (
-              <div className="admin-actions">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    // A reason for archiving is not one for restoring.
-                    if (turned) draft.current = NO_DRAFT;
-                    setAgreed(canGo(live) ? live : null);
-                    list.current?.focus();
-                  }}
-                >
-                  Show the new list
-                </Button>
-              </div>
+              <p className="admin-note">
+                {turned
+                  ? `This ${root.kind} was ${live.archived ? "archived" : "restored"} since you opened the list. A reason typed here is not saved.`
+                  : `Something on this ${root.kind} changed since you opened the list.`}
+              </p>
             ) : null}
-            <ReasonForm
-              // Starts over when somebody else has archived it meanwhile.
-              key={verb}
-              why={why}
-              yes={plan.records.length > 0 ? `${verb} all` : verb}
-              no="Cancel"
-              onCancel={toRecord.onOpen}
-              onSend={async (work) => {
-                setSending(true);
-                if (await work()) {
-                  const alone = plan.records.length === 0;
-                  onDone({ label, archived: !archived, alone });
-                } else setSending(false);
-              }}
-            />
-          </section>
-        )}
+          </div>
+          {changed ? (
+            <div className="admin-actions">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  // A reason for archiving is not one for restoring.
+                  if (turned) draft.current = NO_DRAFT;
+                  flushSync(() => setAgreed(canGo(live) ? live : null));
+                  list.current?.focus();
+                }}
+              >
+                Show the new list
+              </Button>
+            </div>
+          ) : null}
+          <ReasonForm
+            // Starts over when somebody else has archived it meanwhile.
+            key={verb}
+            why={why}
+            yes={plan.records.length > 0 ? `${verb} all` : verb}
+            no="Cancel"
+            onCancel={toRecord.onOpen}
+            onSend={async (work) => {
+              setSending(true);
+              if (await work()) {
+                const alone = plan.records.length === 0;
+                onDone({ label, archived: !archived, alone });
+              } else setSending(false);
+            }}
+          />
+        </section>
       </div>
     </>
   );
@@ -258,6 +269,43 @@ export function ArchiveAll({
 
 const canGo = ({ plan }: Preview) =>
   !("refused" in plan) && plan.blockers.length === 0;
+
+/** What to deal with first. Records with the same thing in the way say it once. */
+function Blockers({
+  blockers,
+  onOpen,
+}: {
+  blockers: Plan["blockers"];
+  onOpen: (view: View) => void;
+}) {
+  const link = (blocker: Plan["blockers"][number]) => (
+    <ScreenLink
+      key={blocker.id}
+      className="admin-linkish adm-number"
+      to={viewOf(blocker)}
+      onOpen={() => onOpen(viewOf(blocker))}
+    >
+      {blocker.label}
+    </ScreenLink>
+  );
+  return [...new Set(blockers.map(({ why }) => why))].map((why) => {
+    const links = blockers.filter((blocker) => blocker.why === why);
+    return links.length === 1 ? (
+      <p className="adm-blocker" key={why}>
+        {links.map(link)} {why}
+      </p>
+    ) : (
+      <div className="adm-blocker" key={why}>
+        <p>Each of these {why}</p>
+        <ul className="adm-goes">
+          {links.map((blocker) => (
+            <li key={blocker.id}>{link(blocker)}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  });
+}
 
 function Status({
   record: { kind, status, until },

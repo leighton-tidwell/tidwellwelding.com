@@ -53,7 +53,7 @@ export function ParentNote({
     <>
       {root.kind}{" "}
       <ScreenLink
-        className="admin-linkish"
+        className={`admin-linkish${root.kind === "job" ? " adm-number" : ""}`}
         to={{ name: root.kind, id: root.id } as View}
         onOpen={() => onOpen(root)}
       >
@@ -157,7 +157,7 @@ export function RootHeader({
             {!canArchive ? (
               "Ask someone who can edit it to restore it."
             ) : alone ? (
-              "To use it again, press Restore. You see all that comes back first."
+              "To use it again, press Restore. You can check what comes back before you confirm."
             ) : parent ? (
               <ParentNote parent={parent} onOpen={onOpenRoot} />
             ) : null}

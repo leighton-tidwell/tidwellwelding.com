@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { sha256Hex } from "../auth";
-import { canReadTimeOf, runningOnJobs } from "../timeClock";
+import { canReadTimeOf, type Running, runningOnJobs } from "../timeClock";
 import {
   type Access,
   inScope,
@@ -93,7 +93,7 @@ type Row =
 
 type Plan = {
   rows: Row[];
-  running: { user: Doc<"adminUsers">; jobId: Id<"jobs"> }[];
+  running: Running[];
   shown: Shown;
 };
 
@@ -249,15 +249,24 @@ async function archiveBlockers(
     why: whyPaid(doc),
   }));
   const going = new Set<string>(rows.map((row) => row.doc._id));
+  const listed = new Set<string>(paid.map((doc) => doc._id));
   for (const { kind, doc } of rows) {
     if (kind !== "quote") continue;
     for (const invoice of await ctx.db
       .query("invoices")
       .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", doc._id))
       .collect()) {
-      if (going.has(invoice._id) || !isLive(invoice) || hasPayment(invoice)) {
+      if (going.has(invoice._id) || listed.has(invoice._id)) continue;
+      // Not on the job, so it was not among the paid ones above.
+      if (hasPayment(invoice)) {
+        listed.add(invoice._id);
+        blockers.push({
+          row: { kind: "invoice", doc: invoice },
+          why: whyPaid(invoice),
+        });
         continue;
       }
+      if (!isLive(invoice)) continue;
       blockers.push({
         row: { kind: "invoice", doc: invoice },
         why: `bills quote ${doc.number} but is not on this job. Void or archive it first.`,
@@ -427,8 +436,9 @@ export async function planAll(ctx: Ctx, found: Found): Promise<Plan | Refusal> {
     JSON.stringify([
       row.status,
       shown,
-      // Two people nobody may name are still two different people.
-      running.map(({ user, jobId }) => [user._id, jobId]),
+      // Two people the caller may not name are still two, and this gives away
+      // no more than that: the id of an entry is not one they are ever sent.
+      running.map(({ entryId }) => entryId),
     ]),
   );
   return { rows, running, shown: { ...shown, seen } };

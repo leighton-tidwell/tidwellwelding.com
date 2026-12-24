@@ -3,6 +3,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_AT_ONCE, type Root } from "./lib/archiveAll";
 import { ARCHIVE_NEEDS, type Permission, type Role } from "./lib/permissions";
+import type { ArchiveReason } from "./lib/reason";
 import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -34,8 +35,10 @@ beforeEach(async () => {
 const newJob = (title: string) =>
   t.mutation(api.jobs.create, { token, customerId: customer.id, title });
 
-const put = (root: Root, more: { seen?: string; token?: string } = {}) =>
-  archiveAll(t, { token, root, ...more });
+const put = (
+  root: Root,
+  more: { seen?: string; token?: string; reason?: ArchiveReason } = {},
+) => archiveAll(t, { token, root, ...more });
 const bringBack = (root: Root) =>
   archiveAll(t, { token, root, archived: false });
 
@@ -112,6 +115,21 @@ async function worker(role: Role = "employee") {
   await t.mutation(api.jobs.assign, { token, jobId: job.id, userId: who.id });
   return who;
 }
+
+/** An override that takes a permission of the role away. */
+const deny = (who: { id: Id<"adminUsers"> }, ...permissions: Permission[]) =>
+  t.run(async (ctx) => {
+    for (const permission of permissions) {
+      await ctx.db.insert("permissionOverrides", {
+        userId: who.id,
+        grantedBy: who.id,
+        createdAt: 1,
+        permission,
+        effect: "deny",
+        reason: "test",
+      });
+    }
+  });
 
 async function grant(
   who: { id: Id<"adminUsers"> },
@@ -291,6 +309,30 @@ test("a job's quote does not leave its invoice behind", async () => {
   expect(await live([quote, invoice])).toEqual([false, false]);
 });
 
+test("a job's quote does not leave a paid invoice behind either", async () => {
+  const { quote, invoice } = await paperwork();
+  await pay(invoice, 100);
+  for (const archivedAt of [undefined, 1]) {
+    await t.run((ctx) =>
+      ctx.db.patch(invoice, { jobId: undefined, archivedAt }),
+    );
+    expect((await planFor(job)).blockers).toMatchObject([{ id: invoice }]);
+    await expect(put(job)).rejects.toThrow("has a payment on it");
+  }
+  expect(await live([job.id, quote])).toEqual([true, true]);
+});
+
+test("another customer's slip on the job stays", async () => {
+  const { slip } = await paperwork();
+  const other = await t.mutation(api.customers.create, {
+    token,
+    customer: { kind: "company", name: "Harlan Feed" },
+  });
+  await t.run((ctx) => ctx.db.patch(slip, { customerId: other }));
+  await put(customer);
+  expect(await live([job.id, slip])).toEqual([false, true]);
+});
+
 describe("someone clocked in", () => {
   const entries = (userId: Id<"adminUsers">) =>
     t.run(async (ctx) =>
@@ -355,6 +397,27 @@ describe("someone clocked in", () => {
         after: { kind: "shop", startedAt: running?.startedAt },
       },
     ]);
+  });
+
+  test("two people on two jobs of one customer both go over", async () => {
+    const gate = await newJob("Gate");
+    const crew = [
+      [await worker(), job.id],
+      [await person(t, "manager"), gate],
+    ] as const;
+    await t.mutation(api.jobs.assign, {
+      token,
+      jobId: gate,
+      userId: crew[1][0].id,
+    });
+    for (const [who, jobId] of crew) {
+      await t.mutation(api.timeClock.clockIn, { token: who.token, jobId });
+    }
+    await put(customer);
+    for (const [who] of crew) {
+      const day = await t.query(api.timeClock.myDay, { token: who.token });
+      expect(day.open).toMatchObject({ kind: "shop", job: null });
+    }
   });
 
   test("on a break from the job, comes back to shop time", async () => {
@@ -442,6 +505,17 @@ describe("while the list was open", () => {
     await expect(lateFor(job, clockIn)).rejects.toThrow(CHANGED);
   });
 
+  test("somebody clocked out and in again", async () => {
+    const who = await worker();
+    const mine = { token: who.token };
+    await t.mutation(api.timeClock.clockIn, { ...mine, jobId: job.id });
+    const again = async () => {
+      await t.mutation(api.timeClock.clockOut, mine);
+      await t.mutation(api.timeClock.clockIn, { ...mine, jobId: job.id });
+    };
+    await expect(lateFor(job, again)).rejects.toThrow(CHANGED);
+  });
+
   test("somebody added a job", async () => {
     await expect(lateFor(customer, () => newJob("Gate"))).rejects.toThrow(
       CHANGED,
@@ -504,6 +578,22 @@ describe("coming back", () => {
     ]);
     await expect(bringBack(job)).rejects.toThrow("bills the same quote");
     expect(await live([job.id, invoice, slip])).toEqual([false, false, false]);
+  });
+
+  test("nor when a newer quote answers the same request", async () => {
+    const { request, quote } = await paperwork();
+    await t.run((ctx) => ctx.db.patch(quote, { requestId: request }));
+    await put(job);
+    const newer = await t.mutation(api.shopQuotes.create, {
+      token,
+      jobId: await newJob("Gate"),
+    });
+    await t.run((ctx) => ctx.db.patch(newer, { requestId: request }));
+    expect((await planFor(job)).blockers).toMatchObject([
+      { kind: "quote", id: newer },
+    ]);
+    await expect(bringBack(job)).rejects.toThrow("answers the same request");
+    expect(await live([job.id, quote])).toEqual([false, false]);
   });
 });
 
@@ -577,18 +667,31 @@ describe("who may", () => {
     expect(await live([invoice])).toEqual([true]);
   });
 
+  test("a paid invoice in the way is not given away to who can't open it", async () => {
+    const lone = await t.mutation(api.invoices.create, {
+      token,
+      for: { jobId: job.id },
+    });
+    await pay(lone, 100);
+    const who = await worker("manager");
+    await grant(who, "jobs.write");
+    for (const archivedAt of [undefined, 1]) {
+      await t.run((ctx) => ctx.db.patch(lone, { archivedAt }));
+      const shown = await t.query(api.archive.preview, {
+        token: who.token,
+        root: job,
+      });
+      expect(shown?.plan).toEqual({
+        refused: expect.stringContaining("Ask the owner"),
+      });
+      expect(JSON.stringify(shown?.plan)).not.toMatch(/TSWS|payment/);
+    }
+  });
+
   test("a job outside the caller's reach keeps its customer", async () => {
     const who = await worker("manager");
     await grant(who, "jobs.write", "businesses.read", "businesses.write");
-    await t.run(async (ctx) => {
-      const base = { userId: who.id, grantedBy: who.id, createdAt: 1 };
-      await ctx.db.insert("permissionOverrides", {
-        ...base,
-        permission: "jobs.read.all",
-        effect: "deny",
-        reason: "test",
-      });
-    });
+    await deny(who, "jobs.read.all");
     await newJob("Not theirs");
     await expect(put(customer, { token: who.token })).rejects.toThrow(
       "Ask the owner",
@@ -602,21 +705,40 @@ describe("who may", () => {
     await put(job);
     const who = await person(t, "manager");
     await grant(who, "financials.read", "financials.write");
-    await t.run((ctx) =>
-      ctx.db.insert("permissionOverrides", {
-        userId: who.id,
-        grantedBy: who.id,
-        createdAt: 1,
-        permission: "jobs.read.all",
-        effect: "deny",
-        reason: "test",
-      }),
-    );
+    await deny(who, "jobs.read.all");
     const record = { kind: "invoice", id: invoice } as const;
     const { token: theirs } = who;
     expect(await t.query(api.archive.parent, { token: theirs, record })).toBe(
       "hidden",
     );
+  });
+
+  test("what was typed about a customer or job stays with who may open it", async () => {
+    const { invoice } = await paperwork();
+    const note = "They never pay";
+    await put(job, { reason: { kind: "other", note } });
+    const who = await person(t, "manager");
+    await grant(who, "financials.read", "financials.write");
+    await deny(who, "jobs.read.all");
+    const reasons = async (as: string) => {
+      const { rows } = await t.query(api.history.list, {
+        token: as,
+        record: { kind: "invoice", id: invoice },
+      });
+      const list = await t.query(api.invoices.list, { token: as });
+      return [
+        rows[0]?.reason,
+        list.find(({ _id }) => _id === invoice)?.putAway?.reason,
+      ];
+    };
+    const full = { kind: "other", note };
+    expect(await reasons(token)).toEqual([full, full]);
+    const picked = { kind: "other" };
+    expect(await reasons(who.token)).toEqual([picked, picked]);
+
+    await bringBack(job);
+    expect((await reasons(token))[0]).toBe(WHY);
+    expect((await reasons(who.token))[0]).toBeNull();
   });
 
   test("a link to a job that is not there, or not theirs, finds nothing", async () => {
@@ -641,18 +763,7 @@ describe("who may", () => {
     });
     const who = await worker("hr");
     await grant(who, "jobs.write");
-    await t.run(async (ctx) => {
-      for (const permission of ["time.read.all", "time.read.team"] as const) {
-        await ctx.db.insert("permissionOverrides", {
-          userId: who.id,
-          grantedBy: who.id,
-          createdAt: 1,
-          permission,
-          effect: "deny",
-          reason: "test",
-        });
-      }
-    });
+    await deny(who, "time.read.all", "time.read.team");
     expect((await planFor(job, who.token)).clockedIn).toEqual([null]);
   });
 });

@@ -198,6 +198,52 @@ test("money received blocks it: the invoice is linked and there is nothing to co
   expect(onOpen).toHaveBeenCalledWith({ name: "invoice", id: "i1" });
   expect(screen.queryByRole("button", { name: /Archive/ })).toBeNull();
   expect(screen.queryByLabelText(/^Reason/)).toBeNull();
+  expect(screen.queryByRole("region", { name: "What goes" })).toBeNull();
+  expect(screen.getByText("Nothing has been archived.")).toBeVisible();
+});
+
+test("invoices with the same thing in the way say it once", () => {
+  const blocker = (id: string, why: string) => ({
+    kind: "invoice",
+    id,
+    label: `TSWS-${id}`,
+    why,
+  });
+  render(
+    page({
+      ...PLAN,
+      blockers: [
+        blocker("1", "has a payment on it."),
+        blocker("2", "is void."),
+        blocker("3", "has a payment on it."),
+      ],
+    }),
+  );
+  const blocked = screen.getByRole("region", { name: "Can't be archived yet" });
+  expect(within(blocked).getAllByText(/has a payment on it/)).toHaveLength(1);
+  expect(
+    within(blocked)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["TSWS-1", "TSWS-3"]);
+  expect(blocked).toHaveTextContent("TSWS-2 is void.");
+});
+
+test("a new list that can't go is where the reader goes on", async () => {
+  const { rerender } = render(page(PLAN));
+  const blockers = [
+    { kind: "invoice", id: "i1", label: "TSWS-010127", why: "is paid." },
+  ];
+  rerender(page({ ...PLAN, blockers, seen: "second" }));
+  await press("Show the new list");
+  expect(
+    screen.getByRole("heading", { name: "Can't be archived yet" }),
+  ).toHaveFocus();
+
+  rerender(page({ ...PLAN, seen: "third" }));
+  rerender(page({ refused: "Ask the owner to archive this." }));
+  await press("Show the new list");
+  expect(screen.getByText("Ask the owner to archive this.")).toHaveFocus();
 });
 
 test("a person who may not do all of it reads only that", () => {

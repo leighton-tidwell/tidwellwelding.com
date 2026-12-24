@@ -45,6 +45,7 @@ import type * as lib_names from "../lib/names.js";
 import type * as lib_payRate from "../lib/payRate.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_punchLocation from "../lib/punchLocation.js";
+import type * as lib_putAway from "../lib/putAway.js";
 import type * as lib_quantity from "../lib/quantity.js";
 import type * as lib_reason from "../lib/reason.js";
 import type * as lib_requestEstimate from "../lib/requestEstimate.js";
@@ -114,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   "lib/payRate": typeof lib_payRate;
   "lib/permissions": typeof lib_permissions;
   "lib/punchLocation": typeof lib_punchLocation;
+  "lib/putAway": typeof lib_putAway;
   "lib/quantity": typeof lib_quantity;
   "lib/reason": typeof lib_reason;
   "lib/requestEstimate": typeof lib_requestEstimate;
