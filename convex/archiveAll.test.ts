@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_AT_ONCE, type Root } from "./lib/archiveAll";
-import type { Permission, Role } from "./lib/permissions";
+import { ARCHIVE_NEEDS, type Permission, type Role } from "./lib/permissions";
 import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -43,7 +43,9 @@ const bringBack = (root: Root) =>
 async function planFor(root: Root, as = token) {
   const shown = await t.query(api.archive.preview, { token: as, root });
   if (!shown) throw new Error("There is no such record.");
-  if ("refused" in shown.plan) throw new Error(shown.plan.refused);
+  if ("refused" in shown.plan) {
+    throw new Error(JSON.stringify(shown.plan.refused));
+  }
   return shown.plan;
 }
 
@@ -501,10 +503,20 @@ describe("coming back", () => {
 });
 
 describe("the confirm screen", () => {
-  test("offers nothing to agree to while the customer is archived", async () => {
+  test("points at the archived customer, named only for who may open it", async () => {
+    const who = await worker();
+    await grant(who, ARCHIVE_NEEDS.job);
     await put(job);
     await put(customer);
-    await expect(planFor(job)).rejects.toThrow("Restore the customer first");
+    const planOf = async (as: string) =>
+      (await t.query(api.archive.preview, { token: as, root: job }))?.plan;
+    const refused = { root: customer, label: "Carvell Grocers" };
+    expect(await planOf(token)).toEqual({
+      refused: { ...refused, together: false },
+    });
+    expect(await planOf(who.token)).toEqual({
+      refused: { ...refused, label: null, together: false },
+    });
   });
 
   test("shows a request whose quote was archived as waiting for one, as the inbox does", async () => {

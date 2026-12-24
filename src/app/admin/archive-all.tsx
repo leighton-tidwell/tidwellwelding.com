@@ -17,6 +17,7 @@ import {
   type JobStatus,
 } from "../../../convex/lib/jobStatus";
 import type { Reason } from "../../../convex/lib/reason";
+import { ParentNote } from "./archive";
 import { RecordLinks } from "./customers";
 import { ScreenLink, type View } from "./links";
 import { ReasonForm, type Why } from "./reason-form";
@@ -36,7 +37,7 @@ import {
  */
 
 type Preview = NonNullable<FunctionReturnType<typeof api.archive.preview>>;
-type Plan = Exclude<Preview["plan"], { refused: string }>;
+type Plan = Exclude<Preview["plan"], { refused: unknown }>;
 type Listed = Plan["records"][number];
 
 const GROUPS: { kind: Listed["kind"]; title: string; noun: string }[] = [
@@ -51,9 +52,9 @@ const GROUPS: { kind: Listed["kind"]; title: string; noun: string }[] = [
 const viewOf = ({ kind, id }: { kind: Listed["kind"]; id: string }) =>
   ({ name: kind, id }) as View;
 
-/** Stands for what is on the list, or for why there is none. */
+/** Stands for what is on the list, or for there being none. */
 const seenOf = ({ archived, plan }: Preview) =>
-  `${archived} ${"refused" in plan ? plan.refused : plan.seen}`;
+  `${archived} ${"refused" in plan ? "refused" : plan.seen}`;
 
 export function ArchiveAll({
   token,
@@ -106,7 +107,16 @@ export function ArchiveAll({
     return (
       <>
         {header}
-        <p className="adm-archived">{plan.refused}</p>
+        <p className="adm-archived">
+          {typeof plan.refused === "string" ? (
+            plan.refused
+          ) : (
+            <ParentNote
+              parent={plan.refused}
+              onOpen={({ kind, id }) => onOpen({ name: kind, id } as View)}
+            />
+          )}
+        </p>
       </>
     );
   }

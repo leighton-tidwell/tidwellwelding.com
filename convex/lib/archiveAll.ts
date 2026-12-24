@@ -366,14 +366,11 @@ async function shownRow(
 
 /** What archiving or restoring this customer or job would do now. Refused when
  * the caller may not do all of it, or when it is too much for one go. */
-export async function planAll(
-  ctx: Ctx,
-  found: Found,
-): Promise<Plan | { refused: string }> {
+export async function planAll(ctx: Ctx, found: Found): Promise<Plan | Refusal> {
   const { root, access, row, archived } = found;
   if (archived) {
     const parent = await archivedParent(ctx, access, row);
-    if (parent) return { refused: parentFirst(parent) };
+    if (parent) return { refused: parent };
   }
   const { rows, paid } = await recordsOn(ctx, found);
   if (!(await seesAll(ctx, access, rows))) return { refused: NOT_ALL_YOURS };
@@ -459,6 +456,13 @@ export const parentValidator = v.object({
   together: v.boolean(),
 });
 type Parent = typeof parentValidator.type;
+
+/** Why none of it can be done: in words, or the archived customer that has to
+ * come back first, for the screen to link to. */
+export const refusalValidator = v.object({
+  refused: v.union(v.string(), parentValidator),
+});
+type Refusal = typeof refusalValidator.type;
 
 /** The archived customer or job this archived record is on, or null. It has to
  * come back first: nothing live hangs off something archived. */

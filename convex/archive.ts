@@ -24,6 +24,7 @@ import {
   parentValidator,
   planAll,
   planValidator,
+  refusalValidator,
   rootValidator,
   seesJobs,
   whyPaid,
@@ -162,7 +163,7 @@ export const preview = query({
     v.object({
       label: v.string(),
       archived: v.boolean(),
-      plan: v.union(planValidator, v.object({ refused: v.string() })),
+      plan: v.union(planValidator, refusalValidator),
     }),
     v.null(),
   ),
@@ -202,7 +203,12 @@ export const setAll = mutation({
       ? requireArchiveReason(reason)
       : requireReason(reason, "you are restoring it");
     const plan = await planAll(ctx, found);
-    if ("refused" in plan) throw new ConvexError(plan.refused);
+    if ("refused" in plan) {
+      const { refused } = plan;
+      throw new ConvexError(
+        typeof refused === "string" ? refused : parentFirst(refused),
+      );
+    }
     const [blocker] = plan.shown.blockers;
     if (blocker) throw new ConvexError(`${blocker.label} ${blocker.why}`);
     if (plan.shown.seen !== seen) {

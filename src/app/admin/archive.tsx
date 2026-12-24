@@ -37,7 +37,7 @@ type RecordRef = FunctionArgs<typeof api.archive.set>["record"];
 type Parent = NonNullable<FunctionReturnType<typeof api.archive.parent>>;
 
 /** Points at that customer or job, since the record can't come back first. */
-function ParentNote({
+export function ParentNote({
   parent,
   onOpen,
 }: {

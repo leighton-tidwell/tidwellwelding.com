@@ -203,6 +203,20 @@ test("a person who may not do all of it reads only that", () => {
   expect(screen.queryByRole("button", { name: /Archive/ })).toBeNull();
 });
 
+test("a job whose customer is archived links to that customer, for who may open it", () => {
+  const refused = { root, label: "Example Mill", together: false };
+  const { rerender } = render(page({ refused }, true));
+  expect(screen.getByText(/^It is on the customer/)).toHaveTextContent(
+    "It is on the customer Example Mill, which is archived. Restore the customer first.",
+  );
+  fireEvent.click(screen.getByRole("link", { name: "Example Mill" }));
+  expect(onOpen).toHaveBeenCalledWith({ name: "customer", id: "c1" });
+
+  rerender(page({ refused: { ...refused, label: null } }, true));
+  const plain = screen.getByText(/^It is on the customer, which is archived/);
+  expect(within(plain).queryByRole("link")).toBeNull();
+});
+
 test("restoring lists what comes back and asks for a reason in words", async () => {
   render(page({ ...PLAN, clockedIn: [] }, true));
   const back = screen.getByRole("region", { name: "What comes back" });
