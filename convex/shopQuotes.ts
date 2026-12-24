@@ -3,17 +3,20 @@ import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
   quoteStatusValidator,
+  statusNeedsReason,
   VALID_UNTIL_MESSAGE,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { requireReason } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -109,15 +112,30 @@ export const setStatus = mutation({
     status: quoteStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
+    /** Needed when statusNeedsReason says so. Tabs from before it was asked
+     * for don't send it, and are refused. */
+    reason: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, status, was }) => {
-    await requireAccess(ctx, token, "financials.write");
+  handler: async (ctx, { token, id, status, was, reason }) => {
+    const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
-    if (quote.status !== status) assertStatusSeen(quote.status, was);
+    if (quote.status === status) return;
+    assertStatusSeen(quote.status, was);
+    const why = statusNeedsReason(quote.status, status)
+      ? requireReason(reason, "the status is changing")
+      : undefined;
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "quote.status",
+      recordId: id,
+      before: quote.status,
+      after: status,
+      reason: why,
+    });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }
