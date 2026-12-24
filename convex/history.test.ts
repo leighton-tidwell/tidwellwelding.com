@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
+import { ROLES } from "./lib/permissions";
 import { person, setup, type T } from "./testing.setup";
 
 const RELOAD = "Reload this page. This change now needs a reason.";
@@ -231,6 +232,29 @@ test("the amount paid can go up freely, and down only with a reason", async () =
   ]);
 });
 
+test("a reason sent when the amount paid does not go down is refused, and nothing is stored", async () => {
+  const save = (paymentsCents: number, reason?: string) =>
+    t.mutation(api.invoices.update, {
+      token,
+      id: invoice,
+      paymentsCents,
+      notes: reason ? "Paid by check" : "",
+      reason,
+    });
+  await save(50000);
+  for (const paid of [50000, 60000]) {
+    await expect(save(paid, WHY), String(paid)).rejects.toThrow(
+      "Your reason was not saved.",
+    );
+  }
+  const stored = await t.query(api.invoices.get, { token, id: invoice });
+  expect(stored).toMatchObject({ paymentsCents: 50000, notes: "" });
+  const { rows } = await history({ kind: "invoice", id: invoice });
+  expect(rows.map(told)).toEqual([
+    { kind: "payments", fromCents: 0, toCents: 50000, reason: null },
+  ]);
+});
+
 describe("putting a record away says why", () => {
   type Change = FunctionArgs<typeof api.archive.set>;
   const put = (archived: boolean, reason?: Change["reason"]) =>
@@ -320,6 +344,61 @@ describe("reading a history", () => {
     expect(
       (await history({ kind: "job", id: jobId }, worker.token)).rows,
     ).toEqual([]);
+  });
+
+  test.each(ROLES)("opens for %s only where the page does", async (role) => {
+    const as = role === "owner" ? token : (await person(t, role)).token;
+    const slip = await t.mutation(api.packingSlips.create, {
+      token,
+      for: { jobId },
+    });
+    const request = await t.run((ctx) =>
+      ctx.db.insert("quoteRequests", {
+        requestId: "Q-26-1001",
+        name: "Dana Whitfield",
+        phone: "555-0101",
+        job: { type: "Repair", desc: "Dock rail" },
+        slot: "Morning",
+        status: "new",
+        createdAt: 1,
+      }),
+    );
+    const opens = (work: Promise<unknown>) =>
+      work.then(
+        (found) => found !== null,
+        () => false,
+      );
+    const pages: [Ref, Promise<unknown>][] = [
+      [
+        { kind: "request", id: request },
+        t.query(api.adminQuotes.get, { token: as, id: request }),
+      ],
+      [
+        { kind: "quote", id: quote },
+        t.query(api.shopQuotes.get, { token: as, id: quote }),
+      ],
+      [
+        { kind: "invoice", id: invoice },
+        t.query(api.invoices.get, { token: as, id: invoice }),
+      ],
+      [
+        { kind: "slip", id: slip },
+        t.query(api.packingSlips.get, { token: as, id: slip }),
+      ],
+      [
+        { kind: "customer", id: customerId },
+        t.query(api.customers.get, { token: as, id: customerId }),
+      ],
+      [
+        { kind: "job", id: jobId },
+        t.query(api.jobs.get, { token: as, id: jobId }),
+      ],
+    ];
+    const page = await Promise.all(pages.map(([, get]) => opens(get)));
+    const read = await Promise.all(
+      pages.map(([ref]) => opens(history(ref, as))),
+    );
+    expect(read).toEqual(page);
   });
 
   test("outlives the account that made the change", async () => {

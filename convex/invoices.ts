@@ -347,6 +347,7 @@ export const update = mutation({
       paid < paidWas
         ? requireReason(reason, "the amount paid went down")
         : undefined;
+    if (why === undefined) refuseUnusedReason(reason);
     await ctx.db.patch(id, {
       ...changes,
       ...(customerPo === undefined
