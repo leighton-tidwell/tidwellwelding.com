@@ -458,6 +458,35 @@ describe("the invoices", () => {
       ).toBeTruthy();
     });
 
+    test("put the list back when the day being typed ends up out of order", async () => {
+      const user = open({ from: "2026-11-01", to: "2026-12-15" });
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      await user.click(screen.getByLabelText("From"));
+      // "20" is typed as a 2 and then a 0.
+      type("From", "2026-12-02");
+      expect(
+        screen.getByRole("button", {
+          name: "Remove filter: Invoice date: Dec 2, 2026 to Dec 15, 2026",
+        }),
+      ).toBeTruthy();
+      type("From", "2026-12-20");
+      expect(
+        screen.getByRole("button", {
+          name: "Remove filter: Invoice date: Nov 1, 2026 to Dec 15, 2026",
+        }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("From")).toHaveValue("2026-12-20");
+    });
+
+    test("forget a refused day once a range is picked", async () => {
+      const user = open({ from: "2027-01-02", to: "2027-01-31" });
+      await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
+      type("From", "2027-02-01");
+      await user.click(screen.getByLabelText("Any time"));
+      await user.click(screen.getByLabelText("Pick dates"));
+      expect(screen.getByLabelText("From")).toHaveValue("");
+    });
+
     test("say at once that a link's days are not in order, and hide nothing", async () => {
       const user = open({ from: "2027-02-01", to: "2027-01-01" });
       expect(row("LATE")).toBeTruthy();
@@ -579,6 +608,23 @@ describe("soonest first puts what is over and done with last", () => {
       />,
     );
     expect(order()).toEqual(["LATE-ONE"]);
+  });
+
+  test("picking dates lets go of past due, since the boxes are empty", async () => {
+    const user = userEvent.setup();
+    h.query = "jobs:list";
+    h.rows = [one("TODAY-ONE", "lead", 0), one("LATE-ONE", "in_progress", -2)];
+    render(
+      <Kept
+        name="jobs"
+        list={(p) => <JobList {...p} permissions={[]} />}
+        start={{ past: true }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /^Due date/ }));
+    await user.click(screen.getByLabelText("Pick dates"));
+    expect(screen.getByLabelText("From")).toHaveValue("");
+    expect(order()).toEqual(expect.arrayContaining(["TODAY-ONE", "LATE-ONE"]));
   });
 
   test("a quote that is answered or past its last day", () => {

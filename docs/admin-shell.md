@@ -115,7 +115,8 @@ The structure:
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A search can be a customer's name
   or phone, so the server's logs leave out what follows the `?`
-  (`wrangler.jsonc`), and signing out takes it off the tab's address. A link to a section the
+  (`wrangler.jsonc`), the browser leaves it out of the `Referer` header those
+  logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
   account can't open shows its opening screen instead, and says so. Parts its
   screen does not use, such as a filter it does not have, go from the address.
   A quote request's status is free text, so that list waits for its requests and

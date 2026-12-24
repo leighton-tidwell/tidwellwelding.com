@@ -279,7 +279,6 @@
 }
 
 .adm .tsws-check {
-  /* Holds the hidden input, so tabbing to it scrolls this row into view. */
   position: relative;
   align-items: center;
   min-height: var(--adm-target);
@@ -287,6 +286,16 @@
   color: var(--adm-ink);
   /* A long email in the words must not push a phone sideways. */
   overflow-wrap: anywhere;
+}
+
+/* Hidden, but as big as its row, so tabbing to it scrolls the whole row into
+ * view. The label takes the press. */
+.tsws-check input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  pointer-events: none;
 }
 
 .adm .tsws-check__box {

@@ -249,6 +249,8 @@ function Dates({
   /** The box that says so when the two are not in order. */
   const [last, setLast] = useState<End>("from");
   const [was, setWas] = useState({ from, to });
+  /** The list's days when the box being typed in was entered. */
+  const entered = useRef({ from, to });
   // Taken off since, with its chip.
   if (was.from !== from || was.to !== to) {
     setWas({ from, to });
@@ -262,9 +264,10 @@ function Dates({
     const usable = (one: End) =>
       dayProblem(days[one]) === null ? days[one] || undefined : filters[one];
     const range = { from: usable("from"), to: usable("to") };
-    if (isBackwards(range)) return;
-    setWas(range);
-    onChange({ ...filters, past: undefined, ...range });
+    // A day is typed a digit at a time, so the "2" of "20" was used already.
+    const next = isBackwards(range) ? entered.current : range;
+    setWas(next);
+    onChange({ ...filters, past: undefined, ...next });
   };
   const good = (day: string) =>
     day !== "" && dayProblem(day) === null ? day : undefined;
@@ -312,10 +315,14 @@ function Dates({
             // They open below the fold on a short phone. The focus stays, so
             // that no keyboard comes up.
             boxes.current?.scrollIntoView({ block: "nearest" });
+            // The boxes are empty, so the list can't stay at the late ones.
+            if (filters.past) onChange({ ...filters, past: undefined });
             return;
           }
           setOwn(false);
           const range = ranges.find(({ label }) => label === value);
+          // Nothing refused is kept, or it would come back unexplained.
+          setTyped({ from: range?.from ?? "", to: range?.to ?? "" });
           onChange({
             ...filters,
             past: range?.past,
@@ -325,7 +332,14 @@ function Dates({
         }}
       />
       {picked === OWN ? (
-        <div className="adm-options__days" ref={boxes}>
+        // biome-ignore lint/a11y/noStaticElementInteractions: only notes that a box inside took the focus; there is nothing to press.
+        <div
+          className="adm-options__days"
+          ref={boxes}
+          onFocus={() => {
+            entered.current = { from, to };
+          }}
+        >
           {box("from", "From")}
           {box("to", "To")}
         </div>

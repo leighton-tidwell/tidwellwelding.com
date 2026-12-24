@@ -1657,20 +1657,27 @@ test.describe("on a phone", () => {
     await openSection(page, "Invoices");
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByRole("button", { name: /^Customer/ }).click();
-    const rows = sheet
-      .getByRole("group", { name: "Customer" })
-      .locator(".adm-option");
-    await expect(rows.first()).toBeVisible();
-    const last = rows.last();
-    await expect(last).not.toBeInViewport();
+    for (const name of [/^Status/, /^Customer/]) {
+      const section = sheet.getByRole("button", { name });
+      if ((await section.getAttribute("aria-expanded")) === "false") {
+        await section.click();
+      }
+    }
+    const rows = sheet.locator(".adm-option");
+    await expect(rows.last()).not.toBeInViewport();
 
     await rows.first().getByRole("checkbox").focus();
-    for (let left = (await rows.count()) - 1; left > 0; left -= 1) {
+    const seen = new Set<string>();
+    // Every choice, as one half under the bottom edge hides its name too.
+    while (!seen.has(await rows.last().innerText())) {
+      const row = sheet.locator(".adm-option:focus-within");
+      if ((await row.count()) === 1) {
+        await expect(row).toBeInViewport({ ratio: 0.99 });
+        seen.add(await row.innerText());
+      }
       await page.keyboard.press("Tab");
     }
-    await expect(last.getByRole("checkbox")).toBeFocused();
-    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(seen.size).toBeGreaterThan(10);
   });
 
   test("touch targets are big enough to hit", async ({ page }) => {
