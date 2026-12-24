@@ -1237,6 +1237,20 @@
   border-radius: var(--adm-radius-card);
 }
 
+/* The history under a record's two columns, as far off as they are apart.
+ * On a job, .adm-forms is a div inside a column, which has its own gap. */
+.adm-split + .admin-card,
+:where(fieldset).adm-forms + .admin-card {
+  margin-top: var(--adm-space-3);
+}
+
+@media (min-width: 640px) {
+  .adm-split + .admin-card,
+  :where(fieldset).adm-forms + .admin-card {
+    margin-top: var(--adm-space-5);
+  }
+}
+
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
