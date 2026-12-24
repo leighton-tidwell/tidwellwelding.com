@@ -295,6 +295,7 @@ describe("a job or a customer archived with everything on it", () => {
     await t.mutation(api.shopQuotes.update, {
       token,
       id: proposal,
+      proposalWas: { splitBy: "percent", milestones: [] },
       proposal: {
         splitBy: "percent",
         milestones: ["a", "b"].map((id) => ({
