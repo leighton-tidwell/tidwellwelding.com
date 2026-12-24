@@ -165,14 +165,14 @@ const AGE_LABELS: Record<InvoiceAge, string> = {
 };
 
 function Owed({
-  owed: { ages, count, cents, lateCents, lateCount },
+  owed: { ages, cents, lateCents },
   onOpen,
 }: {
   owed: MoneyFigures["owed"];
   onOpen: Open;
 }) {
   const title = "What is owed";
-  if (count === 0) {
+  if (cents === 0) {
     return (
       <ChartCard title={title}>
         <NoChart>Nobody owes the shop anything right now.</NoChart>
@@ -183,7 +183,7 @@ function Owed({
     <ChartCard title={title}>
       <Headline figure={<Money cents={cents} />}>
         owed to the shop.{" "}
-        {lateCount > 0
+        {lateCents > 0
           ? `${formatMoney(lateCents)} of it is late.`
           : "None of it is late."}
       </Headline>
@@ -237,8 +237,8 @@ function Answers({
   const sum = (key: keyof QuoteFigures, of: "count" | "cents") =>
     groups.reduce((total, { figures }) => total + figures[key][of], 0);
   const won = sum("accepted", "count");
-  const answered = won + sum("lost", "count");
-  if (answered + sum("waiting", "count") === 0) {
+  const closed = won + sum("lost", "count");
+  if (closed + sum("waiting", "count") === 0) {
     return (
       <ChartCard title={title}>
         <NoChart>No quotes or proposals sent this year yet.</NoChart>
@@ -252,7 +252,7 @@ function Answers({
     ),
   );
   return (
-    <ChartCard title={title} foot={`Sent in ${year}. Bars show dollars.`}>
+    <ChartCard title={title} foot={`Dated in ${year}. Bars show dollars.`}>
       <Headline
         figure={
           <>
@@ -261,8 +261,8 @@ function Answers({
           </>
         }
       >
-        {answered > 0
-          ? `${won} of ${answered} answered ${won === 1 ? "was" : "were"} accepted.`
+        {closed > 0
+          ? `${won} of ${closed} closed ${won === 1 ? "was" : "were"} accepted.`
           : "None has an answer yet."}
       </Headline>
       {groups.map(({ title, noun, figures, list }) => (

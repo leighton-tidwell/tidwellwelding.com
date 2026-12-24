@@ -187,10 +187,10 @@ test("what is owed, by how late, is what each list shows still to be paid", () =
   }
   expect(
     invoicesAt({ name: "invoices", status: ["sent", "overdue"] }, balance),
-  ).toMatchObject({ count: owed.count, cents: owed.cents });
+  ).toMatchObject({ count: 10, cents: owed.cents });
   expect(
     invoicesAt({ name: "invoices", status: ["overdue"] }, balance),
-  ).toMatchObject({ count: owed.lateCount, cents: owed.lateCents });
+  ).toMatchObject({ count: 6, cents: owed.lateCents });
 });
 
 test.each(["quotes", "proposals"] as const)(

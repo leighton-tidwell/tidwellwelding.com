@@ -95,9 +95,7 @@ export function owedByAge(invoices: readonly Invoice[], now: number) {
   const late = ages.filter(({ age }) => age !== "not_due");
   return {
     ages,
-    count: ages.reduce((sum, age) => sum + age.count, 0),
     cents: ages.reduce((sum, age) => sum + age.cents, 0),
-    lateCount: late.reduce((sum, age) => sum + age.count, 0),
     lateCents: late.reduce((sum, age) => sum + age.cents, 0),
   };
 }

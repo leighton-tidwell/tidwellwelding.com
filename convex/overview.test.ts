@@ -164,7 +164,7 @@ describe("the money", () => {
       cents: 2_100,
     });
     expect(money?.billed.yearCents).toBe(2_100);
-    expect(money?.owed).toMatchObject({ count: 1, cents: 1_500 });
+    expect(money?.owed.cents).toBe(1_500);
   });
 
   test("goes by the day it is asked about, so a page open past midnight moves on", async () => {

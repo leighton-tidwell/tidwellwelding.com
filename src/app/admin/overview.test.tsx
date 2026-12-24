@@ -43,9 +43,7 @@ const MONEY: NonNullable<Figures["money"]> = {
       { age: "31-60", count: 2, cents: 100_000 },
       { age: "61-", ...none },
     ],
-    count: 3,
     cents: 150_050,
-    lateCount: 2,
     lateCents: 100_000,
   },
   quotes: {
@@ -111,7 +109,7 @@ test("each part names itself and its figure, and opens its own list", async () =
   });
 
   const quotes = card("Quotes and proposals");
-  expect(quotes.getByText("2 of 3 answered were accepted.")).toBeVisible();
+  expect(quotes.getByText("2 of 3 closed were accepted.")).toBeVisible();
   await user.click(
     quotes.getByRole("link", { name: "Waiting on them 1 $18,000" }),
   );
@@ -142,6 +140,22 @@ test("a part with nothing in it is still named, and is no link", () => {
   expect(card("Billed by month").getAllByRole("link")).toHaveLength(2);
 });
 
+test("an invoice with nothing left on it is not called owed or late", () => {
+  open({
+    money: {
+      ...MONEY,
+      owed: {
+        ages: [{ age: "1-30", count: 1, cents: 0 }],
+        cents: 0,
+        lateCents: 0,
+      },
+    },
+  });
+  expect(
+    card("What is owed").getByText("Nobody owes the shop anything right now."),
+  ).toBeVisible();
+});
+
 test("a kind that was not sent this year says so under its own heading", () => {
   open({
     money: {
@@ -152,7 +166,7 @@ test("a kind that was not sent this year says so under its own heading", () => {
   const quotes = card("Quotes and proposals");
   expect(quotes.getByText("No proposals sent this year.")).toBeVisible();
   expect(quotes.getByRole("link", { name: "Proposals" })).toBeVisible();
-  expect(quotes.getByText("2 of 2 answered were accepted.")).toBeVisible();
+  expect(quotes.getByText("2 of 2 closed were accepted.")).toBeVisible();
 });
 
 test("someone sees only the cards the server sent them", () => {
@@ -183,9 +197,7 @@ test("a new shop is told what will show here", () => {
       },
       owed: {
         ages: [],
-        count: 0,
         cents: 0,
-        lateCount: 0,
         lateCents: 0,
       },
       quotes: { accepted: none, waiting: none, lost: none },
