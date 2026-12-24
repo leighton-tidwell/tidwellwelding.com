@@ -6,6 +6,7 @@ import {
   assertNotArchived,
   isArchived,
   liveInvoiceOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -22,7 +23,11 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
-import { requireReason } from "./lib/reason";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
@@ -65,6 +70,8 @@ export const update = mutation({
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
+    /** The status the page showed. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
@@ -98,6 +105,11 @@ export const update = mutation({
     };
     // From here on the date says whether it has expired.
     if (validUntil !== undefined && existing.status === "expired") {
+      if (args.was !== undefined && args.was !== "expired") {
+        throw new ConvexError(
+          "Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.",
+        );
+      }
       patch.status = "sent";
       // Nobody is asked why: the date they saved is the reason.
       await writeAudit(ctx, {
@@ -147,7 +159,7 @@ export const setStatus = mutation({
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
-    if (quote.status === status) return;
+    if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
@@ -157,6 +169,7 @@ export const setStatus = mutation({
     const why = statusNeedsReason(quote.status, status)
       ? requireReason(reason, "the status is changing")
       : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
@@ -239,7 +252,7 @@ export const list = query({
         number: quote.number,
         status: quote.status,
         archived: isArchived(quote),
-        archivedAt: quote.archivedAt,
+        putAway: await putAway(ctx, "quote", quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerId: quote.customerId,

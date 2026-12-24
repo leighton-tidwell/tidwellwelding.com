@@ -18,7 +18,13 @@ import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import { filtersOf, isList, SECTION_OF, type View } from "./links";
-import { configOf, type Filters, type ListName, tidy } from "./list-filters";
+import {
+  configOf,
+  type Filters,
+  LISTS,
+  type ListName,
+  tidy,
+} from "./list-filters";
 import {
   openingSection,
   type Section,
@@ -34,13 +40,19 @@ import {
   ResourceList,
   ResourcePage,
 } from "./resources";
-import { AdminShell, EmptyState, monogram } from "./shell";
+import { AdminShell, type Back, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { listsBefore, sameScreen, useScreens, withList } from "./use-screens";
+import {
+  forgetSearches,
+  listsBefore,
+  sameScreen,
+  useScreens,
+  withList,
+} from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -70,6 +82,7 @@ export default function AdminConsole() {
             endSession();
             setLeft(true);
             signOut();
+            forgetSearches();
             logout({ token }).catch(() => {});
           }}
         />
@@ -314,8 +327,15 @@ function Screens({
       settle({ name, ...filters }, how),
     config: configOf(name, can),
   });
-  /** Back to a list the way it was left. */
-  const back = (name: ListName) => () => go(lists[name] ?? { name });
+  /** Back to a list the way it was left, also in a new tab. */
+  const back = (name: ListName): Back => {
+    const to = lists[name] ?? { name };
+    return {
+      label: name === "resources" ? "Resources" : `All ${LISTS[name].many}`,
+      to,
+      onOpen: () => go(to),
+    };
+  };
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
@@ -323,7 +343,6 @@ function Screens({
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
-  const resources = lists.resources ?? { name: "resources" };
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   const openRoot = (root: Root) =>
     root.kind === "job" ? openJob(root.id) : openCustomer(root.id);
@@ -376,7 +395,7 @@ function Screens({
           token={token}
           id={view.id}
           canArchive={can("jobs.write")}
-          onBack={back("jobs")}
+          back={back("jobs")}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -395,11 +414,7 @@ function Screens({
               : { kind: "customer", id: view.id }
           }
           onOpen={go}
-          onBack={{
-            label: view.name === "archiveJob" ? "All jobs" : "All customers",
-            to: { name: view.name === "archiveJob" ? "jobs" : "customers" },
-            onOpen: back(view.name === "archiveJob" ? "jobs" : "customers"),
-          }}
+          back={back(view.name === "archiveJob" ? "jobs" : "customers")}
           onDone={({ label, archived, alone }) => {
             const on = view.name === "archiveJob" ? "job" : "customer";
             // An archived one says so on its own page.
@@ -420,7 +435,7 @@ function Screens({
           me={me}
           openId={view.id}
           onOpen={(id) => go({ name: "people", id })}
-          onBack={back("people")}
+          back={back("people")}
           onGone={() => settle({ name: "people" })}
           {...filtered("people")}
         />
@@ -450,7 +465,7 @@ function Screens({
           canSaveCustomer={can("businesses.write")}
           canMakeQuote={can("financials.write")}
           canArchive={can("quotes.inbox")}
-          onBack={back("requests")}
+          back={back("requests")}
           onOpenCustomer={openCustomer}
           onOpenQuote={openQuote}
         />
@@ -469,7 +484,7 @@ function Screens({
           onOpenRoot={openRoot}
           id={view.id}
           canArchive={can("financials.write")}
-          onBack={back("quotes")}
+          back={back("quotes")}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
           onOpenJob={readJob}
@@ -490,7 +505,7 @@ function Screens({
           id={view.id}
           canArchive={can("financials.write")}
           canMakeSlip={can("jobs.write") && can("jobs.read.all")}
-          onBack={back("invoices")}
+          back={back("invoices")}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
           onOpenJob={readJob}
@@ -510,7 +525,7 @@ function Screens({
           token={token}
           id={view.id}
           canEdit={can("businesses.write")}
-          onBack={back("customers")}
+          back={back("customers")}
           onOpenJob={openJob}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -532,19 +547,9 @@ function Screens({
           onOpenRoot={openRoot}
           id={view.id}
           canEdit={can("jobs.write")}
-          back={
-            sections.some((s) => s.id === "slips")
-              ? {
-                  label: "All packing slips",
-                  to: { name: "slips" },
-                  onOpen: back("slips"),
-                }
-              : {
-                  label: "All customers",
-                  to: { name: "customers" },
-                  onOpen: back("customers"),
-                }
-          }
+          back={back(
+            sections.some((s) => s.id === "slips") ? "slips" : "customers",
+          )}
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}
         />
@@ -561,8 +566,7 @@ function Screens({
         <ResourcePage
           token={token}
           id={view.id}
-          list={resources}
-          onBack={back("resources")}
+          back={back("resources")}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
             setDone({ text: `“${name}” was deleted.`, on: "resources" });
@@ -573,8 +577,7 @@ function Screens({
       {view?.name === "newResource" && (
         <NewResource
           token={token}
-          list={resources}
-          onBack={back("resources")}
+          back={back("resources")}
           onSaved={openResource}
         />
       )}
@@ -582,8 +585,7 @@ function Screens({
         <EditResource
           token={token}
           id={view.id}
-          list={resources}
-          onBack={back("resources")}
+          back={back("resources")}
           onOpen={openResource}
         />
       )}

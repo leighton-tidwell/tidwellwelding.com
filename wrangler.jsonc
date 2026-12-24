@@ -9,6 +9,8 @@
   "preview_urls": true,
   // Mirrors the dashboard's Observability settings so deploys stay consistent.
   "observability": {
+    // A search in the admin's address can be a customer's name or phone.
+    "redact_query_string": true,
     "enabled": false,
     "head_sampling_rate": 1,
     "logs": {

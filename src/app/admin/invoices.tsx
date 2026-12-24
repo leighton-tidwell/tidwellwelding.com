@@ -26,6 +26,7 @@ import {
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import {
+  type Back,
   countOf,
   Dotted,
   EmptyState,
@@ -269,9 +270,15 @@ export function InvoiceList({
                     ]}
                   />
                 </span>
-                <ArchivedOn at={invoice.archivedAt} />
+                <ArchivedOn away={invoice.putAway} />
               </span>
-              <span className="admin-row__amount">
+              <span
+                className={
+                  Math.abs(invoice.totals.totalCents) >= 100_000_000
+                    ? "admin-row__amount admin-row__amount--long"
+                    : "admin-row__amount"
+                }
+              >
                 <Money cents={invoice.totals.totalCents} />
               </span>
               <RowMarks archived={invoice.archived}>
@@ -291,7 +298,7 @@ export function InvoiceEditor({
   canArchive,
   onOpenRoot,
   canMakeSlip,
-  onBack,
+  back,
   onOpenQuote,
   onOpenSlip,
   onOpenJob,
@@ -302,7 +309,7 @@ export function InvoiceEditor({
   canArchive: boolean;
   onOpenRoot: (root: Root) => void;
   canMakeSlip: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
@@ -317,11 +324,6 @@ export function InvoiceEditor({
   const makeSlip = useMutation(api.packingSlips.createFromInvoice);
 
   if (invoice === undefined) return <LoadingState rows={5} />;
-  const back = {
-    label: "All invoices",
-    to: { name: "invoices" } as const,
-    onOpen: onBack,
-  };
   if (invoice === null) return <RecordGone noun="invoice" back={back} />;
 
   const quote = invoice.quote;

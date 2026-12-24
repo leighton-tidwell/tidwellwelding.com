@@ -35,6 +35,7 @@ import { ARCHIVE_NEEDS } from "./lib/permissions";
 import {
   ARCHIVE_REASONS,
   reasonValidator,
+  refuseUnusedReason,
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
@@ -121,7 +122,10 @@ export const set = mutation({
     const { user } = access;
     // Only tabs from before a job took everything on it with it ask for this.
     if (record.kind === "job") throw new ConvexError(JOB_GOES_WHOLE);
-    if (isArchived(existing) === archived) return null;
+    if (isArchived(existing) === archived) {
+      refuseUnusedReason(reason);
+      return null;
+    }
     if (archived) await assertMayArchive(ctx, record);
     else {
       const parent = await archivedParent(ctx, access, existing);
@@ -198,7 +202,10 @@ export const setAll = mutation({
       );
     }
     const { access } = found;
-    if (found.archived === archived) return null;
+    if (found.archived === archived) {
+      refuseUnusedReason(reason);
+      return null;
+    }
     const why = archived
       ? requireArchiveReason(reason)
       : requireReason(reason, "you are restoring it");

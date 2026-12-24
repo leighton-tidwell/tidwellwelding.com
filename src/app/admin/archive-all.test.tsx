@@ -70,7 +70,7 @@ const screenFor = () => (
     token="t"
     root={root}
     onOpen={onOpen}
-    onBack={{
+    back={{
       label: "All customers",
       to: { name: "customers" },
       onOpen: onBack,
@@ -163,6 +163,9 @@ test("a reason typed for archiving is not kept for restoring", async () => {
     target: { value: "They called again" },
   });
   rerender(page({ ...PLAN, seen: "second" }));
+  expect(
+    screen.getByText(/^This customer was restored since .* is not saved\.$/),
+  ).toBeVisible();
   await press("Show the new list");
   rerender(page({ ...PLAN, seen: "third" }, true));
   await press("Show the new list");

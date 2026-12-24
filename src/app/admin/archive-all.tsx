@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ComponentProps, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Root } from "../../../convex/lib/archiveAll";
@@ -20,8 +20,9 @@ import type { Reason } from "../../../convex/lib/reason";
 import { ParentNote } from "./archive";
 import { RecordLinks } from "./customers";
 import { ScreenLink, type View } from "./links";
-import { ReasonForm, type Why } from "./reason-form";
+import { NO_DRAFT, ReasonForm, type Why } from "./reason-form";
 import {
+  type Back,
   countOf,
   LoadingState,
   Money,
@@ -60,14 +61,14 @@ export function ArchiveAll({
   token,
   root,
   onOpen,
-  onBack,
+  back,
   onDone,
 }: {
   token: string;
   root: Root;
   onOpen: (view: View) => void;
   /** The way out when there is no such record. */
-  onBack: ComponentProps<typeof RecordGone>["back"];
+  back: Back;
   /** Runs once it is archived or restored, alone or with what was on it. */
   onDone: (done: { label: string; archived: boolean; alone: boolean }) => void;
 }) {
@@ -79,14 +80,15 @@ export function ArchiveAll({
   // nothing to agree to yet always shows the latest.
   const [agreed, setAgreed] = useState<Preview | null>(null);
   const list = useRef<HTMLHeadingElement>(null);
+  const draft = useRef(NO_DRAFT);
   if (live && agreed === null && canGo(live)) setAgreed(live);
   const shown = agreed ?? live;
-  if (live === null) return <RecordGone noun={root.kind} back={onBack} />;
+  if (live === null) return <RecordGone noun={root.kind} back={back} />;
   if (!live || !shown) return <LoadingState rows={4} />;
 
   const { label, archived, plan } = shown;
   const page = { name: root.kind, id: root.id } as View;
-  const back = {
+  const toRecord = {
     label: `${root.kind === "job" ? "Job" : "Customer"} ${label}`,
     to: page,
     onOpen: () => onOpen(page),
@@ -94,7 +96,7 @@ export function ArchiveAll({
   const verb = archived ? "Restore" : "Archive";
   const header = (
     <PageHeader
-      back={back}
+      back={toRecord}
       title={`${verb} ${root.kind} ${label}`}
       meta={
         archived
@@ -123,7 +125,13 @@ export function ArchiveAll({
 
   const blocked = plan.blockers.length > 0;
   const changed = !sending && seenOf(live) !== seenOf(shown);
-  const words = { fallback: `Nothing was ${verb.toLowerCase()}d. Try again.` };
+  // By somebody else: this person's own leaves the page.
+  const turned = live.archived !== archived;
+  const words = {
+    noun: root.kind,
+    draft,
+    fallback: `Nothing was ${verb.toLowerCase()}d. Try again.`,
+  };
   const send = (reason: Reason) =>
     setAll({ token, root, archived: !archived, seen: plan.seen, reason });
   const why: Why = archived
@@ -205,8 +213,9 @@ export function ArchiveAll({
             <div role="status">
               {changed ? (
                 <p className="admin-note">
-                  Something on this {root.kind} changed since you opened the
-                  list.
+                  {turned
+                    ? `This ${root.kind} was ${live.archived ? "archived" : "restored"} since you opened the list. A reason typed here is not saved.`
+                    : `Something on this ${root.kind} changed since you opened the list.`}
                 </p>
               ) : null}
             </div>
@@ -215,6 +224,8 @@ export function ArchiveAll({
                 <Button
                   variant="secondary"
                   onClick={() => {
+                    // A reason for archiving is not one for restoring.
+                    if (turned) draft.current = NO_DRAFT;
                     setAgreed(canGo(live) ? live : null);
                     list.current?.focus();
                   }}
@@ -224,13 +235,12 @@ export function ArchiveAll({
               </div>
             ) : null}
             <ReasonForm
-              // Somebody else may have archived it meanwhile: the reason
-              // typed for that is not one for restoring it.
+              // Starts over when somebody else has archived it meanwhile.
               key={verb}
               why={why}
               yes={plan.records.length > 0 ? `${verb} all` : verb}
               no="Cancel"
-              onCancel={back.onOpen}
+              onCancel={toRecord.onOpen}
               onSend={async (work) => {
                 setSending(true);
                 if (await work()) {

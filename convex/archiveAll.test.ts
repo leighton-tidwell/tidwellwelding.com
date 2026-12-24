@@ -274,7 +274,12 @@ describe("money that came in is never hidden", () => {
   );
 
   const setStatus = (id: Id<"invoices">, status: "paid" | "void") =>
-    t.mutation(api.invoices.setStatus, { token, id, status, reason: WHY });
+    t.mutation(api.invoices.setStatus, {
+      token,
+      id,
+      status,
+      reason: status === "void" ? WHY : undefined,
+    });
 });
 
 test("a job's quote does not leave its invoice behind", async () => {

@@ -7,7 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
-import { isLive, seesArchived } from "./lib/archive";
+import { isLive, putAway, seesArchived } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   changeOf,
@@ -21,7 +21,7 @@ import {
 } from "./lib/customers";
 import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
-import { reasonValidator } from "./lib/reason";
+import { reasonValidator, refuseUnusedReason } from "./lib/reason";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -193,6 +193,7 @@ export const list = query({
         name: customerName(customer),
         kind: customer.kind,
         status: customer.status ?? "active",
+        putAway: await putAway(ctx, "customer", customer),
         primaryContactId: customer.primaryContactId ?? null,
         contactName: primary?.name ?? null,
         email: primary?.email ?? customer.email ?? null,
@@ -341,7 +342,7 @@ export const update = mutation({
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
     reason: v.optional(reasonValidator),
   },
-  handler: async (ctx, { token, id, were, status, reason: _, ...fields }) => {
+  handler: async (ctx, { token, id, were, status, reason, ...fields }) => {
     await requireAccess(ctx, token, "businesses.write");
     const customer = await loadCustomer(ctx, id);
     if (status !== undefined && status !== (customer.status ?? "active")) {
@@ -349,6 +350,7 @@ export const update = mutation({
         "Reload this page. A customer is now archived and restored with everything on them.",
       );
     }
+    refuseUnusedReason(reason);
     assertSeen(keysOf(customerBoxes), customer, fields, were);
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };

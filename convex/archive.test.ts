@@ -235,13 +235,38 @@ describe("who finds archived records in a list", () => {
     });
   });
 
-  test("each of them comes with the day it was put away", async () => {
-    for (const kind of ["job", "quote", "invoice", "slip"] as const) {
-      const rows = await t.query(LISTS[kind], { token });
-      expect(rows, kind).toEqual([
-        expect.objectContaining({ archivedAt: expect.any(Number) }),
+  test("each of them comes with when, by whom and why it was put away", async () => {
+    const putAway = {
+      at: expect.any(Number),
+      by: expect.stringMatching(/./),
+      reason: { kind: "mistake" },
+    };
+    await archive({ kind: "request", id: await request() });
+    for (const [kind, list] of Object.entries({
+      ...LISTS,
+      request: api.adminQuotes.list,
+    })) {
+      if (kind === "customer") continue;
+      expect(await t.query(list, { token }), kind).toEqual([
+        expect.objectContaining({ putAway }),
       ]);
     }
+  });
+
+  test("a customer does too, once that is written down", async () => {
+    const line = async () =>
+      (await t.query(api.customers.list, { token }))[0]?.putAway;
+    expect(await line()).toEqual({ at: null, by: null, reason: null });
+
+    const root = { kind: "customer", id: customerId } as const;
+    await archiveAll(t, { token, root, archived: false });
+    expect(await line()).toBeUndefined();
+    await archiveAll(t, { token, root, reason: { kind: "duplicate" } });
+    expect(await line()).toEqual({
+      at: expect.any(Number),
+      by: expect.stringMatching(/./),
+      reason: { kind: "duplicate" },
+    });
   });
 
   test("being on the job is not enough, for a manager or a worker", async () => {
@@ -283,14 +308,15 @@ describe("archiving money records", () => {
   const setInvoice = (
     id: Id<"invoices">,
     status: "sent" | "paid" | "void" | "draft",
-  ) => t.mutation(api.invoices.setStatus, { token, id, status, reason: WHY });
+    reason?: string,
+  ) => t.mutation(api.invoices.setStatus, { token, id, status, reason });
 
   test("an unpaid invoice goes, sent or not, and one that was paid stays", async () => {
     const { invoice } = await paperwork();
     await setInvoice(invoice, "paid");
     const put = () => archive({ kind: "invoice", id: invoice });
     await expect(put()).rejects.toThrow("has a payment on it");
-    await setInvoice(invoice, "sent");
+    await setInvoice(invoice, "sent", WHY);
     await put();
     expect((await customerPage()).billedCents).toBe(0);
     await restore({ kind: "invoice", id: invoice });
@@ -304,7 +330,7 @@ describe("archiving money records", () => {
       id: invoice,
       paymentsCents: 100,
     });
-    await setInvoice(invoice, "void");
+    await setInvoice(invoice, "void", WHY);
     await expect(archive({ kind: "invoice", id: invoice })).rejects.toThrow(
       "has a payment on it",
     );

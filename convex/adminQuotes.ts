@@ -8,6 +8,8 @@ import {
   isArchived,
   isLive,
   liveQuoteFor,
+  putAway,
+  putAwayValidator,
   requestStanding,
 } from "./lib/archive";
 import {
@@ -60,7 +62,7 @@ const summaryValidator = v.object({
    * which ones have been answered. */
   quoteNumber: v.optional(v.string()),
   archived: v.boolean(),
-  archivedAt: v.optional(v.number()),
+  putAway: v.optional(putAwayValidator),
 });
 
 /**
@@ -88,6 +90,14 @@ export const list = query({
         numberByRequest.set(quote.requestId, quote.number);
     }
 
+    const away = new Map(
+      await Promise.all(
+        rows.map(
+          async (row) => [row._id, await putAway(ctx, "request", row)] as const,
+        ),
+      ),
+    );
+
     return rows.map((row) => {
       const estimate = readEstimate(row.estimate);
       const quoteNumber = numberByRequest.get(row._id);
@@ -105,7 +115,7 @@ export const list = query({
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
-        archivedAt: row.archivedAt,
+        putAway: away.get(row._id),
         ...(estimate
           ? {
               dollarsLow: estimate.dollarsLow,

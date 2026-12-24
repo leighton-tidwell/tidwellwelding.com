@@ -53,6 +53,11 @@ function jobPage(
     packingSlips: [],
   };
   const nothing = () => {};
+  const BACK = {
+    label: "All jobs",
+    to: { name: "jobs" },
+    onOpen: () => {},
+  } as const;
   return (
     <JobDetail
       onArchive={() => {}}
@@ -60,7 +65,7 @@ function jobPage(
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive={false}
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -78,6 +83,10 @@ test("someone clocked in to the job comes off only with a reason", async () => {
   expect(
     screen.getByRole("heading", { name: "Take Eli Park off this job?" }),
   ).toHaveFocus();
+  // It is kept on the timesheet.
+  expect(
+    screen.getByText(/their timesheet. Write it as if the worker will read it/),
+  ).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Take off job" }));
   const reason = screen.getByLabelText(/^Reason/);

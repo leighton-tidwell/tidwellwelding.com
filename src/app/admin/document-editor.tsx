@@ -6,7 +6,9 @@ import {
   type ComponentProps,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
@@ -30,7 +32,7 @@ import {
   RecordHeader,
   useReopened,
 } from "./archive";
-import { useAskWhy } from "./ask";
+import { recheckQuestions, useAskWhy } from "./ask";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -51,11 +53,12 @@ import LineItemEditor, {
   lineProblem,
   toSavedLines,
 } from "./line-item-editor";
-import { ScreenLink, type View } from "./links";
+import { ScreenLink } from "./links";
 import NotesField from "./notes-field";
+import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
-import { Dotted, Email, Money, TitleBlock } from "./shell";
+import { type Back, Dotted, Email, Money, TitleBlock } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
@@ -111,6 +114,18 @@ const NO_EDITS: Edits = {};
 
 type DocumentStatus = QuoteStatus | InvoiceStatus;
 
+/** Something said beside the status. It is old news once the status is another
+ * one than it is `about`. */
+type StatusNews = {
+  text: string;
+  about: string;
+  /** Said by a save of the form, whose button can be a screen away. */
+  bySave?: boolean;
+  /** Said in place of the usual words for a status somebody else changed. */
+  clash?: boolean;
+};
+const NO_NEWS: StatusNews = { text: "", about: "" };
+
 type Cells = Parameters<typeof TitleBlock>[0]["cells"];
 
 /**
@@ -145,7 +160,7 @@ export default function DocumentEditor({
   record: ComponentProps<typeof RecordHeader>["record"];
   canArchive: boolean;
   onOpenRoot: (root: Root) => void;
-  back: { label: string; to: View; onOpen: () => void };
+  back: Back;
   /** The strip under the title. The PO and job cells are added here. */
   cells: Cells;
   /** Where it came from: a website request, a quote. */
@@ -156,6 +171,9 @@ export default function DocumentEditor({
     hint: string;
     saved?: number;
     check: (day: string) => string | null;
+    /** For a date that may be left empty, as DateField takes them. */
+    empty?: string;
+    remove?: string;
   };
   status: {
     value: DocumentStatus;
@@ -164,10 +182,13 @@ export default function DocumentEditor({
     options: { value: DocumentStatus; label: string }[];
     /** What the saved status means for the rest of the screen. */
     hint?: string;
+    /** Why a change to the form took the picked one off the list. */
+    dropped?: string;
     set: (value: DocumentStatus, reason?: string) => Promise<unknown>;
   };
   totalLabel: string;
-  save: (patch: DocumentPatch) => Promise<unknown>;
+  /** Gives back what to say if it changed the status too. */
+  save: (patch: DocumentPatch) => Promise<Omit<StatusNews, "bySave"> | null>;
   generate: () => Promise<ArrayBuffer>;
   /** Next steps. Each saves the form first, so it copies what is on screen. */
   actions?: {
@@ -196,8 +217,9 @@ export default function DocumentEditor({
   const [pickedFrom, setPickedFrom] = useState(status.value);
   const pick = useUnsavedChanges({ same: picked === null });
   const askWhy = useAskWhy();
-  // What was said about a status, and which. It is old news under another.
-  const [news, setNews] = useState({ text: "", about: "" });
+  const [news, setNews] = useState(NO_NEWS);
+  // The date this form sent last, to tell its own save from somebody else's.
+  const [sentDay, setSentDay] = useState<string | null>(null);
   const archived = doc.archivedAt !== undefined;
   // The server refuses changes to it too. Its status can still be put back.
   const isVoid = status.value === "void";
@@ -205,13 +227,17 @@ export default function DocumentEditor({
   // Old news once it is archived, and "restored" is what comes after that.
   if (archived && reopened) setReopened(false);
   // An archived one can't be changed, so a pick can't be saved or taken back.
-  const [pickLost, setPickLost] = useState(false);
+  const [lost, setLost] = useState("");
   if (archived && picked !== null) {
     setPicked(null);
-    setPickLost(picked !== status.value);
+    if (picked !== status.value) {
+      setLost(
+        `This ${noun} was archived first. The status you picked was not updated.`,
+      );
+    }
   }
-  if (!archived && pickLost) setPickLost(false);
-  if (archived && news.text) setNews({ text: "", about: "" });
+  if (!archived && lost) setLost("");
+  if (archived && news.text) setNews(NO_NEWS);
   const said = news.about === status.value ? news.text : "";
   // The one picked is what is stored: somebody else set it, or a save of
   // another one failed.
@@ -223,21 +249,18 @@ export default function DocumentEditor({
   const nextStatus = picked ?? status.value;
   const labelOf = (value: DocumentStatus) =>
     status.options.find((option) => option.value === value)?.label;
-  // A change to the form can take the picked one off the list.
-  if (!busy && picked !== null && !labelOf(picked)) {
-    setPicked(null);
-    setNews({
-      text: `The status was not updated. The one you picked no longer fits this ${noun}.`,
-      about: status.value,
-    });
-  }
   // While one is being saved, a change of the saved one can be this person's.
   const statusClash =
     !busy && nextStatus !== status.value && pickedFrom !== status.value
       ? `The status is now ${labelOf(status.value)}. Update status puts yours in its place.`
       : "";
   const statusError = failed === "status" ? error : "";
-  const statusBox = useFailureInView<HTMLDivElement>(statusError, statusClash);
+  const saidBySave = news.bySave ? said : "";
+  const clashText = news.clash && said ? said : statusClash;
+  const statusBox = useFailureInView<HTMLDivElement>(
+    statusError || saidBySave,
+    clashText,
+  );
 
   const job = doc.job;
   // While it can't be changed, it shows what is saved: to read a total that
@@ -247,6 +270,16 @@ export default function DocumentEditor({
   const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = edits.day ?? savedDay;
+  // A change to the form can take the picked one off the list.
+  if (!busy && picked !== null && !labelOf(picked)) {
+    setPicked(null);
+    setNews({
+      text: status.dropped ?? "",
+      about: status.value,
+      // Somebody else's save must not move the page under this person.
+      bySave: savedDay === sentDay,
+    });
+  }
   // Checked only once it is changed. A date saved before the rules existed
   // must not block saving the rest of the form.
   const dateChanged = day !== savedDay;
@@ -363,8 +396,11 @@ export default function DocumentEditor({
       ...(patch.notes === undefined ? {} : { notes: doc.notes }),
       ...(patch.date === undefined ? {} : { date: date.saved }),
     };
+    setSentDay(day);
+    setNews((now) => (now.bySave ? NO_NEWS : now));
     await sendEdits(async () => {
-      await sends(edits, () => save(patch));
+      const changed = await sends(edits, () => save(patch));
+      if (changed) setNews({ ...changed, bySave: true });
       setTyped((now) => ({
         ...changedSince(now, edits),
         lines: linesAfterSave(
@@ -395,7 +431,10 @@ export default function DocumentEditor({
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
 
+  // Kept when somebody else's change closes the question, for the next one.
+  const draft = useRef(NO_DRAFT);
   const statusChanged = () => {
+    draft.current = NO_DRAFT;
     // Another one may have been picked while this one was saved.
     setPicked((now) => (now === nextStatus ? null : now));
     setPickedFrom(nextStatus);
@@ -404,6 +443,12 @@ export default function DocumentEditor({
       about: nextStatus,
     });
   };
+  // A question about one change must not be answered for another.
+  const stands = useRef({ status: status.value, archived });
+  useEffect(() => {
+    stands.current = { status: status.value, archived };
+    recheckQuestions();
+  }, [status.value, archived]);
   const askWhyStatus = () => {
     const voiding = nextStatus === "void";
     // Nothing can be changed after a void, so what is typed goes first.
@@ -413,10 +458,17 @@ export default function DocumentEditor({
       text: voiding
         ? `Why are you voiding this ${noun}?`
         : `Why is this ${noun} going from ${labelOf(status.value)} to ${labelOf(nextStatus)}?`,
-      yes: voiding ? `Void ${noun}` : "Update status",
+      more: voiding
+        ? `It comes off the lists and totals. You can undo this by picking another status.${formFirst ? " Your other changes on this page will be saved first." : ""}`
+        : undefined,
+      yes: voiding ? `Void ${noun}` : `Set to ${labelOf(nextStatus)}`,
+      holds: () =>
+        stands.current.status === status.value && !stands.current.archived,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",
+        noun,
+        draft,
         fallback: "The status was not changed. Try again.",
         send: async (reason) => {
           if (formFirst) await saveForm().catch(notVoided);
@@ -426,7 +478,32 @@ export default function DocumentEditor({
         },
       },
       onYes: statusChanged,
-      onNo: () => setPicked(null),
+      onNo: () => {
+        const now = stands.current;
+        const drafted = isDrafted(draft.current);
+        const lostToo = drafted ? " Your reason was not saved." : "";
+        const clash = (text: string) =>
+          setNews({ text, about: now.status, clash: true });
+        if (now.archived) {
+          if (drafted) {
+            setLost(
+              `This ${noun} was archived while you were typing. Your reason was not saved, and the status you picked was not updated.`,
+            );
+          }
+        } else if (now.status === nextStatus) {
+          clash(`This was already set to ${labelOf(nextStatus)}.${lostToo}`);
+        } else if (now.status !== status.value) {
+          // The pick and the reason stay: they may still want this change, now
+          // that they know.
+          if (drafted) {
+            clash(
+              `This was set to ${labelOf(now.status)} while you were typing.${lostToo} To set it to ${labelOf(nextStatus)} instead, press Update status.`,
+            );
+          }
+          return;
+        } else setPicked(null);
+        draft.current = NO_DRAFT;
+      },
     });
   };
 
@@ -439,12 +516,12 @@ export default function DocumentEditor({
         noun={noun}
         archived={archived}
         canArchive={canArchive}
-        lost={pickLost ? " The status you picked was not updated." : ""}
+        lost={lost}
         status={status.mark}
         onDiscard={() => {
           setTyped({});
           setPicked(null);
-          setPickLost(false);
+          setLost("");
           dropEdits();
         }}
         back={back}
@@ -507,6 +584,8 @@ export default function DocumentEditor({
                     describedBy={describedBy("day")}
                     problem={problem}
                     reveal={dates.attempt}
+                    empty={date.empty}
+                    remove={date.remove}
                   />
                 </div>
               </div>
@@ -572,7 +651,8 @@ export default function DocumentEditor({
                   options={status.options}
                   value={nextStatus}
                   onChange={(value) => {
-                    setNews({ text: "", about: "" });
+                    setNews(NO_NEWS);
+                    draft.current = NO_DRAFT;
                     // While another one is being saved, the old one is a pick too.
                     setPicked(
                       value === status.value && !busy
@@ -606,7 +686,7 @@ export default function DocumentEditor({
                         });
                         return;
                       }
-                      setNews({ text: "", about: "" });
+                      setNews(NO_NEWS);
                       if (statusNeedsReason(status.value, nextStatus)) {
                         setError("");
                         askWhyStatus();
@@ -630,7 +710,7 @@ export default function DocumentEditor({
                 ) : null}
                 <p
                   className={
-                    statusClash
+                    clashText
                       ? "admin-clash"
                       : said
                         ? "admin-note"
@@ -638,7 +718,7 @@ export default function DocumentEditor({
                   }
                   role="status"
                 >
-                  {statusClash || said}
+                  {clashText || said}
                 </p>
               </div>
               <div className="admin-totals">
@@ -731,7 +811,7 @@ export default function DocumentEditor({
                   <span role="status" className="admin-sr-only">
                     {busy
                       ? "Working…"
-                      : !saved || archived
+                      : !saved || archived || saidBySave
                         ? null
                         : picked === null
                           ? "All changes are saved"

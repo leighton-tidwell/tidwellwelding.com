@@ -29,13 +29,19 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { FilteredList, type FilterProps, RowMarks } from "./filter-bar";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import { RecordHistory } from "./record-history";
 import {
+  type Back,
   Dotted,
   Email,
   EmptyState,
@@ -63,10 +69,11 @@ type CustomerRow = FunctionReturnType<typeof api.customers.list>[number] & {
 
 /** Whether they are behind goes by the bill that was due first. */
 function balanceOf(
-  owed: CustomerRow["owed"],
+  owed: CustomerRow["owed"] | undefined,
   now: number,
 ): CustomerRow["balance"] {
-  if (owed === null) return undefined;
+  // Not sent at all by a server older than this page.
+  if (!owed) return undefined;
   if (owed.cents <= 0) return "clear";
   const dueAt = owed.firstDueAt ?? undefined;
   return invoiceStanding({ status: "sent", dueAt }, now) === "overdue"
@@ -144,15 +151,25 @@ export function CustomerList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{customer.name}</span>
                 <span className="admin-row__meta">
-                  {[
-                    customer.kind === "individual"
-                      ? "Individual"
-                      : customer.contactName,
-                    customer.phone && formatPhone(customer.phone),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "No contact details"}
+                  <Dotted
+                    parts={[
+                      customer.kind === "individual"
+                        ? "Individual"
+                        : customer.contactName,
+                      customer.phone && (
+                        <span className="adm-nowrap">
+                          {formatPhone(customer.phone)}
+                        </span>
+                      ),
+                    ]}
+                  />
+                  {customer.kind === "company" &&
+                  !customer.contactName &&
+                  !customer.phone
+                    ? "No contact details"
+                    : null}
                 </span>
+                <ArchivedOn away={customer.putAway} />
               </span>
               <RowMarks archived={customer.status === "archived"}>
                 {customer.owed && customer.owed.cents > 0 ? (
@@ -257,7 +274,7 @@ export function CustomerDetail({
   token,
   id,
   canEdit,
-  onBack,
+  back,
   onOpenJob,
   onOpenQuote,
   onOpenInvoice,
@@ -268,7 +285,7 @@ export function CustomerDetail({
   token: string;
   id: Id<"customers">;
   canEdit: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenJob: (id: Id<"jobs">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
@@ -279,11 +296,6 @@ export function CustomerDetail({
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
-  const back = {
-    label: "All customers",
-    to: { name: "customers" as const },
-    onOpen: onBack,
-  };
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null) return <RecordGone noun="customer" back={back} />;
 
@@ -405,12 +417,16 @@ export function CustomerDetail({
           )}
         </section>
       ) : null}
-
-      <RecordHistory
-        token={token}
-        record={{ kind: "customer", id: customer._id }}
-      />
     </div>
+  );
+  const changes = (
+    <RecordHistory
+      token={token}
+      record={{ kind: "customer", id: customer._id }}
+      // Contact history is another card on this page.
+      title="Record history"
+      className="adm-split__tail"
+    />
   );
 
   return (
@@ -469,12 +485,16 @@ export function CustomerDetail({
         ]}
       />
       {canEdit ? (
-        <div className="adm-split">
+        <div className="adm-split adm-split--tail">
           {main}
           <DetailsCard token={token} customer={customer} />
+          {changes}
         </div>
       ) : (
-        <div className="adm-stack">{main}</div>
+        <div className="adm-stack">
+          {main}
+          {changes}
+        </div>
       )}
     </>
   );
