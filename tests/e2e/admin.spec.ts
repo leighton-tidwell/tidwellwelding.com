@@ -1,5 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -1858,28 +1864,105 @@ test.describe("on a phone", () => {
     await openSection(page, "Invoices");
     await page.getByRole("button", { name: "Filters", exact: true }).click();
     const sheet = page.getByRole("dialog");
-    for (const name of [/^Status/, /^Customer/]) {
-      const section = sheet.getByRole("button", { name });
-      if ((await section.getAttribute("aria-expanded")) === "false") {
-        await section.click();
-      }
-    }
-    const rows = sheet.locator(".adm-option");
+    const shut = sheet.locator('[aria-expanded="false"]');
+    while (await shut.count()) await shut.first().click();
+    const rows = sheet.locator(".adm-option, .adm-radio");
     await expect(rows.last()).not.toBeInViewport();
 
-    await rows.first().getByRole("checkbox").focus();
-    const seen = new Set<string>();
-    // Every choice, as one half under the bottom edge hides its name too.
-    while (!seen.has(await rows.last().innerText())) {
-      const row = sheet.locator(".adm-option:focus-within");
-      if ((await row.count()) === 1) {
-        await expect(row).toBeInViewport({ ratio: 0.99 });
-        seen.add(await row.innerText());
+    const show = sheet.getByRole("button", { name: /^Show \d+ invoices/ });
+    // Where the edge falls on a row depends on the height.
+    for (const height of [844, 780, 667, 568]) {
+      await page.setViewportSize({ width: 390, height });
+      await rows.first().locator("input").focus();
+      const seen = new Set<string>();
+      // Every choice, as one half under the bottom edge hides its name too.
+      while (!(await show.evaluate((el) => el === document.activeElement))) {
+        const row = sheet.locator(":is(.adm-option, .adm-radio):focus-within");
+        if ((await row.count()) === 1) {
+          await expect(row).toBeInViewport({ ratio: 0.99 });
+          seen.add(await row.innerText());
+        }
+        await page.keyboard.press("Tab");
       }
-      await page.keyboard.press("Tab");
+      expect(seen.size).toBeGreaterThan(10);
+      expect(seen).toContain("Any time");
     }
-    expect(seen.size).toBeGreaterThan(10);
   });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`the red controls in the filter sheet show the focus, ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await signIn(page);
+      await openSection(page, "Invoices");
+      await page.getByRole("button", { name: "Filters", exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      const shut = sheet.locator('[aria-expanded="false"]');
+      while (await shut.count()) await shut.first().click();
+      const radio = sheet.getByRole("radio", { checked: true }).first();
+      await expect(radio).toBeAttached();
+      const show = sheet.getByRole("button", { name: /^Show \d+ invoices/ });
+      await expect(show).toBeVisible();
+
+      /** Pixels in and around a control that change by 3:1 or more. */
+      const ring = async (control: Locator) => {
+        // A key press first, so the browser shows the focus as it does for one.
+        await page.keyboard.press("Tab");
+        await control.focus();
+        await expect(control).toBeFocused();
+        const box = (await control.boundingBox())!;
+        const clip = {
+          x: Math.floor(box.x) - 6,
+          y: Math.floor(box.y) - 6,
+          width: Math.ceil(box.width) + 12,
+          height: Math.ceil(box.height) + 12,
+        };
+        const shot = async () =>
+          (await page.screenshot({ clip })).toString("base64");
+        const on = await shot();
+        await control.evaluate((el) => (el as HTMLElement).blur());
+        const off = await shot();
+        return page.evaluate(
+          async ([a, b]) => {
+            /** How light each pixel is, as WCAG counts contrast. */
+            const lightness = async (picture: string) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${picture}`;
+              await image.decode();
+              const { width, height } = image;
+              const context = new OffscreenCanvas(width, height).getContext(
+                "2d",
+              )!;
+              context.drawImage(image, 0, 0);
+              const { data } = context.getImageData(0, 0, width, height);
+              const channel = (at: number) => {
+                const c = data[at]! / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              };
+              return Array.from(
+                { length: width * height },
+                (_, n) =>
+                  0.2126 * channel(n * 4) +
+                  0.7152 * channel(n * 4 + 1) +
+                  0.0722 * channel(n * 4 + 2) +
+                  0.05,
+              );
+            };
+            const [before, after] = [await lightness(a), await lightness(b)];
+            return before.filter((one, n) => {
+              const two = after[n]!;
+              return Math.max(one, two) / Math.min(one, two) >= 3;
+            }).length;
+          },
+          [on, off] as const,
+        );
+      };
+
+      expect(await ring(radio)).toBeGreaterThan(100);
+      expect(await ring(show)).toBeGreaterThan(100);
+    });
+  }
 
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
