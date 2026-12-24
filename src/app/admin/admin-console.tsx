@@ -307,8 +307,10 @@ function Screens({
     setInstead(null);
   // What they just did on a screen that is gone now, until they leave the one
   // it took them to.
-  const [done, setDone] = useState({ text: "", on: "" });
-  if (done.text && view?.name !== done.on) setDone({ text: "", on: "" });
+  // `quiet` is for a screen reader only: the page shows it in its own way.
+  const [done, setDone] = useState({ text: "", on: "", quiet: false });
+  if (done.text && view?.name !== done.on)
+    setDone({ text: "", on: "", quiet: false });
   // How each list was last left, for the way back from one of its records.
   const [lists, setLists] = useState(() => listsBefore(me.id));
   const listsNow = withList(lists, view);
@@ -369,16 +371,21 @@ function Screens({
             ? `${view.name}:${view.id}`
             : view.name
       }
+      news={
+        <p
+          className={
+            instead || (done.text && !done.quiet)
+              ? "adm-archived"
+              : "admin-sr-only"
+          }
+          role="status"
+        >
+          {instead
+            ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
+            : done.text}
+        </p>
+      }
     >
-      {/* Always there, so a screen reader hears the words come. */}
-      <p
-        className={instead || done.text ? "adm-archived" : "admin-sr-only"}
-        role="status"
-      >
-        {instead
-          ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
-          : done.text}
-      </p>
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
           An owner or HR can change what this account sees under People.
@@ -420,13 +427,15 @@ function Screens({
           back={back(view.name === "archiveJob" ? "jobs" : "customers")}
           onDone={({ label, archived, alone }) => {
             const on = view.name === "archiveJob" ? "job" : "customer";
-            // An archived one says so on its own page.
-            if (!archived) {
-              setDone({
-                text: `${label} is restored${alone ? "" : ", with all that was archived with it"}.`,
-                on,
-              });
-            }
+            const rest = archived
+              ? ", with everything on it"
+              : ", with all that was archived with it";
+            setDone({
+              text: `${label} is ${archived ? "archived" : "restored"}${alone ? "" : rest}.`,
+              on,
+              // Its page has a notice of its own while it is archived.
+              quiet: archived,
+            });
             // In place of this screen, which Back would open to undo it.
             settle({ name: on, id: view.id } as View);
           }}
@@ -585,7 +594,11 @@ function Screens({
           back={back("resources")}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
-            setDone({ text: `“${name}” was deleted.`, on: "resources" });
+            setDone({
+              text: `“${name}” was deleted.`,
+              on: "resources",
+              quiet: false,
+            });
             go({ name: "resources" });
           }}
         />

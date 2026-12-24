@@ -1,15 +1,15 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { type QueryCtx, query } from "./_generated/server";
-import { type Access, requireAccess, requireWidest } from "./lib/access";
+import { query } from "./_generated/server";
+import { requireAccess, requireWidest } from "./lib/access";
 import { archivableValidator } from "./lib/archive";
-import { type Root, rootLabel } from "./lib/archiveAll";
 import {
   invoiceStatusValidator,
   quoteStatusValidator,
 } from "./lib/documentStatus";
 import { shownName } from "./lib/names";
 import { JOB_READ, READ_NEEDS } from "./lib/permissions";
+import { reasonShown, wentWith } from "./lib/putAway";
 import { reasonValidator } from "./lib/reason";
 
 /** What was done to one record, by whom and why, read from auditLog for the
@@ -54,13 +54,6 @@ function changeIn(row: Doc<"auditLog">): typeof changeValidator.type | null {
   }
 }
 
-/** What archive.setAll put on the row of a record that went with another. */
-async function wentWith(ctx: QueryCtx, access: Access, row: Doc<"auditLog">) {
-  const root: Root | undefined = row.after?.with;
-  if (!root) return null;
-  return { kind: root.kind, label: await rootLabel(ctx, access, root) };
-}
-
 /** Enough for any real record, and a bound on what one page reads. */
 export const HISTORY_ROWS = 50;
 
@@ -75,6 +68,7 @@ export const list = query({
         /** Null when the account is gone, or nobody was signed in. */
         by: v.union(v.string(), v.null()),
         change: changeValidator,
+        /** Without what was typed, for a caller who may not open `with`. */
         reason: v.union(reasonValidator, v.null()),
         /** The customer or job it was archived or restored with. No label for
          * one the caller may not open. */
@@ -104,14 +98,15 @@ export const list = query({
     for (const row of found.slice(0, HISTORY_ROWS)) {
       const change = changeIn(row);
       if (!change) continue;
+      const went = await wentWith(ctx, access, row);
       const by = row.actorId && (await ctx.db.get(row.actorId));
       rows.push({
         _id: row._id,
         at: row.at,
         by: by ? shownName(by) : null,
         change,
-        reason: row.reason ?? null,
-        with: await wentWith(ctx, access, row),
+        reason: reasonShown(row, went),
+        with: went,
       });
     }
     return { rows, more: found.length > HISTORY_ROWS };

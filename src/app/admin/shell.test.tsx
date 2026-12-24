@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { NAME } from "@/lib/business";
@@ -10,7 +10,7 @@ vi.mock("convex/react", () => ({
 }));
 afterEach(cleanup);
 
-const shell = (screenKey: string, children: ReactNode) => (
+const shell = (screenKey: string, children: ReactNode, news?: ReactNode) => (
   <AdminShell
     workspace="Office"
     sections={SECTIONS}
@@ -20,6 +20,7 @@ const shell = (screenKey: string, children: ReactNode) => (
     onSignOut={() => {}}
     moved={false}
     screenKey={screenKey}
+    news={news}
   >
     {children}
   </AdminShell>
@@ -49,4 +50,17 @@ test("the tab has the new screen's name in time for it to be read out", () => {
   expect(heard).toBe(`Jobs | ${NAME}`);
   rerender(at("job j2", <PageHeader title="Rail" />));
   expect(heard).toBe(`Rail | ${NAME}`);
+});
+
+test("news of the last screen comes into a region that was there already", () => {
+  const news = (words: string) => (
+    <p role="status" aria-label="News">
+      {words}
+    </p>
+  );
+  const { rerender } = render(shell("archive j1", <p>List</p>, news("")));
+  const region = screen.getByRole("status", { name: "News" });
+  rerender(shell("job j1", <p>Job</p>, news("Gate is archived.")));
+  expect(screen.getByRole("status", { name: "News" })).toBe(region);
+  expect(region).toHaveTextContent("Gate is archived.");
 });

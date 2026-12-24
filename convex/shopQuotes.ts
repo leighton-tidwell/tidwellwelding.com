@@ -1,12 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
-import { requireAccess } from "./lib/access";
+import { type Access, requireAccess } from "./lib/access";
 import {
   assertNotArchived,
   isArchived,
   liveInvoiceOf,
-  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -29,6 +28,7 @@ import {
   quoteNoun,
   scheduleToStore,
 } from "./lib/proposals";
+import { putAway } from "./lib/putAway";
 import {
   refuseUnusedReason,
   requireReason,
@@ -274,9 +274,10 @@ export const get = query({
 
 async function listed(
   ctx: QueryCtx,
+  access: Access,
   noun: "quote" | "proposal",
-  withArchived: boolean,
 ) {
+  const withArchived = seesArchived(access, "quote");
   const quotes = await ctx.db
     .query("shopQuotes")
     .withIndex("by_createdAt")
@@ -293,7 +294,7 @@ async function listed(
       number: quote.number,
       status: quote.status,
       archived: isArchived(quote),
-      putAway: await putAway(ctx, "quote", quote),
+      putAway: await putAway(ctx, access, "quote", quote),
       issuedAt: quote.issuedAt,
       validUntil: quote.validUntil,
       customerId: quote.customerId,
@@ -310,7 +311,7 @@ export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const access = await requireAccess(ctx, token, "financials.read");
-    return await listed(ctx, "quote", seesArchived(access, "quote"));
+    return await listed(ctx, access, "quote");
   },
 });
 
@@ -318,6 +319,6 @@ export const listProposals = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const access = await requireAccess(ctx, token, "financials.read");
-    return await listed(ctx, "proposal", seesArchived(access, "quote"));
+    return await listed(ctx, access, "proposal");
   },
 });
