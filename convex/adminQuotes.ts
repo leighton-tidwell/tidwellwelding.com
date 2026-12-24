@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
+  assertActiveCustomer,
   assertNotArchived,
   isArchived,
   isLive,
@@ -275,6 +276,7 @@ async function openLeadJob(
   const live = request.jobId ? await ctx.db.get(request.jobId) : null;
   const kept =
     live?.customerId === customer._id && isLive(live) ? live._id : undefined;
+  if (!kept) assertActiveCustomer(customer);
   const jobId =
     kept ??
     (await insertJob(ctx, {

@@ -8,7 +8,6 @@ import {
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
 import { isLive, seesArchived } from "./lib/archive";
-import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   changeOf,
@@ -22,11 +21,7 @@ import {
 } from "./lib/customers";
 import { amountsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
-import {
-  reasonValidator,
-  requireArchiveReason,
-  requireReason,
-} from "./lib/reason";
+import { reasonValidator } from "./lib/reason";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
@@ -309,36 +304,26 @@ export const update = mutation({
     ...customerBoxes,
     /** What the boxes sent said before they were changed. */
     were: v.optional(v.object(customerBoxes)),
+    /** Only tabs from before a customer took everything on it with it send
+     * these two. archive.setAll does it now. */
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
-    /** Needed when the status changes, as in archive.set. */
     reason: v.optional(reasonValidator),
   },
-  handler: async (ctx, { token, id, were, reason, ...fields }) => {
-    const { user } = await requireAccess(ctx, token, "businesses.write");
+  handler: async (ctx, { token, id, were, status, reason: _, ...fields }) => {
+    await requireAccess(ctx, token, "businesses.write");
     const customer = await loadCustomer(ctx, id);
+    if (status !== undefined && status !== (customer.status ?? "active")) {
+      throw new ConvexError(
+        "Reload this page. A customer is now archived and restored with everything on them.",
+      );
+    }
     assertSeen(keysOf(customerBoxes), customer, fields, were);
     // Only fields actually supplied are touched; omitting a field leaves it be.
     const patch: Partial<Doc<"customers">> = { updatedAt: Date.now() };
     if (fields.name !== undefined)
       patch.name = requireText(fields.name, "name");
-    if (fields.status !== undefined) patch.status = fields.status;
     for (const key of ["address", "email", "phone", "notes"] as const) {
       if (fields[key] !== undefined) patch[key] = optionalText(fields[key]);
-    }
-    const before = customer.status ?? "active";
-    const after = fields.status ?? before;
-    if (after !== before) {
-      const archived = after === "archived";
-      await writeAudit(ctx, {
-        actorId: user._id,
-        action: `customer.${archived ? "archive" : "restore"}`,
-        recordId: id,
-        before: { status: before },
-        after: { status: after },
-        reason: archived
-          ? requireArchiveReason(reason)
-          : requireReason(reason, "you are restoring them"),
-      });
     }
     await ctx.db.patch(id, patch);
   },

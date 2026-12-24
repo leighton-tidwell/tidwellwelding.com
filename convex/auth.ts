@@ -24,7 +24,7 @@ function toHex(bytes: Uint8Array): string {
     .join("");
 }
 
-async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(input),

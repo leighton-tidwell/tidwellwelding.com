@@ -203,7 +203,7 @@ async function assertWeeksOpen(
 }
 
 /** May this caller read this person's time? */
-async function canReadTimeOf(
+export async function canReadTimeOf(
   ctx: Ctx,
   access: Access,
   userId: Id<"adminUsers">,
@@ -305,6 +305,23 @@ export async function runningOnJob(
   return open?.kind === "job" && open.jobId === jobId ? open : null;
 }
 
+/** Everyone clocked in to one of these jobs now, and which. Looked up by
+ * person, because a job can have years of entries and a person has one open. */
+export async function runningOnJobs(
+  ctx: Ctx,
+  jobIds: ReadonlySet<Id<"jobs">>,
+): Promise<{ user: Doc<"adminUsers">; jobId: Id<"jobs"> }[]> {
+  const running = [];
+  for (const user of await ctx.db.query("adminUsers").collect()) {
+    const shift = await openShiftOf(ctx, user._id);
+    const open = shift ? await openEntryOf(ctx, shift._id) : null;
+    if (open?.jobId && jobIds.has(open.jobId)) {
+      running.push({ user, jobId: open.jobId });
+    }
+  }
+  return running;
+}
+
 /**
  * When someone comes off a job, their running time on it moves to shop time
  * so no more accrues there. That changes their timesheet, so when someone else
@@ -367,7 +384,9 @@ async function resumeAfterBreak(ctx: Ctx, shift: Doc<"shifts">) {
 async function jobLabel(ctx: Ctx, jobId: Id<"jobs"> | undefined) {
   if (!jobId) return null;
   const job = await ctx.db.get(jobId);
-  return job ? { _id: job._id, number: job.number, title: job.title } : null;
+  if (!job) return null;
+  const { _id, number, title } = job;
+  return { _id, number, title, archived: isArchived(job) };
 }
 
 /** Entries with the job each one is on, for the screens that list them. */
@@ -865,7 +884,9 @@ async function workLabel(
   if (!side?.kind) return undefined;
   if (side.kind === "break") return "Break";
   if (!side.jobId) return "Shop time";
-  return (await ctx.db.get(side.jobId))?.number ?? "a removed job";
+  const job = await ctx.db.get(side.jobId);
+  if (!job) return "a removed job";
+  return isArchived(job) ? `${job.number} (archived)` : job.number;
 }
 
 /** Every job a person has been on, now or before, that is not archived: where

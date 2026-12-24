@@ -1,39 +1,46 @@
 import { ConvexError, v } from "convex/values";
-import { type MutationCtx, mutation } from "./_generated/server";
-import { requireAccess, requireWidest } from "./lib/access";
+import {
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./_generated/server";
+import { requireAccess } from "./lib/access";
 import {
   type ArchivableId,
   type ArchivableRef,
   archivableValidator,
   assertNotBilledTwice,
+  hasPayment,
   isArchived,
   liveInvoiceOf,
   liveQuoteFor,
 } from "./lib/archive";
+import {
+  archivedParent,
+  PAID,
+  parentFirst,
+  parentValidator,
+  planAll,
+  planValidator,
+  requireRoot,
+  rootValidator,
+} from "./lib/archiveAll";
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
-import { ARCHIVE_NEEDS, JOB_READ } from "./lib/permissions";
+import { ARCHIVE_NEEDS } from "./lib/permissions";
 import {
   reasonValidator,
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
+import { moveOffJob } from "./timeClock";
 
-/** Archive a record or restore it. What archiving means is in
- * convex/lib/archive.ts. */
+/** Archive a record or restore it, alone or, for a customer or a job, with
+ * everything on it. What archiving means is in convex/lib/archive.ts, and what
+ * goes with what in convex/lib/archiveAll.ts. */
 
 async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
-  if (record.kind === "job") {
-    const entries = await ctx.db
-      .query("timeEntries")
-      .withIndex("by_job", (q) => q.eq("jobId", record.id))
-      .collect();
-    if (entries.some((entry) => entry.endedAt === undefined)) {
-      throw new ConvexError(
-        "Someone is clocked in to this job. Archive it once they are off it.",
-      );
-    }
-  }
   if (record.kind === "quote") {
     const invoice = await liveInvoiceOf(ctx, record.id);
     if (invoice) {
@@ -44,10 +51,8 @@ async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
   }
   if (record.kind === "invoice") {
     const invoice = await ctx.db.get(record.id);
-    if (invoice?.status === "sent" || invoice?.status === "paid") {
-      throw new ConvexError(
-        "This invoice went to the customer. Set its status to Void instead, and it leaves the lists and totals.",
-      );
+    if (invoice && hasPayment(invoice)) {
+      throw new ConvexError(`This invoice ${PAID}`);
     }
   }
 }
@@ -72,6 +77,29 @@ async function assertMayRestore(ctx: MutationCtx, record: ArchivableRef) {
   }
 }
 
+/** The record, for a caller who may archive it. */
+async function requireRecord(
+  ctx: Pick<QueryCtx, "db">,
+  token: string,
+  record: ArchivableRef,
+) {
+  const access = await requireAccess(ctx, token, ARCHIVE_NEEDS[record.kind]);
+  // Only people who see every packing slip can open one.
+  if (record.kind === "slip") await requireAccess(ctx, token, "jobs.read.all");
+  const id: ArchivableId = record.id;
+  const existing = await ctx.db.get(id);
+  if (!existing) throw new Error("That record no longer exists");
+  // Every website request is open to the inbox, whatever job it became.
+  if (record.kind === "job") await requireJobScope(ctx, token, record.id);
+  else if (record.kind !== "request" && "jobId" in existing) {
+    await requireJobScope(ctx, token, existing.jobId);
+  }
+  return { access, existing };
+}
+
+const JOB_GOES_WHOLE =
+  "Reload this page. A job is now archived and restored with everything on it.";
+
 export const set = mutation({
   args: {
     token: v.string(),
@@ -82,44 +110,145 @@ export const set = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, record, archived, reason }) => {
-    const { user } = await requireAccess(
-      ctx,
-      token,
-      ARCHIVE_NEEDS[record.kind],
-    );
-    if (record.kind === "job") {
-      // jobs.write says what; the job must also be one the caller can see.
-      await requireWidest(ctx, token, JOB_READ, { kind: "job", id: record.id });
-    }
-    // Only people who see every packing slip can open one.
-    if (record.kind === "slip")
-      await requireAccess(ctx, token, "jobs.read.all");
-    const id: ArchivableId = record.id;
-    const existing = await ctx.db.get(id);
-    if (!existing) throw new Error("That record no longer exists");
-    // Every website request is open to the inbox, whatever job it became.
-    if (record.kind !== "request" && "jobId" in existing) {
-      await requireJobScope(ctx, token, existing.jobId);
-    }
+    const { access, existing } = await requireRecord(ctx, token, record);
+    const { user } = access;
+    // Only tabs from before a job took everything on it with it ask for this.
+    if (record.kind === "job") throw new ConvexError(JOB_GOES_WHOLE);
     if (isArchived(existing) === archived) return null;
     if (archived) await assertMayArchive(ctx, record);
-    else await assertMayRestore(ctx, record);
+    else {
+      const parent = await archivedParent(ctx, access, existing);
+      if (parent) throw new ConvexError(parentFirst(parent));
+      await assertMayRestore(ctx, record);
+    }
     const why = archived
       ? requireArchiveReason(reason)
       : requireReason(reason, "you are restoring it");
     const archivedAt = archived ? Date.now() : undefined;
-    await ctx.db.patch(id, {
+    await ctx.db.patch(existing._id, {
       archivedAt,
       archivedBy: archived ? user._id : undefined,
     });
     await writeAudit(ctx, {
       actorId: user._id,
       action: `${record.kind}.${archived ? "archive" : "restore"}`,
-      recordId: id,
+      recordId: existing._id,
       before: { archivedAt: existing.archivedAt },
       after: { archivedAt },
       reason: why,
     });
     return null;
+  },
+});
+
+/** What archiving or restoring a customer or a job would do now, for the screen
+ * that asks. */
+export const preview = query({
+  args: { token: v.string(), root: rootValidator },
+  returns: v.object({
+    label: v.string(),
+    archived: v.boolean(),
+    plan: v.union(planValidator, v.object({ refused: v.string() })),
+  }),
+  handler: async (ctx, { token, root }) => {
+    const found = await requireRoot(ctx, token, root);
+    const plan = await planAll(ctx, root, found);
+    return {
+      label: found.label,
+      archived: found.archived,
+      plan: "refused" in plan ? plan : plan.shown,
+    };
+  },
+});
+
+/** Archive or restore a customer or a job with everything on it, all or
+ * nothing. `seen` is what the preview said when the person agreed to it. */
+export const setAll = mutation({
+  args: {
+    token: v.string(),
+    root: rootValidator,
+    archived: v.boolean(),
+    seen: v.string(),
+    reason: reasonValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, root, archived, seen, reason }) => {
+    const found = await requireRoot(ctx, token, root);
+    const { access, row } = found;
+    if (found.archived === archived) return null;
+    const why = archived
+      ? requireArchiveReason(reason)
+      : requireReason(reason, "you are restoring it");
+    if (!archived) {
+      const parent = await archivedParent(ctx, access, row);
+      if (parent) throw new ConvexError(parentFirst(parent));
+    }
+    const plan = await planAll(ctx, root, found);
+    if ("refused" in plan) throw new ConvexError(plan.refused);
+    const [blocker] = plan.shown.blockers;
+    if (blocker) throw new ConvexError(`${blocker.label} ${blocker.why}`);
+    if (plan.shown.seen !== seen) {
+      throw new ConvexError(
+        `Nothing was ${archived ? "archived" : "restored"}. Something on this ${root.kind} changed since you opened the list. Check the new list first.`,
+      );
+    }
+
+    const actorId = access.user._id;
+    for (const { user, jobId } of plan.running) {
+      await moveOffJob(ctx, user._id, jobId, {
+        userId: actorId,
+        reason: "The job was archived.",
+      });
+    }
+    const archivedAt = archived ? Date.now() : undefined;
+    const archiveBatch = archived ? crypto.randomUUID() : undefined;
+    const fields = {
+      archivedAt,
+      archivedBy: archived ? actorId : undefined,
+      archiveBatch,
+    };
+    const verb = archived ? "archive" : "restore";
+    for (const { kind, doc } of plan.rows) {
+      await ctx.db.patch(doc._id, fields);
+      await writeAudit(ctx, {
+        actorId,
+        action: `${kind}.${verb}`,
+        recordId: doc._id,
+        before: { archivedAt: doc.archivedAt },
+        after: { archivedAt, with: root },
+        reason: why,
+      });
+    }
+    if (root.kind === "job") {
+      await ctx.db.patch(root.id, fields);
+    } else {
+      await ctx.db.patch(root.id, {
+        status: archived ? "archived" : "active",
+        archiveBatch,
+        updatedAt: Date.now(),
+      });
+    }
+    await writeAudit(ctx, {
+      actorId,
+      action: `${root.kind}.${verb}`,
+      recordId: root.id,
+      before: { archived: !archived },
+      after: { archived },
+      reason: why,
+    });
+    return null;
+  },
+});
+
+/** The archived customer or job that an archived record comes back with, or
+ * null when it can be restored by itself. */
+export const parent = query({
+  args: { token: v.string(), record: archivableValidator },
+  returns: v.union(parentValidator, v.null()),
+  handler: async (ctx, { token, record }) => {
+    const { access, existing } = await requireRecord(ctx, token, record);
+    return isArchived(existing)
+      ? await archivedParent(ctx, access, existing)
+      : null;
   },
 });

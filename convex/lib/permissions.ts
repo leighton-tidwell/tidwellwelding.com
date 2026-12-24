@@ -103,6 +103,17 @@ export const JOB_READ: readonly Permission[] = [
   "jobs.read.assigned",
 ];
 
+/** What it takes to open each record's page. A job is read by JOB_READ. Quotes
+ * and invoices show money, so their amounts and statuses need the same
+ * permission as the rest of the page. */
+export const READ_NEEDS = {
+  request: "quotes.inbox",
+  quote: "financials.read",
+  invoice: "financials.read",
+  slip: "jobs.read.all",
+  customer: "businesses.read",
+} as const satisfies Record<string, Permission>;
+
 /** Whoever may change a record may archive it, and only they see archived ones
  * in its list. */
 export const ARCHIVE_NEEDS = {

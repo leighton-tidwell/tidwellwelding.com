@@ -842,12 +842,8 @@ describe("creating and editing jobs", () => {
       const t = setup();
       const s = await inbox(t);
       for (const id of [s.elsewhere, s.managed]) {
-        await t.mutation(api.archive.set, {
-          token: s.owner.token,
-          record: { kind: "job", id },
-          archived: true,
-          reason: { kind: "mistake" },
-        });
+        // As jobs were archived before their requests went too.
+        await t.run((ctx) => ctx.db.patch(id, { archivedAt: 1 }));
       }
       await refused(s.quoteRequestOn(s.elsewhere));
       expect(await s.quoteRequestOn(s.managed)).not.toBe(s.managed);

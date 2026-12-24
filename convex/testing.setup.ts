@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import type { FunctionArgs } from "convex/server";
 import { convexTest } from "convex-test";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -45,4 +46,22 @@ export async function person(
   });
   if (!result.ok || !result.token) throw new Error(`no sign-in for ${email}`);
   return { id, token: result.token };
+}
+
+type SetAll = FunctionArgs<typeof api.archive.setAll>;
+
+/** Reads the list of what goes with a customer or a job, then agrees to it, as
+ * the confirm screen does. */
+export async function archiveAll(
+  t: T,
+  args: Pick<SetAll, "token" | "root"> & Partial<SetAll>,
+): Promise<void> {
+  const { token, root, archived = true } = args;
+  const { plan } = await t.query(api.archive.preview, { token, root });
+  await t.mutation(api.archive.setAll, {
+    archived,
+    seen: "seen" in plan ? plan.seen : "",
+    reason: archived ? { kind: "mistake" } : "It was the wrong one",
+    ...args,
+  });
 }

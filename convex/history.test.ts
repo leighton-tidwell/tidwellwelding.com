@@ -115,7 +115,7 @@ describe("putting a record away says why", () => {
   const put = (archived: boolean, reason?: Change["reason"]) =>
     t.mutation(api.archive.set, {
       token,
-      record: { kind: "job", id: jobId },
+      record: { kind: "invoice", id: invoice },
       archived,
       reason,
     });
@@ -131,7 +131,7 @@ describe("putting a record away says why", () => {
     await expect(put(false)).rejects.toThrow(RELOAD);
     await put(false, "It was the other one");
     await put(true, { kind: "other", note: "Built it in another shop " });
-    const { rows } = await history({ kind: "job", id: jobId });
+    const { rows } = await history({ kind: "invoice", id: invoice });
     expect(rows.map(told)).toEqual([
       {
         kind: "archived",
@@ -142,22 +142,23 @@ describe("putting a record away says why", () => {
     ]);
   });
 
-  test("a customer the same way, and their other details as before", async () => {
+  test("a customer or a job goes with everything on it, and an old tab is told", async () => {
     const save = (
       fields: Omit<FunctionArgs<typeof api.customers.update>, "token" | "id">,
     ) => t.mutation(api.customers.update, { token, id: customerId, ...fields });
     await expect(
       save({ status: "archived", phone: "555-0100" }),
-    ).rejects.toThrow(RELOAD);
+    ).rejects.toThrow("Reload this page");
     await save({ phone: "555-0101", status: "active" });
-    await save({ status: "archived", reason: { kind: "test" } });
-    await expect(save({ status: "active" })).rejects.toThrow(RELOAD);
-    await save({ status: "active", reason: "They came back" });
+    await expect(
+      t.mutation(api.archive.set, {
+        token,
+        record: { kind: "job", id: jobId },
+        archived: true,
+      }),
+    ).rejects.toThrow("Reload this page");
     const { rows } = await history({ kind: "customer", id: customerId });
-    expect(rows.map(told)).toEqual([
-      { kind: "restored", reason: "They came back" },
-      { kind: "archived", reason: { kind: "test" } },
-    ]);
+    expect(rows).toEqual([]);
   });
 });
 
