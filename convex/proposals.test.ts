@@ -216,6 +216,24 @@ describe("sending a proposal", () => {
     });
   });
 
+  test("an archived one says who put it away and why", async () => {
+    const { t, token, id } = await proposed();
+    const reason = { kind: "mistake" as const, note: "Entered twice" };
+    const put = (archived: boolean, why: typeof reason | string) =>
+      t.mutation(api.archive.set, {
+        token,
+        record: { kind: "quote", id },
+        archived,
+        reason: why,
+      });
+    const row = async () =>
+      (await t.query(api.shopQuotes.listProposals, { token }))[0];
+    await put(true, reason);
+    expect(await row()).toMatchObject({ archived: true, putAway: { reason } });
+    await put(false, "It was the right one");
+    expect((await row())?.putAway).toBeUndefined();
+  });
+
   test("a new price needs new dollar shares, saved with it", async () => {
     const { save, set, get } = await proposed(DOLLARS);
     await set("sent");
@@ -493,7 +511,7 @@ describe("billing a milestone", () => {
 
   test("only once the customer has accepted", async () => {
     const { set, bill } = await accepted();
-    for (const status of ["sent", "draft", "declined"] as const) {
+    for (const status of ["declined", "sent", "draft"] as const) {
       await set(status, "They want to think about it");
       await expect(bill("a")).rejects.toThrow(
         "Only an accepted proposal can be billed.",
@@ -617,6 +635,24 @@ describe("an invoice for a milestone", () => {
     });
   });
 
+  test("asks why it is voided, or why less is paid", async () => {
+    const { t, token, bill, invoice, setInvoice } = await accepted();
+    const id = await bill("a");
+    const pay = (paymentsCents: number, reason?: string) =>
+      t.mutation(api.invoices.update, { token, id, paymentsCents, reason });
+    await pay(50_000);
+    await expect(pay(20_000)).rejects.toThrow("needs a reason");
+    await expect(setInvoice(id, { status: "void" })).rejects.toThrow(
+      "needs a reason",
+    );
+    expect(await invoice(id)).toMatchObject({
+      status: "draft",
+      paymentsCents: 50_000,
+    });
+    await pay(20_000, "The check bounced");
+    await setInvoice(id, VOID);
+  });
+
   test("ships nothing", async () => {
     const { t, token, bill } = await accepted();
     await expect(
@@ -733,7 +769,11 @@ describe("a proposal with an invoice for a milestone", () => {
     };
     await locked();
     // The rest is still the shop's to change.
-    await save({ notes: "Gate code 1234", customerPo: "PO 7" });
+    await save({
+      notes: "Gate code 1234",
+      customerPo: "PO 7",
+      was: "accepted",
+    });
     await t.mutation(api.settings.setProposalDefaults, {
       token,
       terms: { own: "New defaults." },

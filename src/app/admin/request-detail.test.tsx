@@ -11,11 +11,17 @@ import RequestDetail, {
 
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 
+const BACK = {
+  label: "All quote requests",
+  to: { name: "requests" },
+  onOpen: () => {},
+} as const;
+
 /** The request, for someone who may put it away. */
 function Detail(
   props: Pick<
     ComponentProps<typeof RequestDetail>,
-    "request" | "onBack" | "actions"
+    "request" | "back" | "actions"
   >,
 ) {
   return (
@@ -57,7 +63,7 @@ function quote(overrides: Partial<RequestDetailData> = {}): RequestDetailData {
 
 describe("RequestDetail — a quote with nothing attached", () => {
   test("renders without error and says plainly that no files came in", () => {
-    render(<Detail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} back={BACK} />);
 
     expect(screen.getByText("Q-2026-101")).toBeInTheDocument();
     expect(
@@ -73,7 +79,7 @@ describe("RequestDetail — a quote with nothing attached", () => {
     render(
       <Detail
         request={quote({ job: { ...BASE.job, photoNames: ["gate.jpg"] } })}
-        onBack={() => {}}
+        back={BACK}
       />,
     );
 
@@ -86,14 +92,14 @@ describe("RequestDetail — a quote with nothing attached", () => {
   });
 
   test("a quote with no AI draft says so instead of showing an empty estimate", () => {
-    render(<Detail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} back={BACK} />);
     expect(screen.getByText(/no ai draft was saved/i)).toBeInTheDocument();
   });
 });
 
 describe("RequestDetail — the job and the contact", () => {
   test("shows the customer's own description and the callback slot", () => {
-    render(<Detail request={quote()} onBack={() => {}} />);
+    render(<Detail request={quote()} back={BACK} />);
 
     expect(
       screen.getByText("Ranch gate, 16 ft, with a walk-through"),
@@ -107,7 +113,7 @@ describe("RequestDetail — the job and the contact", () => {
         request={quote({
           job: { ...BASE.job, material: "A36", thickness: "   " },
         })}
-        onBack={() => {}}
+        back={BACK}
       />,
     );
 
@@ -117,7 +123,7 @@ describe("RequestDetail — the job and the contact", () => {
   });
 
   test("the phone number is a tap-to-call link, and email only appears when given", () => {
-    const { rerender } = render(<Detail request={quote()} onBack={() => {}} />);
+    const { rerender } = render(<Detail request={quote()} back={BACK} />);
 
     expect(screen.getByRole("link", { name: /call/i })).toHaveAttribute(
       "href",
@@ -128,10 +134,7 @@ describe("RequestDetail — the job and the contact", () => {
     ).not.toBeInTheDocument();
 
     rerender(
-      <Detail
-        request={quote({ email: "m@serrano.example" })}
-        onBack={() => {}}
-      />,
+      <Detail request={quote({ email: "m@serrano.example" })} back={BACK} />,
     );
     expect(screen.getByRole("link", { name: /email back/i })).toHaveAttribute(
       "href",
@@ -141,9 +144,7 @@ describe("RequestDetail — the job and the contact", () => {
 });
 
 test("a request's call link leaves out an extension and still shows it", () => {
-  render(
-    <Detail request={quote({ phone: "817-555-0142 x5" })} onBack={() => {}} />,
-  );
+  render(<Detail request={quote({ phone: "817-555-0142 x5" })} back={BACK} />);
   expect(
     screen.getByRole("link", { name: "Call 817-555-0142 x5" }),
   ).toHaveAttribute("href", "tel:8175550142");
@@ -153,7 +154,7 @@ test("company and phone each have their own label, with the phone as it prints",
   render(
     <Detail
       request={quote({ company: "Example Mill", phone: "8175550142" })}
-      onBack={() => {}}
+      back={BACK}
     />,
   );
   const cell = (label: string) => screen.getByText(label).parentElement;
@@ -178,7 +179,7 @@ describe("RequestDetail — the draft estimate", () => {
             questions: ["Is there power at the site?"],
           },
         })}
-        onBack={() => {}}
+        back={BACK}
       />,
     );
 
@@ -213,7 +214,7 @@ describe("RequestDetail — attachments", () => {
   ];
 
   test("every upload gets its own download control", () => {
-    render(<Detail request={quote({ files: FILES })} onBack={() => {}} />);
+    render(<Detail request={quote({ files: FILES })} back={BACK} />);
 
     for (const file of FILES) {
       expect(
@@ -228,7 +229,7 @@ describe("RequestDetail — attachments", () => {
     render(
       <Detail
         request={quote({ files: [{ ...FILES[0]!, url: null }] })}
-        onBack={() => {}}
+        back={BACK}
       />,
     );
 
@@ -264,7 +265,7 @@ describe("RequestDetail — turning a request into work", () => {
 
   test("an unlinked quote offers the customer step and holds the quote back", async () => {
     const acts = actions();
-    render(<Detail request={quote()} onBack={() => {}} actions={acts} />);
+    render(<Detail request={quote()} back={BACK} actions={acts} />);
     const user = userEvent.setup();
 
     expect(screen.getByText("Not saved yet")).toBeInTheDocument();
@@ -285,7 +286,7 @@ describe("RequestDetail — turning a request into work", () => {
     render(
       <Detail
         request={quote()}
-        onBack={() => {}}
+        back={BACK}
         actions={actions({
           onCreateCustomer: undefined,
           onCreateQuote: undefined,
@@ -303,7 +304,7 @@ describe("RequestDetail — turning a request into work", () => {
     render(
       <Detail
         request={quote({ customer: { _id: "c1", name: "Serrano Builds" } })}
-        onBack={() => {}}
+        back={BACK}
         actions={acts}
       />,
     );
@@ -326,7 +327,7 @@ describe("RequestDetail — turning a request into work", () => {
           customer: { _id: "c1", name: "Serrano Builds" },
           quote: { _id: "q1", number: "TSWS-Q-101426", status: "draft" },
         })}
-        onBack={() => {}}
+        back={BACK}
         actions={acts}
       />,
     );
@@ -347,7 +348,7 @@ describe("RequestDetail — turning a request into work", () => {
     render(
       <Detail
         request={quote()}
-        onBack={() => {}}
+        back={BACK}
         actions={{
           ...acts,
           nameConflict: { customerId: "c9", customerName: "Marisol Serrano" },
@@ -374,7 +375,7 @@ describe("RequestDetail — turning a request into work", () => {
     render(
       <Detail
         request={quote()}
-        onBack={() => {}}
+        back={BACK}
         actions={{ ...acts, busy: true, error: "Could not save that." }}
       />,
     );
@@ -394,7 +395,7 @@ describe("RequestDetail — turning a request into work", () => {
           customer: { _id: "c1", name: "Serrano Builds" },
           quote: { _id: "q1", number: "TSWS-Q-101426", status: "draft" },
         })}
-        onBack={() => {}}
+        back={BACK}
       />,
     );
 

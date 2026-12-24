@@ -58,6 +58,15 @@ export function quoteStanding(quote: DatedQuote, now: number): QuoteStatus {
     : quote.status;
 }
 
+/** A quote the customer can still say yes to, or that can still be sent. One
+ * with no last day stays open. */
+export function isQuoteOpen(quote: DatedQuote, now: number): boolean {
+  return (
+    (quote.status === "draft" || quote.status === "sent") &&
+    (quote.validUntil === undefined || dayOf(quote.validUntil) >= dayOf(now))
+  );
+}
+
 /** Whether a person may set it to Expired. A date does that by itself, and one
  * that was never sent, or was answered, has nothing to expire. */
 export function canMarkExpired({ status, validUntil }: DatedQuote): boolean {

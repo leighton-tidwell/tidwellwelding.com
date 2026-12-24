@@ -51,7 +51,10 @@ export type InputProps = {
   /** Bounds for date and number inputs; a date picker stops at them. */
   min?: string;
   max?: string;
+  onKeyUp?: () => void;
   onBlur?: () => void;
+  /** Shown right under the box, above the hint or error. */
+  under?: ReactNode;
   className?: string;
   style?: CSSProperties;
 };
@@ -80,7 +83,9 @@ export default function Input({
   maxLength,
   min,
   max,
+  onKeyUp,
   onBlur,
+  under,
   className,
   style,
 }: InputProps) {
@@ -134,6 +139,7 @@ export default function Input({
         .filter(Boolean)
         .join(" ") || undefined,
     onFocus: () => setFocused(true),
+    onKeyUp,
     onBlur: () => {
       setFocused(false);
       onBlur?.();
@@ -177,6 +183,7 @@ export default function Input({
         )}
         <span className="tsws-control__seam" aria-hidden="true" />
       </div>
+      {under}
       {error ? (
         <div className="tsws-field__error" id={`${fieldId}-error`} role="alert">
           {error}

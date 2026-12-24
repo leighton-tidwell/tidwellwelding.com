@@ -10,6 +10,7 @@ import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   canMarkExpired,
   invoiceStanding,
+  isQuoteOpen,
   type QuoteStatus,
   quoteStanding,
   validUntilMessage,
@@ -19,6 +20,7 @@ import {
   DEFAULT_DAYS_TO_PAY,
   type Schedule,
 } from "../../../convex/proposalMath";
+import { HALF_TYPED } from "./date-field";
 import DocumentEditor, { TotalRow } from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
@@ -31,6 +33,7 @@ import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { type MilestoneBilling, useMilestones } from "./milestones";
 import {
+  type Back,
   countOf,
   Dotted,
   EmptyState,
@@ -52,6 +55,7 @@ const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
 
 type QuoteRow = FunctionReturnType<typeof api.shopQuotes.list>[number] & {
   standing: string;
+  open: boolean;
 };
 
 const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
@@ -65,7 +69,8 @@ const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
   customer: quote.customerId,
   name: quote.customerName,
   day: dayOf(quote.issuedAt),
-  due: quote.validUntil,
+  // One with no last day comes after those that have one.
+  due: quote.open ? (quote.validUntil ?? Number.MAX_SAFE_INTEGER) : null,
   cents: quote.totals.balanceCents,
   archived: quote.archived,
 });
@@ -116,6 +121,7 @@ export function QuoteList({
       quotes?.map((quote) => ({
         ...quote,
         standing: quoteStanding(quote, now),
+        open: isQuoteOpen(quote, now),
       })),
     [quotes, now],
   );
@@ -165,7 +171,7 @@ export function QuoteList({
       }
     >
       {(shown) => (
-        <div className="admin-list admin-list--invoices">
+        <div className="admin-list admin-list--invoices admin-list--quotes">
           <div className="admin-list__head" aria-hidden="true">
             <span>{title}</span>
             <span>Customer</span>
@@ -188,7 +194,7 @@ export function QuoteList({
                     parts={[formatValidUntil(quote.validUntil), quote.jobTitle]}
                   />
                 </span>
-                <ArchivedOn at={quote.archivedAt} />
+                <ArchivedOn away={quote.putAway} />
               </span>
               <span className="admin-row__amount">
                 <Money cents={quote.totals.balanceCents} />
@@ -209,7 +215,7 @@ export function QuoteEditor({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenRequest,
   onOpenJob,
@@ -220,7 +226,7 @@ export function QuoteEditor({
   token: string;
   id: Id<"shopQuotes">;
   canArchive: boolean;
-  onBack: (list: "quotes" | "proposals") => void;
+  back: (list: "quotes" | "proposals") => Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
@@ -237,12 +243,7 @@ export function QuoteEditor({
   if (quote === undefined) return <LoadingState rows={5} />;
   const noun = quote === null ? kind : quote.proposal ? "proposal" : "quote";
   const { title, list } = KINDS[noun];
-  const back = {
-    label: `All ${list}`,
-    to: { name: list },
-    onOpen: () => onBack(list),
-  };
-  if (quote === null) return <RecordGone noun={noun} back={back} />;
+  if (quote === null) return <RecordGone noun={noun} back={back(list)} />;
 
   const { request, invoice } = quote;
   const form: ComponentProps<typeof DocumentEditor> = {
@@ -252,7 +253,7 @@ export function QuoteEditor({
     record: { kind: "quote", id },
     canArchive,
     personNote: "The person is this job's point of contact.",
-    back,
+    back: back(list),
     cells: [
       { label: `${title} for`, value: quote.sendTo.name, wide: true },
       { label: `${title} date`, value: formatDay(quote.issuedAt) },
@@ -267,15 +268,19 @@ export function QuoteEditor({
     date: {
       id: "quote-valid-until",
       label: "Valid until",
-      hint: `The last day this price holds. Prints on the ${noun}. Leave empty for no end date.`,
+      hint: "The last day this price holds. Leave empty for no end date, and the PDF prints N/A.",
+      empty: NO_END_DATE,
+      remove: "Remove end date",
       saved: quote.validUntil,
       check: (day) =>
-        dayProblem(day, {
-          notBefore: {
-            day: dayOf(quote.issuedAt),
-            message: validUntilMessage(noun),
-          },
-        }),
+        day === HALF_TYPED
+          ? "Enter a full date, like 03/14/2027, or clear it for no end date."
+          : dayProblem(day, {
+              notBefore: {
+                day: dayOf(quote.issuedAt),
+                message: validUntilMessage(noun),
+              },
+            }),
     },
     status: {
       value: quote.status,
@@ -283,6 +288,11 @@ export function QuoteEditor({
       options: STATUS_OPTIONS.filter(
         ({ value }) => value !== "expired" || canMarkExpired(quote),
       ),
+      hint:
+        quote.status === "sent" && quote.validUntil !== undefined
+          ? "To mark it Expired by hand, first save it with no end date."
+          : undefined,
+      dropped: `Expired was not saved. Only a sent ${noun} with no Valid until date can be set to Expired.`,
       set: (status, reason) =>
         setStatus({
           token,
@@ -293,14 +303,23 @@ export function QuoteEditor({
         }),
     },
     totalLabel: `${title} total`,
-    save: ({ date, were: { date: dateWas, ...were } = {}, ...patch }) =>
-      update({
+    save: async ({ date, were: { date: dateWas, ...were } = {}, ...patch }) => {
+      await update({
         token,
         id,
         ...patch,
         ...(date === undefined ? {} : { validUntil: date }),
         were: { ...were, validUntil: dateWas },
-      }),
+        was: quote.status,
+      });
+      // A date that has passed leaves it reading as expired.
+      return quote.status === "expired" &&
+        date &&
+        quoteStanding({ status: "sent", validUntil: date }, Date.now()) ===
+          "sent"
+        ? { text: `Saved. This ${noun} is Sent again.`, about: "sent" }
+        : null;
+    },
     generate: () => generatePdf({ token, id }),
     onOpenJob,
     onOpenCustomer,
@@ -412,10 +431,12 @@ function ProposalEditor({
       {...form}
       status={{
         ...form.status,
-        saveFirst: ["sent", "accepted"],
+        // Saving a date on an expired one sets it to Sent, so with that first
+        // the status picked, and the reason for it, would be refused.
+        saveFirst: form.status.value === "expired" ? [] : ["sent", "accepted"],
         hint: locked
           ? "To change the status, void or archive its invoices first."
-          : undefined,
+          : form.status.hint,
       }}
       priceLocked={
         locked

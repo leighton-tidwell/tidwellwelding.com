@@ -2,6 +2,8 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ARCHIVE_REASONS, type Reason } from "../../../convex/lib/reason";
 import { FromTo, sentence } from "./contact-history";
@@ -10,47 +12,76 @@ import { Money } from "./shell";
 
 type History = FunctionReturnType<typeof api.history.list>;
 
-/** What was done to a record, who did it, and why. */
+/** How many a phone shows until the rest is asked for (admin.css). */
+const ON_PHONE = 3;
+
+/** What was done to a record, who did it, and why. Nothing to tell, no card. */
 export function RecordHistory({
   token,
   record,
+  title = "History",
+  className,
 }: {
   token: string;
   record: FunctionArgs<typeof api.history.list>["record"];
+  title?: string;
+  className?: string;
 }) {
   const history = useQuery(api.history.list, { token, record });
-  if (!history) return null;
+  const [all, setAll] = useState(false);
+  const firstHidden = useRef<HTMLLIElement>(null);
+  // The button goes, so the focus moves on to what it brought.
+  useEffect(() => {
+    if (all) firstHidden.current?.focus();
+  }, [all]);
+  if (!history || history.rows.length === 0) return null;
+  const { rows, more } = history;
+  const cut = rows.length > ON_PHONE && !all;
   return (
-    <section className="admin-card" aria-labelledby="record-history">
+    <section
+      className={["admin-card", cut ? "adm-history-cut" : null, className]
+        .filter(Boolean)
+        .join(" ")}
+      aria-labelledby="record-history"
+    >
       <h2 className="admin-card__title" id="record-history">
-        History
+        {title}
       </h2>
-      {history.rows.length === 0 ? (
-        <p className="admin-note">No changes yet.</p>
-      ) : (
-        <ol className="adm-history">
-          {history.rows.map((row) => (
-            <li key={row._id} className="adm-history__item">
-              <span className="adm-history__change">
-                <Change change={row.change} />
+      <ol className="adm-history">
+        {rows.map((row, i) => (
+          <li
+            key={row._id}
+            className="adm-history__item"
+            {...(i === ON_PHONE ? { ref: firstHidden, tabIndex: -1 } : {})}
+          >
+            <span className="adm-history__change">
+              <Change change={row.change} />
+            </span>
+            {row.reason === null ? null : (
+              <span className="adm-history__reason">
+                Reason: {reasonText(row.reason)}
               </span>
-              {row.reason === null ? null : (
-                <span className="adm-history__reason">
-                  Reason: {reasonText(row.reason)}
-                </span>
-              )}
-              <span className="adm-history__meta">
-                <span className="adm-nowrap">
-                  {formatDay(row.at)}, {formatClock(row.at)} ·
-                </span>{" "}
-                {row.by ?? "Unknown person"}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {history.more ? (
-        <p className="admin-note">Only the newest changes are shown.</p>
+            )}
+            <span className="adm-history__meta">
+              <span className="adm-nowrap">
+                {formatDay(row.at)}, {formatClock(row.at)} ·
+              </span>{" "}
+              {row.by ?? "Unknown person"}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {cut ? (
+        <div className="adm-history__all">
+          <Button variant="secondary" block onClick={() => setAll(true)}>
+            {more ? "Show more changes" : `Show all ${rows.length} changes`}
+          </Button>
+        </div>
+      ) : null}
+      {more ? (
+        <p className="admin-note adm-history__more">
+          Only the newest changes are shown.
+        </p>
       ) : null}
     </section>
   );
@@ -75,8 +106,10 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
   }
 }
 
-function reasonText(reason: Reason): string {
+export function reasonText(reason: Reason): string {
   if (typeof reason === "string") return reason;
+  // "Other" tells nobody anything that its note does not.
+  if (reason.kind === "other" && reason.note) return reason.note;
   const label = ARCHIVE_REASONS[reason.kind];
   return reason.note ? `${label}. ${reason.note}` : label;
 }

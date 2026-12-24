@@ -89,6 +89,7 @@ const OPEN_ONCE_BILLED: ReadonlySet<string> = new Set([
   "validUntil",
   "notes",
   "were",
+  "was",
 ]);
 
 /** Refuse a change to the price, milestones or terms of a proposal while an

@@ -16,6 +16,7 @@ import {
   isLive,
   liveInvoiceOf,
   liveInvoicesOf,
+  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -51,7 +52,11 @@ import {
 import { linesToStore } from "./lib/mergeLines";
 import { assertMilestoneStillFits, milestoneBill } from "./lib/milestones";
 import { quoteNoun } from "./lib/proposals";
-import { requireReason } from "./lib/reason";
+import {
+  refuseUnusedReason,
+  requireReason,
+  TAKES_NO_REASON,
+} from "./lib/reason";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -123,7 +128,7 @@ export const create = mutation({
 /**
  * Bill an agreed quote: its lines, discount, tax rate and customer PO, on the
  * same job. The notes stay behind, since a quote's are about the offer.
- * Billing it means the customer said yes, so a draft or sent quote is marked
+ * Billing it means the customer said yes, so any quote not declined is marked
  * accepted. One live invoice per quote: asking again opens the one there is,
  * and only voiding or archiving it makes room for another. One made from a
  * packing slip may bill a part, with no prices yet, so it is not passed off as
@@ -427,6 +432,7 @@ export const update = mutation({
       paid < paidWas
         ? requireReason(reason, "the amount paid went down")
         : undefined;
+    if (why === undefined) refuseUnusedReason(reason, TAKES_NO_REASON);
     await ctx.db.patch(id, {
       ...changes,
       ...(customerPo === undefined
@@ -464,7 +470,7 @@ export const setStatus = mutation({
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
-    if (existing.status === args.status) return;
+    if (existing.status === args.status) return refuseUnusedReason(args.reason);
     assertStatusSeen(existing.status, args.was);
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
@@ -473,6 +479,7 @@ export const setStatus = mutation({
     const why = statusNeedsReason(existing.status, args.status)
       ? requireReason(args.reason, "the status is changing")
       : undefined;
+    if (why === undefined) refuseUnusedReason(args.reason, TAKES_NO_REASON);
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
     await writeAudit(ctx, {
       actorId: user._id,
@@ -532,6 +539,7 @@ export const list = query({
         customerName: customerName(await ctx.db.get(invoice.customerId)),
         jobTitle: (await jobOf(ctx, invoice))?.title ?? null,
         archived: isArchived(invoice),
+        putAway: await putAway(ctx, "invoice", invoice),
         totals: totalsFor(invoice),
       });
     }

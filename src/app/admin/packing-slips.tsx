@@ -2,7 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ComponentProps, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -34,7 +34,9 @@ import NotesField from "./notes-field";
 import { RecordHistory } from "./record-history";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import {
+  type Back,
   countOf,
+  Dotted,
   EmptyState,
   LoadingState,
   RecordGone,
@@ -312,10 +314,15 @@ export function PackingSlipList({
               <span className="admin-row__main">
                 <span className="admin-row__title">{slip.customerName}</span>
                 <span className="admin-row__meta">
-                  To {slip.shipToName} · {slip.lineItems.length} line
-                  {slip.lineItems.length === 1 ? "" : "s"}
+                  <Dotted
+                    parts={[
+                      slip.shipToName !== slip.customerName &&
+                        `To ${slip.shipToName}`,
+                      countOf(slip.lineItems.length, "line"),
+                    ]}
+                  />
                 </span>
-                <ArchivedOn at={slip.archivedAt} />
+                <ArchivedOn away={slip.putAway} />
               </span>
               <RowMarks archived={slip.archived} />
               <Icon name="chevron-right" className="admin-row__chev" />
@@ -340,7 +347,7 @@ export function PackingSlipEditor({
   /** To change it, and to archive or restore it. */
   canEdit: boolean;
   /** The list this person can open. */
-  back: ComponentProps<typeof RecordGone>["back"];
+  back: Back;
   /** Left out for someone who may not read invoices. */
   onOpenInvoice?: (id: Id<"invoices">) => void;
   canMakeInvoice: boolean;
