@@ -21,7 +21,6 @@ import {
   assertNotArchived,
   isArchived,
   isLive,
-  putAway,
   seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -38,6 +37,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { insertJob } from "./lib/jobs";
 import { shownName } from "./lib/names";
 import { JOB_READ, type Permission } from "./lib/permissions";
+import { putAway } from "./lib/putAway";
 import { moveOffJob, runningOnJob } from "./timeClock";
 
 /**
@@ -115,7 +115,7 @@ export const list = query({
         dueAt: job.dueAt ?? null,
         updatedAt: job.updatedAt,
         archived: isArchived(job),
-        putAway: await putAway(ctx, "job", job),
+        putAway: await putAway(ctx, access, "job", job),
       });
     }
     return rows;

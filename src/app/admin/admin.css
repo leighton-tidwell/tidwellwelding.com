@@ -1309,6 +1309,61 @@
   }
 }
 
+/* A record's number, kept on one line. */
+.adm-number {
+  white-space: nowrap;
+}
+
+/* What stands in the way of an archive. */
+.adm-blocker,
+.adm-blocker > p {
+  margin: 0;
+}
+
+.adm-blocker + .adm-blocker {
+  margin-top: var(--adm-space-4);
+}
+
+/* What an archive takes with it. */
+.adm-goes {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: 0;
+  padding-left: var(--adm-space-5);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+.adm-blocker > .adm-goes {
+  margin-top: var(--adm-space-3);
+}
+
+/* Room for a thumb. */
+@media (max-width: 639.98px) {
+  .adm-blocker a {
+    display: inline-block;
+    padding-block: var(--adm-space-3);
+  }
+
+  .adm-blocker > .adm-goes {
+    gap: 0;
+  }
+
+  /* A heading belongs to the list under it, not to the card before it. */
+  .adm-split__main > .adm-stack {
+    margin-top: var(--adm-space-3);
+  }
+
+  /* Side by side, or full width with the one that does it on top. */
+  .adm-split__side .admin-actions--flush {
+    flex-wrap: wrap-reverse;
+  }
+
+  .adm-split__side .admin-actions--flush > * {
+    flex: 1 1 auto;
+  }
+}
+
 /* Put out of the way, not away: what was typed in the panel stays. */
 .adm-split--alone > .adm-split__side {
   display: none;
@@ -1534,7 +1589,8 @@
   display: grid;
 }
 
-.admin-fields + .admin-actions--stack {
+.admin-fields + .admin-actions--stack,
+.adm-save-news + .admin-actions--stack {
   margin-top: var(--adm-space-5);
 }
 
@@ -2729,6 +2785,12 @@
     column-gap: var(--adm-space-5);
     padding: var(--adm-space-3) var(--adm-space-5);
   }
+}
+
+/* Only a number and a mark: no gap kept for the lines that are not there. */
+.admin-row:has(> .admin-row__main:empty) {
+  row-gap: 0;
+  align-content: center;
 }
 
 /* A million has two digits more than its column holds here. */

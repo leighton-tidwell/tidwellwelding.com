@@ -6,7 +6,6 @@ import {
   assertNotArchived,
   isArchived,
   liveInvoiceOf,
-  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -23,6 +22,7 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { putAway } from "./lib/putAway";
 import {
   refuseUnusedReason,
   requireReason,
@@ -252,7 +252,7 @@ export const list = query({
         number: quote.number,
         status: quote.status,
         archived: isArchived(quote),
-        putAway: await putAway(ctx, "quote", quote),
+        putAway: await putAway(ctx, access, "quote", quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
         customerId: quote.customerId,

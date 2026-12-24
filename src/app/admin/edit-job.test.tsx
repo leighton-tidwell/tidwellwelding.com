@@ -51,6 +51,8 @@ const jobIs = (over: object) => {
 };
 const detail = () => (
   <JobDetail
+    onArchive={() => {}}
+    onOpenRoot={() => {}}
     token="t"
     id={"j1" as Id<"jobs">}
     canArchive={false}

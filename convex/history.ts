@@ -8,7 +8,8 @@ import {
   quoteStatusValidator,
 } from "./lib/documentStatus";
 import { shownName } from "./lib/names";
-import { JOB_READ, type Permission } from "./lib/permissions";
+import { JOB_READ, READ_NEEDS } from "./lib/permissions";
+import { reasonShown, wentWith } from "./lib/putAway";
 import { reasonValidator } from "./lib/reason";
 
 /** What was done to one record, by whom and why, read from auditLog for the
@@ -18,18 +19,6 @@ const recordValidator = v.union(
   ...archivableValidator.members,
   v.object({ kind: v.literal("customer"), id: v.id("customers") }),
 );
-type RecordRef = typeof recordValidator.type;
-
-/** What it takes to open each record's page. A job also has to be in reach.
- * Quotes and invoices show money, so their amounts and statuses need the same
- * permission as the rest of the page. */
-const NEEDS: Record<Exclude<RecordRef["kind"], "job">, Permission> = {
-  request: "quotes.inbox",
-  quote: "financials.read",
-  invoice: "financials.read",
-  slip: "jobs.read.all",
-  customer: "businesses.read",
-};
 
 const statusValidator = v.union(quoteStatusValidator, invoiceStatusValidator);
 
@@ -79,18 +68,27 @@ export const list = query({
         /** Null when the account is gone, or nobody was signed in. */
         by: v.union(v.string(), v.null()),
         change: changeValidator,
+        /** Without what was typed, for a caller who may not open `with`. */
         reason: v.union(reasonValidator, v.null()),
+        /** The customer or job it was archived or restored with. No label for
+         * one the caller may not open. */
+        with: v.union(
+          v.object({
+            kind: v.union(v.literal("customer"), v.literal("job")),
+            label: v.union(v.string(), v.null()),
+          }),
+          v.null(),
+        ),
       }),
     ),
     /** Older changes were left out. */
     more: v.boolean(),
   }),
   handler: async (ctx, { token, record }) => {
-    if (record.kind === "job") {
-      await requireWidest(ctx, token, JOB_READ, { kind: "job", id: record.id });
-    } else {
-      await requireAccess(ctx, token, NEEDS[record.kind]);
-    }
+    const access =
+      record.kind === "job"
+        ? await requireWidest(ctx, token, JOB_READ, record)
+        : await requireAccess(ctx, token, READ_NEEDS[record.kind]);
     const found = await ctx.db
       .query("auditLog")
       .withIndex("by_record", (q) => q.eq("recordId", record.id))
@@ -100,13 +98,15 @@ export const list = query({
     for (const row of found.slice(0, HISTORY_ROWS)) {
       const change = changeIn(row);
       if (!change) continue;
+      const went = await wentWith(ctx, access, row);
       const by = row.actorId && (await ctx.db.get(row.actorId));
       rows.push({
         _id: row._id,
         at: row.at,
         by: by ? shownName(by) : null,
         change,
-        reason: row.reason ?? null,
+        reason: reasonShown(row, went),
+        with: went,
       });
     }
     return { rows, more: found.length > HISTORY_ROWS };

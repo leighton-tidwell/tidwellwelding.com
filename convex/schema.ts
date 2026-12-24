@@ -58,7 +58,8 @@ export default defineSchema({
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_requestId", ["requestId"])
-    .index("by_job", ["jobId"]),
+    .index("by_job", ["jobId"])
+    .index("by_customer", ["customerId"]),
 
   /**
    * Submissions that did not persist as requests: verification refused, a cap
@@ -314,6 +315,8 @@ export default defineSchema({
     phone: v.optional(v.string()),
     notes: v.optional(v.string()),
     status: v.optional(v.union(v.literal("active"), v.literal("archived"))),
+    /** Missing on customers archived before their records went with them. */
+    archiveBatch: archiveFields.archiveBatch,
     // Only a company has contacts, and one may have none on file yet.
     primaryContactId: v.optional(v.id("contacts")),
     /** Who invoices are addressed to, when that is not the job's contact. */

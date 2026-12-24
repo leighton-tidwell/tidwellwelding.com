@@ -1162,6 +1162,109 @@ test.describe("jobs", () => {
     });
   });
 
+  test("a job is archived and restored with all that is on it, in one go", async ({
+    page,
+    context,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Twice"), "Loading ramp");
+    const jobLink = page.url();
+    await page.getByRole("button", { name: "New quote" }).click();
+    await expect(heading).toContainText(/^TSWS-Q-\d{6}/, { timeout: 15_000 });
+    const quoteLink = page.url();
+    await priceLineOne(page);
+    await page.getByRole("button", { name: "Make invoice" }).click();
+    await expect(heading).toContainText(/^TSWS-\d{6}/, { timeout: 15_000 });
+    const invoice = (await heading.innerText()).match(/TSWS-\d+(?:-\d+)?/)![0];
+    const invoiceLink = page.url();
+
+    // Money that came in is never hidden: the screen names the invoice.
+    await markPaid(page);
+    await page.goto(jobLink);
+    const archive = page.getByRole("button", { name: "Archive", exact: true });
+    await archive.click();
+    const blockers = page.getByRole("region", {
+      name: "Can't be archived yet",
+    });
+    await expect(blockers).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel("Reason")).toHaveCount(0);
+    await blockers.getByRole("link", { name: invoice }).click();
+    await expect(heading).toContainText(invoice);
+    await page.getByLabel("Status", { exact: true }).selectOption("sent");
+    await page.getByRole("button", { name: "Update status" }).click();
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Marked the wrong one paid");
+    await why.getByRole("button", { name: "Set to Sent" }).click();
+    await expect(page.getByText("Status is now Sent.")).toBeVisible();
+
+    await page.goto(jobLink);
+    await archive.click();
+    const goes = page.getByRole("region", { name: "What goes" });
+    await expect(goes).toContainText("The job, with 1 quote and 1 invoice.", {
+      timeout: 15_000,
+    });
+    await expect(goes).toContainText("$974.25 unpaid leaves the totals.");
+    await expect(
+      page
+        .getByRole("region", { name: "Invoices (1)" })
+        .getByRole("link", { name: new RegExp(invoice) }),
+    ).toBeVisible();
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+
+    // Someone adds to the job while this list is open.
+    const other = await context.newPage();
+    await signIn(other);
+    await other.goto(jobLink);
+    await other.getByRole("button", { name: "New quote" }).click();
+    await expect(other.locator("h1.admin-title")).toContainText(
+      /^TSWS-Q-\d{6}/,
+      { timeout: 20_000 },
+    );
+    await other.close();
+    await expect(page.getByText(/changed since you opened the/)).toBeVisible();
+    await page.getByLabel("Reason").selectOption({ label: "Duplicate" });
+    await page.getByRole("button", { name: "Archive all" }).click();
+    await expect(formAlert(page)).toContainText("changed");
+    await page.getByRole("button", { name: "Show the new list" }).click();
+    await expect(goes).toContainText("2 quotes and 1 invoice");
+    await page.getByRole("button", { name: "Archive all" }).click();
+    await expect(page.getByText(/This job is archived\./)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(heading).toBeFocused();
+    await expect(
+      page.getByRole("status").filter({ hasText: "with everything on it" }),
+    ).toHaveCount(1);
+
+    // One record of it does not come back alone.
+    await page.goto(quoteLink);
+    await expect(page.getByText(/It was archived with the job/)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      page.getByRole("button", { name: "Restore", exact: true }),
+    ).toHaveCount(0);
+
+    await page.goto(jobLink);
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await page.getByLabel("Reason").fill("It was the right ramp");
+    await page.getByRole("button", { name: "Restore all" }).click();
+    await expect(
+      page.getByText(/is restored, with all that was archived with it/),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(heading).toBeFocused();
+    await page.goto(invoiceLink);
+    await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
+      "sent",
+      { timeout: 20_000 },
+    );
+  });
+
   test("Back stays in the console, and unsaved work is never lost silently", async ({
     page,
   }) => {

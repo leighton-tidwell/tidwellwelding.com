@@ -139,11 +139,17 @@ describe("correcting someone's time", () => {
   });
 
   test("time on a job since archived keeps that job in its form", async () => {
-    const job = { _id: "j1", number: "TSWS-J-1", title: "Gate" };
+    const job = {
+      _id: "j1",
+      number: "TSWS-J-1",
+      title: "Gate",
+      archived: true,
+    };
     server.queries["timeClock:week"] = week({
       entries: [{ ...worked, kind: "job", job }],
     });
     const user = await openEli();
+    expect(screen.getByText("Gate (archived job)")).toBeVisible();
     await user.click(screen.getByRole("button", { name: /^Edit TSWS-J-1/ }));
     expect(screen.getByRole("option", { name: /Gate/ })).toHaveValue("j1");
   });

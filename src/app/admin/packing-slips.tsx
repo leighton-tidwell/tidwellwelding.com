@@ -7,6 +7,7 @@ import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { withIds } from "../../../convex/lib/mergeLines";
 import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
@@ -338,6 +339,7 @@ export function PackingSlipEditor({
   token,
   id,
   canEdit,
+  onOpenRoot,
   back,
   onOpenInvoice,
   canMakeInvoice,
@@ -346,6 +348,7 @@ export function PackingSlipEditor({
   id: Id<"packingSlips">;
   /** To change it, and to archive or restore it. */
   canEdit: boolean;
+  onOpenRoot: (root: Root) => void;
   /** The list this person can open. */
   back: Back;
   /** Left out for someone who may not read invoices. */
@@ -524,6 +527,7 @@ export function PackingSlipEditor({
     <>
       <RecordHeader
         token={token}
+        onOpenRoot={onOpenRoot}
         record={{ kind: "slip", id }}
         noun="packing slip"
         archived={archived}
