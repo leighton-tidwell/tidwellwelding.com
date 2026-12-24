@@ -8,6 +8,14 @@ import {
 } from "../proposalMath";
 import type { QuoteStatus } from "./documentStatus";
 import { type PricedFields, totalsFor } from "./financials";
+import {
+  type Terms,
+  type TermsEdits,
+  termsOf,
+  termsProblem,
+  termsToStore,
+  termsValidator,
+} from "./proposalTerms";
 
 /** What makes a `shopQuotes` row a proposal, and the server's rules for it. */
 
@@ -23,7 +31,12 @@ export const proposalValidator = v.object({
       daysToPay: v.number(),
     }),
   ),
+  /** Its own copy, made when it is started. None on one from before terms were
+   * added: see termsOf. */
+  terms: v.optional(termsValidator),
 });
+
+type Proposal = Schedule & { terms?: Terms };
 
 /** What to call a row in a message. */
 export const quoteNoun = (quote: { proposal?: unknown }) =>
@@ -32,16 +45,19 @@ export const quoteNoun = (quote: { proposal?: unknown }) =>
 const wholeUpTo = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;
 
-/** The schedule to store, or a refusal. For drafts too: it need not be
- * finished, but every part of it has to be usable. */
+/** The proposal with the schedule that was sent, or a refusal. For drafts too: it
+ * need not be finished, but every part of it has to be usable. */
 export function scheduleToStore(
-  stored: Schedule | undefined,
+  stored: Proposal | undefined,
   sent: Schedule,
   was: Schedule | undefined,
-): Schedule {
+): Proposal {
   if (!stored) throw new Error("Only a proposal has milestones");
   const next = {
     ...sent,
+    // A page sends the milestones with whatever terms it was given. Terms are
+    // saved box by box, by withTerms.
+    terms: stored.terms,
     milestones: sent.milestones.map((milestone) => ({
       ...milestone,
       name: milestone.name.trim(),
@@ -79,14 +95,26 @@ export function scheduleToStore(
   return next;
 }
 
+/** The proposal with the terms boxes that were sent, or a refusal. */
+export function withTerms(
+  stored: Proposal | undefined,
+  sent: TermsEdits,
+  were: TermsEdits | undefined,
+): Proposal {
+  if (!stored) throw new Error("Only a proposal has terms");
+  return { ...stored, terms: termsToStore(termsOf(stored), sent, were) };
+}
+
 /** Refuse a proposal that the customer has, or is about to get, unless its
- * milestones come to exactly its price. */
+ * milestones come to exactly its price and its terms are written. */
 export function assertCanStandAs(
   status: QuoteStatus,
-  quote: PricedFields & { proposal?: Schedule },
+  quote: PricedFields & { proposal?: Proposal },
   refused: string,
 ): void {
   if (!quote.proposal || (status !== "sent" && status !== "accepted")) return;
-  const problem = scheduleProblem(quote.proposal, totalsFor(quote).totalCents);
+  const problem =
+    scheduleProblem(quote.proposal, totalsFor(quote).totalCents) ??
+    termsProblem(termsOf(quote.proposal));
   if (problem) throw new ConvexError(`${refused} ${problem}`);
 }

@@ -27,11 +27,14 @@ import {
   proposalValidator,
   quoteNoun,
   scheduleToStore,
+  withTerms,
 } from "./lib/proposals";
+import { termsBoxes } from "./lib/proposalTerms";
 import { requireReason } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
+import { readProposalDefaults } from "./settings";
 
 /**
  * The shop's own quotes: a price offered for a job, often with a date it
@@ -41,7 +44,7 @@ import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
  * invoices.createFromQuote.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, and the milestones it is paid in. It has its own list, and the
+ * statuses, and the milestones it is paid in and its terms. It has its own list, and the
  * quotes' list leaves it out.
  */
 
@@ -61,10 +64,12 @@ export const createProposal = mutation({
   handler: async (ctx, { token, jobId }) => {
     await requireAccess(ctx, token, "financials.write");
     const job = await loadVisibleJob(ctx, token, jobId);
+    // Copied, so changing the defaults never changes what a customer was sent.
+    const { terms } = await readProposalDefaults(ctx);
     return await insertShopQuote(ctx, {
       customerId: job.customerId,
       jobId,
-      proposal: { splitBy: "percent", milestones: [] },
+      proposal: { splitBy: "percent", milestones: [], terms },
     });
   },
 });
@@ -92,6 +97,9 @@ export const update = mutation({
     proposal: v.optional(proposalValidator),
     /** The milestones as they were before they were changed. */
     proposalWas: v.optional(proposalValidator),
+    terms: v.optional(v.object(termsBoxes)),
+    /** What the terms boxes sent said before they were changed. */
+    termsWere: v.optional(v.object(termsBoxes)),
   },
   handler: async (ctx, { token, id, ...args }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
@@ -158,6 +166,13 @@ export const update = mutation({
         existing.proposal,
         args.proposal,
         args.proposalWas,
+      );
+    }
+    if (args.terms !== undefined) {
+      patch.proposal = withTerms(
+        patch.proposal ?? existing.proposal,
+        args.terms,
+        args.termsWere,
       );
     }
     // Here, where the price and the milestones can change together.
@@ -231,6 +246,11 @@ export const get = query({
     const invoice = await liveInvoiceOf(ctx, quote._id);
     return {
       ...quote,
+      /** For a milestone that is added. Here because whoever writes proposals
+       * may not open the shop's settings. */
+      defaultDaysToPay: quote.proposal
+        ? (await readProposalDefaults(ctx)).daysToPay
+        : undefined,
       customerName: customerName(customer),
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "job"),

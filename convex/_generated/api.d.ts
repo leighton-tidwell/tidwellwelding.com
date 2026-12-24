@@ -43,6 +43,8 @@ import type * as lib_mergeLines from "../lib/mergeLines.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_payRate from "../lib/payRate.js";
 import type * as lib_permissions from "../lib/permissions.js";
+import type * as lib_proposalTerms from "../lib/proposalTerms.js";
+import type * as lib_proposals from "../lib/proposals.js";
 import type * as lib_punchLocation from "../lib/punchLocation.js";
 import type * as lib_quantity from "../lib/quantity.js";
 import type * as lib_reason from "../lib/reason.js";
@@ -111,6 +113,8 @@ declare const fullApi: ApiFromModules<{
   "lib/names": typeof lib_names;
   "lib/payRate": typeof lib_payRate;
   "lib/permissions": typeof lib_permissions;
+  "lib/proposalTerms": typeof lib_proposalTerms;
+  "lib/proposals": typeof lib_proposals;
   "lib/punchLocation": typeof lib_punchLocation;
   "lib/quantity": typeof lib_quantity;
   "lib/reason": typeof lib_reason;

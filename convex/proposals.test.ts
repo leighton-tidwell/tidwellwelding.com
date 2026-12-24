@@ -308,11 +308,11 @@ describe("saving milestones", () => {
     await expect(
       save({ proposal: DOLLARS, proposalWas: HALVES }),
     ).rejects.toThrow("Someone else has just changed the milestones.");
-    expect((await get()).proposal).toEqual(theirs);
+    expect((await get()).proposal).toMatchObject(theirs);
     // The same change twice is no clash, and one that was seen goes through.
     await save({ proposal: theirs, proposalWas: HALVES });
     await save({ proposal: DOLLARS, proposalWas: theirs });
-    expect((await get()).proposal).toEqual(DOLLARS);
+    expect((await get()).proposal).toMatchObject(DOLLARS);
   });
 
   test("never makes a proposal of a quote", async () => {
