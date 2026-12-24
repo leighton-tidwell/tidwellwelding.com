@@ -34,6 +34,17 @@ export function quoteStanding(
     : quote.status;
 }
 
+/** A quote the customer can still say yes to, or that can still be sent. */
+export function isQuoteOpen(
+  quote: { status: QuoteStatus; validUntil: number },
+  now: number,
+): boolean {
+  return (
+    (quote.status === "draft" || quote.status === "sent") &&
+    dayOf(quote.validUntil) >= dayOf(now)
+  );
+}
+
 /** A sent invoice the day after it was due reads as overdue. */
 export function invoiceStanding(
   invoice: { status: InvoiceStatus; dueAt?: number },

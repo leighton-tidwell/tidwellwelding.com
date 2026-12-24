@@ -7,6 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  isQuoteOpen,
   type QuoteStatus,
   quoteStanding,
   VALID_UNTIL_MESSAGE,
@@ -40,6 +41,7 @@ const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
 
 type QuoteRow = FunctionReturnType<typeof api.shopQuotes.list>[number] & {
   standing: string;
+  open: boolean;
 };
 
 const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
@@ -53,7 +55,7 @@ const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
   customer: quote.customerId,
   name: quote.customerName,
   day: dayOf(quote.issuedAt),
-  due: quote.validUntil,
+  due: quote.open ? quote.validUntil : null,
   cents: quote.totals.balanceCents,
   archived: quote.archived,
 });
@@ -79,6 +81,7 @@ export function QuoteList({
       quotes?.map((quote) => ({
         ...quote,
         standing: quoteStanding(quote, now),
+        open: isQuoteOpen(quote, now),
       })),
     [quotes, now],
   );

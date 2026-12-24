@@ -46,7 +46,9 @@ The structure:
   quotes and invoices, adds it up without drafts and void ones. Void invoices
   stay out until Void is picked, and that line says how many there are. An
   overdue invoice counts under Overdue and not under Sent, and can be narrowed by how
-  many days late it is. "Archived" swaps the list for the archived records, under
+  many days late it is. Sorted by what is due or expires soonest, settled
+  invoices, finished jobs and quotes that are answered or past their last day
+  come last. "Archived" swaps the list for the archived records, under
   a notice, with the same search and filters and without the figures and the
   form for a new one. On a phone all but the search is in a sheet behind
   "Filters". The figures over a list are always the live totals, whatever is
@@ -108,8 +110,7 @@ The structure:
   exist, or that the account can't read, shows "can't be shown" with a way back to
   its list (`RecordGone`). The two look the same on purpose.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
-  list by topic, with a search once there are six, or when the address already
-  holds one. The address follows every key, so a reload keeps the search. After
+  list by topic. The address follows every key, so a reload keeps the search. After
   50 keys in ten seconds it waits for a pause, because Safari refuses more than
   100 changes in that time; a reload in that pause loses the last letters. The
   way back from a resource keeps the search too. One form adds and edits. Its

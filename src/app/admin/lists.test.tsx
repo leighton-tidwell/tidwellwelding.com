@@ -345,6 +345,77 @@ test("a request status that no request has is dropped, once they are loaded", ()
   expect(onFilters).not.toHaveBeenCalled();
 });
 
+describe("soonest first puts what is over and done with last", () => {
+  const order = () =>
+    screen
+      .getAllByRole("link")
+      .map((link) => /[A-Z]+-ONE/.exec(link.textContent ?? "")?.[0]);
+  const one = (name: string, status: string, days: number) => ({
+    ...ROW,
+    _id: name,
+    number: name,
+    title: "Gate",
+    status,
+    archived: false,
+    dueAt: Date.now() + days * DAY_MS,
+    validUntil: Date.now() + days * DAY_MS,
+  });
+
+  test("a finished job", () => {
+    h.query = "jobs:list";
+    h.rows = [
+      one("COMPLETE-ONE", "complete", -9),
+      one("INVOICED-ONE", "invoiced", -8),
+      one("CLOSED-ONE", "closed", -7),
+      one("LOST-ONE", "lost", -6),
+      one("LEAD-ONE", "lead", 5),
+      one("LATE-ONE", "in_progress", -2),
+    ];
+    render(
+      <Kept
+        name="jobs"
+        list={(p) => <JobList {...p} permissions={[]} />}
+        start={{ sort: "due" }}
+      />,
+    );
+    expect(order()).toEqual([
+      "LATE-ONE",
+      "LEAD-ONE",
+      "COMPLETE-ONE",
+      "INVOICED-ONE",
+      "CLOSED-ONE",
+      "LOST-ONE",
+    ]);
+  });
+
+  test("a quote that is answered or past its last day", () => {
+    h.query = "shopQuotes:list";
+    h.rows = [
+      one("ACCEPTED-ONE", "accepted", 1),
+      one("DECLINED-ONE", "declined", 1),
+      one("EXPIRED-ONE", "sent", -3),
+      one("STALE-ONE", "draft", -4),
+      one("SENT-ONE", "sent", 5),
+      one("TODAY-ONE", "draft", 0),
+    ];
+    render(
+      <Kept
+        name="quotes"
+        list={(p) => <QuoteList {...p} />}
+        start={{ sort: "due" }}
+      />,
+    );
+    expect(order()).toEqual([
+      "TODAY-ONE",
+      "SENT-ONE",
+      "ACCEPTED-ONE",
+      "DECLINED-ONE",
+      "EXPIRED-ONE",
+      "STALE-ONE",
+    ]);
+  });
+});
+
 describe("the customers", () => {
   const open = (may: boolean) => {
     const one = (name: string, owed: object) => ({

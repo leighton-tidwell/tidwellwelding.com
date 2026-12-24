@@ -341,7 +341,8 @@ export type Facts<Row = unknown> = Partial<Record<PickKey, string>> & {
   name?: string;
   /** The day of the date that matters, "YYYY-MM-DD". */
   day?: string;
-  /** When it is due or expires, in milliseconds. */
+  /** When it is due or expires, in milliseconds. None once it is settled,
+   * finished or closed, so that those sort last. */
   due?: number | null;
   /** How many days an overdue one is late. */
   late?: number;

@@ -21,6 +21,7 @@ import {
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import {
+  isJobFinished,
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   type JobStatus,
@@ -101,7 +102,7 @@ const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
   status: job.status,
   customer: job.customerId,
   day: job.dueAt === null ? undefined : dayOf(job.dueAt),
-  due: job.dueAt,
+  due: isJobFinished(job.status) ? null : job.dueAt,
   name: job.customerName,
   archived: job.archived,
 });
