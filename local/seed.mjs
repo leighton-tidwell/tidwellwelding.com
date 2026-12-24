@@ -239,12 +239,21 @@ await mutation("customers:setContactActive", {
   id: formerBuyerId,
   active: false,
 });
-await mutation("customers:update", {
-  token,
-  id: customerId.noInvoices,
-  status: "archived",
-  reason: { kind: "duplicate", note: "Same person as another customer" },
-});
+/** Archives a customer or a job with everything on it. */
+async function archiveAll(root, reason) {
+  const { plan } = await query("archive:preview", { token, root });
+  await mutation("archive:setAll", {
+    token,
+    root,
+    archived: true,
+    seen: plan.seen,
+    reason,
+  });
+}
+await archiveAll(
+  { kind: "customer", id: customerId.noInvoices },
+  { kind: "duplicate", note: "Same person as another customer" },
+);
 
 // The employee's shipped job: its invoice and slip hang off it, so their job
 // page shows the shipment with the money left out.
@@ -421,40 +430,6 @@ await mutation("jobs:assign", {
   userId: staffIds["employee@tidwellwelding.test"],
 });
 
-// Work entered twice by mistake, so every list with an "Archived" switch has something in it.
-const TWICE = { kind: "mistake", note: "Entered twice" };
-const archive = (kind, id, reason = TWICE) =>
-  mutation("archive:set", {
-    token,
-    record: { kind, id },
-    archived: true,
-    reason,
-  });
-const mistake = await mutation("jobs:create", {
-  token,
-  customerId: customerId.lakeside,
-  title: "Dock cleat repair (entered twice)",
-});
-await archive(
-  "quote",
-  await mutation("shopQuotes:create", { token, jobId: mistake }),
-);
-await archive(
-  "quote",
-  await mutation("shopQuotes:createProposal", { token, jobId: mistake }),
-);
-await archive(
-  "invoice",
-  await mutation("invoices:create", { token, for: { jobId: mistake } }),
-);
-await archive(
-  "slip",
-  await mutation("packingSlips:create", { token, for: { jobId: mistake } }),
-);
-await archive("job", mistake);
-const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
-await archive("request", spam, { kind: "other", note: "Spam" });
-
 // --- Time clock: every state the time screens show (see seed-data.mjs). ---
 const signIn = async (email) =>
   (await mutation("auth:login", { email, password: owner.password })).token;
@@ -597,6 +572,43 @@ await mutation("timeClock:recordShift", {
   userId: staffIds["trainee@tidwellwelding.test"],
   entries: [{ kind: "shop", startedAt: now - 13 * HOUR }],
 });
+
+// A job entered twice, archived with its proposal, its invoice, its slip and the
+// hours worked on it. Its quote and a junk request were archived by themselves.
+const archive = (kind, id, reason) =>
+  mutation("archive:set", {
+    token,
+    record: { kind, id },
+    archived: true,
+    reason,
+  });
+const mistake = await mutation("jobs:create", {
+  token,
+  customerId: customerId.lakeside,
+  title: "Dock cleat repair (entered twice)",
+});
+const helper = staffIds["helper@tidwellwelding.test"];
+await mutation("jobs:assign", { token, jobId: mistake, userId: helper });
+await mutation("timeClock:recordShift", {
+  userId: helper,
+  clockInLocation: JOBSITE,
+  clockOutLocation: JOBSITE,
+  entries: asEntries(weekAgo(1), 4, [["job", "07:00", "09:00"]]).map((e) => ({
+    ...e,
+    jobId: mistake,
+  })),
+});
+await archive(
+  "quote",
+  await mutation("shopQuotes:create", { token, jobId: mistake }),
+  { kind: "mistake", note: "Priced the wrong dock" },
+);
+await mutation("shopQuotes:createProposal", { token, jobId: mistake });
+await mutation("invoices:create", { token, for: { jobId: mistake } });
+await mutation("packingSlips:create", { token, for: { jobId: mistake } });
+await archiveAll({ kind: "job", id: mistake }, { kind: "duplicate" });
+const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
+await archive("request", spam, { kind: "other", note: "Junk mail" });
 
 // Billed quotes and billed slips each add an invoice.
 const priced = JOBS.flatMap((j) => j.quotes ?? []);

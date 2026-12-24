@@ -9,7 +9,11 @@ import RequestDetail, {
   type RequestDetailData,
 } from "./request-detail";
 
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => ({
+  useMutation: () => vi.fn(),
+  // An archived one was archived by itself.
+  useQuery: () => null,
+}));
 
 const BACK = {
   label: "All quote requests",
@@ -29,6 +33,7 @@ function Detail(
       token="t"
       id={"r1" as Id<"quoteRequests">}
       canArchive
+      onOpenRoot={() => {}}
       {...props}
     />
   );

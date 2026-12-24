@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { type ComponentProps, useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   canMarkExpired,
@@ -207,6 +208,7 @@ export function QuoteEditor({
   token,
   id,
   canArchive,
+  onOpenRoot,
   back,
   onOpenInvoice,
   onOpenRequest,
@@ -218,6 +220,7 @@ export function QuoteEditor({
   token: string;
   id: Id<"shopQuotes">;
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   back: (list: "quotes" | "proposals") => Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
@@ -243,6 +246,7 @@ export function QuoteEditor({
     noun,
     record: { kind: "quote", id },
     canArchive,
+    onOpenRoot,
     personNote: "The person is this job's point of contact.",
     back: back(list),
     cells: [

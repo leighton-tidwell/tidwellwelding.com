@@ -96,6 +96,8 @@ test("the history says who got the invoices before and after, apart from the pri
   } as const;
   render(
     <CustomerDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"c1" as Id<"customers">}
       canEdit

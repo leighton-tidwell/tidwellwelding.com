@@ -165,12 +165,22 @@ The structure:
   server has not answered yet, the question says it is still being sent. If more
   was typed since, or another form is not saved, it says that part is lost. A save
   that lands after its person has left does not pull them to another screen.
-  Archiving a job, quote, invoice or packing slip with unsaved edits asks too,
+  Archiving a quote, proposal, invoice or packing slip with unsaved edits asks
+  too,
   and "Archive without saving" drops them. While they are still being sent it
   says that instead. Approving a week makes the same difference. The question
   goes away if somebody else archives the record first. Restoring keeps edits,
-  so it asks only why. A quote request has none to lose. Archiving a customer
-  asks only why too, and keeps them.
+  so it asks only why. A quote request has none to lose. A customer or a job
+  opens the screen below, so leaving its page asks as usual.
+- **Archiving a customer or a job** (`archive-all.tsx`). Archive and Restore in
+  its header open one screen that lists everything that goes with it, by kind,
+  each with a link. Over the list are the counts, the unpaid money that leaves
+  the totals and who is clocked in now. The reason is asked beside it. What
+  stops it is listed first, with links, and then there is nothing to confirm.
+  If something changes while it is read, the list stays and a note offers the
+  new one. A record that went with its customer or job links there and has no
+  Restore of its own. On a job this person can't open, it says to ask someone
+  who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen

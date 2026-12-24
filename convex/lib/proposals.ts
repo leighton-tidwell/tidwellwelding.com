@@ -26,8 +26,9 @@ export const proposalValidator = v.object({
 });
 
 /** What to call a row in a message. */
-export const quoteNoun = (quote: { proposal?: unknown }) =>
-  quote.proposal ? "proposal" : "quote";
+export const quoteNoun = (quote: {
+  proposal?: unknown;
+}): "proposal" | "quote" => (quote.proposal ? "proposal" : "quote");
 
 const wholeUpTo = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;
