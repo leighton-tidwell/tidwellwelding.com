@@ -187,6 +187,30 @@ test("a page left open past the shop's midnight asks about the new day", () => {
   expect(screen.getByText("Wednesday, Dec 16, 2026")).toBeVisible();
 });
 
+test("an open tip follows its bar's figure, and goes when the bar does", async () => {
+  const page = (figures: Partial<Figures>) => {
+    h.data = { money: null, hours: null, ...figures };
+    return <Overview token="t" readsJobs onOpen={vi.fn()} />;
+  };
+  const owing = (count: number, cents: number): Partial<Figures> => ({
+    money: {
+      ...MONEY,
+      owed: { ...MONEY.owed, ages: [{ age: "not_due", count, cents }] },
+    },
+  });
+  const { rerender } = render(page(owing(1, 50_050)));
+  await userEvent.hover(screen.getByRole("link", { name: /^Not due yet/ }));
+  expect(screen.getByText("Not due yet: $500.50 on 1 invoice")).toBeVisible();
+
+  rerender(page(owing(2, 70_050)));
+  expect(screen.getByText("Not due yet: $700.50 on 2 invoices")).toBeVisible();
+  expect(screen.queryByText("Not due yet: $500.50 on 1 invoice")).toBeNull();
+
+  // Paid off, it is no link any more.
+  rerender(page(owing(0, 0)));
+  expect(screen.queryByText(/^Not due yet: /)).toBeNull();
+});
+
 test("a new shop is told what will show here", () => {
   open({
     money: {

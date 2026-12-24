@@ -3637,6 +3637,20 @@
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+@container (min-width: 640px) {
+  .adm-chart__groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--adm-space-7);
+  }
+
+  .adm-chart__group + .adm-chart__group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 .adm .adm-chart__group-title {
   font-size: var(--adm-text-body);
   color: var(--adm-ink);
@@ -3983,6 +3997,10 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 @media (min-width: 1100px) {
   .adm-charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .adm-chart--wide {
+    grid-column: 1 / -1;
   }
 }
 

@@ -240,7 +240,7 @@ function Answers({
   const closed = won + sum("lost", "count");
   if (closed + sum("waiting", "count") === 0) {
     return (
-      <ChartCard title={title}>
+      <ChartCard title={title} wide>
         <NoChart>No quotes or proposals sent this year yet.</NoChart>
       </ChartCard>
     );
@@ -252,7 +252,7 @@ function Answers({
     ),
   );
   return (
-    <ChartCard title={title} foot={`Dated in ${year}. Bars show dollars.`}>
+    <ChartCard title={title} wide foot={`Dated in ${year}. Bars show dollars.`}>
       <Headline
         figure={
           <>
@@ -265,46 +265,48 @@ function Answers({
           ? `${won} of ${closed} closed ${won === 1 ? "was" : "were"} accepted.`
           : "None has an answer yet."}
       </Headline>
-      {groups.map(({ title, noun, figures, list }) => (
-        <div className="adm-chart__group" key={title}>
-          <h3 className="adm-chart__group-title">
-            <ScreenLink
-              className="adm-chart__group-link"
-              to={{ name: list }}
-              onOpen={() => onOpen({ name: list })}
-            >
-              {title}
-            </ScreenLink>
-          </h3>
-          {Object.values(figures).some(({ count }) => count > 0) ? (
-            <BarRows
-              max={max}
-              rows={ANSWER_ROWS.map(({ key, label, tone }) => {
-                const { count, cents } = figures[key];
-                return {
-                  key,
-                  label,
-                  tone,
-                  value: (
-                    <>
-                      {count} <span aria-hidden="true">·</span>{" "}
-                      {wholeDollars(cents)}
-                    </>
-                  ),
-                  size: cents,
-                  to: count > 0 ? answeredWith(list, key, year) : undefined,
-                  tip: `${label}: ${countOf(count, noun)}, ${formatMoney(cents)}`,
-                };
-              })}
-              onOpen={onOpen}
-            />
-          ) : (
-            <p className="admin-note">
-              No {title.toLowerCase()} sent this year.
-            </p>
-          )}
-        </div>
-      ))}
+      <div className="adm-chart__groups">
+        {groups.map(({ title, noun, figures, list }) => (
+          <div className="adm-chart__group" key={title}>
+            <h3 className="adm-chart__group-title">
+              <ScreenLink
+                className="adm-chart__group-link"
+                to={{ name: list }}
+                onOpen={() => onOpen({ name: list })}
+              >
+                {title}
+              </ScreenLink>
+            </h3>
+            {Object.values(figures).some(({ count }) => count > 0) ? (
+              <BarRows
+                max={max}
+                rows={ANSWER_ROWS.map(({ key, label, tone }) => {
+                  const { count, cents } = figures[key];
+                  return {
+                    key,
+                    label,
+                    tone,
+                    value: (
+                      <>
+                        {count} <span aria-hidden="true">·</span>{" "}
+                        {wholeDollars(cents)}
+                      </>
+                    ),
+                    size: cents,
+                    to: count > 0 ? answeredWith(list, key, year) : undefined,
+                    tip: `${label}: ${countOf(count, noun)}, ${formatMoney(cents)}`,
+                  };
+                })}
+                onOpen={onOpen}
+              />
+            ) : (
+              <p className="admin-note">
+                No {title.toLowerCase()} sent this year.
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
     </ChartCard>
   );
 }
@@ -319,7 +321,7 @@ function Hours({
   const title = "Hours by job";
   if (most.length === 0) {
     return (
-      <ChartCard title={title}>
+      <ChartCard title={title} wide>
         <NoChart>No hours on a job under way yet.</NoChart>
       </ChartCard>
     );
@@ -332,6 +334,7 @@ function Hours({
   return (
     <ChartCard
       title={title}
+      wide
       foot={
         (leftOut || onOpen) && (
           <>

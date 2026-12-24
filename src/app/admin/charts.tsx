@@ -19,22 +19,30 @@ import { countOf, Money } from "./shell";
  * reader and nothing is told by colour alone.
  */
 
-/** A card with a chart in it. A `foot` says what the figures leave out. */
+/** A card with a chart in it. A `foot` says what the figures leave out. A
+ * `wide` one takes a whole row where the cards sit side by side. */
 export function ChartCard({
   title,
   level = 2,
+  wide,
   children,
   foot,
 }: {
   title: string;
   level?: 2 | 3;
+  wide?: boolean;
   children: ReactNode;
   foot?: ReactNode;
 }) {
   const id = useId();
   const Heading = level === 2 ? "h2" : "h3";
   return (
-    <section className="admin-card adm-chart" aria-labelledby={id}>
+    <section
+      className={
+        wide ? "admin-card adm-chart adm-chart--wide" : "admin-card adm-chart"
+      }
+      aria-labelledby={id}
+    >
       <Heading className="admin-card__title" id={id}>
         {title}
       </Heading>
@@ -208,7 +216,8 @@ export function BarColumns({
 
 /** Shows the `data-tip` of whatever is pointed at or has the keyboard focus.
  * It only repeats, to the cent, what is on the page or one click away, so a
- * finger gets none and a screen reader is not told twice. */
+ * finger gets none and a screen reader is not told twice. Goes in the component
+ * that reads the figures, so that it draws again when they change. */
 export function ChartTips() {
   const [over, setOver] = useState<{ text: string; mark: Element } | null>(
     null,
@@ -255,8 +264,16 @@ export function ChartTips() {
     return () => stop.abort();
   }, []);
 
+  // After every draw, as new figures can change, move or remove the bar.
   useLayoutEffect(() => {
     if (!over || !tip.current) return;
+    const text = over.mark.isConnected
+      ? over.mark.getAttribute("data-tip")
+      : null;
+    if (text !== over.text) {
+      setOver(text ? { ...over, text } : null);
+      return;
+    }
     const { style, offsetWidth, offsetHeight } = tip.current;
     const mark = (
       over.mark.querySelector(".adm-cols__value, .adm-bar") ?? over.mark
@@ -267,7 +284,7 @@ export function ChartTips() {
     const above = mark.top - offsetHeight - edge;
     style.left = `${Math.max(edge, Math.min(right, middle))}px`;
     style.top = `${above < edge ? mark.bottom + edge : above}px`;
-  }, [over]);
+  });
 
   return over ? (
     <p className="adm-tip" ref={tip} aria-hidden="true">
