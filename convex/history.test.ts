@@ -346,8 +346,9 @@ describe("reading a history", () => {
     ).toEqual([]);
   });
 
-  test.each(ROLES)("opens for %s only where the page does", async (role) => {
-    const as = role === "owner" ? token : (await person(t, role)).token;
+  // One test for all roles: an employee opens none of these pages, which alone
+  // proves nothing.
+  test("opens for each role only where the page does", async () => {
     const slip = await t.mutation(api.packingSlips.create, {
       token,
       for: { jobId },
@@ -368,37 +369,40 @@ describe("reading a history", () => {
         (found) => found !== null,
         () => false,
       );
-    const pages: [Ref, Promise<unknown>][] = [
-      [
-        { kind: "request", id: request },
-        t.query(api.adminQuotes.get, { token: as, id: request }),
-      ],
-      [
-        { kind: "quote", id: quote },
-        t.query(api.shopQuotes.get, { token: as, id: quote }),
-      ],
-      [
-        { kind: "invoice", id: invoice },
-        t.query(api.invoices.get, { token: as, id: invoice }),
-      ],
-      [
-        { kind: "slip", id: slip },
-        t.query(api.packingSlips.get, { token: as, id: slip }),
-      ],
-      [
-        { kind: "customer", id: customerId },
-        t.query(api.customers.get, { token: as, id: customerId }),
-      ],
-      [
-        { kind: "job", id: jobId },
-        t.query(api.jobs.get, { token: as, id: jobId }),
-      ],
-    ];
-    const page = await Promise.all(pages.map(([, get]) => opens(get)));
-    const read = await Promise.all(
-      pages.map(([ref]) => opens(history(ref, as))),
-    );
-    expect(read).toEqual(page);
+    for (const role of ROLES) {
+      const as = role === "owner" ? token : (await person(t, role)).token;
+      const pages: [Ref, Promise<unknown>][] = [
+        [
+          { kind: "request", id: request },
+          t.query(api.adminQuotes.get, { token: as, id: request }),
+        ],
+        [
+          { kind: "quote", id: quote },
+          t.query(api.shopQuotes.get, { token: as, id: quote }),
+        ],
+        [
+          { kind: "invoice", id: invoice },
+          t.query(api.invoices.get, { token: as, id: invoice }),
+        ],
+        [
+          { kind: "slip", id: slip },
+          t.query(api.packingSlips.get, { token: as, id: slip }),
+        ],
+        [
+          { kind: "customer", id: customerId },
+          t.query(api.customers.get, { token: as, id: customerId }),
+        ],
+        [
+          { kind: "job", id: jobId },
+          t.query(api.jobs.get, { token: as, id: jobId }),
+        ],
+      ];
+      const page = await Promise.all(pages.map(([, get]) => opens(get)));
+      const read = await Promise.all(
+        pages.map(([ref]) => opens(history(ref, as))),
+      );
+      expect(read, role).toEqual(page);
+    }
   });
 
   test("outlives the account that made the change", async () => {
