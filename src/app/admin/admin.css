@@ -1820,6 +1820,8 @@
   background: var(--adm-surface);
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+  /* The browser scrolls to the circle, and the row is 12px taller each way. */
+  scroll-margin-block: 12px;
 }
 
 .adm-radio input:checked {
@@ -2032,6 +2034,16 @@
 /* The edge of the sheet would cut an outline off. */
 .adm .adm-sheet :focus-visible {
   outline-offset: -2px;
+}
+
+/* These two are filled with the outline's own red, which hides one inside it. */
+.adm .adm-sheet input[type="radio"]:focus-visible {
+  outline-offset: 2px;
+}
+
+.adm .adm-sheet .tsws-btn--primary:focus-visible {
+  outline: 2px solid var(--adm-surface);
+  outline-offset: -4px;
 }
 
 .adm-sheet__foot {
