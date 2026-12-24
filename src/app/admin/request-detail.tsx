@@ -11,7 +11,7 @@ import DownloadPdfButton from "./download-pdf-button";
 import { formatClock, formatDay } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
-import { Email, StatusMark, TitleBlock } from "./shell";
+import { type Back, Email, StatusMark, TitleBlock } from "./shell";
 
 /** Mirrors what convex/adminQuotes.get returns. Kept as an explicit prop type
  * rather than inferred from the API so this stays a plain presentational
@@ -342,14 +342,14 @@ export default function RequestDetail({
   id,
   canArchive,
   request,
-  onBack,
+  back,
   actions,
 }: {
   token: string;
   id: Id<"quoteRequests">;
   canArchive: boolean;
   request: RequestDetailData;
-  onBack: () => void;
+  back: Back;
   actions?: RequestActions;
 }) {
   // Names the browser listed at submit time that have no stored blob.
@@ -368,11 +368,7 @@ export default function RequestDetail({
         archived={request.archived}
         canArchive={canArchive}
         status={<StatusMark status={request.status} />}
-        back={{
-          label: "All quote requests",
-          to: { name: "requests" },
-          onOpen: onBack,
-        }}
+        back={back}
         title={request.requestId}
         meta={`${request.job.type} · ${request.name}`}
       />

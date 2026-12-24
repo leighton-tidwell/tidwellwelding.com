@@ -135,6 +135,21 @@ describe("what a list shows", () => {
     expect(shown({ to: "2026-11-30" })).toEqual(["INV-4", "INV-3"]);
   });
 
+  test("a range that ends before it starts hides nothing", () => {
+    expect(shown({ from: "2026-12-01", to: "2026-11-30" })).toEqual(shown({}));
+  });
+
+  test("only the late jobs, once Past due is picked", () => {
+    const jobs = [
+      row("late", { late: 1 }),
+      row("today", { late: 0 }),
+      row("done"),
+    ];
+    expect(
+      shownRows(configOf("jobs"), jobs, { past: true }).map((r) => r.row),
+    ).toEqual(["late"]);
+  });
+
   test.each([
     ["oldest", ["INV-3", "INV-4", "INV-5", "INV-6"]],
     ["due", ["INV-4", "INV-5", "INV-3", "INV-6"]],
@@ -216,7 +231,8 @@ describe("the choices", () => {
 });
 
 test("whole months, over a year's end and in a short month", () => {
-  const at = (day: string) => quickRanges(Date.parse(`${day}T18:00:00Z`));
+  const at = (day: string) =>
+    quickRanges(invoices, Date.parse(`${day}T18:00:00Z`));
   expect(at("2027-01-31")).toEqual([
     { label: "This month", from: "2027-01-01", to: "2027-01-31" },
     { label: "Last month", from: "2026-12-01", to: "2026-12-31" },
@@ -224,8 +240,23 @@ test("whole months, over a year's end and in a short month", () => {
   ]);
   expect(at("2028-02-10")[0]).toMatchObject({ to: "2028-02-29" });
   // Still December in Granbury.
-  expect(quickRanges(Date.parse("2027-01-01T03:00:00Z"))[0]).toMatchObject({
-    from: "2026-12-01",
+  expect(
+    quickRanges(invoices, Date.parse("2027-01-01T03:00:00Z"))[0],
+  ).toMatchObject({ from: "2026-12-01" });
+});
+
+test("due dates look ahead, over a year's end and past a short month", () => {
+  const at = (day: string) =>
+    quickRanges(configOf("jobs"), Date.parse(`${day}T18:00:00Z`));
+  expect(at("2026-12-28")).toEqual([
+    { label: "Past due", past: true },
+    { label: "Next 7 days", from: "2026-12-28", to: "2027-01-03" },
+    { label: "This month", from: "2026-12-01", to: "2026-12-31" },
+    { label: "Next month", from: "2027-01-01", to: "2027-01-31" },
+  ]);
+  expect(at("2027-01-31")[3]).toMatchObject({
+    from: "2027-02-01",
+    to: "2027-02-28",
   });
 });
 
@@ -263,10 +294,15 @@ describe("putting filters in order", () => {
     });
   });
 
-  test("a range that ends before it starts loses its end", () => {
-    expect(
-      tidy(configOf("quotes"), { from: "2026-12-02", to: "2026-12-01" }),
-    ).toEqual({ from: "2026-12-02" });
+  test("a range that ends before it starts is kept, to be put right", () => {
+    const range = { from: "2026-12-02", to: "2026-12-01" };
+    expect(tidy(configOf("quotes"), range)).toEqual(range);
+  });
+
+  test("Past due is for jobs, in place of the days", () => {
+    const filters: Filters = { past: true, from: "2026-12-02" };
+    expect(tidy(configOf("jobs"), filters)).toEqual({ past: true });
+    expect(tidy(invoices, filters)).toEqual({ from: "2026-12-02" });
   });
 
   test("a customer or free-text status that no record has goes", () => {
@@ -302,11 +338,15 @@ describe("what is picked, in words", () => {
 
   test("days go by the name of their range, or by date", () => {
     const { from, to } = filters;
-    expect(daysLabel({ from, to }, NOW)).toBe("This month");
-    expect(daysLabel({ from }, NOW)).toBe("from Dec 1, 2026");
-    expect(daysLabel({ to }, NOW)).toBe("up to Dec 31, 2026");
-    expect(daysLabel({ from, to: from }, NOW)).toBe("Dec 1, 2026");
-    expect(daysLabel({}, NOW)).toBeUndefined();
+    expect(daysLabel(invoices, { from, to }, NOW)).toBe("This month");
+    expect(daysLabel(invoices, { from }, NOW)).toBe("from Dec 1, 2026");
+    expect(daysLabel(invoices, { to }, NOW)).toBe("up to Dec 31, 2026");
+    expect(daysLabel(invoices, { from, to: from }, NOW)).toBe("Dec 1, 2026");
+    expect(daysLabel(invoices, {}, NOW)).toBeUndefined();
+    expect(daysLabel(invoices, { from: to, to: from }, NOW)).toBe(
+      "Dec 31, 2026 to Dec 1, 2026, not in order",
+    );
+    expect(daysLabel(configOf("jobs"), { past: true }, NOW)).toBe("Past due");
   });
 
   test("each can be taken off with the rest kept", () => {

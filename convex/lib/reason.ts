@@ -45,6 +45,20 @@ export type Reason = typeof reasonValidator.type;
 const RELOAD = "Reload this page. This change now needs a reason.";
 const TOO_LONG = `Keep the reason to ${MAX_REASON_CHARS} characters or fewer.`;
 
+/** For a change that somebody else has made already, or one that asks for no
+ * reason: a status going forward, an amount paid that did not go down. A reason
+ * sent with it would be dropped without its writer knowing. */
+export function refuseUnusedReason(
+  reason: Reason | undefined,
+  because = "Someone else has just made this change.",
+) {
+  if (reason === undefined) return;
+  throw new ConvexError(`${because} Your reason was not saved.`);
+}
+
+export const TAKES_NO_REASON =
+  "This change takes no reason, so nothing was changed.";
+
 /** The reason, trimmed; refused when it says nothing or too much. */
 export function requireReason(reason: Reason | undefined, what: string) {
   if (typeof reason !== "string") throw new ConvexError(RELOAD);

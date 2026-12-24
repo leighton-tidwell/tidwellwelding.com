@@ -1,8 +1,9 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import DateField, { useDateGate } from "./date-field";
+import { dayProblem } from "../../../convex/lib/dates";
+import DateField, { type DateFieldProps, useDateGate } from "./date-field";
 
 afterEach(cleanup);
 
@@ -40,13 +41,35 @@ function Form({
   );
 }
 
-/** Make the box report a half-typed date, as a browser does for "03/__/2027".
- * jsdom has no date editor, so it never sets this itself. */
-function halfType(box: HTMLElement) {
+/** Press a key that leaves the box with a half-typed date, "03/__/2027", or
+ * without one. jsdom has no date editor, so it never reports one itself. */
+function pressKey(box: HTMLElement, badInput: boolean) {
   Object.defineProperty(box, "validity", {
     configurable: true,
-    value: { badInput: true },
+    value: { badInput },
   });
+  fireEvent.keyUp(box);
+}
+
+/** A date box that keeps what is typed, and what the form holds beside it. */
+function Kept({
+  start,
+  ...props
+}: { start: string } & Partial<DateFieldProps>) {
+  const [value, setValue] = useState(start);
+  return (
+    <>
+      <DateField
+        id="due"
+        label="Due date"
+        value={value}
+        onChange={setValue}
+        problem={dayProblem(value)}
+        {...props}
+      />
+      <output>{value}</output>
+    </>
+  );
 }
 
 describe("DateField", () => {
@@ -140,21 +163,16 @@ describe("the check a form runs before it saves", () => {
     expect(screen.getByLabelText("Due date")).toHaveFocus();
   });
 
-  // The browser reports a half-typed date as "", the same as an empty box.
-  // Saving it would clear a date nobody meant to clear.
-  test("a half-typed date stops the save, though its value reads as empty", async () => {
+  // No key has come up yet, so the form still holds "", the same as an empty
+  // box. Saving it would clear a date nobody meant to clear.
+  test("a half-typed date stops the save, though its value reads as empty", () => {
     const onSave = vi.fn();
-    const user = userEvent.setup();
     render(<Form problem={null} onSave={onSave} />);
     const box = screen.getByLabelText("Due date");
-    halfType(box);
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    Object.defineProperty(box, "validity", { value: { badInput: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Enter a full date, like 03/14/2027."),
-    ).toBeInTheDocument();
     expect(box).toHaveFocus();
-    expect(box).toHaveAttribute("aria-invalid", "true");
   });
 });
 
@@ -166,4 +184,50 @@ test("a Save that finds a problem brings the whole field into view, with its mes
     screen.getByText(PROBLEM),
   );
   scrolled.mockRestore();
+});
+
+const HALF = "Enter a full date, like 03/14/2027.";
+
+test("a half-typed date is a change to the form, not an empty box", () => {
+  render(<Kept start="" />);
+  const box = screen.getByLabelText("Due date");
+  const held = screen.getByRole("status");
+  pressKey(box, true);
+  expect(held).not.toBeEmptyDOMElement();
+  expect(screen.queryByText(HALF)).toBeNull();
+  fireEvent.blur(box);
+  expect(screen.getByText(HALF)).toBeInTheDocument();
+  expect(box).toHaveAttribute("aria-invalid", "true");
+  // Deleted again: as it was.
+  pressKey(box, false);
+  expect(held).toBeEmptyDOMElement();
+  expect(screen.queryByText(HALF)).toBeNull();
+});
+
+test("a box that was left before keeps quiet while another date is typed", () => {
+  render(<Kept start="2027-03-14" />);
+  const box = screen.getByLabelText("Due date");
+  fireEvent.blur(box);
+  fireEvent.change(box, { target: { value: "0002-03-14" } });
+  expect(screen.queryByText(PROBLEM)).toBeNull();
+  fireEvent.blur(box);
+  expect(screen.getByText(PROBLEM)).toBeInTheDocument();
+  // Being fixed: the message stays until the date is right.
+  fireEvent.change(box, { target: { value: "0020-03-14" } });
+  expect(screen.getByText(PROBLEM)).toBeInTheDocument();
+  fireEvent.change(box, { target: { value: "2020-03-14" } });
+  expect(screen.queryByText(PROBLEM)).toBeNull();
+});
+
+test("a box that may be empty says what that means, and has a button to empty it", async () => {
+  render(<Kept start="2027-03-14" empty="No end date" remove="Remove" />);
+  const box = screen.getByLabelText("Due date");
+  expect(screen.queryByText("No end date")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+  const note = screen.getByText("No end date");
+  expect(box).toHaveValue("");
+  expect(box).toHaveAccessibleDescription("No end date");
+  // The button is gone, so the focus moves to what replaced it.
+  expect(note).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
 });

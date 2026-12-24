@@ -7,7 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
-import { isLive, seesArchived } from "./lib/archive";
+import { isLive, putAway, seesArchived } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
@@ -25,6 +25,7 @@ import { shownName } from "./lib/names";
 import { quoteNoun } from "./lib/proposals";
 import {
   reasonValidator,
+  refuseUnusedReason,
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
@@ -211,6 +212,7 @@ export const list = query({
         name: customerName(customer),
         kind: customer.kind,
         status: customer.status ?? "active",
+        putAway: await putAway(ctx, "customer", customer),
         primaryContactId: customer.primaryContactId ?? null,
         contactName: primary?.name ?? null,
         email: primary?.email ?? customer.email ?? null,
@@ -384,7 +386,7 @@ export const update = mutation({
           ? requireArchiveReason(reason)
           : requireReason(reason, "you are restoring them"),
       });
-    }
+    } else refuseUnusedReason(reason);
     await ctx.db.patch(id, patch);
   },
 });

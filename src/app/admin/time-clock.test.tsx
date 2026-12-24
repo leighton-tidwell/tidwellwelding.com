@@ -437,6 +437,33 @@ const HR_APPROVES = {
   permissions: [...HR.permissions, "time.approve.team"],
 } as Me;
 
+describe("the reason for a change to hours says to write it for the worker", () => {
+  const readers = /Write it as if the worker will read it/;
+  test("closing a shift", async () => {
+    server.queries["timeClock:week"] = week({
+      shifts: [
+        { _id: "shift", startedAt: worked.startedAt, clockInLocation: null },
+      ],
+      entries: [{ ...worked, endedAt: undefined }],
+    });
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: "Close shift" }));
+    expect(screen.getByText(readers)).toBeInTheDocument();
+  });
+  test("adding hours", async () => {
+    const user = await openEli();
+    await user.click(screen.getByRole("button", { name: "Add hours" }));
+    expect(screen.getByText(readers)).toBeInTheDocument();
+  });
+  test("reopening a week", async () => {
+    server.queries["timeClock:week"] = week({
+      approval: { status: "approved" },
+    });
+    await openEli();
+    expect(screen.getByText(readers)).toBeInTheDocument();
+  });
+});
+
 describe("closing a forgotten shift", () => {
   const open = { ...worked, endedAt: undefined };
   test("the end starts blank, so a guess can't be saved by mistake", async () => {

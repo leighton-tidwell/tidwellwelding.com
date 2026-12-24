@@ -81,7 +81,7 @@ const editor = () => (
     token="t"
     id={"p1" as Id<"shopQuotes">}
     canArchive
-    onBack={nothing}
+    back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={nothing}
     onOpenRequest={nothing}
   />
@@ -258,19 +258,22 @@ test("going back to Sent asks why first, then saves the form and sends the reaso
   expect(
     why.getByText("Why is this proposal going from Accepted to Sent?"),
   ).toBeInTheDocument();
+  expect(
+    why.getByText("Your other changes on this page will be saved first."),
+  ).toBeInTheDocument();
   expect(h.sent).toEqual([]);
 
   h.answer = async () => {
     throw new ConvexError("Not saved. No.");
   };
   type(why.getByLabelText(/^Reason/), "Picked the wrong one");
-  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  fireEvent.click(why.getByRole("button", { name: "Set to Sent" }));
   expect(await why.findByText("Not updated. No.")).toBeInTheDocument();
   expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:update"]);
 
   h.sent = [];
   h.answer = async () => {};
-  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  fireEvent.click(why.getByRole("button", { name: "Set to Sent" }));
   await waitFor(() =>
     expect(h.sent.map(([name]) => name)).toEqual([
       "shopQuotes:update",
@@ -282,6 +285,42 @@ test("going back to Sent asks why first, then saves the form and sends the reaso
     was: "accepted",
     reason: "Picked the wrong one",
   });
+});
+
+test("an expired proposal does not save its form before a status", async () => {
+  // A date saved first would set it to Sent, and then the pick is refused.
+  render(<Questions />);
+  open(HALVES, { status: "expired" });
+  type(row(1).getByLabelText("Name"), "Start");
+  type(screen.getByLabelText("Valid until"), "2027-02-08");
+  type(screen.getByLabelText("Status"), "accepted");
+  press("Update status");
+  const why = within(await screen.findByRole("dialog"));
+  expect(why.queryByText(/will be saved first/)).toBeNull();
+  type(why.getByLabelText(/^Reason/), "They said yes after all");
+  fireEvent.click(why.getByRole("button", { name: "Set to Accepted" }));
+  await waitFor(() =>
+    expect(h.sent).toEqual([
+      [
+        "shopQuotes:setStatus",
+        expect.objectContaining({ status: "accepted", was: "expired" }),
+      ],
+    ]),
+  );
+  expect(names()[0]).toBe("Start");
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("a date that makes an expired proposal Sent again says so", async () => {
+  const { rerender } = open(HALVES, { status: "expired" });
+  type(screen.getByLabelText("Valid until"), "2099-02-08");
+  press("Save changes");
+  await waitFor(() => expect(updates()).toMatchObject([{ was: "expired" }]));
+  h.quote = proposal(HALVES, { status: "sent" });
+  rerender(editor());
+  expect(
+    await screen.findByText("Saved. This proposal is Sent again."),
+  ).toBeInTheDocument();
 });
 
 test("somebody else's change is told, and can be taken instead", async () => {

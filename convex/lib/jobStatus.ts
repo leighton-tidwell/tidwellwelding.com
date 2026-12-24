@@ -16,6 +16,10 @@ export const JOB_STATUSES = [
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+/** Whether the work is over: done, or never to be. */
+export const isJobFinished = (status: JobStatus): boolean =>
+  JOB_STATUSES.indexOf(status) >= JOB_STATUSES.indexOf("complete");
+
 export const jobStatusValidator = v.union(
   ...JOB_STATUSES.map((s) => v.literal(s)),
 );

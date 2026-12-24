@@ -28,6 +28,7 @@ import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import {
+  type Back,
   Dotted,
   Email,
   EmptyState,
@@ -151,7 +152,7 @@ export default function People({
   me,
   openId,
   onOpen,
-  onBack,
+  back,
   onGone,
   ...filtering
 }: FilterProps & {
@@ -161,8 +162,8 @@ export default function People({
   openId?: Id<"adminUsers">;
   /** Opens someone's page. */
   onOpen: (id: Id<"adminUsers">) => void;
-  /** Opens the list again, as it was left. Asks first about lost edits. */
-  onBack: () => void;
+  /** To the list again, as it was left. Asks first about lost edits. */
+  back: Back;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
 }) {
@@ -185,7 +186,7 @@ export default function People({
         actor={actor}
         person={open}
         people={people}
-        onBack={onBack}
+        back={back}
       />
     );
   }
@@ -586,14 +587,14 @@ function PersonDetail({
   actor,
   person,
   people,
-  onBack,
+  back,
 }: {
   token: string;
   me: Me;
   actor: Actor;
   person: Person;
   people: Person[];
-  onBack: () => void;
+  back: Back;
 }) {
   const sendLink = useAction(api.people.sendLink);
   const setActive = useMutation(api.people.setActive);
@@ -637,11 +638,7 @@ function PersonDetail({
 
   return (
     <>
-      <PageHeader
-        back={{ label: "All people", to: { name: "people" }, onOpen: onBack }}
-        title={displayName(person)}
-        meta={person.title}
-      />
+      <PageHeader back={back} title={displayName(person)} meta={person.title} />
 
       <p className={outOfReach ? "admin-note" : "admin-sr-only"} role="status">
         {outOfReach ? ROLE_CHANGED : ""}

@@ -20,6 +20,7 @@ import {
   useAskWhy,
 } from "./ask";
 import { cannotFocus, keepFocusInView } from "./focus";
+import { isDrafted, NO_DRAFT } from "./reason-form";
 import { PageHeader, StatusMark } from "./shell";
 import { leaveSafely, useHasUnsaved } from "./unsaved-changes";
 
@@ -30,6 +31,11 @@ const PRINTED = new Set(["quote", "invoice", "packing slip"]);
  * shows what is saved, so this says where the typing went. */
 export const HIDDEN_EDITS =
   " What you typed is not saved, so it is not shown now. If this is opened for changes again while you stay on this page, it comes back.";
+
+/** Opens the notice about a record that somebody else archived, or restored,
+ * while this person was saying why they were doing it. */
+export const reasonLostNews = (noun: string, archived: boolean) =>
+  `This ${noun} was ${archived ? "archived while you were typing" : "already restored"}. Your reason was not saved.`;
 
 /**
  * The header of one record: its status beside the title, and the button that
@@ -54,7 +60,7 @@ export function RecordHeader({
   archived: boolean;
   canArchive: boolean;
   status?: ReactNode;
-  /** What else came to nothing when somebody else archived it. */
+  /** What came to nothing when somebody else archived it. */
   lost?: string;
   /** Drops what was typed and not saved, once the record is archived. Left out
    * where the page has no boxes to type in. */
@@ -75,6 +81,8 @@ export function RecordHeader({
     setRestored(was);
   }
 
+  const draft = useRef(NO_DRAFT);
+  const [reasonLost, setReasonLost] = useState(false);
   // A question about archiving it, or restoring it, has no point once somebody
   // else has.
   const archivedNow = useRef(archived);
@@ -93,7 +101,9 @@ export function RecordHeader({
       setSending(false);
     }
   };
-  const press = () =>
+  const press = () => {
+    setReasonLost(false);
+    draft.current = NO_DRAFT;
     askWhy({
       text: `Why are you ${archived ? "restoring" : "archiving"} this ${noun}?`,
       yes: archived ? "Restore" : "Archive",
@@ -102,10 +112,17 @@ export function RecordHeader({
         ...(archived
           ? { kind: "words", example: "archived the wrong one" }
           : { kind: "pick" }),
+        noun,
+        draft,
         fallback: `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
         send,
       },
+      onNo: () =>
+        setReasonLost(
+          archivedNow.current !== archived && isDrafted(draft.current),
+        ),
     });
+  };
   // Restoring keeps what was typed, so only archiving asks about it.
   const pressSafely = () =>
     archived
@@ -133,6 +150,12 @@ export function RecordHeader({
       ? "To change it or download its PDF, press Restore."
       : "To change it, press Restore.";
 
+  const news = reasonLost
+    ? reasonLostNews(noun, archived)
+    : archived && !sending
+      ? lost
+      : "";
+
   return (
     <>
       <PageHeader
@@ -157,10 +180,10 @@ export function RecordHeader({
           ) : null
         }
       />
-      <ClosedNotice closed={archived}>
+      <ClosedNotice closed={archived} news={news}>
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${sending ? "" : lost}`
-          : restored
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}`
+          : restored && !news
             ? `This ${noun} is restored.`
             : null}
       </ClosedNotice>
@@ -186,12 +209,15 @@ export function useReopened(closed: boolean) {
  * focus is lost, so it goes here. Always on the page, so a screen reader hears it change. */
 export function ClosedNotice({
   closed,
+  news = "",
   children,
 }: {
   closed: boolean;
+  /** What just happened to what this person was doing. Comes first. */
+  news?: string;
   children: ReactNode;
 }) {
-  const notice = useRef<HTMLParagraphElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
   const was = useRef(closed);
   useEffect(() => {
     if (was.current === closed) return;
@@ -204,11 +230,11 @@ export function ClosedNotice({
     else keepFocusInView();
   }, [closed]);
   return (
-    <p
+    <div
       className={
         closed
           ? "adm-archived"
-          : children
+          : children || news
             ? "admin-note adm-reopened"
             : "admin-sr-only"
       }
@@ -216,8 +242,15 @@ export function ClosedNotice({
       ref={notice}
       tabIndex={-1}
     >
-      {children}
-    </p>
+      {news ? (
+        <>
+          <p className="adm-archived__line">{news}</p>
+          {children ? <p className="adm-archived__line">{children}</p> : null}
+        </>
+      ) : (
+        children
+      )}
+    </div>
   );
 }
 

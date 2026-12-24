@@ -45,7 +45,11 @@ const editor = () => (
     token="t"
     id={"p1" as Id<"shopQuotes">}
     canArchive
-    onBack={() => {}}
+    back={(name) => ({
+      label: `All ${name}`,
+      to: { name },
+      onOpen: () => {},
+    })}
     onOpenInvoice={() => {}}
     onOpenRequest={() => {}}
   />
@@ -84,6 +88,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the terms of a proposal", () => {
+  test("the date box says what the PDF prints without one", () => {
+    proposalWith(TERMS);
+    render(editor());
+    expect(screen.getByLabelText("Valid until")).toHaveAccessibleDescription(
+      /the PDF prints N\/A/,
+    );
+  });
+
   test("a save sends only the box that changed, with what it said", async () => {
     proposalWith(TERMS);
     render(editor());
