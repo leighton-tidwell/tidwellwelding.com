@@ -2938,24 +2938,32 @@
   }
 }
 
+/* The amount's own margin keeps what is before it on the left. From the end, so
+ * a Remove that wraps on a phone stays under the amount. */
 .admin-line-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--adm-space-3);
   margin-top: var(--adm-space-3);
   padding-top: var(--adm-space-2);
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
-/* A slip has no amount, so Remove goes where it is on a quote. */
-.admin-line-grid--slip + .admin-line-foot {
-  justify-content: flex-end;
-}
-
 .admin-milestone-moves {
   display: flex;
+}
+
+.adm .admin-milestone-moves .tsws-btn {
+  color: var(--adm-ink);
+}
+
+/* No box: a filled arrow looks like the one to press. */
+.adm .admin-milestone-moves .tsws-btn[aria-disabled="true"] {
+  background: none;
+  border-color: transparent;
+  color: var(--adm-ink-3);
 }
 
 .admin-line-amount {
