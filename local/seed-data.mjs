@@ -26,6 +26,8 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
+//   archived    a job, quote, invoice, packing slip and request, beside the
+//               archived customer
 //   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
@@ -470,6 +472,16 @@ const estimate = (
 
 // Requests from the website form. followUp: "customer" saves the request as a
 // customer with a lead job; "quote" also makes a draft quote from it.
+/** Archived as soon as it is in. */
+export const SPAM_REQUEST = {
+  requestId: "Q-0001-099",
+  name: "Best Web Rankings",
+  phone: "8175550100",
+  email: "sales@rankings.test",
+  job: { type: "Other", desc: "We can put your shop first in every search." },
+  slot: "Tomorrow 9:00 AM",
+};
+
 export const QUOTE_REQUESTS = [
   {
     requestId: "Q-0001-001",
