@@ -256,6 +256,12 @@ test("a reason that is too long is not cut off, and says by how much", () => {
   expect(within(dialog()).getByText("40 characters left")).toBeVisible();
   fill(/^Note/, "a".repeat(512));
   expect(within(dialog()).getByText("12 characters too many")).toBeVisible();
+  fill(/^Note/, "a".repeat(499));
+  expect(within(dialog()).getByText("1 character left")).toBeVisible();
+  fill(/^Note/, "a".repeat(501));
+  expect(within(dialog()).getByText("1 character too many")).toBeVisible();
+  // The one kind whose note is required has the same limit.
+  fill(/^Reason/, "other");
   fireEvent.click(inDialog("Archive"));
   expect(within(dialog()).getByLabelText(/^Note/)).toBeInvalid();
   expect(h.sent).toEqual([]);
