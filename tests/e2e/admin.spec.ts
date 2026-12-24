@@ -987,6 +987,27 @@ test.describe("jobs", () => {
     expect(text).not.toContain("Is the post plumb?");
   });
 
+  test("the card of what is owed has no blank space under its rows", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const card = page.getByRole("region", { name: "What is owed" });
+    await expect(card.getByRole("listitem")).toHaveCount(4);
+    for (const width of [900, 1100, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      const blank = await card.evaluate((element) => {
+        const last = element.querySelector("li:last-child");
+        if (!last) throw new Error("no rows");
+        return (
+          element.getBoundingClientRect().bottom -
+          Number.parseFloat(getComputedStyle(element).paddingBottom) -
+          last.getBoundingClientRect().bottom
+        );
+      });
+      expect(blank, `at ${width}px`).toBeLessThan(4);
+    }
+  });
+
   test("a refresh stays on the same screen, list or record", async ({
     page,
   }) => {

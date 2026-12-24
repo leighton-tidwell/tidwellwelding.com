@@ -57,6 +57,8 @@ export default function Overview({
     );
   }
   const { money, hours } = figures;
+  // One sentence beside a chart would leave most of its card blank.
+  const apart = money?.everBilled === true && money.owed.cents === 0;
   return (
     <>
       <PageHeader
@@ -71,8 +73,8 @@ export default function Overview({
       <div className="adm-charts">
         {money && (
           <>
-            <Billed money={money} onOpen={onOpen} />
-            <Owed owed={money.owed} onOpen={onOpen} />
+            <Billed money={money} wide={apart} onOpen={onOpen} />
+            <Owed owed={money.owed} wide={apart} onOpen={onOpen} />
             <Answers
               year={today.slice(0, 4)}
               groups={[
@@ -104,9 +106,11 @@ export default function Overview({
 
 function Billed({
   money: { everBilled, billed },
+  wide,
   onOpen,
 }: {
   money: MoneyFigures;
+  wide: boolean;
   onOpen: Open;
 }) {
   const title = "Billed by month";
@@ -124,6 +128,7 @@ function Billed({
   return (
     <ChartCard
       title={title}
+      wide={wide}
       foot="By invoice date, with drafts and void ones left out."
     >
       <p className="adm-chart__span">Last six months</p>
@@ -166,15 +171,17 @@ const AGE_LABELS: Record<InvoiceAge, string> = {
 
 function Owed({
   owed: { ages, cents, lateCents },
+  wide,
   onOpen,
 }: {
   owed: MoneyFigures["owed"];
+  wide: boolean;
   onOpen: Open;
 }) {
   const title = "What is owed";
   if (cents === 0) {
     return (
-      <ChartCard title={title}>
+      <ChartCard title={title} wide={wide}>
         <NoChart>Nobody owes the shop anything right now.</NoChart>
       </ChartCard>
     );

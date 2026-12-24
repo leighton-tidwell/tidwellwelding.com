@@ -3826,9 +3826,19 @@
 
 /* ---- charts: plain bars, each with its name and figure in text ---------- */
 
+/* Two cards share a row once each is wide enough for its bars to stand. Any
+ * narrower and one of them lies down, and is far taller than its neighbour. */
 .adm-charts {
   display: grid;
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(446px, 40%)), 1fr)
+    );
   gap: var(--adm-space-3);
+}
+
+.adm-chart--wide {
+  grid-column: 1 / -1;
 }
 
 .adm-chart.admin-card {
@@ -3963,6 +3973,12 @@
   display: grid;
   gap: var(--adm-space-1);
   margin: 0 calc(-1 * var(--adm-space-2));
+}
+
+/* Beside a taller card, the rows share out the height that is left. */
+.adm-chart > .adm-rows {
+  flex: 1;
+  align-content: space-between;
 }
 
 /* The last column is the chevron's. It stays empty in a row that opens
@@ -4261,16 +4277,6 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
   .adm-rows__note--beside {
     display: inline;
-  }
-}
-
-@media (min-width: 1100px) {
-  .adm-charts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .adm-chart--wide {
-    grid-column: 1 / -1;
   }
 }
 

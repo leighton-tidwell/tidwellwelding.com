@@ -211,6 +211,20 @@ test("an open tip follows its bar's figure, and goes when the bar does", async (
   expect(screen.queryByText(/^Not due yet: /)).toBeNull();
 });
 
+test("with nothing owed, that card is not stretched beside the chart", () => {
+  const wide = () =>
+    ["Billed by month", "What is owed"].map((name) =>
+      screen
+        .getByRole("region", { name })
+        .classList.contains("adm-chart--wide"),
+    );
+  open({ money: MONEY });
+  expect(wide()).toEqual([false, false]);
+  cleanup();
+  open({ money: { ...MONEY, owed: { ages: [], cents: 0, lateCents: 0 } } });
+  expect(wide()).toEqual([true, true]);
+});
+
 test("a new shop is told what will show here", () => {
   open({
     money: {
