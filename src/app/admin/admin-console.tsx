@@ -464,6 +464,7 @@ function Screens({
           canMakeSlip={can("jobs.write") && can("jobs.read.all")}
           onBack={back("invoices")}
           onOpenQuote={openQuote}
+          onOpenProposal={openProposal}
           onOpenSlip={openSlip}
           onOpenJob={readJob}
           onOpenCustomer={readCustomer}

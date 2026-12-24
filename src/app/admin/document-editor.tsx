@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type ReactNode,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -76,6 +77,8 @@ export type PricedDocument = {
   discountCents: number;
   /** An invoice's; a quote has none. */
   paymentsCents?: number;
+  /** Of an invoice for a milestone, whose tax is a share of the proposal's. */
+  milestone?: { taxCents: number };
 };
 
 type Recipient = {
@@ -101,6 +104,13 @@ export type DocumentPatch = {
   proposalWas?: Schedule;
 };
 
+/** What a button for a next step needs. The form is saved first, so the step
+ * works from what is on screen. */
+type Step = (
+  name: string,
+  work: () => Promise<unknown>,
+) => { ariaBusy: boolean; ariaDisabled: boolean; onClick: () => void };
+
 /** A part of the form that only one kind of document has, such as the
  * milestones of a proposal. It keeps its own edits, and is saved and dropped
  * with the rest of the form. */
@@ -121,6 +131,7 @@ export type EditorExtra = {
     /** Above 0 once a save was refused. */
     reveal: number;
     markEdited: () => void;
+    step: Step;
   }) => ReactNode;
 };
 
@@ -171,6 +182,7 @@ export default function DocumentEditor({
   status,
   totalLabel,
   save,
+  priceLocked,
   generate,
   extra,
   actions = [],
@@ -209,6 +221,8 @@ export default function DocumentEditor({
   };
   totalLabel: string;
   save: (patch: DocumentPatch) => Promise<unknown>;
+  /** Why the lines and `extra` can't be changed, while the rest can. */
+  priceLocked?: string;
   /** Makes the PDF. Without it there is none to download. */
   generate?: () => Promise<ArrayBuffer>;
   /** Shown under the lines. */
@@ -327,6 +341,7 @@ export default function DocumentEditor({
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
         paid,
+        fixedTaxCents: doc.milestone?.taxCents,
       }),
     [
       editorLines,
@@ -334,6 +349,7 @@ export default function DocumentEditor({
       doc.taxRateBasisPoints,
       doc.paymentsCents,
       paid,
+      doc.milestone?.taxCents,
     ],
   );
 
@@ -357,6 +373,20 @@ export default function DocumentEditor({
   // Old news: the same words later on are to be read out again.
   if (told && told !== uncountedText) setTold("");
   const [lineNews, setLineNews] = useState<string | null>(null);
+
+  // A price typed before somebody else billed it can't be saved any more, and
+  // it would keep the rest of the form from being saved.
+  const locked = priceLocked !== undefined;
+  const [priceLost, setPriceLost] = useState(false);
+  if (!locked && priceLost) setPriceLost(false);
+  const priceTyped =
+    !sameLines(editorLines, storedLines) || extra?.same === false;
+  useLayoutEffect(() => {
+    if (!locked || closed || sending || !priceTyped) return;
+    setTyped((now) => ({ ...now, lines: undefined }));
+    extra?.discard();
+    setPriceLost(true);
+  });
 
   /** Not while a save runs, either: a second one, sent before the first has
    * shown here, would pass for somebody else's change and be refused. */
@@ -446,6 +476,20 @@ export default function DocumentEditor({
   // The PDF button saves too, without `run`.
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
+  const step: Step = (name, work) => ({
+    ...button(name),
+    onClick: () => {
+      if (!ready()) return;
+      void run(
+        async () => {
+          if (!saved && !closed) await saveForm();
+          await work();
+        },
+        `"${name}" did not finish. Try again.`,
+        name,
+      );
+    },
+  });
   // While a save runs, a change of what is saved can be this person's.
   const extraNews = sending || closed ? null : extra?.news;
   const partNews = [lineNews, extraNews].filter(Boolean).join(" ") || null;
@@ -577,27 +621,44 @@ export default function DocumentEditor({
 
               <div className="admin-card">
                 <h2 className="admin-card__title">Work and materials</h2>
-                <LineItemEditor
-                  lines={editorLines}
-                  stored={storedLines}
-                  edited={edits.lines}
-                  laborRate={laborRate ?? null}
-                  onChange={(change) => {
-                    setTyped((now) => ({
-                      ...now,
-                      lines: changeLines(now.lines, storedLines, blank, change),
-                    }));
-                    // The next one to start in is another line: this one may
-                    // be removed, and brought back beside it.
-                    if (editorLines.includes(blank)) {
-                      setBlank(emptyLine(newLineId()));
-                    }
-                    markEdited();
-                  }}
-                  reveal={dates.attempt}
-                  onNews={setLineNews}
-                  onLeave={() => setTold(uncountedText)}
-                />
+                <div className="admin-live" role="status">
+                  {locked && !closed ? (
+                    <p className="admin-note">
+                      {priceLocked}
+                      {priceLost
+                        ? " What you had typed there was not saved."
+                        : ""}
+                    </p>
+                  ) : null}
+                </div>
+                <RecordForms closed={closed || locked}>
+                  <LineItemEditor
+                    lines={editorLines}
+                    stored={storedLines}
+                    edited={edits.lines}
+                    laborRate={laborRate ?? null}
+                    onChange={(change) => {
+                      setTyped((now) => ({
+                        ...now,
+                        lines: changeLines(
+                          now.lines,
+                          storedLines,
+                          blank,
+                          change,
+                        ),
+                      }));
+                      // The next one to start in is another line: this one may
+                      // be removed, and brought back beside it.
+                      if (editorLines.includes(blank)) {
+                        setBlank(emptyLine(newLineId()));
+                      }
+                      markEdited();
+                    }}
+                    reveal={dates.attempt}
+                    onNews={setLineNews}
+                    onLeave={() => setTold(uncountedText)}
+                  />
+                </RecordForms>
               </div>
 
               {extra?.render({
@@ -605,6 +666,7 @@ export default function DocumentEditor({
                 sending,
                 reveal: dates.attempt,
                 markEdited,
+                step,
               })}
 
               <div className="admin-card">
@@ -779,18 +841,7 @@ export default function DocumentEditor({
                     <Button
                       key={action.label}
                       variant="secondary"
-                      {...button(action.label)}
-                      onClick={() => {
-                        if (!ready()) return;
-                        void run(
-                          async () => {
-                            if (!saved && !closed) await saveForm();
-                            await action.run();
-                          },
-                          `"${action.label}" did not finish. Try again.`,
-                          action.label,
-                        );
-                      }}
+                      {...step(action.label, action.run)}
                     >
                       {doing === action.label ? (
                         "Working…"
@@ -921,7 +972,7 @@ function toEditorLines(lineItems: SavedLine[]): EditorLine[] {
   }));
 }
 
-function TotalRow({
+export function TotalRow({
   label,
   cents,
   balance = false,

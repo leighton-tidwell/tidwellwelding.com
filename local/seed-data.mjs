@@ -14,7 +14,8 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   proposals   draft with milestones that do not add up yet, sent and split by
-//               percent, accepted and split in dollars
+//               percent, accepted and split in dollars with one milestone
+//               paid, one sent and one not billed yet
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
@@ -954,9 +955,12 @@ export const JOBS = [
           splitBy: "amount",
           milestones: [
             milestone("materials", "Materials", 500000, "Before we order"),
-            milestone("done", "Gates hung", 700000, "When all four swing", 30),
+            milestone("posts", "Posts set", 300000, "When the posts are in"),
+            milestone("done", "Gates hung", 400000, "When all four swing", 30),
           ],
         },
+        // By milestone id: the status of the invoice for it.
+        billed: { materials: "paid", posts: "sent" },
       },
     ],
     status: "won",

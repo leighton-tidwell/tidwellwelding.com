@@ -2722,8 +2722,31 @@
   justify-content: flex-end;
 }
 
-.admin-milestone-moves {
+.admin-milestone-moves,
+.admin-milestone-invoice {
   display: flex;
+}
+
+.admin-milestone-invoice {
+  align-items: baseline;
+  gap: var(--adm-space-3);
+}
+
+/* Billing is done on site too, so on a phone it gets a full thumb's height. */
+@media (max-width: 639.98px) {
+  .admin-line-foot > .tsws-btn--secondary,
+  .admin-milestone-invoice .admin-linkish {
+    min-height: 44px;
+  }
+
+  .admin-milestone-invoice {
+    align-items: center;
+  }
+
+  .admin-milestone-invoice .admin-linkish {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .admin-line-amount {
@@ -2733,6 +2756,25 @@
 }
 
 /* ======================================================== totals ======== */
+
+/* How much of a proposal is paid, then billed and not paid, then left. */
+.adm-billed {
+  display: flex;
+  height: 8px;
+  margin-bottom: var(--adm-space-4);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
+  overflow: hidden;
+}
+
+.adm-billed > :first-child {
+  background: var(--adm-ok);
+}
+
+.adm-billed > :last-child {
+  background: var(--adm-info);
+}
 
 .admin-totals {
   display: grid;

@@ -294,6 +294,7 @@ export function InvoiceEditor({
   canMakeSlip,
   onBack,
   onOpenQuote,
+  onOpenProposal,
   onOpenSlip,
   onOpenJob,
   onOpenCustomer,
@@ -304,6 +305,7 @@ export function InvoiceEditor({
   canMakeSlip: boolean;
   onBack: () => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
   onOpenCustomer?: (id: Id<"customers">) => void;
@@ -324,7 +326,7 @@ export function InvoiceEditor({
   };
   if (invoice === null) return <RecordGone noun="invoice" back={back} />;
 
-  const quote = invoice.quote;
+  const { quote, milestone, milestoneName } = invoice;
   return (
     <DocumentEditor
       token={token}
@@ -354,11 +356,17 @@ export function InvoiceEditor({
       origin={
         quote ? (
           <p className="admin-note admin-origin">
-            Made from quote{" "}
+            {!milestone
+              ? "Made from quote"
+              : milestoneName
+                ? `Milestone: ${milestoneName}, from proposal`
+                : "Milestone of proposal"}{" "}
             <ScreenLink
               className="admin-linkish"
-              to={{ name: "quote", id: quote._id }}
-              onOpen={() => onOpenQuote(quote._id)}
+              to={{ name: milestone ? "proposal" : "quote", id: quote._id }}
+              onOpen={() =>
+                (milestone ? onOpenProposal : onOpenQuote)(quote._id)
+              }
             >
               {quote.number}
             </ScreenLink>
@@ -410,9 +418,15 @@ export function InvoiceEditor({
           were: { ...were, dueAt: dateWas },
         })
       }
+      priceLocked={
+        milestone
+          ? "This invoice bills a proposal milestone, so its price can't be changed. Bill extra work on a new invoice."
+          : undefined
+      }
       generate={() => generatePdf({ token, id })}
       actions={
-        canMakeSlip && invoice.status !== "void"
+        // A milestone is a share of the price, not things to pack.
+        canMakeSlip && !milestone && invoice.status !== "void"
           ? [
               {
                 label: "Make packing slip",

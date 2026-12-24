@@ -405,6 +405,19 @@ await inBatches(JOBS, async (job) => {
     if (quote.invoice) {
       await mutation("invoices:createFromQuote", { token, quoteId });
     }
+    for (const [milestoneId, status] of Object.entries(quote.billed ?? {})) {
+      // Split in dollars, so its share is what it comes to.
+      const { share: cents } = quote.proposal.milestones.find(
+        ({ id }) => id === milestoneId,
+      );
+      const invoiceId = await mutation("invoices:createFromMilestone", {
+        token,
+        id: quoteId,
+        milestoneId,
+        cents,
+      });
+      await mutation("invoices:setStatus", { token, id: invoiceId, status });
+    }
   }
   if (job.slip) {
     const slipId = await mutation("packingSlips:create", {
