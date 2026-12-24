@@ -8,8 +8,6 @@ import {
   isArchived,
   isLive,
   liveQuoteFor,
-  putAway,
-  putAwayValidator,
   requestStanding,
 } from "./lib/archive";
 import {
@@ -21,6 +19,7 @@ import {
   setPrimaryContact,
 } from "./lib/customers";
 import { insertJob, requireJobScope, titleFromRequest } from "./lib/jobs";
+import { putAway, putAwayValidator } from "./lib/putAway";
 import { usableQuantity } from "./lib/quantity";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
@@ -74,7 +73,7 @@ export const list = query({
   args: { token: v.string() },
   returns: v.array(summaryValidator),
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "quotes.inbox");
+    const access = await requireAccess(ctx, token, "quotes.inbox");
     const rows = await ctx.db
       .query("quoteRequests")
       .withIndex("by_createdAt")
@@ -93,7 +92,8 @@ export const list = query({
     const away = new Map(
       await Promise.all(
         rows.map(
-          async (row) => [row._id, await putAway(ctx, "request", row)] as const,
+          async (row) =>
+            [row._id, await putAway(ctx, access, "request", row)] as const,
         ),
       ),
     );

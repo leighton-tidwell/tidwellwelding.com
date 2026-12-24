@@ -1236,6 +1236,10 @@ test.describe("jobs", () => {
     await expect(page.getByText(/This job is archived\./)).toBeVisible({
       timeout: 15_000,
     });
+    await expect(heading).toBeFocused();
+    await expect(
+      page.getByRole("status").filter({ hasText: "with everything on it" }),
+    ).toHaveCount(1);
 
     // One record of it does not come back alone.
     await page.goto(quoteLink);
@@ -1253,6 +1257,7 @@ test.describe("jobs", () => {
     await expect(
       page.getByText(/is restored, with all that was archived with it/),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(heading).toBeFocused();
     await page.goto(invoiceLink);
     await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
       "sent",

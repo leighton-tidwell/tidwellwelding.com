@@ -15,7 +15,6 @@ import {
   isArchived,
   isLive,
   liveInvoiceOf,
-  putAway,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -44,6 +43,7 @@ import {
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { quoteNoun } from "./lib/proposals";
+import { putAway } from "./lib/putAway";
 import {
   refuseUnusedReason,
   requireReason,
@@ -461,7 +461,7 @@ export const list = query({
         customerName: customerName(await ctx.db.get(invoice.customerId)),
         jobTitle: (await jobOf(ctx, invoice))?.title ?? null,
         archived: isArchived(invoice),
-        putAway: await putAway(ctx, "invoice", invoice),
+        putAway: await putAway(ctx, access, "invoice", invoice),
         totals: totalsFor(invoice),
       });
     }
