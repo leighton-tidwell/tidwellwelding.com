@@ -108,6 +108,7 @@ const editor = () => (
     token="t"
     id={"p1" as Id<"shopQuotes">}
     canArchive
+    onOpenRoot={nothing}
     back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={opened}
     onOpenRequest={nothing}

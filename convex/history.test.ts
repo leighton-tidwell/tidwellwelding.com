@@ -4,7 +4,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import { ROLES } from "./lib/permissions";
-import { person, setup, type T } from "./testing.setup";
+import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const RELOAD = "Reload this page. This change now needs a reason.";
 const WHY = "Sent to the wrong shop";
@@ -89,25 +89,27 @@ describe("a status that goes back says why", () => {
     await setInvoice("sent");
     await setInvoice("void", WHY);
     await expect(setInvoice("void", "Mine")).rejects.toThrow(late);
-    for (const archived of [true, false]) {
-      const putAway = (note: string) =>
-        t.mutation(api.archive.set, {
-          token,
-          record: { kind: "job", id: jobId },
-          archived,
-          reason: archived ? { kind: "other", note } : note,
-        });
-      const change = (note: string) =>
-        t.mutation(api.customers.update, {
-          token,
-          id: customerId,
-          status: archived ? "archived" : "active",
-          reason: archived ? { kind: "other", note } : note,
-        });
-      await putAway(WHY);
-      await expect(putAway("Mine")).rejects.toThrow(late);
-      await change(WHY);
-      await expect(change("Mine")).rejects.toThrow(late);
+    const why = (archived: boolean, note: string) =>
+      archived ? ({ kind: "other", note } as const) : note;
+    const putAway = (archived: boolean, note: string) =>
+      t.mutation(api.archive.set, {
+        token,
+        record: { kind: "quote", id: quote },
+        archived,
+        reason: why(archived, note),
+      });
+    const putAllAway = (archived: boolean, note: string) =>
+      archiveAll(t, {
+        token,
+        root: { kind: "customer", id: customerId },
+        archived,
+        reason: why(archived, note),
+      });
+    for (const put of [putAway, putAllAway]) {
+      for (const archived of [true, false]) {
+        await put(archived, WHY);
+        await expect(put(archived, "Mine")).rejects.toThrow(late);
+      }
     }
     // Without one there is nothing to lose.
     await setQuote("draft");
@@ -273,7 +275,7 @@ describe("putting a record away says why", () => {
   const put = (archived: boolean, reason?: Change["reason"]) =>
     t.mutation(api.archive.set, {
       token,
-      record: { kind: "job", id: jobId },
+      record: { kind: "invoice", id: invoice },
       archived,
       reason,
     });
@@ -289,7 +291,7 @@ describe("putting a record away says why", () => {
     await expect(put(false)).rejects.toThrow(RELOAD);
     await put(false, "It was the other one");
     await put(true, { kind: "other", note: "Built it in another shop " });
-    const { rows } = await history({ kind: "job", id: jobId });
+    const { rows } = await history({ kind: "invoice", id: invoice });
     expect(rows.map(told)).toEqual([
       {
         kind: "archived",
@@ -300,22 +302,23 @@ describe("putting a record away says why", () => {
     ]);
   });
 
-  test("a customer the same way, and their other details as before", async () => {
+  test("a customer or a job goes with everything on it, and an old tab is told", async () => {
     const save = (
       fields: Omit<FunctionArgs<typeof api.customers.update>, "token" | "id">,
     ) => t.mutation(api.customers.update, { token, id: customerId, ...fields });
     await expect(
       save({ status: "archived", phone: "555-0100" }),
-    ).rejects.toThrow(RELOAD);
+    ).rejects.toThrow("A customer is now archived");
     await save({ phone: "555-0101", status: "active" });
-    await save({ status: "archived", reason: { kind: "test" } });
-    await expect(save({ status: "active" })).rejects.toThrow(RELOAD);
-    await save({ status: "active", reason: "They came back" });
+    await expect(
+      t.mutation(api.archive.set, {
+        token,
+        record: { kind: "job", id: jobId },
+        archived: true,
+      }),
+    ).rejects.toThrow("A job is now archived");
     const { rows } = await history({ kind: "customer", id: customerId });
-    expect(rows.map(told)).toEqual([
-      { kind: "restored", reason: "They came back" },
-      { kind: "archived", reason: { kind: "test" } },
-    ]);
+    expect(rows).toEqual([]);
   });
 });
 

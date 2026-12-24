@@ -55,8 +55,26 @@ export function milestoneBill(
   };
 }
 
-/** Refuse to bring back an invoice for a milestone that the proposal no longer
- * has at that price: together the invoices would come to more or less than it. */
+/** Whether the proposal is accepted and still has the milestone an invoice bills,
+ * at that price. If not, together its invoices would come to more or less than
+ * it. */
+export function milestoneFits(
+  proposal: Doc<"shopQuotes">,
+  invoice: Doc<"invoices">,
+): boolean {
+  const bill =
+    invoice.milestone && proposal.status === "accepted"
+      ? milestoneBill(proposal, invoice.milestone.id)
+      : null;
+  const totals = totalsFor(invoice);
+  return (
+    bill?.cents === totals.totalCents &&
+    bill.milestone.taxCents === totals.taxCents &&
+    bill.taxedCents === totals.taxableSubtotalCents
+  );
+}
+
+/** Refuse to bring back an invoice for a milestone that no longer fits. */
 export async function assertMilestoneStillFits(
   ctx: Pick<QueryCtx, "db">,
   invoice: Doc<"invoices">,
@@ -65,16 +83,7 @@ export async function assertMilestoneStillFits(
   const proposal = await ctx.db.get(invoice.shopQuoteId);
   if (!proposal) throw new Error("That invoice's proposal no longer exists");
   assertNotArchived(proposal, "proposal");
-  const bill =
-    proposal.status === "accepted"
-      ? milestoneBill(proposal, invoice.milestone.id)
-      : null;
-  const totals = totalsFor(invoice);
-  if (
-    bill?.cents !== totals.totalCents ||
-    bill.milestone.taxCents !== totals.taxCents ||
-    bill.taxedCents !== totals.taxableSubtotalCents
-  ) {
+  if (!milestoneFits(proposal, invoice)) {
     throw new ConvexError(
       "The proposal has changed since this invoice was made. Bill the milestone again.",
     );

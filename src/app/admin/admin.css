@@ -1304,6 +1304,16 @@
   }
 }
 
+/* What an archive takes with it, or what stands in its way. */
+.adm-goes {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: 0;
+  padding-left: var(--adm-space-5);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
 /* Put out of the way, not away: what was typed in the panel stays. */
 .adm-split--alone > .adm-split__side {
   display: none;
@@ -1539,7 +1549,8 @@
   display: grid;
 }
 
-.admin-fields + .admin-actions--stack {
+.admin-fields + .admin-actions--stack,
+.adm-save-news + .admin-actions--stack {
   margin-top: var(--adm-space-5);
 }
 
@@ -2722,6 +2733,12 @@
     column-gap: var(--adm-space-5);
     padding: var(--adm-space-3) var(--adm-space-5);
   }
+}
+
+/* Only a number and a mark: no gap kept for the lines that are not there. */
+.admin-row:has(> .admin-row__main:empty) {
+  row-gap: 0;
+  align-content: center;
 }
 
 /* A million has two digits more than its column holds here. */

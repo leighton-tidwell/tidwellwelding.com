@@ -864,7 +864,10 @@ function PersonWeek({
                   </span>
                   <span className="time-entry__what">
                     {entry.job ? (
-                      <span className="time-entry__job">{entry.job.title}</span>
+                      <span className="time-entry__job">
+                        {entry.job.title}
+                        {entry.job.archived ? " (archived job)" : null}
+                      </span>
                     ) : null}
                     <span className="time-entry__when">
                       {span(entry.startedAt, entry.endedAt)}

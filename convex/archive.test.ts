@@ -2,8 +2,7 @@ import type { FunctionArgs } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { Reason } from "./lib/reason";
-import { person, setup, type T } from "./testing.setup";
+import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const LINE = {
   qty: 2,
@@ -43,6 +42,12 @@ const archive = (record: Ref) =>
   });
 const restore = (record: Ref) =>
   t.mutation(api.archive.set, { token, record, archived: false, reason: WHY });
+
+const archiveJob = () =>
+  archiveAll(t, { token, root: { kind: "job", id: jobId } });
+/** As jobs were archived before everything on them went too. */
+const archiveJobAlone = () =>
+  t.run((ctx) => ctx.db.patch(jobId, { archivedAt: 1 }));
 
 /** A priced quote, invoice and packing slip on the job. */
 async function paperwork() {
@@ -196,7 +201,7 @@ describe("who finds archived records in a list", () => {
     await archive({ kind: "invoice", id: invoice });
     await archive({ kind: "quote", id: quote });
     await archive({ kind: "slip", id: slip });
-    await archive({ kind: "job", id: jobId });
+    await archiveJob();
     await t.run((ctx) => ctx.db.patch(customerId, { status: "archived" }));
   });
 
@@ -253,16 +258,10 @@ describe("who finds archived records in a list", () => {
       (await t.query(api.customers.list, { token }))[0]?.putAway;
     expect(await line()).toEqual({ at: null, by: null, reason: null });
 
-    const change = (status: "active" | "archived", reason: Reason) =>
-      t.mutation(api.customers.update, {
-        token,
-        id: customerId,
-        status,
-        reason,
-      });
-    await change("active", WHY);
+    const root = { kind: "customer", id: customerId } as const;
+    await archiveAll(t, { token, root, archived: false });
     expect(await line()).toBeUndefined();
-    await change("archived", { kind: "duplicate" });
+    await archiveAll(t, { token, root, reason: { kind: "duplicate" } });
     expect(await line()).toEqual({
       at: expect.any(Number),
       by: expect.stringMatching(/./),
@@ -306,20 +305,36 @@ describe("who finds archived records in a list", () => {
 });
 
 describe("archiving money records", () => {
-  test.each(["sent", "paid"] as const)(
-    "a %s invoice is voided instead",
-    async (status) => {
-      const { invoice } = await paperwork();
-      await t.mutation(api.invoices.setStatus, {
-        token,
-        id: invoice,
-        status,
-      });
-      await expect(archive({ kind: "invoice", id: invoice })).rejects.toThrow(
-        "Set its status to Void instead",
-      );
-    },
-  );
+  const setInvoice = (
+    id: Id<"invoices">,
+    status: "sent" | "paid" | "void" | "draft",
+    reason?: string,
+  ) => t.mutation(api.invoices.setStatus, { token, id, status, reason });
+
+  test("an unpaid invoice goes, sent or not, and one that was paid stays", async () => {
+    const { invoice } = await paperwork();
+    await setInvoice(invoice, "paid");
+    const put = () => archive({ kind: "invoice", id: invoice });
+    await expect(put()).rejects.toThrow("has a payment on it");
+    await setInvoice(invoice, "sent", WHY);
+    await put();
+    expect((await customerPage()).billedCents).toBe(0);
+    await restore({ kind: "invoice", id: invoice });
+    expect((await customerPage()).billedCents).toBe(90_000);
+  });
+
+  test("a deposit keeps an invoice in sight, even a void one", async () => {
+    const { invoice } = await paperwork();
+    await t.mutation(api.invoices.update, {
+      token,
+      id: invoice,
+      paymentsCents: 100,
+    });
+    await setInvoice(invoice, "void", WHY);
+    await expect(archive({ kind: "invoice", id: invoice })).rejects.toThrow(
+      "has a payment on it",
+    );
+  });
 
   test("a billed quote stays until its invoice goes", async () => {
     const { quote, invoice } = await paperwork();
@@ -598,16 +613,26 @@ test("an archived document can't be turned into a PDF", async () => {
 });
 
 test("an archived customer gets no new job, invoice or packing slip", async () => {
-  await t.mutation(api.customers.update, {
+  const id = await request();
+  const other = await t.mutation(api.customers.create, {
     token,
-    id: customerId,
-    status: "archived",
-    reason: { kind: "duplicate" },
+    customer: { kind: "company", name: "Orchard Tool" },
   });
+  await archiveAll(t, { token, root: { kind: "customer", id: other } });
+  await archiveAll(t, { token, root: { kind: "customer", id: customerId } });
+  await t.run((ctx) =>
+    ctx.db.patch(id, { archivedAt: undefined, customerId: undefined }),
+  );
   for (const made of [
     () => t.mutation(api.jobs.create, { token, customerId, title: "Gate" }),
     () => t.mutation(api.invoices.create, { token, for: { customerId } }),
     () => t.mutation(api.packingSlips.create, { token, for: { customerId } }),
+    () =>
+      t.mutation(api.adminQuotes.createCustomerFromQuote, {
+        token,
+        id,
+        linkTo: other,
+      }),
   ]) {
     await expect(made()).rejects.toThrow("That customer is archived.");
   }
@@ -647,10 +672,8 @@ test("someone who can't see every packing slip can't write one", async () => {
 });
 
 describe("archiving a job", () => {
-  test("leaves the customer page, takes no new work, and its paperwork stays", async () => {
-    await paperwork();
-    await archive({ kind: "job", id: jobId });
-    expect(await customerPage()).toMatchObject({ jobs: 0, invoices: 1 });
+  test("takes no new work", async () => {
+    await archiveJob();
     const refused = "That job is archived. Restore it first.";
     await expect(
       t.mutation(api.shopQuotes.create, { token, jobId }),
@@ -664,7 +687,7 @@ describe("archiving a job", () => {
     const quote = await t.mutation(api.shopQuotes.create, { token, jobId });
     const worker = await person(t, "employee");
     await t.mutation(api.jobs.assign, { token, jobId, userId: worker.id });
-    await archive({ kind: "job", id: jobId });
+    await archiveJobAlone();
     await t.mutation(api.shopQuotes.setStatus, {
       token,
       id: quote,
@@ -696,7 +719,7 @@ describe("archiving a job", () => {
         reason: "Missed punch.",
       });
     const entryId = await add(span);
-    await archive({ kind: "job", id: jobId });
+    await archiveJob();
     expect(
       await t.query(api.timeClock.jobsOf, { token, userId: worker.id }),
     ).toEqual([]);
@@ -714,17 +737,12 @@ describe("archiving a job", () => {
     });
   });
 
-  test("waits for a running clock, then leaves the job picker", async () => {
+  test("leaves the job picker, and nobody can clock in to it", async () => {
     const worker = await person(t, "employee");
     await t.mutation(api.jobs.assign, { token, jobId, userId: worker.id });
     const mine = { token: worker.token };
-    await t.mutation(api.timeClock.clockIn, { ...mine, jobId });
-    await expect(archive({ kind: "job", id: jobId })).rejects.toThrow(
-      "Someone is clocked in to this job",
-    );
-    await t.mutation(api.timeClock.clockOut, mine);
     expect(await t.query(api.timeClock.myJobs, mine)).toHaveLength(1);
-    await archive({ kind: "job", id: jobId });
+    await archiveJob();
     expect(await t.query(api.timeClock.myJobs, mine)).toEqual([]);
     await expect(
       t.mutation(api.timeClock.clockIn, { ...mine, jobId }),
@@ -766,7 +784,7 @@ describe("archiving around a website request", () => {
 
   test("a new quote does not land on an archived job", async () => {
     const id = await request({ jobId });
-    await archive({ kind: "job", id: jobId });
+    await archiveJobAlone();
     const quote = await t.mutation(api.adminQuotes.createQuote, { token, id });
     const page = await t.query(api.shopQuotes.get, { token, id: quote });
     expect(page?.job?._id).not.toBe(jobId);

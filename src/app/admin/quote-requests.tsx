@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf } from "../../../convex/lib/dates";
 import { formatDay } from "./figures";
 import {
@@ -166,6 +167,7 @@ export function RequestInbox({
   token,
   id,
   canArchive,
+  onOpenRoot,
   canSaveCustomer,
   canMakeQuote,
   back,
@@ -175,6 +177,7 @@ export function RequestInbox({
   token: string;
   id: Id<"quoteRequests">;
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   canSaveCustomer: boolean;
   canMakeQuote: boolean;
   back: Back;
@@ -227,6 +230,7 @@ export function RequestInbox({
         token={token}
         id={id}
         canArchive={canArchive}
+        onOpenRoot={onOpenRoot}
         request={request}
         back={back}
         actions={{

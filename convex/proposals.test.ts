@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import { extractText } from "./pdfText";
 import type { Milestone, Schedule } from "./proposalMath";
-import { person, setup, type T } from "./testing.setup";
+import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -112,12 +112,7 @@ describe("a proposal", () => {
 
   test("is not started on an archived job", async () => {
     const { t, token, jobId } = await proposed();
-    await t.mutation(api.archive.set, {
-      token,
-      record: { kind: "job", id: jobId },
-      archived: true,
-      reason: { kind: "mistake" },
-    });
+    await archiveAll(t, { token, root: { kind: "job", id: jobId } });
     await expect(
       t.mutation(api.shopQuotes.createProposal, { token, jobId }),
     ).rejects.toThrow("That job is archived.");
@@ -793,5 +788,154 @@ describe("a proposal with an invoice for a milestone", () => {
     await save({ proposal: DOLLARS, terms: { own: null } });
     expect((await get()).proposal?.terms?.own).toBeUndefined();
     await set("declined", "Changed our minds");
+  });
+});
+
+describe("a job or customer with billed milestones", () => {
+  /** An accepted proposal with two of its three milestones billed. */
+  async function billed() {
+    const made = await accepted();
+    const { t, token, jobId, customerId, bill } = made;
+    const a = await bill("a");
+    const b = await bill("b");
+    const job = { kind: "job", id: jobId } as const;
+    const customer = { kind: "customer", id: customerId } as const;
+    const blockers = async () => {
+      const shown = await t.query(api.archive.preview, { token, root: job });
+      return shown && "seen" in shown.plan ? shown.plan.blockers : null;
+    };
+    return { ...made, a, b, job, customer, blockers };
+  }
+
+  /** The same, but the proposal has since moved to another job, so it does not
+   * go with the invoices. Nothing in the console moves one; old rows can be
+   * like it. */
+  async function apart() {
+    const made = await billed();
+    const { t, token, id, customerId } = made;
+    const other = await t.mutation(api.jobs.create, {
+      token,
+      customerId,
+      title: "Gate",
+    });
+    await t.run((ctx) => ctx.db.patch(id, { jobId: other }));
+    return made;
+  }
+
+  test.each(["job", "customer"] as const)(
+    "goes and comes back whole with its %s, billed as before",
+    async (kind) => {
+      const made = await billed();
+      const { t, token, bill, save, get, a, b } = made;
+      const root = made[kind];
+      const before = (await get()).billing;
+      await archiveAll(t, { token, root });
+      expect((await get()).billing?.milestones).toMatchObject([
+        { invoice: null },
+        { invoice: null },
+        { invoice: null },
+      ]);
+      for (const milestoneId of ["a", "c"]) {
+        await expect(bill(milestoneId)).rejects.toThrow(
+          "That proposal is archived",
+        );
+      }
+
+      await archiveAll(t, { token, root, archived: false });
+      expect((await get()).billing).toEqual(before);
+      expect([await bill("a"), await bill("b")]).toEqual([a, b]);
+      await expect(save({ proposal: DOLLARS })).rejects.toThrow(
+        "A milestone has an invoice",
+      );
+    },
+  );
+
+  test.each([
+    ["paid", 0],
+    ["part paid", 100],
+  ])("stays when a milestone is %s", async (_, cents) => {
+    const { t, token, setInvoice, get, a, job, customer } = await billed();
+    if (cents === 0) await setInvoice(a, { status: "paid" });
+    else {
+      await t.mutation(api.invoices.update, {
+        token,
+        id: a,
+        paymentsCents: cents,
+      });
+    }
+    for (const root of [job, customer]) {
+      await expect(archiveAll(t, { token, root })).rejects.toThrow(
+        "has a payment on it",
+      );
+    }
+    expect((await get()).billing?.milestones[0]?.invoice?._id).toBe(a);
+  });
+
+  test("stays when a paid milestone is billed on another job", async () => {
+    const { t, token, id, setInvoice, get, a, b } = await apart();
+    await setInvoice(b, VOID);
+    await setInvoice(a, { status: "paid" });
+    const { job } = await get();
+    if (!job) throw new Error("no job");
+    await expect(
+      archiveAll(t, { token, root: { kind: "job", id: job._id } }),
+    ).rejects.toThrow("but is not on this job");
+    const row = await t.run((ctx) => ctx.db.get(id));
+    expect(row?.archivedAt).toBeUndefined();
+  });
+
+  test("does not come back beside a new invoice for the same milestone", async () => {
+    const made = await apart();
+    const { t, token, bill, archive, blockers, invoice, a, b, job } = made;
+    await archiveAll(t, { token, root: job });
+    // One not billed before is no reason to refuse.
+    await bill("c");
+    const again = await bill("a");
+    expect(await blockers()).toMatchObject([{ kind: "invoice", id: again }]);
+    const back = { token, root: job, archived: false };
+    await expect(archiveAll(t, back)).rejects.toThrow(
+      "bills the same milestone",
+    );
+    for (const one of [a, b]) {
+      expect((await invoice(one)).archivedAt).toBeDefined();
+    }
+    await archive({ kind: "invoice", id: again }, true);
+    await archiveAll(t, back);
+    expect(await bill("a")).toBe(a);
+  });
+
+  test("does not come back while an invoice no longer fits its proposal", async () => {
+    const made = await apart();
+    const { t, token, id, save, set, archive, blockers, invoice } = made;
+    const { a, b, job } = made;
+    await archiveAll(t, { token, root: job });
+    const refuses = async (why: string) => {
+      expect(await blockers()).toMatchObject([
+        { kind: "proposal", id, why: expect.stringContaining(why) },
+        { kind: "proposal", id, why: expect.stringContaining(why) },
+      ]);
+      await expect(
+        archiveAll(t, { token, root: job, archived: false }),
+      ).rejects.toThrow(why);
+      for (const one of [a, b]) {
+        expect((await invoice(one)).archivedAt).toBeDefined();
+      }
+    };
+
+    // The same shares, of work that is no longer taxed.
+    await save({
+      lineItems: [{ ...line, rateCents: 541_250, taxable: false }],
+    });
+    await refuses("has changed since invoice");
+    await save({ lineItems: [line] });
+    await set("declined", "They went elsewhere");
+    await refuses("has changed since invoice");
+    await set("accepted", "They came back");
+    const proposal = { kind: "quote", id } as const;
+    await archive(proposal, true);
+    await refuses("is archived, and invoice");
+    await archive(proposal, false);
+    await archiveAll(t, { token, root: job, archived: false });
+    expect((await invoice(a)).archivedAt).toBeUndefined();
   });
 });

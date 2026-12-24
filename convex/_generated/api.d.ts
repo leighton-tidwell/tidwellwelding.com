@@ -29,6 +29,7 @@ import type * as invoices from "../invoices.js";
 import type * as jobs from "../jobs.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_archive from "../lib/archive.js";
+import type * as lib_archiveAll from "../lib/archiveAll.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_boxes from "../lib/boxes.js";
 import type * as lib_customers from "../lib/customers.js";
@@ -102,6 +103,7 @@ declare const fullApi: ApiFromModules<{
   jobs: typeof jobs;
   "lib/access": typeof lib_access;
   "lib/archive": typeof lib_archive;
+  "lib/archiveAll": typeof lib_archiveAll;
   "lib/audit": typeof lib_audit;
   "lib/boxes": typeof lib_boxes;
   "lib/customers": typeof lib_customers;

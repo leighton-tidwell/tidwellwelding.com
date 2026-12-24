@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireWidest } from "./access";
 import { assertNotArchived, isArchived } from "./archive";
 import { nextNumber } from "./documentNumbers";
@@ -40,7 +40,7 @@ export async function insertJob(ctx: MutationCtx, fields: NewJob) {
 /** Refuse to write a quote, invoice or slip that is on a job outside the
  * caller's scope. One on no job has nothing to check. */
 export async function requireJobScope(
-  ctx: MutationCtx,
+  ctx: Pick<QueryCtx, "db">,
   token: string,
   jobId: Id<"jobs"> | undefined,
 ): Promise<void> {
