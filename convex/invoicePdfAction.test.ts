@@ -263,6 +263,7 @@ describe("invoice PDF generation", () => {
           taxable: true,
         },
       ],
+      proposalWas: { splitBy: "percent", milestones: [] },
       proposal: {
         splitBy: "percent",
         milestones: [
