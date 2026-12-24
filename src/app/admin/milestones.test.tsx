@@ -339,11 +339,14 @@ test("an expired proposal does not save its form before a status", async () => {
   expect(hasUnsaved()).toBe(true);
 });
 
-test("a sent proposal with a last day says how to mark it Expired by hand", () => {
-  open(HALVES, { status: "sent", validUntil: DAY });
-  expect(screen.getByLabelText("Status")).toHaveAccessibleDescription(
-    /^To mark it Expired by hand/,
-  );
+test("the status says how to mark it Expired by hand, or once billed, what to void", () => {
+  const { rerender } = open(HALVES, { status: "sent", validUntil: DAY });
+  const status = screen.getByLabelText("Status");
+  expect(status).toHaveAccessibleDescription(/^To mark it Expired by hand/);
+  const billed = accepted({ a: { status: "sent", dueAt: DAY } });
+  h.quote = proposal(HALVES, { ...billed, validUntil: DAY });
+  rerender(editor());
+  expect(status).toHaveAccessibleDescription(/^To change the status, void/);
 });
 
 test("a date that makes an expired proposal Sent again says so", async () => {
