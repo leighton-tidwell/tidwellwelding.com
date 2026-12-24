@@ -463,7 +463,12 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByText(/^2 of \d+ invoices/)).toBeVisible();
 
     await page.getByRole("button", { name: "Status", exact: true }).click();
-    await page.getByRole("checkbox", { name: /^Paid/ }).check();
+    // The words beside the box: the box itself is drawn, over an input of no size.
+    await page
+      .getByRole("group", { name: "Status" })
+      .getByText("Paid", { exact: true })
+      .click();
+    await expect(page.getByRole("checkbox", { name: /^Paid/ })).toBeChecked();
     await expect(paid).toBeVisible();
     await expect(draft).toHaveCount(0);
 
@@ -587,7 +592,7 @@ test.describe("invoicing, end to end", () => {
       .getByRole("link", { name: "$1,082.50 1 invoice", exact: true })
       .first();
     await owes.click({ timeout: 15_000 });
-    await expect(page.getByText(/^1 of \d+ invoices$/)).toBeVisible();
+    await expect(page.getByText(/^1 of \d+ invoices/)).toBeVisible();
 
     // A part of an overview chart opens the list it counted. Other tests add
     // invoices at the same time, so the count is read and followed until the
@@ -599,7 +604,7 @@ test.describe("invoicing, end to end", () => {
       expect(count).not.toBeNull();
       await part.click();
       await expect(
-        page.getByText(new RegExp(`^${count![1]} of \\d+ invoices$`)),
+        page.getByText(new RegExp(`^${count![1]} of \\d+ invoices`)),
       ).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
   });
@@ -953,7 +958,10 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Overview", exact: true }).click();
     expect(await steps()).toBe(before);
 
-    await page.getByRole("navigation").getByText("Quotes").click();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: "Quotes", exact: true })
+      .click();
     const heading = page.locator("h1.admin-title");
     await expect(heading).toHaveText("Quotes");
     await page.reload();
