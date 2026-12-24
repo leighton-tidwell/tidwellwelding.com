@@ -1,6 +1,7 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useMemo, useState } from "react";
 import { Button, Icon, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
@@ -13,13 +14,13 @@ import {
 import { useDateGate } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, isSettled } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import {
-  countShown,
+  countOf,
   Dotted,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
   PageHeader,
@@ -42,15 +43,28 @@ const STATUS_OPTIONS: { value: InvoiceStatus; label: string }[] = [
 const isBilled = (status: InvoiceStatus) =>
   status === "sent" || status === "paid";
 
-const FILTERS = [
-  { value: "", label: "All" },
-  ...STATUS_OPTIONS.flatMap((option) =>
-    option.value === "sent"
-      ? [option, { value: "overdue", label: "Overdue" }]
-      : [option],
-  ),
-  { value: "archived", label: "Archived" },
-];
+type InvoiceRow = FunctionReturnType<typeof api.invoices.list>[number] & {
+  standing: string;
+};
+
+const invoiceFacts = (invoice: InvoiceRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    invoice.number,
+    invoice.customerName,
+    invoice.jobTitle,
+    invoice.customerPo,
+  ]),
+  // An overdue one has been sent too.
+  statuses: [...new Set([invoice.status, invoice.standing])],
+  customer: { value: invoice.customerId, label: invoice.customerName },
+  day: dayOf(invoice.issuedAt),
+  // Without a due date it is due on receipt.
+  due: isSettled(invoice.status) ? null : (invoice.dueAt ?? invoice.issuedAt),
+  cents: invoice.totals.totalCents,
+  archived: invoice.archived,
+  // Never money owed, so it shows only when asked for.
+  setAside: invoice.status === "void",
+});
 
 /** The figures over the invoice list. "Outstanding" is what has been sent
  * and not yet paid; drafts have not been billed and void ones never will be.
@@ -93,14 +107,10 @@ function invoiceStats(
 
 export function InvoiceList({
   token,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"invoices">) => void;
 }) {
   const invoices = useQuery(api.invoices.list, { token });
@@ -123,17 +133,17 @@ export function InvoiceList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
-  const kept = (invoices ?? []).filter((invoice) => !invoice.archived);
-  // Void ones are never money owed, so they show only when asked for.
-  const live = kept.filter((invoice) => invoice.status !== "void");
-  const under = (filter: string) => {
-    if (filter === "") return live;
-    if (filter === "archived") return invoices?.filter((i) => i.archived) ?? [];
-    return kept.filter(
-      (i) => i.status === filter || invoiceStanding(i, now) === filter,
-    );
-  };
-  const shown = under(show);
+  const rows = useMemo(
+    () =>
+      (invoices ?? []).map((invoice) => ({
+        ...invoice,
+        standing: invoiceStanding(invoice, now),
+      })),
+    [invoices, now],
+  );
+  const live = rows.filter(
+    (invoice) => !invoice.archived && invoice.status !== "void",
+  );
 
   return (
     <>
@@ -142,7 +152,7 @@ export function InvoiceList({
         meta={
           invoices === undefined || invoices.length === 0
             ? "Every bill the shop sends."
-            : countShown(show, live.length, under("archived").length, "invoice")
+            : countOf(live.length, "invoice")
         }
       />
 
@@ -160,23 +170,13 @@ export function InvoiceList({
               customer.
             </EmptyState>
           ) : (
-            <>
-              <FilterChips
-                label="Filter invoices by status"
-                value={show}
-                onChange={onShow}
-                options={FILTERS.map((option) => ({
-                  ...option,
-                  count: under(option.value).length,
-                }))}
-              />
-
-              <Filtered
-                what="invoices"
-                show={show}
-                onShow={onShow}
-                empty={shown.length === 0}
-              >
+            <FilteredList
+              list="invoices"
+              rows={rows}
+              facts={invoiceFacts}
+              {...filtering}
+            >
+              {(shown) => (
                 <div className="admin-list admin-list--invoices">
                   <div className="admin-list__head" aria-hidden="true">
                     <span>Invoice</span>
@@ -216,16 +216,14 @@ export function InvoiceList({
                       </span>
                       <StatusMark
                         status={
-                          invoice.archived
-                            ? "archived"
-                            : invoiceStanding(invoice, now)
+                          invoice.archived ? "archived" : invoice.standing
                         }
                       />
                     </ScreenLink>
                   ))}
                 </div>
-              </Filtered>
-            </>
+              )}
+            </FilteredList>
           )}
         </div>
 

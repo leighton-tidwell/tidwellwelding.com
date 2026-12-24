@@ -115,7 +115,7 @@ describe("opening a link", () => {
     server.me = {
       id: "me",
       role: "owner",
-      permissions: ["financials.read", "users.read"],
+      permissions: ["financials.read", "financials.write", "users.read"],
     };
     server.answers = {
       "people:list": [],
@@ -139,6 +139,15 @@ describe("opening a link", () => {
 
     expect(await screen.findByRole("link", { name: /TSWS-Q-2/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+  });
+
+  test("to the archived ones opens the usual list for someone who may not archive them", async () => {
+    server.me = { id: "me", role: "hr", permissions: ["financials.read"] };
+    window.history.replaceState(null, "", "/admin?screen=quotes&show=archived");
+    render(<AdminConsole />);
+    expect(screen.getByRole("link", { name: /TSWS-Q-1/ })).toBeTruthy();
+    expect(screen.queryByLabelText("Archived only")).toBeNull();
+    await waitFor(() => expect(address()).toEqual({ screen: "quotes" }));
   });
 
   test("to a screen this account may not see opens its own first screen", () => {
@@ -209,15 +218,46 @@ describe("opening a link", () => {
     window.history.replaceState(null, "", "/admin?key=abc&screen=quotes");
     render(<AdminConsole />);
     const steps = window.history.length;
-    fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
+    fireEvent.click(screen.getByLabelText("Archived only"));
+    fireEvent.change(screen.getByLabelText("Search quotes"), {
+      target: { value: "q-2" },
+    });
     expect(address()).toEqual({
       key: "abc",
       screen: "quotes",
-      show: "archived",
+      q: "q-2",
+      archived: "true",
     });
     expect(window.history.length).toBe(steps);
-    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(address()).toEqual({ key: "abc", screen: "quotes" });
+  });
+
+  test("going back from a person opens the list as it was filtered", async () => {
+    server.answers["people:list"] = [
+      {
+        id: "eli",
+        email: "eli@example.com",
+        role: "employee",
+        name: "Eli Park",
+        title: null,
+        status: "invited",
+        supervisorId: null,
+        linkExpiresAt: null,
+        overrides: [],
+      },
+    ];
+    window.history.replaceState(
+      null,
+      "",
+      "/admin?screen=people&q=park&status=invited",
+    );
+    render(<AdminConsole />);
+    const asked = address();
+    fireEvent.click(screen.getByRole("link", { name: /Eli Park/ }));
+    expect(address()).toEqual({ screen: "people", id: "eli" });
+    fireEvent.click(screen.getByRole("link", { name: "All people" }));
+    expect(address()).toEqual(asked);
   });
 
   test("a click with a key held is left to the browser, for a new tab", () => {

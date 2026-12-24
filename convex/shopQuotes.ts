@@ -2,7 +2,12 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
+import {
+  assertNotArchived,
+  isArchived,
+  liveInvoiceOf,
+  seesArchived,
+} from "./lib/archive";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
@@ -227,7 +232,11 @@ export const get = query({
   },
 });
 
-async function listed(ctx: QueryCtx, noun: "quote" | "proposal") {
+async function listed(
+  ctx: QueryCtx,
+  noun: "quote" | "proposal",
+  withArchived: boolean,
+) {
   const quotes = await ctx.db
     .query("shopQuotes")
     .withIndex("by_createdAt")
@@ -236,6 +245,7 @@ async function listed(ctx: QueryCtx, noun: "quote" | "proposal") {
   const rows = [];
   for (const quote of quotes) {
     if (quoteNoun(quote) !== noun) continue;
+    if (isArchived(quote) && !withArchived) continue;
     const customer = await ctx.db.get(quote.customerId);
     const job = await jobOf(ctx, quote);
     rows.push({
@@ -245,7 +255,9 @@ async function listed(ctx: QueryCtx, noun: "quote" | "proposal") {
       archived: isArchived(quote),
       issuedAt: quote.issuedAt,
       validUntil: quote.validUntil,
+      customerId: quote.customerId,
       customerName: customerName(customer),
+      customerPo: quote.customerPo ?? null,
       jobTitle: job?.title ?? null,
       totals: totalsFor(quote),
     });
@@ -256,15 +268,15 @@ async function listed(ctx: QueryCtx, noun: "quote" | "proposal") {
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "financials.read");
-    return await listed(ctx, "quote");
+    const access = await requireAccess(ctx, token, "financials.read");
+    return await listed(ctx, "quote", seesArchived(access, "quote"));
   },
 });
 
 export const listProposals = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "financials.read");
-    return await listed(ctx, "proposal");
+    const access = await requireAccess(ctx, token, "financials.read");
+    return await listed(ctx, "proposal", seesArchived(access, "quote"));
   },
 });

@@ -4,40 +4,40 @@ import {
   createLoader,
   createParser,
   createSerializer,
+  parseAsArrayOf,
+  parseAsBoolean,
   parseAsString,
   parseAsStringLiteral,
 } from "nuqs/server";
 import type { ComponentProps } from "react";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import type { Id } from "../../../convex/_generated/dataModel";
-import {
-  INVOICE_STATUSES,
-  QUOTE_STATUSES,
-} from "../../../convex/lib/documentStatus";
-import { JOB_STATUSES } from "../../../convex/lib/jobStatus";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
+import {
+  type Filters,
+  LISTS,
+  type ListName,
+  SORTS,
+  tidy,
+} from "./list-filters";
 import type { SectionId } from "./nav";
 
-/** A list's `show` is the filter picked in it; left out, it shows all but the
- * archived and void ones. */
-type List = { show?: string };
-
 export type View =
-  | ({ name: "jobs" } & List)
+  | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
-  | ({ name: "invoices" } & List)
+  | ({ name: "invoices" } & Filters)
   | { name: "invoice"; id: Id<"invoices"> }
-  | ({ name: "requests" } & List)
+  | ({ name: "requests" } & Filters)
   | { name: "request"; id: Id<"quoteRequests"> }
-  | ({ name: "quotes" } & List)
+  | ({ name: "quotes" } & Filters)
   | { name: "quote"; id: Id<"shopQuotes"> }
-  | ({ name: "proposals" } & List)
+  | ({ name: "proposals" } & Filters)
   | { name: "proposal"; id: Id<"shopQuotes"> }
-  | ({ name: "customers" } & List)
+  | ({ name: "customers" } & Filters)
   | { name: "customer"; id: Id<"customers"> }
-  | ({ name: "slips" } & List)
+  | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people"; id?: Id<"adminUsers"> }
+  | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "resources"; q?: string }
   | { name: "resource"; id: Id<"resources"> }
@@ -82,18 +82,15 @@ const RECORDS: ReadonlySet<string> = new Set([
   "editResource",
 ] satisfies View["name"][]);
 
-/** What each list can be filtered by; anything else goes from the address. A
- * website request's status is free text, so any is let through here, and that
- * list drops one that no unarchived request has, except "new" and "archived". */
-const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
-  jobs: [...JOB_STATUSES, "archived"],
-  invoices: [...INVOICE_STATUSES, "overdue", "archived"],
-  quotes: [...QUOTE_STATUSES, "archived"],
-  proposals: [...QUOTE_STATUSES, "archived"],
-  requests: "any",
-  customers: ["archived"],
-  slips: ["archived"],
-};
+/** Whether a screen is a list with a filter bar. */
+export const isList = (view: View): view is View & { name: ListName } =>
+  view.name in LISTS && !("id" in view && view.id);
+
+/** What a list is searched and filtered by. Resources has the search alone. */
+export function filtersOf(view: View): Filters {
+  if (view.name === "resources") return view.q ? { q: view.q } : {};
+  return isList(view) ? tidy(view.name, view) : {};
+}
 
 /** A week as the date of its first day. Any day in it finds the same week. */
 const parseAsWeek = createParser({
@@ -107,10 +104,19 @@ const parseAsWeek = createParser({
 const params = {
   screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
   id: parseAsString,
-  show: parseAsString,
   week: parseAsWeek,
-  /** What the Resources list is searched for. */
+  // The filters of a list, which `tidy` checks: what one list allows, another
+  // does not. Resources has the search alone.
   q: parseAsString,
+  status: parseAsArrayOf(parseAsString),
+  customer: parseAsString,
+  from: parseAsString,
+  to: parseAsString,
+  sort: parseAsStringLiteral(SORTS),
+  archived: parseAsBoolean,
+  /** One status or "archived", in links from before there was more to pick.
+   * Read, and never written. */
+  show: parseAsString,
 };
 const load = createLoader(params);
 const serialize = createSerializer(params);
@@ -119,30 +125,54 @@ const serialize = createSerializer(params);
  * does not use is left out. Whether this person may open it is for the caller
  * to check. */
 export function viewIn(search: string): View | null {
-  const { screen, id, show, week, q } = load(new URLSearchParams(search));
+  const { screen, id, week, show, ...asked } = load(
+    new URLSearchParams(search),
+  );
   if (screen === null || (RECORDS.has(screen) && !id)) return null;
   const opensOne =
     RECORDS.has(screen) || screen === "people" || screen === "time";
-  const filters = FILTERS[screen];
   // The address holds plain text. The server checks that an id is a real one.
-  return {
+  const view = {
     name: screen,
     ...(id && opensOne ? { id } : {}),
-    ...(show && (filters === "any" || filters?.includes(show)) ? { show } : {}),
     ...(week !== null && screen === "time" ? { week } : {}),
-    ...(q && screen === "resources" ? { q } : {}),
+    ...(asked.q && screen === "resources" ? { q: asked.q } : {}),
   } as View;
+  if (!isList(view)) return view;
+  const old: Filters =
+    show === null
+      ? {}
+      : show === "archived"
+        ? { archived: true }
+        : { status: [show] };
+  const filters: Filters = {
+    q: asked.q ?? undefined,
+    status: asked.status ?? undefined,
+    customer: asked.customer ?? undefined,
+    from: asked.from ?? undefined,
+    to: asked.to ?? undefined,
+    sort: asked.sort ?? undefined,
+    archived: asked.archived || undefined,
+  };
+  return { ...view, ...tidy(view.name, { ...filters, ...old }) };
 }
 
 /** The address of a screen. It keeps what else is in the address now, such as
  * the access key that a preview asks for. Render it in the browser only. */
 export function hrefOf(view: View): string {
+  const filters = filtersOf(view);
   return serialize(window.location.pathname + window.location.search, {
     screen: view.name,
     id: "id" in view ? (view.id ?? null) : null,
-    show: "show" in view ? (view.show ?? null) : null,
     week: "week" in view ? (view.week ?? null) : null,
-    q: "q" in view ? (view.q ?? null) : null,
+    q: filters.q ?? null,
+    status: filters.status ?? null,
+    customer: filters.customer ?? null,
+    from: filters.from ?? null,
+    to: filters.to ?? null,
+    sort: filters.sort ?? null,
+    archived: filters.archived ?? null,
+    show: null,
   });
 }
 

@@ -15,6 +15,7 @@ import {
   isArchived,
   isLive,
   liveInvoiceOf,
+  seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
@@ -401,7 +402,8 @@ export const get = query({
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.read");
+    const access = await requireAccess(ctx, args.token, "financials.read");
+    const withArchived = seesArchived(access, "invoice");
     const invoices = await ctx.db
       .query("invoices")
       .withIndex("by_createdAt")
@@ -409,6 +411,7 @@ export const list = query({
       .collect();
     const rows = [];
     for (const invoice of invoices) {
+      if (isArchived(invoice) && !withArchived) continue;
       rows.push({
         ...invoice,
         customerName: customerName(await ctx.db.get(invoice.customerId)),

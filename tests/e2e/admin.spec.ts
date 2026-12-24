@@ -126,6 +126,15 @@ async function savePerson(
   });
 }
 
+/** In the form that starts a new invoice or slip: the list's filters have a
+ * Customer box too. */
+async function pickCustomer(page: Page, name: string) {
+  await page
+    .getByRole("region", { name: /^Start a new/ })
+    .getByLabel("Customer")
+    .selectOption({ label: name });
+}
+
 /** Set the open invoice to paid and wait until it is stored. */
 async function markPaid(page: Page) {
   await page.getByLabel("Status", { exact: true }).selectOption("paid");
@@ -318,7 +327,7 @@ test.describe("invoicing, end to end", () => {
 
     // Start an invoice for them. No job and no quote is fine.
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,
@@ -369,7 +378,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -410,7 +419,9 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByLabel("Due date")).toHaveValue(later);
   });
 
-  test("status chips filter the invoice list", async ({ page }) => {
+  test("the invoice list can be searched and filtered, and keeps it", async ({
+    page,
+  }) => {
     await signIn(page);
 
     // Two invoices for the same customer, one moved to paid.
@@ -419,7 +430,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -428,7 +439,7 @@ test.describe("invoicing, end to end", () => {
     await markPaid(page);
 
     await page.getByRole("link", { name: "All invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -436,37 +447,42 @@ test.describe("invoicing, end to end", () => {
     const draftNumber = await page.locator("h1.admin-title").textContent();
     await page.getByRole("link", { name: "All invoices" }).click();
 
-    const filters = page.getByRole("group", {
-      name: "Filter invoices by status",
+    const paid = page.getByRole("link", {
+      name: new RegExp(paidNumber!.trim()),
     });
-    await expect(filters).toBeVisible({ timeout: 15_000 });
+    const draft = page.getByRole("link", {
+      name: new RegExp(draftNumber!.trim()),
+    });
+    await expect(paid).toBeVisible({ timeout: 15_000 });
+    await expect(draft).toBeVisible();
 
-    // Paid shows the paid one and hides the draft.
-    await filters.getByRole("button", { name: /^Paid/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toHaveCount(0);
+    // Words in any case and order, and only this customer's are left.
+    await page.getByLabel("Search invoices").fill(name.toUpperCase());
+    await expect(page.getByText(/^2 of \d+ invoices$/)).toBeVisible();
 
-    // Draft is the mirror image.
-    await filters.getByRole("button", { name: /^Draft/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    await page.getByRole("checkbox", { name: /^Paid/ }).check();
+    await expect(paid).toBeVisible();
+    await expect(draft).toHaveCount(0);
 
-    // All brings both back.
-    await filters.getByRole("button", { name: /^All/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toBeVisible();
+    // All of it is in the address, so it is there after a refresh, and on the
+    // way back from a record.
+    await page.reload();
+    await expect(paid).toBeVisible({ timeout: 20_000 });
+    await expect(draft).toHaveCount(0);
+    await paid.click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      paidNumber!.trim(),
+    );
+    await page.goBack();
+    await expect(page.getByLabel("Search invoices")).toHaveValue(
+      name.toUpperCase(),
+    );
+    await expect(draft).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Remove filter: Paid" }).click();
+    await expect(draft).toBeVisible();
+    await expect(paid).toBeVisible();
   });
 
   test("downloading produces a real PDF and blocks repeat clicks", async ({
@@ -483,7 +499,7 @@ test.describe("invoicing, end to end", () => {
     });
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     await page.getByLabel("Customer PO #").fill("PO-7731");
@@ -550,7 +566,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -576,7 +592,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     await markPaid(page);
@@ -600,7 +616,7 @@ test.describe("packing slips", () => {
     });
 
     await page.getByRole("link", { name: "Packing slips" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-\d{6}/, {
       timeout: 15_000,
@@ -651,7 +667,7 @@ test.describe("packing slips", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByLabel("Customer PO #").fill("PO-5521");
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -690,7 +706,7 @@ test.describe("packing slips", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByRole("button", { name: "Make packing slip" }).click();
     const slip = page.locator("h1.admin-title");
@@ -727,7 +743,7 @@ test.describe("packing slips", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Packing slips" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await page.getByLabel("Customer PO #").fill("PO-8812");
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -980,11 +996,11 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
     const row = page.getByRole("link", { name: new RegExp(number) });
-    await expect(page.getByRole("button", { name: /^All/ })).toBeVisible();
+    await expect(page.getByLabel("Search quotes")).toBeVisible();
     await expect(row).toHaveCount(0);
 
-    // The filter is in the address too, so a refresh keeps it.
-    await page.getByRole("button", { name: /^Archived/ }).click();
+    // The switch is in the address too, so a refresh keeps it.
+    await page.getByRole("checkbox", { name: "Archived only" }).check();
     await expect(row).toBeVisible();
     await page.reload();
     await expect(row).toBeVisible({ timeout: 20_000 });
@@ -1441,7 +1457,7 @@ test.describe("on a phone", () => {
     await savePerson(page, name);
 
     await openSection(page, "Invoices");
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -1528,7 +1544,7 @@ test.describe("on a phone", () => {
       const name = uniqueName("Touch");
       await savePerson(page, name);
       await openSection(page, "Invoices");
-      await page.getByLabel("Customer").selectOption({ label: name });
+      await pickCustomer(page, name);
       await page.getByRole("button", { name: "Create invoice" }).click();
       await expect(page.getByLabel("Due date")).toBeVisible();
       await expectNoFocusZoom(main);
@@ -1568,7 +1584,7 @@ test.describe("accessibility", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,

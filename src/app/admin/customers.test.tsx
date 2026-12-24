@@ -25,7 +25,14 @@ test("a new company without its names is not sent, and each box says what it nee
   const user = userEvent.setup();
   const onOpen = vi.fn();
   render(
-    <CustomerList token="t" canAdd show="" onShow={() => {}} onOpen={onOpen} />,
+    <CustomerList
+      token="t"
+      canAdd
+      filters={{}}
+      onFilters={() => {}}
+      canArchive
+      onOpen={onOpen}
+    />,
   );
   const save = screen.getByRole("button", { name: "Save customer" });
   const company = screen.getByLabelText(/^Company name/);

@@ -32,8 +32,21 @@ The structure:
   and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
   gives its last day and an invoice its due date, then the job, because a phone
-  cuts off the end. A filter that matches nothing says so and offers the way
-  back to the whole list (`Filtered`).
+  cuts off the end.
+- **Finding things in a list** (`filter-bar.tsx`, `list-filters.ts`). Every
+  list of records has the same bar over it: a search, then status, customer, a
+  date range, a sort and "Archived only", each only where that list has it.
+  `LISTS` says what each one has and which date counts: a job's due date, the
+  quote or invoice date, a slip's ship date, the day a request came in. The
+  search ignores case and accents and wants every word typed. "Archived only"
+  swaps the list for the archived records, under a notice that says so; the
+  same search and filters work on them. Counts by a status say how many picking
+  it would show. What hides rows is listed under the bar, each with a way to
+  take it off, and an empty list says what emptied it. On a phone all but the
+  search is behind a "Filters" button. The figures over a list are always the
+  live totals, whatever is picked. The rows are all in the browser, so nothing is
+  asked of the server. Time has no bar: it shows one person's week, and has its
+  own way through the weeks and people.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
@@ -59,16 +72,18 @@ The structure:
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `show` is the filter picked in a list, `week` is the Monday of a week
-  on Time, and `q` is what Resources is searched for. For example,
-  `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
+  record or person, `week` is the Monday of a week on Time, and the rest is what a list
+  is filtered by: `q`, `status` (several, with commas), `customer`, `from`,
+  `to`, `sort` and `archived`. For example,
+  `/admin?screen=invoices&status=overdue&from=2027-01-01`. Links from before
+  have a `show` in place of these, which `viewIn` still understands. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
   in first, and the server checks every record. A link to a section the
   account can't open shows its opening screen instead, and says so. Parts its
   screen does not use, such as a filter it does not have, go from the address.
   A quote request's status is free text, so that list waits for its requests and
-  then drops a status that no unarchived request has, except "new" and
-  "archived". The
+  then drops a status that no request has, except "new"; a customer with no
+  record in the list goes the same way. The
   parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
@@ -318,7 +333,7 @@ never says "you".
 - Statuses in progress are small squared tags. A sent invoice past its due
   date reads "overdue" in the accent. Paid and void are stamps, and void
   invoices are struck through. A void or archived record is off the list
-  until its own filter is picked, and is never counted in the list's figures.
+  until it is asked for, and is never counted in the list's figures.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
   in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
   a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1

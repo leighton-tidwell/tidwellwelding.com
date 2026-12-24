@@ -1489,80 +1489,147 @@
 
 /* ====================================================== filters ========= */
 
-/* A segmented control: one sunken track, the chosen segment raised out of it. */
-.admin-filters {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-bottom: var(--adm-space-3);
-  padding: 3px;
-  background: var(--adm-sunken);
-  border-radius: calc(var(--adm-radius-control) + 3px);
+/* The search and filters over a list (filter-bar.tsx). */
+.adm-finder {
+  display: grid;
+  gap: var(--adm-space-3);
+  min-width: 0;
 }
 
-.admin-filter {
-  display: inline-flex;
+.adm-finder > .adm-archived {
+  margin: 0;
+}
+
+.adm-finder__bar,
+.adm-finder__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--adm-space-3);
+}
+
+.adm-finder__bar > .tsws-field {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.adm-finder__more > .tsws-field {
+  flex: 0 1 190px;
+  min-width: 0;
+}
+
+.adm-finder__toggle {
+  display: none;
+}
+
+.adm-finder__count {
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-label);
+  color: var(--adm-ink-2);
+}
+
+.adm-finder__state,
+.adm-finder__state ul {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--adm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adm-finder__state {
+  gap: var(--adm-space-2) var(--adm-space-3);
   min-height: 36px;
-  padding: 0 var(--adm-space-3);
-  background: none;
-  border: var(--adm-hairline) solid transparent;
+}
+
+.adm-finder__state > p {
+  margin: 0;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-finder__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px var(--adm-space-3);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
   border-radius: var(--adm-radius-control);
   font: inherit;
   font-size: var(--adm-text-small);
-  color: var(--adm-ink-2);
-  text-transform: capitalize;
-  cursor: pointer;
-  transition:
-    background-color var(--adm-dur-in) var(--adm-ease),
-    color var(--adm-dur-in) var(--adm-ease);
-}
-
-.admin-filter--on {
-  background: var(--adm-surface);
-  border-color: var(--adm-rule);
+  text-align: left;
   color: var(--adm-ink);
-  font-weight: var(--adm-weight-medium);
+  cursor: pointer;
 }
 
-.admin-filter__count {
-  font-family: var(--adm-mono);
-  font-size: var(--adm-text-label);
-  font-weight: var(--adm-weight);
-  color: var(--adm-ink-2);
+.adm-menu {
+  position: relative;
 }
 
+.adm-menu__panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: var(--adm-space-3);
+  width: 280px;
+  padding: var(--adm-space-4);
+  background: var(--adm-raised);
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+  border-radius: var(--adm-radius-panel);
+}
+
+.adm-menu__quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-2);
+}
+
+.adm-menu__quick [aria-pressed="true"] {
+  border-color: var(--adm-accent);
+}
+
+/* A phone keeps the search in view and the rest behind one button. */
 @media (max-width: 899px) {
-  .admin-filter {
+  .adm-finder__toggle {
+    display: block;
+  }
+
+  .adm-finder__more {
+    display: none;
+  }
+
+  .adm-finder__more--open {
+    display: grid;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .adm-finder__more .tsws-btn,
+  .adm-finder__chip {
     min-height: var(--adm-target);
+  }
+
+  .adm-menu > .tsws-btn {
+    width: 100%;
+  }
+
+  .adm-menu__panel {
+    position: static;
+    width: auto;
+    margin-top: var(--adm-space-2);
   }
 }
 
 @media (hover: hover) {
-  .admin-filter:not(.admin-filter--on):hover {
-    color: var(--adm-ink);
-  }
-}
-
-/* The same space above every list, whether a column's gap or this margin
- * makes it. */
-.adm-split__main > .admin-filters {
-  justify-self: start;
-  margin-bottom: 0;
-}
-
-.adm-filtered {
-  min-width: 0;
-}
-
-.adm-filtered > .admin-linkish {
-  margin-top: var(--adm-space-3);
-}
-
-@media (min-width: 640px) {
-  .admin-filters {
-    margin-bottom: var(--adm-space-5);
+  .adm-finder__chip:hover {
+    border-color: var(--adm-control-edge);
   }
 }
 

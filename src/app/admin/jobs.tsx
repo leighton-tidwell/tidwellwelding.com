@@ -15,7 +15,7 @@ import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
-import { dayProblem } from "../../../convex/lib/dates";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   invoiceStanding,
   quoteStanding,
@@ -43,15 +43,15 @@ import {
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
 import { formatDay, formatValidUntil } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import {
-  countShown,
+  countOf,
   Email,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
   PageHeader,
@@ -84,31 +84,41 @@ function JobStatusMark({ status }: { status: JobStatus }) {
 
 /* ----------------------------------------------------------------- list --- */
 
+type JobRow = FunctionReturnType<typeof api.jobs.list>[number];
+
+const jobFacts = (job: JobRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    job.number,
+    job.title,
+    job.customerName,
+    job.managerName,
+    job.siteAddress,
+    ...job.crew,
+  ]),
+  statuses: [job.status],
+  customer: { value: job.customerId, label: job.customerName },
+  day: job.dueAt === null ? undefined : dayOf(job.dueAt),
+  due: job.dueAt,
+  name: job.customerName,
+  archived: job.archived,
+});
+
 export function JobList({
   token,
   permissions,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   permissions: readonly Permission[];
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"jobs">) => void;
 }) {
   const jobs = useQuery(api.jobs.list, { token });
   const canCreate = permissions.includes("jobs.write");
 
-  const kept = (jobs ?? []).filter((job) => !job.archived);
-  const under = (filter: string) => {
-    if (filter === "") return kept;
-    if (filter === "archived") return jobs?.filter((j) => j.archived) ?? [];
-    return kept.filter((job) => job.status === filter);
-  };
-  const count = (filter: string) => under(filter).length;
-  const shown = under(show);
+  const live = (jobs ?? []).filter((job) => !job.archived);
+  const count = (...statuses: JobStatus[]) =>
+    live.filter((job) => statuses.includes(job.status)).length;
   const list =
     jobs === undefined ? (
       <LoadingState />
@@ -119,35 +129,8 @@ export function JobList({
           : "Jobs this account is put on show up here."}
       </EmptyState>
     ) : (
-      <>
-        <FilterChips
-          label="Filter by status"
-          value={show}
-          onChange={onShow}
-          options={[
-            { value: "", label: "All", count: count("") },
-            ...[
-              ...JOB_STATUSES.map((value) => ({
-                value: value as string,
-                label: JOB_STATUS_LABELS[value],
-              })),
-              { value: "archived", label: "Archived" },
-            ]
-              .map((option) => ({ ...option, count: count(option.value) }))
-              .filter(
-                (option) =>
-                  option.count > 0 ||
-                  option.value === show ||
-                  option.value === "archived",
-              ),
-          ]}
-        />
-        <Filtered
-          what="jobs"
-          show={show}
-          onShow={onShow}
-          empty={shown.length === 0}
-        >
+      <FilteredList list="jobs" rows={jobs} facts={jobFacts} {...filtering}>
+        {(shown) => (
           <div className="admin-list admin-list--jobs">
             {shown.map((job) => (
               <ScreenLink
@@ -174,8 +157,8 @@ export function JobList({
               </ScreenLink>
             ))}
           </div>
-        </Filtered>
-      </>
+        )}
+      </FilteredList>
     );
 
   return (
@@ -187,7 +170,7 @@ export function JobList({
             ? canCreate
               ? "Every job the shop is on."
               : "The jobs this account can see."
-            : countShown(show, kept.length, count("archived"), "job")
+            : countOf(live.length, "job")
         }
       />
       {jobs !== undefined && jobs.length > 0 ? (
@@ -195,11 +178,11 @@ export function JobList({
           stats={[
             {
               label: "Won or under way",
-              value: count("won") + count("in_progress"),
+              value: count("won", "in_progress"),
             },
             {
               label: "Leads and quoted",
-              value: count("lead") + count("quoted"),
+              value: count("lead", "quoted"),
             },
           ]}
         />

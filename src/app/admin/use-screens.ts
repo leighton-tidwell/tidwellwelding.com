@@ -10,18 +10,21 @@ import {
 import { flushSync } from "react-dom";
 import { listenFirst } from "@/lib/first-popstate";
 import { recheckQuestions } from "./ask";
-import { hrefOf, type View, viewIn } from "./links";
+import { hrefOf, isList, type View, viewIn } from "./links";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
 /** What this keeps in each history entry. `adminAt` counts the entries up from
- * the first, so it can tell how far a Back or Forward went. `adminSearched` is
- * the last search in Resources, which the way back there still needs after a
+ * the first, so it can tell how far a Back or Forward went. `adminLists` is
+ * how each list was last left, which the way back to it still needs after a
  * reload. */
 type Entry = {
   adminViewer?: string;
   adminAt?: number;
-  adminSearched?: string;
+  adminLists?: Lists;
 };
+
+/** The lists as last left, with what they were searched and filtered by. */
+export type Lists = Partial<Record<View["name"], View>>;
 
 /** Safari refuses more than 100 address changes in ten seconds, which a held
  * Backspace makes. Past half of that, the address waits for a pause. */
@@ -32,14 +35,22 @@ const PAUSE_MS = 300;
 /** An entry without a count is the page from before the console was opened. */
 const placeOf = (state: Entry | null) => state?.adminAt ?? -1;
 
-/** What this person last searched Resources for, before a reload. */
-export const searchedBefore = (viewer: string) => {
-  const state: Entry | null = window.history.state;
-  return state?.adminViewer === viewer ? (state.adminSearched ?? "") : "";
-};
-
 export const sameScreen = (a: View | null, b: View) =>
   a !== null && hrefOf(a) === hrefOf(b);
+
+/** How this person last left each list, before a reload. */
+export const listsBefore = (viewer: string): Lists => {
+  const state: Entry | null = window.history.state;
+  return state?.adminViewer === viewer ? (state.adminLists ?? {}) : {};
+};
+
+/** Those with this view in its place, when it is a list. */
+export const withList = (lists: Lists, view: View | null): Lists =>
+  view &&
+  (isList(view) || view.name === "resources") &&
+  !sameScreen(lists[view.name] ?? null, view)
+    ? { ...lists, [view.name]: view }
+    : lists;
 
 /**
  * Which screen the console shows, with each one in the address and in the
@@ -117,7 +128,7 @@ export function useScreens(viewer: string) {
         ...state,
         adminViewer: viewer,
         adminAt: at,
-        adminSearched: searchedBefore(viewer),
+        adminLists: listsBefore(viewer),
       },
       "",
       shown.current ? hrefOf(shown.current) : undefined,
@@ -139,13 +150,11 @@ export function useScreens(viewer: string) {
       leaveSafely(() => {
         if (waiting.current !== undefined) write();
         const at = place.current + 1;
-        const from = shown.current;
-        const adminSearched =
-          from?.name === "resources" ? from.q : searchedBefore(viewer);
+        const adminLists = withList(listsBefore(viewer), shown.current);
         // Next's router adds its own state to this entry, which is what stops
         // it from reloading the page on Back.
         window.history.pushState(
-          { adminViewer: viewer, adminAt: at, adminSearched },
+          { adminViewer: viewer, adminAt: at, adminLists },
           "",
           hrefOf(next),
         );

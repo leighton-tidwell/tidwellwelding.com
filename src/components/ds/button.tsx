@@ -23,6 +23,12 @@ export type ButtonProps = {
   /** Can't be used now, but keeps the focus it may have. `onClick` still runs,
    * so it has to check for itself. */
   ariaDisabled?: boolean;
+  /** For a button that shows or hides something: whether it is there now, and
+   * its `id`. */
+  ariaExpanded?: boolean;
+  ariaControls?: string;
+  /** For a choice that stays picked. */
+  ariaPressed?: boolean;
   /** The `id` of text that says more, such as why it cannot be used yet. */
   ariaDescribedBy?: string;
   /** Pressing it by mistake loses nothing: it only opens something, or it has
@@ -49,6 +55,9 @@ export default function Button({
   ariaLabel,
   ariaBusy,
   ariaDisabled,
+  ariaExpanded,
+  ariaControls,
+  ariaPressed,
   ariaDescribedBy,
   harmless = false,
   target,
@@ -112,6 +121,9 @@ export default function Button({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      aria-pressed={ariaPressed}
       aria-busy={ariaBusy === undefined ? undefined : ariaBusy}
       aria-disabled={ariaDisabled || ariaBusy || undefined}
       data-harmless={harmless ? "" : undefined}

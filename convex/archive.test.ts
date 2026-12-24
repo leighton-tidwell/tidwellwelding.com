@@ -180,6 +180,83 @@ describe("archiving", () => {
   });
 });
 
+describe("who finds archived records in a list", () => {
+  /** One archived record of each kind. The job is archived last: nothing can be
+   * made for it after. */
+  beforeEach(async () => {
+    const { quote, invoice, slip } = await paperwork();
+    await archive({ kind: "invoice", id: invoice });
+    await archive({ kind: "quote", id: quote });
+    await archive({ kind: "slip", id: slip });
+    await archive({ kind: "job", id: jobId });
+    await t.run((ctx) => ctx.db.patch(customerId, { status: "archived" }));
+  });
+
+  const LISTS = {
+    job: api.jobs.list,
+    quote: api.shopQuotes.list,
+    invoice: api.invoices.list,
+    slip: api.packingSlips.list,
+    customer: api.customers.list,
+  };
+  /** How many rows each list gives this person. */
+  const counts = async (who: string, kinds: (keyof typeof LISTS)[]) =>
+    Object.fromEntries(
+      await Promise.all(
+        kinds.map(async (kind) => [
+          kind,
+          (await t.query(LISTS[kind], { token: who })).length,
+        ]),
+      ),
+    );
+
+  test("an owner does, and HR, who only reads jobs, slips and customers, does not", async () => {
+    expect(
+      await counts(token, ["job", "quote", "invoice", "slip", "customer"]),
+    ).toEqual({ job: 1, quote: 1, invoice: 1, slip: 1, customer: 1 });
+    const hr = await person(t, "hr");
+    expect(await counts(hr.token, ["job", "slip", "customer"])).toEqual({
+      job: 0,
+      slip: 0,
+      customer: 0,
+    });
+  });
+
+  test("being on the job is not enough, for a manager or a worker", async () => {
+    for (const role of ["manager", "employee"] as const) {
+      const who = await person(t, role);
+      await t.run((ctx) =>
+        ctx.db.insert("jobAssignments", {
+          jobId,
+          userId: who.id,
+          from: 1,
+          assignedBy: who.id,
+        }),
+      );
+      expect(await counts(who.token, ["job"])).toEqual({ job: 0 });
+    }
+  });
+
+  test("the permission decides, not the role", async () => {
+    const hr = await person(t, "hr");
+    await t.run(async (ctx) => {
+      for (const permission of ["financials.read", "jobs.write"] as const) {
+        await ctx.db.insert("permissionOverrides", {
+          userId: hr.id,
+          permission,
+          effect: "grant",
+          reason: "test",
+          grantedBy: hr.id,
+          createdAt: 1,
+        });
+      }
+    });
+    expect(await counts(hr.token, ["job", "quote", "invoice", "slip"])).toEqual(
+      { job: 1, quote: 0, invoice: 0, slip: 1 },
+    );
+  });
+});
+
 describe("archiving money records", () => {
   test.each(["sent", "paid"] as const)(
     "a %s invoice is voided instead",

@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import type { Access } from "./access";
+import { ARCHIVE_NEEDS, type ArchiveKind } from "./permissions";
 
 /**
  * Records are archived, not deleted: the row stays and its number is never
@@ -21,6 +23,12 @@ export type ArchivableId = Id<
 
 export function isArchived(record: { archivedAt?: number }): boolean {
   return record.archivedAt !== undefined;
+}
+
+/** May this caller find archived records of a kind in its list? The rest see
+ * only live ones, and open an archived one by its own link. */
+export function seesArchived(access: Access, kind: ArchiveKind): boolean {
+  return access.permissions.has(ARCHIVE_NEEDS[kind]);
 }
 
 /** Still counts: not archived, and not a voided invoice. */
