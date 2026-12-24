@@ -1366,7 +1366,7 @@ test.describe("jobs", () => {
     await updateStatus.click();
     const why = page.getByRole("dialog");
     await why.getByLabel("Reason").fill("They have not signed yet");
-    await why.getByRole("button", { name: "Update status" }).click();
+    await why.getByRole("button", { name: "Set to Sent" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
     const lines = page
       .getByRole("region", { name: "History", exact: true })

@@ -289,6 +289,7 @@ test("an expired proposal does not save its form before a status", async () => {
   // A date saved first would set it to Sent, and then the pick is refused.
   render(<Questions />);
   open(HALVES, { status: "expired" });
+  type(row(1).getByLabelText("Name"), "Start");
   type(screen.getByLabelText("Valid until"), "2027-02-08");
   type(screen.getByLabelText("Status"), "accepted");
   press("Update status");
@@ -304,6 +305,8 @@ test("an expired proposal does not save its form before a status", async () => {
       ],
     ]),
   );
+  expect(names()[0]).toBe("Start");
+  expect(hasUnsaved()).toBe(true);
 });
 
 test("a date that makes an expired proposal Sent again says so", async () => {
