@@ -60,6 +60,7 @@ import type * as packingSlips from "../packingSlips.js";
 import type * as pdfLayout from "../pdfLayout.js";
 import type * as pdfText from "../pdfText.js";
 import type * as people from "../people.js";
+import type * as proposalPages from "../proposalPages.js";
 import type * as quotes from "../quotes.js";
 import type * as rateLimits from "../rateLimits.js";
 import type * as resources from "../resources.js";
@@ -130,6 +131,7 @@ declare const fullApi: ApiFromModules<{
   pdfLayout: typeof pdfLayout;
   pdfText: typeof pdfText;
   people: typeof people;
+  proposalPages: typeof proposalPages;
   quotes: typeof quotes;
   rateLimits: typeof rateLimits;
   resources: typeof resources;

@@ -39,8 +39,9 @@ export const proposalValidator = v.object({
 type Proposal = Schedule & { terms?: Terms };
 
 /** What to call a row in a message. */
-export const quoteNoun = (quote: { proposal?: unknown }) =>
-  quote.proposal ? "proposal" : "quote";
+export const quoteNoun = (quote: {
+  proposal?: unknown;
+}): "quote" | "proposal" => (quote.proposal ? "proposal" : "quote");
 
 const wholeUpTo = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;

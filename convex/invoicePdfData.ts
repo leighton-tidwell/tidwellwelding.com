@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalQuery, type QueryCtx } from "./_generated/server";
 import { requireAccess } from "./lib/access";
@@ -7,7 +7,7 @@ import { addressee, jobOf } from "./lib/customers";
 import { quoteNoun } from "./lib/proposals";
 
 /**
- * Database access for quote and invoice PDFs. Kept out of invoicePdfAction.ts
+ * Database access for quote, proposal and invoice PDFs. Kept out of invoicePdfAction.ts
  * because that file runs in the Node runtime ("use node"), which may only
  * contain actions.
  */
@@ -70,13 +70,10 @@ export const loadQuote = internalQuery({
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
     assertNotArchived(quote, quoteNoun(quote));
-    // The quote PDF has no milestones, so it would leave out half the offer.
-    if (quote.proposal) {
-      throw new ConvexError("Proposals can't be printed yet.");
-    }
     return {
       input: {
-        kind: "quote" as const,
+        kind: quoteNoun(quote),
+        proposal: quote.proposal,
         ...(await sharedInput(ctx, quote, "job")),
         validUntil: quote.validUntil,
         paymentsCents: 0,

@@ -139,15 +139,12 @@ describe("a proposal", () => {
     }
   });
 
-  test("is not billed or printed as a quote", async () => {
+  test("is not billed as a quote", async () => {
     const { t, token, id, get } = await proposed(HALVES);
     await expect(
       t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
     ).rejects.toThrow("Bill it one milestone at a time.");
     expect((await get()).status).toBe("draft");
-    await expect(
-      t.action(api.invoicePdfAction.generateQuote, { token, id }),
-    ).rejects.toThrow("Proposals can't be printed yet.");
   });
 
   test("only the money roles can read or write one", async () => {
