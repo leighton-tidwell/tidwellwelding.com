@@ -488,11 +488,28 @@
 }
 
 .adm-ask h2 {
+  color: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+.adm-ask .adm-ask__more {
+  margin-top: var(--adm-space-2);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--adm-ink-2);
 }
 
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
+  .adm-ask {
+    max-height: calc(100dvh - 16px);
+    padding: var(--adm-space-4);
+  }
+
   .adm-ask .admin-actions {
     display: grid;
   }
@@ -917,6 +934,15 @@
   color: var(--adm-ink);
 }
 
+/* What just happened, and under it what the record is now. */
+.adm-archived__line {
+  margin: 0;
+}
+
+.adm-archived__line + .adm-archived__line {
+  margin-top: var(--adm-space-2);
+}
+
 /* A pick that saves at once: its line for "saved" or a mistake is always
  * there, so the page does not jump when one shows. */
 .adm-pick .tsws-field:not(:has(.tsws-field__hint, .tsws-field__error))::after {
@@ -1226,6 +1252,21 @@
   }
 
   .adm-split--lead .adm-split__side {
+    grid-row: 1 / span 2;
+  }
+
+  /* One that comes last on a phone, after the side panel, sits under the main
+   * column here. */
+  .adm-split--tail {
+    grid-template-rows: auto 1fr;
+  }
+
+  .adm-split__tail {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .adm-split--tail > .adm-split__side {
     grid-row: 1 / span 2;
   }
 }
@@ -1920,24 +1961,52 @@
 
 .adm-history__item {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   padding: var(--adm-space-3) 0;
   border-bottom: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+.adm-history__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .adm-history__change {
+  font-weight: var(--adm-weight-medium);
   color: var(--adm-ink);
 }
 
 /* What somebody typed can be one long word. */
 .adm-history__reason {
   min-width: 0;
+  color: var(--adm-ink-2);
   overflow-wrap: anywhere;
 }
 
 .adm-history__meta {
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+}
+
+.adm-history__all {
+  display: none;
+}
+
+.adm-history__more {
+  margin: var(--adm-space-3) 0 0;
+}
+
+/* The newest three on a phone (ON_PHONE in record-history.tsx), then a button
+ * for the rest. */
+@media (max-width: 479.98px) {
+  .adm-history-cut .adm-history__item:nth-child(n + 4),
+  .adm-history-cut .adm-history__more {
+    display: none;
+  }
+
+  .adm-history__all {
+    display: block;
+  }
 }
 
 .admin-row__avatar {

@@ -13,7 +13,7 @@ import {
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import type { Reason } from "../../../convex/lib/reason";
-import { ClosedNotice, REASON_LOST, useReopened } from "./archive";
+import { ClosedNotice, reasonLostNews, useReopened } from "./archive";
 import { recheckQuestions, useAskWhy } from "./ask";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
@@ -33,6 +33,7 @@ import { formatDay } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
+import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
   countShown,
@@ -390,12 +391,16 @@ export function CustomerDetail({
           )}
         </section>
       ) : null}
-
-      <RecordHistory
-        token={token}
-        record={{ kind: "customer", id: customer._id }}
-      />
     </div>
+  );
+  const changes = (
+    <RecordHistory
+      token={token}
+      record={{ kind: "customer", id: customer._id }}
+      // Contact history is another card on this page.
+      title="Record history"
+      className="adm-split__tail"
+    />
   );
 
   return (
@@ -421,7 +426,7 @@ export function CustomerDetail({
       <ArchivedNotice
         archived={customer.status === "archived"}
         canEdit={canEdit}
-        lost={reasonLost ? REASON_LOST : ""}
+        reasonLost={reasonLost}
       />
       <TitleBlock
         label="Customer particulars"
@@ -451,16 +456,20 @@ export function CustomerDetail({
         ]}
       />
       {canEdit ? (
-        <div className="adm-split">
+        <div className="adm-split adm-split--tail">
           {main}
           <DetailsCard
             token={token}
             customer={customer}
             onReasonLost={setReasonLost}
           />
+          {changes}
         </div>
       ) : (
-        <div className="adm-stack">{main}</div>
+        <div className="adm-stack">
+          {main}
+          {changes}
+        </div>
       )}
     </>
   );
@@ -470,23 +479,26 @@ export function CustomerDetail({
 function ArchivedNotice({
   archived,
   canEdit,
-  lost,
+  reasonLost,
 }: {
   archived: boolean;
   canEdit: boolean;
-  /** What came to nothing when somebody else archived or restored them. */
-  lost: string;
+  /** Somebody else archived or restored them while this person said why. */
+  reasonLost: boolean;
 }) {
   const [restored] = useReopened(archived);
   const wayBack = canEdit
     ? "Its details can still be changed. To use it again, press Restore at the bottom of Details."
     : "Ask someone who can edit it to restore it.";
   return (
-    <ClosedNotice closed={archived}>
+    <ClosedNotice
+      closed={archived}
+      news={reasonLost ? reasonLostNews("customer", archived) : ""}
+    >
       {archived
-        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}${lost}`
-        : restored
-          ? `This customer is restored.${lost}`
+        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}`
+        : restored && !reasonLost
+          ? "This customer is restored."
           : null}
     </ClosedNotice>
   );
@@ -659,8 +671,10 @@ function DetailsCard({
       throw err;
     }
   };
+  const draft = useRef(NO_DRAFT);
   const askStatus = () => {
     onReasonLost(false);
+    draft.current = NO_DRAFT;
     askWhy({
       text: `Why are you ${active ? "archiving" : "restoring"} this customer?`,
       yes: active ? "Archive" : "Restore",
@@ -669,10 +683,13 @@ function DetailsCard({
         ...(active
           ? { kind: "pick" }
           : { kind: "words", example: "they called about new work" }),
+        noun: "customer",
+        draft,
         fallback: "Could not change the status. Try again.",
         send: changeStatus,
       },
-      onNo: () => onReasonLost(activeNow.current !== active),
+      onNo: () =>
+        onReasonLost(activeNow.current !== active && isDrafted(draft.current)),
     });
   };
 

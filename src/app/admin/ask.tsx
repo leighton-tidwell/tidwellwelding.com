@@ -8,6 +8,8 @@ import { ReasonForm, type Why } from "./reason-form";
 /** A question or a notice over the page. Without `no`, it only informs. */
 type Question = {
   text: string;
+  /** What else to know before answering, under the question. */
+  more?: string;
   yes: string;
   no?: string;
   onYes?: () => void;
@@ -142,7 +144,7 @@ export function Questions() {
 
 function QuestionDialog({ question }: { question: Question }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const words = useRef<HTMLParagraphElement>(null);
+  const words = useRef<HTMLHeadingElement & HTMLParagraphElement>(null);
   // Also when the same thing is asked again just as the dialog closed.
   useEffect(() => {
     if (dialog.current?.open !== false) return;
@@ -151,7 +153,9 @@ function QuestionDialog({ question }: { question: Question }) {
     // button, the next space or Enter would close it unread.
     if (question.no === undefined) words.current?.focus();
   }, [question]);
-  const { text, yes, no, why, onYes, onNo } = question;
+  const { text, more, yes, no, why, onYes, onNo } = question;
+  // Over a form it is a heading; on its own it is all there is to read.
+  const Words = why ? "h2" : "p";
 
   // Not left to the close event: it comes a moment later, and by then the same
   // thing may be asked again and must not be taken as answered.
@@ -178,6 +182,7 @@ function QuestionDialog({ question }: { question: Question }) {
       className="adm adm-ask"
       role={why ? undefined : "alertdialog"}
       aria-labelledby="adm-ask-text"
+      aria-describedby={more ? "adm-ask-more" : undefined}
       // Escape closes it too, which is a no.
       onClose={(event) => {
         if (event.currentTarget.open) return;
@@ -186,7 +191,7 @@ function QuestionDialog({ question }: { question: Question }) {
         else answer(false);
       }}
     >
-      <p
+      <Words
         id="adm-ask-text"
         className="adm-focus-start"
         ref={words}
@@ -195,7 +200,12 @@ function QuestionDialog({ question }: { question: Question }) {
         tabIndex={no === undefined ? -1 : undefined}
       >
         {text}
-      </p>
+      </Words>
+      {more ? (
+        <p id="adm-ask-more" className="adm-ask__more">
+          {more}
+        </p>
+      ) : null}
       {why && no ? (
         <ReasonForm
           why={why}

@@ -437,8 +437,8 @@ const HR_APPROVES = {
   permissions: [...HR.permissions, "time.approve.team"],
 } as Me;
 
-describe("the reason for a change to hours says the worker can read it", () => {
-  const readers = /The worker can read it/;
+describe("the reason for a change to hours says to write it for the worker", () => {
+  const readers = /Write it as if the worker will read it/;
   test("closing a shift", async () => {
     server.queries["timeClock:week"] = week({
       shifts: [

@@ -27,7 +27,6 @@ import { INVOICE_NOTES } from "../../../convex/noteLines";
 import {
   ClosedNotice,
   HIDDEN_EDITS,
-  REASON_LOST,
   RecordForms,
   RecordHeader,
   useReopened,
@@ -55,6 +54,7 @@ import LineItemEditor, {
 } from "./line-item-editor";
 import { ScreenLink, type View } from "./links";
 import NotesField from "./notes-field";
+import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { Dotted, Email, Money, TitleBlock } from "./shell";
@@ -120,6 +120,8 @@ type StatusNews = {
   about: string;
   /** Said by a save of the form, whose button can be a screen away. */
   bySave?: boolean;
+  /** Said in place of the usual words for a status somebody else changed. */
+  clash?: boolean;
 };
 const NO_NEWS: StatusNews = { text: "", about: "" };
 
@@ -226,7 +228,9 @@ export default function DocumentEditor({
   if (archived && picked !== null) {
     setPicked(null);
     if (picked !== status.value) {
-      setLost(" The status you picked was not updated.");
+      setLost(
+        `This ${noun} was archived first. The status you picked was not updated.`,
+      );
     }
   }
   if (!archived && lost) setLost("");
@@ -249,9 +253,10 @@ export default function DocumentEditor({
       : "";
   const statusError = failed === "status" ? error : "";
   const saidBySave = news.bySave ? said : "";
+  const clashText = news.clash && said ? said : statusClash;
   const statusBox = useFailureInView<HTMLDivElement>(
     statusError || saidBySave,
-    statusClash,
+    clashText,
   );
 
   const job = doc.job;
@@ -423,7 +428,10 @@ export default function DocumentEditor({
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
 
+  // Kept when somebody else's change closes the question, for the next one.
+  const draft = useRef(NO_DRAFT);
   const statusChanged = () => {
+    draft.current = NO_DRAFT;
     // Another one may have been picked while this one was saved.
     setPicked((now) => (now === nextStatus ? null : now));
     setPickedFrom(nextStatus);
@@ -447,12 +455,17 @@ export default function DocumentEditor({
       text: voiding
         ? `Why are you voiding this ${noun}?`
         : `Why is this ${noun} going from ${labelOf(status.value)} to ${labelOf(nextStatus)}?`,
-      yes: voiding ? `Void ${noun}` : "Update status",
+      more: voiding
+        ? `It comes off the lists and totals. You can undo this by picking another status.${formFirst ? " Your other changes on this page will be saved first." : ""}`
+        : undefined,
+      yes: voiding ? `Void ${noun}` : `Set to ${labelOf(nextStatus)}`,
       holds: () =>
         stands.current.status === status.value && !stands.current.archived,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",
+        noun,
+        draft,
         fallback: "The status was not changed. Try again.",
         send: async (reason) => {
           if (formFirst) await saveForm().catch(notVoided);
@@ -464,19 +477,29 @@ export default function DocumentEditor({
       onYes: statusChanged,
       onNo: () => {
         const now = stands.current;
-        if (now.archived) setLost((said) => said + REASON_LOST);
-        else if (now.status === status.value) setPicked(null);
-        // The pick stays: they may still want it, now that they know.
-        else {
-          const already =
-            now.status === nextStatus
-              ? `The status is already ${labelOf(nextStatus)}.`
-              : "";
-          setNews({
-            text: `${already}${REASON_LOST}`.trim(),
-            about: now.status,
-          });
-        }
+        const drafted = isDrafted(draft.current);
+        const lostToo = drafted ? " Your reason was not saved." : "";
+        const clash = (text: string) =>
+          setNews({ text, about: now.status, clash: true });
+        if (now.archived) {
+          if (drafted) {
+            setLost(
+              `This ${noun} was archived while you were typing. Your reason was not saved, and the status you picked was not updated.`,
+            );
+          }
+        } else if (now.status === nextStatus) {
+          clash(`This was already set to ${labelOf(nextStatus)}.${lostToo}`);
+        } else if (now.status !== status.value) {
+          // The pick and the reason stay: they may still want this change, now
+          // that they know.
+          if (drafted) {
+            clash(
+              `This was set to ${labelOf(now.status)} while you were typing.${lostToo} To set it to ${labelOf(nextStatus)} instead, press Update status.`,
+            );
+          }
+          return;
+        } else setPicked(null);
+        draft.current = NO_DRAFT;
       },
     });
   };
@@ -625,6 +648,7 @@ export default function DocumentEditor({
                   value={nextStatus}
                   onChange={(value) => {
                     setNews(NO_NEWS);
+                    draft.current = NO_DRAFT;
                     // While another one is being saved, the old one is a pick too.
                     setPicked(
                       value === status.value && !busy
@@ -682,7 +706,7 @@ export default function DocumentEditor({
                 ) : null}
                 <p
                   className={
-                    statusClash
+                    clashText
                       ? "admin-clash"
                       : said
                         ? "admin-note"
@@ -690,9 +714,7 @@ export default function DocumentEditor({
                   }
                   role="status"
                 >
-                  {statusClash && !saidBySave
-                    ? `${statusClash} ${said}`.trim()
-                    : statusClash || said}
+                  {clashText || said}
                 </p>
               </div>
               <div className="admin-totals">

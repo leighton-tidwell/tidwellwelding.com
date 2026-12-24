@@ -942,14 +942,13 @@ function TakeOffReason({
         <ReasonInput
           id="take-off-reason"
           label="Reason"
-          example="needed at the shop"
           value={reason}
           onChange={(next) => {
             markEdited();
             setReason(next);
           }}
-          reveal={gate.attempt > 0}
-          readers={TIMESHEET_READERS}
+          attempt={gate.attempt}
+          hint={`For example: needed at the shop. ${TIMESHEET_READERS}`}
         />
       ) : null}
       <div className="admin-actions">

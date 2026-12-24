@@ -203,10 +203,23 @@ describe("a status that goes back says why", () => {
     });
   });
 
-  test("a reason nobody asked for is not kept", async () => {
-    await setQuote("sent", WHY);
-    const { rows } = await history({ kind: "quote", id: quote });
-    expect(rows[0]?.reason).toBeNull();
+  test("a reason sent with a status going forward is refused, and nothing changes", async () => {
+    const unasked = "takes no reason, so nothing was changed. Your reason was";
+    await expect(setQuote("sent", WHY)).rejects.toThrow(unasked);
+    await expect(
+      t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoice,
+        status: "sent",
+        reason: WHY,
+      }),
+    ).rejects.toThrow(unasked);
+    for (const record of [
+      { kind: "quote", id: quote },
+      { kind: "invoice", id: invoice },
+    ] as const) {
+      expect((await history(record)).rows).toEqual([]);
+    }
   });
 });
 
