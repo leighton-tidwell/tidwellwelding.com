@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => h.data,
+  useQuery: (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "history:list" ? undefined : h.data,
   useMutation: (fn: FunctionReference<"mutation">) => async () => {
     h.sent.push(getFunctionName(fn));
     return "c1";

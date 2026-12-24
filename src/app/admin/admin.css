@@ -245,6 +245,20 @@
   color: var(--adm-ink-3);
 }
 
+/* A browser fills an empty date box with mm/dd/yyyy, or with today's date.
+ * Safari greys that by itself, too dark in light mode and too faint in dark;
+ * only the fill colour overrides it. */
+.adm .admin-date--empty .tsws-control__input {
+  -webkit-text-fill-color: var(--adm-ink-3);
+}
+
+/* As tall as its button, so nothing below moves while a date is typed. */
+.adm .admin-date__under {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
 .adm .tsws-control__adorn {
   padding-left: var(--adm-space-4);
   font-family: var(--adm-mono);
@@ -1246,6 +1260,20 @@
   border-radius: var(--adm-radius-card);
 }
 
+/* The history under a record's two columns, as far off as they are apart.
+ * On a job, .adm-forms is a div inside a column, which has its own gap. */
+.adm-split + .admin-card,
+:where(fieldset).adm-forms + .admin-card {
+  margin-top: var(--adm-space-3);
+}
+
+@media (min-width: 640px) {
+  .adm-split + .admin-card,
+  :where(fieldset).adm-forms + .admin-card {
+    margin-top: var(--adm-space-5);
+  }
+}
+
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
@@ -1294,6 +1322,12 @@
 .admin-status-form {
   display: grid;
   gap: var(--adm-space-5);
+}
+
+/* Focused only to be read out: a ring around the group, clear of its boxes. */
+.adm .admin-status-form:focus-visible {
+  outline-offset: 8px;
+  box-shadow: none;
 }
 
 .admin-summary {
@@ -1450,7 +1484,8 @@
 
 /* Phone: small buttons get the 44px touch floor too. */
 @media (max-width: 899px) {
-  .adm .tsws-btn--sm {
+  .adm .tsws-btn--sm,
+  .adm .admin-date__under {
     min-height: var(--adm-target);
   }
 }
@@ -2313,6 +2348,12 @@
 
 .adm-history__change {
   color: var(--adm-ink);
+}
+
+/* What somebody typed can be one long word. */
+.adm-history__reason {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .adm-history__meta {

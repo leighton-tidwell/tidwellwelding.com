@@ -386,11 +386,12 @@ export function InvoiceEditor({
         hint: isBilled(invoice.status)
           ? "To take this off the lists, set the status to Void."
           : undefined,
-        set: (status) =>
+        set: (status, reason) =>
           setStatus({
             token,
             id,
             status: status as InvoiceStatus,
+            reason,
             was: invoice.status,
           }),
       }}
@@ -400,7 +401,8 @@ export function InvoiceEditor({
           token,
           id,
           ...patch,
-          ...(date === undefined ? {} : { dueAt: date }),
+          // Never null: its box can't be saved empty.
+          ...(date ? { dueAt: date } : {}),
           were: { ...were, dueAt: dateWas },
         })
       }

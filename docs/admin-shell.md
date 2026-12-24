@@ -31,8 +31,8 @@ The structure:
   a plain list under topic headings instead. All but Customers, Packing slips
   and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
-  gives its last day and an invoice its due date, then the job, because a phone
-  cuts off the end.
+  gives its last day ("No end date" without one) and an invoice its due date,
+  then the job, because a phone cuts off the end.
 - **Finding things in a list** (`filter-bar.tsx`, `list-filters.ts`). Every
   list is a `FilteredList`: heading, figures, a search, then filters on the left
   and sort and "Archived" on the right, and the rows that are left. `LISTS`
@@ -60,18 +60,21 @@ The structure:
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
-  Phone numbers are shown the way they print, with `formatPhone`.
+  Phone numbers are shown the way they print, with `formatPhone`. Every record
+  that can be archived ends with its History (`record-history.tsx`): archived,
+  restored, status and amount paid, newest first, with who, when and the reason.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip". The date boxes
-  say in their hint that the date prints. The totals follow what is typed. A
+  invoice"; an invoice has a due date and "Make packing slip". The hint
+  under the date box says what prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
-  list, and each step must not be saved. A line with anything
+  list, and each step must not be saved. A status going back, or to Void, asks
+  why before anything is saved, and Cancel puts the old one back. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
   the box says so when Save or Download is pressed, or at once for a saved line
@@ -143,8 +146,8 @@ The structure:
   and "Archive without saving" drops them. While they are still being sent it
   says that instead. Approving a week makes the same difference. The question
   goes away if somebody else archives the record first. Restoring keeps edits,
-  so it does not ask. A quote request has none to lose. Archiving a customer
-  does not ask and keeps them.
+  so it asks only why. A quote request has none to lose. Archiving a customer
+  asks only why too, and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen
@@ -176,6 +179,16 @@ The structure:
   stays until it is read, in general words if somebody else may read it. Only
   closing or reloading the tab uses the browser's, because a page can't draw
   that one.
+- **Asking why** (`useAskWhy` in `ask.tsx`, `reason-form.tsx`). Archiving,
+  restoring, voiding and moving a status back ask for a reason in the same kind
+  of question. Archiving picks from a list, with a note that only Other needs;
+  the rest is a line of text. The question stays until the server has taken the
+  answer, so a refusal shows beside the reason and nothing typed is lost. It
+  goes away when its screen is left, or when somebody else changes the status,
+  archives or restores the record first. The page then says what changed, and
+  that the reason was not saved. The status picked stays picked, unless it is
+  the one they set, and Update status asks again if it needs to. The rules
+  are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
@@ -217,8 +230,8 @@ The structure:
   contact, and ticking it is refused the same way (`customers.updateContact`).
   The note about boxes and lines is beside the Save button (`SaveNews`), above
   it in a form that Enter saves. The one about a status is under Update status,
-  and why a save failed is beside the button that was pressed. Update status to
-  Void saves what is typed first, as its own save, and says under itself why
+  and why a save failed is beside the button that was pressed. A void
+  saves what is typed first, as its own save, and says beside the reason why
   that failed. Download PDF saves first too, and does the same. The page scrolls
   to the reason, and back to it when a later note moves it (a note about a box
   or a line, or for Update status the note about the status), unless the person
@@ -254,20 +267,27 @@ The structure:
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
   function that stores the date; `date-field.tsx` itself only spots a
-  half-typed date, decides when a problem shows, and moves the focus. A
+  half-typed date (the form holds `HALF_TYPED` for it, so it is unsaved and
+  refused like any other bad date), decides when a problem shows, and moves the
+  focus. A
   date must be a real calendar day in a year from 2000 to 2100. On top of that: a permission override's expiry
   cannot be in the past, a quote cannot expire before its quote date, an
   invoice cannot be due before its invoice date, and a job cannot be due
   before it starts. A problem shows under the box, in place of its hint, once the box is left or its
-  Save or Download button is pressed, and the first box with a problem
-  takes the focus (`useDateGate`). A `<form>` that holds a date box is
-  `noValidate`, so the browser's own bubble does not run first. A
-  half-typed date counts as a problem, not as an empty box. On quotes, invoices,
+  Save or Download button is pressed, never while a date is being typed, and the
+  first box with a problem takes the focus (`useDateGate`). The message stays
+  until the date is right. A `<form>` that holds a date box is
+  `noValidate`, so the browser's own bubble does not run first. On quotes, invoices,
   jobs and packing slips a date is checked only when it changes, so a
   record saved before these rules can still be saved; the time clock and
   permission overrides check on every save. The one exception is a quote's
-  valid-until date, which the server checks on every save. An invoice's due date and
-  a quote's valid-until date cannot be left empty. The server accepts a hire
+  valid-until date, which the server checks on every save. An invoice's due date
+  cannot be left empty. A quote's valid-until date can, for a price with no last
+  day. Safari shows today's date in an empty date box, so that box says "No end
+  date" under it (`empty`), and "Remove end date" empties it, since a phone's
+  picker may have no way to (`remove`). The Status box offers Expired only on a
+  quote with no last day, once it is sent. Saving a date on an expired one makes
+  it Sent again, and the page says so unless that date has passed. The server accepts a hire
   date back to 1950; no form sends one yet.
 
 ## Pieces

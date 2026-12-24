@@ -15,6 +15,7 @@ import {
 } from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
+import { RecordHistory } from "./record-history";
 import RequestDetail from "./request-detail";
 import {
   type Back,
@@ -218,28 +219,31 @@ export function RequestInbox({
   if (request === undefined) return <LoadingState rows={4} />;
   if (request === null) return <RecordGone noun="request" back={back} />;
   return (
-    <RequestDetail
-      token={token}
-      id={id}
-      canArchive={canArchive}
-      request={request}
-      back={back}
-      actions={{
-        busy,
-        error,
-        nameConflict,
-        onCreateCustomer: canSaveCustomer
-          ? () => void saveCustomer()
-          : undefined,
-        onLinkExistingCustomer: () =>
-          void saveCustomer({ linkTo: nameConflict?.customerId }),
-        onCreateSeparateCustomer: () =>
-          void saveCustomer({ createAnyway: true }),
-        onCreateQuote: canMakeQuote ? () => void makeQuote() : undefined,
-        onOpenCustomer: (customerId) =>
-          onOpenCustomer(customerId as Id<"customers">),
-        onOpenQuote: (quoteId) => onOpenQuote(quoteId as Id<"shopQuotes">),
-      }}
-    />
+    <>
+      <RequestDetail
+        token={token}
+        id={id}
+        canArchive={canArchive}
+        request={request}
+        back={back}
+        actions={{
+          busy,
+          error,
+          nameConflict,
+          onCreateCustomer: canSaveCustomer
+            ? () => void saveCustomer()
+            : undefined,
+          onLinkExistingCustomer: () =>
+            void saveCustomer({ linkTo: nameConflict?.customerId }),
+          onCreateSeparateCustomer: () =>
+            void saveCustomer({ createAnyway: true }),
+          onCreateQuote: canMakeQuote ? () => void makeQuote() : undefined,
+          onOpenCustomer: (customerId) =>
+            onOpenCustomer(customerId as Id<"customers">),
+          onOpenQuote: (quoteId) => onOpenQuote(quoteId as Id<"shopQuotes">),
+        }}
+      />
+      <RecordHistory token={token} record={{ kind: "request", id }} />
+    </>
   );
 }

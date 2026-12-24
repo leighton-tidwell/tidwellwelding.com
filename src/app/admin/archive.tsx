@@ -11,16 +11,17 @@ import {
 } from "react";
 import { Button, ReadOnlyFields } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
+import type { Reason } from "../../../convex/lib/reason";
 import {
   focusUnderneath,
   isAsking,
   recheckQuestions,
   returnFocusTo,
+  useAskWhy,
 } from "./ask";
 import { cannotFocus, keepFocusInView } from "./focus";
 import { PageHeader, StatusMark } from "./shell";
 import { leaveSafely, useHasUnsaved } from "./unsaved-changes";
-import { useWork } from "./use-work";
 
 /** The records whose PDF cannot be made while they are archived. */
 const PRINTED = new Set(["quote", "invoice", "packing slip"]);
@@ -30,11 +31,14 @@ const PRINTED = new Set(["quote", "invoice", "packing slip"]);
 export const HIDDEN_EDITS =
   " What you typed is not saved, so it is not shown now. If this is opened for changes again while you stay on this page, it comes back.";
 
+/** For a question about why that went away because somebody else had changed what
+ * it was about. */
+export const REASON_LOST = " Any reason you typed was not saved.";
+
 /**
  * The header of one record: its status beside the title, and the button that
- * puts it away or brings it back. Nothing is deleted (convex/lib/archive.ts),
- * so it asks first only when typing would be lost: pressing the same button
- * again undoes the rest.
+ * puts it away or brings it back. Nothing is deleted (convex/lib/archive.ts).
+ * It asks why either way, and before that when typing would be lost.
  */
 export function RecordHeader({
   token,
@@ -43,7 +47,6 @@ export function RecordHeader({
   archived,
   canArchive,
   status,
-  answers,
   lost = "",
   onDiscard,
   ...header
@@ -55,9 +58,6 @@ export function RecordHeader({
   archived: boolean;
   canArchive: boolean;
   status?: ReactNode;
-  /** A new value drops what the last press said: a new status can be the answer
-   * to why the record could not be archived. */
-  answers?: string;
   /** What else came to nothing when somebody else archived it. */
   lost?: string;
   /** Drops what was typed and not saved, once the record is archived. Left out
@@ -65,42 +65,60 @@ export function RecordHeader({
   onDiscard?: () => void;
 } & Omit<ComponentProps<typeof PageHeader>, "aside">) {
   const set = useMutation(api.archive.set);
-  const { busy, error, setError, run } = useWork();
+  const askWhy = useAskWhy();
+  const [sending, setSending] = useState(false);
   // Not while this button archives it: that drops them.
-  const hidesEdits = useHasUnsaved() && !busy;
+  const hidesEdits = useHasUnsaved() && !sending;
 
   /** Brought back while on screen, by anyone, so it says so where it said
    * "archived". */
   const [restored, setRestored] = useState(false);
-  const [last, setLast] = useState({ archived, answers });
-  if (last.archived !== archived || last.answers !== answers) {
-    setLast({ archived, answers });
-    setError("");
-    if (last.archived !== archived) setRestored(last.archived);
+  const [was, setWas] = useState(archived);
+  if (was !== archived) {
+    setWas(archived);
+    setRestored(was);
   }
 
-  // A question about archiving it has no point once somebody else has.
+  const [reasonLost, setReasonLost] = useState(false);
+  // A question about archiving it, or restoring it, has no point once somebody
+  // else has.
   const archivedNow = useRef(archived);
   useEffect(() => {
     archivedNow.current = archived;
     recheckQuestions();
   }, [archived]);
 
-  const press = async () => {
+  const send = async (reason: Reason) => {
     setRestored(false);
-    await run(
-      async () => {
-        await set({ token, record, archived: !archived });
-        if (!archived) onDiscard?.();
+    setSending(true);
+    try {
+      await set({ token, record, archived: !archived, reason });
+      if (!archived) onDiscard?.();
+    } finally {
+      setSending(false);
+    }
+  };
+  const press = () => {
+    setReasonLost(false);
+    askWhy({
+      text: `Why are you ${archived ? "restoring" : "archiving"} this ${noun}?`,
+      yes: archived ? "Restore" : "Archive",
+      holds: () => archivedNow.current === archived,
+      why: {
+        ...(archived
+          ? { kind: "words", example: "archived the wrong one" }
+          : { kind: "pick" }),
+        fallback: `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
+        send,
       },
-      `The ${noun} was not ${archived ? "restored" : "archived"}. Try again.`,
-    );
+      onNo: () => setReasonLost(archivedNow.current !== archived),
+    });
   };
   // Restoring keeps what was typed, so only archiving asks about it.
   const pressSafely = () =>
     archived
-      ? void press()
-      : leaveSafely(() => void press(), {
+      ? press()
+      : leaveSafely(press, {
           stillLeaving: () => !archivedNow.current,
           words: {
             none: {
@@ -138,7 +156,6 @@ export function RecordHeader({
                   key={archived ? "restore" : "archive"}
                   variant="secondary"
                   size="sm"
-                  ariaBusy={busy}
                   onClick={pressSafely}
                 >
                   {archived ? "Restore" : "Archive"}
@@ -148,16 +165,11 @@ export function RecordHeader({
           ) : null
         }
       />
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
-      ) : null}
       <ClosedNotice closed={archived}>
         {archived
-          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${busy ? "" : lost}`
+          ? `This ${noun} is archived. It is off the lists and totals. ${wayBack}${hidesEdits ? HIDDEN_EDITS : ""}${sending ? "" : lost}${reasonLost ? REASON_LOST : ""}`
           : restored
-            ? `This ${noun} is restored.`
+            ? `This ${noun} is restored.${reasonLost ? REASON_LOST : ""}`
             : null}
       </ClosedNotice>
     </>

@@ -243,6 +243,7 @@ await mutation("customers:update", {
   token,
   id: customerId.noInvoices,
   status: "archived",
+  reason: { kind: "duplicate", note: "Same person as another customer" },
 });
 
 // The employee's shipped job: its invoice and slip hang off it, so their job
@@ -283,11 +284,28 @@ await inBatches(invoicesOldestFirst, async (inv) => {
     (inv.status === "paid"
       ? (await query("invoices:get", { token, id })).totals.totalCents
       : 0);
+  if (inv.lowered) {
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents: inv.lowered.fromCents,
+    });
+  }
   if (paymentsCents) {
-    await mutation("invoices:update", { token, id, paymentsCents });
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents,
+      reason: inv.lowered?.reason,
+    });
   }
   if (inv.status !== "draft") {
-    await mutation("invoices:setStatus", { token, id, status: inv.status });
+    await mutation("invoices:setStatus", {
+      token,
+      id,
+      status: inv.status,
+      reason: inv.reason,
+    });
   }
   if (inv.key) invoiceId[inv.key] = id;
 });
@@ -364,17 +382,18 @@ await inBatches(JOBS, async (job) => {
       token,
       id: quoteId,
       issuedAt,
-      validUntil: issuedAt + 7 * DAY,
+      validUntil: quote.noEndDate ? null : issuedAt + 7 * DAY,
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
     });
     if (quote.status !== "draft") {
-      await mutation("shopQuotes:setStatus", {
-        token,
-        id: quoteId,
-        status: quote.status,
-      });
+      // Only a sent quote can be marked expired.
+      const steps =
+        quote.status === "expired" ? ["sent", "expired"] : [quote.status];
+      for (const status of steps) {
+        await mutation("shopQuotes:setStatus", { token, id: quoteId, status });
+      }
       // Accepting a quote moves the job to Won; put back the status it is here
       // to show.
       await mutation("jobs:update", { token, id, status: job.status });
@@ -399,8 +418,14 @@ await mutation("jobs:assign", {
 });
 
 // Work entered twice by mistake, so every list has an archived record in it.
-const archive = (kind, id) =>
-  mutation("archive:set", { token, record: { kind, id }, archived: true });
+const TWICE = { kind: "mistake", note: "Entered twice" };
+const archive = (kind, id, reason = TWICE) =>
+  mutation("archive:set", {
+    token,
+    record: { kind, id },
+    archived: true,
+    reason,
+  });
 const mistake = await mutation("jobs:create", {
   token,
   customerId: customerId.lakeside,
@@ -420,7 +445,7 @@ await archive(
 );
 await archive("job", mistake);
 const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
-await archive("request", spam);
+await archive("request", spam, { kind: "other", note: "Spam" });
 
 // --- Time clock: every state the time screens show (see seed-data.mjs). ---
 const signIn = async (email) =>

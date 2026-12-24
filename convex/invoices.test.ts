@@ -280,7 +280,13 @@ describe("invoices", () => {
       for: { customerId },
     });
     const set = (status: "sent" | "void", was: "draft" | "sent") =>
-      t.mutation(api.invoices.setStatus, { token, id, status, was });
+      t.mutation(api.invoices.setStatus, {
+        token,
+        id,
+        status,
+        was,
+        reason: status === "void" ? "Billed the wrong job" : undefined,
+      });
     const stored = async () =>
       (await t.query(api.invoices.get, { token, id }))?.status;
     await set("sent", "draft");
@@ -331,7 +337,12 @@ describe("invoices", () => {
     await expect(save([line, line])).rejects.toThrow(
       "This invoice is paid, so its total can't change.",
     );
-    await t.mutation(api.invoices.setStatus, { token, id, status: "sent" });
+    await t.mutation(api.invoices.setStatus, {
+      token,
+      id,
+      status: "sent",
+      reason: "The check bounced",
+    });
     await save([line, line]);
     expect(await money()).toMatchObject({ totals: { balanceCents: 20000 } });
   });

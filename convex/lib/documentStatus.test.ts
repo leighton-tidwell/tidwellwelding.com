@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  canMarkExpired,
   daysLate,
   defaultValidUntil,
   invoiceStanding,
+  QUOTE_STATUSES,
   quoteStanding,
+  statusNeedsReason,
 } from "./documentStatus";
 
 /** A moment in Granbury. Winter, so six hours behind UTC. */
@@ -25,6 +28,20 @@ describe("where a quote stands", () => {
         status,
       );
     }
+  });
+
+  test("a sent quote with no date never expires by itself, only by hand", () => {
+    const year = central(28, 12) + 365 * 24 * 60 * 60 * 1000;
+    expect(quoteStanding({ status: "sent" }, year)).toBe("sent");
+    expect(quoteStanding({ status: "expired" }, central(1, 12))).toBe(
+      "expired",
+    );
+  });
+
+  test("only a sent quote with no date can be marked expired", () => {
+    const can = QUOTE_STATUSES.filter((status) => canMarkExpired({ status }));
+    expect(can).toEqual(["sent", "expired"]);
+    expect(canMarkExpired({ status: "sent", validUntil })).toBe(false);
   });
 
   test("a week by default, counted in shop days across a clock change", () => {
@@ -57,5 +74,41 @@ describe("where an invoice stands", () => {
       ).toBe(status);
     }
     expect(invoiceStanding({ status: "sent" }, central(20, 12))).toBe("sent");
+  });
+});
+
+describe("which status changes have to say why", () => {
+  test("the usual way forward does not, skipping a step or not", () => {
+    for (const [from, to] of [
+      ["draft", "sent"],
+      ["draft", "accepted"],
+      ["sent", "accepted"],
+      ["sent", "declined"],
+      ["sent", "expired"],
+      ["sent", "paid"],
+      ["sent", "sent"],
+    ] as const) {
+      expect(statusNeedsReason(from, to), `${from} to ${to}`).toBe(false);
+    }
+  });
+
+  test("going back, changing the answer, and anything about void do", () => {
+    for (const [from, to] of [
+      ["sent", "draft"],
+      ["accepted", "sent"],
+      ["accepted", "declined"],
+      ["declined", "accepted"],
+      ["expired", "draft"],
+      ["expired", "sent"],
+      ["expired", "accepted"],
+      ["expired", "declined"],
+      ["paid", "sent"],
+      ["draft", "void"],
+      ["paid", "void"],
+      ["void", "draft"],
+      ["void", "paid"],
+    ] as const) {
+      expect(statusNeedsReason(from, to), `${from} to ${to}`).toBe(true);
+    }
   });
 });

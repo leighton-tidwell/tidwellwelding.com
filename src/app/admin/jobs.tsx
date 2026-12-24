@@ -45,7 +45,7 @@ import {
   PersonFields,
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
-import { formatDay } from "./figures";
+import { formatDay, formatValidUntil } from "./figures";
 import {
   ArchivedOn,
   FilteredList,
@@ -56,6 +56,8 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
+import { RecordHistory } from "./record-history";
 import {
   type Back,
   Email,
@@ -67,7 +69,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { JobHours, ReasonInput, reasonProblem } from "./time-clock";
+import { JobHours } from "./time-clock";
 import { leaveSafely, sameForm, useUnsavedChanges } from "./unsaved-changes";
 import { SAVED_BEFORE, useBoxes, wereIn } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
@@ -627,6 +629,11 @@ export function JobDetail({
               <ContactChanges rows={page.contactHistory} />
             </section>
           ) : null}
+
+          <RecordHistory
+            token={token}
+            record={{ kind: "job", id: page.job._id }}
+          />
         </div>
       </div>
     </>
@@ -930,6 +937,7 @@ function TakeOffReason({
             setReason(next);
           }}
           reveal={gate.attempt > 0}
+          readers={TIMESHEET_READERS}
         />
       ) : null}
       <div className="admin-actions">
@@ -1053,7 +1061,7 @@ function QuotesSection({
               <span className="admin-row__id">{quote.number}</span>
               <span className="admin-row__main">
                 <span className="admin-row__meta">
-                  Valid until {formatDay(quote.validUntil)}
+                  {formatValidUntil(quote.validUntil)}
                 </span>
               </span>
               <span className="admin-row__amount">

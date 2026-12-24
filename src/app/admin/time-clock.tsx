@@ -24,7 +24,7 @@ import {
 import { isPayRate } from "../../../convex/lib/payRate";
 import type { Permission } from "../../../convex/lib/permissions";
 import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
-import { MAX_REASON_CHARS, saysWhy } from "../../../convex/lib/reason";
+import { saysWhy } from "../../../convex/lib/reason";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
@@ -39,6 +39,7 @@ import { formatClock, formatDay, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
+import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
 import {
   currentSession,
@@ -1259,45 +1260,6 @@ function FormHeading({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-export const reasonProblem = (reason: string) =>
-  saysWhy(reason)
-    ? null
-    : reason.trim()
-      ? "That is too short to explain it. Say why in a few words."
-      : "Enter a reason.";
-
-/** The box every change to someone's time has to fill in. */
-export function ReasonInput({
-  id,
-  label,
-  example,
-  value,
-  onChange,
-  reveal,
-}: {
-  id: string;
-  label: string;
-  /** What a good reason looks like here. */
-  example: string;
-  value: string;
-  onChange: (value: string) => void;
-  /** True once the person tried to go on without one. */
-  reveal: boolean;
-}) {
-  return (
-    <Input
-      id={id}
-      label={label}
-      value={value}
-      onChange={onChange}
-      required
-      maxLength={MAX_REASON_CHARS}
-      hint={`Required. Say why, like: ${example}. Saved with your name and the time.`}
-      error={reveal ? (reasonProblem(value) ?? undefined) : undefined}
-    />
-  );
-}
-
 /** HR's form for a shift nobody clocked out of: when it really ended, and why. */
 function CloseShift({
   token,
@@ -1387,6 +1349,7 @@ function CloseShift({
           setReason(next);
         }}
         reveal={gate.attempt > 0}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy}>
@@ -1687,6 +1650,7 @@ function CorrectTime({
         value={reason}
         onChange={changed(setReason)}
         reveal={gate.attempt > 0}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button size="sm" type="submit" ariaBusy={busy || loading}>
@@ -1774,6 +1738,7 @@ function ReopenWeek({
           setReason(next);
         }}
         reveal={tried}
+        readers={TIMESHEET_READERS}
       />
       <div className="admin-actions">
         <Button type="submit" variant="secondary" ariaBusy={busy}>

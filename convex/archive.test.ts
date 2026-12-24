@@ -31,11 +31,17 @@ beforeEach(async () => {
   });
 });
 
+const WHY = "Billed the wrong job";
 type Ref = FunctionArgs<typeof api.archive.set>["record"];
 const archive = (record: Ref) =>
-  t.mutation(api.archive.set, { token, record, archived: true });
+  t.mutation(api.archive.set, {
+    token,
+    record,
+    archived: true,
+    reason: { kind: "mistake" },
+  });
 const restore = (record: Ref) =>
-  t.mutation(api.archive.set, { token, record, archived: false });
+  t.mutation(api.archive.set, { token, record, archived: false, reason: WHY });
 
 /** A priced quote, invoice and packing slip on the job. */
 async function paperwork() {
@@ -120,6 +126,7 @@ describe("archiving", () => {
       token,
       id: invoice,
       status: "void",
+      reason: WHY,
     });
     expect((await jobPage()).invoices).toBe(0);
     expect((await customerPage()).invoices).toBe(0);
@@ -271,7 +278,12 @@ describe("archiving money records", () => {
     "a %s invoice is voided instead",
     async (status) => {
       const { invoice } = await paperwork();
-      await t.mutation(api.invoices.setStatus, { token, id: invoice, status });
+      await t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoice,
+        status,
+        reason: WHY,
+      });
       await expect(archive({ kind: "invoice", id: invoice })).rejects.toThrow(
         "Set its status to Void instead",
       );
@@ -304,6 +316,7 @@ describe("archiving money records", () => {
       token,
       id: second,
       status: "void",
+      reason: WHY,
     });
     await restore({ kind: "invoice", id: invoice });
     await expect(
@@ -311,6 +324,7 @@ describe("archiving money records", () => {
         token,
         id: second,
         status: "draft",
+        reason: WHY,
       }),
     ).rejects.toThrow("already bills the same quote");
   });
@@ -336,7 +350,7 @@ describe("archiving money records", () => {
 
 describe("one job of work is billed once", () => {
   const setStatus = (id: Id<"invoices">, status: "draft" | "void") =>
-    t.mutation(api.invoices.setStatus, { token, id, status });
+    t.mutation(api.invoices.setStatus, { token, id, status, reason: WHY });
 
   test("two invoices for the same packing slip are never both live", async () => {
     const slip = await t.mutation(api.packingSlips.create, {
@@ -496,6 +510,7 @@ test("a void invoice can't be changed or shipped until it is a draft again", asy
     token,
     id: invoice,
     status: "void",
+    reason: WHY,
   });
   const edit = () =>
     t.mutation(api.invoices.update, { token, id: invoice, customerPo: "PO 9" });
@@ -510,12 +525,13 @@ test("a void invoice can't be changed or shipped until it is a draft again", asy
     token,
     id: invoice,
     status: "draft",
+    reason: WHY,
   });
   await edit();
 });
 
-test("archiving, restoring and an invoice's status are on the audit log", async () => {
-  const { slip, invoice } = await paperwork();
+test("archiving, restoring and a document's status are on the audit log", async () => {
+  const { quote, slip, invoice } = await paperwork();
   await archive({ kind: "slip", id: slip });
   await restore({ kind: "slip", id: slip });
   await t.mutation(api.invoices.setStatus, {
@@ -527,6 +543,8 @@ test("archiving, restoring and an invoice's status are on the audit log", async 
   expect(
     rows.filter((r) => r.recordId).map((r) => [r.action, r.recordId]),
   ).toEqual([
+    // Billing it accepted it.
+    ["quote.status", quote],
     ["slip.archive", slip],
     ["slip.restore", slip],
     ["invoice.status", invoice],
@@ -553,6 +571,7 @@ test("an archived customer gets no new job, invoice or packing slip", async () =
     token,
     id: customerId,
     status: "archived",
+    reason: { kind: "duplicate" },
   });
   for (const made of [
     () => t.mutation(api.jobs.create, { token, customerId, title: "Gate" }),

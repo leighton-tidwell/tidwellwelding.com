@@ -410,6 +410,13 @@ describe("adding", () => {
     await user.selectOptions(screen.getByLabelText(/^Topic/), "Other");
     await user.upload(screen.getByLabelText(/^Video file/), mp4());
   };
+  /** jsdom loads no video, and a save waits 5 seconds for one's length. */
+  const videoFails = () =>
+    vi
+      .spyOn(HTMLMediaElement.prototype, "src", "set")
+      .mockImplementation(function (this: HTMLMediaElement) {
+        this.onerror?.("");
+      });
   const start = async () => {
     const user = userEvent.setup({ applyAccept: false });
     const onSaved = vi.fn();
@@ -428,7 +435,8 @@ describe("adding", () => {
   });
 
   test("a wrong file is refused, and the form is not sent without it", async () => {
-    const { user, add } = await start();
+    videoFails();
+    const { user, onSaved, add } = await start();
     await fillVideo(user);
     const captions = screen.getByLabelText(/^Captions file/);
     await user.upload(captions, new File(["x"], "a.txt"));
@@ -447,6 +455,8 @@ describe("adding", () => {
     expect(captions).toHaveAccessibleDescription(/^Add captions if/);
     await user.type(screen.getByLabelText(/^Name/), "{Enter}");
     await vi.waitFor(() => expect(uploads.sent).toEqual(["video"]));
+    // Its save would else end in a later test.
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   });
 
   test("a file called .vtt that holds no captions is refused", async () => {
@@ -529,6 +539,7 @@ describe("adding", () => {
   });
 
   test("the end of an upload is said while the rest is saved", async () => {
+    videoFails();
     const { user, add } = await start();
     await fillVideo(user);
     h.hold = true;
@@ -537,6 +548,8 @@ describe("adding", () => {
       "role",
       "status",
     );
+    // Its save would else begin in a later test.
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
   });
 
   test("a cover still being read when the form is sent goes with it", async () => {
@@ -552,12 +565,7 @@ describe("adding", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
       done(new Blob(["jpg"])),
     );
-    // jsdom loads no video, so its length is never known.
-    vi.spyOn(HTMLMediaElement.prototype, "src", "set").mockImplementation(
-      function (this: HTMLMediaElement) {
-        this.onerror?.("");
-      },
-    );
+    videoFails();
     const { user, onSaved, add } = await start();
     await fillVideo(user);
     await user.upload(
@@ -585,11 +593,7 @@ describe("adding", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
       done(new Blob(["jpg"])),
     );
-    vi.spyOn(HTMLMediaElement.prototype, "src", "set").mockImplementation(
-      function (this: HTMLMediaElement) {
-        this.onerror?.("");
-      },
-    );
+    videoFails();
     return reads;
   };
   const png = (name: string) => new File(["x"], name, { type: "image/png" });

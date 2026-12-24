@@ -3,6 +3,8 @@ import { type MutationCtx, mutation } from "./_generated/server";
 import { requireAccess, requireWidest } from "./lib/access";
 import {
   type ArchivableId,
+  type ArchivableRef,
+  archivableValidator,
   assertNotBilledTwice,
   isArchived,
   liveInvoiceOf,
@@ -11,20 +13,17 @@ import {
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
 import { ARCHIVE_NEEDS, JOB_READ } from "./lib/permissions";
+import {
+  reasonValidator,
+  refuseUnusedReason,
+  requireArchiveReason,
+  requireReason,
+} from "./lib/reason";
 
 /** Archive a record or restore it. What archiving means is in
  * convex/lib/archive.ts. */
 
-const recordValidator = v.union(
-  v.object({ kind: v.literal("request"), id: v.id("quoteRequests") }),
-  v.object({ kind: v.literal("job"), id: v.id("jobs") }),
-  v.object({ kind: v.literal("quote"), id: v.id("shopQuotes") }),
-  v.object({ kind: v.literal("invoice"), id: v.id("invoices") }),
-  v.object({ kind: v.literal("slip"), id: v.id("packingSlips") }),
-);
-type RecordRef = typeof recordValidator.type;
-
-async function assertMayArchive(ctx: MutationCtx, record: RecordRef) {
+async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
   if (record.kind === "job") {
     const entries = await ctx.db
       .query("timeEntries")
@@ -54,7 +53,7 @@ async function assertMayArchive(ctx: MutationCtx, record: RecordRef) {
   }
 }
 
-async function assertMayRestore(ctx: MutationCtx, record: RecordRef) {
+async function assertMayRestore(ctx: MutationCtx, record: ArchivableRef) {
   if (record.kind === "quote") {
     const quote = await ctx.db.get(record.id);
     const other = quote?.requestId
@@ -75,9 +74,15 @@ async function assertMayRestore(ctx: MutationCtx, record: RecordRef) {
 }
 
 export const set = mutation({
-  args: { token: v.string(), record: recordValidator, archived: v.boolean() },
+  args: {
+    token: v.string(),
+    record: archivableValidator,
+    archived: v.boolean(),
+    /** Tabs from before it was asked for don't send it, and are refused. */
+    reason: v.optional(reasonValidator),
+  },
   returns: v.null(),
-  handler: async (ctx, { token, record, archived }) => {
+  handler: async (ctx, { token, record, archived, reason }) => {
     const { user } = await requireAccess(
       ctx,
       token,
@@ -97,9 +102,15 @@ export const set = mutation({
     if (record.kind !== "request" && "jobId" in existing) {
       await requireJobScope(ctx, token, existing.jobId);
     }
-    if (isArchived(existing) === archived) return null;
+    if (isArchived(existing) === archived) {
+      refuseUnusedReason(reason);
+      return null;
+    }
     if (archived) await assertMayArchive(ctx, record);
     else await assertMayRestore(ctx, record);
+    const why = archived
+      ? requireArchiveReason(reason)
+      : requireReason(reason, "you are restoring it");
     const archivedAt = archived ? Date.now() : undefined;
     await ctx.db.patch(id, {
       archivedAt,
@@ -111,6 +122,7 @@ export const set = mutation({
       recordId: id,
       before: { archivedAt: existing.archivedAt },
       after: { archivedAt },
+      reason: why,
     });
     return null;
   },

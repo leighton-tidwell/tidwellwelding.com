@@ -42,6 +42,7 @@ vi.mock("convex/react", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   h.answer = async () => {};
   h.sent = [];
 });
@@ -101,6 +102,182 @@ test("a quote's line in the list gives its last day first, then the job", () => 
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-Q-1")).toMatch(/Valid until Jan 8, 2027.*Gate/);
   expect(line("TSWS-Q-2")).not.toMatch(/null|No job/);
+});
+
+test("a quote with no last day says so, and one marked expired is under Expired", () => {
+  const undated = { ...DOC, validUntil: undefined };
+  h.data = {
+    "shopQuotes:list": [
+      { ...undated, _id: "q1", number: "TSWS-Q-1", status: "sent" },
+      { ...undated, _id: "q2", number: "TSWS-Q-2", status: "expired" },
+    ],
+  };
+  const list = (status: string) => (
+    <QuoteList
+      token="t"
+      filters={{ status: [status] }}
+      onFilters={nothing}
+      config={configOf("quotes")}
+      onOpen={nothing}
+    />
+  );
+  const { rerender } = render(list("sent"));
+  expect(screen.getByRole("link", { name: /TSWS-Q-1/ })).toHaveTextContent(
+    "No end date",
+  );
+  expect(screen.queryByRole("link", { name: /TSWS-Q-2/ })).toBeNull();
+  rerender(list("expired"));
+  expect(screen.getByRole("link", { name: /TSWS-Q-2/ })).toHaveTextContent(
+    "expired",
+  );
+  expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+});
+
+const quote = (over: object) => {
+  h.data = { "shopQuotes:get": { ...DOC, ...over } };
+  return (
+    <QuoteEditor
+      token="t"
+      id={"d1" as Id<"shopQuotes">}
+      canArchive
+      back={BACK}
+      onOpenInvoice={nothing}
+      onOpenRequest={nothing}
+    />
+  );
+};
+
+test("a quote's last day can be cleared", async () => {
+  render(quote({}));
+  const box = screen.getByLabelText("Valid until");
+  fireEvent.change(box, { target: { value: "" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  expect(h.sent).toEqual([
+    [
+      "shopQuotes:update",
+      {
+        token: "t",
+        id: "d1",
+        validUntil: null,
+        were: { validUntil: DAY },
+        was: "draft",
+      },
+    ],
+  ]);
+});
+
+test("the Status box offers Expired only on a sent quote with no last day", () => {
+  const offered = (over: object) => {
+    cleanup();
+    render(quote(over));
+    const status = within(screen.getByLabelText("Status"));
+    return status.queryByRole("option", { name: "Expired" }) !== null;
+  };
+  const undated = { validUntil: undefined };
+  expect(offered({ ...undated, status: "sent" })).toBe(true);
+  expect(offered({ ...undated, status: "expired" })).toBe(true);
+  expect(screen.getByLabelText("Status")).toHaveValue("expired");
+  expect(offered({ ...undated, status: "draft" })).toBe(false);
+  expect(offered({ ...undated, status: "accepted" })).toBe(false);
+  // Long past its last day, so it reads as expired already.
+  const past = { issuedAt: 0, validUntil: DAY - 400 * 24 * 60 * 60 * 1000 };
+  expect(offered({ ...past, status: "sent" })).toBe(false);
+});
+
+test("Expired that was only picked goes, and says so, once the quote has a last day", () => {
+  const sent = { status: "sent", validUntil: undefined };
+  const { rerender } = render(quote(sent));
+  const status = screen.getByLabelText("Status");
+  fireEvent.change(status, { target: { value: "expired" } });
+  expect(hasUnsaved()).toBe(true);
+  vi.useFakeTimers();
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  rerender(quote({ ...sent, validUntil: DAY }));
+  expect(status).toHaveValue("sent");
+  expect(hasUnsaved()).toBe(false);
+  expect(
+    screen
+      .getByText(
+        "Expired was not saved. Only a sent quote with no Valid until date can be set to Expired.",
+      )
+      .closest("[role=status]"),
+  ).not.toBeNull();
+  // Somebody else saved that day, so the page stays where this person is.
+  vi.runAllTimers();
+  expect(scrolled).not.toHaveBeenCalled();
+  scrolled.mockRestore();
+});
+
+test("a half-typed last day is unsaved, and Save says how to finish or clear it", () => {
+  render(quote({ status: "sent", validUntil: undefined }));
+  const box = screen.getByLabelText("Valid until");
+  Object.defineProperty(box, "validity", { value: { badInput: true } });
+  fireEvent.keyUp(box);
+  expect(hasUnsaved()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(
+    screen.getByText(
+      "Enter a full date, like 03/14/2027, or clear it for no end date.",
+    ),
+  ).toBeInTheDocument();
+  expect(h.sent).toEqual([]);
+});
+
+test("only a date that makes an expired quote Sent again says so, once and in view", async () => {
+  const undated = { status: "expired", validUntil: undefined };
+  const { rerender } = render(quote(undated));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  fireEvent.change(screen.getByLabelText("Valid until"), {
+    target: { value: "2099-01-08" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  rerender(quote({ status: "sent", validUntil: Date.UTC(2099, 0, 8, 18) }));
+  // Fails on two of them as well.
+  const said = screen.getByText("Saved. This quote is Sent again.");
+  expect(said.closest("[role=status]")).not.toBeNull();
+  await waitFor(() =>
+    expect(scrolled.mock.contexts.at(-1)).toContainElement(said),
+  );
+  // The other announcement of a save keeps quiet.
+  expect(screen.queryByText("All changes are saved")).toBeNull();
+  scrolled.mockRestore();
+
+  // With a date that has passed, the quote still reads as Expired.
+  cleanup();
+  const past = { issuedAt: 0, validUntil: undefined };
+  const late = render(quote({ ...past, status: "expired" }));
+  fireEvent.change(screen.getByLabelText("Valid until"), {
+    target: { value: "2020-01-08" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  });
+  late.rerender(
+    quote({ ...past, status: "sent", validUntil: Date.UTC(2020, 0, 8, 18) }),
+  );
+  expect(screen.queryByText(/Sent again/)).toBeNull();
+  expect(screen.getByText("All changes are saved")).toBeInTheDocument();
+});
+
+test("only a sent quote with a last day says how to mark it Expired by hand", () => {
+  const hinted = (over: object) => {
+    cleanup();
+    render(quote(over));
+    return screen.queryByText(/^To mark it Expired by hand/) !== null;
+  };
+  expect(hinted({ status: "sent" })).toBe(true);
+  expect(hinted({ status: "sent", validUntil: undefined })).toBe(false);
+  expect(hinted({ status: "accepted" })).toBe(false);
+});
+
+test("an archived quote with no last day says so", () => {
+  render(quote({ validUntil: undefined, archivedAt: DAY }));
+  // Under the title, and in the details.
+  expect(screen.getAllByText("No end date")).toHaveLength(2);
 });
 
 test("an invoice's line in the list says which job it is for, or that it has none", () => {
@@ -933,8 +1110,10 @@ test("archiving a customer yourself keeps the focus on the button", async () => 
   const { rerender } = render(customerPage({}));
   const button = screen.getByRole("button", { name: "Archive" });
   button.focus();
+  render(<Questions />);
   const end = holdSaves();
   fireEvent.click(button);
+  await sendReason("Archive", "duplicate");
   // The new status and the end of the save can come in one draw.
   await end();
   rerender(customerPage({ status: "archived" }));
@@ -1170,10 +1349,15 @@ test("an invoice says when somebody else saves the box being typed in", async ()
 
 test("a customer archived here says so by the button too, until the next change", async () => {
   const { rerender } = render(customerPage({}));
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    rerender(customerPage({ status: "archived" }));
-  });
+  render(<Questions />);
+  const end = holdSaves();
+  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+  await sendReason("Archive", "duplicate");
+  rerender(customerPage({ status: "archived" }));
+  // The new status is here first, and the prompt still waits for its answer.
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await end();
+  expect(screen.queryByRole("dialog")).toBeNull();
   const form = screen
     .getByRole("button", { name: "Restore" })
     .closest("form") as HTMLElement;
@@ -1341,10 +1525,14 @@ test("a status somebody else sets after one was picked is said, and a second pre
   expect(
     screen.getByText(/^The status is now Sent\. Update status puts yours/),
   ).toBeVisible();
+  render(<Questions />);
   fireEvent.click(screen.getByRole("button", { name: "Update status" }));
-  await waitFor(() =>
-    expect(h.sent.at(-1)?.[1]).toMatchObject({ status: "void", was: "sent" }),
-  );
+  await sendReason("Void invoice", "Billed the wrong job");
+  expect(h.sent.at(-1)?.[1]).toMatchObject({
+    status: "void",
+    was: "sent",
+    reason: "Billed the wrong job",
+  });
 });
 
 test("a contact somebody else deactivates loses the tick, and its form can close", async () => {
@@ -1385,7 +1573,212 @@ const pickStatus = (value: string) => {
   });
 };
 
-test("why a status or the save before it was refused is said by its own button", async () => {
+/** Answers the question about why. */
+const sendReason = (yes: string, reason: string) => {
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText(/^Reason/), {
+    target: { value: reason },
+  });
+  return act(async () => {
+    fireEvent.click(dialog.getByRole("button", { name: yes }));
+  });
+};
+
+test("a status going back asks why before anything is sent, and Cancel puts it back", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  expect(screen.getByRole("dialog")).toHaveAccessibleName(
+    "Why is this invoice going from Sent to Draft?",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(h.sent).toEqual([]);
+  expect(screen.getByLabelText("Status")).toHaveValue("sent");
+
+  await pickStatus("draft");
+  await sendReason("Update status", "Wrong total");
+  expect(h.sent).toEqual([
+    [
+      "invoices:setStatus",
+      expect.objectContaining({
+        status: "draft",
+        was: "sent",
+        reason: "Wrong total",
+      }),
+    ],
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rerender(invoice({}));
+  expect(screen.getByText("Status is now Draft.")).toHaveRole("status");
+});
+
+test("a quote is marked expired unasked, and taken back only with a reason", async () => {
+  const undated = { validUntil: undefined };
+  const { rerender } = render(quote({ ...undated, status: "sent" }));
+  render(<Questions />);
+  await pickStatus("expired");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const change = (over: object) => [
+    "shopQuotes:setStatus",
+    expect.objectContaining(over),
+  ];
+  expect(h.sent).toEqual([change({ status: "expired", was: "sent" })]);
+
+  rerender(quote({ ...undated, status: "expired" }));
+  for (const [to, label] of [
+    ["draft", "Draft"],
+    ["accepted", "Accepted"],
+    ["declined", "Declined"],
+    ["sent", "Sent"],
+  ] as const) {
+    await pickStatus(to);
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      `Why is this quote going from Expired to ${label}?`,
+    );
+    if (to !== "sent") {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    }
+  }
+  await sendReason("Update status", "They called back");
+  expect(h.sent.slice(1)).toEqual([
+    change({ status: "sent", was: "expired", reason: "They called back" }),
+  ]);
+});
+
+test.each([
+  {
+    now: "set to the one picked",
+    from: "sent",
+    to: "draft",
+    next: "draft",
+    said: "The status is already Draft. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "voided by somebody else",
+    from: "sent",
+    to: "void",
+    next: "void",
+    said: "The status is already Void. Any reason you typed was not saved.",
+    left: "void",
+  },
+  {
+    now: "set to another one",
+    from: "sent",
+    to: "draft",
+    next: "paid",
+    said: "The status is now Paid. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "voided when another was picked",
+    from: "sent",
+    to: "draft",
+    next: "void",
+    said: "The status is now Void. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "draft",
+  },
+  {
+    now: "set to one that needs no reason",
+    from: "paid",
+    to: "sent",
+    next: "draft",
+    said: "The status is now Draft. Update status puts yours in its place. Any reason you typed was not saved.",
+    left: "sent",
+  },
+])("asking why a status changes ends once it is $now", async (change) => {
+  const { from, to, next, said, left } = change;
+  const { rerender } = render(invoice({ status: from, standing: from }));
+  render(<Questions />);
+  await pickStatus(to);
+  type(within(screen.getByRole("dialog")).getByLabelText(/^Reason/), "Wrong");
+  rerender(invoice({ status: next, standing: next }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(said)).toHaveRole("status");
+  expect(screen.getByLabelText("Status")).toHaveValue(left);
+  expect(h.sent).toEqual([]);
+  // What it asks next is about the change on screen now.
+  if (left === next) return;
+  await pickStatus(to);
+  expect(screen.queryByText(said)).toBeNull();
+  if (next === "draft") {
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]?.[1]).toMatchObject({ status: "sent", was: "draft" });
+  } else {
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      `Why is this invoice going from ${next === "paid" ? "Paid" : "Void"} to Draft?`,
+    );
+  }
+});
+
+test("asking why a status changes ends once somebody else archives it", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  rerender(invoice({ status: "sent", standing: "sent", archivedAt: DAY }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/^This invoice is archived/)).toHaveTextContent(
+    "The status you picked was not updated. Any reason you typed was not saved.",
+  );
+});
+
+test("a reason refused because the status had changed goes with its question", async () => {
+  const { rerender } = render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  await pickStatus("draft");
+  // The change shows here while the reason is still on its way.
+  let refuse = (_: Error) => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  await sendReason("Update status", "Wrong total");
+  rerender(invoice({ status: "paid", standing: "paid" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => refuse(new ConvexError("Status not changed.")));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    screen.getByText(
+      /^The status is now Paid\..*reason you typed was not saved/,
+    ),
+  ).toHaveRole("status");
+});
+
+test("asking why a customer is archived ends once somebody else has, and says so at the top", () => {
+  const { rerender } = render(customerPage({}));
+  render(<Questions />);
+  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+  rerender(customerPage({ status: "archived" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const notice = screen.getByText(/^This customer is archived/);
+  expect(notice).toHaveTextContent("Any reason you typed was not saved.");
+  expect(notice).toHaveFocus();
+});
+
+test("the save before a void is not sent twice when only the void is refused", async () => {
+  render(invoice({}));
+  render(<Questions />);
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  h.answer = async () => {
+    if (h.sent.at(-1)?.[0] === "invoices:setStatus") throw new Error("no");
+  };
+  await pickStatus("void");
+  await sendReason("Void invoice", "Billed the wrong job");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The status was not changed. Try again.",
+  );
+  h.answer = async () => {};
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Void invoice" }));
+  });
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "invoices:update",
+    "invoices:setStatus",
+    "invoices:setStatus",
+  ]);
+});
+
+test("why a status or the save before it was refused is said where it was asked for", async () => {
   h.answer = async () => {
     throw new Error("no");
   };
@@ -1397,15 +1790,17 @@ test("why a status or the save before it was refused is said by its own button",
   );
   // Void saves what is typed first, and stops when that is refused.
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  render(<Questions />);
   await pickStatus("void");
+  await sendReason("Void invoice", "Billed the wrong job");
   expect(h.sent.map(([name]) => name)).toEqual([
     "invoices:setStatus",
     "invoices:update",
   ]);
-  const stopped = screen.getByRole("alert");
-  expect(stopped).toHaveTextContent(/^Not voided\./);
-  expect(stopped.parentElement).toContainElement(
-    screen.getByLabelText("Status"),
+  expect(
+    within(screen.getByRole("dialog")).getByRole("alert"),
+  ).toHaveTextContent(
+    "Not voided. Your changes could not be saved. Try again.",
   );
 });
 
@@ -1626,12 +2021,6 @@ test("why a status was refused stays while that status is not saved", async () =
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The status was not changed.",
   );
-  // A save before a void is about the boxes, so that one goes.
-  type(po, "PO-1");
-  await pickStatus("void");
-  expect(screen.getByRole("alert")).toHaveTextContent(/^Not voided\./);
-  type(po, "");
-  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a contact deactivated from under the tick box still says what is left to save, until they are active again", () => {
@@ -1649,26 +2038,20 @@ test("a contact deactivated from under the tick box still says what is left to s
   expect(form.queryByText(/^Someone else deactivated/)).toBeNull();
 });
 
-test("a void stopped by somebody else's change says what to press, and no hint while it runs", async () => {
+test("a void stopped by somebody else's change says what to do", async () => {
   render(invoice({}));
+  render(<Questions />);
   type(screen.getByLabelText(/^Customer PO/), "PO-1");
-  let refuse = () => {};
-  h.answer = () =>
-    new Promise((_, reject) => {
-      refuse = () =>
-        reject(
-          new ConvexError(
-            "Not saved. Someone else changed it. The note below says what they changed. Check it, then save again.",
-          ),
-        );
-    });
+  h.answer = async () => {
+    throw new ConvexError(
+      "Not saved. Someone else changed it. The note below says what they changed. Check it, then save again.",
+    );
+  };
   await pickStatus("void");
-  expect(screen.queryByText(/^Not changed yet/)).toBeNull();
-  await act(async () => refuse());
+  await sendReason("Void invoice", "Billed the wrong job");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Not voided. Someone else changed it. Check the note under the Save changes button, then press Update status again.",
+    "Not voided. Someone else changed it. Check the note under the Save changes button, then set the status to Void again.",
   );
-  expect(screen.getByText(/^Not changed yet/)).toBeVisible();
 });
 
 test("a price that can't be changed reads like the other amounts", () => {
@@ -1702,17 +2085,6 @@ test("in a form that Enter saves, why it failed comes before the Save button", a
       reason.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   }
-});
-
-test("Archive on a customer says it is at work", async () => {
-  render(customerPage({}));
-  const end = holdSaves();
-  const button = screen.getByRole("button", { name: "Archive" });
-  await act(async () => {
-    fireEvent.click(button);
-  });
-  expect(button).toHaveTextContent("Archiving…");
-  await end();
 });
 
 test("what was written on a line that was removed is named after that line", () => {
@@ -1752,9 +2124,11 @@ test("a void stopped by a changed line says where to look", async () => {
       "Not saved. Someone else has just changed or removed lines that you changed too: Post, Rail. Check them, then save again.",
     );
   };
+  render(<Questions />);
   await pickStatus("void");
+  await sendReason("Void invoice", "Billed the wrong job");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Not voided. Someone else has just changed or removed lines that you changed too: Post, Rail. Check the note under the Save changes button, then press Update status again.",
+    "Not voided. Someone else has just changed or removed lines that you changed too: Post, Rail. Check the note under the Save changes button, then set the status to Void again.",
   );
 });
 

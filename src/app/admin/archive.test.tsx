@@ -5,6 +5,7 @@ import {
   render,
   renderHook,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -15,9 +16,12 @@ import { useUnsavedChanges } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   sent: [] as unknown[],
   failure: null as Error | null,
+  /** What a save waits for before it answers. */
+  held: null as Promise<void> | null,
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => async (args: unknown) => {
+    await h.held;
     if (h.failure) throw h.failure;
     h.sent.push(args);
   },
@@ -26,6 +30,7 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   h.sent = [];
   h.failure = null;
+  h.held = null;
 });
 afterEach(cleanup);
 
@@ -34,7 +39,6 @@ const header = (
   archived: boolean,
   canArchive = true,
   onDiscard?: () => void,
-  answers?: string,
 ) => (
   <>
     <RecordHeader
@@ -45,7 +49,6 @@ const header = (
       archived={archived}
       canArchive={canArchive}
       onDiscard={onDiscard}
-      answers={answers}
     />
     <RecordForms closed={archived}>
       <button type="button">Save quote</button>
@@ -54,24 +57,47 @@ const header = (
   </>
 );
 const button = (name: string) => screen.queryByRole("button", { name });
+const press = (name: string) => fireEvent.click(button(name) as HTMLElement);
+const dialog = () => screen.getByRole("dialog");
+const inDialog = (name: string) =>
+  within(dialog()).getByRole("button", { name });
+const fill = (label: RegExp, value: string) =>
+  fireEvent.change(within(dialog()).getByLabelText(label), {
+    target: { value },
+  });
 
-test("Archive puts a record away, and Restore on the same spot brings it back", async () => {
+test("Archive asks why and puts a record away, and Restore on the same spot brings it back", async () => {
   const { rerender } = render(header(false));
-  fireEvent.click(button("Archive") as HTMLElement);
-  expect(h.sent).toEqual([{ token: "t", record, archived: true }]);
-  await vi.waitFor(() =>
-    expect(button("Archive")).toHaveAttribute("aria-busy", "false"),
-  );
+  press("Archive");
+  expect(dialog()).toHaveAccessibleName("Why are you archiving this quote?");
+  expect(h.sent).toEqual([]);
+  fill(/^Reason/, "duplicate");
+  fireEvent.click(inDialog("Archive"));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.sent).toEqual([
+    {
+      token: "t",
+      record,
+      archived: true,
+      reason: { kind: "duplicate", note: "" },
+    },
+  ]);
 
   rerender(header(true));
   expect(screen.getByText(/^This quote is archived/)).toHaveRole("status");
   expect(button("Save quote")).toBeDisabled();
-  fireEvent.click(button("Restore") as HTMLElement);
-  expect(h.sent).toHaveLength(2);
-  expect(h.sent[1]).toEqual({ token: "t", record, archived: false });
-  await vi.waitFor(() =>
-    expect(button("Restore")).toHaveAttribute("aria-busy", "false"),
-  );
+  press("Restore");
+  fill(/^Reason/, "They want it after all");
+  fireEvent.click(inDialog("Restore"));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.sent.slice(1)).toEqual([
+    {
+      token: "t",
+      record,
+      archived: false,
+      reason: "They want it after all",
+    },
+  ]);
   rerender(header(false));
   expect(screen.getByText("This quote is restored.")).toHaveRole("status");
 });
@@ -95,28 +121,19 @@ test("the notice takes the focus when someone else archives what you are in", ()
   expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
 });
 
-test("restoring keeps what was typed, so it does not ask about it", () => {
+test("restoring keeps what was typed, so it asks only why", () => {
   render(header(true));
   const form = renderHook(() => useUnsavedChanges());
   form.result.current.markEdited();
   fireEvent.click(button("Restore") as HTMLElement);
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(h.sent).toEqual([{ token: "t", record, archived: false }]);
+  expect(dialog()).toHaveAccessibleName("Why are you restoring this quote?");
 });
 
 test("the notice says so too when someone else restores it", () => {
   const { rerender } = render(header(true));
   rerender(header(false));
   expect(screen.getByText("This quote is restored.")).toHaveRole("status");
-});
-
-test("a new status takes away why it could not be archived", async () => {
-  h.failure = new Error("offline");
-  const { rerender } = render(header(false, true, undefined, "sent"));
-  fireEvent.click(button("Archive") as HTMLElement);
-  await screen.findByRole("alert");
-  rerender(header(false, true, undefined, "draft"));
-  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("the button does not turn round under someone's focus", () => {
@@ -147,18 +164,17 @@ test("archiving without saving drops the typing, but not when it failed", async 
   render(header(false, true, onDiscard));
   const form = renderHook(() => useUnsavedChanges());
   form.result.current.markEdited();
-  const archive = () => {
-    fireEvent.click(button("Archive") as HTMLElement);
-    fireEvent.click(button("Archive without saving") as HTMLElement);
-  };
-  archive();
+  press("Archive");
+  press("Archive without saving");
+  fill(/^Reason/, "test");
+  fireEvent.click(inDialog("Archive"));
   await screen.findByRole("alert");
   expect(onDiscard).not.toHaveBeenCalled();
 
   h.failure = null;
-  archive();
+  fireEvent.click(inDialog("Archive"));
   await vi.waitFor(() => expect(onDiscard).toHaveBeenCalledOnce());
-  expect(h.sent).toEqual([{ token: "t", record, archived: true }]);
+  expect(h.sent).toHaveLength(1);
 });
 
 test("archiving while a save runs does not call its changes unsaved", async () => {
@@ -191,13 +207,84 @@ test("the question about archiving goes when somebody else archives it, and the 
   expect(screen.getByText(/^This quote is archived/)).toHaveFocus();
 });
 
-test("one that failed says so", async () => {
+test("one that was refused says so by the reason, and keeps what was typed", async () => {
   h.failure = new Error("offline");
   render(header(false));
-  fireEvent.click(button("Archive") as HTMLElement);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
+  press("Archive");
+  fill(/^Reason/, "other");
+  fill(/^Note/, "The shop closed");
+  fireEvent.click(inDialog("Archive"));
+  expect(await within(dialog()).findByRole("alert")).toHaveTextContent(
     "The quote was not archived. Try again.",
   );
+  expect(within(dialog()).getByLabelText(/^Note/)).toHaveValue(
+    "The shop closed",
+  );
+});
+
+test("archiving needs a reason picked, and Other needs a note", async () => {
+  render(header(false));
+  press("Archive");
+  fireEvent.click(inDialog("Archive"));
+  expect(within(dialog()).getByLabelText(/^Reason/)).toHaveFocus();
+  expect(within(dialog()).getByText("Pick a reason.")).toBeVisible();
+  fill(/^Reason/, "other");
+  fireEvent.click(inDialog("Archive"));
+  expect(within(dialog()).getByLabelText(/^Note/)).toHaveFocus();
+  expect(h.sent).toEqual([]);
+});
+
+test("Cancel archives nothing, and gives the focus back to the button", () => {
+  render(header(false));
+  button("Archive")?.focus();
+  press("Archive");
+  fireEvent.click(inDialog("Cancel"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(button("Archive")).toHaveFocus();
+  expect(h.sent).toEqual([]);
+});
+
+test("neither Escape nor Cancel closes the question while its reason is being sent", async () => {
+  let finish = () => {};
+  h.held = new Promise((done) => {
+    finish = done;
+  });
+  render(header(false));
+  press("Archive");
+  fill(/^Reason/, "test");
+  fireEvent.click(inDialog("Archive"));
+  const question = dialog() as HTMLDialogElement;
+
+  // Escape closes the dialog without a button.
+  const closed = new Promise((done) =>
+    question.addEventListener("close", done, { once: true }),
+  );
+  question.close();
+  await act(() => closed);
+  expect(dialog()).toBe(question);
+  fireEvent.click(inDialog("Cancel"));
+  expect(dialog()).toBe(question);
+  expect(h.sent).toEqual([]);
+
+  await act(async () => finish());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(h.sent).toHaveLength(1);
+});
+
+test("asking why ends when somebody else archives it first, or the record is left", () => {
+  const { rerender } = render(header(false));
+  press("Archive");
+  rerender(header(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const lost = "Any reason you typed was not saved.";
+  expect(screen.getByText(/^This quote is archived/)).toHaveTextContent(lost);
+  press("Restore");
+  expect(dialog()).toBeInTheDocument();
+  expect(screen.getByText(/^This quote is archived/)).not.toHaveTextContent(
+    lost,
+  );
+  rerender(<Questions />);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("the notice says where unsaved typing went when someone else archives it", () => {
