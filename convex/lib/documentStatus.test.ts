@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  daysLate,
   defaultValidUntil,
   invoiceAge,
   invoiceStanding,
@@ -36,6 +37,13 @@ describe("where a quote stands", () => {
   });
 });
 
+test("days late are the shop's days, also across a clock change", () => {
+  expect(daysLate(central(20, 12), central(20, 23))).toBe(0);
+  expect(daysLate(central(20, 23), central(21, 0))).toBe(1);
+  // Clocks go forward on 14 March 2027.
+  expect(daysLate(Date.UTC(2027, 2, 13, 18), Date.UTC(2027, 2, 15, 5))).toBe(2);
+});
+
 describe("where an invoice stands", () => {
   test("a sent invoice is overdue the day after it was due", () => {
     const invoice = { status: "sent" as const, dueAt: central(20, 12) };
@@ -60,18 +68,18 @@ describe("how late a bill is", () => {
 
   test("turns over at the end of the shop's day, on the days it says", () => {
     expect(age(central(1, 23))).toBe("not_due");
-    expect(age(central(2, 0))).toBe("late_30");
-    expect(age(central(31, 23))).toBe("late_30");
-    expect(age(central(32, 0))).toBe("late_60");
-    expect(age(central(61, 23))).toBe("late_60");
-    expect(age(central(62, 0))).toBe("late_61");
+    expect(age(central(2, 0))).toBe("1-30");
+    expect(age(central(31, 23))).toBe("1-30");
+    expect(age(central(32, 0))).toBe("31-60");
+    expect(age(central(61, 23))).toBe("31-60");
+    expect(age(central(62, 0))).toBe("61-");
   });
 
   test("a clock change does not move a day", () => {
     // Due February 26, 2027; the clocks go forward on March 14.
     const due = { dueAt: Date.UTC(2027, 1, 26, 18) };
-    expect(age(Date.UTC(2027, 2, 29, 4), due)).toBe("late_30");
-    expect(age(Date.UTC(2027, 2, 29, 6), due)).toBe("late_60");
+    expect(age(Date.UTC(2027, 2, 29, 4), due)).toBe("1-30");
+    expect(age(Date.UTC(2027, 2, 29, 6), due)).toBe("31-60");
   });
 
   test("one with no due date is not late, and one not owed has no age", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { addDays, dayToInstant } from "../../../convex/lib/dates";
 import {
+  daysLate,
   type InvoiceStatus,
-  invoiceAge,
   invoiceStanding,
   type QuoteStatus,
   quoteStanding,
@@ -16,8 +16,15 @@ import {
   quotesThisYear,
 } from "../../../convex/lib/overview";
 import { invoiceFacts } from "./invoices";
-import type { Filters } from "./list-filters";
-import { type ListName, shownRows } from "./list-filters";
+import {
+  type Facts,
+  type Filters,
+  LISTS,
+  type ListConfig,
+  type ListName,
+  shownRows,
+  tidy,
+} from "./list-filters";
 import { billedIn, owedAt, quotesWith } from "./overview-links";
 import { quoteFacts } from "./shop-quotes";
 
@@ -35,12 +42,14 @@ const sum = (rows: readonly number[]) => rows.reduce((a, b) => a + b, 0);
 function listed<Row>(
   to: { name: ListName } & Filters,
   rows: readonly Row[],
-  facts: (row: Row) => Parameters<typeof shownRows>[1][number],
+  facts: (row: Row) => Facts<Row>,
   cents: (row: Row) => number,
 ) {
   const { name, ...filters } = to;
-  const shown = shownRows(name, rows.map(facts), filters).map(
-    ({ row }) => row as Row,
+  // As the address is read, so a link the list would drop a part of fails.
+  const config: ListConfig = LISTS[name];
+  const shown = shownRows(config, rows.map(facts), tidy(config, filters)).map(
+    ({ row }) => row,
   );
   return { count: shown.length, cents: sum(shown.map(cents)) };
 }
@@ -72,7 +81,7 @@ const invoice = (
   return {
     ...record,
     standing: invoiceStanding(record, NOW),
-    age: invoiceAge(record, NOW),
+    late: record.dueAt && daysLate(record.dueAt, NOW),
   } as InvoiceRow;
 };
 
@@ -153,19 +162,17 @@ test("what is owed, by how late, is what each list shows still to be paid", () =
   const owed = owedByAge(live, NOW);
   expect(owed.ages.map(({ age, count }) => [age, count])).toEqual([
     ["not_due", 4],
-    ["late_30", 2],
-    ["late_60", 2],
-    ["late_61", 2],
+    ["1-30", 2],
+    ["31-60", 2],
+    ["61-", 2],
   ]);
   const balance = ({ totals }: InvoiceRow) => totals.balanceCents;
   for (const { age, count, cents } of owed.ages) {
     expect(invoicesAt(owedAt(age), balance)).toEqual({ count, cents });
   }
-  // The two totals are the list's own Sent and Overdue.
-  expect(invoicesAt({ name: "invoices", status: ["sent"] }, balance)).toEqual({
-    count: owed.count,
-    cents: owed.cents,
-  });
+  expect(
+    invoicesAt({ name: "invoices", status: ["sent", "overdue"] }, balance),
+  ).toEqual({ count: owed.count, cents: owed.cents });
   expect(
     invoicesAt({ name: "invoices", status: ["overdue"] }, balance),
   ).toEqual({ count: owed.lateCount, cents: owed.lateCents });

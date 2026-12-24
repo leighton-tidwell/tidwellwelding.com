@@ -1,11 +1,11 @@
 import type { InvoiceTotals } from "../invoiceMath";
 import { addDays, dayOf } from "./dates";
 import {
-  INVOICE_AGES,
   type InvoiceAge,
   type InvoiceStatus,
   invoiceAge,
   isBilled,
+  LATENESS,
   type QuoteStatus,
   quoteStanding,
 } from "./documentStatus";
@@ -66,13 +66,18 @@ export function billedByMonth(invoices: readonly Invoice[], now: number) {
   };
 }
 
+const AGES: readonly InvoiceAge[] = [
+  "not_due",
+  ...LATENESS.map(({ value }) => value),
+];
+
 /** What is still to be paid, by how late it is. */
 export function owedByAge(invoices: readonly Invoice[], now: number) {
   const aged = invoices.map((invoice) => ({
     ...invoice,
     age: invoiceAge(invoice, now),
   }));
-  const ages = (Object.keys(INVOICE_AGES) as InvoiceAge[]).map((age) => ({
+  const ages = AGES.map((age) => ({
     age,
     ...tally(
       aged.filter((invoice) => invoice.age === age),

@@ -17,16 +17,20 @@ const monthEnd = (month: string) =>
 export const billedIn = (month: string) =>
   ({
     name: "invoices",
-    status: ["sent", "paid"],
+    status: ["sent", "overdue", "paid"],
     from: `${month}-01`,
     to: monthEnd(month),
   }) satisfies { name: "invoices" } & Filters;
 
 /** What is still to be paid and this late. */
 export const owedAt = (age: InvoiceAge) =>
-  ({ name: "invoices", status: [age] }) satisfies {
-    name: "invoices";
-  } & Filters;
+  ({
+    name: "invoices",
+    // In the list, one that is late is "overdue" and no longer "sent".
+    ...(age === "not_due"
+      ? { status: ["sent"] }
+      : { status: ["overdue"], late: age }),
+  }) satisfies { name: "invoices" } & Filters;
 
 const ANSWERS: Record<keyof QuoteFigures, string[]> = {
   accepted: ["accepted"],
@@ -50,6 +54,6 @@ export const jobsUnderWay = {
 
 /** One customer's invoices, with any of these statuses. */
 export const invoicesOf = (customer: Id<"customers">, status: string[]) =>
-  ({ name: "invoices", customer, status }) satisfies {
+  ({ name: "invoices", customer: [customer], status }) satisfies {
     name: "invoices";
   } & Filters;

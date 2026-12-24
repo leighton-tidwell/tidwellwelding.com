@@ -29,9 +29,9 @@ const MONEY: NonNullable<Figures["money"]> = {
   owed: {
     ages: [
       { age: "not_due", count: 1, cents: 50_050 },
-      { age: "late_30", ...none },
-      { age: "late_60", count: 2, cents: 100_000 },
-      { age: "late_61", ...none },
+      { age: "1-30", ...none },
+      { age: "31-60", count: 2, cents: 100_000 },
+      { age: "61-", ...none },
     ],
     count: 3,
     cents: 150_050,
@@ -79,7 +79,7 @@ test("each part names itself and its figure, and opens its own list", async () =
   await user.click(billed.getByRole("link", { name: "Nov 2026 $12,346" }));
   expect(onOpen).toHaveBeenLastCalledWith({
     name: "invoices",
-    status: ["sent", "paid"],
+    status: ["sent", "overdue", "paid"],
     from: "2026-11-01",
     to: "2026-11-30",
   });
@@ -91,7 +91,8 @@ test("each part names itself and its figure, and opens its own list", async () =
   );
   expect(onOpen).toHaveBeenLastCalledWith({
     name: "invoices",
-    status: ["late_60"],
+    status: ["overdue"],
+    late: "31-60",
   });
 
   const quotes = card("Quotes and proposals");

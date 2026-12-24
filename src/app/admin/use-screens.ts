@@ -46,9 +46,7 @@ export const listsBefore = (viewer: string): Lists => {
 
 /** Those with this view in its place, when it is a list. */
 export const withList = (lists: Lists, view: View | null): Lists =>
-  view &&
-  (isList(view) || view.name === "resources") &&
-  !sameScreen(lists[view.name] ?? null, view)
+  view && isList(view) && !sameScreen(lists[view.name] ?? null, view)
     ? { ...lists, [view.name]: view }
     : lists;
 

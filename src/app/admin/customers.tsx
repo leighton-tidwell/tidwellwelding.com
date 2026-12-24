@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -29,7 +29,7 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { FilteredList, type FilterProps } from "./filter-bar";
+import { FilteredList, type FilterProps, RowMarks } from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
@@ -59,7 +59,23 @@ import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
-type CustomerRow = FunctionReturnType<typeof api.customers.list>[number];
+type CustomerRow = FunctionReturnType<typeof api.customers.list>[number] & {
+  /** What they owe, in a word. Undefined for who may not see money. */
+  balance?: "overdue" | "owes" | "clear";
+};
+
+/** Whether they are behind goes by the bill that was due first. */
+function balanceOf(
+  owed: CustomerRow["owed"],
+  now: number,
+): CustomerRow["balance"] {
+  if (owed === null) return undefined;
+  if (owed.cents <= 0) return "clear";
+  const dueAt = owed.firstDueAt ?? undefined;
+  return invoiceStanding({ status: "sent", dueAt }, now) === "overdue"
+    ? "overdue"
+    : "owes";
+}
 
 const customerFacts = (customer: CustomerRow): Omit<Facts, "row"> => ({
   text: textOf([
@@ -69,8 +85,9 @@ const customerFacts = (customer: CustomerRow): Omit<Facts, "row"> => ({
     customer.email,
     customer.address,
   ]),
-  statuses: [],
+  status: customer.balance,
   name: customer.name,
+  cents: customer.owed?.cents,
   archived: customer.status === "archived",
 });
 
@@ -85,77 +102,77 @@ export function CustomerList({
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
-  const live = (customers ?? []).filter((c) => c.status !== "archived");
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      customers?.map(
+        (customer): CustomerRow => ({
+          ...customer,
+          balance: balanceOf(customer.owed, now),
+        }),
+      ),
+    [customers, now],
+  );
 
   return (
-    <>
-      <PageHeader
-        title="Customers"
-        meta={
-          customers === undefined || customers.length === 0
-            ? "Everyone the shop works for."
-            : `${live.length} saved`
-        }
-      />
-
-      <div className={canAdd ? "adm-split adm-split--list" : "adm-stack"}>
-        <div className="adm-split__main">
-          {customers === undefined ? (
-            <LoadingState />
-          ) : customers.length === 0 ? (
-            <EmptyState title="No customers saved yet">
-              {canAdd
-                ? "Add one with the form, or save one straight from a quote request."
-                : "Customers appear here once someone with edit access adds them."}
-            </EmptyState>
-          ) : (
-            <FilteredList
-              list="customers"
-              rows={customers}
-              facts={customerFacts}
-              {...filtering}
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={customerFacts}
+      meta={
+        customers?.length === 0 ? "Everyone the shop works for." : undefined
+      }
+      side={canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
+      empty={
+        <EmptyState title="No customers saved yet">
+          {canAdd
+            ? "Add one with the form, or save one straight from a quote request."
+            : "Customers appear here once someone with edit access adds them."}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--customers">
+          {shown.map((customer) => (
+            <ScreenLink
+              key={customer._id}
+              to={{ name: "customer", id: customer._id }}
+              className="admin-row"
+              onOpen={() => onOpen(customer._id)}
             >
-              {(shown) => (
-                <div className="admin-list">
-                  {shown.map((customer) => (
-                    <ScreenLink
-                      key={customer._id}
-                      to={{ name: "customer", id: customer._id }}
-                      className="admin-row"
-                      onOpen={() => onOpen(customer._id)}
-                    >
-                      <span className="admin-row__avatar" aria-hidden="true">
-                        {monogram(customer.name)}
-                      </span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {customer.name}
-                        </span>
-                        <span className="admin-row__meta">
-                          {[
-                            customer.kind === "individual"
-                              ? "Individual"
-                              : customer.contactName,
-                            customer.phone && formatPhone(customer.phone),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "No contact details"}
-                        </span>
-                      </span>
-                      {customer.status === "archived" ? (
-                        <StatusMark status="archived" />
-                      ) : null}
-                      <Icon name="chevron-right" className="admin-row__chev" />
-                    </ScreenLink>
-                  ))}
-                </div>
-              )}
-            </FilteredList>
-          )}
+              <span className="admin-row__avatar" aria-hidden="true">
+                {monogram(customer.name)}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{customer.name}</span>
+                <span className="admin-row__meta">
+                  {[
+                    customer.kind === "individual"
+                      ? "Individual"
+                      : customer.contactName,
+                    customer.phone && formatPhone(customer.phone),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "No contact details"}
+                </span>
+              </span>
+              <RowMarks archived={customer.status === "archived"}>
+                {customer.owed && customer.owed.cents > 0 ? (
+                  <span className="admin-row__amount">
+                    Owes <Money cents={customer.owed.cents} />
+                  </span>
+                ) : null}
+                {customer.balance === "overdue" ? (
+                  <StatusMark status="overdue" />
+                ) : null}
+              </RowMarks>
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
         </div>
-        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
-      </div>
-    </>
+      )}
+    </FilteredList>
   );
 }
 
@@ -487,7 +504,10 @@ function CustomerMoney({
   return (
     <StatStrip
       stats={[
-        { label: "Owes", value: figure(balance(sent), sent.length, ["sent"]) },
+        {
+          label: "Owes",
+          value: figure(balance(sent), sent.length, ["sent", "overdue"]),
+        },
         {
           label: "Overdue",
           value: figure(balance(late), late.length, ["overdue"]),
@@ -495,7 +515,11 @@ function CustomerMoney({
         },
         {
           label: "Billed so far",
-          value: figure(billedCents, billed.length, ["sent", "paid"]),
+          value: figure(billedCents, billed.length, [
+            "sent",
+            "overdue",
+            "paid",
+          ]),
         },
       ]}
     />

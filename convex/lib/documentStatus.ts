@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { addDays, dayOf, daysBetween, dayToInstant } from "./dates";
+import { addDays, dayOf, dayToInstant } from "./dates";
 
 /**
  * Where a quote or an invoice stands. Pure, so the console imports it for
@@ -46,17 +46,30 @@ export function invoiceStanding(
     : invoice.status;
 }
 
-/** How a bill that is still owed is doing, in the words the console says it. */
-export const INVOICE_AGES = {
-  not_due: "Not due yet",
-  late_30: "1 to 30 days late",
-  late_60: "31 to 60 days late",
-  late_61: "61 or more days late",
-} as const;
-export type InvoiceAge = keyof typeof INVOICE_AGES;
+/** Whether it has gone to the customer and stands. */
+export const isBilled = (status: InvoiceStatus): boolean =>
+  status === "sent" || status === "paid";
 
-/** Which of those a sent invoice is in, by the same rule that calls it
- * overdue. Null for one that is not owed. */
+/** How many days past its due date something is, in the shop's days. */
+export function daysLate(dueAt: number, now: number): number {
+  const start = (ms: number) => dayToInstant(dayOf(ms)) as number;
+  // Rounded: a day the clocks change on is not 24 hours.
+  return Math.round((start(now) - start(dueAt)) / (24 * 60 * 60 * 1000));
+}
+
+/** How late an overdue invoice is, in days. */
+export const LATENESS = [
+  { value: "1-30", label: "1 to 30 days", from: 1, to: 30 },
+  { value: "31-60", label: "31 to 60 days", from: 31, to: 60 },
+  { value: "61-", label: "61 days or more", from: 61, to: Infinity },
+] as const;
+export type Lateness = (typeof LATENESS)[number]["value"];
+
+/** How a bill that is still owed is doing. */
+export type InvoiceAge = "not_due" | Lateness;
+
+/** Which of those an invoice is, by the same rule that calls it overdue. Null
+ * for one that is not owed. */
 export function invoiceAge(
   invoice: Parameters<typeof invoiceStanding>[0],
   now: number,
@@ -68,15 +81,9 @@ export function invoiceAge(
   ) {
     return "not_due";
   }
-  const daysLate = daysBetween(dayOf(invoice.dueAt), dayOf(now));
-  if (daysLate <= 30) return "late_30";
-  return daysLate <= 60 ? "late_60" : "late_61";
+  const late = daysLate(invoice.dueAt, now);
+  return LATENESS.find(({ to }) => late <= to)?.value ?? null;
 }
-
-/** Whether it has gone to the customer and stands. */
-export const isBilled = (status: InvoiceStatus): boolean =>
-  status === "sent" || status === "paid";
-
 /** How long a quote's price holds when nobody picks a date. */
 export const QUOTE_VALID_DAYS = 7;
 

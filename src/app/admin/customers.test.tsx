@@ -5,6 +5,7 @@ import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CustomerDetail, CustomerList } from "./customers";
+import { configOf } from "./list-filters";
 
 const h = vi.hoisted(() => ({
   sent: [] as string[],
@@ -30,7 +31,7 @@ test("a new company without its names is not sent, and each box says what it nee
       canAdd
       filters={{}}
       onFilters={() => {}}
-      canArchive
+      config={configOf("customers")}
       onOpen={onOpen}
     />,
   );
@@ -191,14 +192,14 @@ describe("what a customer owes", () => {
     expect(figure("Overdue")).toHaveTextContent("$60.00 1 invoice");
     expect(figure("Billed so far")).toHaveTextContent("$123.00 3 invoices");
     for (const [label, status] of [
-      ["Owes", ["sent"]],
+      ["Owes", ["sent", "overdue"]],
       ["Overdue", ["overdue"]],
-      ["Billed so far", ["sent", "paid"]],
+      ["Billed so far", ["sent", "overdue", "paid"]],
     ] as const) {
       await user.click(within(figure(label)).getByRole("link"));
       expect(onOpenInvoices).toHaveBeenLastCalledWith({
         name: "invoices",
-        customer: "c1",
+        customer: ["c1"],
         status,
       });
     }

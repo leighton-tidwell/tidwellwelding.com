@@ -1,16 +1,24 @@
+import { formatMoney } from "@/lib/invoice-format";
 import {
   addDays,
   dayInput,
   dayOf,
   dayToInstant,
 } from "../../../convex/lib/dates";
-import { INVOICE_AGES } from "../../../convex/lib/documentStatus";
+import { LATENESS, type Lateness } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import {
+  ARCHIVE_NEEDS,
   type ArchiveKind,
   NO_ROLE_LABEL,
+  type Permission,
+  ROLE_LABELS,
 } from "../../../convex/lib/permissions";
-import { searchable } from "../../../convex/lib/resources";
+import {
+  RESOURCE_KIND_LABELS,
+  RESOURCE_TOPICS,
+  searchable,
+} from "../../../convex/lib/resources";
 import { formatDay } from "./figures";
 
 /**
@@ -19,13 +27,25 @@ import { formatDay } from "./figures";
  * go by it. The rows are all in the browser, so nothing is asked of the server.
  */
 
+/** What a list can be narrowed to several of at once. Each is also the name of
+ * its part of the address. */
+export type PickKey = "status" | "customer" | "role" | "topic" | "type";
+
+export const SORTS = [
+  "newest",
+  "oldest",
+  "due",
+  "highest",
+  "name",
+  "role",
+] as const;
+export type Sort = (typeof SORTS)[number];
+
 /** What is picked in a list. What is left out is not picked. */
-export type Filters = {
+export type Filters = Partial<Record<PickKey, string[]>> & {
   q?: string;
-  /** Any of these. */
-  status?: string[];
-  /** The customer's id. */
-  customer?: string;
+  /** Narrows the status "overdue". */
+  late?: Lateness;
   /** The first and last day, "YYYY-MM-DD". Either can stand alone. */
   from?: string;
   to?: string;
@@ -34,161 +54,250 @@ export type Filters = {
   archived?: true;
 };
 
-export const SORTS = [
-  "newest",
-  "oldest",
-  "due",
-  "highest",
-  "lowest",
-  "name",
-  "name_desc",
-] as const;
-export type Sort = (typeof SORTS)[number];
+export type Choice<T extends string = string> = {
+  value: T;
+  label: string;
+};
 
-export type Choice<T extends string = string> = { value: T; label: string };
+/** Left out for an account without `needs`. */
+type Needing = { needs?: Permission };
+
+export type ListPick = Needing & {
+  key: PickKey;
+  label: string;
+  choices: readonly Choice[];
+  /** There can be others than `choices`: the ones the records have. */
+  open?: true;
+};
 
 export type ListConfig = {
   /** One of them, and more. */
   one: string;
   many: string;
-  /** What the search looks in. */
+  /** What the search box says it takes. */
   finds: string;
-  /** "any" for a status that is free text: the choices are the ones in use. */
-  statuses?: readonly Choice[] | "any";
-  byCustomer?: true;
+  /** In the order they stand. */
+  picks: readonly ListPick[];
   /** The date that matters in this list. */
   date?: string;
   /** The first is how the list stands when none is picked. */
-  sorts: readonly Choice<Sort>[];
+  sorts: readonly (Choice<Sort> & Needing)[];
   /** Whose permission shows the archived ones. */
   archive?: ArchiveKind;
+  /** The status that is kept out until it is picked. */
+  heldBack?: string;
+  /** Overdue ones can be narrowed by how late they are. */
+  lateness?: true;
+  /** What the total of the amounts is called. */
+  money?: string;
 };
 
 const NEWEST = { value: "newest", label: "Newest first" } as const;
 const OLDEST = { value: "oldest", label: "Oldest first" } as const;
-const HIGHEST = { value: "highest", label: "Amount, high to low" } as const;
-const LOWEST = { value: "lowest", label: "Amount, low to high" } as const;
-const NAME = { value: "name", label: "Name, A to Z" } as const;
+const LARGEST = { value: "highest", label: "Largest total" } as const;
+const BY_CUSTOMER = { value: "name", label: "Customer A to Z" } as const;
+
+const CUSTOMER: ListPick = {
+  key: "customer",
+  label: "Customer",
+  choices: [],
+  open: true,
+};
 
 const choices = (labels: Record<string, string>): Choice[] =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 
+/** Another list is one more entry here. */
 export const LISTS = {
   jobs: {
     one: "job",
     many: "jobs",
-    finds: "Number, title, customer, crew or address",
-    statuses: choices(JOB_STATUS_LABELS),
-    byCustomer: true,
-    date: "Due date",
-    sorts: [
-      NEWEST,
-      OLDEST,
-      { value: "due", label: "Due soonest" },
-      { value: "name", label: "Customer, A to Z" },
+    finds: "Number, job or customer",
+    picks: [
+      { key: "status", label: "Status", choices: choices(JOB_STATUS_LABELS) },
+      CUSTOMER,
     ],
+    date: "Due date",
+    sorts: [NEWEST, { value: "due", label: "Due soonest" }, BY_CUSTOMER],
     archive: "job",
   },
   requests: {
-    one: "request",
-    many: "requests",
-    finds: "Name, company, phone, email or job",
-    statuses: "any",
-    date: "Date it came in",
+    one: "quote request",
+    many: "quote requests",
+    finds: "Name, company or job",
+    picks: [
+      {
+        key: "status",
+        label: "Status",
+        choices: [{ value: "new", label: "New" }],
+        open: true,
+      },
+    ],
+    date: "Came in",
     sorts: [NEWEST, OLDEST],
     archive: "request",
   },
   quotes: {
     one: "quote",
     many: "quotes",
-    finds: "Number, customer, job or PO",
-    statuses: choices({
-      draft: "Draft",
-      sent: "Sent",
-      expired: "Expired",
-      accepted: "Accepted",
-      declined: "Declined",
-    }),
-    byCustomer: true,
+    finds: "Number, customer or job",
+    picks: [
+      {
+        key: "status",
+        label: "Status",
+        choices: choices({
+          draft: "Draft",
+          sent: "Sent",
+          accepted: "Accepted",
+          declined: "Declined",
+          expired: "Expired",
+        }),
+      },
+      CUSTOMER,
+    ],
     date: "Quote date",
     sorts: [
       NEWEST,
       OLDEST,
-      { value: "due", label: "Runs out soonest" },
-      HIGHEST,
-      LOWEST,
+      LARGEST,
+      { value: "due", label: "Expires soonest" },
     ],
     archive: "quote",
+    money: "quoted",
   },
   invoices: {
     one: "invoice",
     many: "invoices",
-    finds: "Number, customer, job or PO",
-    statuses: choices({
-      draft: "Draft",
-      sent: "Sent",
-      not_due: INVOICE_AGES.not_due,
-      overdue: "Overdue",
-      late_30: INVOICE_AGES.late_30,
-      late_60: INVOICE_AGES.late_60,
-      late_61: INVOICE_AGES.late_61,
-      paid: "Paid",
-      void: "Void",
-    }),
-    byCustomer: true,
-    date: "Invoice date",
-    sorts: [
-      NEWEST,
-      OLDEST,
-      { value: "due", label: "Due soonest" },
-      HIGHEST,
-      LOWEST,
+    finds: "Number, customer or job",
+    picks: [
+      {
+        key: "status",
+        label: "Status",
+        choices: choices({
+          draft: "Draft",
+          sent: "Sent",
+          overdue: "Overdue",
+          paid: "Paid",
+          void: "Void",
+        }),
+      },
+      CUSTOMER,
     ],
+    date: "Invoice date",
+    sorts: [NEWEST, OLDEST, { value: "due", label: "Due soonest" }, LARGEST],
     archive: "invoice",
+    heldBack: "void",
+    lateness: true,
+    money: "billed",
   },
   slips: {
     one: "packing slip",
     many: "packing slips",
-    finds: "Number, customer, project, PO or tracking",
-    byCustomer: true,
-    date: "Ship date",
-    sorts: [NEWEST, OLDEST],
+    finds: "Number or customer",
+    picks: [CUSTOMER],
+    date: "Slip date",
+    sorts: [NEWEST, OLDEST, BY_CUSTOMER],
     archive: "slip",
   },
   customers: {
     one: "customer",
     many: "customers",
-    finds: "Name, contact, phone, email or address",
-    sorts: [NAME, { value: "name_desc", label: "Name, Z to A" }],
+    finds: "Name or contact",
+    picks: [
+      {
+        key: "status",
+        label: "Balance",
+        choices: choices({
+          overdue: "Overdue",
+          owes: "Owes but not late",
+          clear: "Owes nothing",
+        }),
+        needs: "financials.read",
+      },
+    ],
+    sorts: [
+      { value: "name", label: "Name A to Z" },
+      { value: "highest", label: "Owes the most", needs: "financials.read" },
+    ],
     archive: "customer",
   },
+  resources: {
+    one: "resource",
+    many: "resources",
+    finds: "What do you need to do?",
+    picks: [
+      {
+        key: "topic",
+        label: "Topic",
+        choices: RESOURCE_TOPICS.map((topic) => ({
+          value: topic,
+          label: topic,
+        })),
+      },
+      { key: "type", label: "Type", choices: choices(RESOURCE_KIND_LABELS) },
+    ],
+    // It stays grouped by topic.
+    sorts: [],
+  },
   people: {
-    one: "account",
-    many: "accounts",
-    finds: "Name, email, title or role",
-    statuses: choices({
-      active: "Active",
-      invited: "Invited",
-      deactivated: "Deactivated",
-      no_role: NO_ROLE_LABEL,
-    }),
-    sorts: [NAME, NEWEST],
+    one: "person",
+    many: "people",
+    finds: "Name or email",
+    picks: [
+      {
+        key: "role",
+        label: "Role",
+        choices: choices({ ...ROLE_LABELS, no_role: NO_ROLE_LABEL }),
+      },
+      {
+        key: "status",
+        label: "Status",
+        choices: choices({
+          active: "Active",
+          invited: "Invited",
+          deactivated: "Deactivated",
+        }),
+      },
+    ],
+    sorts: [
+      { value: "name", label: "Name A to Z" },
+      { value: "role", label: "Role" },
+    ],
   },
 } satisfies Record<string, ListConfig>;
 export type ListName = keyof typeof LISTS;
 
-export const configOf = (list: ListName): ListConfig => LISTS[list];
+/** What a list can do for someone who holds what `can` says. Without `can`,
+ * all of it: what an address may ask for before anybody is known. */
+export function configOf(
+  list: ListName,
+  can: (permission: Permission) => boolean = () => true,
+): ListConfig {
+  const config: ListConfig = LISTS[list];
+  const theirs = ({ needs }: Needing) => needs === undefined || can(needs);
+  return {
+    ...config,
+    picks: config.picks.filter(theirs),
+    sorts: config.sorts.filter(theirs),
+    archive:
+      config.archive && can(ARCHIVE_NEEDS[config.archive])
+        ? config.archive
+        : undefined,
+  };
+}
 
 /** What of `filters` this list can do, in one shape: nothing empty, unknown or
  * already so. An address can hold anything. */
-export function tidy(list: ListName, filters: Filters): Filters {
-  const { statuses, byCustomer, date, sorts, archive } = configOf(list);
-  const { q, customer, archived } = filters;
-  const status = [...new Set(filters.status)].filter(
-    (value) =>
-      value !== "" &&
-      (statuses === "any" || statuses?.some((s) => s.value === value)),
-  );
+export function tidy(config: ListConfig, filters: Filters): Filters {
+  const { picks, date, sorts, archive } = config;
+  const { q, late, archived } = filters;
+  const picked: Filters = {};
+  for (const { key, choices, open } of picks) {
+    const values = [...new Set(filters[key])].filter(
+      (value) => value !== "" && (open || choices.some(is(value))),
+    );
+    if (values.length > 0) picked[key] = values;
+  }
   const day = (value?: string) =>
     date && dayInput.safeParse(value).success ? value : undefined;
   const from = day(filters.from);
@@ -198,8 +307,8 @@ export function tidy(list: ListName, filters: Filters): Filters {
   const sort = sorts.slice(1).find((s) => s.value === filters.sort)?.value;
   return {
     ...(q?.trim() ? { q } : {}),
-    ...(status.length > 0 ? { status } : {}),
-    ...(byCustomer && customer ? { customer } : {}),
+    ...picked,
+    ...(late && saysHowLate(config, picked) ? { late } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
     ...(sort ? { sort } : {}),
@@ -207,24 +316,30 @@ export function tidy(list: ListName, filters: Filters): Filters {
   };
 }
 
-/** What a list knows of one row, whatever kind of record it is. */
-export type Facts<Row = unknown> = {
+const is = (value: string) => (choice: Choice) => choice.value === value;
+
+/** Whether "how late" can be asked now: once Overdue is picked. */
+export const saysHowLate = (
+  { lateness }: ListConfig,
+  { status }: Filters,
+): boolean => lateness === true && status?.includes("overdue") === true;
+
+/** What a list knows of one row, whatever kind of record it is. For each pick
+ * it has, the row's own value. */
+export type Facts<Row = unknown> = Partial<Record<PickKey, string>> & {
   row: Row;
   /** What the search looks in, from `textOf`. */
   text: string;
-  /** Everything it counts under: an overdue invoice is also a sent one. */
-  statuses: string[];
-  customer?: Choice;
+  /** Whom it is for or who it is. Sorted by, and what `customer` reads as. */
+  name?: string;
   /** The day of the date that matters, "YYYY-MM-DD". */
   day?: string;
-  /** When it is due or runs out, in milliseconds. */
+  /** When it is due or expires, in milliseconds. */
   due?: number | null;
+  /** How many days an overdue one is late. */
+  late?: number;
   cents?: number;
-  name?: string;
   archived?: boolean;
-  /** Kept out until its status is picked or it is searched for: a void
-   * invoice. */
-  setAside?: boolean;
 };
 
 export const textOf = (parts: readonly (string | null | undefined)[]): string =>
@@ -248,29 +363,38 @@ export function matcher(typed: string): (text: string) => boolean {
     (phone.length >= 6 && text.includes(phone));
 }
 
-function matching<Row>(
-  rows: readonly Facts<Row>[],
-  { q = "", customer, from, to, archived }: Filters,
-): Facts<Row>[] {
+/** Whether a row stays under what is picked, but for the pick `except`. */
+function keeps(
+  config: ListConfig,
+  filters: Filters,
+  except?: PickKey,
+): (row: Facts) => boolean {
+  const { q = "", from, to, archived } = filters;
   const found = matcher(q);
-  return rows.filter((row) => {
+  const late = LATENESS.find(({ value }) => value === filters.late);
+  const inPick = (row: Facts, key: PickKey) => {
+    const value = row[key];
+    const picked = filters[key];
+    if (!picked) {
+      return archived || value === undefined || value !== config.heldBack;
+    }
+    if (value === undefined || !picked.includes(value)) return false;
+    if (key !== "status" || value !== "overdue" || !late) return true;
+    return (
+      row.late !== undefined && row.late >= late.from && row.late <= late.to
+    );
+  };
+  return (row) => {
     if (Boolean(row.archived) !== Boolean(archived)) return false;
     if (!found(row.text)) return false;
-    if (customer && row.customer?.value !== customer) return false;
+    if (config.picks.some(({ key }) => key !== except && !inPick(row, key))) {
+      return false;
+    }
     if (!from && !to) return true;
     const { day } = row;
     return day !== undefined && (!from || day >= from) && (!to || day <= to);
-  });
+  };
 }
-
-const isAside = (row: Facts, { q, status, archived }: Filters) =>
-  row.setAside === true && !q && !status && !archived;
-
-/** How many there are before anything is searched or filtered. */
-export const totalOf = (rows: readonly Facts[], filters: Filters): number =>
-  matching(rows, { archived: filters.archived }).filter(
-    (row) => !isAside(row, filters),
-  ).length;
 
 const byName = (a: Facts, b: Facts) =>
   (a.name ?? "").localeCompare(b.name ?? "", undefined, { numeric: true });
@@ -284,89 +408,165 @@ const by =
     return (x - y) * direction;
   };
 
-const ORDER: Partial<Record<Sort, (a: Facts, b: Facts) => number>> = {
-  due: by((row) => row.due),
-  highest: by((row) => row.cents, -1),
-  lowest: by((row) => row.cents),
-  name: byName,
-  name_desc: (a, b) => byName(b, a),
-};
+/** In the order of the choices to pick from. */
+const byRole =
+  ({ picks }: ListConfig) =>
+  (a: Facts, b: Facts) => {
+    const roles = picks.find(({ key }) => key === "role")?.choices ?? [];
+    const place = ({ role = "" }: Facts) => roles.findIndex(is(role));
+    return place(a) - place(b) || byName(a, b);
+  };
 
 /** The rows to show, in order. `rows` come newest first. */
 export function shownRows<Row>(
-  list: ListName,
+  config: ListConfig,
   rows: readonly Facts<Row>[],
   filters: Filters,
 ): Facts<Row>[] {
-  const { status } = filters;
-  const shown = matching(rows, filters).filter(
-    (row) =>
-      !isAside(row, filters) &&
-      (!status || row.statuses.some((value) => status.includes(value))),
-  );
-  const sort = filters.sort ?? configOf(list).sorts[0]?.value ?? "newest";
-  if (sort === "oldest") return shown.reverse();
-  const order = ORDER[sort];
-  return order ? shown.sort(order) : shown;
+  const shown = rows.filter(keeps(config, filters));
+  switch (filters.sort ?? config.sorts[0]?.value) {
+    case "oldest":
+      return shown.reverse();
+    case "due":
+      return shown.sort(by((row) => row.due));
+    case "highest":
+      return shown.sort(by((row) => row.cents, -1));
+    case "name":
+      return shown.sort(byName);
+    case "role":
+      return shown.sort(byRole(config));
+    default:
+      return shown;
+  }
 }
 
-/** Each status to pick, with how many picking it would show: the rest of the
- * filters count, the statuses picked do not. */
-export function statusChoices(
-  list: ListName,
+/** How many of a status that is kept out would show if it was picked. None
+ * once a status is: then it is out like any other. */
+export const heldBack = (
+  config: ListConfig,
+  rows: readonly Facts[],
+  filters: Filters,
+): number =>
+  config.heldBack === undefined || filters.status || filters.archived
+    ? 0
+    : rows.filter(keeps(config, { ...filters, status: [config.heldBack] }))
+        .length;
+
+/** What is on screen, in words: "4 of 10 invoices, $10,390.50 billed". A draft
+ * was never billed and a void one never will be, so neither is in the money.
+ * An archived one is in no total either. */
+export function resultsLine(
+  config: ListConfig,
+  rows: readonly Facts[],
+  shown: readonly Facts[],
+  filters: Filters,
+): string {
+  const { one, many, money } = config;
+  const { archived } = filters;
+  // Void ones count among them once they are asked for.
+  const total = rows.filter(
+    (row) =>
+      Boolean(row.archived) === Boolean(archived) &&
+      (archived ||
+        row.status === undefined ||
+        row.status !== config.heldBack ||
+        filters.status?.includes(row.status)),
+  ).length;
+  const count = `${shown.length < total ? `${shown.length} of ` : ""}${total} ${
+    archived ? "archived " : ""
+  }${total === 1 ? one : many}`;
+  const counted = shown.filter(
+    ({ status }) => status !== "draft" && status !== "void",
+  );
+  if (!money || archived || counted.length === 0) return count;
+  const cents = counted.reduce((sum, row) => sum + (row.cents ?? 0), 0);
+  return `${count}, ${formatMoney(cents)} ${money}`;
+}
+
+/** A value nobody foresaw reads as it is stored, but for the capital. */
+const labelOf = (
+  { key, choices }: ListPick,
+  rows: readonly Facts[],
+  value: string,
+): string =>
+  choices.find(is(value))?.label ??
+  (key === "customer"
+    ? rows.find((row) => row.customer === value)?.name
+    : undefined) ??
+  value.charAt(0).toUpperCase() + value.slice(1);
+
+/** Everything to pick, each with how many picking it alone would show: the
+ * other filters count, what is picked here does not. */
+export function choicesOf(
+  config: ListConfig,
+  pick: ListPick,
   rows: readonly Facts[],
   filters: Filters,
 ): (Choice & { count: number })[] {
-  const { statuses } = configOf(list);
-  if (!statuses) return [];
-  const counts = new Map<string, number>();
-  for (const row of matching(rows, filters)) {
-    for (const value of row.statuses) {
-      counts.set(value, (counts.get(value) ?? 0) + 1);
+  const { key } = pick;
+  const counts = new Map(pick.choices.map(({ value }) => [value, 0]));
+  const names = new Map(pick.choices.map(({ value, label }) => [value, label]));
+  const under = keeps(config, filters, key);
+  for (const row of rows) {
+    const value = row[key];
+    if (value === undefined) continue;
+    if (!names.has(value)) {
+      names.set(value, labelOf(pick, [row], value));
+      counts.set(value, 0);
     }
+    if (under(row)) counts.set(value, (counts.get(value) ?? 0) + 1);
   }
-  const all =
-    statuses === "any"
-      ? [...new Set(["new", ...rows.flatMap((row) => row.statuses)])].map(
-          (value) => ({ value, label: statusLabel(list, value) }),
-        )
-      : statuses;
-  return all.map((s) => ({ ...s, count: counts.get(s.value) ?? 0 }));
+  const all = [...names].map(([value, label]) => ({
+    value,
+    label,
+    count: counts.get(value) ?? 0,
+  }));
+  return key === "customer"
+    ? all.sort((a, b) => a.label.localeCompare(b.label))
+    : all;
 }
 
-export function statusLabel(list: ListName, value: string): string {
-  const { statuses } = configOf(list);
-  const known =
-    statuses === "any" ? undefined : statuses?.find((s) => s.value === value);
-  return known?.label ?? value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-/** Every customer with a record in the list, A to Z. */
-export function customerChoices(rows: readonly Facts[]): Choice[] {
-  const byId = new Map<string, Choice>();
-  for (const { customer } of rows) {
-    if (customer) byId.set(customer.value, customer);
-  }
-  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
-}
-
-/** Drops a customer, or a free-text status, that no row has: an old link, or a
- * record since removed. Without the rows nobody can tell. */
+/** Drops a customer, or a status nobody foresaw, that no row has: an old link,
+ * or a record since removed. Without the rows nobody can tell. */
 export function settled(
-  list: ListName,
+  config: ListConfig,
   rows: readonly Facts[],
   filters: Filters,
 ): Filters {
-  const known = new Set(
-    statusChoices(list, rows, {}).map((choice) => choice.value),
-  );
-  return tidy(list, {
-    ...filters,
-    status: filters.status?.filter((value) => known.has(value)),
-    customer: rows.some((row) => row.customer?.value === filters.customer)
-      ? filters.customer
-      : undefined,
-  });
+  const known = { ...filters };
+  for (const { key, choices, open } of config.picks) {
+    if (!open || !filters[key]) continue;
+    const used = new Set(rows.map((row) => row[key]));
+    known[key] = filters[key].filter(
+      (value) => used.has(value) || choices.some(is(value)),
+    );
+  }
+  return tidy(config, known);
+}
+
+/** What is picked, in the words its button shows: one by name, more by how
+ * many. Nothing when none is. */
+export function pickedLabel(
+  pick: ListPick,
+  rows: readonly Facts[],
+  filters: Filters,
+): string | undefined {
+  const [first, ...more] = filters[pick.key] ?? [];
+  if (first === undefined) return undefined;
+  return more.length > 0
+    ? `${more.length + 1} picked`
+    : labelOf(pick, rows, first);
+}
+
+/** The days picked, by name when they are a range with one. */
+export function daysLabel(filters: Filters, now: number): string | undefined {
+  const { from, to } = filters;
+  const range = quickRanges(now).find((r) => r.from === from && r.to === to);
+  if (range) return range.label;
+  const say = (day: string) => formatDay(dayToInstant(day) as number);
+  if (!to) return from && `from ${say(from)}`;
+  if (!from) return `up to ${say(to)}`;
+  return from === to ? say(from) : `${say(from)} to ${say(to)}`;
 }
 
 export type Active = {
@@ -376,48 +576,43 @@ export type Active = {
   without: Filters;
 };
 
-const days = ({ from, to }: Filters) => {
-  const say = (day: string) => formatDay(dayToInstant(day) as number);
-  if (from && to) {
-    return from === to ? say(from) : `${say(from)} to ${say(to)}`;
-  }
-  return from ? `from ${say(from)}` : to ? `up to ${say(to)}` : "";
-};
-
 /** What hides rows now, each in words and with the way to take it off. The
  * search has its own box, and the archived switch its own notice. */
 export function activeFilters(
-  list: ListName,
+  config: ListConfig,
   rows: readonly Facts[],
   filters: Filters,
+  now: number,
 ): Active[] {
-  const { status = [], customer, from, to } = filters;
-  const active: Active[] = status.map((value) => ({
-    key: `status-${value}`,
-    label: statusLabel(list, value),
-    without: {
-      ...filters,
-      status: status.filter((other) => other !== value),
-    },
-  }));
-  if (customer) {
-    active.push({
-      key: "customer",
+  const howLate = LATENESS.find(({ value }) => value === filters.late)?.label;
+  const active: Active[] = config.picks.flatMap((pick) =>
+    (filters[pick.key] ?? []).map((value, _, all) => ({
+      key: `${pick.key}-${value}`,
       label:
-        rows.find((row) => row.customer?.value === customer)?.customer?.label ??
-        "One customer",
-      without: { ...filters, customer: undefined },
-    });
-  }
-  if (from || to) {
+        labelOf(pick, rows, value) +
+        (howLate && pick.key === "status" && value === "overdue"
+          ? `, ${howLate}`
+          : ""),
+      without: { ...filters, [pick.key]: all.filter((v) => v !== value) },
+    })),
+  );
+  const days = daysLabel(filters, now);
+  if (days) {
     active.push({
       key: "date",
-      label: `${configOf(list).date} ${days(filters)}`,
+      label: `${config.date}: ${days}`,
       without: { ...filters, from: undefined, to: undefined },
     });
   }
-  return active.map((one) => ({ ...one, without: tidy(list, one.without) }));
+  return active.map((one) => ({ ...one, without: tidy(config, one.without) }));
 }
+
+/** Without the search and every filter. The order and the archived switch
+ * stay: neither hides a record from the list it is in. */
+export const cleared = ({ sort, archived }: Filters): Filters => ({
+  ...(sort ? { sort } : {}),
+  ...(archived ? { archived } : {}),
+});
 
 /** The ranges to pick with one press, as whole months or years. */
 export function quickRanges(now: number) {

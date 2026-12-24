@@ -14,7 +14,8 @@ describe("a link to a screen", () => {
       name: "invoices",
       q: "gate & rail",
       status: ["sent", "overdue"],
-      customer: "c1",
+      late: "31-60",
+      customer: ["c1", "c2"],
       from: "2027-01-01",
       to: "2027-01-31",
       sort: "due",
@@ -26,7 +27,13 @@ describe("a link to a screen", () => {
       id: "eli" as Id<"adminUsers">,
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
-    { name: "resources", q: "clock in & out" },
+    {
+      name: "resources",
+      q: "clock in & out",
+      topic: ["Time clock", "Other"],
+      type: ["pdf"],
+    },
+    { name: "people", role: ["no_role"], status: ["invited"], sort: "role" },
     { name: "resource", id: "r1" as Id<"resources"> },
     { name: "editResource", id: "r1" as Id<"resources"> },
   ];
@@ -93,6 +100,11 @@ describe("a link to a screen", () => {
       { name: "quotes" },
     ],
     ["?screen=people&archived=true&q=", { name: "people" }],
+    ["?screen=invoices&late=31-60", { name: "invoices" }],
+    [
+      "?screen=invoices&status=overdue&late=soon",
+      { name: "invoices", status: ["overdue"] },
+    ],
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);

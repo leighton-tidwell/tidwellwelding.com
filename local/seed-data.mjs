@@ -249,13 +249,13 @@ export const INVOICES = [
       part(1, "lot", "Mileage, Fort Worth", 7500),
     ],
   },
-  // Late by more than two months, the oldest band on the Overview.
+  // Months late, so every choice under Overdue finds one.
   {
-    customer: "brazos",
-    daysAgo: 100,
+    customer: "chen",
+    daysAgo: 110,
     dueInDays: 30,
     status: "sent",
-    lineItems: [hr(4, "Cattle guard, reset two rails")],
+    lineItems: [hr(4, "Trailer hitch repair"), part(1, "ea", "Hitch", 8900)],
   },
   // A discount and no sales tax (a tax-exempt school district).
   {

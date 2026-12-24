@@ -31,7 +31,6 @@ import {
   Dotted,
   Email,
   EmptyState,
-  LoadingState,
   monogram,
   PageHeader,
   StatStrip,
@@ -126,7 +125,8 @@ const personFacts = (person: Person): Omit<Facts, "row"> => ({
     person.title,
     person.role === null ? NO_ROLE_LABEL : ROLE_LABELS[person.role],
   ]),
-  statuses: person.role === null ? [person.status, "no_role"] : [person.status],
+  status: person.status,
+  role: person.role ?? "no_role",
   name: displayName(person),
 });
 
@@ -170,7 +170,7 @@ export default function People({
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
   // The server gives the oldest first.
-  const newestFirst = useMemo(() => people?.toReversed() ?? [], [people]);
+  const newestFirst = useMemo(() => people?.toReversed(), [people]);
   const gone = people !== undefined && openId !== undefined && !open;
   useEffect(() => {
     if (gone) onGone();
@@ -196,91 +196,77 @@ export default function People({
   const canInvite = actor.permissions.has("users.invite");
 
   return (
-    <>
-      <PageHeader
-        title="People"
-        meta={
-          people === undefined
-            ? "Everyone with an account on this console."
-            : `${people.length} ${people.length === 1 ? "account" : "accounts"}`
-        }
-      />
-
-      {people && people.length > 0 ? (
-        <StatStrip
-          stats={[
-            { label: "Active", value: count("active"), tone: "ok" },
-            { label: "Invited", value: count("invited") },
-            { label: "Deactivated", value: count("deactivated") },
-            {
-              label: NO_ROLE_LABEL,
-              value: unassigned,
-              tone: unassigned > 0 ? "accent" : undefined,
-            },
-          ]}
-        />
-      ) : null}
-
-      <div className={canInvite ? "adm-split adm-split--list" : "adm-stack"}>
-        <div className={canInvite ? "adm-split__main" : undefined}>
-          {people === undefined ? (
-            <LoadingState />
-          ) : people.length === 0 ? (
-            <EmptyState title="No accounts yet">
-              Invite the first person with the form.
-            </EmptyState>
-          ) : (
-            <FilteredList
-              list="people"
-              rows={newestFirst}
-              facts={personFacts}
-              {...filtering}
-            >
-              {(shown) => (
-                <div className="admin-list admin-list--people">
-                  {shown.map((person) => (
-                    <ScreenLink
-                      key={person.id}
-                      to={{ name: "people", id: person.id }}
-                      className="admin-row"
-                      onOpen={() => onOpen(person.id)}
-                    >
-                      <span className="admin-row__avatar" aria-hidden="true">
-                        {monogram(displayName(person))}
-                      </span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {displayName(person)}
-                        </span>
-                        <span className="admin-row__meta">
-                          <Dotted
-                            parts={[
-                              person.title,
-                              <Email key="email" address={person.email} />,
-                            ]}
-                          />
-                        </span>
-                      </span>
-                      <span className="admin-row__marks">
-                        <RoleTag role={person.role} />
-                        {person.status !== "active" ? (
-                          <StatusMark status={person.status} />
-                        ) : null}
-                      </span>
-                      <Icon name="chevron-right" className="admin-row__chev" />
-                    </ScreenLink>
-                  ))}
-                </div>
-              )}
-            </FilteredList>
-          )}
-        </div>
-
-        {canInvite ? (
+    <FilteredList
+      {...filtering}
+      rows={newestFirst}
+      facts={personFacts}
+      meta={
+        people?.length === 0
+          ? "Everyone with an account on this console."
+          : undefined
+      }
+      stats={
+        people?.length ? (
+          <StatStrip
+            stats={[
+              { label: "Active", value: count("active"), tone: "ok" },
+              { label: "Invited", value: count("invited") },
+              { label: "Deactivated", value: count("deactivated") },
+              {
+                label: NO_ROLE_LABEL,
+                value: unassigned,
+                tone: unassigned > 0 ? "accent" : undefined,
+              },
+            ]}
+          />
+        ) : null
+      }
+      side={
+        canInvite ? (
           <InviteCard token={token} actor={actor} people={people ?? []} />
-        ) : null}
-      </div>
-    </>
+        ) : null
+      }
+      empty={
+        <EmptyState title="No accounts yet">
+          Invite the first person with the form.
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--people">
+          {shown.map((person) => (
+            <ScreenLink
+              key={person.id}
+              to={{ name: "people", id: person.id }}
+              className="admin-row"
+              onOpen={() => onOpen(person.id)}
+            >
+              <span className="admin-row__avatar" aria-hidden="true">
+                {monogram(displayName(person))}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{displayName(person)}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      person.title,
+                      <Email key="email" address={person.email} />,
+                    ]}
+                  />
+                </span>
+              </span>
+              <span className="admin-row__marks">
+                <RoleTag role={person.role} />
+                {person.status !== "active" ? (
+                  <StatusMark status={person.status} />
+                ) : null}
+              </span>
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
+        </div>
+      )}
+    </FilteredList>
   );
 }
 

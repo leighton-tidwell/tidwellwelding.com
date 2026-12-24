@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   BookUser,
@@ -40,6 +41,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
   Sun,
   TriangleAlert,
@@ -60,6 +62,7 @@ import type { CSSProperties } from "react";
  * Add its import and a row here.
  */
 const ICONS = {
+  archive: Archive,
   "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
   "book-user": BookUser,
@@ -100,6 +103,7 @@ const ICONS = {
   send: Send,
   settings: Settings,
   "shield-check": ShieldCheck,
+  "sliders-horizontal": SlidersHorizontal,
   star: Star,
   sun: Sun,
   "triangle-alert": TriangleAlert,

@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
-import { INVOICE_AGES } from "../../../convex/lib/documentStatus";
+import type { InvoiceAge } from "../../../convex/lib/documentStatus";
 import type { QuoteFigures } from "../../../convex/lib/overview";
 import {
   BarColumns,
@@ -149,6 +149,13 @@ function Billed({
   );
 }
 
+const AGE_LABELS: Record<InvoiceAge, string> = {
+  not_due: "Not due yet",
+  "1-30": "1 to 30 days late",
+  "31-60": "31 to 60 days late",
+  "61-": "61 or more days late",
+};
+
 function Owed({
   owed: { ages, count, cents, lateCents, lateCount },
   onOpen,
@@ -175,14 +182,14 @@ function Owed({
       <BarRows
         rows={ages.map(({ age, count, cents }) => ({
           key: age,
-          label: INVOICE_AGES[age],
+          label: AGE_LABELS[age],
           note: countOf(count, "invoice"),
           shortNote: true,
           value: wholeDollars(cents),
           size: cents,
           tone: age === "not_due" ? undefined : "late",
           to: count > 0 ? owedAt(age) : undefined,
-          tip: `${INVOICE_AGES[age]}: ${formatMoney(cents)} on ${countOf(count, "invoice")}`,
+          tip: `${AGE_LABELS[age]}: ${formatMoney(cents)} on ${countOf(count, "invoice")}`,
         }))}
         onOpen={onOpen}
       />
