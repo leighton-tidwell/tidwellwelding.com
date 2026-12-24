@@ -486,62 +486,6 @@ export function Email({ address }: { address: string }) {
   );
 }
 
-/** The page header's count for a list that can also show what is archived. */
-export function countShown(
-  show: string,
-  live: number,
-  archived: number,
-  noun: string,
-): string {
-  return show === "archived"
-    ? countOf(archived, `archived ${noun}`)
-    : countOf(live, noun);
-}
-
-/** The rows a filter leaves, or, when it leaves none, words that say so. */
-export function Filtered({
-  what,
-  show,
-  onShow,
-  empty,
-  children,
-}: {
-  /** "invoices" */
-  what: string;
-  show: string;
-  onShow: (show: string) => void;
-  empty: boolean;
-  children: ReactNode;
-}) {
-  const title =
-    show === ""
-      ? `No open ${what}`
-      : show === "archived"
-        ? "Nothing archived"
-        : "Nothing with that status";
-  return (
-    // One box, so the empty message adds no space of its own above the list.
-    <div className="adm-filtered">
-      {/* Always there, so a screen reader hears the words arrive. */}
-      <div role="status">{empty ? <EmptyState title={title} /> : null}</div>
-      {empty && show !== "" ? (
-        <button
-          type="button"
-          className="admin-linkish"
-          onClick={() => {
-            onShow("");
-            // This button goes away, so the filter it picked takes the focus.
-            document.querySelector<HTMLElement>(".admin-filter")?.focus();
-          }}
-        >
-          Show all {what}
-        </button>
-      ) : null}
-      {empty ? null : children}
-    </div>
-  );
-}
-
 /** For an address whose record does not exist or is not for them, with the way to its list. */
 export function RecordGone({
   noun,
@@ -578,41 +522,4 @@ export function Dotted({ parts }: { parts: ReactNode[] }) {
  * mark. */
 export function StatusMark({ status }: { status: string }) {
   return <span className={`adm-status adm-status--${status}`}>{status}</span>;
-}
-
-/** The row of filter buttons over a list, each with how many it would show.
- * Counts come from the whole list, never the filtered one, or a filter would
- * hide its own way back. The first option, value "", is "All". */
-export function FilterChips({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: string; label: string; count: number }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the flex row.
-    <div className="admin-filters" role="group" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option.value || "all"}
-          type="button"
-          className={
-            option.value === value
-              ? "admin-filter admin-filter--on"
-              : "admin-filter"
-          }
-          aria-pressed={option.value === value}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-          <span className="admin-filter__count">{option.count}</span>
-        </button>
-      ))}
-    </div>
-  );
 }

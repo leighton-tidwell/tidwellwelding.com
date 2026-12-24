@@ -68,8 +68,8 @@ function statusNow(row: Doc<"quoteRequests">, hasQuote: boolean): string {
 
 /**
  * Newest first — an inbox is read from the top. Unfiltered on purpose: the
- * console tallies the statuses itself so the filter chips can show counts for
- * everything, not just the slice currently on screen.
+ * console searches, filters and counts what it holds. Whoever may read these
+ * may also archive them, so the archived ones are in it for everyone.
  */
 export const list = query({
   args: { token: v.string() },

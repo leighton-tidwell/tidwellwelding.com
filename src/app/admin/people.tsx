@@ -2,7 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -23,8 +23,10 @@ import {
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import {
   Dotted,
   Email,
@@ -117,6 +119,17 @@ const emailed = (r: { emailed: boolean }, what: string) =>
  * or under it, so two unnamed people can be told apart. */
 const displayName = (person: Person) => person.name ?? unnamed(person.role);
 
+const personFacts = (person: Person): Omit<Facts, "row"> => ({
+  text: textOf([
+    displayName(person),
+    person.email,
+    person.title,
+    person.role === null ? NO_ROLE_LABEL : ROLE_LABELS[person.role],
+  ]),
+  statuses: person.role === null ? [person.status, "no_role"] : [person.status],
+  name: displayName(person),
+});
+
 /** Runs its form's checks on Save, one message per box. */
 const boxError = (gate: { attempt: number }, problem: string | null) =>
   gate.attempt > 0 ? (problem ?? undefined) : undefined;
@@ -138,20 +151,26 @@ export default function People({
   me,
   openId,
   onOpen,
+  onBack,
   onGone,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   me: Me;
   /** Whose page is open. Without one, or when they are gone, it is the list. */
   openId?: Id<"adminUsers">;
-  /** Opens someone's page, or the list again. Asks first about lost edits. */
-  onOpen: (id?: Id<"adminUsers">) => void;
+  /** Opens someone's page. */
+  onOpen: (id: Id<"adminUsers">) => void;
+  /** Opens the list again, as it was left. Asks first about lost edits. */
+  onBack: () => void;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
+  // The server gives the oldest first.
+  const newestFirst = useMemo(() => people?.toReversed() ?? [], [people]);
   const gone = people !== undefined && openId !== undefined && !open;
   useEffect(() => {
     if (gone) onGone();
@@ -166,7 +185,7 @@ export default function People({
         actor={actor}
         person={open}
         people={people}
-        onBack={() => onOpen()}
+        onBack={onBack}
       />
     );
   }
@@ -211,40 +230,49 @@ export default function People({
               Invite the first person with the form.
             </EmptyState>
           ) : (
-            <div className="admin-list admin-list--people">
-              {people.map((person) => (
-                <ScreenLink
-                  key={person.id}
-                  to={{ name: "people", id: person.id }}
-                  className="admin-row"
-                  onOpen={() => onOpen(person.id)}
-                >
-                  <span className="admin-row__avatar" aria-hidden="true">
-                    {monogram(displayName(person))}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">
-                      {displayName(person)}
-                    </span>
-                    <span className="admin-row__meta">
-                      <Dotted
-                        parts={[
-                          person.title,
-                          <Email key="email" address={person.email} />,
-                        ]}
-                      />
-                    </span>
-                  </span>
-                  <span className="admin-row__marks">
-                    <RoleTag role={person.role} />
-                    {person.status !== "active" ? (
-                      <StatusMark status={person.status} />
-                    ) : null}
-                  </span>
-                  <Icon name="chevron-right" className="admin-row__chev" />
-                </ScreenLink>
-              ))}
-            </div>
+            <FilteredList
+              list="people"
+              rows={newestFirst}
+              facts={personFacts}
+              {...filtering}
+            >
+              {(shown) => (
+                <div className="admin-list admin-list--people">
+                  {shown.map((person) => (
+                    <ScreenLink
+                      key={person.id}
+                      to={{ name: "people", id: person.id }}
+                      className="admin-row"
+                      onOpen={() => onOpen(person.id)}
+                    >
+                      <span className="admin-row__avatar" aria-hidden="true">
+                        {monogram(displayName(person))}
+                      </span>
+                      <span className="admin-row__main">
+                        <span className="admin-row__title">
+                          {displayName(person)}
+                        </span>
+                        <span className="admin-row__meta">
+                          <Dotted
+                            parts={[
+                              person.title,
+                              <Email key="email" address={person.email} />,
+                            ]}
+                          />
+                        </span>
+                      </span>
+                      <span className="admin-row__marks">
+                        <RoleTag role={person.role} />
+                        {person.status !== "active" ? (
+                          <StatusMark status={person.status} />
+                        ) : null}
+                      </span>
+                      <Icon name="chevron-right" className="admin-row__chev" />
+                    </ScreenLink>
+                  ))}
+                </div>
+              )}
+            </FilteredList>
           )}
         </div>
 

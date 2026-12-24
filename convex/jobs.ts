@@ -21,6 +21,7 @@ import {
   assertNotArchived,
   isArchived,
   isLive,
+  seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
@@ -89,8 +90,10 @@ export const list = query({
       .withIndex("by_createdAt")
       .order("desc")
       .collect();
+    const withArchived = seesArchived(access, "job");
     const rows = [];
     for (const job of jobs) {
+      if (isArchived(job) && !withArchived) continue;
       if (!(await inScope(ctx, access, { kind: "job", id: job._id }))) continue;
       const manager = job.managerId ? await ctx.db.get(job.managerId) : null;
       const crew = [];
@@ -102,6 +105,7 @@ export const list = query({
         number: job.number,
         title: job.title,
         status: job.status,
+        customerId: job.customerId,
         customerName: customerName(await ctx.db.get(job.customerId)),
         managerName: nameOf(manager),
         crew,

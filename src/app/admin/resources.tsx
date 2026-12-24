@@ -10,10 +10,10 @@ import {
   isTypedName,
   RESOURCE_KIND_LABELS,
   RESOURCE_TOPICS,
-  searchable,
 } from "../../../convex/lib/resources";
 import { cannotFocus } from "./focus";
 import { ScreenLink } from "./links";
+import { matcher, textOf } from "./list-filters";
 import { useResourceFiles } from "./resource-files";
 import { ResourceForm } from "./resource-form";
 import {
@@ -68,11 +68,10 @@ export function ResourceList({
   // A search in the address needs its box, however few there are.
   const [cameSearching] = useState(search !== "");
   const rows = page?.rows ?? [];
-  const words = searchable(search).split(" ").filter(Boolean);
-  const found = rows.filter((row) => {
-    const text = searchable(`${row.name} ${row.description} ${row.topic}`);
-    return words.every((word) => text.includes(word));
-  });
+  const matches = matcher(search);
+  const found = rows.filter((row) =>
+    matches(textOf([row.name, row.description, row.topic])),
+  );
   const topics = RESOURCE_TOPICS.flatMap((topic) => {
     const inTopic = found.filter((row) => row.topic === topic);
     return inTopic.length > 0 ? [{ topic, rows: inTopic }] : [];
@@ -113,9 +112,7 @@ export function ResourceList({
             />
           ) : null}
           <span className="admin-sr-only" role="status">
-            {words.length > 0
-              ? `${countOf(found.length, "resource")} found`
-              : ""}
+            {search.trim() ? `${countOf(found.length, "resource")} found` : ""}
           </span>
           {found.length === 0 ? (
             <EmptyState title={`Nothing matches “${search.trim()}”`}>

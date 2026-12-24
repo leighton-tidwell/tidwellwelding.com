@@ -8,9 +8,18 @@ beforeEach(() => window.history.replaceState(null, "", "/admin"));
 const search = (view: View) => new URL(hrefOf(view), "https://x.test").search;
 
 describe("a link to a screen", () => {
-  test.each<View>([
+  const screens: View[] = [
     { name: "jobs" },
-    { name: "invoices", show: "overdue" },
+    {
+      name: "invoices",
+      q: "gate & rail",
+      status: ["sent", "overdue"],
+      customer: "c1",
+      from: "2027-01-01",
+      to: "2027-01-31",
+      sort: "due",
+      archived: true,
+    },
     { name: "quote", id: "q1" as Id<"shopQuotes"> },
     {
       name: "time",
@@ -20,9 +29,26 @@ describe("a link to a screen", () => {
     { name: "resources", q: "clock in & out" },
     { name: "resource", id: "r1" as Id<"resources"> },
     { name: "editResource", id: "r1" as Id<"resources"> },
-  ])("opens the same screen again: $name", (view) => {
-    expect(viewIn(search(view))).toEqual(view);
-  });
+  ];
+  test.each(screens.map((view) => ({ view })))(
+    "opens the same screen again: $view.name",
+    ({ view }) => {
+      expect(viewIn(search(view))).toEqual(view);
+    },
+  );
+
+  test.each([
+    ["invoices", "overdue", { status: ["overdue"] }],
+    ["invoices", "paid", { status: ["paid"] }],
+    ["slips", "archived", { archived: true }],
+  ])(
+    "one from before there was more to pick still works: %s, %s",
+    (screen, show, filters) => {
+      const view = viewIn(`?screen=${screen}&show=${show}`);
+      expect(view).toEqual({ name: screen, ...filters });
+      expect(search(view as View)).not.toContain("show=");
+    },
+  );
 
   test("keeps the access key of a preview, and drops the last screen's parts", () => {
     window.history.replaceState(
@@ -54,6 +80,19 @@ describe("a link to a screen", () => {
     ["?screen=invoices&id=i1", { name: "invoices" }],
     ["?screen=invoices&show=nope", { name: "invoices" }],
     ["?screen=job&id=j1&show=archived", { name: "job", id: "j1" }],
+    [
+      "?screen=jobs&sort=highest&status=paid,lead",
+      { name: "jobs", status: ["lead"] },
+    ],
+    [
+      "?screen=customers&status=active&from=2027-01-01&customer=c1",
+      { name: "customers" },
+    ],
+    [
+      "?screen=quotes&from=soon&sort=sideways&archived=maybe",
+      { name: "quotes" },
+    ],
+    ["?screen=people&archived=true&q=", { name: "people" }],
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);
