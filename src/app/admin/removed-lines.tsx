@@ -55,9 +55,13 @@ export function useRemovedLines<
       ]);
       change((now) => now.filter(({ id }) => id !== line.id));
     });
-    // The line now in its place, or the last one. The page stays put.
+    // The line now in its place, or the last one, or else Undo. The page stays
+    // put.
     const left = groups();
-    left[Math.min(index, left.length - 1)]?.focus({ preventScroll: true });
+    const next =
+      left[Math.min(index, left.length - 1)] ??
+      list.current?.querySelector<HTMLElement>(".admin-lines__removed button");
+    next?.focus({ preventScroll: true });
   };
 
   const undo = () => {

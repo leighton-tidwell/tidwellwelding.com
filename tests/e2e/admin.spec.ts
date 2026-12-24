@@ -1496,7 +1496,8 @@ test.describe("jobs", () => {
     await saveChanges(page);
     const status = page.getByLabel("Status", { exact: true });
     const updateStatus = page.getByRole("button", { name: "Update status" });
-    const wrong = "Milestones add up to 93.33%. They must add up to 100%.";
+    const wrong =
+      "Milestones add up to 93.33%. They must add up to 100%. Add 6.67%.";
     await status.selectOption("sent");
     await updateStatus.click();
     await expect(formAlert(page).filter({ hasText: wrong })).toBeVisible();

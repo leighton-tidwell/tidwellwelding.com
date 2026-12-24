@@ -46,13 +46,22 @@ async function shop() {
         "token"
       >,
     ) => t.mutation(api.settings.setProposalDefaults, { token, ...boxes }),
-    save: (
+    /** As the page does: milestones go with the ones they were typed over. */
+    save: async (
       id: Id,
       boxes: Omit<
         Parameters<typeof t.mutation<typeof api.shopQuotes.update>>[1],
         "token" | "id"
       >,
-    ) => t.mutation(api.shopQuotes.update, { token, id, ...boxes }),
+    ) => {
+      const quote = await t.query(api.shopQuotes.get, { token, id });
+      return await t.mutation(api.shopQuotes.update, {
+        token,
+        id,
+        ...(boxes.proposal && { proposalWas: quote?.proposal }),
+        ...boxes,
+      });
+    },
     get: async (id: Id) => {
       const quote = await t.query(api.shopQuotes.get, { token, id });
       if (!quote) throw new Error("no proposal");

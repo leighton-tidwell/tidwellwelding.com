@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -154,6 +155,51 @@ test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   );
 });
 
+test("the shares are of the total with tax", () => {
+  open(
+    {
+      splitBy: "amount",
+      milestones: [{ ...half("a", "All"), share: 108_250 }],
+    },
+    {
+      lineItems: [
+        {
+          id: "l1",
+          qty: 1,
+          unit: "ea",
+          description: "Frame",
+          rateCents: 100_000,
+          taxable: true,
+        },
+      ],
+      taxRateBasisPoints: 825,
+    },
+  );
+  expect(card().getByText(/^Adds up to \$1,082\.50/)).toBeInTheDocument();
+});
+
+test("what is typed while a save runs is kept, and is not saved yet", async () => {
+  const { rerender } = open(HALVES);
+  type(row(1).getByLabelText("Name"), "Start");
+  let finish = () => {};
+  h.answer = () =>
+    new Promise<void>((done) => {
+      finish = done;
+    });
+  press("Save changes");
+  await waitFor(() => expect(updates()).toHaveLength(1));
+  type(row(1).getByLabelText("Name"), "Start of work");
+  h.quote = proposal({
+    ...HALVES,
+    milestones: [half("a", "Start"), half("b", "Finish")],
+  });
+  rerender(editor());
+  await act(async () => finish());
+  expect(names()[0]).toBe("Start of work");
+  expect(card().queryByText(/Someone else/)).toBeNull();
+  expect(hasUnsaved()).toBe(true);
+});
+
 test("one Save sends the milestones with what they were", async () => {
   open(HALVES);
   type(row(2).getByLabelText("Share (%)"), "33.34");
@@ -180,9 +226,10 @@ test("the split changes to dollars before anything is saved", () => {
   type(row(1).getByLabelText("Share (%)"), "70");
   type(row(2).getByLabelText("Share (%)"), "30");
   type(card().getByLabelText("Split the price by"), "amount");
-  expect(row(1).getByLabelText("Share")).toHaveValue("700.00");
-  expect(row(2).getByLabelText("Share")).toHaveValue("300.00");
-  expect(card().getByText(/^Adds up to \$1,000\.00/)).toBeInTheDocument();
+  expect(row(1).getByLabelText("Share ($)")).toHaveValue("700.00");
+  expect(row(2).getByLabelText("Share ($)")).toHaveValue("300.00");
+  // On the page, and read out.
+  expect(card().getAllByText(/^Adds up to \$1,000\.00/)).toHaveLength(2);
   expect(updates()).toHaveLength(0);
 });
 
@@ -199,7 +246,7 @@ test("the split does not change while that would lose a share", () => {
   type(split(), "amount");
   expect(split()).toBeEnabled();
   // The price is $1,000.00 so far.
-  type(row(1).getByLabelText("Share"), "5000");
+  type(row(1).getByLabelText("Share ($)"), "5000");
   expect(split()).toBeDisabled();
 });
 
@@ -230,7 +277,7 @@ test("a milestone moves by keyboard and keeps the focus on its button", () => {
   expect(
     screen.getByRole("button", { name: "Move milestone 2 down" }),
   ).toHaveFocus();
-  expect(card().getByText("Moved to 2 of 2.")).toBeInTheDocument();
+  expect(card().getByText("Moved Deposit to 2 of 2.")).toBeInTheDocument();
   // It is the last one now, so there is nowhere to go.
   press("Move milestone 2 down");
   expect(names()).toEqual(["Finish", "Deposit"]);
@@ -250,6 +297,10 @@ test("a new milestone starts at seven days", () => {
   open({ splitBy: "percent", milestones: [] });
   press("Add milestone");
   expect(row(1).getByLabelText("Days to pay")).toHaveValue("7");
+  expect(row(1).getByLabelText("Name")).toHaveFocus();
+  // The last one gone, what is left to press is the way back.
+  press("Remove milestone 1");
+  expect(screen.getByRole("button", { name: "Undo remove" })).toHaveFocus();
 });
 
 test("Sent saves the form first, and says so when that is refused", async () => {
@@ -316,7 +367,25 @@ test("going back to Sent asks why first, then saves the form and sends the reaso
   });
 });
 
-test("an expired proposal does not save its form before a status", async () => {
+test("an expired proposal saves its milestones before a status", async () => {
+  render(<Questions />);
+  open(HALVES, { status: "expired" });
+  type(row(1).getByLabelText("Name"), "Start");
+  type(screen.getByLabelText("Status"), "accepted");
+  press("Update status");
+  const why = within(await screen.findByRole("dialog"));
+  expect(why.getByText(/will be saved first/)).toBeInTheDocument();
+  type(why.getByLabelText(/^Reason/), "They said yes after all");
+  fireEvent.click(why.getByRole("button", { name: "Set to Accepted" }));
+  await waitFor(() =>
+    expect(h.sent.map(([name]) => name)).toEqual([
+      "shopQuotes:update",
+      "shopQuotes:setStatus",
+    ]),
+  );
+});
+
+test("an expired proposal with a new date does not save its form before a status", async () => {
   // A date saved first would set it to Sent, and then the pick is refused.
   render(<Questions />);
   open(HALVES, { status: "expired" });

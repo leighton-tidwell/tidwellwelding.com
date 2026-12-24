@@ -28,6 +28,7 @@ const MAX_SHARE_CENTS = 100_000_000_000;
 
 export const MILESTONE_MAX = {
   count: 20,
+  id: 64,
   name: 80,
   due: 120,
   daysToPay: 365,
@@ -147,14 +148,13 @@ export function sumProblem(
   totalCents: number,
 ): string | null {
   const shares = sum(sharesOf(schedule));
-  if (schedule.splitBy === "percent") {
-    return shares === WHOLE
-      ? null
-      : `Milestones add up to ${formatPercent(shares)}. They must add up to 100%.`;
-  }
-  const left = totalCents - shares;
+  const byPercent = schedule.splitBy === "percent";
+  const left = (byPercent ? WHOLE : totalCents) - shares;
   if (left === 0) return null;
-  const fix = `${left > 0 ? "Add" : "Take off"} ${formatMoney(Math.abs(left))}.`;
+  const fix = `${left > 0 ? "Add" : "Take off"} ${(byPercent ? formatPercent : formatMoney)(Math.abs(left))}.`;
+  if (byPercent) {
+    return `Milestones add up to ${formatPercent(shares)}. They must add up to 100%. ${fix}`;
+  }
   return `Milestones come to ${formatMoney(shares)}. The proposal is ${formatMoney(totalCents)}. ${fix}`;
 }
 

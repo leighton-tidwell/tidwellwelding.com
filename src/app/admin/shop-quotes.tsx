@@ -435,9 +435,7 @@ function ProposalEditor({
       {...form}
       status={{
         ...form.status,
-        // Saving a date on an expired one sets it to Sent, so with that first
-        // the status picked, and the reason for it, would be refused.
-        saveFirst: form.status.value === "expired" ? [] : ["sent", "accepted"],
+        saveFirst: ["sent", "accepted"],
         hint: locked
           ? "To change the status, void or archive its invoices first."
           : form.status.hint,
