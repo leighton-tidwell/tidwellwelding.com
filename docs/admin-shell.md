@@ -84,8 +84,8 @@ The structure:
   invoice its status changes too (on an invoice, also the amount paid), newest
   first, with who, when and any reason. On a phone it opens with the newest
   three. A customer's is called Record history, next to Contact history.
-- **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for all$
-  the left; on the right a panel with status, totals and the document's
+- **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for
+  all three, on the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Each adds only what is
