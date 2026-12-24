@@ -252,13 +252,9 @@ function Dates({
   /** The box that says so when the two are not in order. */
   const [last, setLast] = useState<End>("from");
   const [was, setWas] = useState({ from, to });
-  /** The list's days before the day now being typed: a refused one goes back
-   * to these. Noted on the way into a box, on a press in it, and once a day has
-   * got its year, which is typed last. */
+  /** The days the list goes back to when one is refused: those on the way into
+   * the box, or the last whole date typed in it since. */
   const entered = useRef({ from, to });
-  const note = () => {
-    entered.current = { from, to };
-  };
   // Taken off since, with its chip.
   if (was.from !== from || was.to !== to) {
     setWas({ from, to });
@@ -277,8 +273,11 @@ function Dates({
         : entered.current[one];
     const range = { from: usable("from"), to: usable("to") };
     const next = isBackwards(range) ? entered.current : range;
-    const year = good(day)?.slice(0, 4);
-    if (year && year !== entered.current[end]?.slice(0, 4)) {
+    // The year is typed last, a digit at a time, so a day is whole when only its
+    // year was unfinished. After a day that does not exist, the box holds no
+    // year, and the next month or day typed is not a whole day yet.
+    const before = /^\d{4}(?=-)/.exec(typed[end])?.[0];
+    if (good(day) && before && before !== day.slice(0, 4)) {
       entered.current = next;
     }
     setWas(next);
@@ -345,12 +344,13 @@ function Dates({
         }}
       />
       {picked === OWN ? (
-        // biome-ignore lint/a11y/noStaticElementInteractions: only notes that a box inside took the focus or a press; there is nothing to press.
+        // biome-ignore lint/a11y/noStaticElementInteractions: only notes that a box inside took the focus; there is nothing to press.
         <div
           className="adm-options__days"
           ref={boxes}
-          onFocus={note}
-          onPointerDown={note}
+          onFocus={() => {
+            entered.current = { from, to };
+          }}
         >
           {box("from", "From")}
           {box("to", "To")}

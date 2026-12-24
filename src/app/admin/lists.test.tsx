@@ -406,6 +406,20 @@ describe("the invoices", () => {
   describe("the date boxes of a link with dates of its own", () => {
     const type = (box: string, value: string) =>
       fireEvent.change(screen.getByLabelText(box), { target: { value } });
+    /** Like 11/31: the browser empties the box's value and flags it. */
+    const typeNoSuchDay = (label: string) => {
+      const box = screen.getByLabelText(label);
+      Object.defineProperty(box, "validity", {
+        configurable: true,
+        value: { badInput: true },
+      });
+      fireEvent.change(box, { target: { value: "" } });
+      fireEvent.keyUp(box);
+      Object.defineProperty(box, "validity", {
+        configurable: true,
+        value: { badInput: false },
+      });
+    };
 
     test("stay while its only date is typed again, until the filter is taken off", async () => {
       const user = open({ from: "2027-01-02" });
@@ -498,25 +512,53 @@ describe("the invoices", () => {
       },
     );
 
+    // Each step is what the box holds after a key: a year starts as "0002".
     test.each([
-      { again: "with the keyboard", press: false, good: "2026-12-15" },
-      { again: "after a press in the box", press: true, good: "2026-12-10" },
+      {
+        what: "a whole day typed just before",
+        start: { from: "2026-11-01" },
+        box: "To",
+        good: ["0202-12-15", "2026-12-15"],
+        refused: ["2026-11-15", "2150-11-15"],
+      },
+      {
+        what: "a second whole day in the same year",
+        start: { from: "2026-11-01", to: "2026-12-15" },
+        box: "To",
+        good: ["0202-12-10", "2026-12-10"],
+        refused: ["2026-11-10", "no such day"],
+      },
+      {
+        what: "the day before two refused ones",
+        start: { to: "2026-12-15" },
+        box: "From",
+        good: [],
+        refused: ["0202-12-20", "2026-12-20", "2026-01-20", "2026-12-20"],
+      },
+      {
+        what: "the day before one that does not exist, typed twice",
+        start: { from: "2026-11-01" },
+        box: "To",
+        good: [],
+        refused: ["no such day", "2026-11-03", "no such day"],
+      },
     ])(
-      "keep the day just typed when the next one in the box is refused, $again",
-      async ({ press, good }) => {
-        const user = open({ from: "2026-11-01" });
+      "go back to $what when a day is refused",
+      async ({ start, box, good, refused }) => {
+        const user = open(start);
         const chip = () =>
           screen.getByRole("button", { name: /^Remove filter: Invoice date/ })
             .textContent;
         await user.click(screen.getByRole("button", { name: /^Invoice date/ }));
-        await user.click(screen.getByLabelText("To"));
-        type("To", "2026-12-15");
-        type("To", good);
+        await user.click(screen.getByLabelText(box));
+        for (const day of good) type(box, day);
         const before = chip();
-        if (press) await user.click(screen.getByLabelText("To"));
-        type("To", "2026-11-03");
-        expect(chip()).not.toBe(before);
-        type("To", "2150-11-03");
+        // A press on the month or the day, part way, changes nothing.
+        for (const day of refused) {
+          if (day === "no such day") typeNoSuchDay(box);
+          else type(box, day);
+          await user.click(screen.getByLabelText(box));
+        }
         expect(chip()).toBe(before);
       },
     );
