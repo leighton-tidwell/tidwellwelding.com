@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   sent: [] as unknown[],
   failure: null as Error | null,
   /** What the archived record went with. */
-  parent: null as object | null | undefined,
+  parent: null as object | string | null | undefined,
 }));
 vi.mock("convex/react", () => ({
   useQuery: () => h.parent,
@@ -109,6 +109,15 @@ test("the notice tells each person how to get an archived record back", () => {
   cleanup();
   render(header(true, false));
   expect(screen.getByRole("status")).toHaveTextContent(/Ask someone who can/);
+  expect(button("Restore")).toBeNull();
+});
+
+test("someone who can't open its job reads who to ask, with no Restore", () => {
+  h.parent = "hidden";
+  render(header(true));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /Ask someone who can open its job/,
+  );
   expect(button("Restore")).toBeNull();
 });
 

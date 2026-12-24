@@ -42,9 +42,10 @@ const bringBack = (root: Root) =>
 
 /** What the confirm screen shows, for someone who may do all of it. */
 async function planFor(root: Root, as = token) {
-  const { plan } = await t.query(api.archive.preview, { token: as, root });
-  if ("refused" in plan) throw new Error(plan.refused);
-  return plan;
+  const shown = await t.query(api.archive.preview, { token: as, root });
+  if (!shown) throw new Error("There is no such record.");
+  if ("refused" in shown.plan) throw new Error(shown.plan.refused);
+  return shown.plan;
 }
 
 /** A request, an accepted quote, its sent invoice for $900 and a slip. */
@@ -497,16 +498,60 @@ describe("coming back", () => {
   });
 });
 
+describe("the confirm screen", () => {
+  test("offers nothing to agree to while the customer is archived", async () => {
+    await put(job);
+    await put(customer);
+    await expect(planFor(job)).rejects.toThrow("Restore the customer first");
+  });
+
+  test("shows a request whose quote was archived as waiting for one, as the inbox does", async () => {
+    const { request, quote } = await paperwork();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(request, { status: "quoted" });
+      await ctx.db.patch(quote, { requestId: request });
+    });
+    const shown = async () =>
+      (await planFor(job)).records.find((r) => r.id === request)?.status;
+    expect(await shown()).toBe("quoted");
+    await t.run((ctx) => ctx.db.patch(quote, { archivedAt: 1 }));
+    expect(await shown()).toBe("new");
+  });
+
+  test("sends the day an invoice is due, which decides if it is overdue", async () => {
+    const { invoice } = await paperwork();
+    await t.run((ctx) => ctx.db.patch(invoice, { dueAt: 5 }));
+    expect((await planFor(job)).records).toContainEqual(
+      expect.objectContaining({ id: invoice, status: "sent", until: 5 }),
+    );
+  });
+});
+
+test("another customer's archived job does not hold a record back", async () => {
+  const { invoice } = await paperwork();
+  const other = await t.mutation(api.customers.create, {
+    token,
+    customer: { kind: "company", name: "Harlan Feed" },
+  });
+  await t.run(async (ctx) => {
+    await ctx.db.patch(invoice, { customerId: other, archivedAt: 1 });
+    await ctx.db.patch(job.id, { archivedAt: 1 });
+  });
+  const record = { kind: "invoice", id: invoice } as const;
+  expect(await t.query(api.archive.parent, { token, record })).toBeNull();
+});
+
 describe("who may", () => {
   test("nobody learns what is on a job they can't see all of", async () => {
     const { invoice } = await paperwork();
     const who = await worker("manager");
     await grant(who, "jobs.write");
-    const preview = () =>
-      t.query(api.archive.preview, { token: who.token, root: job });
-    const { plan } = await preview();
-    expect(Object.keys(plan)).toEqual(["refused"]);
-    expect(JSON.stringify(plan)).not.toMatch(/90|TSWS|Whitfield/);
+    const shown = await t.query(api.archive.preview, {
+      token: who.token,
+      root: job,
+    });
+    expect(shown?.plan).toEqual({ refused: expect.any(String) });
+    expect(JSON.stringify(shown?.plan)).not.toMatch(/90|TSWS|Whitfield/);
     await expect(put(job, { token: who.token })).rejects.toThrow(
       "Ask the owner",
     );
@@ -531,6 +576,42 @@ describe("who may", () => {
     );
     await put(job, { token: who.token });
     expect(await live([job.id])).toEqual([false]);
+  });
+
+  test("an archived invoice still opens for someone who can't open its job", async () => {
+    const { invoice } = await paperwork();
+    await put(job);
+    const who = await person(t, "manager");
+    await grant(who, "financials.read", "financials.write");
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: who.id,
+        grantedBy: who.id,
+        createdAt: 1,
+        permission: "jobs.read.all",
+        effect: "deny",
+        reason: "test",
+      }),
+    );
+    const record = { kind: "invoice", id: invoice } as const;
+    const { token: theirs } = who;
+    expect(await t.query(api.archive.parent, { token: theirs, record })).toBe(
+      "hidden",
+    );
+  });
+
+  test("a link to a job that is not there, or not theirs, finds nothing", async () => {
+    const who = await person(t, "employee");
+    await grant(who, "jobs.write");
+    for (const [as, id] of [
+      [token, "nonsense"],
+      [who.token, job.id],
+    ] as const) {
+      const root = { kind: "job", id } as const;
+      expect(
+        await t.query(api.archive.preview, { token: as, root }),
+      ).toBeNull();
+    }
   });
 
   test("a person whose time is private is counted, not named", async () => {
@@ -591,7 +672,9 @@ describe("in one go", () => {
 
   test("one more is refused before anything is written", async () => {
     await fill(MAX_AT_ONCE + 1);
-    await expect(put(job)).rejects.toThrow("too many for one go");
+    await expect(put(job)).rejects.toThrow(
+      /too many for one go.*restore it by itself too/,
+    );
     expect(await live([job.id])).toEqual([true]);
   });
 });

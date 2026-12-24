@@ -152,7 +152,8 @@ The structure:
   stops it is listed first, with links, and then there is nothing to confirm.
   If something changes while it is read, the list stays and a note offers the
   new one. A record that went with its customer or job links there and has no
-  Restore of its own.
+  Restore of its own. On a job this person can't open, it says to ask someone
+  who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen

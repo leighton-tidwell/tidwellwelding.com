@@ -57,10 +57,10 @@ export async function archiveAll(
   args: Pick<SetAll, "token" | "root"> & Partial<SetAll>,
 ): Promise<void> {
   const { token, root, archived = true } = args;
-  const { plan } = await t.query(api.archive.preview, { token, root });
+  const shown = await t.query(api.archive.preview, { token, root });
   await t.mutation(api.archive.setAll, {
     archived,
-    seen: "seen" in plan ? plan.seen : "",
+    seen: shown && "seen" in shown.plan ? shown.plan.seen : "",
     reason: archived ? { kind: "mistake" } : "It was the wrong one",
     ...args,
   });

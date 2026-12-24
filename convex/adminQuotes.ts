@@ -8,6 +8,7 @@ import {
   isArchived,
   isLive,
   liveQuoteFor,
+  requestStanding,
 } from "./lib/archive";
 import {
   customerName,
@@ -62,12 +63,6 @@ const summaryValidator = v.object({
   archivedAt: v.optional(v.number()),
 });
 
-/** A request counts as quoted while a quote answers it. Archive that quote and
- * the request is waiting for one again. */
-function statusNow(row: Doc<"quoteRequests">, hasQuote: boolean): string {
-  return row.status === "quoted" && !hasQuote ? "new" : row.status;
-}
-
 /**
  * Newest first — an inbox is read from the top. Unfiltered on purpose: the
  * console searches, filters and counts what it holds. Whoever may read these
@@ -106,7 +101,7 @@ export const list = query({
         jobType: row.job.type,
         jobDesc: row.job.desc,
         slot: row.slot,
-        status: statusNow(row, quoteNumber !== undefined),
+        status: requestStanding(row, quoteNumber !== undefined),
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
@@ -219,7 +214,7 @@ export const get = query({
       files,
       estimate: readEstimate(row.estimate),
       slot: row.slot,
-      status: statusNow(row, quote !== null),
+      status: requestStanding(row, quote !== null),
       createdAt: row.createdAt,
       archived: isArchived(row),
       customer: customer

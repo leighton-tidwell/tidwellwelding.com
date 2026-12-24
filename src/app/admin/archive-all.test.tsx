@@ -11,7 +11,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { ArchiveAll } from "./archive-all";
 
 const h = vi.hoisted(() => ({
-  preview: undefined as object | undefined,
+  preview: undefined as object | null | undefined,
   sent: [] as unknown[],
   failure: null as Error | null,
 }));
@@ -24,6 +24,7 @@ vi.mock("convex/react", () => ({
 }));
 
 const onOpen = vi.fn();
+const onBack = vi.fn();
 const onDone = vi.fn();
 beforeEach(() => {
   cleanup();
@@ -38,6 +39,7 @@ const job = {
   label: "TSWS-J-010127",
   about: "Dock rail",
   status: "in_progress",
+  until: null as number | null,
   files: 0,
 };
 const invoice = {
@@ -46,6 +48,7 @@ const invoice = {
   label: "TSWS-010127",
   about: null,
   status: "sent",
+  until: null as number | null,
   files: 0,
 };
 const PLAN = {
@@ -62,9 +65,22 @@ const PLAN = {
 };
 
 const root = { kind: "customer" as const, id: "c1" as Id<"customers"> };
+const screenFor = () => (
+  <ArchiveAll
+    token="t"
+    root={root}
+    onOpen={onOpen}
+    onBack={{
+      label: "All customers",
+      to: { name: "customers" },
+      onOpen: onBack,
+    }}
+    onDone={onDone}
+  />
+);
 const page = (plan: object, archived = false) => {
   h.preview = { label: "Example Mill", archived, plan };
-  return <ArchiveAll token="t" root={root} onOpen={onOpen} onDone={onDone} />;
+  return screenFor();
 };
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) =>
@@ -114,7 +130,11 @@ test("it archives what was on the list, with the reason", async () => {
       reason: { kind: "duplicate", note: "" },
     },
   ]);
-  expect(onDone).toHaveBeenCalledWith("Example Mill", true);
+  expect(onDone).toHaveBeenCalledWith({
+    label: "Example Mill",
+    archived: true,
+    alone: false,
+  });
 });
 
 test("a list that changes is shown only when asked for, and the reason stays", async () => {
@@ -195,5 +215,41 @@ test("restoring lists what comes back and asks for a reason in words", async () 
   expect(h.sent).toEqual([
     expect.objectContaining({ archived: false, reason: "They called again" }),
   ]);
-  expect(onDone).toHaveBeenCalledWith("Example Mill", false);
+  expect(onDone).toHaveBeenCalledWith({
+    label: "Example Mill",
+    archived: false,
+    alone: false,
+  });
+});
+
+test("a record that comes back with nothing else says it is alone", async () => {
+  render(page({ ...PLAN, records: [], unpaidCents: 0, clockedIn: [] }, true));
+  fireEvent.change(screen.getByLabelText(/^Reason/), {
+    target: { value: "They called again" },
+  });
+  await press("Restore");
+  expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ alone: true }));
+});
+
+test("an invoice past its day reads overdue, and a quote expired, as on the lists", () => {
+  const quote = { ...invoice, kind: "quote", id: "q1", label: "TSWS-Q-1" };
+  render(
+    page({
+      ...PLAN,
+      records: [
+        { ...invoice, until: 1 },
+        { ...quote, until: 1 },
+      ],
+    }),
+  );
+  const status = (name: string) => screen.getByRole("region", { name });
+  expect(status("Invoices (1)")).toHaveTextContent(/overdue/i);
+  expect(status("Quotes (1)")).toHaveTextContent(/expired/i);
+});
+
+test("a link to a customer that is not there leads back to the list", () => {
+  h.preview = null;
+  render(screenFor());
+  fireEvent.click(screen.getByRole("link", { name: /All customers/ }));
+  expect(onBack).toHaveBeenCalled();
 });

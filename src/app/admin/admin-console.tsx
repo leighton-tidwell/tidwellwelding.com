@@ -393,12 +393,17 @@ function Screens({
               : { kind: "customer", id: view.id }
           }
           onOpen={go}
-          onDone={(label, archived) => {
+          onBack={{
+            label: view.name === "archiveJob" ? "All jobs" : "All customers",
+            to: { name: view.name === "archiveJob" ? "jobs" : "customers" },
+            onOpen: back(view.name === "archiveJob" ? "jobs" : "customers"),
+          }}
+          onDone={({ label, archived, alone }) => {
             const on = view.name === "archiveJob" ? "job" : "customer";
             // An archived one says so on its own page.
             if (!archived) {
               setDone({
-                text: `${label} is restored, with all that was archived with it.`,
+                text: `${label} is restored${alone ? "" : ", with all that was archived with it"}.`,
                 on,
               });
             }

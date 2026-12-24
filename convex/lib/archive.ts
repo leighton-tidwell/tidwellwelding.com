@@ -158,3 +158,12 @@ export async function liveQuoteFor(
     .collect();
   return quotes.find(isLive) ?? null;
 }
+
+/** A request counts as quoted while a quote answers it. Archive that quote and
+ * the request is waiting for one again. */
+export function requestStanding(
+  row: Doc<"quoteRequests">,
+  hasQuote: boolean,
+): string {
+  return row.status === "quoted" && !hasQuote ? "new" : row.status;
+}

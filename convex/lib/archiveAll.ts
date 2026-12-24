@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { sha256Hex } from "../auth";
@@ -16,6 +16,7 @@ import {
   isArchived,
   isLive,
   liveQuoteFor,
+  requestStanding,
 } from "./archive";
 import { totalsFor } from "./financials";
 import { shownName } from "./names";
@@ -58,6 +59,9 @@ export const planValidator = v.object({
       /** What a number alone does not say: a job's title. */
       about: v.union(v.string(), v.null()),
       status: v.union(v.string(), v.null()),
+      /** The last day of a quote, or the day an invoice is due. The screen
+       * reads "expired" and "overdue" off it, as the lists do. */
+      until: v.union(v.number(), v.null()),
       files: v.number(),
     }),
   ),
@@ -98,26 +102,40 @@ const NOT_ALL_YOURS =
   "There is something here that you can't open or archive, so you can't archive or restore all of it. Ask the owner.";
 
 /** The customer or job, for a caller who may archive it. Whether they may
- * archive everything on it is for planAll. */
-export async function requireRoot(ctx: Ctx, token: string, root: Root) {
-  const access = await requireAccess(ctx, token, ARCHIVE_NEEDS[root.kind]);
-  if (root.kind === "job") {
-    await requireWidest(ctx, token, JOB_READ, root);
-    const job = await ctx.db.get(root.id);
-    if (!job) throw new ConvexError("That job no longer exists.");
-    return { access, row: job, label: job.number, archived: isArchived(job) };
+ * archive everything on it is for planAll. Null when there is none, or it is a
+ * job they can't open. */
+export async function findRoot(
+  ctx: Ctx,
+  token: string,
+  { kind, id }: { kind: Root["kind"]; id: string },
+) {
+  const access = await requireAccess(ctx, token, ARCHIVE_NEEDS[kind]);
+  if (kind === "job") {
+    await requireWidest(ctx, token, JOB_READ);
+    const jobId = ctx.db.normalizeId("jobs", id);
+    const job = jobId && (await ctx.db.get(jobId));
+    if (!job || !(await seesJobs(ctx, access, [job._id]))) return null;
+    return {
+      root: { kind, id: job._id },
+      access,
+      row: job,
+      label: job.number,
+      archived: isArchived(job),
+    };
   }
   await requireAccess(ctx, token, READ_NEEDS.customer);
-  const customer = await ctx.db.get(root.id);
-  if (!customer) throw new ConvexError("That customer no longer exists.");
+  const customerId = ctx.db.normalizeId("customers", id);
+  const customer = customerId && (await ctx.db.get(customerId));
+  if (!customer) return null;
   return {
+    root: { kind, id: customer._id },
     access,
     row: customer,
     label: customer.name,
     archived: customer.status === "archived",
   };
 }
-type Found = Awaited<ReturnType<typeof requireRoot>>;
+type Found = NonNullable<Awaited<ReturnType<typeof findRoot>>>;
 
 /** Read one by one, so a large customer stops at the limit. */
 async function pick<T>(
@@ -146,7 +164,7 @@ export function whyPaid(invoice: Doc<"invoices">): string {
 
 /** The records to change, and the invoices on it that have a payment, whether
  * or not they are live. A void invoice is on it like any other. */
-async function recordsOn(ctx: Ctx, root: Root, { row, archived }: Found) {
+async function recordsOn(ctx: Ctx, { root, row, archived }: Found) {
   const { db } = ctx;
   const customerId = "customerId" in row ? row.customerId : row._id;
   // One customer's job never takes another's paper with it (lib/customers.ts).
@@ -281,7 +299,7 @@ async function restoreBlockers(ctx: Ctx, rows: Row[]): Promise<Blocker[]> {
 }
 
 /** Whether the caller may open every one of these jobs. */
-async function seesJobs(
+export async function seesJobs(
   ctx: Ctx,
   access: Access,
   ids: Iterable<Id<"jobs">>,
@@ -312,25 +330,36 @@ async function seesAll(ctx: Ctx, access: Access, rows: Row[]) {
 
 const NAMES = { quote: "Quote", invoice: "Invoice", slip: "Packing slip" };
 
-function shownRow({ kind, doc }: Row): Shown["records"][number] {
-  const id = doc._id;
+async function shownRow(
+  ctx: Ctx,
+  { kind, doc }: Row,
+  rows: Row[],
+): Promise<Shown["records"][number]> {
   if (kind === "request") {
-    const { name, job, status, files = [] } = doc;
+    const { _id: id, name, job, files = [] } = doc;
+    // Its quote may be coming back with it.
+    const hasQuote =
+      rows.some((r) => r.kind === "quote" && r.doc.requestId === id) ||
+      (await liveQuoteFor(ctx, id)) !== null;
     return {
       kind,
       id,
       label: name,
       about: job.type,
-      status,
+      status: requestStanding(doc, hasQuote),
+      until: null,
       files: files.length,
     };
   }
+  const until =
+    kind === "quote" ? doc.validUntil : kind === "invoice" ? doc.dueAt : null;
   return {
     kind,
-    id,
+    id: doc._id,
     label: doc.number,
     about: kind === "job" ? doc.title : null,
     status: kind === "slip" ? null : doc.status,
+    until: until ?? null,
     files: 0,
   };
 }
@@ -339,16 +368,19 @@ function shownRow({ kind, doc }: Row): Shown["records"][number] {
  * the caller may not do all of it, or when it is too much for one go. */
 export async function planAll(
   ctx: Ctx,
-  root: Root,
   found: Found,
 ): Promise<Plan | { refused: string }> {
-  const { access, row, archived } = found;
-  const { rows, paid } = await recordsOn(ctx, root, found);
+  const { root, access, row, archived } = found;
+  if (archived) {
+    const parent = await archivedParent(ctx, access, row);
+    if (parent) return { refused: parentFirst(parent) };
+  }
+  const { rows, paid } = await recordsOn(ctx, found);
   if (!(await seesAll(ctx, access, rows))) return { refused: NOT_ALL_YOURS };
   // Before the blockers, which take reads of their own for each record.
   if (rows.length > MAX_AT_ONCE) {
     return {
-      refused: `There are more than ${MAX_AT_ONCE} records on this ${root.kind}, which is too many for one go. Archive ${root.kind === "customer" ? "its jobs" : "its paperwork"} first, then the rest with the ${root.kind}.`,
+      refused: `There are more than ${MAX_AT_ONCE} records on this ${root.kind}, which is too many for one go. Archive some of ${root.kind === "customer" ? "its jobs and paperwork" : "its paperwork"} first. What you archive that way does not come back with the ${root.kind}: restore it by itself too.`,
     };
   }
   const blockers = archived
@@ -384,7 +416,7 @@ export async function planAll(
     }
   }
   const shown = {
-    records: rows.map(shownRow),
+    records: await Promise.all(rows.map((r) => shownRow(ctx, r, rows))),
     unpaidCents,
     clockedIn,
     blockers: blockers.map(({ row: { kind, doc }, why }) => ({
@@ -449,7 +481,8 @@ export async function archivedParent(
     return { root, label, together: together(customer) };
   }
   const job = record.jobId && (await ctx.db.get(record.jobId));
-  if (job && isArchived(job)) {
+  // Another customer's job never holds this back, nor takes it along.
+  if (job && job.customerId === record.customerId && isArchived(job)) {
     const root = { kind: "job", id: job._id } as const;
     const label = await rootLabel(ctx, access, root);
     return { root, label, together: together(job) };

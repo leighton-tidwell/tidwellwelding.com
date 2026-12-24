@@ -2,10 +2,16 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useRef, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Root } from "../../../convex/lib/archiveAll";
+import {
+  type InvoiceStatus,
+  invoiceStanding,
+  type QuoteStatus,
+  quoteStanding,
+} from "../../../convex/lib/documentStatus";
 import {
   JOB_STATUS_LABELS,
   type JobStatus,
@@ -14,7 +20,14 @@ import type { Reason } from "../../../convex/lib/reason";
 import { RecordLinks } from "./customers";
 import { ScreenLink, type View } from "./links";
 import { ReasonForm, type Why } from "./reason-form";
-import { countOf, LoadingState, Money, PageHeader, StatusMark } from "./shell";
+import {
+  countOf,
+  LoadingState,
+  Money,
+  PageHeader,
+  RecordGone,
+  StatusMark,
+} from "./shell";
 
 /**
  * The one screen before a customer or a job is archived, or restored, with
@@ -22,7 +35,7 @@ import { countOf, LoadingState, Money, PageHeader, StatusMark } from "./shell";
  * stands in the way, is worked out on the server (convex/lib/archiveAll.ts).
  */
 
-type Preview = FunctionReturnType<typeof api.archive.preview>;
+type Preview = NonNullable<FunctionReturnType<typeof api.archive.preview>>;
 type Plan = Exclude<Preview["plan"], { refused: string }>;
 type Listed = Plan["records"][number];
 
@@ -46,23 +59,28 @@ export function ArchiveAll({
   token,
   root,
   onOpen,
+  onBack,
   onDone,
 }: {
   token: string;
   root: Root;
   onOpen: (view: View) => void;
-  /** Runs once it is all archived or restored, with what to say about it. */
-  onDone: (label: string, archived: boolean) => void;
+  /** The way out when there is no such record. */
+  onBack: ComponentProps<typeof RecordGone>["back"];
+  /** Runs once it is archived or restored, alone or with what was on it. */
+  onDone: (done: { label: string; archived: boolean; alone: boolean }) => void;
 }) {
   const live = useQuery(api.archive.preview, { token, root });
   const setAll = useMutation(api.archive.setAll);
   const [sending, setSending] = useState(false);
+  const [now] = useState(() => Date.now());
   // The list must not change under the person who is reading it. One with
   // nothing to agree to yet always shows the latest.
   const [agreed, setAgreed] = useState<Preview | null>(null);
   const list = useRef<HTMLHeadingElement>(null);
   if (live && agreed === null && canGo(live)) setAgreed(live);
   const shown = agreed ?? live;
+  if (live === null) return <RecordGone noun={root.kind} back={onBack} />;
   if (!live || !shown) return <LoadingState rows={4} />;
 
   const { label, archived, plan } = shown;
@@ -157,7 +175,7 @@ export function ArchiveAll({
                   meta: record.files
                     ? countOf(record.files, "file")
                     : undefined,
-                  end: <Status record={record} />,
+                  end: <Status record={record} now={now} />,
                   to: viewOf(record),
                   open: () => onOpen(viewOf(record)),
                 }))}
@@ -205,8 +223,10 @@ export function ArchiveAll({
               onCancel={back.onOpen}
               onSend={async (work) => {
                 setSending(true);
-                if (await work()) onDone(label, !archived);
-                else setSending(false);
+                if (await work()) {
+                  const alone = plan.records.length === 0;
+                  onDone({ label, archived: !archived, alone });
+                } else setSending(false);
               }}
             />
           </section>
@@ -219,8 +239,23 @@ export function ArchiveAll({
 const canGo = ({ plan }: Preview) =>
   !("refused" in plan) && plan.blockers.length === 0;
 
-function Status({ record: { kind, status } }: { record: Listed }) {
+function Status({
+  record: { kind, status, until },
+  now,
+}: {
+  record: Listed;
+  now: number;
+}) {
   if (status === null) return null;
+  const day = until ?? undefined;
+  if (kind === "quote") {
+    const quote = { status: status as QuoteStatus, validUntil: day };
+    return <StatusMark status={quoteStanding(quote, now)} />;
+  }
+  if (kind === "invoice") {
+    const invoice = { status: status as InvoiceStatus, dueAt: day };
+    return <StatusMark status={invoiceStanding(invoice, now)} />;
+  }
   return kind === "job" ? (
     <span className={`adm-status adm-status--job-${status}`}>
       {JOB_STATUS_LABELS[status as JobStatus]}

@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import {
   type MutationCtx,
   mutation,
@@ -18,12 +19,13 @@ import {
 } from "./lib/archive";
 import {
   archivedParent,
+  findRoot,
   parentFirst,
   parentValidator,
   planAll,
   planValidator,
-  requireRoot,
   rootValidator,
+  seesJobs,
   whyPaid,
 } from "./lib/archiveAll";
 import { writeAudit } from "./lib/audit";
@@ -77,8 +79,9 @@ async function assertMayRestore(ctx: MutationCtx, record: ArchivableRef) {
   }
 }
 
-/** The record, for a caller who may archive it. */
-async function requireRecord(
+/** The record, for a caller who may archive this kind, and the job they have to
+ * be able to open for it. */
+async function loadRecord(
   ctx: Pick<QueryCtx, "db">,
   token: string,
   record: ArchivableRef,
@@ -89,12 +92,13 @@ async function requireRecord(
   const id: ArchivableId = record.id;
   const existing = await ctx.db.get(id);
   if (!existing) throw new Error("That record no longer exists");
+  let jobId: Id<"jobs"> | undefined;
+  if (record.kind === "job") jobId = record.id;
   // Every website request is open to the inbox, whatever job it became.
-  if (record.kind === "job") await requireJobScope(ctx, token, record.id);
   else if (record.kind !== "request" && "jobId" in existing) {
-    await requireJobScope(ctx, token, existing.jobId);
+    jobId = existing.jobId;
   }
-  return { access, existing };
+  return { access, existing, jobId };
 }
 
 const JOB_GOES_WHOLE =
@@ -110,7 +114,8 @@ export const set = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, record, archived, reason }) => {
-    const { access, existing } = await requireRecord(ctx, token, record);
+    const { access, existing, jobId } = await loadRecord(ctx, token, record);
+    await requireJobScope(ctx, token, jobId);
     const { user } = access;
     // Only tabs from before a job took everything on it with it ask for this.
     if (record.kind === "job") throw new ConvexError(JOB_GOES_WHOLE);
@@ -144,15 +149,26 @@ export const set = mutation({
 /** What archiving or restoring a customer or a job would do now, for the screen
  * that asks. */
 export const preview = query({
-  args: { token: v.string(), root: rootValidator },
-  returns: v.object({
-    label: v.string(),
-    archived: v.boolean(),
-    plan: v.union(planValidator, v.object({ refused: v.string() })),
-  }),
+  args: {
+    token: v.string(),
+    // A string: the id comes from the page's address, which can hold anything.
+    root: v.object({
+      kind: v.union(v.literal("customer"), v.literal("job")),
+      id: v.string(),
+    }),
+  },
+  returns: v.union(
+    v.object({
+      label: v.string(),
+      archived: v.boolean(),
+      plan: v.union(planValidator, v.object({ refused: v.string() })),
+    }),
+    v.null(),
+  ),
   handler: async (ctx, { token, root }) => {
-    const found = await requireRoot(ctx, token, root);
-    const plan = await planAll(ctx, root, found);
+    const found = await findRoot(ctx, token, root);
+    if (!found) return null;
+    const plan = await planAll(ctx, found);
     return {
       label: found.label,
       archived: found.archived,
@@ -173,17 +189,18 @@ export const setAll = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, root, archived, seen, reason }) => {
-    const found = await requireRoot(ctx, token, root);
-    const { access, row } = found;
+    const found = await findRoot(ctx, token, root);
+    if (!found) {
+      throw new ConvexError(
+        `That ${root.kind} no longer exists, or you can't open it.`,
+      );
+    }
+    const { access } = found;
     if (found.archived === archived) return null;
     const why = archived
       ? requireArchiveReason(reason)
       : requireReason(reason, "you are restoring it");
-    if (!archived) {
-      const parent = await archivedParent(ctx, access, row);
-      if (parent) throw new ConvexError(parentFirst(parent));
-    }
-    const plan = await planAll(ctx, root, found);
+    const plan = await planAll(ctx, found);
     if ("refused" in plan) throw new ConvexError(plan.refused);
     const [blocker] = plan.shown.blockers;
     if (blocker) throw new ConvexError(`${blocker.label} ${blocker.why}`);
@@ -241,12 +258,14 @@ export const setAll = mutation({
 });
 
 /** The archived customer or job that an archived record comes back with, or
- * null when it can be restored by itself. */
+ * null when it can be restored by itself. "hidden" when it is on a job the
+ * caller can't open: they may still be reading its page, but can't restore it. */
 export const parent = query({
   args: { token: v.string(), record: archivableValidator },
-  returns: v.union(parentValidator, v.null()),
+  returns: v.union(parentValidator, v.literal("hidden"), v.null()),
   handler: async (ctx, { token, record }) => {
-    const { access, existing } = await requireRecord(ctx, token, record);
+    const { access, existing, jobId } = await loadRecord(ctx, token, record);
+    if (jobId && !(await seesJobs(ctx, access, [jobId]))) return "hidden";
     return isArchived(existing)
       ? await archivedParent(ctx, access, existing)
       : null;

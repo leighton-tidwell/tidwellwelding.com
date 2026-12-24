@@ -38,12 +38,16 @@ type Parent = NonNullable<FunctionReturnType<typeof api.archive.parent>>;
 
 /** Points at that customer or job, since the record can't come back first. */
 function ParentNote({
-  parent: { root, label, together },
+  parent,
   onOpen,
 }: {
   parent: Parent;
   onOpen: (root: Root) => void;
 }) {
+  if (parent === "hidden") {
+    return "Ask someone who can open its job to restore it.";
+  }
+  const { root, label, together } = parent;
   const name = label ? (
     <>
       {root.kind}{" "}

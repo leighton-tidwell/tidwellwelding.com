@@ -70,6 +70,59 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test.each([
+  ["alone", [], "Restore", "Example Mill is restored."],
+  [
+    "with a job",
+    [{ kind: "job", id: "j1", label: "J-1", about: "Rail", status: "queued" }],
+    "Restore all",
+    "Example Mill is restored, with all that was archived with it.",
+  ],
+])(
+  "a customer restored %s says what came back",
+  async (_, records, button, text) => {
+    server.me = {
+      id: "me",
+      role: "owner",
+      permissions: ["businesses.read", "businesses.write"],
+    };
+    server.answers = {
+      "archive:preview": {
+        label: "Example Mill",
+        archived: true,
+        plan: {
+          records,
+          unpaidCents: 0,
+          clockedIn: [],
+          blockers: [],
+          seen: "first",
+        },
+      },
+      "customers:get": {
+        customer: { _id: "c1", kind: "company", name: "Example Mill" },
+        contacts: [],
+        history: [],
+        jobs: [],
+        quotes: [],
+        invoices: [],
+        packingSlips: [],
+      },
+      "history:list": { rows: [], more: false },
+    };
+    window.history.replaceState(
+      null,
+      "",
+      "/admin?screen=archiveCustomer&id=c1",
+    );
+    render(<AdminConsole />);
+    fireEvent.change(screen.getByLabelText(/^Reason/), {
+      target: { value: "They called again" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    expect(await screen.findByText(text)).toHaveRole("status");
+  },
+);
+
 test("Back from a person returns to the list of people", async () => {
   server.me = { id: "me", role: "owner", permissions: ["users.read"] };
   server.answers = {
