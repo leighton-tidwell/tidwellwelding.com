@@ -52,6 +52,7 @@ const editor = () => (
     })}
     onOpenInvoice={() => {}}
     onOpenRequest={() => {}}
+    onOpenRoot={() => {}}
   />
 );
 const proposalWith = (terms: Terms | undefined, over: object = {}) => {

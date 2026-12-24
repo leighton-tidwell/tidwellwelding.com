@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type FunctionReference, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
@@ -15,7 +16,8 @@ const h = vi.hoisted(() => ({
 
 // Only the job page itself has data; the cards inside it stay loading.
 vi.mock("convex/react", () => ({
-  useQuery: (_fn: unknown, args: object) => ("id" in args ? h.page : undefined),
+  useQuery: (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "jobs:get" ? h.page : undefined,
   useMutation: () => async (args: unknown) => {
     h.sent.push(args);
     await h.answer();
@@ -58,6 +60,8 @@ function jobPage(
   } as const;
   return (
     <JobDetail
+      onArchive={() => {}}
+      onOpenRoot={() => {}}
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive={false}
@@ -311,4 +315,17 @@ test("a reason typed for a job somebody else archives waits out of sight", async
   rerender(jobPage(true));
   expect(screen.getByLabelText(/^Reason/)).toBeVisible();
   expect(screen.getByLabelText(/^Reason/)).toHaveValue("Needed");
+});
+
+test("an archived job does not say it was never quoted, billed or shipped", () => {
+  const page = jobPage(true);
+  const { job } = h.page as { job: object };
+  const none = { quotes: [], proposals: [], invoices: [], packingSlips: [] };
+  h.page = { ...h.page, ...none };
+  const { rerender } = render(page);
+  expect(screen.getAllByText(/(on|for) this job yet$/)).toHaveLength(4);
+  const archived = jobPage(true);
+  h.page = { ...h.page, ...none, job: { ...job, archivedAt: 1 } };
+  rerender(archived);
+  expect(screen.queryByText(/(on|for) this job yet$/)).toBeNull();
 });

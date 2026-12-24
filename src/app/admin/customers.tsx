@@ -7,14 +7,13 @@ import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
+import type { Root } from "../../../convex/lib/archiveAll";
 import {
   invoiceStanding,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
-import type { Reason } from "../../../convex/lib/reason";
-import { ClosedNotice, reasonLostNews, useReopened } from "./archive";
-import { recheckQuestions, useAskWhy } from "./ask";
+import { listedOn, RootHeader } from "./archive";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
 import {
@@ -40,7 +39,6 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
-import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
   type Back,
@@ -49,7 +47,6 @@ import {
   EmptyState,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatusMark,
   TitleBlock,
@@ -283,6 +280,8 @@ export function CustomerDetail({
   onOpenProposal,
   onOpenInvoice,
   onOpenSlip,
+  onArchive,
+  onOpenRoot,
 }: {
   token: string;
   id: Id<"customers">;
@@ -293,17 +292,23 @@ export function CustomerDetail({
   onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
+  onArchive: () => void;
+  onOpenRoot: (root: Root) => void;
 }) {
   const page = useQuery(api.customers.get, { token, id });
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
-  // Said at the top, where the focus goes when somebody else archives them.
-  const [reasonLost, setReasonLost] = useState(false);
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null) return <RecordGone noun="customer" back={back} />;
 
   const { customer, contacts, history, billedCents } = page;
   const company = customer.kind === "company";
+  const archived = customer.status === "archived";
+  const jobs = listedOn(archived, page.jobs);
+  const quotes = listedOn(archived, page.quotes);
+  const proposals = listedOn(archived, page.proposals);
+  const invoices = listedOn(archived, page.invoices);
+  const slips = listedOn(archived, page.packingSlips);
   const primary = contacts.find((c) => c._id === customer.primaryContactId);
   const email = primary?.email || customer.email;
   const main = (
@@ -317,13 +322,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.jobs ? (
-        <Records
+      {jobs ? (
+        <RecordLinks
           id="customer-jobs"
           title="Jobs"
           empty="No jobs for this customer yet"
           kind="jobs"
-          rows={page.jobs.map((job) => ({
+          rows={jobs.map((job) => ({
             key: job._id,
             number: job.number,
             title: job.title,
@@ -338,13 +343,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.quotes ? (
-        <Records
+      {quotes ? (
+        <RecordLinks
           id="customer-quotes"
           title="Quotes"
           empty="Nothing quoted to this customer yet"
           kind="invoices"
-          rows={page.quotes.map((quote) => ({
+          rows={quotes.map((quote) => ({
             key: quote._id,
             number: quote.number,
             meta: `Issued ${formatDay(quote.issuedAt)}`,
@@ -356,13 +361,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.proposals ? (
-        <Records
+      {proposals ? (
+        <RecordLinks
           id="customer-proposals"
           title="Proposals"
           empty="No proposals for this customer yet"
           kind="invoices"
-          rows={page.proposals.map((proposal) => ({
+          rows={proposals.map((proposal) => ({
             key: proposal._id,
             number: proposal.number,
             meta: `Issued ${formatDay(proposal.issuedAt)}`,
@@ -374,13 +379,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.invoices ? (
-        <Records
+      {invoices ? (
+        <RecordLinks
           id="customer-invoices"
           title="Invoices"
           empty="Nothing billed to this customer yet"
           kind="invoices"
-          rows={page.invoices.map((invoice) => ({
+          rows={invoices.map((invoice) => ({
             key: invoice._id,
             number: invoice.number,
             meta: `Issued ${formatDay(invoice.issuedAt)}`,
@@ -392,13 +397,13 @@ export function CustomerDetail({
         />
       ) : null}
 
-      {page.packingSlips ? (
-        <Records
+      {slips ? (
+        <RecordLinks
           id="customer-slips"
           title="Packing slips"
           empty="Nothing shipped to this customer yet"
           kind="slips"
-          rows={page.packingSlips.map((slip) => ({
+          rows={slips.map((slip) => ({
             key: slip._id,
             number: slip.number,
             meta: `Shipped ${formatDay(slip.shippedAt)}${slip.invoiced ? " · Invoiced" : ""}`,
@@ -447,7 +452,14 @@ export function CustomerDetail({
 
   return (
     <>
-      <PageHeader
+      <RootHeader
+        token={token}
+        root={{ kind: "customer", id: customer._id }}
+        archived={archived}
+        canArchive={canEdit}
+        archivedNote="It is off the lists and can't be picked for anything new. Its details can still be changed."
+        onArchive={onArchive}
+        onOpenRoot={onOpenRoot}
         back={back}
         title={customer.name}
         meta={
@@ -457,18 +469,14 @@ export function CustomerDetail({
               ? `Primary contact: ${primary.name}`
               : "No primary contact"
         }
-        aside={
-          billedCents !== null ? (
+        status={
+          // An archived one's invoices went with it, so this would say $0.
+          billedCents !== null && !archived ? (
             <span className="adm-figure">
               <Money cents={billedCents} /> billed
             </span>
           ) : null
         }
-      />
-      <ArchivedNotice
-        archived={customer.status === "archived"}
-        canEdit={canEdit}
-        reasonLost={reasonLost}
       />
       <TitleBlock
         label="Customer particulars"
@@ -500,11 +508,7 @@ export function CustomerDetail({
       {canEdit ? (
         <div className="adm-split adm-split--tail">
           {main}
-          <DetailsCard
-            token={token}
-            customer={customer}
-            onReasonLost={setReasonLost}
-          />
+          <DetailsCard token={token} customer={customer} />
           {changes}
         </div>
       ) : (
@@ -517,37 +521,9 @@ export function CustomerDetail({
   );
 }
 
-/** Unlike other archived records, a customer can still be edited. */
-function ArchivedNotice({
-  archived,
-  canEdit,
-  reasonLost,
-}: {
-  archived: boolean;
-  canEdit: boolean;
-  /** Somebody else archived or restored them while this person said why. */
-  reasonLost: boolean;
-}) {
-  const [restored] = useReopened(archived);
-  const wayBack = canEdit
-    ? "Its details can still be changed. To use it again, press Restore at the bottom of Details."
-    : "Ask someone who can edit it to restore it.";
-  return (
-    <ClosedNotice
-      closed={archived}
-      news={reasonLost ? reasonLostNews("customer", archived) : ""}
-    >
-      {archived
-        ? `This customer is archived. It is off the list and can't be picked for anything new. Jobs it already has can still be quoted and billed. ${wayBack}`
-        : restored && !reasonLost
-          ? "This customer is restored."
-          : null}
-    </ClosedNotice>
-  );
-}
-
-/** One list of things belonging to the customer, each row opening its page. */
-function Records({
+/** One list of things belonging to a customer or a job, each row opening its
+ * page. */
+export function RecordLinks({
   id,
   title,
   empty,
@@ -556,7 +532,8 @@ function Records({
 }: {
   id: string;
   title: string;
-  empty: string;
+  /** What it says with no rows. */
+  empty?: string;
   kind: "jobs" | "invoices" | "slips";
   rows: {
     key: string;
@@ -574,7 +551,7 @@ function Records({
       <h2 className="adm-section-title" id={id}>
         {title}
       </h2>
-      {rows.length === 0 ? (
+      {empty && rows.length === 0 ? (
         <EmptyState title={empty} />
       ) : (
         <div
@@ -613,11 +590,9 @@ function Records({
 function DetailsCard({
   token,
   customer,
-  onReasonLost,
 }: {
   token: string;
   customer: Customer;
-  onReasonLost: (lost: boolean) => void;
 }) {
   const update = useMutation(api.customers.update);
   const stored = {
@@ -638,14 +613,12 @@ function DetailsCard({
   } = useBoxes(stored);
   const { busy, error, setError, run } = useWork();
   useClearedOnceSaved(saved, setError);
-  const askWhy = useAskWhy();
   const gate = useDateGate();
   const [said, setSaid] = useState("");
   const set = (key: keyof typeof stored) => (value: string) => {
     setBox(key, value);
     // "Details saved." is no longer true of what is in the boxes.
     setSaid("");
-    setTurned(false);
   };
   const company = customer.kind === "company";
   const nameProblem =
@@ -654,7 +627,6 @@ function DetailsCard({
   const save = async () => {
     if (!gate.ready([{ id: "customer-name", problem: nameProblem }])) return;
     setSaid("");
-    setTurned(false);
     await run(
       async () => {
         const all = await saveBoxes((edits) =>
@@ -673,66 +645,6 @@ function DetailsCard({
       "The details were not saved. Try again.",
       "save",
     );
-  };
-
-  const active = customer.status === "active";
-  // A question about it has no point once somebody else has done it.
-  const activeNow = useRef(active);
-  useEffect(() => {
-    activeNow.current = active;
-    recheckQuestions();
-  }, [active]);
-  // When somebody else turns the button round, it is a new one, as in
-  // RecordHeader. Their own press keeps it, and the focus with it: the notice
-  // is far up the page, and a screen reader reads it out from there.
-  const [button, setButton] = useState({ active, id: 0 });
-  // Not `busy`: that can end in the same draw as the new status comes in.
-  const [own, setOwn] = useState(false);
-  // Said under the button too, for the eyes: the notice may be out of view.
-  // Not a live region, because the notice is read out already.
-  const [turned, setTurned] = useState(false);
-  if (button.active !== active) {
-    setButton({ active, id: own ? button.id : button.id + 1 });
-    setOwn(false);
-    setTurned(own);
-  }
-  const changeStatus = async (reason: Reason) => {
-    setSaid("");
-    setTurned(false);
-    // The notice over the page says when it is done.
-    setOwn(true);
-    try {
-      await update({
-        token,
-        id: customer._id,
-        status: active ? "archived" : "active",
-        reason,
-      });
-    } catch (err) {
-      setOwn(false);
-      throw err;
-    }
-  };
-  const draft = useRef(NO_DRAFT);
-  const askStatus = () => {
-    onReasonLost(false);
-    draft.current = NO_DRAFT;
-    askWhy({
-      text: `Why are you ${active ? "archiving" : "restoring"} this customer?`,
-      yes: active ? "Archive" : "Restore",
-      holds: () => activeNow.current === active,
-      why: {
-        ...(active
-          ? { kind: "pick" }
-          : { kind: "words", example: "they called about new work" }),
-        noun: "customer",
-        draft,
-        fallback: "Could not change the status. Try again.",
-        send: changeStatus,
-      },
-      onNo: () =>
-        onReasonLost(activeNow.current !== active && isDrafted(draft.current)),
-    });
   };
 
   return (
@@ -813,23 +725,7 @@ function DetailsCard({
         <Button type="submit" block ariaBusy={busy}>
           {busy ? "Saving…" : "Save details"}
         </Button>
-        <Button
-          key={`status-${button.id}`}
-          variant="secondary"
-          block
-          ariaDisabled={busy}
-          onClick={() => {
-            if (!busy) askStatus();
-          }}
-        >
-          {active ? "Archive" : "Restore"}
-        </Button>
       </div>
-      {turned ? (
-        <p className="admin-note">
-          This customer is {active ? "restored" : "archived"}.
-        </p>
-      ) : null}
       <p className="admin-note" role="status">
         {said}
       </p>

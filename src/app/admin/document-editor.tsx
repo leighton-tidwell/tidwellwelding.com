@@ -17,6 +17,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
+import type { Root } from "../../../convex/lib/archiveAll";
 import {
   type InvoiceStatus,
   type QuoteStatus,
@@ -184,6 +185,7 @@ export default function DocumentEditor({
   noun,
   record,
   canArchive,
+  onOpenRoot,
   back,
   cells,
   origin,
@@ -204,6 +206,7 @@ export default function DocumentEditor({
   noun: keyof typeof WORDING;
   record: ComponentProps<typeof RecordHeader>["record"];
   canArchive: boolean;
+  onOpenRoot: (root: Root) => void;
   back: Back;
   /** The strip under the title. The PO and job cells are added here. */
   cells: Cells;
@@ -587,6 +590,7 @@ export default function DocumentEditor({
     <>
       <RecordHeader
         token={token}
+        onOpenRoot={onOpenRoot}
         record={record}
         noun={noun}
         archived={archived}

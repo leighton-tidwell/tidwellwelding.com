@@ -484,6 +484,26 @@ describe("adminQuotes — turning a quote into a customer", () => {
     ).toHaveLength(1);
   });
 
+  test("the match is the one still in use, not one that is archived", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const add = () =>
+      t.mutation(api.customers.create, {
+        token,
+        customer: { kind: "individual", name: "Marisol Serrano" },
+      });
+    const old = await add();
+    const current = await add();
+    await t.run((ctx) => ctx.db.patch(old, { status: "archived" }));
+
+    expect(
+      await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+        token,
+        id: await insertQuote(t),
+      }),
+    ).toMatchObject({ outcome: "nameTaken", customerId: current });
+  });
+
   test("the operator can link that match, or keep the two apart", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);

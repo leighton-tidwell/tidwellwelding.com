@@ -27,6 +27,7 @@ import type { SectionId } from "./nav";
 export type View =
   | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
+  | { name: "archiveJob"; id: Id<"jobs"> }
   | ({ name: "invoices" } & Filters)
   | { name: "invoice"; id: Id<"invoices"> }
   | ({ name: "requests" } & Filters)
@@ -37,6 +38,7 @@ export type View =
   | { name: "proposal"; id: Id<"shopQuotes"> }
   | ({ name: "customers" } & Filters)
   | { name: "customer"; id: Id<"customers"> }
+  | { name: "archiveCustomer"; id: Id<"customers"> }
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
@@ -52,6 +54,7 @@ export type View =
 export const SECTION_OF: Record<View["name"], SectionId> = {
   jobs: "jobs",
   job: "jobs",
+  archiveJob: "jobs",
   invoices: "invoices",
   invoice: "invoices",
   requests: "requests",
@@ -62,6 +65,7 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
   proposal: "proposals",
   customers: "customers",
   customer: "customers",
+  archiveCustomer: "customers",
   slips: "slips",
   slip: "slips",
   people: "people",
@@ -76,11 +80,13 @@ export const SECTION_OF: Record<View["name"], SectionId> = {
 /** Screens that show one record, and nothing without it. */
 const RECORDS: ReadonlySet<string> = new Set([
   "job",
+  "archiveJob",
   "invoice",
   "request",
   "quote",
   "proposal",
   "customer",
+  "archiveCustomer",
   "slip",
   "resource",
   "editResource",

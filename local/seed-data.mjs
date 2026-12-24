@@ -30,8 +30,8 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
-//   archived    a job, quote, invoice, packing slip and request, beside the
-//               archived customer
+//   archived    a customer; a job with its proposal, invoice, slip and
+//               hours; and a quote and a request archived by themselves
 //   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",

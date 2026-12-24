@@ -3,7 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import type { Milestone, Schedule } from "./proposalMath";
-import { person, setup, type T } from "./testing.setup";
+import { archiveAll, person, setup, type T } from "./testing.setup";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -111,12 +111,7 @@ describe("a proposal", () => {
 
   test("is not started on an archived job", async () => {
     const { t, token, jobId } = await proposed();
-    await t.mutation(api.archive.set, {
-      token,
-      record: { kind: "job", id: jobId },
-      archived: true,
-      reason: { kind: "mistake" },
-    });
+    await archiveAll(t, { token, root: { kind: "job", id: jobId } });
     await expect(
       t.mutation(api.shopQuotes.createProposal, { token, jobId }),
     ).rejects.toThrow("That job is archived.");
