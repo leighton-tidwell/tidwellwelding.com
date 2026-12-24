@@ -34,27 +34,42 @@ The structure:
   gives its last day ("No end date" without one) and an invoice its due date,
   then the job, because a phone cuts off the end.
 - **Finding things in a list** (`filter-bar.tsx`, `list-filters.ts`). Every
-  list is a `FilteredList`: heading, figures, a search, then filters on the left
-  and sort and "Archived" on the right, and the rows that are left. `LISTS`
-  holds what each list can be searched, filtered and sorted by, and which date
-  counts. Another list is one more entry there, a name in `links.tsx` and a
+  list is a `FilteredList`: heading, its figures if it has any, a search, then
+  filters on the left and, where the list has them, sort and "Archived" on the
+  right, and the rows that are left. `LISTS` holds what each list can be
+  searched, filtered and sorted by, and which date counts where there is one.
+  Another list is one more entry there, a name in `links.tsx` and a
   `Facts` function that says what a row holds. A choice with `needs` (what a
   customer owes) is left out for someone without that permission, and the
-  archived switch for someone who may not archive those records. The search
-  ignores case and accents and wants every word typed. Each choice says how many
-  picking it would show. The line under the bar counts what shows and, for
-  quotes and invoices, adds it up without drafts and void ones. Void invoices
-  stay out until Void is picked, and that line says how many there are. An
-  overdue invoice counts under Overdue and not under Sent, and can be narrowed by how
-  many days late it is. Sorted by what is due or expires soonest, settled
-  invoices, finished jobs and quotes that are answered or past their last day
-  come last. "Archived" swaps the list for the archived records, under
-  a notice, with the same search and filters and without the figures and the
-  form for a new one. On a phone all but the search is in a sheet behind
-  "Filters". The figures over a list are always the live totals, whatever is
-  picked. The rows are all in the browser, so nothing is asked of the server.
-  Time has no bar: it shows one person's week, and has its own way through the
-  weeks and people.
+  archived switch for someone who may not archive those records.
+  - **Search.** It ignores case and accents and wants every word typed. A phone
+    number of six digits or more is also found however it is punctuated. The
+    address follows every key typed in a search. After 50 keys in ten seconds it
+    waits for a pause, because Safari refuses more than 100 changes in that
+    time; a reload in that pause loses the last letters.
+  - **Counts.** Each box to tick says how many picking it would show. The line
+    under the bar counts what shows and, for quotes and invoices, adds it up
+    without drafts and void ones. The archived ones are not added up. The figures
+    over a list are always the live totals, whatever is picked.
+  - **What is picked** is on chips after that line, with one "Clear all" after
+    the last. When nothing matches, the button is in the empty card instead.
+  - **Void and overdue.** Void invoices stay out of the normal list until Void is
+    picked, and that line says how many there are. "Archived" shows archived void
+    ones without picking it. An overdue invoice counts under Overdue and not
+    under Sent, and can be narrowed by how many days late it is.
+  - **Order.** Sorted by what is due or expires soonest, settled invoices,
+    finished jobs and quotes that are answered or past their last day come last.
+  - **Archived** swaps the list for the archived records, under a notice, with
+    the same search and filters and without the figures and the form for a new
+    one. Each row says when it was archived, by whom and, where one was given, why.
+  - **On a phone** all but the search is in a sheet behind "Filters".
+  - **Columns** follow the width of the list and not of the window
+    (`container-type` on `.admin-list`), because a form can stand beside it. A
+    narrower list stacks each row, with the status on a line of its own.
+
+  The rows are all in the browser, so nothing is asked of the server. Time has
+  no bar: it shows one person's week, and has its own way through the weeks and
+  people.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
@@ -115,10 +130,7 @@ The structure:
   record back to its list has the filters the list was left with, also when it
   is copied or opened in a new tab.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
-  list by topic. The address follows every key, so a reload keeps the search. After
-  50 keys in ten seconds it waits for a pause, because Safari refuses more than
-  100 changes in that time; a reload in that pause loses the last letters. The
-  way back from a resource keeps the search too. One form adds and edits. Its
+  list by topic. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
   is locked meanwhile, since what is typed then would not be saved, and leaving
@@ -333,6 +345,8 @@ screen readers and for the e2e suite. The current section has
    - `PageHeader`: a title, a meta line, and an optional back link and aside.
    - `TitleBlock` for a record's particulars.
    - `admin-card` sections.
+   - `FilteredList` (`filter-bar.tsx`) around a list, with its entry in `LISTS`
+     (`list-filters.ts`).
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry.

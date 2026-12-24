@@ -417,7 +417,7 @@ await mutation("jobs:assign", {
   userId: staffIds["employee@tidwellwelding.test"],
 });
 
-// Work entered twice by mistake, so every list has an archived record in it.
+// Work entered twice by mistake, so every list with an "Archived" switch has something in it.
 const TWICE = { kind: "mistake", note: "Entered twice" };
 const archive = (kind, id, reason = TWICE) =>
   mutation("archive:set", {
