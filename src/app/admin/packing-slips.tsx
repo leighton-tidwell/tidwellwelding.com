@@ -1,12 +1,13 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { type ComponentProps, useCallback, useMemo, useState } from "react";
+import type { FunctionReturnType } from "convex/server";
+import { useCallback, useMemo, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import { dayProblem } from "../../../convex/lib/dates";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { withIds } from "../../../convex/lib/mergeLines";
 import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
@@ -21,20 +22,24 @@ import {
   shownLines,
   useFreshLines,
 } from "./edited-lines";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import NotesField from "./notes-field";
 import { RecordHistory } from "./record-history";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import {
+  type Back,
   countOf,
-  countShown,
+  Dotted,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
-  PageHeader,
   RecordGone,
-  StatusMark,
   TitleBlock,
 } from "./shell";
 import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
@@ -184,16 +189,30 @@ function matches(form: Form, stored: Form) {
   return sameForm(boxes, rest) && sameLines(lines, storedLines);
 }
 
+type SlipRow = FunctionReturnType<typeof api.packingSlips.list>[number];
+
+const slipFacts = (slip: SlipRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    slip.number,
+    slip.customerName,
+    slip.shipToName,
+    slip.jobProject,
+    slip.customerPo,
+    slip.tracking,
+    slip.shippedVia,
+  ]),
+  customer: slip.customerId,
+  name: slip.customerName,
+  day: dayOf(slip.shippedAt),
+  archived: slip.archived,
+});
+
 export function PackingSlipList({
   token,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"packingSlips">) => void;
 }) {
   const slips = useQuery(api.packingSlips.list, { token });
@@ -213,79 +232,16 @@ export function PackingSlipList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
-  const live = (slips ?? []).filter((slip) => !slip.archived);
-  const archived = (slips ?? []).filter((slip) => slip.archived);
-  const shown = show === "archived" ? archived : live;
 
   return (
-    <>
-      <PageHeader
-        title="Packing slips"
-        meta={
-          slips === undefined || slips.length === 0
-            ? "What went out the door, and to whom."
-            : countShown(show, live.length, archived.length, "slip")
-        }
-      />
-
-      <div className="adm-split adm-split--list">
-        <div className="adm-split__main">
-          {slips === undefined ? (
-            <LoadingState />
-          ) : slips.length === 0 ? (
-            <EmptyState title="No packing slips yet">
-              Make this from the invoice when something ships, or start a blank
-              one here.
-            </EmptyState>
-          ) : (
-            <>
-              <FilterChips
-                label="Filter packing slips"
-                value={show}
-                onChange={onShow}
-                options={[
-                  { value: "", label: "All", count: live.length },
-                  {
-                    value: "archived",
-                    label: "Archived",
-                    count: archived.length,
-                  },
-                ]}
-              />
-              <Filtered
-                what="packing slips"
-                show={show}
-                onShow={onShow}
-                empty={shown.length === 0}
-              >
-                <div className="admin-list admin-list--slips">
-                  {shown.map((slip) => (
-                    <ScreenLink
-                      key={slip._id}
-                      to={{ name: "slip", id: slip._id }}
-                      className="admin-row"
-                      onOpen={() => onOpen(slip._id)}
-                    >
-                      <span className="admin-row__id">{slip.number}</span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {slip.customerName}
-                        </span>
-                        <span className="admin-row__meta">
-                          To {slip.shipToName} · {slip.lineItems.length} line
-                          {slip.lineItems.length === 1 ? "" : "s"}
-                        </span>
-                      </span>
-                      {slip.archived ? <StatusMark status="archived" /> : null}
-                      <Icon name="chevron-right" className="admin-row__chev" />
-                    </ScreenLink>
-                  ))}
-                </div>
-              </Filtered>
-            </>
-          )}
-        </div>
-
+    <FilteredList
+      {...filtering}
+      rows={slips}
+      facts={slipFacts}
+      meta={
+        slips?.length === 0 ? "What went out the door, and to whom." : undefined
+      }
+      side={
         <section
           className="admin-card adm-split__side"
           aria-labelledby="new-slip"
@@ -337,8 +293,44 @@ export function PackingSlipList({
             </div>
           )}
         </section>
-      </div>
-    </>
+      }
+      empty={
+        <EmptyState title="No packing slips yet">
+          Make this from the invoice when something ships, or start a blank one
+          here.
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--slips">
+          {shown.map((slip) => (
+            <ScreenLink
+              key={slip._id}
+              to={{ name: "slip", id: slip._id }}
+              className="admin-row"
+              onOpen={() => onOpen(slip._id)}
+            >
+              <span className="admin-row__id">{slip.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{slip.customerName}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      slip.shipToName !== slip.customerName &&
+                        `To ${slip.shipToName}`,
+                      countOf(slip.lineItems.length, "line"),
+                    ]}
+                  />
+                </span>
+                <ArchivedOn away={slip.putAway} />
+              </span>
+              <RowMarks archived={slip.archived} />
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
+        </div>
+      )}
+    </FilteredList>
   );
 }
 
@@ -355,7 +347,7 @@ export function PackingSlipEditor({
   /** To change it, and to archive or restore it. */
   canEdit: boolean;
   /** The list this person can open. */
-  back: ComponentProps<typeof RecordGone>["back"];
+  back: Back;
   /** Left out for someone who may not read invoices. */
   onOpenInvoice?: (id: Id<"invoices">) => void;
   canMakeInvoice: boolean;

@@ -474,4 +474,63 @@ describe("who may see a customer", () => {
     expect(page?.invoices).toHaveLength(1);
     expect(page?.billedCents).toBe(100000);
   });
+
+  test("the list says what is billed and not paid, and only to who may see money", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const { id } = await carvell(t, token);
+    const idle = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Boyd" },
+    });
+    for (const [status, dueAt, dollars] of [
+      ["sent", undefined, 1],
+      ["sent", 2_000_000_000_000, 10],
+      ["sent", 1_900_000_000_000, 100],
+      ["draft", 1_800_000_000_000, 1000],
+      ["paid", 1_800_000_000_000, 1000],
+      ["void", 1_800_000_000_000, 1000],
+      ["archived", 1_800_000_000_000, 1000],
+      // Paid in full, so its day no longer counts.
+      ["settled", 1_700_000_000_000, 1000],
+    ] as const) {
+      const invoice = await t.mutation(api.invoices.create, {
+        token,
+        for: { customerId: id },
+      });
+      await t.run((ctx) =>
+        ctx.db.patch(invoice, {
+          status:
+            status === "archived" || status === "settled" ? "sent" : status,
+          paymentsCents: status === "settled" ? dollars * 100 : 0,
+          archivedAt: status === "archived" ? 1 : undefined,
+          dueAt,
+          taxRateBasisPoints: 0,
+          lineItems: [
+            {
+              id: "a",
+              qty: 1,
+              unit: "ea",
+              description: "Gate",
+              rateCents: dollars * 100,
+              taxable: false,
+            },
+          ],
+        }),
+      );
+    }
+    const owedIn = async (who: string) =>
+      Object.fromEntries(
+        (await t.query(api.customers.list, { token: who })).map((row) => [
+          row._id,
+          row.owed,
+        ]),
+      );
+    expect(await owedIn(token)).toEqual({
+      [id]: { cents: 11_100, firstDueAt: 1_900_000_000_000 },
+      [idle]: { cents: 0, firstDueAt: null },
+    });
+    const manager = await person(t, "manager");
+    expect(await owedIn(manager.token)).toEqual({ [id]: null, [idle]: null });
+  });
 });

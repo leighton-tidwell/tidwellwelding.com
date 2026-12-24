@@ -1,0 +1,43 @@
+ok   1280 click To 12102026,11312026 &from=2026-11-01&to=2026-12-10 | To Enter a full date, like 03/14/2027.
+ok   1280 click From 11052026,11312026 &from=2026-11-05&to=2026-12-15 | From Enter a full date, like 03/14/2027.
+ok   1280 click To 12102026,12202150 &from=2026-11-01&to=2026-12-10 | To Enter a year from 2000 to 2100.
+ok   1280 click To 12102026,10152026 &from=2026-11-01&to=2026-12-10 | To Pick Nov 1, 2026 or a later day.
+ok   1280 click To parts,11,31 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   1280 click From parts,12,20 &from=2026-11-01&to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   1280 click From 12202026,12182026 &to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   1280 click To 11312026,11312026 &from=2026-11-01 | To Enter a full date, like 03/14/2027.
+ok   1280 click From 06012026,12012026 &from=2025-06-01&to=2026-03-01 | From Pick Mar 1, 2026 or an earlier day.
+ok   1280 click To 12152026,11312026 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   1280 click To 12102026 &from=2026-11-01&to=2026-12-10 | To
+ok   1280 keys To 12102026,11312026 &from=2026-11-01&to=2026-12-10 | To Enter a full date, like 03/14/2027.
+ok   1280 keys From 11052026,11312026 &from=2026-11-05&to=2026-12-15 | From Enter a full date, like 03/14/2027.
+ok   1280 keys To 12102026,12202150 &from=2026-11-01&to=2026-12-10 | To Enter a year from 2000 to 2100.
+ok   1280 keys To 12102026,10152026 &from=2026-11-01&to=2026-12-10 | To Pick Nov 1, 2026 or a later day.
+ok   1280 keys From 12202026,12182026 &to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   1280 keys To 11312026,11312026 &from=2026-11-01 | To Enter a full date, like 03/14/2027.
+ok   1280 keys From 06012026,12012026 &from=2025-06-01&to=2026-03-01 | From Pick Mar 1, 2026 or an earlier day.
+ok   1280 keys To 12152026,11312026 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   1280 keys To 12102026 &from=2026-11-01&to=2026-12-10 | To
+20/20
+ok   390 click To 12102026,11312026 &from=2026-11-01&to=2026-12-10 | To Enter a full date, like 03/14/2027.
+ok   390 click From 11052026,11312026 &from=2026-11-05&to=2026-12-15 | From Enter a full date, like 03/14/2027.
+ok   390 click To 12102026,12202150 &from=2026-11-01&to=2026-12-10 | To Enter a year from 2000 to 2100.
+ok   390 click To 12102026,10152026 &from=2026-11-01&to=2026-12-10 | To Pick Nov 1, 2026 or a later day.
+ok   390 click To parts,11,31 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   390 click From parts,12,20 &from=2026-11-01&to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   390 click From 12202026,12182026 &to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   390 click To 11312026,11312026 &from=2026-11-01 | To Enter a full date, like 03/14/2027.
+ok   390 click From 06012026,12012026 &from=2025-06-01&to=2026-03-01 | From Pick Mar 1, 2026 or an earlier day.
+ok   390 click To 12152026,11312026 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   390 click To 12102026 &from=2026-11-01&to=2026-12-10 | To
+11/11
+ok   390 keys To 12102026,11312026 &from=2026-11-01&to=2026-12-10 | To Enter a full date, like 03/14/2027.
+ok   390 keys From 11052026,11312026 &from=2026-11-05&to=2026-12-15 | From Enter a full date, like 03/14/2027.
+ok   390 keys To 12102026,12202150 &from=2026-11-01&to=2026-12-10 | To Enter a year from 2000 to 2100.
+ok   390 keys To 12102026,10152026 &from=2026-11-01&to=2026-12-10 | To Pick Nov 1, 2026 or a later day.
+ok   390 keys From 12202026,12182026 &to=2026-12-15 | From Pick Dec 15, 2026 or an earlier day.
+ok   390 keys To 11312026,11312026 &from=2026-11-01 | To Enter a full date, like 03/14/2027.
+ok   390 keys From 06012026,12012026 &from=2025-06-01&to=2026-03-01 | From Pick Mar 1, 2026 or an earlier day.
+ok   390 keys To 12152026,11312026 &from=2026-11-01&to=2026-12-15 | To Enter a full date, like 03/14/2027.
+ok   390 keys To 12102026 &from=2026-11-01&to=2026-12-10 | To
+9/9

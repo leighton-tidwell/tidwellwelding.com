@@ -14,6 +14,7 @@ import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
+import { configOf, type Filters } from "./list-filters";
 import { sendFile } from "./resource-files";
 import {
   EditResource,
@@ -168,14 +169,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const BACK = {
+  label: "Resources",
+  to: { name: "resources" },
+  onOpen: () => {},
+} as const;
+
 /** Keeps the search, as the address does. */
 function Searched({ from }: { from: string }) {
-  const [search, setSearch] = useState(from);
+  const [filters, onFilters] = useState<Filters>({ q: from });
   return (
     <ResourceList
       token="t"
-      search={search}
-      onSearch={setSearch}
+      config={configOf("resources")}
+      filters={filters}
+      onFilters={onFilters}
       onOpen={() => {}}
       onAdd={() => {}}
     />
@@ -197,7 +205,7 @@ describe("the list", () => {
     );
     expect(screen.getAllByRole("link")).toHaveLength(1);
     // A search that came with the address can be changed, even in a short list.
-    await user.clear(screen.getByLabelText("What do you need to do?"));
+    await user.clear(screen.getByLabelText("Search resources"));
     expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 
@@ -224,22 +232,21 @@ describe("the list", () => {
       ...["One", "Two", "Three", "Four", "Five"].map((n) => row(n)),
       row("How do I void an invoice?", "Billing"),
     ]);
-    const search = screen.getByLabelText("What do you need to do?");
+    const search = screen.getByLabelText("Search resources");
     await user.type(search, "billing VOID");
     expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.getByText("1 resource found")).toBeInTheDocument();
+    expect(screen.getByText("1 of 6 resources")).toBeInTheDocument();
     await user.type(search, "zz");
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveFocus();
     expect(screen.getAllByRole("link")).toHaveLength(6);
   });
 
-  test("someone who sees one resource gets no search, no topic and no way to add", () => {
+  test("someone who sees one resource gets no topic heading and no way to add", () => {
     show([row("How do I clock in?")]);
     expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByText("Time clock")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Time clock" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
   });
 
   test("a cover that did not load is tried again when the page renews", async () => {
@@ -413,9 +420,7 @@ describe("adding", () => {
   const start = async () => {
     const user = userEvent.setup({ applyAccept: false });
     const onSaved = vi.fn();
-    render(
-      <NewResource token="t" search="" onBack={() => {}} onSaved={onSaved} />,
-    );
+    render(<NewResource token="t" back={BACK} onSaved={onSaved} />);
     return { user, onSaved, add: screen.getByRole("button", { name: /^Add/ }) };
   };
 
@@ -676,15 +681,7 @@ describe("adding", () => {
 
 const edit = () => {
   const user = userEvent.setup({ applyAccept: false });
-  render(
-    <EditResource
-      token="t"
-      id="r1"
-      search=""
-      onBack={() => {}}
-      onOpen={() => {}}
-    />,
-  );
+  render(<EditResource token="t" id="r1" back={BACK} onOpen={() => {}} />);
   return user;
 };
 
@@ -751,8 +748,7 @@ describe("one resource", () => {
       <ResourcePage
         token="t"
         id="r1"
-        search=""
-        onBack={() => {}}
+        back={BACK}
         onEdit={() => {}}
         onDeleted={onDeleted}
       />,

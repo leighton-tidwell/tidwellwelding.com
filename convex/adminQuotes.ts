@@ -7,6 +7,8 @@ import {
   isArchived,
   isLive,
   liveQuoteFor,
+  putAway,
+  putAwayValidator,
 } from "./lib/archive";
 import {
   customerName,
@@ -58,6 +60,7 @@ const summaryValidator = v.object({
    * which ones have been answered. */
   quoteNumber: v.optional(v.string()),
   archived: v.boolean(),
+  putAway: v.optional(putAwayValidator),
 });
 
 /** A request counts as quoted while a quote answers it. Archive that quote and
@@ -68,8 +71,8 @@ function statusNow(row: Doc<"quoteRequests">, hasQuote: boolean): string {
 
 /**
  * Newest first — an inbox is read from the top. Unfiltered on purpose: the
- * console tallies the statuses itself so the filter chips can show counts for
- * everything, not just the slice currently on screen.
+ * console searches, filters and counts what it holds. Whoever may read these
+ * may also archive them, so the archived ones are in it for everyone.
  */
 export const list = query({
   args: { token: v.string() },
@@ -91,6 +94,14 @@ export const list = query({
         numberByRequest.set(quote.requestId, quote.number);
     }
 
+    const away = new Map(
+      await Promise.all(
+        rows.map(
+          async (row) => [row._id, await putAway(ctx, "request", row)] as const,
+        ),
+      ),
+    );
+
     return rows.map((row) => {
       const estimate = readEstimate(row.estimate);
       const quoteNumber = numberByRequest.get(row._id);
@@ -108,6 +119,7 @@ export const list = query({
         createdAt: row.createdAt,
         fileCount: row.files?.length ?? 0,
         archived: isArchived(row),
+        putAway: away.get(row._id),
         ...(estimate
           ? {
               dollarsLow: estimate.dollarsLow,

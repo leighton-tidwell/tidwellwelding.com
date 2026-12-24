@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -15,12 +16,14 @@ import { mailtoHref } from "@/lib/mailto";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone, telHref } from "../../../convex/emailTemplates";
-import { dayProblem } from "../../../convex/lib/dates";
+import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
+  daysLate,
   invoiceStanding,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import {
+  isJobFinished,
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   type JobStatus,
@@ -43,20 +46,25 @@ import {
 } from "./customer-form";
 import DateField, { useDateGate } from "./date-field";
 import { formatDay, formatValidUntil } from "./figures";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
-  countShown,
+  type Back,
+  Dotted,
   Email,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
@@ -86,135 +94,123 @@ function JobStatusMark({ status }: { status: JobStatus }) {
 
 /* ----------------------------------------------------------------- list --- */
 
+type JobRow = FunctionReturnType<typeof api.jobs.list>[number];
+
+const jobFacts = (job: JobRow & { late?: number }): Omit<Facts, "row"> => ({
+  text: textOf([
+    job.number,
+    job.title,
+    job.customerName,
+    job.managerName,
+    job.siteAddress,
+    ...job.crew,
+  ]),
+  status: job.status,
+  customer: job.customerId,
+  day: job.dueAt === null ? undefined : dayOf(job.dueAt),
+  due: isJobFinished(job.status) ? null : job.dueAt,
+  late: job.late,
+  name: job.customerName,
+  archived: job.archived,
+});
+
 export function JobList({
   token,
   permissions,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   permissions: readonly Permission[];
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"jobs">) => void;
 }) {
   const jobs = useQuery(api.jobs.list, { token });
   const canCreate = permissions.includes("jobs.write");
+  // Read once per mount: due dates only have to be right to the day.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      jobs?.map((job) => ({
+        ...job,
+        late:
+          job.dueAt === null || isJobFinished(job.status)
+            ? undefined
+            : Math.max(0, daysLate(job.dueAt, now)),
+      })),
+    [jobs, now],
+  );
 
-  const kept = (jobs ?? []).filter((job) => !job.archived);
-  const under = (filter: string) => {
-    if (filter === "") return kept;
-    if (filter === "archived") return jobs?.filter((j) => j.archived) ?? [];
-    return kept.filter((job) => job.status === filter);
-  };
-  const count = (filter: string) => under(filter).length;
-  const shown = under(show);
-  const list =
-    jobs === undefined ? (
-      <LoadingState />
-    ) : jobs.length === 0 ? (
-      <EmptyState title="No jobs yet">
-        {canCreate
-          ? "Start one with the form, or save a quote request to a customer."
-          : "Jobs this account is put on show up here."}
-      </EmptyState>
-    ) : (
-      <>
-        <FilterChips
-          label="Filter by status"
-          value={show}
-          onChange={onShow}
-          options={[
-            { value: "", label: "All", count: count("") },
-            ...[
-              ...JOB_STATUSES.map((value) => ({
-                value: value as string,
-                label: JOB_STATUS_LABELS[value],
-              })),
-              { value: "archived", label: "Archived" },
-            ]
-              .map((option) => ({ ...option, count: count(option.value) }))
-              .filter(
-                (option) =>
-                  option.count > 0 ||
-                  option.value === show ||
-                  option.value === "archived",
-              ),
-          ]}
-        />
-        <Filtered
-          what="jobs"
-          show={show}
-          onShow={onShow}
-          empty={shown.length === 0}
-        >
-          <div className="admin-list admin-list--jobs">
-            {shown.map((job) => (
-              <ScreenLink
-                key={job._id}
-                to={{ name: "job", id: job._id }}
-                className="admin-row"
-                onOpen={() => onOpen(job._id)}
-              >
-                <span className="admin-row__id">{job.number}</span>
-                <span className="admin-row__main">
-                  <span className="admin-row__title">{job.title}</span>
-                  <span className="admin-row__meta">
-                    {job.customerName}
-                    {job.crew.length > 0
-                      ? ` · ${job.crew.join(", ")}`
-                      : " · No crew"}
-                  </span>
-                </span>
-                {job.archived ? (
-                  <StatusMark status="archived" />
-                ) : (
-                  <JobStatusMark status={job.status} />
-                )}
-              </ScreenLink>
-            ))}
-          </div>
-        </Filtered>
-      </>
-    );
+  const live = (jobs ?? []).filter((job) => !job.archived);
+  const count = (...statuses: JobStatus[]) =>
+    live.filter((job) => statuses.includes(job.status)).length;
 
   return (
-    <>
-      <PageHeader
-        title="Jobs"
-        meta={
-          jobs === undefined || jobs.length === 0
-            ? canCreate
-              ? "Every job the shop is on."
-              : "The jobs this account can see."
-            : countShown(show, kept.length, count("archived"), "job")
-        }
-      />
-      {jobs !== undefined && jobs.length > 0 ? (
-        <StatStrip
-          stats={[
-            {
-              label: "Won or under way",
-              value: count("won") + count("in_progress"),
-            },
-            {
-              label: "Leads and quoted",
-              value: count("lead") + count("quoted"),
-            },
-          ]}
-        />
-      ) : null}
-      {canCreate ? (
-        <div className="adm-split adm-split--list">
-          <div className="adm-split__main">{list}</div>
-          <NewJob token={token} onCreated={onOpen} />
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={jobFacts}
+      meta={
+        jobs?.length === 0
+          ? canCreate
+            ? "Every job the shop is on."
+            : "The jobs this account can see."
+          : undefined
+      }
+      stats={
+        jobs?.length ? (
+          <StatStrip
+            stats={[
+              {
+                label: "Won or under way",
+                value: count("won", "in_progress"),
+              },
+              {
+                label: "Leads and quoted",
+                value: count("lead", "quoted"),
+              },
+            ]}
+          />
+        ) : null
+      }
+      side={canCreate ? <NewJob token={token} onCreated={onOpen} /> : null}
+      empty={
+        <EmptyState title="No jobs yet">
+          {canCreate
+            ? "Start one with the form, or save a quote request to a customer."
+            : "Jobs this account is put on show up here."}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--jobs">
+          {shown.map((job) => (
+            <ScreenLink
+              key={job._id}
+              to={{ name: "job", id: job._id }}
+              className="admin-row"
+              onOpen={() => onOpen(job._id)}
+            >
+              <span className="admin-row__id">{job.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{job.title}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      job.customerName,
+                      job.crew.length > 0 ? job.crew.join(", ") : "No crew",
+                    ]}
+                  />
+                </span>
+                <ArchivedOn away={job.putAway} />
+              </span>
+              <RowMarks archived={job.archived}>
+                <JobStatusMark status={job.status} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
         </div>
-      ) : (
-        list
       )}
-    </>
+    </FilteredList>
   );
 }
 
@@ -449,7 +445,7 @@ export function JobDetail({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenSlip,
   onOpenRequest,
@@ -459,7 +455,7 @@ export function JobDetail({
   token: string;
   id: Id<"jobs">;
   canArchive: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
@@ -473,11 +469,6 @@ export function JobDetail({
   // The same for the crew forms, when the job is archived without them.
   const [crewForms, setCrewForms] = useState(0);
 
-  const back = {
-    label: "All jobs",
-    to: { name: "jobs" as const },
-    onOpen: onBack,
-  };
   const archived = loaded?.job.archivedAt !== undefined;
   const page = loaded && archived ? readOnly(loaded) : loaded;
   if (page === undefined) return <LoadingState rows={4} />;

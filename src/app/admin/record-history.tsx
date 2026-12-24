@@ -106,7 +106,7 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
   }
 }
 
-function reasonText(reason: Reason): string {
+export function reasonText(reason: Reason): string {
   if (typeof reason === "string") return reason;
   // "Other" tells nobody anything that its note does not.
   if (reason.kind === "other" && reason.note) return reason.note;

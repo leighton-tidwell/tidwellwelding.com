@@ -1,12 +1,14 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import type { FunctionReturnType } from "convex/server";
+import { useMemo, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   canMarkExpired,
+  isQuoteOpen,
   type QuoteStatus,
   quoteStanding,
   VALID_UNTIL_MESSAGE,
@@ -14,16 +16,20 @@ import {
 import { HALF_TYPED } from "./date-field";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
-import { ScreenLink } from "./links";
 import {
-  countShown,
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
+import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
+import {
+  type Back,
   Dotted,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
@@ -37,25 +43,37 @@ const STATUS_OPTIONS: { value: QuoteStatus; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-const FILTERS = [
-  { value: "", label: "All" },
-  ...STATUS_OPTIONS,
-  { value: "archived", label: "Archived" },
-];
+type QuoteRow = FunctionReturnType<typeof api.shopQuotes.list>[number] & {
+  standing: string;
+  open: boolean;
+};
+
+const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    quote.number,
+    quote.customerName,
+    quote.jobTitle,
+    quote.customerPo,
+  ]),
+  status: quote.standing,
+  customer: quote.customerId,
+  name: quote.customerName,
+  day: dayOf(quote.issuedAt),
+  // One with no last day comes after those that have one.
+  due: quote.open ? (quote.validUntil ?? Number.MAX_SAFE_INTEGER) : null,
+  cents: quote.totals.balanceCents,
+  archived: quote.archived,
+});
 
 /** The prices the shop has given out. What the website sends in is the Quote
  * requests screen. */
 export function QuoteList({
   token,
-  show,
-  onShow,
   onOpen,
   onOpenJobs,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"shopQuotes">) => void;
   onOpenJobs?: () => void;
 }) {
@@ -63,51 +81,35 @@ export function QuoteList({
   // Read once per mount: "expired" only has to be right to the day.
   const [now] = useState(() => Date.now());
 
-  const rows = (quotes ?? []).map((quote) => ({
-    ...quote,
-    standing: quoteStanding(quote, now),
-  }));
-  const live = rows.filter((row) => !row.archived);
-  const under = (filter: string) => {
-    if (filter === "") return live;
-    if (filter === "archived") return rows.filter((row) => row.archived);
-    return live.filter((row) => row.standing === filter);
-  };
-  const count = (filter: string) => under(filter).length;
-  const waiting = under("sent").reduce(
+  const rows = useMemo(
+    () =>
+      quotes?.map((quote) => ({
+        ...quote,
+        standing: quoteStanding(quote, now),
+        open: isQuoteOpen(quote, now),
+      })),
+    [quotes, now],
+  );
+  const live = (rows ?? []).filter((row) => !row.archived);
+  const standing = (as: string) => live.filter((row) => row.standing === as);
+  const count = (as: string) => standing(as).length;
+  const waiting = standing("sent").reduce(
     (total, row) => total + row.totals.balanceCents,
     0,
   );
-  const shown = under(show);
 
   return (
-    <>
-      <PageHeader
-        title="Quotes"
-        meta={
-          rows.length === 0
-            ? "Every price the shop gives a customer."
-            : countShown(show, live.length, count("archived"), "quote")
-        }
-      />
-
-      {quotes === undefined ? (
-        <LoadingState />
-      ) : rows.length === 0 ? (
-        <EmptyState title="No quotes yet">
-          Start here if they want a price first. Open a job and press New quote.{" "}
-          {onOpenJobs ? (
-            <ScreenLink
-              className="admin-linkish"
-              to={{ name: "jobs" }}
-              onOpen={onOpenJobs}
-            >
-              Go to jobs
-            </ScreenLink>
-          ) : null}
-        </EmptyState>
-      ) : (
-        <>
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={quoteFacts}
+      meta={
+        quotes?.length === 0
+          ? "Every price the shop gives a customer."
+          : undefined
+      }
+      stats={
+        quotes?.length ? (
           <StatStrip
             stats={[
               { label: "Waiting on them", value: <Money cents={waiting} /> },
@@ -120,63 +122,60 @@ export function QuoteList({
               { label: "Accepted", value: count("accepted"), tone: "ok" },
             ]}
           />
-          <FilterChips
-            label="Filter quotes by status"
-            value={show}
-            onChange={onShow}
-            options={FILTERS.map((option) => ({
-              ...option,
-              count: count(option.value),
-            }))}
-          />
-          <Filtered
-            what="quotes"
-            show={show}
-            onShow={onShow}
-            empty={shown.length === 0}
-          >
-            <div className="admin-list admin-list--invoices">
-              <div className="admin-list__head" aria-hidden="true">
-                <span>Quote</span>
-                <span>Customer</span>
-                <span className="admin-list__num">Total</span>
-                <span>Status</span>
-              </div>
-              {shown.map((quote) => (
-                <ScreenLink
-                  key={quote._id}
-                  to={{ name: "quote", id: quote._id }}
-                  className="admin-row"
-                  onOpen={() => onOpen(quote._id)}
-                >
-                  <span className="admin-row__id">{quote.number}</span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">
-                      {quote.customerName}
-                    </span>
-                    <span className="admin-row__meta">
-                      {/* The date first: a phone cuts off the end. */}
-                      <Dotted
-                        parts={[
-                          formatValidUntil(quote.validUntil),
-                          quote.jobTitle,
-                        ]}
-                      />
-                    </span>
-                  </span>
-                  <span className="admin-row__amount">
-                    <Money cents={quote.totals.balanceCents} />
-                  </span>
-                  <StatusMark
-                    status={quote.archived ? "archived" : quote.standing}
+        ) : null
+      }
+      empty={
+        <EmptyState title="No quotes yet">
+          Start here if they want a price first. Open a job and press New quote.{" "}
+          {onOpenJobs ? (
+            <ScreenLink
+              className="admin-linkish"
+              to={{ name: "jobs" }}
+              onOpen={onOpenJobs}
+            >
+              Go to jobs
+            </ScreenLink>
+          ) : null}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--invoices admin-list--quotes">
+          <div className="admin-list__head" aria-hidden="true">
+            <span>Quote</span>
+            <span>Customer</span>
+            <span className="admin-list__num">Total</span>
+            <span>Status</span>
+          </div>
+          {shown.map((quote) => (
+            <ScreenLink
+              key={quote._id}
+              to={{ name: "quote", id: quote._id }}
+              className="admin-row"
+              onOpen={() => onOpen(quote._id)}
+            >
+              <span className="admin-row__id">{quote.number}</span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{quote.customerName}</span>
+                <span className="admin-row__meta">
+                  {/* The date first: a phone cuts off the end. */}
+                  <Dotted
+                    parts={[formatValidUntil(quote.validUntil), quote.jobTitle]}
                   />
-                </ScreenLink>
-              ))}
-            </div>
-          </Filtered>
-        </>
+                </span>
+                <ArchivedOn away={quote.putAway} />
+              </span>
+              <span className="admin-row__amount">
+                <Money cents={quote.totals.balanceCents} />
+              </span>
+              <RowMarks archived={quote.archived}>
+                <StatusMark status={quote.standing} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
+        </div>
       )}
-    </>
+    </FilteredList>
   );
 }
 
@@ -184,7 +183,7 @@ export function QuoteEditor({
   token,
   id,
   canArchive,
-  onBack,
+  back,
   onOpenInvoice,
   onOpenRequest,
   onOpenJob,
@@ -193,7 +192,7 @@ export function QuoteEditor({
   token: string;
   id: Id<"shopQuotes">;
   canArchive: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenRequest: (id: Id<"quoteRequests">) => void;
   onOpenJob?: (id: Id<"jobs">) => void;
@@ -207,11 +206,6 @@ export function QuoteEditor({
   const makeInvoice = useMutation(api.invoices.createFromQuote);
 
   if (quote === undefined) return <LoadingState rows={5} />;
-  const back = {
-    label: "All quotes",
-    to: { name: "quotes" } as const,
-    onOpen: onBack,
-  };
   if (quote === null) return <RecordGone noun="quote" back={back} />;
 
   const { request, invoice } = quote;

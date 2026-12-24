@@ -30,6 +30,7 @@ import {
   PEOPLE,
   QUOTE_REQUESTS,
   RESOURCES,
+  SPAM_REQUEST,
 } from "./seed-data.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
@@ -415,6 +416,36 @@ await mutation("jobs:assign", {
   jobId: shippedJob,
   userId: staffIds["employee@tidwellwelding.test"],
 });
+
+// Work entered twice by mistake, so every list with an "Archived" switch has something in it.
+const TWICE = { kind: "mistake", note: "Entered twice" };
+const archive = (kind, id, reason = TWICE) =>
+  mutation("archive:set", {
+    token,
+    record: { kind, id },
+    archived: true,
+    reason,
+  });
+const mistake = await mutation("jobs:create", {
+  token,
+  customerId: customerId.lakeside,
+  title: "Dock cleat repair (entered twice)",
+});
+await archive(
+  "quote",
+  await mutation("shopQuotes:create", { token, jobId: mistake }),
+);
+await archive(
+  "invoice",
+  await mutation("invoices:create", { token, for: { jobId: mistake } }),
+);
+await archive(
+  "slip",
+  await mutation("packingSlips:create", { token, for: { jobId: mistake } }),
+);
+await archive("job", mistake);
+const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
+await archive("request", spam, { kind: "other", note: "Spam" });
 
 // --- Time clock: every state the time screens show (see seed-data.mjs). ---
 const signIn = async (email) =>

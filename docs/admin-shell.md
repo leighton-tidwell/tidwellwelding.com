@@ -31,9 +31,48 @@ The structure:
   a plain list under topic headings instead. All but Customers, Packing slips
   and Resources open with a band of figures above it (on
   Invoices: Outstanding, Overdue, In draft, Paid). Under the customer, a quote
-  gives its last day ("No end date" without one) and an invoice its due date, then the job, because a phone
-  cuts off the end. A filter that matches nothing says so and offers the way
-  back to the whole list (`Filtered`).
+  gives its last day ("No end date" without one) and an invoice its due date,
+  then the job, because a phone cuts off the end.
+- **Finding things in a list** (`filter-bar.tsx`, `list-filters.ts`). Every
+  list is a `FilteredList`: heading, its figures if it has any, a search, then
+  filters on the left and, where the list has them, sort and "Archived" on the
+  right, and the rows that are left. `LISTS` holds what each list can be
+  searched, filtered and sorted by, and which date counts where there is one.
+  Another list is one more entry there, a name in `links.tsx` and a
+  `Facts` function that says what a row holds. A choice with `needs` (what a
+  customer owes) is left out for someone without that permission, and the
+  archived switch for someone who may not archive those records.
+  - **Search.** It ignores case and accents and wants every word typed. A phone
+    number of six digits or more is also found however it is punctuated. The
+    address follows every key typed in a search. After 50 keys in ten seconds it
+    waits for a pause, because Safari refuses more than 100 changes in that
+    time; a reload in that pause loses the last letters.
+  - **Counts.** Each box to tick says how many picking it would show. The line
+    under the bar counts what shows and, for quotes and invoices, adds it up
+    without drafts and void ones. The archived ones are not added up. The figures
+    over a list are always the live totals, whatever is picked.
+  - **What is picked** is on chips after that line, with one "Clear all" after
+    the last. When nothing matches, the button is in the empty card instead.
+  - **Void and overdue.** Void invoices stay out of the normal list until Void is
+    picked, and that line says how many there are. "Archived" shows archived void
+    ones without picking it. An overdue invoice counts under Overdue and not
+    under Sent, and can be narrowed by how many days late it is.
+  - **Order.** Sorted by what is due or expires soonest, settled invoices,
+    finished jobs and quotes that are answered or past their last day come last.
+  - **Dates** look back, except a job's due date, which can be past due, in the
+    next 7 days or next month. A last day before the first keeps both days as
+    typed, says which day to pick and leaves the list as it was.
+  - **Archived** swaps the list for the archived records, under a notice, with
+    the same search and filters and without the figures and the form for a new
+    one. Each row says when it was archived, by whom and, where one was given, why.
+  - **On a phone** all but the search is in a sheet behind "Filters".
+  - **Columns** follow the width of the list and not of the window
+    (`container-type` on `.admin-list`), because a form can stand beside it. A
+    narrower list stacks each row, with the status on a line of its own.
+
+  The rows are all in the browser, so nothing is asked of the server. Time has
+  no bar: it shows one person's week, and has its own way through the weeks and
+  people.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
@@ -65,16 +104,24 @@ The structure:
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `show` is the filter picked in a list, `week` is the Monday of a week
-  on Time, and `q` is what Resources is searched for. For example,
-  `/admin?screen=invoices&show=overdue`. The nav, list rows and ways back are
+  record or person, `week` is the Monday of a week on Time, and the rest is what a list
+  is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
+  which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
+  the status `overdue`); `from` and `to` as dates, or
+  `past=true` for jobs past due; `sort`; and `archived=true`. For
+  example, `/admin?screen=invoices&status=overdue&late=31-60`. People keep these
+  links, so the names and values must stay. Links from before
+  have a `show` in place of these, which `viewIn` still understands. The nav, list rows and ways back are
   real links (`ScreenLink`). A link shows nothing by itself: the reader signs
-  in first, and the server checks every record. A link to a section the
+  in first, and the server checks every record. A search can be a customer's name
+  or phone, so the server's logs leave out what follows the `?`
+  (`wrangler.jsonc`), the browser leaves it out of the `Referer` header those
+  logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
   account can't open shows its opening screen instead, and says so. Parts its
   screen does not use, such as a filter it does not have, go from the address.
   A quote request's status is free text, so that list waits for its requests and
-  then drops a status that no unarchived request has, except "new" and
-  "archived". The
+  then drops a status that no request has, except "new"; a customer with no
+  record in the list goes the same way. The
   parameters are read
   and written with nuqs, without its hooks: they add history entries of their
   own, which would let Back pass the question about unsaved edits.
@@ -89,13 +136,11 @@ The structure:
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
-  its list (`RecordGone`). The two look the same on purpose.
+  its list (`RecordGone`). The two look the same on purpose. The link from a
+  record back to its list has the filters the list was left with, also when it
+  is copied or opened in a new tab.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
-  list by topic, with a search once there are six, or when the address already
-  holds one. The address follows every key, so a reload keeps the search. After
-  50 keys in ten seconds it waits for a pause, because Safari refuses more than
-  100 changes in that time; a reload in that pause loses the last letters. The
-  way back from a resource keeps the search too. One form adds and edits. Its
+  list by topic. One form adds and edits. Its
   files are sent when it is saved, not as they are picked, with one progress bar
   and a Cancel; a save that fails afterwards does not send them again. Every box
   is locked meanwhile, since what is typed then would not be saved, and leaving
@@ -310,6 +355,8 @@ screen readers and for the e2e suite. The current section has
    - `PageHeader`: a title, a meta line, and an optional back link and aside.
    - `TitleBlock` for a record's particulars.
    - `admin-card` sections.
+   - `FilteredList` (`filter-bar.tsx`) around a list, with its entry in `LISTS`
+     (`list-filters.ts`).
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry.
@@ -341,7 +388,7 @@ never says "you".
 - Statuses in progress are small squared tags. A sent invoice past its due
   date reads "overdue" in the accent. Paid and void are stamps, and void
   invoices are struck through. A void or archived record is off the list
-  until its own filter is picked, and is never counted in the list's figures.
+  until it is asked for, and is never counted in the list's figures.
 - Touch targets are at least 44px on phones. Text contrast is at least 4.5:1
   in both modes; axe checks it in `tests/e2e/admin.spec.ts`. The outline of
   a box, checkbox or quiet button (`--adm-control-edge`) is at least 3:1

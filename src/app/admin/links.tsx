@@ -4,40 +4,42 @@ import {
   createLoader,
   createParser,
   createSerializer,
+  parseAsArrayOf,
+  parseAsBoolean,
   parseAsString,
   parseAsStringLiteral,
 } from "nuqs/server";
 import type { ComponentProps } from "react";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import type { Id } from "../../../convex/_generated/dataModel";
-import {
-  INVOICE_STATUSES,
-  QUOTE_STATUSES,
-} from "../../../convex/lib/documentStatus";
-import { JOB_STATUSES } from "../../../convex/lib/jobStatus";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
+import {
+  configOf,
+  type Filters,
+  LATENESS,
+  LISTS,
+  type ListName,
+  SORTS,
+  tidy,
+} from "./list-filters";
 import type { SectionId } from "./nav";
 
-/** A list's `show` is the filter picked in it; left out, it shows all but the
- * archived and void ones. */
-type List = { show?: string };
-
 export type View =
-  | ({ name: "jobs" } & List)
+  | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
-  | ({ name: "invoices" } & List)
+  | ({ name: "invoices" } & Filters)
   | { name: "invoice"; id: Id<"invoices"> }
-  | ({ name: "requests" } & List)
+  | ({ name: "requests" } & Filters)
   | { name: "request"; id: Id<"quoteRequests"> }
-  | ({ name: "quotes" } & List)
+  | ({ name: "quotes" } & Filters)
   | { name: "quote"; id: Id<"shopQuotes"> }
-  | ({ name: "customers" } & List)
+  | ({ name: "customers" } & Filters)
   | { name: "customer"; id: Id<"customers"> }
-  | ({ name: "slips" } & List)
+  | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
-  | { name: "people"; id?: Id<"adminUsers"> }
+  | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
-  | { name: "resources"; q?: string }
+  | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
   | { name: "newResource" }
   | { name: "editResource"; id: Id<"resources"> };
@@ -77,17 +79,13 @@ const RECORDS: ReadonlySet<string> = new Set([
   "editResource",
 ] satisfies View["name"][]);
 
-/** What each list can be filtered by; anything else goes from the address. A
- * website request's status is free text, so any is let through here, and that
- * list drops one that no unarchived request has, except "new" and "archived". */
-const FILTERS: Partial<Record<View["name"], readonly string[] | "any">> = {
-  jobs: [...JOB_STATUSES, "archived"],
-  invoices: [...INVOICE_STATUSES, "overdue", "archived"],
-  quotes: [...QUOTE_STATUSES, "archived"],
-  requests: "any",
-  customers: ["archived"],
-  slips: ["archived"],
-};
+/** Whether a screen is a list with a filter bar. */
+export const isList = (view: View): view is View & { name: ListName } =>
+  view.name in LISTS && !("id" in view && view.id);
+
+/** What a list is searched and filtered by. */
+export const filtersOf = (view: View): Filters =>
+  isList(view) ? tidy(configOf(view.name), view) : {};
 
 /** A week as the date of its first day. Any day in it finds the same week. */
 const parseAsWeek = createParser({
@@ -98,13 +96,34 @@ const parseAsWeek = createParser({
   serialize: toDateInputValue,
 });
 
+/** The filters of a list, which `tidy` checks: what one list allows, another
+ * does not. Links to filtered lists are kept and sent around, so a name or a
+ * value here stays what it is. */
+const picks = parseAsArrayOf(parseAsString);
+const filterParams = {
+  q: parseAsString,
+  status: picks,
+  late: parseAsStringLiteral(LATENESS.map(({ value }) => value)),
+  customer: picks,
+  role: picks,
+  topic: picks,
+  type: picks,
+  past: parseAsBoolean,
+  from: parseAsString,
+  to: parseAsString,
+  sort: parseAsStringLiteral(SORTS),
+  archived: parseAsBoolean,
+} satisfies Record<keyof Filters, unknown>;
+const FILTER_KEYS = Object.keys(filterParams) as (keyof Filters)[];
+
 const params = {
   screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
   id: parseAsString,
-  show: parseAsString,
   week: parseAsWeek,
-  /** What the Resources list is searched for. */
-  q: parseAsString,
+  ...filterParams,
+  /** One status or "archived", in links from before there was more to pick.
+   * Read, and never written. */
+  show: parseAsString,
 };
 const load = createLoader(params);
 const serialize = createSerializer(params);
@@ -113,30 +132,44 @@ const serialize = createSerializer(params);
  * does not use is left out. Whether this person may open it is for the caller
  * to check. */
 export function viewIn(search: string): View | null {
-  const { screen, id, show, week, q } = load(new URLSearchParams(search));
+  const { screen, id, week, show, ...asked } = load(
+    new URLSearchParams(search),
+  );
   if (screen === null || (RECORDS.has(screen) && !id)) return null;
   const opensOne =
     RECORDS.has(screen) || screen === "people" || screen === "time";
-  const filters = FILTERS[screen];
   // The address holds plain text. The server checks that an id is a real one.
-  return {
+  const view = {
     name: screen,
     ...(id && opensOne ? { id } : {}),
-    ...(show && (filters === "any" || filters?.includes(show)) ? { show } : {}),
     ...(week !== null && screen === "time" ? { week } : {}),
-    ...(q && screen === "resources" ? { q } : {}),
   } as View;
+  if (!isList(view)) return view;
+  // "Sent" took in the late ones too, back then.
+  const sentAndLate = view.name === "invoices" && show === "sent";
+  const old: Filters = !show
+    ? {}
+    : show === "archived"
+      ? { archived: true }
+      : { status: sentAndLate ? ["sent", "overdue"] : [show] };
+  const filters = Object.fromEntries(
+    Object.entries(asked).filter(([, value]) => value !== null),
+  ) as Filters;
+  return { ...view, ...tidy(configOf(view.name), { ...old, ...filters }) };
 }
 
 /** The address of a screen. It keeps what else is in the address now, such as
  * the access key that a preview asks for. Render it in the browser only. */
 export function hrefOf(view: View): string {
+  const filters = filtersOf(view);
   return serialize(window.location.pathname + window.location.search, {
     screen: view.name,
     id: "id" in view ? (view.id ?? null) : null,
-    show: "show" in view ? (view.show ?? null) : null,
     week: "week" in view ? (view.week ?? null) : null,
-    q: "q" in view ? (view.q ?? null) : null,
+    ...Object.fromEntries(
+      FILTER_KEYS.map((key) => [key, filters[key] ?? null]),
+    ),
+    show: null,
   });
 }
 

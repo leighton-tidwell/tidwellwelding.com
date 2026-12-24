@@ -1,5 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -124,6 +130,15 @@ async function savePerson(
   await expect(page.getByRole("heading", { name })).toBeVisible({
     timeout: 15_000,
   });
+}
+
+/** In the form that starts a new invoice or slip: the list's filters have a
+ * Customer box too. */
+async function pickCustomer(page: Page, name: string) {
+  await page
+    .getByRole("region", { name: /^Start a new/ })
+    .getByLabel("Customer")
+    .selectOption({ label: name });
 }
 
 /** Set the open invoice to paid and wait until it is stored. */
@@ -318,7 +333,7 @@ test.describe("invoicing, end to end", () => {
 
     // Start an invoice for them. No job and no quote is fine.
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,
@@ -369,7 +384,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -410,7 +425,9 @@ test.describe("invoicing, end to end", () => {
     await expect(page.getByLabel("Due date")).toHaveValue(later);
   });
 
-  test("status chips filter the invoice list", async ({ page }) => {
+  test("the invoice list can be searched and filtered, and keeps it", async ({
+    page,
+  }) => {
     await signIn(page);
 
     // Two invoices for the same customer, one moved to paid.
@@ -419,7 +436,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -428,7 +445,7 @@ test.describe("invoicing, end to end", () => {
     await markPaid(page);
 
     await page.getByRole("link", { name: "All invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-/, {
       timeout: 15_000,
@@ -436,37 +453,47 @@ test.describe("invoicing, end to end", () => {
     const draftNumber = await page.locator("h1.admin-title").textContent();
     await page.getByRole("link", { name: "All invoices" }).click();
 
-    const filters = page.getByRole("group", {
-      name: "Filter invoices by status",
+    const paid = page.getByRole("link", {
+      name: new RegExp(paidNumber!.trim()),
     });
-    await expect(filters).toBeVisible({ timeout: 15_000 });
+    const draft = page.getByRole("link", {
+      name: new RegExp(draftNumber!.trim()),
+    });
+    await expect(paid).toBeVisible({ timeout: 15_000 });
+    await expect(draft).toBeVisible();
 
-    // Paid shows the paid one and hides the draft.
-    await filters.getByRole("button", { name: /^Paid/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toHaveCount(0);
+    // Words in any case and order, and only this customer's are left.
+    await page.getByLabel("Search invoices").fill(name.toUpperCase());
+    await expect(page.getByText(/^2 of \d+ invoices/)).toBeVisible();
 
-    // Draft is the mirror image.
-    await filters.getByRole("button", { name: /^Draft/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    // The words beside the box: the box itself is drawn, over an input of no size.
+    await page
+      .getByRole("group", { name: "Status" })
+      .getByText("Paid", { exact: true })
+      .click();
+    await expect(page.getByRole("checkbox", { name: /^Paid/ })).toBeChecked();
+    await expect(paid).toBeVisible();
+    await expect(draft).toHaveCount(0);
 
-    // All brings both back.
-    await filters.getByRole("button", { name: /^All/ }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(paidNumber!.trim()) }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: new RegExp(draftNumber!.trim()) }),
-    ).toBeVisible();
+    // All of it is in the address, so it is there after a refresh, and on the
+    // way back from a record.
+    await page.reload();
+    await expect(paid).toBeVisible({ timeout: 20_000 });
+    await expect(draft).toHaveCount(0);
+    await paid.click();
+    await expect(page.locator("h1.admin-title")).toContainText(
+      paidNumber!.trim(),
+    );
+    await page.goBack();
+    await expect(page.getByLabel("Search invoices")).toHaveValue(
+      name.toUpperCase(),
+    );
+    await expect(draft).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Remove filter: Paid" }).click();
+    await expect(draft).toBeVisible();
+    await expect(paid).toBeVisible();
   });
 
   test("downloading produces a real PDF and blocks repeat clicks", async ({
@@ -483,7 +510,7 @@ test.describe("invoicing, end to end", () => {
     });
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     await page.getByLabel("Customer PO #").fill("PO-7731");
@@ -550,7 +577,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -576,7 +603,7 @@ test.describe("invoicing, end to end", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     await markPaid(page);
@@ -600,7 +627,7 @@ test.describe("packing slips", () => {
     });
 
     await page.getByRole("link", { name: "Packing slips" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^PS-\d{6}/, {
       timeout: 15_000,
@@ -651,7 +678,7 @@ test.describe("packing slips", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByLabel("Customer PO #").fill("PO-5521");
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -690,7 +717,7 @@ test.describe("packing slips", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await savePerson(page, name);
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await page.getByRole("button", { name: "Make packing slip" }).click();
     const slip = page.locator("h1.admin-title");
@@ -727,7 +754,7 @@ test.describe("packing slips", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Packing slips" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create packing slip" }).click();
     await page.getByLabel("Customer PO #").fill("PO-8812");
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -1110,11 +1137,11 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Quotes", exact: true }).click();
     await expect(heading).toHaveText("Quotes");
     const row = page.getByRole("link", { name: new RegExp(number) });
-    await expect(page.getByRole("button", { name: /^All/ })).toBeVisible();
+    await expect(page.getByLabel("Search quotes")).toBeVisible();
     await expect(row).toHaveCount(0);
 
-    // The filter is in the address too, so a refresh keeps it.
-    await page.getByRole("button", { name: /^Archived/ }).click();
+    // The switch is in the address too, so a refresh keeps it.
+    await page.getByRole("switch", { name: /^Archived/ }).click();
     await expect(row).toBeVisible();
     await page.reload();
     await expect(row).toBeVisible({ timeout: 20_000 });
@@ -1265,12 +1292,14 @@ test.describe("jobs", () => {
     // click this fast is what the double-click guard drops.
     await page.getByRole("button", { name: "Edit job" }).press("Enter");
 
-    // Month and day but no year, then Enter. The browser's own bubble must not
+    // A month and no more, then Enter. The browser's own bubble must not
     // get there first: the box says what is wrong and is marked invalid.
     const due = page.getByLabel("Due", { exact: true });
     await due.focus();
-    await page.keyboard.type("0314");
+    // The month's key is still held when Enter goes down, as in quick typing.
+    await page.keyboard.down("3");
     await page.keyboard.press("Enter");
+    await page.keyboard.up("3");
     await expect(
       page.getByText("Enter a full date, like 03/14/2027."),
     ).toBeVisible();
@@ -1573,7 +1602,7 @@ test.describe("on a phone", () => {
     await savePerson(page, name);
 
     await openSection(page, "Invoices");
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
 
     const row = page.getByRole("group", { name: "Line item 1" });
@@ -1627,6 +1656,113 @@ test.describe("on a phone", () => {
     await fitsAcross();
   });
 
+  test("tabbing down the filter sheet keeps the choice in view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await openSection(page, "Invoices");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    const shut = sheet.locator('[aria-expanded="false"]');
+    while (await shut.count()) await shut.first().click();
+    const rows = sheet.locator(".adm-option, .adm-radio");
+    await expect(rows.last()).not.toBeInViewport();
+
+    const show = sheet.getByRole("button", { name: /^Show \d+ invoices/ });
+    // Where the edge falls on a row depends on the height.
+    for (const height of [844, 780, 667, 568]) {
+      await page.setViewportSize({ width: 390, height });
+      await rows.first().locator("input").focus();
+      const seen = new Set<string>();
+      // Every choice, as one half under the bottom edge hides its name too.
+      while (!(await show.evaluate((el) => el === document.activeElement))) {
+        const row = sheet.locator(":is(.adm-option, .adm-radio):focus-within");
+        if ((await row.count()) === 1) {
+          await expect(row).toBeInViewport({ ratio: 0.99 });
+          seen.add(await row.innerText());
+        }
+        await page.keyboard.press("Tab");
+      }
+      expect(seen.size).toBeGreaterThan(10);
+      expect(seen).toContain("Any time");
+    }
+  });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`the red controls in the filter sheet show the focus, ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await signIn(page);
+      await openSection(page, "Invoices");
+      await page.getByRole("button", { name: "Filters", exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      const shut = sheet.locator('[aria-expanded="false"]');
+      while (await shut.count()) await shut.first().click();
+      const radio = sheet.getByRole("radio", { checked: true }).first();
+      await expect(radio).toBeAttached();
+      const show = sheet.getByRole("button", { name: /^Show \d+ invoices/ });
+      await expect(show).toBeVisible();
+
+      /** Pixels in and around a control that change by 3:1 or more. */
+      const ring = async (control: Locator) => {
+        // A key press first, so the browser shows the focus as it does for one.
+        await page.keyboard.press("Tab");
+        await control.focus();
+        await expect(control).toBeFocused();
+        const box = (await control.boundingBox())!;
+        const clip = {
+          x: Math.floor(box.x) - 6,
+          y: Math.floor(box.y) - 6,
+          width: Math.ceil(box.width) + 12,
+          height: Math.ceil(box.height) + 12,
+        };
+        const shot = async () =>
+          (await page.screenshot({ clip })).toString("base64");
+        const on = await shot();
+        await control.evaluate((el) => (el as HTMLElement).blur());
+        const off = await shot();
+        return page.evaluate(
+          async ([a, b]) => {
+            /** How light each pixel is, as WCAG counts contrast. */
+            const lightness = async (picture: string) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${picture}`;
+              await image.decode();
+              const { width, height } = image;
+              const context = new OffscreenCanvas(width, height).getContext(
+                "2d",
+              )!;
+              context.drawImage(image, 0, 0);
+              const { data } = context.getImageData(0, 0, width, height);
+              const channel = (at: number) => {
+                const c = data[at]! / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              };
+              return Array.from(
+                { length: width * height },
+                (_, n) =>
+                  0.2126 * channel(n * 4) +
+                  0.7152 * channel(n * 4 + 1) +
+                  0.0722 * channel(n * 4 + 2) +
+                  0.05,
+              );
+            };
+            const [before, after] = [await lightness(a), await lightness(b)];
+            return before.filter((one, n) => {
+              const two = after[n]!;
+              return Math.max(one, two) / Math.min(one, two) >= 3;
+            }).length;
+          },
+          [on, off] as const,
+        );
+      };
+
+      expect(await ring(radio)).toBeGreaterThan(100);
+      expect(await ring(show)).toBeGreaterThan(100);
+    });
+  }
+
   test("touch targets are big enough to hit", async ({ page }) => {
     await signIn(page);
     // 44px is the WCAG 2.2 target-size guidance; below that is a miss on a
@@ -1660,7 +1796,7 @@ test.describe("on a phone", () => {
       const name = uniqueName("Touch");
       await savePerson(page, name);
       await openSection(page, "Invoices");
-      await page.getByLabel("Customer").selectOption({ label: name });
+      await pickCustomer(page, name);
       await page.getByRole("button", { name: "Create invoice" }).click();
       await expect(page.getByLabel("Due date")).toBeVisible();
       await expectNoFocusZoom(main);
@@ -1700,7 +1836,7 @@ test.describe("accessibility", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Invoices" }).click();
-    await page.getByLabel("Customer").selectOption({ label: name });
+    await pickCustomer(page, name);
     await page.getByRole("button", { name: "Create invoice" }).click();
     await expect(page.locator("h1.admin-title")).toContainText(/^TSWS-\d{6}/, {
       timeout: 15_000,

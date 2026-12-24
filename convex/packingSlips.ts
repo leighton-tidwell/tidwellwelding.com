@@ -13,6 +13,8 @@ import {
   assertNotVoid,
   isArchived,
   isLive,
+  putAway,
+  seesArchived,
 } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
@@ -193,7 +195,8 @@ export const get = query({
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "jobs.read.all");
+    const access = await requireAccess(ctx, args.token, "jobs.read.all");
+    const withArchived = seesArchived(access, "slip");
     const slips = await ctx.db
       .query("packingSlips")
       .withIndex("by_createdAt")
@@ -201,11 +204,13 @@ export const list = query({
       .collect();
     const rows = [];
     for (const slip of slips) {
+      if (isArchived(slip) && !withArchived) continue;
       const customer = await ctx.db.get(slip.customerId);
       rows.push({
         ...slip,
         customerName: customerName(customer),
         archived: isArchived(slip),
+        putAway: await putAway(ctx, "slip", slip),
       });
     }
     return rows;

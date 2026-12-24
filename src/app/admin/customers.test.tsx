@@ -5,6 +5,7 @@ import { getFunctionName } from "convex/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CustomerDetail, CustomerList } from "./customers";
+import { configOf } from "./list-filters";
 
 const h = vi.hoisted(() => ({
   sent: [] as string[],
@@ -26,7 +27,14 @@ test("a new company without its names is not sent, and each box says what it nee
   const user = userEvent.setup();
   const onOpen = vi.fn();
   render(
-    <CustomerList token="t" canAdd show="" onShow={() => {}} onOpen={onOpen} />,
+    <CustomerList
+      token="t"
+      canAdd
+      filters={{}}
+      onFilters={() => {}}
+      config={configOf("customers")}
+      onOpen={onOpen}
+    />,
   );
   const save = screen.getByRole("button", { name: "Save customer" });
   const company = screen.getByLabelText(/^Company name/);
@@ -81,12 +89,17 @@ test("the history says who got the invoices before and after, apart from the pri
     packingSlips: [],
   };
   const nothing = () => {};
+  const BACK = {
+    label: "All customers",
+    to: { name: "customers" },
+    onOpen: () => {},
+  } as const;
   render(
     <CustomerDetail
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenInvoice={nothing}

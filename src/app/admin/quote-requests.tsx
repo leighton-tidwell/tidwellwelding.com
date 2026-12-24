@@ -1,206 +1,161 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import type { FunctionReturnType } from "convex/server";
+import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { dayOf } from "../../../convex/lib/dates";
 import { formatDay } from "./figures";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { ScreenLink } from "./links";
+import { type Facts, phoneText, textOf } from "./list-filters";
 import { RecordHistory } from "./record-history";
 import RequestDetail from "./request-detail";
 import {
+  type Back,
   countOf,
-  countShown,
+  Dotted,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
-  PageHeader,
   RecordGone,
   StatStrip,
   StatusMark,
 } from "./shell";
 import { useWork } from "./use-work";
 
-const capitalised = (word: string) =>
-  word.charAt(0).toUpperCase() + word.slice(1);
+type RequestRow = FunctionReturnType<typeof api.adminQuotes.list>[number];
+
+const requestFacts = (request: RequestRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    request.name,
+    request.company,
+    phoneText(request.phone),
+    request.email,
+    request.jobType,
+    request.jobDesc,
+    request.requestId,
+    request.quoteNumber,
+  ]),
+  status: request.status,
+  day: dayOf(request.createdAt),
+  archived: request.archived,
+});
 
 /** What the website's quote form sends in. The prices the shop gives back are
  * the Quotes screen (shop-quotes.tsx). */
 export function RequestList({
   token,
-  show: asked,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"quoteRequests">) => void;
 }) {
   const requests = useQuery(api.adminQuotes.list, { token });
-  const { live, archived } = useMemo(
-    () => ({
-      live: (requests ?? []).filter((request) => !request.archived),
-      archived: (requests ?? []).filter((request) => request.archived),
-    }),
-    [requests],
-  );
-
-  // Statuses on requests are free-form strings set by the submit path, not a
-  // fixed union like invoices', so the chips are built from what is actually
-  // in the inbox instead of a hard-coded list that could go stale.
-  const statuses = useMemo(() => {
-    const tally = new Map<string, number>();
-    for (const request of live) {
-      tally.set(request.status, (tally.get(request.status) ?? 0) + 1);
-    }
-    return [...tally.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [live]);
-
-  // The address can ask for a status that no unarchived request has. That is no
-  // filter, except for "new" and "archived": those always have a chip.
-  const known =
-    requests === undefined ||
-    ["", "new", "archived"].includes(asked) ||
-    statuses.some(([name]) => name === asked);
-  const show = known ? asked : "";
-  useEffect(() => {
-    if (!known) onShow("");
-  }, [known, onShow]);
-
-  const shown =
-    show === ""
-      ? live
-      : show === "archived"
-        ? archived
-        : live.filter((request) => request.status === show);
+  const live = (requests ?? []).filter((request) => !request.archived);
   const newCount = live.filter((request) => request.status === "new").length;
 
   return (
-    <>
-      <PageHeader
-        title="Quote requests"
-        meta={
-          requests === undefined || requests.length === 0
-            ? "Requests from the website's quote form."
-            : show === "archived"
-              ? countShown(show, live.length, archived.length, "request")
-              : `${countOf(live.length, "request")} from the website`
-        }
-      />
-
-      {requests !== undefined && requests.length > 0 ? (
-        <StatStrip
-          stats={[
-            {
-              label: "New",
-              value: newCount,
-              tone: newCount > 0 ? "accent" : undefined,
-            },
-            {
-              label: "Quoted",
-              value: live.filter((request) => request.quoteNumber !== undefined)
-                .length,
-            },
-          ]}
-        />
-      ) : null}
-
-      {requests === undefined ? (
-        <LoadingState />
-      ) : requests.length === 0 ? (
+    <FilteredList
+      {...filtering}
+      rows={requests}
+      facts={requestFacts}
+      meta={
+        requests?.length === 0
+          ? "Requests from the website's quote form."
+          : undefined
+      }
+      stats={
+        requests?.length ? (
+          <StatStrip
+            stats={[
+              {
+                label: "New",
+                value: newCount,
+                tone: newCount > 0 ? "accent" : undefined,
+              },
+              {
+                label: "Quoted",
+                value: live.filter(
+                  (request) => request.quoteNumber !== undefined,
+                ).length,
+              },
+            ]}
+          />
+        ) : null
+      }
+      empty={
         <EmptyState title="No quote requests yet">
           Requests sent from the website&rsquo;s quote form land here, with
           their photos and the draft estimate.
         </EmptyState>
-      ) : (
-        <>
-          <FilterChips
-            label="Filter quote requests by status"
-            value={show}
-            onChange={onShow}
-            options={[
-              { value: "", label: "All", count: live.length },
-              ...statuses.map(([name, count]) => ({
-                value: name,
-                label: capitalised(name),
-                count,
-              })),
-              {
-                value: "archived",
-                label: "Archived",
-                count: archived.length,
-              },
-            ]}
-          />
-
-          <Filtered
-            what="quote requests"
-            show={show}
-            onShow={onShow}
-            empty={shown.length === 0}
-          >
-            <div className="admin-list admin-list--requests">
-              <div className="admin-list__head" aria-hidden="true">
-                <span>Came in</span>
-                <span>From</span>
-                <span className="admin-list__num">Estimate</span>
-                <span>Status</span>
-              </div>
-              {shown.map((request) => (
-                <ScreenLink
-                  key={request._id}
-                  to={{ name: "request", id: request._id }}
-                  className="admin-row"
-                  onOpen={() => onOpen(request._id)}
-                >
-                  <span className="admin-row__id">
-                    {formatDay(request.createdAt)}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">
-                      {request.name}
-                      {request.company ? ` · ${request.company}` : ""}
-                    </span>
-                    <span className="admin-row__meta">
-                      {request.jobType} · {request.slot}
-                      {request.fileCount > 0
-                        ? ` · ${countOf(request.fileCount, "file")}`
-                        : ""}
-                      {request.quoteNumber !== undefined ? (
-                        <>
-                          {" · "}
-                          <span className="adm-nowrap">
-                            {request.quoteNumber}
-                          </span>
-                        </>
-                      ) : null}
-                    </span>
-                  </span>
-                  <span className="admin-row__amount">
-                    {request.dollarsLow !== undefined &&
-                    request.dollarsHigh !== undefined ? (
-                      <>
-                        <Money cents={request.dollarsLow * 100} />–
-                        <Money cents={request.dollarsHigh * 100} />
-                      </>
-                    ) : (
-                      "No estimate"
-                    )}
-                  </span>
-                  <StatusMark
-                    status={request.archived ? "archived" : request.status}
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--requests">
+          <div className="admin-list__head" aria-hidden="true">
+            <span>Came in</span>
+            <span>From</span>
+            <span className="admin-list__num">Estimate</span>
+            <span>Status</span>
+          </div>
+          {shown.map((request) => (
+            <ScreenLink
+              key={request._id}
+              to={{ name: "request", id: request._id }}
+              className="admin-row"
+              onOpen={() => onOpen(request._id)}
+            >
+              <span className="admin-row__id">
+                {formatDay(request.createdAt)}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">
+                  <Dotted parts={[request.name, request.company]} />
+                </span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      request.jobType,
+                      request.slot,
+                      request.fileCount > 0 &&
+                        countOf(request.fileCount, "file"),
+                      request.quoteNumber !== undefined && (
+                        <span className="adm-nowrap">
+                          {request.quoteNumber}
+                        </span>
+                      ),
+                    ]}
                   />
-                </ScreenLink>
-              ))}
-            </div>
-          </Filtered>
-        </>
+                </span>
+                <ArchivedOn away={request.putAway} />
+              </span>
+              <span className="admin-row__amount">
+                {request.dollarsLow !== undefined &&
+                request.dollarsHigh !== undefined ? (
+                  <>
+                    <Money cents={request.dollarsLow * 100} />–
+                    <Money cents={request.dollarsHigh * 100} />
+                  </>
+                ) : (
+                  "No estimate"
+                )}
+              </span>
+              <RowMarks archived={request.archived}>
+                <StatusMark status={request.status} />
+              </RowMarks>
+            </ScreenLink>
+          ))}
+        </div>
       )}
-    </>
+    </FilteredList>
   );
 }
 
@@ -213,7 +168,7 @@ export function RequestInbox({
   canArchive,
   canSaveCustomer,
   canMakeQuote,
-  onBack,
+  back,
   onOpenCustomer,
   onOpenQuote,
 }: {
@@ -222,7 +177,7 @@ export function RequestInbox({
   canArchive: boolean;
   canSaveCustomer: boolean;
   canMakeQuote: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenCustomer: (id: Id<"customers">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
 }) {
@@ -265,17 +220,7 @@ export function RequestInbox({
     );
 
   if (request === undefined) return <LoadingState rows={4} />;
-  if (request === null)
-    return (
-      <RecordGone
-        noun="request"
-        back={{
-          label: "All quote requests",
-          to: { name: "requests" },
-          onOpen: onBack,
-        }}
-      />
-    );
+  if (request === null) return <RecordGone noun="request" back={back} />;
   return (
     <>
       <RequestDetail
@@ -283,7 +228,7 @@ export function RequestInbox({
         id={id}
         canArchive={canArchive}
         request={request}
-        onBack={onBack}
+        back={back}
         actions={{
           busy,
           error,

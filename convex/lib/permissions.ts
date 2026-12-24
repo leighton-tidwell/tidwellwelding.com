@@ -103,6 +103,18 @@ export const JOB_READ: readonly Permission[] = [
   "jobs.read.assigned",
 ];
 
+/** Whoever may change a record may archive it, and only they see archived ones
+ * in its list. */
+export const ARCHIVE_NEEDS = {
+  request: "quotes.inbox",
+  job: "jobs.write",
+  quote: "financials.write",
+  invoice: "financials.write",
+  slip: "jobs.write",
+  customer: "businesses.write",
+} as const satisfies Record<string, Permission>;
+export type ArchiveKind = keyof typeof ARCHIVE_NEEDS;
+
 /** What each permission lets someone do, wherever one is shown. */
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.read": "See everyone's accounts",

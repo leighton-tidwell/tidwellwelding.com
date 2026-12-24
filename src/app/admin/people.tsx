@@ -2,7 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
@@ -23,13 +23,15 @@ import {
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
+import { type Facts, textOf } from "./list-filters";
 import {
+  type Back,
   Dotted,
   Email,
   EmptyState,
-  LoadingState,
   monogram,
   PageHeader,
   StatStrip,
@@ -117,6 +119,18 @@ const emailed = (r: { emailed: boolean }, what: string) =>
  * or under it, so two unnamed people can be told apart. */
 const displayName = (person: Person) => person.name ?? unnamed(person.role);
 
+const personFacts = (person: Person): Omit<Facts, "row"> => ({
+  text: textOf([
+    displayName(person),
+    person.email,
+    person.title,
+    person.role === null ? NO_ROLE_LABEL : ROLE_LABELS[person.role],
+  ]),
+  status: person.status,
+  role: person.role ?? "no_role",
+  name: displayName(person),
+});
+
 /** Runs its form's checks on Save, one message per box. */
 const boxError = (gate: { attempt: number }, problem: string | null) =>
   gate.attempt > 0 ? (problem ?? undefined) : undefined;
@@ -138,20 +152,26 @@ export default function People({
   me,
   openId,
   onOpen,
+  back,
   onGone,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   me: Me;
   /** Whose page is open. Without one, or when they are gone, it is the list. */
   openId?: Id<"adminUsers">;
-  /** Opens someone's page, or the list again. Asks first about lost edits. */
-  onOpen: (id?: Id<"adminUsers">) => void;
+  /** Opens someone's page. */
+  onOpen: (id: Id<"adminUsers">) => void;
+  /** To the list again, as it was left. Asks first about lost edits. */
+  back: Back;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
   const open = people?.find((p) => p.id === openId);
+  // The server gives the oldest first.
+  const newestFirst = useMemo(() => people?.toReversed(), [people]);
   const gone = people !== undefined && openId !== undefined && !open;
   useEffect(() => {
     if (gone) onGone();
@@ -166,7 +186,7 @@ export default function People({
         actor={actor}
         person={open}
         people={people}
-        onBack={() => onOpen()}
+        back={back}
       />
     );
   }
@@ -177,82 +197,77 @@ export default function People({
   const canInvite = actor.permissions.has("users.invite");
 
   return (
-    <>
-      <PageHeader
-        title="People"
-        meta={
-          people === undefined
-            ? "Everyone with an account on this console."
-            : `${people.length} ${people.length === 1 ? "account" : "accounts"}`
-        }
-      />
-
-      {people && people.length > 0 ? (
-        <StatStrip
-          stats={[
-            { label: "Active", value: count("active"), tone: "ok" },
-            { label: "Invited", value: count("invited") },
-            { label: "Deactivated", value: count("deactivated") },
-            {
-              label: NO_ROLE_LABEL,
-              value: unassigned,
-              tone: unassigned > 0 ? "accent" : undefined,
-            },
-          ]}
-        />
-      ) : null}
-
-      <div className={canInvite ? "adm-split adm-split--list" : "adm-stack"}>
-        <div className={canInvite ? "adm-split__main" : undefined}>
-          {people === undefined ? (
-            <LoadingState />
-          ) : people.length === 0 ? (
-            <EmptyState title="No accounts yet">
-              Invite the first person with the form.
-            </EmptyState>
-          ) : (
-            <div className="admin-list admin-list--people">
-              {people.map((person) => (
-                <ScreenLink
-                  key={person.id}
-                  to={{ name: "people", id: person.id }}
-                  className="admin-row"
-                  onOpen={() => onOpen(person.id)}
-                >
-                  <span className="admin-row__avatar" aria-hidden="true">
-                    {monogram(displayName(person))}
-                  </span>
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">
-                      {displayName(person)}
-                    </span>
-                    <span className="admin-row__meta">
-                      <Dotted
-                        parts={[
-                          person.title,
-                          <Email key="email" address={person.email} />,
-                        ]}
-                      />
-                    </span>
-                  </span>
-                  <span className="admin-row__marks">
-                    <RoleTag role={person.role} />
-                    {person.status !== "active" ? (
-                      <StatusMark status={person.status} />
-                    ) : null}
-                  </span>
-                  <Icon name="chevron-right" className="admin-row__chev" />
-                </ScreenLink>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {canInvite ? (
+    <FilteredList
+      {...filtering}
+      rows={newestFirst}
+      facts={personFacts}
+      meta={
+        people?.length === 0
+          ? "Everyone with an account on this console."
+          : undefined
+      }
+      stats={
+        people?.length ? (
+          <StatStrip
+            stats={[
+              { label: "Active", value: count("active"), tone: "ok" },
+              { label: "Invited", value: count("invited") },
+              { label: "Deactivated", value: count("deactivated") },
+              {
+                label: NO_ROLE_LABEL,
+                value: unassigned,
+                tone: unassigned > 0 ? "accent" : undefined,
+              },
+            ]}
+          />
+        ) : null
+      }
+      side={
+        canInvite ? (
           <InviteCard token={token} actor={actor} people={people ?? []} />
-        ) : null}
-      </div>
-    </>
+        ) : null
+      }
+      empty={
+        <EmptyState title="No accounts yet">
+          Invite the first person with the form.
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--people">
+          {shown.map((person) => (
+            <ScreenLink
+              key={person.id}
+              to={{ name: "people", id: person.id }}
+              className="admin-row"
+              onOpen={() => onOpen(person.id)}
+            >
+              <span className="admin-row__avatar" aria-hidden="true">
+                {monogram(displayName(person))}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{displayName(person)}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      person.title,
+                      <Email key="email" address={person.email} />,
+                    ]}
+                  />
+                </span>
+              </span>
+              <span className="admin-row__marks">
+                <RoleTag role={person.role} />
+                {person.status !== "active" ? (
+                  <StatusMark status={person.status} />
+                ) : null}
+              </span>
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
+        </div>
+      )}
+    </FilteredList>
   );
 }
 
@@ -572,14 +587,14 @@ function PersonDetail({
   actor,
   person,
   people,
-  onBack,
+  back,
 }: {
   token: string;
   me: Me;
   actor: Actor;
   person: Person;
   people: Person[];
-  onBack: () => void;
+  back: Back;
 }) {
   const sendLink = useAction(api.people.sendLink);
   const setActive = useMutation(api.people.setActive);
@@ -623,11 +638,7 @@ function PersonDetail({
 
   return (
     <>
-      <PageHeader
-        back={{ label: "All people", to: { name: "people" }, onOpen: onBack }}
-        title={displayName(person)}
-        meta={person.title}
-      />
+      <PageHeader back={back} title={displayName(person)} meta={person.title} />
 
       <p className={outOfReach ? "admin-note" : "admin-sr-only"} role="status">
         {outOfReach ? ROLE_CHANGED : ""}
@@ -712,7 +723,7 @@ function PersonDetail({
               Overrides
             </h2>
             {person.overrides.length === 0 ? (
-              <p className="admin-note">
+              <p className="admin-note admin-card__lede">
                 None. This account has exactly its role's permissions.
               </p>
             ) : (

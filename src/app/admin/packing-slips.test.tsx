@@ -4,11 +4,13 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { configOf } from "./list-filters";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { hasUnsaved } from "./unsaved-changes";
 
@@ -123,10 +125,18 @@ test("starting a slip with no customer says what is missing, on the box", () => 
   h.slip = [{ ...SLIP, name: "Example Mill", status: "active" }];
   const onOpen = vi.fn();
   render(
-    <PackingSlipList token="t" show="" onShow={() => {}} onOpen={onOpen} />,
+    <PackingSlipList
+      token="t"
+      filters={{}}
+      onFilters={() => {}}
+      config={configOf("slips")}
+      onOpen={onOpen}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: /Create/ }));
-  const customer = screen.getByLabelText(/^Customer/);
+  const customer = within(
+    screen.getByRole("region", { name: "Start a new packing slip" }),
+  ).getByLabelText(/^Customer/);
   expect(customer).toHaveFocus();
   expect(customer).toHaveAccessibleDescription("Pick a customer.");
   expect(onOpen).not.toHaveBeenCalled();

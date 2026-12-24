@@ -14,7 +14,7 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               overdue), paid, overpaid (credit), void; discount, no tax,
+//               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
 //               raised from a quote, billed from a packing slip, on a job and
 //               not on one, six months of paid history, a payment taken back
@@ -28,6 +28,8 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
+//   archived    a job, quote, invoice, packing slip and request, beside the
+//               archived customer
 //   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
@@ -249,6 +251,14 @@ export const INVOICES = [
       part(2, "ea", "Clamp ear, cut and drilled", 4200),
       part(1, "lot", "Mileage, Fort Worth", 7500),
     ],
+  },
+  // Months late, so every choice under Overdue finds one.
+  {
+    customer: "chen",
+    daysAgo: 110,
+    dueInDays: 30,
+    status: "sent",
+    lineItems: [hr(4, "Trailer hitch repair"), part(1, "ea", "Hitch", 8900)],
   },
   // A discount and no sales tax (a tax-exempt school district).
   {
@@ -473,6 +483,16 @@ const estimate = (
   confidence,
   questions,
 });
+
+/** Archived as soon as it is in. */
+export const SPAM_REQUEST = {
+  requestId: "Q-0001-099",
+  name: "Best Web Rankings",
+  phone: "8175550100",
+  email: "sales@rankings.test",
+  job: { type: "Other", desc: "We can put your shop first in every search." },
+  slot: "Tomorrow 9:00 AM",
+};
 
 // Requests from the website form. followUp: "customer" saves the request as a
 // customer with a lead job; "quote" also makes a draft quote from it.

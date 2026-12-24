@@ -2,7 +2,13 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
-import { assertNotArchived, isArchived, liveInvoiceOf } from "./lib/archive";
+import {
+  assertNotArchived,
+  isArchived,
+  liveInvoiceOf,
+  putAway,
+  seesArchived,
+} from "./lib/archive";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
@@ -229,7 +235,8 @@ export const get = query({
 export const list = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "financials.read");
+    const access = await requireAccess(ctx, token, "financials.read");
+    const withArchived = seesArchived(access, "quote");
     const quotes = await ctx.db
       .query("shopQuotes")
       .withIndex("by_createdAt")
@@ -237,6 +244,7 @@ export const list = query({
       .collect();
     const rows = [];
     for (const quote of quotes) {
+      if (isArchived(quote) && !withArchived) continue;
       const customer = await ctx.db.get(quote.customerId);
       const job = await jobOf(ctx, quote);
       rows.push({
@@ -244,9 +252,12 @@ export const list = query({
         number: quote.number,
         status: quote.status,
         archived: isArchived(quote),
+        putAway: await putAway(ctx, "quote", quote),
         issuedAt: quote.issuedAt,
         validUntil: quote.validUntil,
+        customerId: quote.customerId,
         customerName: customerName(customer),
+        customerPo: quote.customerPo ?? null,
         jobTitle: job?.title ?? null,
         totals: totalsFor(quote),
       });

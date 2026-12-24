@@ -12,7 +12,14 @@ import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
-import { SECTION_OF, type View } from "./links";
+import { filtersOf, isList, SECTION_OF, type View } from "./links";
+import {
+  configOf,
+  type Filters,
+  LISTS,
+  type ListName,
+  tidy,
+} from "./list-filters";
 import {
   openingSection,
   type Section,
@@ -28,13 +35,19 @@ import {
   ResourceList,
   ResourcePage,
 } from "./resources";
-import { AdminShell, EmptyState, monogram } from "./shell";
+import { AdminShell, type Back, EmptyState, monogram } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
-import { sameScreen, searchedBefore, useScreens } from "./use-screens";
+import {
+  forgetSearches,
+  listsBefore,
+  sameScreen,
+  useScreens,
+  withList,
+} from "./use-screens";
 import "./tokens.css";
 import "./admin.css";
 
@@ -64,6 +77,7 @@ export default function AdminConsole() {
             endSession();
             setLeft(true);
             signOut();
+            forgetSearches();
             logout({ token }).catch(() => {});
           }}
         />
@@ -215,9 +229,15 @@ function mayOpen(
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }
 
-/** The view without what this account can't open inside it. Only someone who
- * reads other people's hours can open a person on the Time screen. */
+/** The view without what this account can't open inside it: archived records
+ * for someone who may not archive them, or balances for someone who sees no
+ * money. Only someone who reads other people's hours can open a person on the
+ * Time screen. */
 function trimmed(view: View, can: (permission: Permission) => boolean): View {
+  if (isList(view)) {
+    const { name } = view;
+    return { name, ...tidy(configOf(name, can), view) };
+  }
   if (view.name !== "time" || view.id === undefined) return view;
   if (can("time.read.team") || can("time.read.all")) return view;
   return { name: "time", week: view.week };
@@ -278,10 +298,10 @@ function Screens({
   // The name of a resource they just deleted, until they leave the list.
   const [deleted, setDeleted] = useState("");
   if (deleted && view?.name !== "resources") setDeleted("");
-  // What Resources was last searched for, for the way back from one of them.
-  const [searched, setSearched] = useState(() => searchedBefore(me.id));
-  if (view?.name === "resources" && (view.q ?? "") !== searched)
-    setSearched(view.q ?? "");
+  // How each list was last left, for the way back from one of its records.
+  const [lists, setLists] = useState(() => listsBefore(me.id));
+  const listsNow = withList(lists, view);
+  if (listsNow !== lists) setLists(listsNow);
 
   // The address always says what is on screen, so it can be copied from there.
   useEffect(() => {
@@ -290,13 +310,22 @@ function Screens({
     settle(view);
   }, [picked, view, refused, settle]);
 
-  /** What a list needs to keep its filter in the address. */
-  const filtered = (
-    name: "jobs" | "requests" | "quotes" | "invoices" | "slips" | "customers",
-  ) => ({
-    show: (view && "show" in view && view.show) || "",
-    onShow: (show: string) => settle({ name, show: show || undefined }),
+  /** What a list needs to keep its filters in the address. */
+  const filtered = (name: ListName) => ({
+    filters: view ? filtersOf(view) : {},
+    onFilters: (filters: Filters, how?: { typing: boolean }) =>
+      settle({ name, ...filters }, how),
+    config: configOf(name, can),
   });
+  /** Back to a list the way it was left, also in a new tab. */
+  const back = (name: ListName): Back => {
+    const to = lists[name] ?? { name };
+    return {
+      label: name === "resources" ? "Resources" : `All ${LISTS[name].many}`,
+      to,
+      onOpen: () => go(to),
+    };
+  };
 
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
@@ -304,8 +333,6 @@ function Screens({
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
-  const backToResources = () =>
-    go({ name: "resources", q: searched || undefined });
   const openCustomer = (id: Id<"customers">) => go({ name: "customer", id });
   // Only offered to someone the server would let through.
   const readJob = can("jobs.read.all") ? openJob : undefined;
@@ -358,7 +385,7 @@ function Screens({
           token={token}
           id={view.id}
           canArchive={can("jobs.write")}
-          onBack={() => go({ name: "jobs" })}
+          back={back("jobs")}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -372,7 +399,9 @@ function Screens({
           me={me}
           openId={view.id}
           onOpen={(id) => go({ name: "people", id })}
+          back={back("people")}
           onGone={() => settle({ name: "people" })}
+          {...filtered("people")}
         />
       )}
       {view?.name === "time" && (
@@ -399,7 +428,7 @@ function Screens({
           canSaveCustomer={can("businesses.write")}
           canMakeQuote={can("financials.write")}
           canArchive={can("quotes.inbox")}
-          onBack={() => go({ name: "requests" })}
+          back={back("requests")}
           onOpenCustomer={openCustomer}
           onOpenQuote={openQuote}
         />
@@ -417,7 +446,7 @@ function Screens({
           token={token}
           id={view.id}
           canArchive={can("financials.write")}
-          onBack={() => go({ name: "quotes" })}
+          back={back("quotes")}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
           onOpenJob={readJob}
@@ -437,7 +466,7 @@ function Screens({
           id={view.id}
           canArchive={can("financials.write")}
           canMakeSlip={can("jobs.write") && can("jobs.read.all")}
-          onBack={() => go({ name: "invoices" })}
+          back={back("invoices")}
           onOpenQuote={openQuote}
           onOpenSlip={openSlip}
           onOpenJob={readJob}
@@ -457,7 +486,7 @@ function Screens({
           token={token}
           id={view.id}
           canEdit={can("businesses.write")}
-          onBack={() => go({ name: "customers" })}
+          back={back("customers")}
           onOpenJob={openJob}
           onOpenQuote={openQuote}
           onOpenInvoice={openInvoice}
@@ -476,19 +505,9 @@ function Screens({
           token={token}
           id={view.id}
           canEdit={can("jobs.write")}
-          back={
-            sections.some((s) => s.id === "slips")
-              ? {
-                  label: "All packing slips",
-                  to: { name: "slips" },
-                  onOpen: () => go({ name: "slips" }),
-                }
-              : {
-                  label: "All customers",
-                  to: { name: "customers" },
-                  onOpen: () => go({ name: "customers" }),
-                }
-          }
+          back={back(
+            sections.some((s) => s.id === "slips") ? "slips" : "customers",
+          )}
           onOpenInvoice={can("financials.read") ? openInvoice : undefined}
           canMakeInvoice={can("financials.write")}
         />
@@ -496,10 +515,7 @@ function Screens({
       {view?.name === "resources" && (
         <ResourceList
           token={token}
-          search={view.q ?? ""}
-          onSearch={(q) =>
-            settle({ name: "resources", q: q || undefined }, { typing: true })
-          }
+          {...filtered("resources")}
           onOpen={openResource}
           onAdd={() => go({ name: "newResource" })}
         />
@@ -508,8 +524,7 @@ function Screens({
         <ResourcePage
           token={token}
           id={view.id}
-          search={searched}
-          onBack={backToResources}
+          back={back("resources")}
           onEdit={(id) => go({ name: "editResource", id })}
           onDeleted={(name) => {
             setDeleted(name);
@@ -520,8 +535,7 @@ function Screens({
       {view?.name === "newResource" && (
         <NewResource
           token={token}
-          search={searched}
-          onBack={backToResources}
+          back={back("resources")}
           onSaved={openResource}
         />
       )}
@@ -529,8 +543,7 @@ function Screens({
         <EditResource
           token={token}
           id={view.id}
-          search={searched}
-          onBack={backToResources}
+          back={back("resources")}
           onOpen={openResource}
         />
       )}

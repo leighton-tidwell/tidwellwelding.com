@@ -12,7 +12,7 @@ import {
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
-import { JOB_READ, type Permission } from "./lib/permissions";
+import { ARCHIVE_NEEDS, JOB_READ } from "./lib/permissions";
 import {
   reasonValidator,
   refuseUnusedReason,
@@ -22,15 +22,6 @@ import {
 
 /** Archive a record or restore it. What archiving means is in
  * convex/lib/archive.ts. */
-
-/** Whoever may change a record may archive it. */
-const NEEDS: Record<ArchivableRef["kind"], Permission> = {
-  request: "quotes.inbox",
-  job: "jobs.write",
-  quote: "financials.write",
-  invoice: "financials.write",
-  slip: "jobs.write",
-};
 
 async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
   if (record.kind === "job") {
@@ -92,7 +83,11 @@ export const set = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, record, archived, reason }) => {
-    const { user } = await requireAccess(ctx, token, NEEDS[record.kind]);
+    const { user } = await requireAccess(
+      ctx,
+      token,
+      ARCHIVE_NEEDS[record.kind],
+    );
     if (record.kind === "job") {
       // jobs.write says what; the job must also be one the caller can see.
       await requireWidest(ctx, token, JOB_READ, { kind: "job", id: record.id });

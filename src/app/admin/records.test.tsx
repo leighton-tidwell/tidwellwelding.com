@@ -15,6 +15,7 @@ import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
+import { configOf } from "./list-filters";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 
@@ -47,6 +48,11 @@ afterEach(() => {
 });
 
 const nothing = () => {};
+const BACK = {
+  label: "All jobs",
+  to: { name: "jobs" },
+  onOpen: () => {},
+} as const;
 const DAY = Date.UTC(2027, 0, 8, 18);
 const DOC = {
   _id: "d1",
@@ -83,7 +89,15 @@ test("a quote's line in the list gives its last day first, then the job", () => 
       { ...DOC, _id: "q2", number: "TSWS-Q-2", jobTitle: null },
     ],
   };
-  render(<QuoteList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <QuoteList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      config={configOf("quotes")}
+      onOpen={nothing}
+    />,
+  );
   const line = (number: string) =>
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-Q-1")).toMatch(/Valid until Jan 8, 2027.*Gate/);
@@ -98,8 +112,14 @@ test("a quote with no last day says so, and one marked expired is under Expired"
       { ...undated, _id: "q2", number: "TSWS-Q-2", status: "expired" },
     ],
   };
-  const list = (show: string) => (
-    <QuoteList token="t" show={show} onShow={nothing} onOpen={nothing} />
+  const list = (status: string) => (
+    <QuoteList
+      token="t"
+      filters={{ status: [status] }}
+      onFilters={nothing}
+      config={configOf("quotes")}
+      onOpen={nothing}
+    />
   );
   const { rerender } = render(list("sent"));
   expect(screen.getByRole("link", { name: /TSWS-Q-1/ })).toHaveTextContent(
@@ -120,7 +140,7 @@ const quote = (over: object) => {
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />
@@ -268,7 +288,15 @@ test("an invoice's line in the list says which job it is for, or that it has non
     ],
     "customers:list": [],
   };
-  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <InvoiceList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      config={configOf("invoices")}
+      onOpen={nothing}
+    />,
+  );
   const line = (number: string) =>
     screen.getByRole("link", { name: new RegExp(number) }).textContent;
   expect(line("TSWS-1")).toMatch(/· Gate/);
@@ -287,7 +315,15 @@ test("an invoice's line in the list says what it came to, also once it is paid",
     ],
     "customers:list": [],
   };
-  render(<InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />);
+  render(
+    <InvoiceList
+      token="t"
+      filters={{}}
+      onFilters={nothing}
+      config={configOf("invoices")}
+      onOpen={nothing}
+    />,
+  );
   expect(screen.getByRole("link", { name: /TSWS-010827/ })).toHaveTextContent(
     "$864.20",
   );
@@ -302,7 +338,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         id={"d1" as Id<"invoices">}
         canArchive
         canMakeSlip
-        onBack={nothing}
+        back={BACK}
         onOpenQuote={nothing}
         onOpenSlip={nothing}
       />,
@@ -324,7 +360,7 @@ test("a quote's notes are not called work performed, and its phone reads as prin
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />,
@@ -350,7 +386,7 @@ test("Edit job sits in the page header beside the status", () => {
       token="t"
       id={"j1" as Id<"jobs">}
       canArchive
-      onBack={nothing}
+      back={BACK}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -414,7 +450,7 @@ test.each([
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -445,7 +481,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -482,7 +518,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -510,7 +546,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
       token="t"
       id={"cut" as Id<"jobs">}
       canArchive
-      onBack={onBack}
+      back={{ ...BACK, onOpen: onBack }}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
       onOpenRequest={nothing}
@@ -536,6 +572,7 @@ test("a customer's phone reads as printed in the list", () => {
         contactName: "Jo Reyes",
         phone: "8175550142",
         status: "active",
+        owed: null,
       },
     ],
   };
@@ -543,8 +580,9 @@ test("a customer's phone reads as printed in the list", () => {
     <CustomerList
       token="t"
       canAdd={false}
-      show=""
-      onShow={nothing}
+      filters={{}}
+      onFilters={nothing}
+      config={configOf("customers")}
       onOpen={nothing}
     />,
   );
@@ -564,7 +602,7 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenSlip={nothing}
     />,
@@ -587,7 +625,7 @@ const invoice = (over: object) => {
       id={"d1" as Id<"invoices">}
       canArchive
       canMakeSlip
-      onBack={nothing}
+      back={BACK}
       onOpenQuote={nothing}
       onOpenSlip={nothing}
     />
@@ -686,7 +724,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         token="t"
         id={"c1" as Id<"customers">}
         canEdit
-        onBack={nothing}
+        back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
         onOpenInvoice={nothing}
@@ -878,7 +916,7 @@ test.each([
           token="t"
           id={"c1" as Id<"customers">}
           canEdit
-          onBack={nothing}
+          back={BACK}
           onOpenJob={nothing}
           onOpenQuote={nothing}
           onOpenInvoice={nothing}
@@ -944,7 +982,7 @@ test("the form for a job stays open for what is typed while it saves", async () 
         token="t"
         id={"j1" as Id<"jobs">}
         canArchive
-        onBack={nothing}
+        back={BACK}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
         onOpenRequest={nothing}
@@ -1002,7 +1040,7 @@ const customerPage = (over: object, contact: object = {}) => {
       token="t"
       id={"c1" as Id<"customers">}
       canEdit
-      onBack={nothing}
+      back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
       onOpenInvoice={nothing}
@@ -1094,7 +1132,15 @@ test("a status picked on an invoice somebody else archives is said to be lost", 
 test("the invoices don't ask for a first customer while the customers are still loading", () => {
   const list = (customers?: object[]) => {
     h.data = { "invoices:list": [], "customers:list": customers };
-    return <InvoiceList token="t" show="" onShow={nothing} onOpen={nothing} />;
+    return (
+      <InvoiceList
+        token="t"
+        filters={{}}
+        onFilters={nothing}
+        config={configOf("invoices")}
+        onOpen={nothing}
+      />
+    );
   };
   const { rerender } = render(list());
   expect(screen.queryByText(/^Add a customer first/)).toBeNull();

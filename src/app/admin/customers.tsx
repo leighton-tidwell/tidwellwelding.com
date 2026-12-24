@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -30,18 +30,23 @@ import {
 } from "./customer-form";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
+import {
+  ArchivedOn,
+  FilteredList,
+  type FilterProps,
+  RowMarks,
+} from "./filter-bar";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
+import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
 import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import {
-  countShown,
+  type Back,
   Dotted,
   Email,
   EmptyState,
-  FilterChips,
-  Filtered,
   LoadingState,
   Money,
   PageHeader,
@@ -60,109 +65,131 @@ import { useClearedOnceSaved, useWork } from "./use-work";
 
 /* ----------------------------------------------------------------- list --- */
 
+type CustomerRow = FunctionReturnType<typeof api.customers.list>[number] & {
+  /** What they owe, in a word. Undefined for who may not see money. */
+  balance?: "overdue" | "owes" | "clear";
+};
+
+/** Whether they are behind goes by the bill that was due first. */
+function balanceOf(
+  owed: CustomerRow["owed"] | undefined,
+  now: number,
+): CustomerRow["balance"] {
+  // Not sent at all by a server older than this page.
+  if (!owed) return undefined;
+  if (owed.cents <= 0) return "clear";
+  const dueAt = owed.firstDueAt ?? undefined;
+  return invoiceStanding({ status: "sent", dueAt }, now) === "overdue"
+    ? "overdue"
+    : "owes";
+}
+
+const customerFacts = (customer: CustomerRow): Omit<Facts, "row"> => ({
+  text: textOf([
+    customer.name,
+    customer.contactName,
+    phoneText(customer.phone),
+    customer.email,
+    customer.address,
+  ]),
+  status: customer.balance,
+  name: customer.name,
+  cents: customer.owed?.cents,
+  archived: customer.status === "archived",
+});
+
 export function CustomerList({
   token,
   canAdd,
-  show,
-  onShow,
   onOpen,
-}: {
+  ...filtering
+}: FilterProps & {
   token: string;
   canAdd: boolean;
-  /** The filter picked, "" for none. */
-  show: string;
-  onShow: (show: string) => void;
   onOpen: (id: Id<"customers">) => void;
 }) {
   const customers = useQuery(api.customers.list, { token });
-  const live = (customers ?? []).filter((c) => c.status !== "archived");
-  const archived = (customers ?? []).filter((c) => c.status === "archived");
-  const shown = show === "archived" ? archived : live;
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      customers?.map(
+        (customer): CustomerRow => ({
+          ...customer,
+          balance: balanceOf(customer.owed, now),
+        }),
+      ),
+    [customers, now],
+  );
 
   return (
-    <>
-      <PageHeader
-        title="Customers"
-        meta={
-          customers === undefined || customers.length === 0
-            ? "Everyone the shop works for."
-            : show === "archived"
-              ? countShown(show, live.length, archived.length, "customer")
-              : `${live.length} saved`
-        }
-      />
-
-      <div className={canAdd ? "adm-split adm-split--list" : "adm-stack"}>
-        <div className="adm-split__main">
-          {customers === undefined ? (
-            <LoadingState />
-          ) : customers.length === 0 ? (
-            <EmptyState title="No customers saved yet">
-              {canAdd
-                ? "Add one with the form, or save one straight from a quote request."
-                : "Customers appear here once someone with edit access adds them."}
-            </EmptyState>
-          ) : (
-            <>
-              <FilterChips
-                label="Filter customers"
-                value={show}
-                onChange={onShow}
-                options={[
-                  { value: "", label: "All", count: live.length },
-                  {
-                    value: "archived",
-                    label: "Archived",
-                    count: archived.length,
-                  },
-                ]}
-              />
-              <Filtered
-                what="customers"
-                show={show}
-                onShow={onShow}
-                empty={shown.length === 0}
-              >
-                <div className="admin-list">
-                  {shown.map((customer) => (
-                    <ScreenLink
-                      key={customer._id}
-                      to={{ name: "customer", id: customer._id }}
-                      className="admin-row"
-                      onOpen={() => onOpen(customer._id)}
-                    >
-                      <span className="admin-row__avatar" aria-hidden="true">
-                        {monogram(customer.name)}
-                      </span>
-                      <span className="admin-row__main">
-                        <span className="admin-row__title">
-                          {customer.name}
+    <FilteredList
+      {...filtering}
+      rows={rows}
+      facts={customerFacts}
+      meta={
+        customers?.length === 0 ? "Everyone the shop works for." : undefined
+      }
+      side={canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
+      empty={
+        <EmptyState title="No customers saved yet">
+          {canAdd
+            ? "Add one with the form, or save one straight from a quote request."
+            : "Customers appear here once someone with edit access adds them."}
+        </EmptyState>
+      }
+    >
+      {(shown) => (
+        <div className="admin-list admin-list--customers">
+          {shown.map((customer) => (
+            <ScreenLink
+              key={customer._id}
+              to={{ name: "customer", id: customer._id }}
+              className="admin-row"
+              onOpen={() => onOpen(customer._id)}
+            >
+              <span className="admin-row__avatar" aria-hidden="true">
+                {monogram(customer.name)}
+              </span>
+              <span className="admin-row__main">
+                <span className="admin-row__title">{customer.name}</span>
+                <span className="admin-row__meta">
+                  <Dotted
+                    parts={[
+                      customer.kind === "individual"
+                        ? "Individual"
+                        : customer.contactName,
+                      customer.phone && (
+                        <span className="adm-nowrap">
+                          {formatPhone(customer.phone)}
                         </span>
-                        <span className="admin-row__meta">
-                          {[
-                            customer.kind === "individual"
-                              ? "Individual"
-                              : customer.contactName,
-                            customer.phone && formatPhone(customer.phone),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "No contact details"}
-                        </span>
-                      </span>
-                      {customer.status === "archived" ? (
-                        <StatusMark status="archived" />
-                      ) : null}
-                      <Icon name="chevron-right" className="admin-row__chev" />
-                    </ScreenLink>
-                  ))}
-                </div>
-              </Filtered>
-            </>
-          )}
+                      ),
+                    ]}
+                  />
+                  {customer.kind === "company" &&
+                  !customer.contactName &&
+                  !customer.phone
+                    ? "No contact details"
+                    : null}
+                </span>
+                <ArchivedOn away={customer.putAway} />
+              </span>
+              <RowMarks archived={customer.status === "archived"}>
+                {customer.owed && customer.owed.cents > 0 ? (
+                  <span className="admin-row__amount">
+                    Owes <Money cents={customer.owed.cents} />
+                  </span>
+                ) : null}
+                {customer.balance === "overdue" ? (
+                  <StatusMark status="overdue" />
+                ) : null}
+              </RowMarks>
+              <Icon name="chevron-right" className="admin-row__chev" />
+            </ScreenLink>
+          ))}
         </div>
-        {canAdd ? <NewCustomer token={token} onCreated={onOpen} /> : null}
-      </div>
-    </>
+      )}
+    </FilteredList>
   );
 }
 
@@ -250,7 +277,7 @@ export function CustomerDetail({
   token,
   id,
   canEdit,
-  onBack,
+  back,
   onOpenJob,
   onOpenQuote,
   onOpenInvoice,
@@ -259,7 +286,7 @@ export function CustomerDetail({
   token: string;
   id: Id<"customers">;
   canEdit: boolean;
-  onBack: () => void;
+  back: Back;
   onOpenJob: (id: Id<"jobs">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
@@ -270,11 +297,6 @@ export function CustomerDetail({
   const [now] = useState(() => Date.now());
   // Said at the top, where the focus goes when somebody else archives them.
   const [reasonLost, setReasonLost] = useState(false);
-  const back = {
-    label: "All customers",
-    to: { name: "customers" as const },
-    onOpen: onBack,
-  };
   if (page === undefined) return <LoadingState rows={4} />;
   if (page === null) return <RecordGone noun="customer" back={back} />;
 

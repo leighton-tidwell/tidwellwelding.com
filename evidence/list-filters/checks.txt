@@ -1,0 +1,46 @@
+Checks on d38da66
+
+$ make lint
+Checked 315 files in 98ms. No fixes applied.
+exit 0
+
+$ make typecheck
+exit 0
+
+$ make test
+ Test Files  82 passed (82)
+      Tests  1604 passed (1604)
+exit 0
+
+$ make fail-first
+fail-first: ok, 174 new tests fail on main and pass here
+exit 0
+
+$ make e2e
+  1 skipped
+  101 passed (52.6s)
+exit 0
+
+Every list, asked straight from the local server as each account.
+
+as owner
+  jobs: 10 rows, 1 archived
+  quotes: 10 rows, 1 archived
+  invoices: 32 rows, 1 archived
+  packing slips: 6 rows, 1 archived
+  quote requests: 9 rows, 1 archived
+  customers: 16 rows, 1 archived, owed amounts on 16
+as hr
+  jobs: 9 rows, 0 archived
+  quotes: refused: "You do not have access to that."
+  invoices: refused: "You do not have access to that."
+  packing slips: 5 rows, 0 archived
+  quote requests: refused: "You do not have access to that."
+  customers: 15 rows, 0 archived, owed amounts on 0
+as manager
+  jobs: 4 rows, 0 archived
+  quotes: refused: "You do not have access to that."
+  invoices: refused: "You do not have access to that."
+  packing slips: refused: "You do not have access to that."
+  quote requests: refused: "You do not have access to that."
+  customers: 15 rows, 0 archived, owed amounts on 0
