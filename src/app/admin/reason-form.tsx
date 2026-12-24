@@ -112,7 +112,7 @@ export function ReasonForm({
 
   return (
     <form
-      className="admin-fields"
+      className="admin-fields admin-fields--stack"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -161,7 +161,7 @@ export function ReasonForm({
           {error}
         </p>
       ) : null}
-      <div className="admin-actions">
+      <div className="admin-actions admin-actions--flush">
         <Button
           ariaDisabled={busy}
           onClick={() => {
