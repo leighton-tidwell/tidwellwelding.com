@@ -11,6 +11,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Schedule } from "../../../convex/proposalMath";
+import { Questions } from "./ask";
 import { QuoteEditor } from "./shop-quotes";
 import { hasUnsaved } from "./unsaved-changes";
 
@@ -243,6 +244,42 @@ test("Sent saves the form first, and says so when that is refused", async () => 
   press("Update status");
   expect(await screen.findByText("Not updated. No.")).toBeInTheDocument();
   expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:update"]);
+});
+
+test("going back to Sent asks why first, then saves the form and sends the reason", async () => {
+  render(<Questions />);
+  open(HALVES, { status: "accepted" });
+  type(row(1).getByLabelText("Name"), "Start");
+  type(screen.getByLabelText("Status"), "sent");
+  press("Update status");
+  const why = within(await screen.findByRole("dialog"));
+  expect(
+    why.getByText("Why is this proposal going from Accepted to Sent?"),
+  ).toBeInTheDocument();
+  expect(h.sent).toEqual([]);
+
+  h.answer = async () => {
+    throw new ConvexError("Not saved. No.");
+  };
+  type(why.getByLabelText(/^Reason/), "Picked the wrong one");
+  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  expect(await why.findByText("Not updated. No.")).toBeInTheDocument();
+  expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:update"]);
+
+  h.sent = [];
+  h.answer = async () => {};
+  fireEvent.click(why.getByRole("button", { name: "Update status" }));
+  await waitFor(() =>
+    expect(h.sent.map(([name]) => name)).toEqual([
+      "shopQuotes:update",
+      "shopQuotes:setStatus",
+    ]),
+  );
+  expect(h.sent[1]?.[1]).toMatchObject({
+    status: "sent",
+    was: "accepted",
+    reason: "Picked the wrong one",
+  });
 });
 
 test("somebody else's change is told, and can be taken instead", async () => {

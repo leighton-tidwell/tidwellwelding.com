@@ -243,7 +243,7 @@ await mutation("customers:update", {
   token,
   id: customerId.noInvoices,
   status: "archived",
-  reason: { kind: "duplicate" },
+  reason: { kind: "duplicate", note: "Same person as another customer" },
 });
 
 // The employee's shipped job: its invoice and slip hang off it, so their job
@@ -284,15 +284,27 @@ await inBatches(invoicesOldestFirst, async (inv) => {
     (inv.status === "paid"
       ? (await query("invoices:get", { token, id })).totals.totalCents
       : 0);
+  if (inv.lowered) {
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents: inv.lowered.fromCents,
+    });
+  }
   if (paymentsCents) {
-    await mutation("invoices:update", { token, id, paymentsCents });
+    await mutation("invoices:update", {
+      token,
+      id,
+      paymentsCents,
+      reason: inv.lowered?.reason,
+    });
   }
   if (inv.status !== "draft") {
     await mutation("invoices:setStatus", {
       token,
       id,
       status: inv.status,
-      reason: inv.status === "void" ? "Sent to the wrong company" : undefined,
+      reason: inv.reason,
     });
   }
   if (inv.key) invoiceId[inv.key] = id;

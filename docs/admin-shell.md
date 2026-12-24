@@ -52,7 +52,9 @@ The structure:
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
-  Phone numbers are shown the way they print, with `formatPhone`.
+  Phone numbers are shown the way they print, with `formatPhone`. Every record
+  that can be archived ends with its History (`record-history.tsx`): archived,
+  restored, status and amount paid, newest first, with who, when and the reason.
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
@@ -64,7 +66,8 @@ The structure:
   say in their hint that the date prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
-  list, and each step must not be saved. A line with anything
+  list, and each step must not be saved. A status going back, or to Void, asks
+  why before anything is saved, and Cancel puts the old one back. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
   the box says so when Save or Download is pressed, or at once for a saved line
@@ -133,8 +136,8 @@ The structure:
   and "Archive without saving" drops them. While they are still being sent it
   says that instead. Approving a week makes the same difference. The question
   goes away if somebody else archives the record first. Restoring keeps edits,
-  so it does not ask. A quote request has none to lose. Archiving a customer
-  does not ask and keeps them.
+  so it asks only why. A quote request has none to lose. Archiving a customer
+  asks only why too, and keeps them.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen
@@ -166,6 +169,14 @@ The structure:
   stays until it is read, in general words if somebody else may read it. Only
   closing or reloading the tab uses the browser's, because a page can't draw
   that one.
+- **Asking why** (`useAskWhy` in `ask.tsx`, `reason-form.tsx`). Archiving,
+  restoring, voiding and moving a status back ask for a reason in the same kind
+  of question. Archiving picks from a list, with a note that only Other needs;
+  the rest is a line of text. The question stays until the server has taken the
+  answer, so a refusal shows beside the reason and nothing typed is lost. It
+  goes away if somebody else archives or restores the record first, or when its
+  screen is left. The rules are the server's (docs/admin-rbac-jobs.md, "Reasons
+  and history").
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
@@ -207,8 +218,8 @@ The structure:
   contact, and ticking it is refused the same way (`customers.updateContact`).
   The note about boxes and lines is beside the Save button (`SaveNews`), above
   it in a form that Enter saves. The one about a status is under Update status,
-  and why a save failed is beside the button that was pressed. Update status to
-  Void saves what is typed first, as its own save, and says under itself why
+  and why a save failed is beside the button that was pressed. A void
+  saves what is typed first, as its own save, and says beside the reason why
   that failed. Download PDF saves first too, and does the same. The page scrolls
   to the reason, and back to it when a later note moves it (a note about a box
   or a line, or for Update status the note about the status), unless the person

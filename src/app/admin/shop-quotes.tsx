@@ -282,11 +282,12 @@ export function QuoteEditor({
       options: STATUS_OPTIONS.filter(
         ({ value }) => value !== "expired" || canMarkExpired(quote),
       ),
-      set: (status) =>
+      set: (status, reason) =>
         setStatus({
           token,
           id,
           status: status as QuoteStatus,
+          reason,
           was: quote.status,
         }),
     },
