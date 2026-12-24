@@ -40,6 +40,7 @@ import type * as lib_jobStatus from "../lib/jobStatus.js";
 import type * as lib_jobs from "../lib/jobs.js";
 import type * as lib_lineItems from "../lib/lineItems.js";
 import type * as lib_mergeLines from "../lib/mergeLines.js";
+import type * as lib_milestones from "../lib/milestones.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_overview from "../lib/overview.js";
 import type * as lib_payRate from "../lib/payRate.js";
@@ -112,6 +113,7 @@ declare const fullApi: ApiFromModules<{
   "lib/jobs": typeof lib_jobs;
   "lib/lineItems": typeof lib_lineItems;
   "lib/mergeLines": typeof lib_mergeLines;
+  "lib/milestones": typeof lib_milestones;
   "lib/names": typeof lib_names;
   "lib/overview": typeof lib_overview;
   "lib/payRate": typeof lib_payRate;

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
+import { computeInvoiceTotals } from "./invoiceMath";
 import {
   type Milestone,
   milestoneCents,
   type Schedule,
   type SplitBy,
   scheduleProblem,
+  splitMilestones,
   switchSplit,
 } from "./proposalMath";
 
@@ -131,5 +133,126 @@ describe("what keeps a proposal from being sent", () => {
     expect(problem(halves, 1)).toBe(
       "Milestone 2 must come to more than $0.00.",
     );
+  });
+});
+
+describe("what each milestone bills", () => {
+  const price = (
+    taxedCents: number,
+    untaxedCents: number,
+    discountCents = 0,
+    taxRateBasisPoints = 825,
+  ) => {
+    const line = { qty: 1, unit: "lot" as const, description: "Work" };
+    return computeInvoiceTotals({
+      lines: [
+        { ...line, rateCents: taxedCents, taxable: true },
+        { ...line, rateCents: untaxedCents, taxable: false },
+      ],
+      discountCents,
+      taxRateBasisPoints,
+      paymentsCents: 0,
+    });
+  };
+
+  test("its part of the tax, not the tax at the rate", () => {
+    // At 8.25% the parts would come to $412.51, a cent over the $412.50.
+    expect(
+      splitMilestones(
+        schedule("amount", 200_000, 170_625, 170_625),
+        price(500_000, 0),
+      ),
+    ).toEqual([
+      {
+        cents: 200_000,
+        taxCents: 15_242,
+        taxedCents: 184_758,
+        untaxedCents: 0,
+      },
+      {
+        cents: 170_625,
+        taxCents: 13_004,
+        taxedCents: 157_621,
+        untaxedCents: 0,
+      },
+      {
+        cents: 170_625,
+        taxCents: 13_004,
+        taxedCents: 157_621,
+        untaxedCents: 0,
+      },
+    ]);
+  });
+
+  test("its part of the taxed and of the untaxed work", () => {
+    expect(
+      splitMilestones(
+        schedule("percent", 3333, 3333, 3334),
+        price(800_000, 123_456),
+      ),
+    ).toEqual([
+      {
+        cents: 329_786,
+        taxCents: 21_998,
+        taxedCents: 266_640,
+        untaxedCents: 41_148,
+      },
+      {
+        cents: 329_786,
+        taxCents: 21_998,
+        taxedCents: 266_640,
+        untaxedCents: 41_148,
+      },
+      {
+        cents: 329_884,
+        taxCents: 22_004,
+        taxedCents: 266_720,
+        untaxedCents: 41_160,
+      },
+    ]);
+  });
+
+  test("whatever the price and the split, the parts come to the proposal and none is below zero", () => {
+    // A fixed seed, so a failure comes back on every run.
+    let seed = 20_260_914;
+    const random = (below: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return Math.floor((seed / 2_147_483_647) * below);
+    };
+    const sizes = [3, 500, 1_000_000, 100_000_000_000];
+    for (let round = 0; round < 4000; round++) {
+      const size = sizes[round % sizes.length] ?? 1;
+      const taxed = random(3) === 0 ? 0 : random(size);
+      const untaxed = random(2) === 0 ? 0 : random(size - taxed);
+      const discount = random(2) === 0 ? 0 : random(taxed + untaxed);
+      const total = price(taxed, untaxed, discount, random(2000));
+      if (total.totalCents <= 0) continue;
+      const splitBy = random(2) === 0 ? "percent" : "amount";
+      const whole = splitBy === "percent" ? 10_000 : total.totalCents;
+      const cuts = Array.from({ length: random(20) }, () => random(whole + 1));
+      const edges = [0, ...cuts.sort((a, b) => a - b), whole];
+      const split = splitMilestones(
+        schedule(splitBy, ...edges.slice(1).map((e, i) => e - (edges[i] ?? 0))),
+        total,
+      );
+      const all = (key: keyof (typeof split)[number]) =>
+        split.reduce((sum, one) => sum + one[key], 0);
+      const context = JSON.stringify({ total, edges, splitBy });
+      expect(all("cents"), context).toBe(total.totalCents);
+      expect(all("taxCents"), context).toBe(total.taxCents);
+      expect(all("taxedCents"), context).toBe(total.taxableSubtotalCents);
+      for (const one of split) {
+        expect(one.taxCents + one.taxedCents + one.untaxedCents, context).toBe(
+          one.cents,
+        );
+        // Rounding many percents up can only take the last one below zero, and
+        // scheduleProblem refuses such a split.
+        if (split.some(({ cents }) => cents < 0)) continue;
+        expect(
+          Math.min(one.taxCents, one.taxedCents, one.untaxedCents),
+          context,
+        ).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 });

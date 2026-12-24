@@ -2716,8 +2716,31 @@
   justify-content: flex-end;
 }
 
-.admin-milestone-moves {
+.admin-milestone-moves,
+.admin-milestone-invoice {
   display: flex;
+}
+
+.admin-milestone-invoice {
+  align-items: baseline;
+  gap: var(--adm-space-3);
+}
+
+/* Billing is done on site too, so on a phone it gets a full thumb's height. */
+@media (max-width: 639.98px) {
+  .admin-line-foot > .tsws-btn--secondary,
+  .admin-milestone-invoice .admin-linkish {
+    min-height: 44px;
+  }
+
+  .admin-milestone-invoice {
+    align-items: center;
+  }
+
+  .admin-milestone-invoice .admin-linkish {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .admin-line-amount {
@@ -3848,13 +3871,6 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 .adm-strip {
   display: grid;
   gap: var(--adm-space-4);
-}
-
-/* Between a record's title block and its columns, as far off as they are apart. */
-@media (min-width: 640px) {
-  .adm-tb + .adm-strip {
-    margin-bottom: var(--adm-space-5);
-  }
 }
 
 .adm-strip__figures {

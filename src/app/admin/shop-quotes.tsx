@@ -8,13 +8,14 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   canMarkExpired,
+  invoiceStanding,
   type QuoteStatus,
   quoteStanding,
   validUntilMessage,
 } from "../../../convex/lib/documentStatus";
 import type { Schedule } from "../../../convex/proposalMath";
-import { ScheduleBar } from "./charts";
-import DocumentEditor from "./document-editor";
+import { MoneySplit } from "./charts";
+import DocumentEditor, { TotalRow } from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
   ArchivedOn,
@@ -24,7 +25,7 @@ import {
 } from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
-import { useMilestones } from "./milestones";
+import { type MilestoneBilling, useMilestones } from "./milestones";
 import {
   Dotted,
   EmptyState,
@@ -225,6 +226,7 @@ export function QuoteEditor({
   const setStatus = useMutation(api.shopQuotes.setStatus);
   const generatePdf = useAction(api.invoicePdfAction.generateQuote);
   const makeInvoice = useMutation(api.invoices.createFromQuote);
+  const billMilestone = useMutation(api.invoices.createFromMilestone);
 
   if (quote === undefined) return <LoadingState rows={5} />;
   const noun = quote === null ? kind : quote.proposal ? "proposal" : "quote";
@@ -296,12 +298,33 @@ export function QuoteEditor({
     onOpenJob,
     onOpenCustomer,
   };
-  if (quote.proposal) {
+  const { proposal, billing } = quote;
+  if (proposal) {
     return (
       <ProposalEditor
         form={form}
-        milestones={quote.proposal}
-        totalCents={quote.totals.totalCents}
+        milestones={proposal}
+        billing={
+          billing && quote.status === "accepted"
+            ? {
+                ...billing,
+                locked: billing.milestones.some(({ invoice }) => invoice),
+                invoiceOf: (milestoneId) => {
+                  const bill = billing.milestones.find(
+                    ({ id }) => id === milestoneId,
+                  )?.invoice;
+                  return bill
+                    ? { ...bill, standing: invoiceStanding(bill, now) }
+                    : null;
+                },
+                bill: async (milestoneId, cents) =>
+                  onOpenInvoice(
+                    await billMilestone({ token, id, milestoneId, cents }),
+                  ),
+                onOpen: onOpenInvoice,
+              }
+            : null
+        }
       />
     );
   }
@@ -348,29 +371,63 @@ export function QuoteEditor({
   );
 }
 
-/** The quote form with milestones, which must add up before it can be sent. */
+type Billed = { billedCents: number; paidCents: number; leftCents: number };
+
+/** The quote form with milestones, which must add up before it can be sent, and
+ * are billed one by one once it is accepted. */
 function ProposalEditor({
   form,
   milestones,
-  totalCents,
+  billing,
 }: {
   form: ComponentProps<typeof DocumentEditor>;
   milestones: Schedule;
-  /** As saved, not as typed. */
-  totalCents: number;
+  billing: (MilestoneBilling & Billed) | null;
 }) {
-  const extra = useMilestones(milestones, form.doc.archivedAt !== undefined);
+  const extra = useMilestones(
+    milestones,
+    form.doc.archivedAt !== undefined,
+    billing,
+  );
   return (
     <DocumentEditor
       {...form}
-      status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
-      summary={
-        form.status.value === "accepted" ? (
-          <ScheduleBar schedule={milestones} totalCents={totalCents} />
-        ) : null
+      status={{
+        ...form.status,
+        saveFirst: ["sent", "accepted"],
+        hint: billing?.locked
+          ? "To change the status, void or archive its invoices first."
+          : undefined,
+      }}
+      priceLocked={
+        billing?.locked
+          ? "A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them."
+          : undefined
       }
       extra={extra}
+      aside={billing ? <BillingCard {...billing} /> : null}
     />
+  );
+}
+
+/** How far the proposal has been billed and paid. */
+function BillingCard({ billedCents, paidCents, leftCents }: Billed) {
+  return (
+    <section className="admin-card adm-strip" aria-labelledby="billing">
+      <h2 className="admin-card__title" id="billing">
+        Billing
+      </h2>
+      <MoneySplit
+        paidCents={paidCents}
+        openCents={billedCents - paidCents}
+        leftCents={leftCents}
+      />
+      <div className="admin-totals">
+        <TotalRow label="Billed" cents={billedCents} />
+        <TotalRow label="Paid" cents={paidCents} />
+        <TotalRow label="Left to bill" cents={leftCents} />
+      </div>
+    </section>
   );
 }
 

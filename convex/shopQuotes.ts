@@ -5,7 +5,7 @@ import { requireAccess } from "./lib/access";
 import {
   assertNotArchived,
   isArchived,
-  liveInvoiceOf,
+  liveInvoicesOf,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -22,6 +22,7 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { assertPriceOpen, billingOf } from "./lib/milestones";
 import {
   assertCanStandAs,
   proposalValidator,
@@ -41,8 +42,9 @@ import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
  * invoices.createFromQuote.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, and the milestones it is paid in. It has its own list, and the
- * quotes' list leaves it out.
+ * statuses, and the milestones it is paid in, each billed through
+ * invoices.createFromMilestone. It has its own list, and the quotes' list leaves
+ * it out.
  */
 
 export const create = mutation({
@@ -100,6 +102,7 @@ export const update = mutation({
     await requireJobScope(ctx, token, existing.jobId);
     const noun = quoteNoun(existing);
     assertNotArchived(existing, noun);
+    await assertPriceOpen(ctx, existing, args);
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, noun);
     assertSeen(keysOf(boxes), existing, args, args.were);
@@ -188,6 +191,11 @@ export const setStatus = mutation({
     assertNotArchived(quote, noun);
     if (quote.status === status) return;
     assertStatusSeen(quote.status, was);
+    if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
+      throw new ConvexError(
+        "Status not changed. A milestone has been billed. Void or archive its invoices before changing the status.",
+      );
+    }
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
         `Status not changed. Only a sent ${noun} with no Valid until date can be set to Expired. One with a date expires by itself.`,
@@ -228,7 +236,8 @@ export const get = query({
         ? await ctx.db.get(quote.requestId)
         : null;
     const estimate = readEstimate(request?.estimate);
-    const invoice = await liveInvoiceOf(ctx, quote._id);
+    const invoices = await liveInvoicesOf(ctx, quote._id);
+    const invoice = quote.proposal ? undefined : invoices[0];
     return {
       ...quote,
       customerName: customerName(customer),
@@ -254,6 +263,10 @@ export const get = query({
         invoice && !invoice.fromPackingSlipId
           ? { _id: invoice._id, number: invoice.number }
           : null,
+      /** Null for a quote, which is billed whole. */
+      billing: quote.proposal
+        ? billingOf(quote.proposal, totalsFor(quote).totalCents, invoices)
+        : null,
       totals: totalsFor(quote),
     };
   },

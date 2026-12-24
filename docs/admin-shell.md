@@ -69,7 +69,7 @@ The structure:
   without the bars. Bars show whole dollars; the headline and the tips have cents.
 - **Figures elsewhere.** With `financials.read`, a job says how much of its
   accepted quotes and proposals is billed, paid and left to bill, an accepted
-  proposal shows how its milestones cut up the price (`ScheduleBar`), and a customer's page says what they
+  proposal's Billing card has the same bar (`MoneySplit`), and a customer's page says what they
   owe, what of it is overdue and what was billed, each a link to those invoices.
   Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,
@@ -83,10 +83,10 @@ The structure:
 - **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
   the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
-  place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
+  place of the balance; a void invoice shows nothing due), then a proposal's Billing card or a website quote's estimate, then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Quotes and invoices
   each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip"; a proposal is a
+  invoice"; an invoice has a due date and "Make packing slip", unless it bills a milestone; a proposal is a
   quote with milestones and no PDF yet. The date boxes
   say in their hint that the date prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
@@ -288,7 +288,13 @@ The structure:
   up and Move down keep the focus on the button. Removing one has the same undo
   as a line. Unlike lines, milestones are compared as a whole: when two people
   change them, the second save is refused once and then replaces the other's,
-  because half of each would not add up.
+  because half of each would not add up. Once the proposal is accepted, each row
+  has "Invoice this", which saves the form first and opens the new invoice; a
+  billed row shows the invoice's status and links to it. A Billing card gives what
+  is billed, paid and left to bill, under one bar. While a milestone is billed, the editor's
+  `priceLocked` shows the lines and milestones as text and says why; the rest of
+  the form still saves. A price typed before somebody else billed one is dropped,
+  and the page says so. An invoice for a milestone is locked the same way.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

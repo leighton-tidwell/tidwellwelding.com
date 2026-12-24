@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   quote: {} as Record<string, unknown>,
   /** Every change sent, by function name. */
   sent: [] as [string, Record<string, unknown>][],
-  answer: async (_name: string) => {},
+  answer: async (_name: string): Promise<unknown> => undefined,
 }));
 
 vi.mock("convex/react", () => ({
@@ -71,10 +71,32 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   request: null,
   invoice: null,
   proposal: schedule,
+  billing: null,
   ...over,
 });
 
+/** An accepted one worth $1,000.00 in halves, with an invoice for some. */
+const accepted = (billed: { [milestone: string]: object } = {}) => {
+  const cents = 50_000 * Object.keys(billed).length;
+  return {
+    status: "accepted",
+    billing: {
+      milestones: HALVES.milestones.map(({ id }) => ({
+        id,
+        cents: 50_000,
+        invoice: billed[id]
+          ? { _id: `i-${id}`, number: `TSWS-${id}`, ...billed[id] }
+          : null,
+      })),
+      billedCents: cents,
+      paidCents: 0,
+      leftCents: 100_000 - cents,
+    },
+  };
+};
+
 const nothing = () => {};
+const opened = vi.fn();
 const editor = () => (
   <QuoteEditor
     // An old link names it a quote. It is a proposal all the same.
@@ -83,7 +105,7 @@ const editor = () => (
     id={"p1" as Id<"shopQuotes">}
     canArchive
     onBack={nothing}
-    onOpenInvoice={nothing}
+    onOpenInvoice={opened}
     onOpenRequest={nothing}
   />
 );
@@ -108,6 +130,7 @@ const updates = () =>
 beforeEach(() => {
   h.sent = [];
   h.answer = async () => {};
+  opened.mockClear();
 });
 afterEach(cleanup);
 
@@ -122,27 +145,6 @@ test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
     "href",
     expect.stringContaining("screen=proposals"),
   );
-});
-
-test("what each milestone will bill shows once the proposal is accepted", () => {
-  const split: Schedule = {
-    splitBy: "percent",
-    milestones: [
-      { ...half("a", "Deposit"), share: 3000 },
-      { ...half("b", "Finish"), share: 7000 },
-    ],
-  };
-  const bar = () =>
-    screen.queryByRole("region", { name: "How it will be billed" });
-  open(split, { status: "sent" });
-  expect(bar()).toBeNull();
-  cleanup();
-  open(split, { status: "accepted" });
-  expect(bar()).toHaveTextContent("Deposit $300 · 30%");
-  expect(bar()).toHaveTextContent("Finish $700 · 70%");
-  // It says what was agreed, not what is being typed.
-  type(row(1).getByLabelText("Share (%)"), "50");
-  expect(bar()).toHaveTextContent("Deposit $300 · 30%");
 });
 
 test("one Save sends the milestones with what they were", async () => {
@@ -339,4 +341,108 @@ test("an archived proposal reads as text", () => {
   expect(card().queryByRole("textbox")).toBeNull();
   expect(card().queryByRole("button")).toBeNull();
   expect(card().getByText("Deposit")).toBeInTheDocument();
+});
+
+test("Invoice this saves what is typed, then bills the share on screen", async () => {
+  h.answer = async (name) =>
+    name === "invoices:createFromMilestone" ? "i1" : undefined;
+  open(HALVES, accepted());
+  type(row(1).getByLabelText("Share (%)"), "40");
+  type(row(2).getByLabelText("Share (%)"), "60");
+  press("Invoice this: Finish");
+  await waitFor(() => expect(opened).toHaveBeenCalledWith("i1"));
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "shopQuotes:update",
+    "invoices:createFromMilestone",
+  ]);
+  expect(h.sent[1]?.[1]).toEqual({
+    token: "t",
+    id: "p1",
+    milestoneId: "b",
+    cents: 60_000,
+  });
+});
+
+test("pressed twice, a milestone is billed once, and a refusal is told", async () => {
+  let refuse: (err: Error) => void = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      refuse = reject;
+    });
+  open(HALVES, accepted());
+  press("Invoice this: Deposit");
+  press("Invoice this: Deposit");
+  press("Invoice this: Finish");
+  expect(h.sent).toHaveLength(1);
+  refuse(new ConvexError("The milestones have changed."));
+  expect(
+    await screen.findByText("The milestones have changed."),
+  ).toBeInTheDocument();
+  expect(opened).not.toHaveBeenCalled();
+});
+
+test("a billed milestone links its invoice, and the price is locked while the rest is not", () => {
+  open(HALVES, accepted({ a: { status: "sent", dueAt: DAY - 9e9 } }));
+  expect(row(1).getByRole("link", { name: "TSWS-a" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("i-a"),
+  );
+  expect(row(1).queryByRole("button")).toBeNull();
+  // Everything but the way to bill the other one.
+  expect(row(2).getAllByRole("button")).toEqual([
+    row(2).getByRole("button", { name: "Invoice this: Finish" }),
+  ]);
+  expect(row(2).getByRole("button")).toBeEnabled();
+  expect(card().queryByRole("textbox")).toBeNull();
+  expect(card().queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Rate" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add line" })).toBeNull();
+  expect(screen.getByText(/milestones and terms are locked/)).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Notes" })).toBeEnabled();
+  expect(screen.getByLabelText("Status")).toHaveAccessibleDescription(
+    /void or archive its invoices first/,
+  );
+
+  const billing = within(screen.getByRole("region", { name: "Billing" }));
+  for (const [label, amount] of [
+    ["Billed", "$500.00"],
+    ["Paid", "$0.00"],
+    ["Left to bill", "$500.00"],
+  ] as const) {
+    // The row of figures, not the part of the bar by the same name.
+    const row = billing.getAllByText(label).at(-1)?.parentElement;
+    expect(row).toHaveTextContent(amount);
+  }
+  expect(
+    billing.getAllByRole("listitem").map(({ textContent }) => textContent),
+  ).toEqual(["Billed, not paid 50%", "Left to bill 50%"]);
+});
+
+test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
+  const { rerender } = open(HALVES, accepted());
+  type(screen.getByLabelText("Rate"), "2000");
+  type(row(1).getByLabelText("Name"), "Mine");
+  type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
+  h.quote = proposal(HALVES, accepted({ b: { status: "draft" } }));
+  rerender(editor());
+  expect(screen.getByText(/had typed there was not saved/)).toBeInTheDocument();
+  expect(row(1).getByText("Deposit")).toBeInTheDocument();
+  press("Save changes");
+  await waitFor(() => expect(updates()).toHaveLength(1));
+  expect(updates()[0]).toMatchObject({ notes: "Call first" });
+  expect(updates()[0]).not.toHaveProperty("lineItems");
+  expect(updates()[0]).not.toHaveProperty("proposal");
+
+  // Its invoice is voided, so it all opens again.
+  h.quote = proposal(HALVES, accepted());
+  rerender(editor());
+  expect(row(1).getByLabelText("Name")).toHaveValue("Deposit");
+  expect(screen.queryByText(/are locked/)).toBeNull();
+});
+
+test("an archived proposal shows what was billed and bills nothing more", () => {
+  open(HALVES, { ...accepted({ a: { status: "paid" } }), archivedAt: DAY });
+  expect(row(1).getByRole("link", { name: "TSWS-a" })).toBeInTheDocument();
+  expect(card().queryByRole("button")).toBeNull();
+  expect(screen.queryByText(/are locked/)).toBeNull();
 });

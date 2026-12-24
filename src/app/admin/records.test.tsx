@@ -251,6 +251,7 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         canMakeSlip
         onBack={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenSlip={nothing}
       />,
     );
@@ -616,6 +617,7 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
       canMakeSlip
       onBack={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenSlip={nothing}
     />,
   );
@@ -639,6 +641,7 @@ const invoice = (over: object) => {
       canMakeSlip
       onBack={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenSlip={nothing}
     />
   );
@@ -662,6 +665,39 @@ test("an invoice somebody else opens again says so where the focus goes", () => 
   const { rerender } = render(invoice({ status: "void", standing: "void" }));
   rerender(invoice({ status: "draft" }));
   expect(screen.getByText("This invoice is no longer void.")).toHaveFocus();
+});
+
+test("an invoice for a milestone names it, keeps its own tax, and its price can't be changed", () => {
+  const line = {
+    id: "l1",
+    qty: 1,
+    unit: "lot",
+    description: "Deposit, proposal TSWS-P-1",
+    rateCents: 10_000,
+    taxable: true,
+  };
+  render(
+    invoice({
+      quote: { _id: "p1", number: "TSWS-P-1" },
+      milestone: { id: "a", taxCents: 826 },
+      milestoneName: "Deposit",
+      taxRateBasisPoints: 825,
+      lineItems: [line],
+    }),
+  );
+  expect(screen.getByText(/Milestone: Deposit, from proposal/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "TSWS-P-1" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("screen=proposal"),
+  );
+  // A cent more than 8.25% of $100.00: its share of the proposal's tax.
+  expect(screen.getByText("Tax rate 8.25%").parentElement).toHaveTextContent(
+    "$8.26",
+  );
+  expect(screen.queryByRole("textbox", { name: "Rate" })).toBeNull();
+  expect(screen.getByText(/Bill extra work on a new invoice/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /packing slip/ })).toBeNull();
+  expect(screen.getByLabelText("Due date")).toBeEnabled();
 });
 
 test("an archived invoice shows its saved status, not one only picked", () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
+import { extractText } from "./pdfText";
 import type { Milestone, Schedule } from "./proposalMath";
 import { person, setup, type T } from "./testing.setup";
 
@@ -323,5 +324,386 @@ describe("saving milestones", () => {
     ).rejects.toThrow("Only a proposal has milestones");
     // And one goes out without a schedule, as ever.
     await t.mutation(api.shopQuotes.setStatus, { token, id, status: "sent" });
+  });
+});
+
+/** A cent over the proposal's tax, were each milestone taxed at the rate. */
+const UNEVEN: Schedule = {
+  splitBy: "amount",
+  milestones: [
+    { ...milestone("a", 200_000), daysToPay: 0 },
+    { ...milestone("b", 170_625), daysToPay: 30 },
+    milestone("c", 170_625),
+  ],
+};
+const VOID = { status: "void", reason: "Billed too early" } as const;
+
+/** The owner, with an accepted proposal, and how its milestones are billed. */
+async function accepted(proposal: Schedule = UNEVEN) {
+  const made = await proposed(proposal);
+  const { t, token, id, set, get } = made;
+  await set("sent");
+  await set("accepted");
+  const invoice = async (invoiceId: Id<"invoices">) => {
+    const found = await t.query(api.invoices.get, { token, id: invoiceId });
+    if (!found) throw new Error("no invoice");
+    return found;
+  };
+  return {
+    ...made,
+    invoice,
+    /** Bills one for what the screen says it comes to, or for `cents`. */
+    bill: async (milestoneId: string, cents?: number) => {
+      const row = (await get()).billing?.milestones.find(
+        (one) => one.id === milestoneId,
+      );
+      return await t.mutation(api.invoices.createFromMilestone, {
+        token,
+        id,
+        milestoneId,
+        cents: cents ?? row?.cents ?? 0,
+      });
+    },
+    setInvoice: (
+      invoiceId: Id<"invoices">,
+      change: { status: "sent" | "paid" | "void" | "draft"; reason?: string },
+    ) =>
+      t.mutation(api.invoices.setStatus, { token, id: invoiceId, ...change }),
+    archive: (
+      record:
+        | { kind: "invoice"; id: Id<"invoices"> }
+        | { kind: "quote"; id: Id<"shopQuotes"> },
+      archived: boolean,
+    ) =>
+      t.mutation(api.archive.set, {
+        token,
+        record,
+        archived,
+        reason: archived ? { kind: "mistake" } : "Needed after all",
+      }),
+  };
+}
+
+describe("billing a milestone", () => {
+  test("makes a draft invoice on the job for exactly its share", async () => {
+    const { bill, invoice, get, save, id, jobId, customerId } =
+      await accepted();
+    await save({ customerPo: "PO 4471" });
+    const made = await invoice(await bill("b"));
+    const { number } = await get();
+    expect(made).toMatchObject({
+      status: "draft",
+      customerId,
+      jobId,
+      shopQuoteId: id,
+      customerPo: "PO 4471",
+      milestone: { id: "b", taxCents: 13_004 },
+      milestoneName: "Part b",
+      quote: { _id: id, number },
+      paymentsCents: 0,
+      totals: { totalCents: 170_625, taxCents: 13_004, balanceCents: 170_625 },
+    });
+    expect(made.lineItems).toEqual([
+      {
+        qty: 1,
+        unit: "lot",
+        description: `Part b, proposal ${number}`,
+        rateCents: 157_621,
+        taxable: true,
+      },
+    ]);
+    const days = ((made.dueAt ?? 0) - made.issuedAt) / DAY;
+    expect(Math.round(days)).toBe(30);
+  });
+
+  test("all of them together charge the proposal's own tax, in any order", async () => {
+    const { bill, invoice, get } = await accepted();
+    const taxes: Record<string, number> = {};
+    for (const one of ["c", "a", "b"]) {
+      taxes[one] = (await invoice(await bill(one))).totals.taxCents;
+    }
+    // At the rate it would be $412.51.
+    expect(taxes).toEqual({ a: 15_242, b: 13_004, c: 13_004 });
+    const { billing, totals } = await get();
+    expect(totals.taxCents).toBe(41_250);
+    expect(billing).toMatchObject({
+      billedCents: 541_250,
+      paidCents: 0,
+      leftCents: 0,
+    });
+  });
+
+  test("has a line for the taxed work and one for the rest", async () => {
+    const { t, token, jobId } = await accepted();
+    const id = await t.mutation(api.shopQuotes.createProposal, {
+      token,
+      jobId,
+    });
+    await t.mutation(api.shopQuotes.update, {
+      token,
+      id,
+      discountCents: 20_000,
+      lineItems: [
+        { ...line, rateCents: 810_000 },
+        { ...line, id: "line-2", rateCents: 125_000, taxable: false },
+      ],
+      proposal: HALVES,
+    });
+    for (const status of ["sent", "accepted"] as const) {
+      await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+    }
+    const proposal = await t.query(api.shopQuotes.get, { token, id });
+    let taxed = 0;
+    for (const { id: milestoneId, cents } of proposal?.billing?.milestones ??
+      []) {
+      const invoice = await t.query(api.invoices.get, {
+        token,
+        id: await t.mutation(api.invoices.createFromMilestone, {
+          token,
+          id,
+          milestoneId,
+          cents,
+        }),
+      });
+      expect(invoice?.totals.totalCents).toBe(cents);
+      expect(invoice?.lineItems.map((one) => one.taxable)).toEqual([
+        true,
+        false,
+      ]);
+      expect(invoice?.lineItems[1]?.description).toContain("(not taxed)");
+      taxed += invoice?.totals.taxableSubtotalCents ?? 0;
+    }
+    expect(taxed).toBe(proposal?.totals.taxableSubtotalCents);
+  });
+
+  test("prints what the milestone comes to", async () => {
+    const { t, token, bill } = await accepted();
+    const pdf = await t.action(api.invoicePdfAction.generate, {
+      token,
+      id: await bill("a"),
+    });
+    const text = await extractText(new Uint8Array(pdf));
+    for (const amount of ["$1,847.58", "$152.42", "$2,000.00"]) {
+      expect(text).toContain(amount);
+    }
+  });
+
+  test("only once the customer has accepted", async () => {
+    const { set, bill } = await accepted();
+    for (const status of ["sent", "draft", "declined"] as const) {
+      await set(status, "They want to think about it");
+      await expect(bill("a")).rejects.toThrow(
+        "Only an accepted proposal can be billed.",
+      );
+    }
+  });
+
+  test("two people pressing at once make one invoice", async () => {
+    const { t, bill } = await accepted();
+    const [one, other] = await Promise.all([bill("a"), bill("a")]);
+    expect(other).toBe(one);
+    expect(
+      await t.run(
+        async (ctx) => (await ctx.db.query("invoices").collect()).length,
+      ),
+    ).toBe(1);
+    expect(await bill("b")).not.toBe(one);
+  });
+
+  test("not for an amount the screen no longer shows, nor one that is gone", async () => {
+    const { bill, save } = await accepted();
+    await save({ proposal: DOLLARS });
+    // The other tab still shows $2,000.00.
+    await expect(bill("a", 200_000)).rejects.toThrow(
+      "The milestones have changed.",
+    );
+    await expect(bill("c", 170_625)).rejects.toThrow(
+      "The milestones have changed.",
+    );
+  });
+
+  test("only by the money roles", async () => {
+    const { t, id } = await accepted();
+    for (const role of ["hr", "manager", "employee"] as const) {
+      const { token } = await person(t, role);
+      await expect(
+        t.mutation(api.invoices.createFromMilestone, {
+          token,
+          id,
+          milestoneId: "a",
+          cents: 200_000,
+        }),
+      ).rejects.toThrow("do not have access");
+    }
+  });
+
+  test("shows what is billed, paid and left", async () => {
+    const { t, token, bill, setInvoice, get } = await accepted();
+    const paid = await bill("a");
+    await setInvoice(paid, { status: "paid" });
+    const part = await bill("b");
+    await setInvoice(part, { status: "sent" });
+    const pay = (paymentsCents: number) =>
+      t.mutation(api.invoices.update, { token, id: part, paymentsCents });
+    await pay(50_000);
+    const { billing } = await get();
+    expect(billing).toMatchObject({
+      billedCents: 370_625,
+      paidCents: 250_000,
+      leftCents: 170_625,
+      milestones: [
+        { id: "a", cents: 200_000, invoice: { _id: paid, status: "paid" } },
+        { id: "b", cents: 170_625, invoice: { _id: part, status: "sent" } },
+        { id: "c", cents: 170_625, invoice: null },
+      ],
+    });
+    // Paid over what the invoice says: not paid towards the next milestone.
+    await pay(200_000);
+    expect((await get()).billing?.paidCents).toBe(370_625);
+  });
+});
+
+describe("an invoice for a milestone", () => {
+  test("cannot be edited away from its share", async () => {
+    const { t, token, bill, invoice } = await accepted();
+    const id = await bill("a");
+    for (const change of [
+      { lineItems: [] },
+      { discountCents: 100 },
+      { taxRateBasisPoints: 0 },
+    ]) {
+      await expect(
+        t.mutation(api.invoices.update, { token, id, ...change }),
+      ).rejects.toThrow("so its price can't be changed");
+    }
+    await t.mutation(api.invoices.update, { token, id, notes: "Thank you" });
+    expect(await invoice(id)).toMatchObject({
+      notes: "Thank you",
+      totals: { totalCents: 200_000 },
+    });
+  });
+
+  test("ships nothing", async () => {
+    const { t, token, bill } = await accepted();
+    await expect(
+      t.mutation(api.packingSlips.createFromInvoice, {
+        token,
+        invoiceId: await bill("a"),
+      }),
+    ).rejects.toThrow("bills a proposal milestone, not goods");
+  });
+
+  test("voided, frees its milestone, and never comes back beside another", async () => {
+    const { bill, setInvoice, get } = await accepted();
+    const first = await bill("a");
+    await setInvoice(first, VOID);
+    expect((await get()).billing).toMatchObject({
+      billedCents: 0,
+      milestones: [{ invoice: null }, {}, {}],
+    });
+    const second = await bill("a");
+    expect(second).not.toBe(first);
+    const back = { status: "sent", reason: "It was right" } as const;
+    await expect(setInvoice(first, back)).rejects.toThrow("milestone");
+    // Another milestone's invoice is not in the way.
+    await setInvoice(second, VOID);
+    await bill("b");
+    await setInvoice(first, back);
+    expect((await get()).billing?.milestones[0]?.invoice?._id).toBe(first);
+  });
+
+  test("archived, does the same", async () => {
+    const { bill, archive } = await accepted();
+    const first = { kind: "invoice", id: await bill("a") } as const;
+    await archive(first, true);
+    const second = { kind: "invoice", id: await bill("a") } as const;
+    expect(second.id).not.toBe(first.id);
+    await expect(archive(first, false)).rejects.toThrow("milestone");
+    await archive(second, true);
+    await archive(first, false);
+    await expect(archive(second, false)).rejects.toThrow("milestone");
+  });
+
+  test("does not come back once the proposal says something else", async () => {
+    const { bill, setInvoice, archive, save, set } = await accepted();
+    const voided = await bill("a");
+    await setInvoice(voided, VOID);
+    const away = { kind: "invoice", id: await bill("b") } as const;
+    await archive(away, true);
+    const bringBack = [
+      () => setInvoice(voided, { status: "draft", reason: "It was right" }),
+      () => archive(away, false),
+    ];
+    // The same shares, of work that is no longer taxed.
+    await save({
+      lineItems: [{ ...line, rateCents: 541_250, taxable: false }],
+    });
+    for (const back of bringBack) {
+      await expect(back()).rejects.toThrow("The proposal has changed");
+    }
+    await save({ lineItems: [line] });
+    await set("declined", "They went elsewhere");
+    for (const back of bringBack) {
+      await expect(back()).rejects.toThrow("The proposal has changed");
+    }
+    await set("accepted", "They came back");
+    for (const back of bringBack) await back();
+  });
+
+  test("comes back after its proposal, not before", async () => {
+    const { id, bill, archive } = await accepted();
+    const invoice = { kind: "invoice", id: await bill("a") } as const;
+    const proposal = { kind: "quote", id } as const;
+    await expect(archive(proposal, true)).rejects.toThrow(
+      "bills this proposal",
+    );
+    await archive(invoice, true);
+    await archive(proposal, true);
+    await expect(archive(invoice, false)).rejects.toThrow("archived");
+    await archive(proposal, false);
+    await archive(invoice, false);
+  });
+});
+
+describe("a proposal with a billed milestone", () => {
+  test("keeps its price, milestones and status until no invoice bills it", async () => {
+    const { save, set, get, bill, setInvoice, archive } = await accepted();
+    const one = await bill("a");
+    const other = await bill("b");
+    const changes = [
+      { lineItems: [{ ...line, rateCents: 1 }] },
+      { discountCents: 100 },
+      { taxRateBasisPoints: 0 },
+      { proposal: DOLLARS },
+      // Nothing new, but still the locked boxes.
+      { proposal: UNEVEN },
+    ];
+    const locked = async () => {
+      for (const change of changes) {
+        await expect(save(change)).rejects.toThrow(
+          "A milestone has been billed",
+        );
+      }
+      for (const status of ["draft", "sent", "declined"] as const) {
+        await expect(set(status, "Changed our minds")).rejects.toThrow(
+          "A milestone has been billed",
+        );
+      }
+    };
+    await locked();
+    // The rest is still the shop's to change.
+    await save({ notes: "Gate code 1234", customerPo: "PO 7" });
+    expect(await get()).toMatchObject({
+      status: "accepted",
+      notes: "Gate code 1234",
+      customerPo: "PO 7",
+      totals: { totalCents: 541_250 },
+    });
+
+    await setInvoice(one, VOID);
+    await locked();
+    await archive({ kind: "invoice", id: other }, true);
+    await save({ proposal: DOLLARS });
+    await set("declined", "Changed our minds");
   });
 });

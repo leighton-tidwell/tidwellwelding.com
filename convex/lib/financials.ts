@@ -11,12 +11,17 @@ export type PricedFields = Pick<
 /** What a quote or an invoice comes to. Always worked out from the lines, on
  * the server. A quote has had nothing paid against it. */
 export function totalsFor(
-  document: PricedFields & { paymentsCents?: number; status?: string },
+  document: PricedFields & {
+    paymentsCents?: number;
+    status?: string;
+    milestone?: { taxCents: number };
+  },
 ): InvoiceTotals {
   return computeInvoiceTotals({
     lines: document.lineItems,
     discountCents: document.discountCents,
     taxRateBasisPoints: document.taxRateBasisPoints,
+    fixedTaxCents: document.milestone?.taxCents,
     paymentsCents: document.paymentsCents ?? 0,
     paid: document.status === "paid",
   });

@@ -1324,13 +1324,6 @@ test.describe("jobs", () => {
       timeout: 20_000,
     });
 
-    // Once it is accepted, the page shows how it will be billed.
-    const bar = page.getByRole("region", { name: "How it will be billed" });
-    await expect(bar.getByRole("listitem")).toHaveText([
-      "Deposit $325 · 33%",
-      "Final $650 · 67%",
-    ]);
-
     // Going back asks why, and the proposal's own history keeps the answer.
     await status.selectOption("sent");
     await updateStatus.click();
@@ -1338,7 +1331,6 @@ test.describe("jobs", () => {
     await why.getByLabel("Reason").fill("They have not signed yet");
     await why.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible();
-    await expect(bar).toHaveCount(0);
     const lines = page
       .getByRole("region", { name: "History", exact: true })
       .getByRole("listitem");
@@ -1349,6 +1341,105 @@ test.describe("jobs", () => {
 
     await page.getByRole("link", { name: "Dock rail" }).click();
     await expect(page.getByText("Won", { exact: true })).toBeVisible();
+  });
+
+  test("an accepted proposal is billed by milestone, which locks its price until that is void", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await startCompanyJob(page, uniqueName("Quay"), "Boat lift");
+    await page.getByRole("button", { name: "New proposal" }).click();
+    const title = page.locator("h1.admin-title");
+    await expect(title).toContainText(/^TSWS-P-\d{6}/, { timeout: 15_000 });
+    const proposal = (await title.innerText()).trim();
+    await priceLineOne(page);
+    const milestone = (n: number) =>
+      page.getByRole("group", { name: `Milestone ${n}`, exact: true });
+    for (const [i, [name, share]] of [
+      ["Deposit", "33.33"],
+      ["Lift hung", "66.67"],
+    ].entries()) {
+      await page.getByRole("button", { name: "Add milestone" }).click();
+      await milestone(i + 1)
+        .getByLabel("Name")
+        .fill(name!);
+      await milestone(i + 1)
+        .getByLabel("Share (%)")
+        .fill(share!);
+      await milestone(i + 1)
+        .getByLabel("When it is due")
+        .fill("On the day");
+    }
+    const status = page.getByLabel("Status", { exact: true });
+    const setStatus = async (value: string, label: string) => {
+      await status.selectOption(value);
+      await page.getByRole("button", { name: "Update status" }).click();
+      await expect(page.getByText(`Status is now ${label}.`)).toBeVisible({
+        timeout: 15_000,
+      });
+    };
+    const bill = page.getByRole("button", { name: "Invoice this: Deposit" });
+    await expect(bill).toHaveCount(0);
+    await setStatus("accepted", "Accepted");
+
+    // An invoice for its share to the cent, with nothing on it to change.
+    await bill.click();
+    await expect(page.getByLabel("Due date")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/^Milestone: Deposit, from/)).toBeVisible();
+    await expect(
+      page.locator(".admin-total-row", { hasText: "Balance due" }),
+    ).toContainText("$324.72");
+    await expect(page.getByLabel("Rate")).toHaveCount(0);
+    const invoice = (await title.innerText()).trim();
+    await setStatus("paid", "Paid");
+
+    await page.getByRole("link", { name: proposal }).click();
+    const billing = page.getByRole("region", { name: "Billing" });
+    const figure = (label: string) =>
+      billing.locator(".admin-total-row", { hasText: label });
+    await expect(figure("Billed")).toContainText("$324.72");
+    await expect(figure("Paid")).toContainText("$324.72");
+    await expect(figure("Left to bill")).toContainText("$649.53");
+    await expect(billing.getByRole("listitem")).toHaveText([
+      "Paid 33%",
+      "Left to bill 67%",
+    ]);
+    await expect(milestone(1).getByText("paid")).toBeVisible();
+    await expect(
+      page.getByText(/milestones and terms are locked/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Rate")).toHaveCount(0);
+
+    // Two columns become one, and what is left to press is big enough.
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    for (const target of [
+      page.getByRole("button", { name: "Invoice this: Lift hung" }),
+      milestone(1).getByRole("link", { name: invoice }),
+    ]) {
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+
+    // Voided, it frees the milestone and the price.
+    await milestone(1).getByRole("link", { name: invoice }).click();
+    await expect(page.getByLabel("Due date")).toBeVisible({ timeout: 15_000 });
+    await status.selectOption("void");
+    await page.getByRole("button", { name: "Update status" }).click();
+    const why = page.getByRole("dialog");
+    await why.getByLabel("Reason").fill("Billed too early");
+    await why.getByRole("button", { name: "Void invoice" }).click();
+    await expect(page.getByText(/^This invoice is void/)).toBeVisible();
+    await page.getByRole("link", { name: proposal }).click();
+    await expect(page.getByLabel("Rate")).toBeEditable();
+    await expect(bill).toBeVisible();
+    await expect(figure("Left to bill")).toContainText("$974.25");
   });
 });
 

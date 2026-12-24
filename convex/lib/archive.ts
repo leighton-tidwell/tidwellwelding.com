@@ -71,29 +71,42 @@ export function assertActiveCustomer(customer: Doc<"customers">): void {
   }
 }
 
-/** The invoice that bills a quote now, in full or for what shipped. Voiding or
- * archiving one makes room for another. */
-export async function liveInvoiceOf(
+/** The invoices that bill a quote now: in full, for what shipped, or each for a
+ * milestone of a proposal. Voiding or archiving one makes room for another. */
+export async function liveInvoicesOf(
   ctx: Pick<QueryCtx, "db">,
   quoteId: Id<"shopQuotes">,
-): Promise<Doc<"invoices"> | null> {
+): Promise<Doc<"invoices">[]> {
   const invoices = await ctx.db
     .query("invoices")
     .withIndex("by_shop_quote", (q) => q.eq("shopQuoteId", quoteId))
     .collect();
-  return invoices.find(isLive) ?? null;
+  return invoices.filter(isLive);
+}
+
+/** The first of them, or null. A quote never has two for all of it. */
+export async function liveInvoiceOf(
+  ctx: Pick<QueryCtx, "db">,
+  quoteId: Id<"shopQuotes">,
+): Promise<Doc<"invoices"> | null> {
+  return (await liveInvoicesOf(ctx, quoteId))[0] ?? null;
 }
 
 type Billed = Pick<
   Doc<"invoices">,
-  "customerId" | "shopQuoteId" | "packingSlipIds" | "fromPackingSlipId"
+  | "customerId"
+  | "shopQuoteId"
+  | "milestone"
+  | "packingSlipIds"
+  | "fromPackingSlipId"
 >;
 
 /** Refuse a second live invoice for the same work: one that bills the goods on
  * the same packing slip, or the same quote. Two invoices each made from a slip
  * are compared by slip only, since one quote can ship in parts. An invoice made
- * from the quote bills all of it, whatever slips were made from it. `except` is
- * the invoice being brought back. */
+ * from the quote bills all of it, whatever slips were made from it. A proposal
+ * is billed by milestone, each once. `except` is the invoice being brought
+ * back. */
 export async function assertNotBilledTwice(
   ctx: Pick<QueryCtx, "db">,
   bill: Billed,
@@ -111,8 +124,15 @@ export async function assertNotBilledTwice(
       ? "packing slip"
       : bill.shopQuoteId &&
           other.shopQuoteId === bill.shopQuoteId &&
-          !(bill.fromPackingSlipId && other.fromPackingSlipId)
-        ? "quote"
+          !(bill.fromPackingSlipId && other.fromPackingSlipId) &&
+          !(
+            bill.milestone &&
+            other.milestone &&
+            bill.milestone.id !== other.milestone.id
+          )
+        ? bill.milestone
+          ? "milestone"
+          : "quote"
         : null;
     if (what) {
       throw new ConvexError(
