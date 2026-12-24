@@ -127,6 +127,13 @@ export default function DateField({
   if (typing?.error && !problem) setTyping({ error: null });
   const error = typing ? typing.error : left || reveal > 0 ? problem : null;
   const emptyNote = useRef<HTMLParagraphElement>(null);
+  // Enter can save while a digit is still held down, before `read` has run. The
+  // form needs to know what stopped it, or it has no message to show.
+  useEffect(() => {
+    if (reveal > 0 && value !== HALF_TYPED && isHalfTyped(id)) {
+      onChange(HALF_TYPED);
+    }
+  }, [reveal, value, id, onChange]);
 
   const day = withTime ? null : fromDateInputValue(value);
   if (useContext(ReadOnlyFields) && (day !== null || empty)) {

@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -212,6 +219,31 @@ test("an override with nothing filled in says what each box needs and is not sen
   expect(permission).toHaveAccessibleDescription("Pick a permission.");
   expect(screen.getByLabelText(/^Reason/)).toHaveAccessibleDescription(
     /Say why this override is needed/,
+  );
+  expect(h.sent).toEqual([]);
+});
+
+// Enter reaches the form while the digit is still held, before the box has told
+// it of a half-typed date.
+test("the first Enter on a half-typed expiry says to finish the date", async () => {
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.selectOptions(
+    screen.getByLabelText(/^Permission/),
+    "users.manage",
+  );
+  await user.type(screen.getByLabelText(/^Reason/), "Covering for the lead");
+  const expires = screen.getByLabelText(/^Expires/);
+  // jsdom has no date editor, so it never reports a half-typed date itself.
+  Object.defineProperty(expires, "validity", { value: { badInput: true } });
+  await user.type(expires, "{Enter}");
+  expect(expires).toHaveAccessibleDescription(
+    "Enter a full date, like 03/14/2027.",
+  );
+  fireEvent.keyUp(expires);
+  expect(expires).toHaveAccessibleDescription(
+    "Enter a full date, like 03/14/2027.",
   );
   expect(h.sent).toEqual([]);
 });
