@@ -1896,7 +1896,7 @@
 }
 
 /* So that both fit on one line of a 320px phone. */
-.adm-sheet__foot > * {
+.adm .adm-sheet__foot > button {
   padding-inline: var(--adm-space-3);
 }
 

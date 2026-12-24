@@ -92,15 +92,21 @@ describe("a link to a screen", () => {
       { name: "jobs", status: ["lead"] },
     ],
     [
-      "?screen=customers&status=active&from=2027-01-01&customer=c1",
-      { name: "customers" },
+      "?screen=customers&status=active,owes&from=2027-01-01&customer=c1",
+      { name: "customers", status: ["owes"] },
     ],
     [
-      "?screen=quotes&from=soon&sort=sideways&archived=maybe",
-      { name: "quotes" },
+      "?screen=quotes&from=soon&to=2027-03-31&sort=sideways&archived=maybe",
+      { name: "quotes", to: "2027-03-31" },
     ],
-    ["?screen=people&archived=true&q=", { name: "people" }],
-    ["?screen=invoices&late=31-60", { name: "invoices" }],
+    [
+      "?screen=people&archived=true&role=hr&q=",
+      { name: "people", role: ["hr"] },
+    ],
+    [
+      "?screen=invoices&late=31-60&status=sent",
+      { name: "invoices", status: ["sent"] },
+    ],
     [
       "?screen=invoices&status=overdue&late=soon",
       { name: "invoices", status: ["overdue"] },
