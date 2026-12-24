@@ -1315,6 +1315,12 @@
   gap: var(--adm-space-5);
 }
 
+/* Focused only to be read out: a ring around the group, clear of its boxes. */
+.adm .admin-status-form:focus-visible {
+  outline-offset: 8px;
+  box-shadow: none;
+}
+
 .admin-summary {
   display: grid;
   gap: var(--adm-space-5);
