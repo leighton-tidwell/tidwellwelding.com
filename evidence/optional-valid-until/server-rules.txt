@@ -1,0 +1,47 @@
+new quote
+  stored status=draft validUntil=2026-12-30
+draft with a date -> expired
+  REFUSED: Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.
+  stored status=draft validUntil=2026-12-30
+draft -> sent
+  ok
+  stored status=sent validUntil=2026-12-30
+sent with a date -> expired
+  REFUSED: Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.
+  stored status=sent validUntil=2026-12-30
+clear the date
+  ok
+  stored status=sent validUntil=none
+change the date in a tab that still shows the old date
+  REFUSED: Not saved. Someone else has just changed a box that you changed too. The note below says what they changed. Check it, then save again.
+  stored status=sent validUntil=none
+sent with no date -> expired
+  ok
+  stored status=expired validUntil=none
+save a date on it, as an old tab does (a number, no were)
+  ok
+  stored status=sent validUntil=2026-12-30
+clear the date in a tab that still shows none
+  REFUSED: Not saved. Someone else has just changed a box that you changed too. The note below says what they changed. Check it, then save again.
+  stored status=sent validUntil=2026-12-30
+clear it again
+  ok
+  stored status=sent validUntil=none
+declined
+  ok
+  stored status=declined validUntil=none
+declined with no date -> expired
+  REFUSED: Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.
+  stored status=declined validUntil=none
+sent with no date -> expired
+  ok
+  stored status=expired validUntil=none
+save a date in a tab that still shows it as sent
+  REFUSED: Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.
+  stored status=expired validUntil=none
+save only the notes in that tab
+  ok
+  stored status=expired validUntil=none
+save the date in a tab that shows it as expired
+  ok
+  stored status=sent validUntil=2027-01-29

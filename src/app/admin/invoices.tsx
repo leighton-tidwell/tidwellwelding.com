@@ -408,7 +408,8 @@ export function InvoiceEditor({
           token,
           id,
           ...patch,
-          ...(date === undefined ? {} : { dueAt: date }),
+          // Never null: its box can't be saved empty.
+          ...(date ? { dueAt: date } : {}),
           were: { ...were, dueAt: dateWas },
         })
       }

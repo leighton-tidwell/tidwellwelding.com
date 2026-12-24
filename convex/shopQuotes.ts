@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
@@ -7,6 +7,7 @@ import { assertSeen, assertStatusSeen, keysOf } from "./lib/boxes";
 import { addressee, customerName, jobOf, optionalText } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import {
+  canMarkExpired,
   quoteStatusValidator,
   VALID_UNTIL_MESSAGE,
 } from "./lib/documentStatus";
@@ -19,8 +20,8 @@ import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /**
- * The shop's own quotes: a price offered for a job, with a date it holds
- * until. What a visitor sends through the website is a `quoteRequests` row
+ * The shop's own quotes: a price offered for a job, often with a date it
+ * holds until. What a visitor sends through the website is a `quoteRequests` row
  * (convex/quotes.ts); this is the answer to it, or a quote with no request
  * behind it at all. An accepted one becomes an invoice through
  * invoices.createFromQuote.
@@ -39,7 +40,8 @@ export const create = mutation({
 const boxes = {
   customerPo: v.optional(v.string()),
   issuedAt: v.optional(v.number()),
-  validUntil: v.optional(v.number()),
+  /** Null for no date: a box that is not sent is left as it was. */
+  validUntil: v.optional(v.union(v.number(), v.null())),
   discountCents: v.optional(v.number()),
   taxRateBasisPoints: v.optional(v.number()),
   notes: v.optional(v.string()),
@@ -55,6 +57,8 @@ export const update = mutation({
     lineItems: v.optional(v.array(lineItemValidator)),
     /** The lines as they were before they were changed. */
     linesWere: v.optional(v.array(lineItemValidator)),
+    /** The status the page showed. Tabs from before this don't send it. */
+    was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
     await requireAccess(ctx, token, "financials.write");
@@ -67,20 +71,34 @@ export const update = mutation({
     assertSeen(keysOf(boxes), existing, args, args.were);
 
     const issuedAt = args.issuedAt ?? existing.issuedAt;
-    const validUntil = args.validUntil ?? existing.validUntil;
+    const validUntil =
+      args.validUntil === undefined
+        ? existing.validUntil
+        : (args.validUntil ?? undefined);
     if (!sameDay(issuedAt, existing.issuedAt)) {
       requireDate(issuedAt, "Quote date");
     }
     // Moving either date can put the last day before the first.
-    requireDate(validUntil, "Valid until", {
-      notBefore: { at: issuedAt, message: VALID_UNTIL_MESSAGE },
-    });
+    if (validUntil !== undefined) {
+      requireDate(validUntil, "Valid until", {
+        notBefore: { at: issuedAt, message: VALID_UNTIL_MESSAGE },
+      });
+    }
 
     const patch: Partial<Doc<"shopQuotes">> = {
       issuedAt,
       validUntil,
       updatedAt: Date.now(),
     };
+    // From here on the date says whether it has expired.
+    if (validUntil !== undefined && existing.status === "expired") {
+      if (args.was !== undefined && args.was !== "expired") {
+        throw new ConvexError(
+          "Not saved. Someone else has just set this quote to Expired. If you save again, your date decides whether it is Sent or Expired.",
+        );
+      }
+      patch.status = "sent";
+    }
     if (args.lineItems !== undefined) {
       patch.lineItems = linesToStore(
         existing.lineItems,
@@ -117,6 +135,11 @@ export const setStatus = mutation({
     await requireJobScope(ctx, token, quote.jobId);
     assertNotArchived(quote, "quote");
     if (quote.status !== status) assertStatusSeen(quote.status, was);
+    if (status === "expired" && !canMarkExpired(quote)) {
+      throw new ConvexError(
+        "Status not changed. Only a sent quote with no Valid until date can be set to Expired. One with a date expires by itself.",
+      );
+    }
     await ctx.db.patch(id, { status, updatedAt: Date.now() });
     if (status === "accepted") {
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");

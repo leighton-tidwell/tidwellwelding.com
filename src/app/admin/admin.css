@@ -245,6 +245,20 @@
   color: var(--adm-ink-3);
 }
 
+/* A browser fills an empty date box with mm/dd/yyyy, or with today's date.
+ * Safari greys that by itself, too dark in light mode and too faint in dark;
+ * only the fill colour overrides it. */
+.adm .admin-date--empty .tsws-control__input {
+  -webkit-text-fill-color: var(--adm-ink-3);
+}
+
+/* As tall as its button, so nothing below moves while a date is typed. */
+.adm .admin-date__under {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
 .adm .tsws-control__adorn {
   padding-left: var(--adm-space-4);
   font-family: var(--adm-mono);
@@ -1287,6 +1301,12 @@
   gap: var(--adm-space-5);
 }
 
+/* Focused only to be read out: a ring around the group, clear of its boxes. */
+.adm .admin-status-form:focus-visible {
+  outline-offset: 8px;
+  box-shadow: none;
+}
+
 .admin-summary {
   display: grid;
   gap: var(--adm-space-5);
@@ -1441,7 +1461,8 @@
 
 /* Phone: small buttons get the 44px touch floor too. */
 @media (max-width: 899px) {
-  .adm .tsws-btn--sm {
+  .adm .tsws-btn--sm,
+  .adm .admin-date__under {
     min-height: var(--adm-target);
   }
 }

@@ -107,7 +107,7 @@ export const create = mutation({
 /**
  * Bill an agreed quote: its lines, discount, tax rate and customer PO, on the
  * same job. The notes stay behind, since a quote's are about the offer.
- * Billing it means the customer said yes, so a draft or sent quote is marked
+ * Billing it means the customer said yes, so any quote not declined is marked
  * accepted. One live invoice per quote: asking again opens the one there is,
  * and only voiding or archiving it makes room for another. One made from a
  * packing slip may bill a part, with no prices yet, so it is not passed off as
