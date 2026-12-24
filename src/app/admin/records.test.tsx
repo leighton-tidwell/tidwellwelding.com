@@ -499,7 +499,9 @@ describe("the money on a job", () => {
     expect(money).toHaveTextContent("Left to bill$7,800.00");
   });
 
-  test("is not there for someone who may not see money, or before there is any", () => {
+  test("is there once there is any, for someone who may see money", () => {
+    expect(open([quote("accepted", 800_00)], [])).not.toBeNull();
+    cleanup();
     expect(open(null, null)).toBeNull();
     cleanup();
     expect(open([], [])).toBeNull();

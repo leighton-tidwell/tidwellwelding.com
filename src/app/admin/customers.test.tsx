@@ -228,7 +228,10 @@ describe("what a customer owes", () => {
     expect(within(figure("Overdue")).queryByRole("link")).toBeNull();
   });
 
-  test("someone who may not see money sees none of it", () => {
+  test("only someone who may see money sees it", () => {
+    open([], 0);
+    expect(figure("Owes")).toHaveTextContent("$0.00");
+    cleanup();
     open(null, null);
     expect(screen.queryByText("Owes", { selector: "dt" })).toBeNull();
   });
