@@ -5,6 +5,7 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
+import { proposalValidator } from "./lib/proposals";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { RESOURCE_TOPICS } from "./lib/resources";
 
@@ -397,13 +398,16 @@ export default defineSchema({
   // client-supplied total is never trusted.
   shopQuotes: defineTable({
     ...archiveFields,
-    // TSWS-Q-MMDDYY, then -2 for the second that day.
+    // TSWS-Q-MMDDYY, or TSWS-P-MMDDYY for a proposal, then -2 for the second
+    // that day.
     number: v.string(),
     // "expired" is stored only on a quote with no validUntil. With one, it is
     // read off the date.
     status: quoteStatusValidator,
     customerId: v.id("customers"),
     jobId: v.id("jobs"),
+    /** Set on a proposal: a quote for a big job, paid in milestones. */
+    proposal: v.optional(proposalValidator),
     /** The website request this answers, when there was one. */
     requestId: v.optional(v.id("quoteRequests")),
     /** The customer's purchase order number, if they gave one. */

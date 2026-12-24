@@ -14,6 +14,8 @@ export async function insertShopQuote(
     jobId: Id<"jobs">;
     requestId?: Id<"quoteRequests">;
     lineItems?: Doc<"shopQuotes">["lineItems"];
+    /** Makes it a proposal. */
+    proposal?: Doc<"shopQuotes">["proposal"];
   },
 ): Promise<Id<"shopQuotes">> {
   // Lines made from an estimate and the shop's rate were typed by nobody.
@@ -22,10 +24,15 @@ export async function insertShopQuote(
   const id = await ctx.db.insert("shopQuotes", {
     lineItems: [],
     ...fields,
-    number: await nextNumber(ctx, "shopQuotes", now),
+    number: await nextNumber(
+      ctx,
+      fields.proposal ? "proposals" : "shopQuotes",
+      now,
+    ),
     status: "draft",
     issuedAt: now,
-    validUntil: defaultValidUntil(now),
+    // A big job is talked over for longer than a week.
+    validUntil: fields.proposal ? undefined : defaultValidUntil(now),
     discountCents: 0,
     taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
     createdAt: now,

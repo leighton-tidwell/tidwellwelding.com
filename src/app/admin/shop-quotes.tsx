@@ -9,7 +9,7 @@ import {
   canMarkExpired,
   type QuoteStatus,
   quoteStanding,
-  VALID_UNTIL_MESSAGE,
+  validUntilMessage,
 } from "../../../convex/lib/documentStatus";
 import DocumentEditor from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
@@ -257,7 +257,7 @@ export function QuoteEditor({
           dayProblem(day, {
             notBefore: {
               day: dayOf(quote.issuedAt),
-              message: VALID_UNTIL_MESSAGE,
+              message: validUntilMessage("quote"),
             },
           }),
       }}

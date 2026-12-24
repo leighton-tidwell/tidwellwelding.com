@@ -65,5 +65,5 @@ export function defaultValidUntil(issuedAt: number): number {
 }
 
 /** Said by the box and by the server, so the two cannot drift apart. */
-export const VALID_UNTIL_MESSAGE =
-  "A quote cannot expire before its quote date. Pick that day or a later one.";
+export const validUntilMessage = (noun: "quote" | "proposal") =>
+  `A ${noun} cannot expire before its ${noun} date. Pick that day or a later one.`;
