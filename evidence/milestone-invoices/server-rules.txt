@@ -31,6 +31,19 @@ change the proposal's price
 change the proposal's milestones
   REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
   stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+change one box of the proposal's terms
+  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+write own terms on it
+  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+turn own terms off
+  REFUSED: Not saved. A milestone has been billed, so the price, milestones and terms are locked. Void or archive its invoices to change them.
+  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+change the shop's default terms in Settings, which is allowed
+  ok
+  stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
+  the billed proposal's terms are as they were: true
 change the proposal's notes, which is allowed
   ok
   stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
@@ -38,7 +51,7 @@ mark the proposal declined
   REFUSED: Status not changed. A milestone has been billed. Void or archive its invoices before changing the status.
   stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
 archive the proposal
-  REFUSED: Invoice TSWS-122326-30 bills this proposal. Void or archive the invoice first.
+  REFUSED: Invoice TSWS-122326-25 bills this proposal. Void or archive the invoice first.
   stored status=accepted total=1082.51 billed=360.80 paid=0.00 left=721.71 live=a:draft b:- c:-
 bill the second milestone
   ok
@@ -55,7 +68,7 @@ bill the deposit again
   ok
   stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
 un-void the first invoice
-  REFUSED: Invoice TSWS-122326-33 already bills the same milestone. Void or archive it first.
+  REFUSED: Invoice TSWS-122326-28 already bills the same milestone. Void or archive it first.
   stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
 archive the second deposit invoice
   ok
@@ -64,7 +77,7 @@ un-void the first invoice now that the milestone is free
   ok
   stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
 restore the second deposit invoice
-  REFUSED: Invoice TSWS-122326-30 already bills the same milestone. Void or archive it first.
+  REFUSED: Invoice TSWS-122326-25 already bills the same milestone. Void or archive it first.
   stored status=accepted total=1082.51 billed=1082.51 paid=0.00 left=0.00 live=a:draft b:draft c:draft
 every invoice void: change the price
   ok
