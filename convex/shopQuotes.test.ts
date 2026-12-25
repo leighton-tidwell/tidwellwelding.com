@@ -294,6 +294,85 @@ describe("a shop quote", () => {
     expect(await jobStatus(t, jobId)).toBe("won");
   });
 
+  test.each(["quote", "proposal"] as const)(
+    "a %s is accepted only at the total the page showed",
+    async (noun) => {
+      const t = setup();
+      const { token } = await person(t, "owner");
+      const { id: quoteId, jobId } = await quoted(t, token);
+      let id = quoteId;
+      if (noun === "proposal") {
+        id = await t.mutation(api.shopQuotes.createProposal, { token, jobId });
+        await t.mutation(api.shopQuotes.update, {
+          token,
+          id,
+          lineItems: LINES,
+          proposalWas: { splitBy: "percent", milestones: [] },
+          proposal: {
+            splitBy: "percent",
+            milestones: [
+              {
+                id: "a",
+                name: "All of it",
+                share: 10_000,
+                due: "On delivery",
+                daysToPay: 7,
+              },
+            ],
+          },
+        });
+      }
+      const set = (status: QuoteStatus, totalCents?: number, reason?: string) =>
+        t.mutation(api.shopQuotes.setStatus, {
+          token,
+          id,
+          status,
+          totalCents,
+          reason,
+        });
+      const state = async () => ({
+        quote: await t.run((ctx) => ctx.db.get(id)),
+        history: await t.run((ctx) => ctx.db.query("auditLog").collect()),
+        job: await jobStatus(t, jobId),
+      });
+      const total = async () =>
+        (await get(t, token, id))?.totals.totalCents ?? 0;
+
+      const shown = await total();
+      // Somebody else changes the price after the page was drawn.
+      await t.mutation(api.shopQuotes.update, {
+        token,
+        id,
+        lineItems: LINES.map((line) => ({ ...line, rateCents: 50000 })),
+        discountCents: 0,
+        taxRateBasisPoints: 0,
+      });
+      // Only the customer's yes is to a price.
+      await set("sent", shown);
+
+      const before = await state();
+      expect(before).toMatchObject({
+        quote: { status: "sent" },
+        job: "quoted",
+      });
+      await expect(set("accepted", shown)).rejects.toThrow(
+        "Status not changed. The saved total is $1,000.00, not the one your page showed.",
+      );
+      expect(await state()).toEqual(before);
+
+      await set("accepted", await total());
+      expect(await state()).toMatchObject({
+        quote: { status: "accepted" },
+        job: "won",
+      });
+
+      // A tab from before the total was sent.
+      await set("sent", undefined, "Picked the wrong one");
+      await set("accepted");
+      expect((await state()).quote?.status).toBe("accepted");
+    },
+  );
+
   test("only the money roles can read or write one", async () => {
     const t = setup();
     const owner = await person(t, "owner");

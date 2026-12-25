@@ -2796,3 +2796,42 @@ test("a quote saves what is typed before a status, but not a date that gets in i
     "setStatus",
   ]);
 });
+
+test("a quote's new total is saved before the status, and Accepted is only for that total", async () => {
+  render(quote({ status: "sent", lineItems: [LINE] }));
+  type(screen.getByLabelText(/^(Rate|Price)/), "15");
+  await pickStatus("accepted");
+  expect(h.sent).toMatchObject([
+    ["shopQuotes:update", { lineItems: [{ rateCents: 1500 }] }],
+    ["shopQuotes:setStatus", { status: "accepted", totalCents: 1500 }],
+  ]);
+});
+
+test.each(["declined", "expired"])(
+  "Accepted refused behind the question on a %s quote says what works, and that works",
+  async (status) => {
+    const { rerender } = render(quote({ status, lineItems: [LINE] }));
+    render(<Questions />);
+    await pickStatus("accepted");
+    // Somebody else changes the price while the reason is typed.
+    rerender(quote({ status, lineItems: [{ ...LINE, rateCents: 2000 }] }));
+    h.answer = async () => {
+      throw new ConvexError(
+        "Status not changed. The saved total is $20.00, not the one your page showed. Save any changes of your own, check the total, then press Update status again.",
+      );
+    };
+    await sendReason("Set to Accepted", "They said yes after all");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Status not changed. The saved total is $20.00, not the one your page showed. Press Cancel, save any changes of your own, check the total, then set the status to Accepted again.",
+    );
+
+    h.answer = async () => {};
+    h.sent = [];
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await pickStatus("accepted");
+    await sendReason("Set to Accepted", "They said yes after all");
+    expect(h.sent).toMatchObject([
+      ["shopQuotes:setStatus", { status: "accepted", totalCents: 2000 }],
+    ]);
+  },
+);
