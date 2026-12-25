@@ -132,7 +132,7 @@ The structure:
   be sent, going to Draft, Declined or Expired; and a void invoice with typing
   kept out of sight. Void always saves first. Paid on an invoice, and Accepted on
   a quote or proposal, are refused when the saved total is not the one on the
-  page.
+  page. "Make invoice" also sets a quote to Accepted, and does not check this.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
