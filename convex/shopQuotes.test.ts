@@ -1,3 +1,4 @@
+import type { FunctionArgs } from "convex/server";
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -370,6 +371,92 @@ describe("a shop quote", () => {
       await set("sent", undefined, "Picked the wrong one");
       await set("accepted");
       expect((await state()).quote?.status).toBe("accepted");
+    },
+  );
+
+  test.each(["quote", "proposal"] as const)(
+    "a %s somebody else has just accepted takes no new price or terms unseen",
+    async (noun) => {
+      const t = setup();
+      const { token } = await person(t, "owner");
+      const { id: quoteId, jobId } = await quoted(t, token);
+      const schedule = (due: string) => ({
+        splitBy: "percent" as const,
+        milestones: [
+          { id: "a", name: "All of it", share: 10_000, due, daysToPay: 7 },
+        ],
+      });
+      let id = quoteId;
+      type Boxes = Omit<
+        FunctionArgs<typeof api.shopQuotes.update>,
+        "token" | "id"
+      >;
+      const save = (boxes: Boxes) =>
+        t.mutation(api.shopQuotes.update, { token, id, ...boxes });
+      const set = (status: QuoteStatus, reason?: string) =>
+        t.mutation(api.shopQuotes.setStatus, { token, id, status, reason });
+      if (noun === "proposal") {
+        id = await t.mutation(api.shopQuotes.createProposal, { token, jobId });
+        await save({
+          lineItems: LINES,
+          proposalWas: { splitBy: "percent", milestones: [] },
+          proposal: schedule("On delivery"),
+        });
+      }
+      const state = async () => ({
+        quote: await t.run((ctx) => ctx.db.get(id)),
+        history: await t.run((ctx) => ctx.db.query("auditLog").collect()),
+      });
+      const priced = (rateCents: number) => ({
+        lineItems: LINES.map((line) => ({ ...line, rateCents })),
+      });
+      const agreed: Boxes[] = [
+        priced(50_000),
+        { discountCents: 100 },
+        { taxRateBasisPoints: 800 },
+        // What came with it is not saved either.
+        { ...priced(50_000), notes: "Steel went up" },
+      ];
+      if (noun === "proposal") {
+        agreed.push(
+          {
+            proposal: schedule("On pickup"),
+            proposalWas: schedule("On delivery"),
+          },
+          { terms: { exclusions: "Paint" }, termsWere: { exclusions: "" } },
+        );
+      }
+
+      await set("sent");
+      // Nothing is agreed yet.
+      await save({ ...priced(47_500), was: "draft" });
+      await set("accepted");
+
+      const before = await state();
+      for (const boxes of agreed) {
+        await expect(save({ ...boxes, was: "sent" })).rejects.toThrow(
+          `Not saved. Someone else has just set this ${noun} to Accepted, so your changes would replace what the customer agreed to. If you still want to make them, save again.`,
+        );
+        expect(await state()).toEqual(before);
+      }
+
+      // The customer's yes was not to these.
+      const open = {
+        customerPo: "PO 9000",
+        notes: "Call before delivery",
+        issuedAt: (before.quote?.issuedAt ?? 0) - DAY,
+        validUntil: (before.quote?.issuedAt ?? 0) + DAY,
+      };
+      await save({ ...open, was: "sent" });
+      expect((await state()).quote).toMatchObject(open);
+
+      // A page that shows Accepted, and a tab from before pages said.
+      await save({ ...priced(50_000), was: "accepted" });
+      await save(priced(52_500));
+      expect((await state()).quote).toMatchObject({
+        status: "accepted",
+        ...priced(52_500),
+      });
     },
   );
 

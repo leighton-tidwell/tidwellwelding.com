@@ -7,8 +7,13 @@ import {
   splitMilestones,
 } from "../proposalMath";
 import { assertNotArchived, liveInvoicesOf } from "./archive";
-import { isBilled } from "./documentStatus";
+import {
+  acceptedMeanwhile,
+  isBilled,
+  type QuoteStatus,
+} from "./documentStatus";
 import { totalsFor } from "./financials";
+import { quoteNoun } from "./proposals";
 
 /** Billing a proposal one milestone at a time. The arithmetic is in
  * proposalMath.ts. */
@@ -90,9 +95,10 @@ export async function assertMilestoneStillFits(
   }
 }
 
-/** What can still be saved on a proposal once a milestone has an invoice. The rest
- * is what the customer is paying for, so anything added later is locked too. */
-const OPEN_ONCE_BILLED: ReadonlySet<string> = new Set([
+/** What can still be saved once a milestone has an invoice, or on a page that has
+ * not shown the customer's yes. The rest is what they agreed to and pay for, so
+ * anything added later is locked too. */
+const OPEN_ONCE_AGREED: ReadonlySet<string> = new Set([
   "customerPo",
   "issuedAt",
   "validUntil",
@@ -101,21 +107,26 @@ const OPEN_ONCE_BILLED: ReadonlySet<string> = new Set([
   "was",
 ]);
 
-/** Refuse a change to the price, milestones or terms of a proposal while an
- * invoice bills one of its milestones. A draft invoice counts. */
+/** Refuse a change to the price, milestones or terms while an invoice bills one of
+ * the milestones, or when the quote was accepted after the page last showed it as
+ * something else. A draft invoice counts. Whoever has seen it Accepted can still
+ * change them, and tabs from before `was` don't send it. */
 export async function assertPriceOpen(
   ctx: Pick<QueryCtx, "db">,
   quote: Doc<"shopQuotes">,
-  sent: Record<string, unknown>,
+  sent: { was?: QuoteStatus },
 ): Promise<void> {
-  if (!quote.proposal) return;
-  const locked = Object.entries(sent).some(
-    ([key, value]) => value !== undefined && !OPEN_ONCE_BILLED.has(key),
+  const agreed = Object.entries(sent).some(
+    ([key, value]) => value !== undefined && !OPEN_ONCE_AGREED.has(key),
   );
-  if (locked && (await liveInvoicesOf(ctx, quote._id)).length > 0) {
+  if (!agreed) return;
+  if (quote.proposal && (await liveInvoicesOf(ctx, quote._id)).length > 0) {
     throw new ConvexError(
       "Not saved. A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them.",
     );
+  }
+  if (quote.status === "accepted" && (sent.was ?? "accepted") !== "accepted") {
+    throw new ConvexError(`Not saved. ${acceptedMeanwhile(quoteNoun(quote))}`);
   }
 }
 
