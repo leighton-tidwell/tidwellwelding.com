@@ -8,7 +8,7 @@ import { requireReason } from "./reason";
 
 /**
  * Required onboarding: the rules for how one person's task ends. Only an open
- * one can, once. No public function uses this yet.
+ * one can, once.
  */
 
 export const taskKindValidator = v.union(
