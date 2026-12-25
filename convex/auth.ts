@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
+  internalQuery,
   type MutationCtx,
   mutation,
   type QueryCtx,
@@ -135,6 +136,21 @@ export async function findSession(
     .withIndex("by_token", (q) => q.eq("token", token))
     .unique();
 }
+
+/** How many sign-ins are stored without a hash, counting no further than 100. A
+ * number only, because the production deploy reads it in a public log. */
+export const sessionsWithoutHash = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("adminSessions")
+      // A missing hash sorts before every string.
+      .withIndex("by_tokenHash", (q) => q.lt("tokenHash", ""))
+      .take(100);
+    return rows.length;
+  },
+});
 
 export async function revokeSessions(
   ctx: MutationCtx,
