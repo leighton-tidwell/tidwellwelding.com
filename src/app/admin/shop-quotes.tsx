@@ -16,6 +16,7 @@ import {
   quoteStanding,
   validUntilMessage,
 } from "../../../convex/lib/documentStatus";
+import { type PricedFields, totalsFor } from "../../../convex/lib/financials";
 import { type Terms, termsOf } from "../../../convex/lib/proposalTerms";
 import {
   DEFAULT_DAYS_TO_PAY,
@@ -255,6 +256,9 @@ export function QuoteEditor({
   if (quote === null) return <RecordGone noun={noun} back={back(list)} />;
 
   const { request, invoice } = quote;
+  // The price on the page when "Make invoice" is pressed. What is typed is saved
+  // first, and `quote` is still the one from before that.
+  let shown: PricedFields = quote;
   const form: ComponentProps<typeof DocumentEditor> = {
     token,
     doc: quote,
@@ -323,6 +327,7 @@ export function QuoteEditor({
         were: { ...were, validUntil: dateWas },
         was: quote.status,
       });
+      if (patch.lineItems) shown = { ...quote, lineItems: patch.lineItems };
       // A date that has passed leaves it reading as expired.
       return quote.status === "expired" &&
         date &&
@@ -396,7 +401,13 @@ export function QuoteEditor({
               label: "Make invoice",
               icon: "receipt",
               run: async () =>
-                onOpenInvoice(await makeInvoice({ token, quoteId: id })),
+                onOpenInvoice(
+                  await makeInvoice({
+                    token,
+                    quoteId: id,
+                    totalCents: totalsFor(shown).totalCents,
+                  }),
+                ),
             },
       ]}
       aside={
