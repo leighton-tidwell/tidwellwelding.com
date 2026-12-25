@@ -1,0 +1,93 @@
+manager reads the shop defaults
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+manager saves days to pay 30
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+hr reads the shop defaults
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+hr saves days to pay 30
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+employee reads the shop defaults
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+employee saves days to pay 30
+  REFUSED: You do not have access to that.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+owner saves days to pay 400
+  REFUSED: Uncaught Error: Days to pay must be a whole number from 0 to 365
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+owner saves blank own terms
+  REFUSED: Not saved. Write your own terms, or turn off “Write my own terms”.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+owner saves a box of 1,001 characters
+  REFUSED: Not saved. That box can have up to 1,000 characters.
+  stored shop days=10 suspend="If a payment is late, work may stop until it is paid." own=none
+owner changes Late payment for new proposals
+  ok
+  stored shop days=10 suspend="Work stops after 10 days." own=none
+the proposal made before keeps its own copy
+  ok
+  stored proposal status=draft suspend="If a payment is late, work may stop until it is paid." own=none
+a second tab saves over the words it never saw
+  REFUSED: Not saved. Someone else has just changed a box that you changed too. The note below says what they changed. Check it, then save again.
+  stored shop days=10 suspend="Work stops after 10 days." own=none
+proposal: change Late payment
+  ok
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+proposal: save from a tab that shows the old words
+  REFUSED: Not saved. Someone else has just changed a box that you changed too. The note below says what they changed. Check it, then save again.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+proposal: a box of 1,001 characters
+  REFUSED: Not saved. That box can have up to 1,000 characters.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+proposal: own terms of 6,001 characters
+  REFUSED: Not saved. That box can have up to 6,000 characters.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+draft: turn on own terms and leave them blank
+  ok
+  stored proposal status=draft suspend="Work stops after 5 days." own=""
+send it, finished but for blank own terms
+  REFUSED: Status not changed. Write your own terms, or turn off “Write my own terms”.
+  stored proposal status=draft suspend="Work stops after 5 days." own=""
+turn own terms off
+  ok
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+print it
+  ok: %PDF- file
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+employee prints it
+  REFUSED: You do not have access to that.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+send it
+  ok
+  stored proposal status=sent suspend="Work stops after 5 days." own=none
+take it back to draft with no reason
+  REFUSED: Reload this page. This change now needs a reason.
+  stored proposal status=sent suspend="Work stops after 5 days." own=none
+take it back to draft with a reason
+  ok
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+give a plain quote terms
+  REFUSED: Uncaught Error: Only a proposal has terms
+  stored quote status=draft proposal=none
+owner changes the shop defaults without saying what they were typed over
+  REFUSED: Not saved. Reload this page, then change the terms again.
+  stored shop days=10 suspend="Work stops after 10 days." own=none
+proposal: change Late payment without saying what it was typed over
+  REFUSED: Not saved. Reload this page, then change the terms again.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+proposal: a milestone name with an emoji
+  REFUSED: Not saved. In milestone 1, “Name” has a character the PDF can't print. Type it again.
+  stored proposal milestone 1 name="Deposit" due="On acceptance"
+proposal: a milestone due text of two lines
+  REFUSED: Not saved. In milestone 1, “When it is due” has a character the PDF can't print. Type it again.
+  stored proposal milestone 1 name="Deposit" due="On acceptance"
+manager granted financials.write but not financials.read: change the proposal
+  REFUSED: You do not have access to that.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+the same manager sends the proposal
+  REFUSED: You do not have access to that.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none

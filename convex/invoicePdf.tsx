@@ -1,6 +1,7 @@
 "use node";
 
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import type { Infer } from "convex/values";
 import { LEGAL_NAME } from "../src/lib/business";
 import { formatPhone } from "./emailTemplates";
 import {
@@ -10,6 +11,8 @@ import {
   type InvoiceLine,
   lineAmountCents,
 } from "./invoiceMath";
+import type { proposalValidator } from "./lib/proposals";
+import { termsOf } from "./lib/proposalTerms";
 import { INVOICE_NOTES } from "./noteLines";
 import {
   base,
@@ -25,6 +28,7 @@ import {
   renderWithFiller,
   SHADE,
 } from "./pdfLayout";
+import { ProposalPages, printedTerms } from "./proposalPages";
 
 /**
  * Invoice PDF rendering.
@@ -40,11 +44,13 @@ export type { InvoiceLine };
 
 export type InvoicePdfInput = {
   /** Heading, number label and the name of the date under them. */
-  kind: "quote" | "invoice";
+  kind: "quote" | "proposal" | "invoice";
+  /** Set on a proposal: its payment schedule and terms, on pages of their own. */
+  proposal?: Infer<typeof proposalValidator>;
   number: string;
   issuedAt: number;
   dueAt?: number;
-  /** Printed on a quote only, in place of the due date. N/A without one. */
+  /** Printed on a quote or proposal, in place of the due date. N/A without one. */
   validUntil?: number;
   customerPo?: string;
   job?: { number: string; title: string };
@@ -82,6 +88,8 @@ const styles = StyleSheet.create({
   cRate: cell(96),
   cTax: cell(76),
   cAmount: cell(96, true),
+
+  nextPage: { fontSize: 8.5, marginBottom: 6 },
 
   // Foot: notes beside totals ----------------------------------------------
   foot: { flexDirection: "row", marginTop: 12, gap: 12 },
@@ -142,16 +150,17 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   });
 
   const { customer } = input;
-  const isQuote = input.kind === "quote";
-  const title = isQuote ? "QUOTE" : "INVOICE";
-  // Nothing is owed on a quote: it says how long the price holds in place of
-  // the due date, and ends on a total with no payments or balance.
-  const dateLabel = isQuote ? "VALID UNTIL" : "DUE DATE";
-  const dateValue = isQuote ? input.validUntil : input.dueAt;
+  const isInvoice = input.kind === "invoice";
+  const title = input.kind.toUpperCase();
+  const heading = input.voided ? `VOID ${title}` : title;
+  // Nothing is owed on a quote or proposal: it says how long the price holds in
+  // place of the due date, and ends on a total with no payments or balance.
+  const dateLabel = isInvoice ? "DUE DATE" : "VALID UNTIL";
+  const dateValue = isInvoice ? input.dueAt : input.validUntil;
   const emailLines = emailLinesFor(customer.email);
 
   const leftFields: Array<[string, MetaValue]> = [
-    [isQuote ? "QUOTE FOR" : "BILL TO", customer.name],
+    [isInvoice ? "BILL TO" : `${title} FOR`, customer.name],
     // Blank rather than echoing the company: this row names a person, and
     // repeating the business name reads as a data-entry mistake.
     ...(customer.individual
@@ -169,11 +178,12 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
       : ([["CUSTOMER PO #", input.customerPo ?? ""]] as Array<
           [string, string]
         >)),
-    // Blank when unset, like the other cells. On a quote that would read as
-    // forgotten, and the customer has to know that the price has no last day.
+    // Blank when unset, like the other cells. On a quote or proposal that
+    // would read as forgotten, and the customer has to know that the price has
+    // no last day.
     [
       dateLabel,
-      dateValue !== undefined ? formatDate(dateValue) : isQuote ? "N/A" : "",
+      dateValue !== undefined ? formatDate(dateValue) : isInvoice ? "" : "N/A",
     ],
   ];
 
@@ -188,17 +198,14 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ["TAX RATE", formatPercent(input.taxRateBasisPoints)],
     ["SALES TAX", formatMoney(totals.taxCents)],
   ];
-  if (!isQuote) totalRows.push(["PAYMENTS", signed(totals.paymentsCents)]);
+  if (isInvoice) totalRows.push(["PAYMENTS", signed(totals.paymentsCents)]);
 
   const fillerCount = input.fillerRows ?? 0;
 
   return (
-    <Document>
+    <Document title={`${heading} ${input.number}`} language="en-US">
       <Page size="LETTER" style={base.page}>
-        <Letterhead
-          title={input.voided ? `VOID ${title}` : title}
-          logoPngBytes={input.logoPngBytes}
-        />
+        <Letterhead title={heading} logoPngBytes={input.logoPngBytes} />
 
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}
@@ -322,8 +329,8 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
             ))}
             <View style={styles.balanceRow}>
               <Text style={styles.balanceLabel}>
-                {isQuote
-                  ? "QUOTE TOTAL"
+                {!isInvoice
+                  ? `${title} TOTAL`
                   : input.voided
                     ? "NOTHING DUE"
                     : totals.balanceCents < 0
@@ -332,7 +339,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
               </Text>
               <Text style={styles.balanceValue}>
                 {formatMoney(
-                  isQuote
+                  !isInvoice
                     ? totals.totalCents
                     : input.voided
                       ? 0
@@ -344,14 +351,29 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
         </View>
 
         <View style={base.footer}>
+          {input.proposal && (
+            <Text style={styles.nextPage}>
+              {printedTerms(termsOf(input.proposal)).length > 0
+                ? "Payment schedule and terms are on the next page."
+                : "The payment schedule is on the next page."}
+            </Text>
+          )}
           <Text style={base.thanks}>Thank you for your business.</Text>
           <Text style={base.smallPrint}>
-            {isQuote || input.voided
+            {!isInvoice || input.voided
               ? TERMS
               : `Make checks payable to ${LEGAL_NAME}. ${TERMS}`}
           </Text>
         </View>
       </Page>
+      {input.proposal && (
+        <ProposalPages
+          proposal={input.proposal}
+          number={input.number}
+          job={input.job}
+          totalCents={totals.totalCents}
+        />
+      )}
     </Document>
   );
 }

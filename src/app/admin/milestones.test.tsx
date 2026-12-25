@@ -112,12 +112,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a proposal has its milestones, and no PDF or invoice to make yet", () => {
+test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
   expect(names()).toEqual(["Deposit", "Finish"]);
   expect(row(1).getByText("$500.00")).toBeInTheDocument();
   expect(card().getByText("Adds up to 100%.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /PDF/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Download PDF" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /invoice/i })).toBeNull();
   expect(screen.getByRole("link", { name: /All proposals/ })).toHaveAttribute(
     "href",
@@ -218,6 +220,21 @@ test("the split does not change while that would lose a share", () => {
   // The price is $1,000.00 so far.
   type(row(1).getByLabelText("Share ($)"), "5000");
   expect(split()).toBeDisabled();
+});
+
+test("a split that waits for a price says so", () => {
+  open(HALVES, { lineItems: [] });
+  expect(
+    card().getByLabelText("Split the price by"),
+  ).toHaveAccessibleDescription("To change this, add a price first.");
+});
+
+test("characters the PDF can't print are not taken", () => {
+  open(HALVES);
+  for (const label of ["Name", "When it is due"]) {
+    type(row(1).getByLabelText(label), "Weld 🔥 only");
+    expect(row(1).getByLabelText(label)).toHaveValue("Weld  only");
+  }
 });
 
 test("a share or day that can't be used is not saved, and its box takes the focus", () => {

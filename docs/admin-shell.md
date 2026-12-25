@@ -90,9 +90,9 @@ The structure:
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
   print and links to the customer's page to change them. Each adds only what is
   its own: a quote has a "Valid until" box and "Make invoice"; an invoice has a
-  due date and "Make packing slip"; a proposal has "Valid until" and milestones,
-  and no "Make invoice" or PDF yet. On a quote or invoice the hint under the
-  date box says what prints. The totals follow what is typed. A
+  due date and "Make packing slip"; a proposal has "Valid until", milestones
+  and terms,
+  and no "Make invoice" yet. The hint under the date box says what prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
@@ -152,7 +152,7 @@ The structure:
   a photo was taken. A captions file has to start with `WEBVTT`; only the
   browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer and contact forms, a status picked but not updated, the time
+  customer, contact and settings forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
   for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
@@ -297,12 +297,13 @@ The structure:
   was when removed. The empty line of a document with no lines is only on the
   screen. It is stored only once it has a description, or on a packing slip a
   part number or a description.
-- **Milestones** (`milestones.tsx`). A proposal's part of the form, given to the
-  editor as `extra`, so it is saved, checked and dropped with the lines. Each
+- **Milestones** (`milestones.tsx`). A part of a proposal's form, given to the
+  editor in `extras`, so it is saved, checked and dropped with the lines. Each
   milestone has a name, a share of the total with tax, when it is due in the
   shop's own words, and days to pay. The price is split by percent or in dollars,
   and switching works the shares out again. Under them the page says whether they
-  come to the price, and what to add or take off. A draft saves without that; Sent and
+  come to the price: in dollars what to add or take off, and by percent what
+  they add up to. A draft saves without that; Sent and
   Accepted save what is typed first, and are refused until it is right. The one
   exception is an Expired proposal with a new date: that date sets it to Sent by
   itself, so nothing is saved first. Move
@@ -310,7 +311,23 @@ The structure:
   as a line. Unlike lines, milestones are compared as a whole, because half of
   each would not add up: when two people change them, the form says so, and
   saving puts this person's milestones in place of the other's. As with lines, a
-  save sent before its page could show the change is refused.
+  save sent before its page could show the change is refused. Characters the PDF
+  can't print are not taken.
+- **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
+  swaps the six boxes for one, and the boxes keep their text for when it is
+  turned off. A box is two lines tall and grows as it is written. Characters the
+  PDF can't print are not taken, nor is text past the limit, and the form says
+  so. Setting a proposal to Sent or Accepted with its own terms blank moves the
+  focus to that box. Each box is its own change: when two
+  people change the same box, the form says so, and saving puts this person's
+  text in place of the other's. As with lines, a save sent before its page could
+  show the change is refused. A change that does not say what it was typed
+  over is refused.
+- **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
+  and days to pay that new proposals start with, in the same boxes. Changed
+  terms leave a proposal that exists already as it is. Changed days to pay fill
+  in milestones added from now on, on any proposal; milestones already there
+  keep theirs.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

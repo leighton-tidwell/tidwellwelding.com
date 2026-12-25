@@ -1411,6 +1411,55 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 
+  test("a new proposal starts with the shop's terms, and prints its own copy", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeFocused();
+    const late = page.getByLabel("Late payment");
+    const first = `Work stops when a bill is late ${uniqueName("A")}.`;
+    await late.fill(first, { timeout: 15_000 });
+    await page.getByLabel("Days to pay").fill("21");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+
+    await page.getByRole("link", { name: "Jobs" }).click();
+    await startCompanyJob(page, uniqueName("Harbor"), "Mooring frame");
+    await page.getByRole("button", { name: "New proposal" }).click();
+    await expect(late).toHaveValue(first, { timeout: 15_000 });
+    const proposal = page.url();
+    await priceLineOne(page);
+    await page.getByRole("button", { name: "Add milestone" }).click();
+    await expect(page.getByLabel("Days to pay")).toHaveValue("21");
+    await page.getByLabel("Name", { exact: true }).fill("All of it");
+    await page.getByLabel("Share (%)").fill("100");
+    await page.getByLabel("When it is due").fill("When it is done");
+    await saveChanges(page);
+
+    // The defaults change, and this proposal does not.
+    await page.getByRole("link", { name: "Settings" }).click();
+    await late.fill("Something else.", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+    await page.goto(proposal);
+    await expect(late).toHaveValue(first, { timeout: 20_000 });
+    const boxes = await downloadedText(page, /^TSWS-P-\d{6}(-\d+)?\.pdf$/);
+    expect(boxes).toMatch(/PROPOSAL #/);
+    expect(boxes).toMatch(/PAYMENT SCHEDULE[\s\S]*All of it[\s\S]*\$974\.25/);
+    expect(boxes).toContain("Late payment");
+
+    // Own terms take the place of the boxes, never of the payment schedule.
+    await page.getByText("Write my own terms", { exact: true }).click();
+    await page.getByLabel("Your terms").fill("We shake hands on it.");
+    const own = await downloadedText(page, /^TSWS-P-/);
+    expect(own).toMatch(/PAYMENT SCHEDULE[\s\S]*All of it[\s\S]*\$974\.25/);
+    expect(own).toContain("We shake hands on it.");
+    expect(own).not.toContain("Late payment");
+  });
+
   test("a proposal is sent once its milestones add up, and wins the job", async ({
     page,
   }) => {
@@ -1856,6 +1905,23 @@ test.describe("on a phone", () => {
       expect(box?.height, name).toBeGreaterThanOrEqual(44);
       expect(box?.width, name).toBeGreaterThanOrEqual(44);
     }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("the terms in Settings fit the narrowest phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(page);
+    await openSection(page, "Settings");
+    const own = page.locator("label", { hasText: "Write my own terms" });
+    await expect(own).toBeVisible({ timeout: 15_000 });
+    expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

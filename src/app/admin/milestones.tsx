@@ -4,8 +4,8 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
+import { printableNote } from "../../../convex/noteLines";
 import {
-  DEFAULT_DAYS_TO_PAY,
   formatPercent,
   MILESTONE_MAX,
   maxShare,
@@ -123,7 +123,12 @@ const CLASH =
 
 /** The milestones of a proposal, as the part of its form that a quote does not
  * have. `closed` is while nothing can be changed: then it shows what is saved. */
-export function useMilestones(saved: Schedule, closed: boolean): EditorExtra {
+export function useMilestones(
+  saved: Schedule,
+  closed: boolean,
+  /** For the milestones that are added. */
+  defaultDaysToPay: number,
+): EditorExtra {
   const [typed, setTyped] = useState<Typed>();
   const savedForm = useMemo(() => toForm(saved), [saved]);
   const form = (closed ? undefined : typed?.form) ?? savedForm;
@@ -153,6 +158,8 @@ export function useMilestones(saved: Schedule, closed: boolean): EditorExtra {
     discard: () => setTyped(undefined),
     render: ({ totalCents, sending, reveal, markEdited }) => (
       <MilestonesCard
+        key="milestones"
+        defaultDaysToPay={defaultDaysToPay}
         form={form}
         savedForm={savedForm}
         totalCents={totalCents}
@@ -184,6 +191,7 @@ export function useMilestones(saved: Schedule, closed: boolean): EditorExtra {
 type Change<T> = (change: (now: T) => T) => void;
 
 function MilestonesCard({
+  defaultDaysToPay,
   form,
   savedForm,
   totalCents,
@@ -193,6 +201,7 @@ function MilestonesCard({
   onDiscard,
   onSettle,
 }: {
+  defaultDaysToPay: number;
   form: Form;
   savedForm: Form;
   totalCents: number;
@@ -241,7 +250,9 @@ function MilestonesCard({
       ? "To change this, fix the shares first."
       : (splitBy === "amount" || totalCents <= 0) &&
           schedule.milestones.some(({ share }) => share > totalCents)
-        ? "To change this, make the price more than each share first."
+        ? totalCents > 0
+          ? "To change this, make the price more than each share first."
+          : "To change this, add a price first."
         : undefined;
 
   return (
@@ -274,6 +285,7 @@ function MilestonesCard({
        * the split changes. */}
       <MilestoneRows
         key={splitBy}
+        defaultDaysToPay={defaultDaysToPay}
         splitBy={splitBy}
         rows={rows}
         saved={savedForm.rows}
@@ -303,7 +315,7 @@ function MilestonesCard({
         {clash ? <p className="admin-clash">{CLASH}</p> : null}
       </div>
       {clash ? (
-        <span>
+        <span className="admin-drop-mine">
           <Button
             variant="quiet"
             size="sm"
@@ -321,6 +333,7 @@ function MilestonesCard({
 }
 
 function MilestoneRows({
+  defaultDaysToPay,
   splitBy,
   rows,
   saved,
@@ -330,6 +343,7 @@ function MilestoneRows({
   onLeaveBox,
   onRemove,
 }: {
+  defaultDaysToPay: number;
   splitBy: SplitBy;
   rows: Row[];
   saved: Row[];
@@ -397,7 +411,9 @@ function MilestoneRows({
                 label="Name"
                 value={row.name}
                 maxLength={MILESTONE_MAX.name}
-                onChange={(name) => update(row.id, { name })}
+                onChange={(name) =>
+                  update(row.id, { name: printableNote(name) })
+                }
                 onBlur={onLeaveBox}
                 className="admin-milestone-name"
               />
@@ -406,7 +422,7 @@ function MilestoneRows({
                 value={row.due}
                 maxLength={MILESTONE_MAX.due}
                 placeholder="On acceptance"
-                onChange={(due) => update(row.id, { due })}
+                onChange={(due) => update(row.id, { due: printableNote(due) })}
                 onBlur={onLeaveBox}
                 className="admin-milestone-due"
               />
@@ -494,7 +510,7 @@ function MilestoneRows({
                     name: "",
                     share: "",
                     due: "",
-                    daysToPay: String(DEFAULT_DAYS_TO_PAY),
+                    daysToPay: String(defaultDaysToPay),
                   },
                 ]);
               });

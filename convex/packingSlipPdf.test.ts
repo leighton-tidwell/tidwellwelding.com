@@ -4,7 +4,12 @@ import {
   type PackingSlipPdfInput,
   renderPackingSlipPdf,
 } from "./packingSlipPdf";
-import { countPages, extractText, extractTextRuns } from "./pdfText";
+import {
+  countPages,
+  documentInfo,
+  extractText,
+  extractTextRuns,
+} from "./pdfText";
 
 const SLIP: PackingSlipPdfInput = {
   number: "PS-101326",
@@ -30,6 +35,14 @@ const SLIP: PackingSlipPdfInput = {
 };
 
 describe("the packing slip PDF", () => {
+  it("has a name and a language for a screen reader", async () => {
+    const bytes = await renderPackingSlipPdf(SLIP);
+    expect(await documentInfo(bytes)).toEqual({
+      title: "PACKING SLIP PS-101326",
+      language: "en-US",
+    });
+  });
+
   it("prints a full notes box one line to a rule", async () => {
     const notes = clipNote(
       "Corners ground flush, all pieces; stack flat, AVOID strapping over Type 304. ".repeat(

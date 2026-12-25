@@ -14,7 +14,7 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   proposals   draft with milestones that do not add up yet, sent and split by
-//               percent, accepted and split in dollars
+//               percent, accepted and split in dollars with its own terms
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
@@ -769,12 +769,20 @@ const milestone = (id, name, share, due, daysToPay = 7) => ({
   daysToPay,
 });
 
+// What new proposals start with. The other terms boxes keep the built-in words.
+export const PROPOSAL_DEFAULTS = {
+  terms: { exclusions: "Concrete, paint and permits, unless listed above." },
+  termsWere: { exclusions: "" },
+  daysToPay: 10,
+};
+
 // Jobs started by hand, at least one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
 // the job, one per state between them; `invoice: true` bills an accepted one,
 // and one with a `proposal` is a proposal, split into those milestones (shares
-// in basis points of the total with tax, or in cents).
+// in basis points of the total with tax, or in cents). `terms` are its own
+// terms, in place of the shop's.
 export const JOBS = [
   {
     customer: "brazos",
@@ -956,6 +964,9 @@ export const JOBS = [
             milestone("materials", "Materials", 500000, "Before we order"),
             milestone("done", "Gates hung", 700000, "When all four swing", 30),
           ],
+        },
+        terms: {
+          own: "The gates are built and hung during school holidays.\n\nThe school keeps the field clear while we work and gives us a key to the service road.\n\nWe fix any weld that fails in the first year at no charge.",
         },
       },
     ],

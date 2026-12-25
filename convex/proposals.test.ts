@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QuoteStatus } from "./lib/documentStatus";
 import type { Milestone, Schedule } from "./proposalMath";
@@ -148,9 +148,11 @@ describe("a proposal", () => {
       t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
     ).rejects.toThrow("Bill it one milestone at a time.");
     expect((await get()).status).toBe("draft");
-    await expect(
-      t.action(api.invoicePdfAction.generateQuote, { token, id }),
-    ).rejects.toThrow("Proposals can't be printed yet.");
+    const { input } = await t.query(internal.invoicePdfData.loadQuote, {
+      token,
+      id,
+    });
+    expect(input).toMatchObject({ kind: "proposal", proposal: HALVES });
   });
 
   test("only the money roles can read or write one", async () => {
@@ -176,6 +178,26 @@ describe("a proposal", () => {
       await t.query(api.customers.get, { token: hr, id: customerId }),
     ).toMatchObject({ quotes: null, proposals: null });
   });
+});
+
+test("a proposal's price is not told to someone who may not see money", async () => {
+  const { t, token: owner, id } = await proposed(DOLLARS);
+  const { id: userId, token } = await person(t, "manager");
+  for (const permission of ["financials.write", "jobs.read.all"] as const) {
+    await t.mutation(api.people.setOverride, {
+      token: owner,
+      userId,
+      permission,
+      effect: "grant",
+      reason: "Writes the quotes",
+    });
+  }
+  for (const attempt of [
+    () => t.mutation(api.shopQuotes.setStatus, { token, id, status: "sent" }),
+    () => t.mutation(api.shopQuotes.update, { token, id, lineItems: [] }),
+  ]) {
+    await expect(attempt()).rejects.toThrow("You do not have access");
+  }
 });
 
 describe("sending a proposal", () => {
@@ -321,6 +343,34 @@ describe("saving milestones", () => {
     expect((await get()).proposal?.milestones).toHaveLength(1);
   });
 
+  test("refuses a name or due text that the PDF can't print, and says which", async () => {
+    const { t, id, save, get } = await proposed(HALVES);
+    const [first, second] = HALVES.milestones;
+    if (!first || !second) throw new Error("no milestone");
+    const withSecond = (change: Partial<Milestone>): Schedule => ({
+      ...HALVES,
+      milestones: [first, { ...second, ...change }],
+    });
+    for (const text of ["Weld 🔥", "Spaw ł", "\u200Fback", "Two\nlines"]) {
+      await expect(
+        save({ proposal: withSecond({ name: text }) }),
+      ).rejects.toThrow("In milestone 2, “Name” has a character");
+      await expect(
+        save({ proposal: withSecond({ due: text }) }),
+      ).rejects.toThrow("In milestone 2, “When it is due” has a character");
+    }
+    expect((await get()).proposal).toMatchObject(HALVES);
+
+    // One saved before this was checked can be put right.
+    const old = withSecond({ name: "Weld 🔥" });
+    await t.run((ctx) => ctx.db.patch(id, { proposal: old }));
+    await expect(
+      save({ proposal: withSecond({ name: "Weld 🔥", daysToPay: 9 }) }),
+    ).rejects.toThrow("In milestone 2, “Name” has a character");
+    await save({ proposal: withSecond({ name: "Weld" }) });
+    expect((await get()).proposal?.milestones[1]?.name).toBe("Weld");
+  });
+
   test("does not undo somebody else's change unseen", async () => {
     const { save, get } = await proposed(HALVES);
     const theirs: Schedule = {
@@ -331,7 +381,7 @@ describe("saving milestones", () => {
     await expect(
       save({ proposal: DOLLARS, proposalWas: HALVES }),
     ).rejects.toThrow("Someone else has just changed the milestones.");
-    expect((await get()).proposal).toEqual(theirs);
+    expect((await get()).proposal).toMatchObject(theirs);
     // One that does not say what it was typed over may not have seen it.
     await expect(
       save({ proposal: DOLLARS, proposalWas: undefined }),
@@ -339,7 +389,7 @@ describe("saving milestones", () => {
     // The same change twice is no clash, and one that was seen goes through.
     await save({ proposal: theirs, proposalWas: HALVES });
     await save({ proposal: DOLLARS, proposalWas: theirs });
-    expect((await get()).proposal).toEqual(DOLLARS);
+    expect((await get()).proposal).toMatchObject(DOLLARS);
   });
 
   test("never makes a proposal of a quote", async () => {

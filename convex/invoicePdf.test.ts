@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type InvoicePdfInput, renderInvoicePdf } from "./invoicePdf";
 import { clipNote, INVOICE_NOTES, wrapNote } from "./noteLines";
-import { countPages, extractText, extractTextRuns } from "./pdfText";
+import {
+  countPages,
+  documentInfo,
+  extractText,
+  extractTextRuns,
+} from "./pdfText";
 
 /**
  * These tests read the text back out of the rendered PDF rather than inspecting
@@ -134,6 +139,18 @@ describe("the reference invoice", () => {
     const joined = text.replace(/\/ /g, "/");
     expect(joined).toContain("$165.00/hr");
     expect(joined).not.toContain("/ea");
+  });
+
+  it("has a name and a language for a screen reader", async () => {
+    const named = async (over: Partial<InvoicePdfInput>) =>
+      documentInfo(await renderInvoicePdf({ ...REFERENCE, ...over }));
+    expect(await named({ kind: "proposal" })).toEqual({
+      title: "PROPOSAL TSWS-091426",
+      language: "en-US",
+    });
+    expect((await named({ voided: true })).title).toBe(
+      "VOID INVOICE TSWS-091426",
+    );
   });
 
   it("prints as a quote when asked, heading and number label both", async () => {

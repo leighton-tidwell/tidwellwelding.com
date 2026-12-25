@@ -240,6 +240,13 @@
   padding: var(--adm-space-3) var(--adm-space-4);
 }
 
+/* Two lines, and more as it is written. A browser without field-sizing keeps
+ * the two from `rows`. */
+.adm .admin-terms-box textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--adm-space-3));
+}
+
 .adm .tsws-control__input::placeholder {
   font-size: inherit;
   color: var(--adm-ink-3);
@@ -3364,6 +3371,17 @@
   margin-top: var(--adm-space-5);
 }
 
+/* A heading after a box starts a new part: 32px, with the stack's gap. */
+.adm-stack > .tsws-field + .admin-card__title {
+  margin-top: calc(var(--adm-space-6) - var(--adm-space-3));
+}
+
+@media (min-width: 640px) {
+  .adm-stack > .tsws-field + .admin-card__title {
+    margin-top: calc(var(--adm-space-6) - var(--adm-space-5));
+  }
+}
+
 .admin-files {
   display: grid;
   gap: var(--adm-space-2);
@@ -3989,6 +4007,11 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* It throws typing away, so it is as easy to hit as any other button. */
+.adm .admin-drop-mine .tsws-btn--quiet {
+  min-height: var(--adm-target);
 }
 
 /* On the box, which cuts off a ring around the video itself. */

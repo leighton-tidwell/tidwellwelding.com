@@ -27,7 +27,9 @@ import {
   proposalValidator,
   quoteNoun,
   scheduleToStore,
+  withTerms,
 } from "./lib/proposals";
+import { termsBoxes } from "./lib/proposalTerms";
 import { putAway } from "./lib/putAway";
 import {
   refuseUnusedReason,
@@ -37,6 +39,7 @@ import {
 import { readEstimate } from "./lib/requestEstimate";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
+import { readProposalDefaults } from "./settings";
 
 /**
  * The shop's own quotes: a price offered for a job, often with a date it
@@ -46,8 +49,8 @@ import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
  * invoices.createFromQuote, which refuses a proposal.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, and the milestones it is paid in. It has its own list, and the
- * quotes' list leaves it out.
+ * statuses, with the milestones it is paid in and its terms. It has its own
+ * list, and the quotes' list leaves it out.
  */
 
 export const create = mutation({
@@ -66,10 +69,12 @@ export const createProposal = mutation({
   handler: async (ctx, { token, jobId }) => {
     await requireAccess(ctx, token, "financials.write");
     const job = await loadVisibleJob(ctx, token, jobId);
+    // Copied, so changing the defaults never changes what a customer was sent.
+    const { terms } = await readProposalDefaults(ctx);
     return await insertShopQuote(ctx, {
       customerId: job.customerId,
       jobId,
-      proposal: { splitBy: "percent", milestones: [] },
+      proposal: { splitBy: "percent", milestones: [], terms },
     });
   },
 });
@@ -98,6 +103,10 @@ export const update = mutation({
     /** The milestones as they were before they were changed. A change without
      * it is refused. */
     proposalWas: v.optional(proposalValidator),
+    terms: v.optional(v.object(termsBoxes)),
+    /** What the terms boxes sent said before they were changed. A change
+     * without it is refused. */
+    termsWere: v.optional(v.object(termsBoxes)),
     /** The status the page showed. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
   },
@@ -108,6 +117,8 @@ export const update = mutation({
     await requireJobScope(ctx, token, existing.jobId);
     const noun = quoteNoun(existing);
     assertNotArchived(existing, noun);
+    // What it refuses can name the price.
+    if (existing.proposal) await requireAccess(ctx, token, "financials.read");
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, noun);
     assertSeen(keysOf(boxes), existing, args, args.were);
@@ -173,6 +184,13 @@ export const update = mutation({
         args.proposalWas,
       );
     }
+    if (args.terms !== undefined) {
+      patch.proposal = withTerms(
+        patch.proposal ?? existing.proposal,
+        args.terms,
+        args.termsWere,
+      );
+    }
     // Here, where the price and the milestones can change together.
     const changed = { ...existing, ...patch };
     assertCanStandAs(changed.status, changed, "Not saved.");
@@ -199,6 +217,8 @@ export const setStatus = mutation({
     await requireJobScope(ctx, token, quote.jobId);
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
+    // What it refuses can name the price.
+    if (quote.proposal) await requireAccess(ctx, token, "financials.read");
     if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (status === "expired" && !canMarkExpired(quote)) {
@@ -245,6 +265,11 @@ export const get = query({
     const invoice = await liveInvoiceOf(ctx, quote._id);
     return {
       ...quote,
+      /** For a milestone that is added. Here because whoever writes proposals
+       * may not open the shop's settings. */
+      defaultDaysToPay: quote.proposal
+        ? (await readProposalDefaults(ctx)).daysToPay
+        : undefined,
       customerName: customerName(customer),
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "job"),

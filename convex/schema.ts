@@ -6,6 +6,7 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
+import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
@@ -143,12 +144,18 @@ export default defineSchema({
     refreshRequestedAt: v.optional(v.number()),
   }).index("by_createdAt", ["createdAt"]),
 
-  // Operator-editable shop settings (labor rate today, more later). Lives in
-  // the database, never in code, so the admin console can edit it without a
-  // deploy. Values are confidential and never leave the server.
+  // Operator-editable shop settings, one row for each key. Lives in the
+  // database, never in code, so the admin console can edit it without a
+  // deploy. The labor rate is confidential: only settings.shop can query
+  // it. The server also reads it to price a quote made from a request, and for
+  // the AI estimate.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),
+    /** What a new proposal starts with. */
+    proposalDefaults: v.optional(
+      v.object({ terms: termsValidator, daysToPay: v.number() }),
+    ),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
@@ -234,7 +241,8 @@ export default defineSchema({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
-    /** The person it was done to. */
+    /** The person it was done to. A change of the shop's settings has neither
+     * this nor a record. */
     targetId: v.optional(v.id("adminUsers")),
     /** The job, quote, invoice, slip, request, customer or resource it was
      * done to. */

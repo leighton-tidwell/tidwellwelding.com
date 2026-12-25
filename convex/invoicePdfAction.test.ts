@@ -2,7 +2,9 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 
+import { BUILT_IN_DEFAULTS } from "./lib/proposalTerms";
 import { extractText } from "./pdfText";
 import schema from "./schema";
 
@@ -190,6 +192,48 @@ describe("invoice PDF generation", () => {
       expect(invoice).not.toContain("VALID UNTIL");
       expect(invoice).not.toContain("QUOTE");
     }
+  });
+
+  test("a proposal prints its own terms, never what the shop's defaults say now", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Wade Ferris" },
+    });
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId,
+      title: "Mezzanine",
+    });
+    const start = () =>
+      t.mutation(api.shopQuotes.createProposal, { token, jobId });
+    const print = async (id: Id<"shopQuotes">) =>
+      extractText(
+        new Uint8Array(
+          await t.action(api.invoicePdfAction.generateQuote, { token, id }),
+        ),
+      );
+    const setLate = (was: string, suspend: string) =>
+      t.mutation(api.settings.setProposalDefaults, {
+        token,
+        terms: { suspend },
+        termsWere: { suspend: was },
+      });
+    const before = await start();
+    await t.run((ctx) =>
+      ctx.db.patch(before, {
+        proposal: { splitBy: "percent", milestones: [] },
+      }),
+    );
+    await setLate(BUILT_IN_DEFAULTS.terms.suspend, "Old wording.");
+    const copied = await start();
+    await setLate("Old wording.", "New wording.");
+
+    expect(await print(before)).toContain("If a payment is late, work may");
+    const text = await print(copied);
+    expect(text).toContain("PROPOSAL #");
+    expect(text).toContain("Old wording.");
   });
 
   test("refuses to generate for a caller without a session", async () => {
