@@ -18,6 +18,7 @@ import {
   SETUP_TOKEN_TTL_MS,
 } from "./auth";
 import { esc, isEmail } from "./emailTemplates";
+import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
   isInTeam,
@@ -28,6 +29,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { shownName } from "./lib/names";
 import {
   neverGranted,
   outranks,
@@ -98,6 +100,26 @@ function requireName(typed: string, missing: string): string {
   return name;
 }
 
+/** The phone to store: as typed, less the space around it. An empty one clears
+ * it. The stored one always passes, because an invite takes numbers that the
+ * rule here refuses. */
+function requirePhone(
+  typed: string,
+  stored: string | undefined,
+): string | undefined {
+  const phone = typed.trim();
+  if (phone === (stored ?? "").trim()) return stored;
+  if (!phone) return undefined;
+  if (phone.length > FIELD_MAX.phone) {
+    throw new ConvexError(
+      `Keep the phone number under ${FIELD_MAX.phone + 1} characters.`,
+    );
+  }
+  refuseHidden(phone, "phone number");
+  if (!isQuotePhone(phone)) throw new ConvexError("Enter a 10-digit number.");
+  return phone;
+}
+
 async function audit(
   ctx: MutationCtx,
   actor: Access | null,
@@ -149,6 +171,29 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+    };
+  },
+});
+
+/** The signed-in person's own details. Null without a session, like `me`. Of
+ * anyone else it gives only the supervisor's name. */
+export const myProfile = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const access = await requireSession(ctx, token).catch(() => null);
+    if (!access) return null;
+    const { user, role } = access;
+    const supervisor = user.supervisorId
+      ? await ctx.db.get(user.supervisorId)
+      : null;
+    return {
+      name: user.name ?? null,
+      phone: user.phone || null,
+      email: user.email,
+      role,
+      title: user.title || null,
+      supervisorName: supervisor ? shownName(supervisor) : null,
+      hiredAt: user.hiredAt ?? null,
     };
   },
 });
@@ -389,8 +434,8 @@ export const setActive = mutation({
 });
 
 /** Accounts made before invites asked for a name have none, and the trail says
- * who did what by name. So this is the one thing here people who manage
- * accounts may also change on their own account. */
+ * who did what by name. So people who manage accounts may also use this on
+ * their own account. */
 export const setName = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), name: v.string() },
   handler: async (ctx, { token, userId, name }) => {
@@ -403,6 +448,37 @@ export const setName = mutation({
     if (target.name === after) return;
     await ctx.db.patch(userId, { name: after });
     await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
+/** Anyone signed in may change their own name and phone, and nothing else. A
+ * field that is left out stays as it is; an empty phone clears it. */
+export const updateMyProfile = mutation({
+  args: {
+    token: v.string(),
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const actor = await requireSession(ctx, args.token);
+    const { user } = actor;
+    // Both are checked before either is saved.
+    const name =
+      args.name === undefined
+        ? user.name
+        : requireName(args.name, "Enter your name.");
+    const phone =
+      args.phone === undefined
+        ? user.phone
+        : requirePhone(args.phone, user.phone);
+    if (name !== user.name) {
+      await ctx.db.patch(user._id, { name });
+      await audit(ctx, actor, "user.name", user._id, user.name, name);
+    }
+    if (phone !== user.phone) {
+      await ctx.db.patch(user._id, { phone });
+      await audit(ctx, actor, "user.phone", user._id, user.phone, phone);
+    }
   },
 });
 
