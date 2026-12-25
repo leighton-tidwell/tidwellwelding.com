@@ -577,9 +577,11 @@ test("a billed milestone links its invoice, and the price is locked while the re
   expect(screen.queryByRole("button", { name: "Add line" })).toBeNull();
   expect(screen.getByText(/milestones and terms are locked/)).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Notes" })).toBeEnabled();
-  expect(screen.getByLabelText("Status")).toHaveAccessibleDescription(
+  const status = screen.getByLabelText<HTMLSelectElement>("Status");
+  expect(status).toHaveAccessibleDescription(
     /void or archive its invoices first/,
   );
+  expect([...status.options].map(({ text }) => text)).toEqual(["Accepted"]);
 
   const billing = within(screen.getByRole("region", { name: "Billing" }));
   for (const [label, amount] of [

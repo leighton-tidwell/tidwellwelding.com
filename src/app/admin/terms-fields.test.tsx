@@ -9,7 +9,7 @@ import {
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { Terms } from "../../../convex/lib/proposalTerms";
+import { TERMS_MAX, type Terms } from "../../../convex/lib/proposalTerms";
 import ShopSettings from "./settings";
 import { QuoteEditor } from "./shop-quotes";
 import { hasUnsaved } from "./unsaved-changes";
@@ -136,11 +136,52 @@ describe("the terms of a proposal", () => {
     expect(card().queryByText(/Before you can send this/)).toBeNull();
   });
 
-  test("characters the PDF can't print are not taken", () => {
+  test("a send with blank own terms goes to the box, not to the server", () => {
+    proposalWith({ ...TERMS, own: "" });
+    render(editor());
+    type("Status", "sent");
+    press("Update status");
+    expect(h.sent).toEqual([]);
+    expect(box("Your terms")).toHaveFocus();
+    expect(box("Your terms")).toHaveAccessibleDescription(
+      /Before you can send this: Write your own terms/,
+    );
+  });
+
+  test("a draft with blank own terms can be saved", async () => {
+    proposalWith(TERMS);
+    render(editor());
+    fireEvent.click(box("Write my own terms"));
+    press("Save changes");
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+  });
+
+  test("characters the PDF can't print are not taken, and that is said", () => {
     proposalWith(TERMS);
     render(editor());
     type("Other terms", "Weld 🔥 only");
     expect(box("Other terms")).toHaveValue("Weld  only");
+    const said = "Characters the PDF can't print were left out.";
+    expect(card().getByText(said)).toHaveAttribute("role", "status");
+    type("Other terms", "Weld only");
+    expect(card().queryByText(said)).toBeNull();
+  });
+
+  test("text past the limit is cut at the end only, and that is said", () => {
+    proposalWith(TERMS);
+    render(editor());
+    const full = "a".repeat(TERMS_MAX.box);
+    type("Other terms", `${full}b`);
+    expect(box("Other terms")).toHaveValue(full);
+    expect(box("Other terms")).toHaveAccessibleDescription(
+      /1,000 of 1,000 characters used/,
+    );
+    type("Other terms", `b${full}`);
+    expect(box("Other terms")).toHaveValue(full);
+    expect(card().getByText(/This box is full/)).toHaveAttribute(
+      "role",
+      "status",
+    );
   });
 
   test("somebody else's change to the same box is told, and can be taken", () => {

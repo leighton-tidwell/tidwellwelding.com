@@ -353,7 +353,7 @@ function MilestonesCard({
         {clash ? <p className="admin-clash">{CLASH}</p> : null}
       </div>
       {clash ? (
-        <span>
+        <span className="admin-drop-mine">
           <Button
             variant="quiet"
             size="sm"

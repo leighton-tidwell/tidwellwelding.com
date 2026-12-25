@@ -129,6 +129,8 @@ export type EditorExtra = {
   same: boolean;
   /** Boxes that hold something that can't be saved. */
   problems: { id: string; problem: string }[];
+  /** What a draft may still have, but not one that goes out. */
+  sendProblems?: { id: string; problem: string | null }[];
   /** That somebody else has changed it too, or null. */
   news: string | null;
   /** The keys of the steps that it says itself were refused, by their button. */
@@ -438,12 +440,17 @@ export default function DocumentEditor({
 
   /** Not while a save runs, either: a second one, sent before the first has
    * shown here, would pass for somebody else's change and be refused. */
-  const ready = () =>
+  const problemsAs = (as: DocumentStatus) =>
+    status.saveFirst?.includes(as)
+      ? extras.flatMap((extra) => extra.sendProblems ?? [])
+      : [];
+  const ready = (as: DocumentStatus = status.value) =>
     !sending &&
     dates.ready([
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
       ...extras.flatMap((extra) => extra.problems),
+      ...problemsAs(as),
     ]);
 
   const stored = {
@@ -569,6 +576,8 @@ export default function DocumentEditor({
     (nextStatus === "void" || status.saveFirst?.includes(nextStatus)) &&
     !saved &&
     !closed;
+  const readyForStatus = () =>
+    formBeforeStatus ? ready(nextStatus) : dates.ready(problemsAs(nextStatus));
   // A question about one change must not be answered for another.
   const stands = useRef({ status: status.value, archived });
   useEffect(() => {
@@ -578,7 +587,7 @@ export default function DocumentEditor({
   const askWhyStatus = () => {
     const voiding = nextStatus === "void";
     let formFirst = formBeforeStatus;
-    if (formFirst && !ready()) return;
+    if (!readyForStatus()) return;
     askWhy({
       text: voiding
         ? `Why are you voiding this ${noun}?`
@@ -853,7 +862,7 @@ export default function DocumentEditor({
                         askWhyStatus();
                         return;
                       }
-                      if (formBeforeStatus && !ready()) return;
+                      if (!readyForStatus()) return;
                       if (
                         formBeforeStatus &&
                         !(await run(

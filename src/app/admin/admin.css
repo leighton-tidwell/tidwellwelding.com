@@ -4545,6 +4545,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   height: 100%;
 }
 
+/* It throws typing away, so it is as easy to hit as any other button. */
+.adm .admin-drop-mine .tsws-btn--quiet {
+  min-height: var(--adm-target);
+}
+
 /* On the box, which cuts off a ring around the video itself. */
 .adm .adm-video:has(> video:focus-visible) {
   outline: 2px solid var(--adm-focus);

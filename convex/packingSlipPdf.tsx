@@ -97,7 +97,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
   const fillerCount = input.fillerRows ?? 0;
 
   return (
-    <Document>
+    <Document title={`PACKING SLIP ${input.number}`} language="en-US">
       <Page size="LETTER" style={base.page}>
         <Letterhead title="PACKING SLIP" logoPngBytes={input.logoPngBytes} />
 
