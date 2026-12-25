@@ -11,8 +11,8 @@ export function nameTab(first: string | null | undefined) {
   wanted = document.title;
 }
 
-/** Keeps that name. After a reload, Back makes Next fetch the page again, and
- * the page's own title, "Admin", would replace the screen's when it arrives. */
+/** Keeps that name. Back from another page can make Next fetch this one again,
+ * and the page's own title, "Admin", would replace the screen's when it arrives. */
 export function useKeepTabName() {
   useEffect(() => {
     const observer = new MutationObserver(() => {

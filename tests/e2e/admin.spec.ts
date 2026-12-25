@@ -1043,20 +1043,17 @@ test.describe("jobs", () => {
     const number = await heading.innerText();
     await page.reload();
     await expect(heading).toHaveText(number, { timeout: 20_000 });
-    // Back still walks the screens opened before the refresh. Next.js fetches
-    // the page again for it, slowly here, as it can be on the live site.
-    await page.route("**/admin?*_rsc=*", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      await route.continue();
-    });
+    // Back still walks the screens opened before the refresh.
     await page.goBack();
     await expect(heading).toContainText("Gate hinge");
-    // Once that is in, Next.js reads the tab's name out: this screen's, not
-    // the one just left. The page's own title must not have replaced it.
+    // As on any Back, Next.js reads the section out while the record loads, and
+    // the record's heading then takes the focus. The page's own title, "Admin",
+    // must not have replaced either.
+    await expect(page.locator("#__next-route-announcer__")).toHaveText(
+      `Jobs | ${NAME}`,
+    );
+    await expect(heading).toBeFocused();
     const tab = `${await heading.innerText()} | ${NAME}`;
-    await expect(page.locator("#__next-route-announcer__")).toHaveText(tab, {
-      timeout: 15_000,
-    });
     await expect(page).toHaveTitle(tab);
     // From a record, its own section goes back to the list.
     await page.goForward();
@@ -2387,10 +2384,25 @@ test.describe("signing out", () => {
     // The owner leaves two screens behind that a manager may also open.
     await signIn(page);
     const heading = page.locator("h1.admin-title");
-    await page.getByRole("link", { name: "Time", exact: true }).click();
-    await expect(heading).toHaveText("Time clock");
+    const time = page.getByRole("link", { name: "Time", exact: true });
     await page.getByRole("link", { name: "Customers" }).click();
-    await expect(heading).toHaveText("Customers");
+    const search = page.getByLabel("Search customers");
+    await search.fill("Acuff");
+    await expect(page).toHaveURL(/q=Acuff/);
+    await time.click();
+    await expect(heading).toHaveText("Time clock");
+    await page.reload();
+    await expect(heading).toHaveText("Time clock");
+    // Were Next.js to fetch the page anew on Back, it would write the history
+    // entry over, and open its address if the request failed.
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers().rsc !== undefined) asked.push(request.url());
+    });
+    await page.goBack();
+    await expect(search).toHaveValue("Acuff");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await expect(heading).toHaveText("Jobs");
     await page.getByRole("button", { name: "Sign out" }).click();
     cachedSessionToken = null;
 
@@ -2399,7 +2411,9 @@ test.describe("signing out", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(heading).toHaveText("Jobs", { timeout: 20_000 });
     await page.goBack();
+    await expect(page).not.toHaveURL(/q=/);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(heading).toHaveText("Jobs");
+    expect(asked).toEqual([]);
   });
 });

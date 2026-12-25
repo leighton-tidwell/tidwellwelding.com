@@ -174,7 +174,18 @@ The structure:
   site. The new screen's heading takes the focus and names the tab; until it has
   loaded, the tab has its section's name. Back and Forward reach the console
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
-  the page while a question is open, and reads out the new name. An open
+  the page while a question is open, and reads out the new name. Each entry says
+  whose it is, by account id, and holds how each list was last left, with its
+  search. `src/lib/keep-entry.ts` keeps both when the router writes to the entry.
+  After a reload, on Back or Forward between the console's screens, it also gives
+  the entry the router's description of the page on show, so the router fetches
+  nothing. On Back to a searched list from another page, or before the console
+  knows who is signed in, the search is taken out of the address, so the router
+  can't ask for it and the next person can't read it there. It waits in the entry
+  until its owner's console opens there. When anybody else's console or the
+  sign-in form opens there instead, the searches are taken out of the address and
+  out of what the console keeps in the entry. The router's own copy of the
+  address, also in the entry, can still hold one. An open
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that

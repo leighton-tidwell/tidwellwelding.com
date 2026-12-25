@@ -16,11 +16,13 @@ import { hasUnsaved, leaveSafely } from "./unsaved-changes";
 /** What this keeps in each history entry. `adminAt` counts the entries up from
  * the first, so it can tell how far a Back or Forward went. `adminLists` is
  * how each list was last left, which the way back to it still needs after a
- * reload. */
+ * reload. `adminSearch` is what `first-popstate.ts` took out of the address
+ * until its owner's console is on screen. */
 type Entry = {
   adminViewer?: string;
   adminAt?: number;
   adminLists?: Lists;
+  adminSearch?: string;
 };
 
 /** The lists as last left, with what they were searched and filtered by. */
@@ -51,10 +53,22 @@ const isOthers = (viewer?: string) => {
   return state?.adminViewer !== undefined && state.adminViewer !== viewer;
 };
 
+/** What the address of this entry asks for, with its owner's search in it. */
+const searchNow = () => {
+  const asks = new URLSearchParams(window.location.search);
+  const state: Entry | null = window.history.state;
+  if (state?.adminSearch !== undefined) asks.set("q", state.adminSearch);
+  return asks.toString();
+};
+
 /** Takes what was searched for out of the address and the history entry, for
  * whoever sits down at this tab next. */
 export function forgetSearches() {
-  const { adminLists: _, ...state } = window.history.state ?? {};
+  const {
+    adminLists: _,
+    adminSearch: __,
+    ...state
+  } = window.history.state ?? {};
   const address = new URL(window.location.href);
   address.searchParams.delete("q");
   window.history.replaceState(state, "", address);
@@ -107,7 +121,7 @@ export const withList = (lists: Lists, view: View | null): Lists =>
  */
 export function useScreens(viewer: string) {
   const asked = useCallback(
-    () => (isOthers(viewer) ? null : viewIn(window.location.search)),
+    () => (isOthers(viewer) ? null : viewIn(searchNow())),
     [viewer],
   );
   const [{ view, moved, visit }, setScreen] = useState<{
@@ -142,7 +156,11 @@ export function useScreens(viewer: string) {
       return;
     }
     window.history.replaceState(
-      { ...window.history.state, adminViewer: viewer },
+      {
+        ...window.history.state,
+        adminViewer: viewer,
+        adminSearch: undefined,
+      },
       "",
       hrefOf(shown.current),
     );
@@ -160,6 +178,7 @@ export function useScreens(viewer: string) {
         adminViewer: viewer,
         adminAt: at,
         adminLists: listsBefore(viewer),
+        adminSearch: undefined,
       },
       "",
       shown.current ? hrefOf(shown.current) : undefined,
@@ -240,6 +259,7 @@ export function useScreens(viewer: string) {
         // Drawn before Next hears of the move, because it reads the tab's name
         // out then.
         flushSync(() => show(asked(), at));
+        if (window.history.state?.adminSearch !== undefined) write();
         return;
       }
       // The browser has already moved, but the screen stays while it asks. So
@@ -263,7 +283,7 @@ export function useScreens(viewer: string) {
       );
     };
     return listenFirst(onPop);
-  }, [show, asked, viewer]);
+  }, [show, asked, viewer, write]);
 
   return { view, moved, go, settle };
 }

@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { ask, Questions } from "./ask";
 import { type View, viewIn } from "./links";
@@ -22,6 +22,12 @@ import {
 } from "./unsaved-changes";
 import { listsBefore, useScreens } from "./use-screens";
 import { useWork } from "./use-work";
+
+beforeEach(() => {
+  // Next.js has started, and shows the console.
+  const state = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: {} };
+  window.history.replaceState(state, "", "/admin");
+});
 
 afterEach(() => {
   cleanup();
@@ -567,6 +573,20 @@ test("Back keeps your own searches, and none of the last person's", async () => 
   await back(next, null);
   expectNoSearch();
   opens();
+});
+
+test("a search that waits in the entry is back in the address for its owner", async () => {
+  // Taken out of the address, and left again before the console was back.
+  const entry = { adminViewer: "a", adminAt: 0, adminSearch: "gate" };
+  window.history.replaceState(entry, "", "/admin?screen=jobs");
+  window.history.pushState({ adminViewer: "a", adminAt: 1 }, "", "/admin");
+  const { result } = renderHook(() => useScreens("a"));
+  window.history.back();
+  await waitFor(() =>
+    expect(result.current.view).toEqual({ name: "jobs", q: "gate" }),
+  );
+  expect(viewIn(window.location.search)).toEqual(result.current.view);
+  expect(window.history.state.adminSearch).toBeUndefined();
 });
 
 test("a question about unsaved edits does not show the last person's search", async () => {
