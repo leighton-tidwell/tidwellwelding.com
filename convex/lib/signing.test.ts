@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { person, setup } from "../testing.setup";
-import { signerEvidence, signingIsOn } from "./signing";
+import * as signing from "./signing";
+
+const { signerEvidence, signingIsOn } = signing;
 
 const MINUTE = 60 * 1000;
 const NAME = "Wanda Exámple";
@@ -34,10 +36,14 @@ async function start(inviteAgain = false) {
   async function join(token: string) {
     const passwordSetAt = later();
     await t.mutation(api.auth.setPassword, { token, password: PASSWORD });
+    return { passwordSetAt, ...(await signIn()) };
+  }
+  async function signIn() {
     const sessionStartedAt = later();
     const login = { email: EMAIL, password: PASSWORD };
-    const { token: signedIn } = await t.mutation(api.auth.login, login);
-    return { passwordSetAt, sessionStartedAt, token: signedIn };
+    const { token } = await t.mutation(api.auth.login, login);
+    if (!token) throw new Error("no sign-in for Wanda");
+    return { sessionStartedAt, token };
   }
   async function rename(name: string, userId = id) {
     later();
@@ -87,7 +93,7 @@ async function start(inviteAgain = false) {
       if (!set) throw new Error("the row is missing");
       await ctx.db.delete(set._id);
     });
-  const steps = { join, rename, forgetFirstPassword };
+  const steps = { join, signIn, rename, forgetFirstPassword };
   return { t, owner, id, invitedAt, ...joined, ...steps, rows, evidence };
 }
 
@@ -109,6 +115,28 @@ describe("signingIsOn", () => {
       return await signingIsOn(ctx);
     });
     expect(read).toBe(on);
+  });
+});
+
+describe("nothing can turn signing on", () => {
+  // Slice 6 adds the one function that may, and changes this test.
+  test("no backend code writes the switch", () => {
+    const sources = import.meta.glob<string>(
+      ["../**/*.{ts,tsx,js}", "!../**/*.test.{ts,tsx}"],
+      { query: "?raw", import: "default", eager: true },
+    );
+    const naming = Object.entries(sources)
+      .filter(([, source]) => source.includes("signSettings"))
+      .map(([file]) => file);
+    expect(naming.sort()).toEqual(["../schema.ts", "./signing.ts"]);
+    const write = /\bdb\s*\.(insert|patch|replace|delete)\(/;
+    expect(sources["./signing.ts"]).not.toMatch(write);
+  });
+
+  test("the helpers are not public functions", () => {
+    for (const [name, exported] of Object.entries(signing)) {
+      expect(exported, name).not.toHaveProperty("isPublic");
+    }
   });
 });
 
@@ -152,16 +180,44 @@ describe("signerEvidence: names", () => {
     expect(await evidence(NAME, id, task)).toMatchObject(renamed);
   });
 
-  test("an account with no name differs from any, and naming it is a change", async () => {
-    const { t, id, rename, evidence } = await start();
-    await t.run((ctx) => ctx.db.patch(id, { name: undefined }));
-    const unnamed = { nameDiffers: true, nameChanged: false };
-    expect(await evidence()).toMatchObject(unnamed);
-    expect(await evidence("")).toMatchObject(unnamed);
-    await rename(NAME);
-    const named = { nameDiffers: false, nameChanged: true, earlierName: null };
-    expect(await evidence()).toMatchObject(named);
+  test("renaming yourself counts, also from before you signed in", async () => {
+    const { t, id, token, signIn, rows, evidence } = await start();
+    const renamedAt = later();
+    await t.mutation(api.people.updateMyProfile, { token, name: NEW_NAME });
+    const renamed = {
+      nameDiffers: false,
+      nameChanged: true,
+      earlierName: NAME,
+    };
+    expect(await evidence(NEW_NAME)).toMatchObject(renamed);
+    await t.mutation(api.auth.logout, { token });
+    await signIn();
+    const { session } = await rows(id);
+    expect(session.createdAt).toBeGreaterThan(renamedAt);
+    expect(await evidence(NEW_NAME)).toMatchObject(renamed);
   });
+
+  test.each([
+    { none: "missing", name: undefined },
+    { none: "empty", name: "" },
+    { none: "only spaces", name: " \u00a0 " },
+  ])(
+    "a $none name differs from any, and naming it is a change",
+    async ({ name }) => {
+      const { t, id, rename, evidence } = await start();
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      const unnamed = { nameDiffers: true, nameChanged: false };
+      expect(await evidence()).toMatchObject(unnamed);
+      expect(await evidence("")).toMatchObject(unnamed);
+      await rename(NAME);
+      const named = {
+        nameDiffers: false,
+        nameChanged: true,
+        earlierName: null,
+      };
+      expect(await evidence()).toMatchObject(named);
+    },
+  );
 
   test("case and spacing don't make a name differ, letters do", async () => {
     const { evidence } = await start();
@@ -185,6 +241,29 @@ describe("signerEvidence: names", () => {
         expect(nameDiffers, `${typed} for ${name}`).toBe(false);
       }
       expect((await evidence("Wanda OExample")).nameDiffers, name).toBe(true);
+    }
+  });
+
+  test("other punctuation counts", async () => {
+    const { t, id, evidence } = await start();
+    const pairs = [
+      ["Ann-Lee Example", "Ann Lee Example"],
+      ["Lee... Example", "Lee… Example"],
+    ];
+    for (const [name, typed] of pairs) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      expect((await evidence(typed)).nameDiffers, typed).toBe(true);
+    }
+  });
+
+  test("a Greek name in capitals is the same, with or without the space", async () => {
+    const { t, id, evidence } = await start();
+    // Lower case ends the first word in ς, and capitals split the ΐ in two.
+    const name = "Ταΐς Δείγμα";
+    await t.run((ctx) => ctx.db.patch(id, { name }));
+    const capitals = name.toUpperCase();
+    for (const typed of [capitals, capitals.replace(" ", "")]) {
+      expect((await evidence(typed)).nameDiffers, typed).toBe(false);
     }
   });
 });

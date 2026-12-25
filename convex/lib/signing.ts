@@ -52,7 +52,7 @@ export async function signerEvidence(
   assignment: Pick<Doc<"onboardingAssignments">, "userId" | "assignedAt">,
   typedName: string,
 ): Promise<SignerEvidence> {
-  const { _id: userId, name, passwordSetAt } = signer;
+  const { _id: userId, name = "", passwordSetAt } = signer;
   if (session.userId !== userId || assignment.userId !== userId) {
     throw new ConvexError("You can only sign for yourself.");
   }
@@ -90,14 +90,22 @@ export async function signerEvidence(
     passwordSetFrom: set?.after?.purpose ?? null,
     earlierPasswordOnRecord,
     linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
-    nameDiffers: !name || plain(typedName) !== plain(name),
+    nameDiffers: !plain(name) || plain(typedName) !== plain(name),
     nameChanged: rename !== undefined,
-    ...(rename && { earlierName: rename.before || null }),
+    ...(rename && {
+      earlierName: rename.before?.trim() ? rename.before : null,
+    }),
   };
 }
 
-/** Case, spacing and curly or straight apostrophes don't count. NFKC on both
- * names, so that an accent typed as its own character doesn't either: an account
- * made from the command line keeps its name as it was given. */
+/** Case, spacing and curly or straight apostrophes don't count, so neither does
+ * a sigma's form at the end of a word. Nor does an accent typed as its own
+ * character. NFC comes after the lower case, which can split a letter from its
+ * accent, and isn't NFKC, which makes "…" the same as "...". */
 const plain = (name: string) =>
-  name.normalize("NFKC").toLowerCase().replace(/\s/g, "").replace(/[‘’]/g, "'");
+  name
+    .replace(/\s/g, "")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/ς/g, "σ")
+    .replace(/[‘’]/g, "'");
