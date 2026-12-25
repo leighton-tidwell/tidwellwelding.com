@@ -174,7 +174,9 @@ The structure:
   site. The new screen's heading takes the focus and names the tab; until it has
   loaded, the tab has its section's name. Back and Forward reach the console
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
-  the page while a question is open, and reads out the new name. An open
+  the page while a question is open, and reads out the new name. Each entry says
+  whose it is, by account id, and `src/lib/keep-entry.ts` keeps that when the
+  router writes to it. An open
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that

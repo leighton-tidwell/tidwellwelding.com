@@ -2387,10 +2387,25 @@ test.describe("signing out", () => {
     // The owner leaves two screens behind that a manager may also open.
     await signIn(page);
     const heading = page.locator("h1.admin-title");
-    await page.getByRole("link", { name: "Time", exact: true }).click();
-    await expect(heading).toHaveText("Time clock");
+    const time = page.getByRole("link", { name: "Time", exact: true });
     await page.getByRole("link", { name: "Customers" }).click();
-    await expect(heading).toHaveText("Customers");
+    const search = page.getByLabel("Search customers");
+    await search.fill("Acuff");
+    await expect(page).toHaveURL(/q=Acuff/);
+    await time.click();
+    await expect(heading).toHaveText("Time clock");
+    // After a reload Next.js fetches the page anew on Back, and then writes
+    // the history entry over.
+    await page.reload();
+    await expect(heading).toHaveText("Time clock");
+    const fetched = page.waitForResponse(
+      (response) => response.request().headers().rsc !== undefined,
+    );
+    await page.goBack();
+    await fetched;
+    await expect(search).toHaveValue("Acuff");
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await expect(heading).toHaveText("Jobs");
     await page.getByRole("button", { name: "Sign out" }).click();
     cachedSessionToken = null;
 
@@ -2399,6 +2414,7 @@ test.describe("signing out", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(heading).toHaveText("Jobs", { timeout: 20_000 });
     await page.goBack();
+    await expect(page).not.toHaveURL(/q=/);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(heading).toHaveText("Jobs");
   });

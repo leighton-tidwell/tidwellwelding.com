@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import "@/instrumentation-client";
 import { PERMISSIONS } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
 import { startSession, trackPunch } from "./unsaved-changes";
@@ -690,6 +691,55 @@ describe("signing out", () => {
       expect(screen.queryByLabelText("Email")).toBeNull();
       await back(1);
       expect(shown()).toEqual(clean(1));
+    });
+
+    /** What Next.js does to an entry on Back, and once more, without what was
+     * in it, when it had to fetch the page anew. */
+    const nextRewrites = (address: string, kept = {}) =>
+      window.history.replaceState(
+        { ...kept, __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: {} },
+        "",
+        address,
+      );
+
+    test("a signed-in reload keeps it on Back before the server answers", async () => {
+      for (const page of [1, 2]) searched(page);
+      server.me = undefined;
+      render(<AdminConsole />);
+      await back(1);
+      const { address, lists } = shown();
+      expect(address).toBe("?screen=customers&q=555-0120&page=1");
+      nextRewrites(address);
+      expect(shown()).toEqual({ address, lists });
+      expect(lists).toBeTruthy();
+    });
+
+    test("takes it off an entry that Next.js rewrote, but not off a link", () => {
+      server.me = null;
+      searched(1);
+      nextRewrites(shown().address);
+      render(<AdminConsole />);
+      expect(shown().address).toBe("?screen=customers&page=1");
+      cleanup();
+
+      window.history.pushState(null, "", "/admin");
+      nextRewrites("/admin?screen=customers&q=555-0120");
+      render(<AdminConsole />);
+      expect(shown().address).toBe("?screen=customers&q=555-0120");
+    });
+
+    test("a late answer to Next.js does not bring it back", () => {
+      searched(1);
+      const { address } = shown();
+      server.me = null;
+      render(<AdminConsole />);
+      for (const kept of [window.history.state, {}]) {
+        nextRewrites(address, kept);
+        expect(shown()).toEqual({
+          address: "?screen=customers&page=1",
+          lists: undefined,
+        });
+      }
     });
   });
 
