@@ -49,7 +49,7 @@ export const isShown = () => shows?.pathname === window.location.pathname;
 /** An entry from before a reload describes the page as it was loaded then, so
  * Next.js would fetch it anew on Back, and open the address when that fails.
  * The console is one page, so its entries get the description of the one on
- * show, and there is nothing to fetch. True when the entry needed it. */
+ * show, and there is nothing to fetch. Returns the entry when it needed that. */
 export function describeAsShown() {
   const { state } = window.history;
   if (
@@ -58,8 +58,13 @@ export function describeAsShown() {
     !isShown() ||
     JSON.stringify(state[TREE]) === JSON.stringify(shows.tree)
   ) {
-    return false;
+    return null;
   }
-  rewrite?.({ ...state, [TREE]: shows.tree }, "");
-  return true;
+  const described = { ...state, [TREE]: shows.tree };
+  try {
+    rewrite?.(described, "");
+  } catch {
+    // Safari refuses many writes in a row. Next.js goes by the event anyway.
+  }
+  return described;
 }

@@ -53,8 +53,12 @@ vi.mock("convex/react", () => ({
 const signedInAs = (token: string) =>
   window.sessionStorage.setItem("tsws_admin_session", token);
 
+/** Next.js has started, and shows the console. */
+const nextStarted = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: {} };
+
 beforeEach(() => {
-  window.history.replaceState(null, "", "/admin");
+  window.history.replaceState(nextStarted, "", "/admin");
+  window.history.replaceState(null, "");
   // No permissions, so no section opens and only the shell is on screen.
   server.me = { id: "eli", role: "employee", permissions: [] };
   server.calls = [];
@@ -789,18 +793,126 @@ describe("signing out", () => {
       expect(await nextHears(0)).toEqual(link);
     });
 
-    test("Back from another page tells Next.js nothing of the search, so a failed request can't bring it back", async () => {
-      const link = "?q=steel";
-      window.history.pushState({ page: 0 }, "", `/search${link}`);
-      searched(1);
-      const { state } = window.history;
-      window.history.pushState({}, "", "/contact");
-      nextRewrites("/contact", { page: 2 });
-      const heard = await nextHears(1);
-      expect(heard).toEqual(["?screen=customers&page=1", state, false]);
-      expect(shown().address).toBe("?screen=customers&q=555-0120&page=1");
-      expect(window.history.state).toEqual(state);
-      expect((await nextHears(0))[0]).toBe(link);
+    describe("Back to it while Next.js shows something else", () => {
+      const reload = vi.fn();
+      beforeEach(() => {
+        reload.mockClear();
+        const real = window.location;
+        const get = (_: object, key: string) =>
+          key === "reload" ? reload : Reflect.get(real, key);
+        vi.stubGlobal("location", new Proxy({}, { get }));
+      });
+      const refuse = () => {
+        throw new DOMException("too many", "SecurityError");
+      };
+      const waits = {
+        adminViewer: "eli",
+        adminLists: { customers: { name: "customers", q: "555-0120" } },
+        page: 1,
+        adminSearch: "555-0120",
+      };
+      const loadedAgain = () => {
+        expect(reload).toHaveBeenCalledOnce();
+        expect(shown().address).toBe("?screen=customers&page=1");
+        expect(window.history.state).toEqual(waits);
+      };
+      const fromAnotherPage = async () => {
+        window.history.pushState({ page: 0 }, "", "/search?q=steel");
+        searched(1);
+        window.history.pushState({}, "", "/contact");
+        nextRewrites("/contact", { page: 2 });
+        const next = vi.fn();
+        window.addEventListener("popstate", next);
+        await back(1);
+        window.removeEventListener("popstate", next);
+        expect(next).not.toHaveBeenCalled();
+        loadedAgain();
+      };
+
+      test("loads the page without the search, and its owner gets it back", async () => {
+        await fromAnotherPage();
+        server.me = {
+          id: "eli",
+          role: "manager",
+          permissions: ["businesses.read"],
+        };
+        server.answers = {
+          "customers:list": [
+            { _id: "c1", name: "Example Mill", status: "active" },
+          ],
+        };
+        render(<AdminConsole />);
+        expect(shown().address).toContain("q=555-0120");
+        expect(screen.getByLabelText("Search customers")).toHaveProperty(
+          "value",
+          "555-0120",
+        );
+        expect(window.history.state.adminSearch).toBeUndefined();
+      });
+
+      test.each([
+        ["nobody", null],
+        ["someone else", { id: "ana", role: "employee", permissions: [] }],
+      ])("%s does not get it", async (_, me) => {
+        await fromAnotherPage();
+        server.me = me;
+        render(<AdminConsole />);
+        expect(window.location.href).not.toContain("555-0120");
+        expect(JSON.stringify(window.history.state)).not.toContain("555-0120");
+      });
+
+      test("also when Safari refuses the write, but not for a link", async () => {
+        window.history.pushState({ page: 0 }, "", "/admin?q=steel");
+        searched(1);
+        window.history.pushState({}, "", "/contact");
+        nextRewrites("/contact", { page: 2 });
+        vi.spyOn(window.history, "replaceState").mockImplementation(refuse);
+        await back(1);
+        expect(reload).toHaveBeenCalledOnce();
+        expect(window.history.state.adminViewer).toBe("eli");
+        await back(0);
+        expect(shown().address).toBe("?q=steel");
+        expect(reload).toHaveBeenCalledOnce();
+      });
+
+      test("lets Next.js fetch it without the search while a punch is being saved", async () => {
+        searched(1);
+        window.history.pushState({}, "", "/contact");
+        nextRewrites("/contact", { page: 2 });
+        const asks = (event: Event) => event.preventDefault();
+        window.addEventListener("beforeunload", asks);
+        const heard = await nextHears(1);
+        window.removeEventListener("beforeunload", asks);
+        expect(heard[0]).toBe("?screen=customers&page=1");
+        expect(window.history.state).toEqual(waits);
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      test("Next.js has nothing to fetch when Safari refuses to describe it", async () => {
+        searched(1);
+        searched(2);
+        vi.spyOn(window.history, "replaceState").mockImplementation(refuse);
+        vi.resetModules();
+        await import("@/lib/first-popstate");
+        const tree = { __PRIVATE_NEXTJS_INTERNALS_TREE: "another" };
+        const write = { __NA: true, ...tree };
+        expect(() => window.history.replaceState(write, "")).toThrow();
+        expect((await nextHears(1)).at(-2)).toMatchObject(tree);
+      });
+
+      test("a Back from before this code ran", async () => {
+        searched(1);
+        for (const key of ["here", "before"]) {
+          expect(reload).not.toHaveBeenCalled();
+          vi.stubGlobal("navigation", {
+            activation: { entry: { key } },
+            currentEntry: { key: "here" },
+          });
+          vi.resetModules();
+          await import("@/lib/first-popstate");
+        }
+        loadedAgain();
+      });
     });
   });
 
