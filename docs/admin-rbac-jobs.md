@@ -25,7 +25,9 @@ Money is its own permission (`financials.read` / `financials.write`). Only Owner
 
 ### Permissions
 
-`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `system.developer`.
+`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `system.developer`.
+
+`onboarding.manage` is held by HR, Owner and Developer. Nothing checks it yet (see Required onboarding).
 
 ### Per-user overrides
 
@@ -43,14 +45,14 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. C
 
 ## Accounts
 
-- `adminUsers` grows into the user table: `name`, `role`, `status` (`invited`, `active`, `deactivated`), `supervisorId`, `phone`, `title`, `hiredAt`.
+- `adminUsers` grows into the user table: `name`, `role`, `status` (`invited`, `active`, `deactivated`), `supervisorId`, `phone`, `title`, `hiredAt`, `workType` (`employee` or `contractor`; missing means nobody has said, and nothing sets it yet).
 - Creating a user sends a **set-password link** by email (Resend, already wired). The link lasts 72 hours and is single-use; the existing `setupTokens` table gains a `purpose` (`invite`, `reset`). No emailed temporary passwords: a link is safer and does the same job.
 - Names are set at the invite and can be changed on the People screen (`people:setName`, needs `users.manage`): your own, or that of someone below you. A name needs a letter and may hold only letters, digits, spaces and `. , ' " - ( ) & /`, and may not mix Latin letters with Greek or Cyrillic letters, since some look the same, so no account can be named to read like another. A title or phone number may not hold control or invisible characters. The first accounts were made without one. Until it is filled in, screens workers can open say "Unnamed" and the role, like "Unnamed owner", never the sign-in email (`convex/lib/names.ts`); the payroll CSV does the same.
 - HR or the owner can re-send the invite or send a reset at any time. Re-sending burns the older link.
 - Deactivating someone, or changing their role, revokes their sessions immediately.
 - Sign out ends that session on the server as well as in the tab. If the server can't be reached, the tab still signs out, and the session ends when the connection is back. If the tab is closed before that, the session expires 12 hours after it began.
 - Every change to a person, role, override or supervisor goes to `auditLog` (actor, action, target, before, after, at); a pay rate keeps who set it and when in `payRates` instead. That includes sending an invite or reset link and setting a password from one; a change made from the CLI or a migration has no actor. Archiving or restoring writes one for each record it touches (one that went with a customer or job names it in `after.with`), and so does every change of a quote's or an invoice's status and of an amount paid, every invoice made, every change to the price, milestones or terms of a quote or proposal that has been sent, and every change to what new proposals start with. A row may carry a `reason`.
-- There is one gate for admin data, `requireAccess`, built on `requireSession`. Where no one permission fits, as with reading resources, a function calls `requireSession` and checks the rows itself (`canSee` in `convex/resources.ts`). Both apply the role and status checks.
+- There is one gate for admin data, `requireAccess`, built on `requireSession`. Where no one permission fits, as with reading resources, a function calls `requireSession` and checks the rows itself (`canSee` in `convex/resources.ts`). Both apply the role and status checks. `requireSession` is `requireSessionEvenLocked` under another name until the onboarding lock is built.
 - Access is **deny by default**: an account with no role cannot sign in and every admin call refuses it. There is no fallback role.
 - The accounts that predate roles get theirs from `people:assignMissingRoles`, which the production deploy runs straight after `convex deploy` and before the new Worker goes live. The business's own address (`src/lib/business.ts`) becomes **Owner**; the address in `ADMIN_DEVELOPER_EMAIL`, an env var on the Convex deployment, becomes **Developer**. Personal addresses stay out of the repo. Any other account without a role stays locked until an owner assigns one. It never changes a role that is already set, so it is a no-op on later deploys. Developer is seeded locally.
 - `role` stays optional in the schema until that has run in production, because Convex rejects a schema that existing rows don't match. Making it required is a follow-up.
@@ -107,6 +109,15 @@ Records point at their customer, contact and job. Lines, prices and PO are copie
 - **Uploads** begin with `resources:startUpload`, which checks the size and makes a `looseFiles` row (the browser checks the kind of file first). The browser then sends the file to `/admin/resources/upload/<row>` in parts of 8 MiB, which the server puts in the bucket. It throws away a file that is not the size it said, and marks the row once the file is there; before that no form can be saved with it. Saving the form takes the row, once, so an upload can't be changed after that. A cancelled or failed upload is given up at once, also when the page is closed. If the site can't be told, because the connection dropped, the parts that arrived can stay in the bucket for up to a week. A finished upload that is not saved within a day is deleted.
 - **Files nothing needs** (replaced, deleted or never saved) wait in `looseFiles`, since the database can't reach the bucket. The server deletes them when someone who can manage resources next opens a Resources screen, which is where every save and delete ends. Nobody can open them meanwhile.
 - **Deleting is for good**, unlike a job or an invoice: the row goes at once and its files right after (see above). The person types the resource's name first, and the server checks it. Adding, changing and deleting each write a line to `auditLog`, which keeps what every box and file was, before and after. The typed name matches with straight or curly quotes, long or short dashes and any spacing.
+
+## Required onboarding
+
+Being built. The tables, the permission and the rules are in; no screen or public function uses them, so nobody has a task and nothing is locked.
+
+- A **task** (`onboardingTasks`) is a video to watch, or a document to acknowledge or sign. Each change of its file makes a new **version** (`onboardingVersions`), which is never changed and holds the file's hash and size. `onboardingDefaults` lists the tasks for each role and work type. An **assignment** (`onboardingAssignments`) is one person and one version, fixed when it is assigned.
+- **How one ends** (`convex/lib/onboarding.ts`). An open assignment ends once, as `done`, `paper` (signed on paper), `declined` or `waived`, and never opens again. `endAssignment` makes every end and refuses one that can't be true: a video signed on paper or declined, a paper with no date, one dated after today or before the version was made, declined with no refusal on record, declined or waived with no reason. Days are the shop's. A refusal alone ends nothing, and its witness is neither who recorded it nor who it is about.
+- **Finishing.** `ownOpenAssignment` gives the caller their own open assignment, and the same error for any other. `finishAssignment` checks that again, marks it done and writes `onboarding.finished` to `auditLog`. Neither checks proof that the task was done: the function that calls them does.
+- `onboardingLock` in `shopSettings` is for turning the lock on. Nothing reads it yet.
 
 ## Time clock
 
