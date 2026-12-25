@@ -14,6 +14,7 @@ import {
   type Schedule,
   type SplitBy,
   sameSchedule,
+  scheduleFault,
   scheduleProblem,
   sumProblem,
   switchSplit,
@@ -58,7 +59,7 @@ const SPLIT_OPTIONS = [
   { value: "amount", label: "Dollar amounts" },
 ] satisfies { value: SplitBy; label: string }[];
 
-const boxId = (row: Row, box: "share" | "daysToPay") =>
+const boxId = (row: Row, box: "name" | "due" | "share" | "daysToPay") =>
   `milestone-${row.id}-${box}`;
 
 /** A share as it is typed. None yet is an empty box, not a 0. */
@@ -138,6 +139,16 @@ const problemsIn = ({ splitBy, rows }: Form) =>
 const readsAs = (form: Form, schedule: Schedule) =>
   problemsIn(form).length === 0 && sameSchedule(toSchedule(form), schedule);
 
+/** The box that keeps the proposal from going out. What is wrong with no one box
+ * is left for the server to say. */
+const sendProblem = (form: Form, totalCents: number) => {
+  const fault = scheduleFault(toSchedule(form), totalCents);
+  if (!fault?.at) return null;
+  const { milestone, box } = fault.at;
+  const row = form.rows[milestone];
+  return row ? { id: boxId(row, box), problem: fault.problem } : null;
+};
+
 const CLASH =
   "Someone else has changed the milestones too. Saving puts yours in their place.";
 
@@ -163,6 +174,7 @@ export function useMilestones(
   return {
     same: typed === undefined || readsAs(typed.form, saved),
     problems: problemsIn(form),
+    sendProblem: (totalCents) => sendProblem(form, totalCents),
     news: clash ? CLASH : null,
     tells: form.rows.map(({ id }) => id),
     changes: () => {
@@ -180,7 +192,15 @@ export function useMilestones(
       };
     },
     discard: () => setTyped(undefined),
-    render: ({ totalCents, sending, reveal, markEdited, step, refused }) => (
+    render: ({
+      totalCents,
+      before,
+      sending,
+      reveal,
+      markEdited,
+      step,
+      refused,
+    }) => (
       <MilestonesCard
         key="milestones"
         billing={billing}
@@ -190,6 +210,7 @@ export function useMilestones(
         form={form}
         savedForm={savedForm}
         totalCents={totalCents}
+        before={before}
         reveal={reveal}
         clash={clash && !sending && !locked}
         onChange={(change) => {
@@ -225,6 +246,7 @@ function MilestonesCard({
   form,
   savedForm,
   totalCents,
+  before,
   reveal,
   clash,
   onChange,
@@ -238,6 +260,8 @@ function MilestonesCard({
   form: Form;
   savedForm: Form;
   totalCents: number;
+  /** What the problems stand in the way of, such as "send this". */
+  before: string;
   /** Above 0 once a save was refused, so each box shows what is wrong. */
   reveal: number;
   clash: boolean;
@@ -266,7 +290,8 @@ function MilestonesCard({
             : `Adds up to ${formatMoney(totalCents)}, the whole price.`));
   const added = unusable < 0 && sumProblem(schedule, totalCents) === null;
   const left = added ? scheduleProblem(schedule, totalCents) : null;
-  const summary = left ? `${sum} Before you can send this: ${left}` : sum;
+  const keptBack = reveal > 0 ? sendProblem(form, totalCents) : null;
+  const summary = left ? `${sum} Before you can ${before}: ${left}` : sum;
   // Read out once a box is left, not at every key.
   const [told, setTold] = useState("");
   if (told && told !== summary) setTold("");
@@ -328,6 +353,12 @@ function MilestonesCard({
         rows={rows}
         saved={savedForm.rows}
         cents={milestoneCents(schedule, totalCents)}
+        problem={
+          keptBack && {
+            ...keptBack,
+            problem: `Before you can ${before}: ${keptBack.problem}`,
+          }
+        }
         reveal={reveal}
         onChange={(change) =>
           onChange((now) => ({ ...now, rows: change(now.rows) }))
@@ -343,7 +374,7 @@ function MilestonesCard({
         <p className="admin-note">No milestones yet.</p>
       ) : (
         <p className="admin-note">
-          No milestones yet. Add at least one before you send this.
+          No milestones yet. Add at least one before you {before}.
         </p>
       )}
       <p className="admin-sr-only" role="status">
@@ -379,6 +410,7 @@ function MilestoneRows({
   rows,
   saved,
   cents,
+  problem: sendingProblem,
   reveal,
   onChange,
   onLeaveBox,
@@ -393,6 +425,8 @@ function MilestoneRows({
   saved: Row[];
   /** What each one comes to. */
   cents: number[];
+  /** What keeps the proposal from going out, once a save was refused. */
+  problem: { id: string; problem: string } | null;
   reveal: number;
   onChange: Change<Row[]>;
   onLeaveBox: () => void;
@@ -438,7 +472,8 @@ function MilestoneRows({
   return (
     <div className="admin-lines" ref={list}>
       {rows.map((row, index) => {
-        const problem = reveal > 0 ? rowProblem(row, splitBy) : null;
+        const problem =
+          (reveal > 0 ? rowProblem(row, splitBy) : null) ?? sendingProblem;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
         const usable = shareOf(row.share, splitBy) !== null;
@@ -459,6 +494,8 @@ function MilestoneRows({
               <div className="admin-line-grid admin-line-grid--milestone">
                 <Input
                   label="Name"
+                  id={boxId(row, "name")}
+                  error={errorIn(boxId(row, "name"))}
                   value={row.name}
                   maxLength={MILESTONE_MAX.name}
                   onChange={(name) =>
@@ -469,6 +506,8 @@ function MilestoneRows({
                 />
                 <Input
                   label="When it is due"
+                  id={boxId(row, "due")}
+                  error={errorIn(boxId(row, "due"))}
                   value={row.due}
                   maxLength={MILESTONE_MAX.due}
                   placeholder="On acceptance"

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
+import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
@@ -130,7 +131,9 @@ export type EditorExtra = {
   /** Boxes that hold something that can't be saved. */
   problems: { id: string; problem: string }[];
   /** What a draft may still have, but not one that goes out. */
-  sendProblems?: { id: string; problem: string | null }[];
+  sendProblem?: (
+    totalCents: number,
+  ) => { id: string; problem: string | null } | null;
   /** That somebody else has changed it too, or null. */
   news: string | null;
   /** The keys of the steps that it says itself were refused, by their button. */
@@ -142,6 +145,8 @@ export type EditorExtra = {
   render: (form: {
     /** Of the lines on screen, with tax. */
     totalCents: number;
+    /** What a `sendProblem` stands in the way of, such as "send this". */
+    before: string;
     sending: boolean;
     /** Above 0 once a save was refused. */
     reveal: number;
@@ -330,6 +335,19 @@ export default function DocumentEditor({
       ? `The status is now ${labelOf(status.value)}. Update status puts yours in its place.`
       : "";
   const statusError = failed === "status" ? error : "";
+  const goingOut = [nextStatus, status.value].find((one) =>
+    status.saveFirst?.includes(one),
+  );
+  const before =
+    goingOut === status.value
+      ? "save this"
+      : goingOut === undefined || goingOut === "sent"
+        ? "send this"
+        : `set this to ${labelOf(goingOut)}`;
+  // Such as a proposal with a milestone that was billed.
+  const onlyStatus = status.options.every(
+    ({ value }) => value === status.value,
+  );
   const saidBySave = news.bySave ? said : "";
   const clashText = news.clash && said ? said : statusClash;
   const statusBox = useFailureInView<HTMLDivElement>(
@@ -422,6 +440,11 @@ export default function DocumentEditor({
   const [told, setTold] = useState("");
   // Old news: the same words later on are to be read out again.
   if (told && told !== uncountedText) setTold("");
+  const totalText = `${balance.label} is now ${formatMoney(balance.cents)}.`;
+  // The total is read out once a box is left, and only if it changed.
+  const [toldTotal, setToldTotal] = useState("");
+  const [knownCents, setKnownCents] = useState(balance.cents);
+  if (toldTotal && toldTotal !== totalText) setToldTotal("");
   const [lineNews, setLineNews] = useState<string | null>(null);
 
   // A price typed before somebody else billed it can't be saved any more, and
@@ -442,7 +465,7 @@ export default function DocumentEditor({
    * shown here, would pass for somebody else's change and be refused. */
   const problemsAs = (as: DocumentStatus) =>
     status.saveFirst?.includes(as)
-      ? extras.flatMap((extra) => extra.sendProblems ?? [])
+      ? extras.flatMap((extra) => extra.sendProblem?.(totals.totalCents) ?? [])
       : [];
   const ready = (as: DocumentStatus = status.value) =>
     !sending &&
@@ -772,6 +795,11 @@ export default function DocumentEditor({
                     }}
                     reveal={dates.attempt}
                     onNews={setLineNews}
+                    onLeaveBox={() => {
+                      if (balance.cents === knownCents) return;
+                      setKnownCents(balance.cents);
+                      setToldTotal(totalText);
+                    }}
                     onLeave={() => setTold(uncountedText)}
                   />
                 </RecordForms>
@@ -780,6 +808,7 @@ export default function DocumentEditor({
               {extras.map((extra) =>
                 extra.render({
                   totalCents: totals.totalCents,
+                  before,
                   sending,
                   reveal: dates.attempt,
                   markEdited,
@@ -842,7 +871,7 @@ export default function DocumentEditor({
                         : "Not changed yet. Press Update status."
                   }
                 />
-                {archived ? null : (
+                {archived || onlyStatus ? null : (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -918,6 +947,9 @@ export default function DocumentEditor({
                 {uncountedText ? (
                   <p className="admin-note">{uncountedText}</p>
                 ) : null}
+                <p className="admin-sr-only" role="status">
+                  {toldTotal}
+                </p>
                 <p className="admin-sr-only" role="status">
                   {told}
                 </p>

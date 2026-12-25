@@ -116,7 +116,7 @@ function TermsBox({
         multiline
         hint={[hint, count].filter(Boolean).join(" ") || undefined}
         value={value}
-        onChange={(typed) => {
+        onChange={(typed, { target }) => {
           const next = printableNote(typed);
           // As in the notes box: text added at the end is cut at the limit, and
           // text added elsewhere is refused, or the end would be lost.
@@ -133,6 +133,16 @@ function TermsBox({
                 ? "Characters the PDF can't print were left out."
                 : "",
           );
+          if (accepted !== typed) {
+            // Put in here, or React would do it and leave the cursor at the end.
+            // What is after the cursor is still there, so it is counted back.
+            const after = printableNote(
+              typed.slice(target.selectionStart ?? typed.length),
+            ).length;
+            target.value = accepted;
+            const at = accepted.length - after;
+            target.setSelectionRange(at, at);
+          }
           if (accepted !== value) onChange(accepted);
         }}
       />
@@ -226,7 +236,7 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
   return {
     same: changed.length === 0,
     problems: [],
-    sendProblems: [{ id: OWN_BOX_ID, problem: formProblem(form) }],
+    sendProblem: () => ({ id: OWN_BOX_ID, problem: formProblem(form) }),
     news,
     changes: () => {
       if (changed.length === 0) return null;
@@ -249,10 +259,11 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
       };
     },
     discard: () => setTyped(NOTHING),
-    render: ({ sending, reveal, markEdited }) => (
+    render: ({ before, sending, reveal, markEdited }) => (
       <ReadOnlyFields key="terms" value={closed}>
         <TermsCard
           form={form}
+          before={before}
           reveal={reveal}
           news={sending || closed ? null : news}
           onChange={(box, value) => {
@@ -294,6 +305,7 @@ const withoutBoxes = (
 
 function TermsCard({
   form,
+  before,
   reveal,
   news,
   onChange,
@@ -301,6 +313,8 @@ function TermsCard({
   onSettle,
 }: {
   form: TermsForm;
+  /** What the problem stands in the way of, such as "send this". */
+  before: string;
   /** Above 0 once a save or a send was refused. */
   reveal: number;
   /** That somebody else has changed some of the same boxes, or null. */
@@ -314,7 +328,7 @@ function TermsCard({
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(onSettle);
   const missing = formProblem(form);
-  const problem = missing ? `Before you can send this: ${missing}` : undefined;
+  const problem = missing ? `Before you can ${before}: ${missing}` : undefined;
   const refused = reveal > 0;
 
   return (

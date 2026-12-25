@@ -11,7 +11,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { Schedule } from "../../../convex/proposalMath";
+import type { Milestone, Schedule } from "../../../convex/proposalMath";
 import { Questions } from "./ask";
 import { QuoteEditor } from "./shop-quotes";
 import { hasUnsaved } from "./unsaved-changes";
@@ -344,6 +344,43 @@ test("Sent saves the form first, and says so when that is refused", async () => 
   expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:update"]);
 });
 
+test("a send that a milestone keeps back goes to its box, not to the server", () => {
+  const [first, last] = HALVES.milestones as [Milestone, Milestone];
+  for (const [change, label, says] of [
+    [{ name: "" }, "Name", /can send this: Milestone 2 needs a name/],
+    [
+      { due: "" },
+      "When it is due",
+      /can send this: Milestone 2 needs when it is due/,
+    ],
+    [{ share: 0 }, "Share (%)", /can send this: Milestone 2 needs a share/],
+    [{ share: 4000 }, "Share (%)", /can send this: Milestones add up to 90%/],
+  ] as const) {
+    open({ ...HALVES, milestones: [first, { ...last, ...change }] });
+    const box = row(2).getByLabelText(label);
+    expect(box).not.toHaveAccessibleDescription(says);
+    type(screen.getByLabelText("Status"), "sent");
+    press("Update status");
+    expect(box).toHaveFocus();
+    expect(box).toHaveAccessibleDescription(says);
+    cleanup();
+  }
+  expect(h.sent).toEqual([]);
+});
+
+test("a draft with a milestone that keeps it from being sent can be saved", async () => {
+  open(HALVES);
+  type(row(2).getByLabelText("Name"), "");
+  expect(card().getByText(/Before you can send this:/)).toBeVisible();
+  type(screen.getByLabelText("Status"), "accepted");
+  expect(
+    card().getByText(/Before you can set this to Accepted: Milestone 2/),
+  ).toBeVisible();
+  type(screen.getByLabelText("Status"), "draft");
+  press("Save changes");
+  await waitFor(() => expect(updates()).toHaveLength(1));
+});
+
 test("going back to Sent asks why first, then saves the form and sends the reason", async () => {
   render(<Questions />);
   open(HALVES, { status: "accepted" });
@@ -562,6 +599,8 @@ test("a billed milestone links its invoice, and the price is locked while the re
     expect.stringContaining("i-a"),
   );
   expect(row(1).queryByRole("button")).toBeNull();
+  // There is no other status to pick.
+  expect(screen.queryByRole("button", { name: "Update status" })).toBeNull();
   // Everything but the way to bill the other one.
   expect(row(2).getAllByRole("button")).toEqual([
     row(2).getByRole("button", { name: "Invoice this: Finish" }),

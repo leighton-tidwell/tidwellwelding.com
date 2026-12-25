@@ -199,6 +199,7 @@ export function useLineNews<Line extends AnyLine>({
   stored,
   edited,
   list,
+  onLeaveBox,
   onLeave,
 }: {
   /** As shown. */
@@ -207,6 +208,8 @@ export function useLineNews<Line extends AnyLine>({
   stored: Line[] | undefined;
   edited: EditedLines<Line> | undefined;
   list: RefObject<HTMLElement | null>;
+  /** Runs when the focus goes from any box or button of the lines. */
+  onLeaveBox?: () => void;
   /** Runs when the focus goes from the lines to something else. */
   onLeave?: () => void;
 }) {
@@ -293,6 +296,7 @@ export function useLineNews<Line extends AnyLine>({
       },
       onBlur: ({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>) => {
         focused.current = null;
+        onLeaveBox?.();
         if (!currentTarget.contains(relatedTarget)) onLeave?.();
       },
     },

@@ -158,29 +158,66 @@ export function sumProblem(
   return `Milestones come to ${formatMoney(shares)}. The proposal is ${formatMoney(totalCents)}. ${fix}`;
 }
 
+/** What is wrong, and the box to put right when one box is at fault. */
+export type ScheduleFault = {
+  problem: string;
+  at?: { milestone: number; box: "name" | "due" | "share" };
+};
+
 /** The first thing that keeps the proposal from going to the customer, in plain
  * words, or null. A draft may still have it. */
-export function scheduleProblem(
+export function scheduleFault(
   schedule: Schedule,
   totalCents: number,
-): string | null {
+): ScheduleFault | null {
   const { milestones } = schedule;
-  if (totalCents <= 0) return "The proposal has no price yet. Add line items.";
-  if (milestones.length === 0) return "Add at least one milestone.";
+  if (totalCents <= 0) {
+    return { problem: "The proposal has no price yet. Add line items." };
+  }
+  if (milestones.length === 0) {
+    return { problem: "Add at least one milestone." };
+  }
   const nameless = milestones.findIndex((m) => m.name.trim() === "");
-  if (nameless >= 0) return `Milestone ${nameless + 1} needs a name.`;
+  if (nameless >= 0) {
+    return {
+      problem: `Milestone ${nameless + 1} needs a name.`,
+      at: { milestone: nameless, box: "name" },
+    };
+  }
   const undated = milestones.findIndex((m) => m.due.trim() === "");
-  if (undated >= 0) return `Milestone ${undated + 1} needs when it is due.`;
+  if (undated >= 0) {
+    return {
+      problem: `Milestone ${undated + 1} needs when it is due.`,
+      at: { milestone: undated, box: "due" },
+    };
+  }
   // Before the sum: the last one could get a cent that rounding left over.
   const shareless = milestones.findIndex((m) => m.share <= 0);
-  if (shareless >= 0) return `Milestone ${shareless + 1} needs a share.`;
+  if (shareless >= 0) {
+    return {
+      problem: `Milestone ${shareless + 1} needs a share.`,
+      at: { milestone: shareless, box: "share" },
+    };
+  }
   const wrong = sumProblem(schedule, totalCents);
-  if (wrong) return wrong;
+  if (wrong) {
+    // Any share could be the wrong one. The last one takes what is left.
+    return {
+      problem: wrong,
+      at: { milestone: milestones.length - 1, box: "share" },
+    };
+  }
   const free = milestoneCents(schedule, totalCents).findIndex((c) => c <= 0);
   return free < 0
     ? null
-    : `Milestone ${free + 1} must come to more than $0.00.`;
+    : {
+        problem: `Milestone ${free + 1} must come to more than $0.00.`,
+        at: { milestone: free, box: "share" },
+      };
 }
+
+export const scheduleProblem = (schedule: Schedule, totalCents: number) =>
+  scheduleFault(schedule, totalCents)?.problem ?? null;
 
 /** Whether two schedules say the same. */
 export function sameSchedule(a: Schedule, b: Schedule): boolean {

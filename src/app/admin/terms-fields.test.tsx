@@ -148,6 +148,24 @@ describe("the terms of a proposal", () => {
     );
   });
 
+  test("what blank own terms stand in the way of is the status picked", () => {
+    proposalWith({ ...TERMS, own: "" });
+    render(editor());
+    type("Status", "accepted");
+    expect(
+      card().getByText(/^Before you can set this to Accepted: Write/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Add at least one before you set this to Accepted\./),
+    ).toBeInTheDocument();
+    cleanup();
+    proposalWith({ ...TERMS, own: "" }, { status: "sent" });
+    render(editor());
+    expect(
+      card().getByText(/^Before you can save this: Write/),
+    ).toBeInTheDocument();
+  });
+
   test("a draft with blank own terms can be saved", async () => {
     proposalWith(TERMS);
     render(editor());
@@ -182,6 +200,23 @@ describe("the terms of a proposal", () => {
       "role",
       "status",
     );
+  });
+
+  test("the cursor stays where it was when what is typed is not taken", () => {
+    const full = "a".repeat(TERMS_MAX.box);
+    proposalWith({ ...TERMS, other: full, exclusions: "Paint and permits" });
+    render(editor());
+    const typeAt = (name: string, value: string, cursor: number) => {
+      fireEvent.change(box(name), {
+        target: { value, selectionStart: cursor, selectionEnd: cursor },
+      });
+      return [box(name).selectionStart, box(name).selectionEnd];
+    };
+    // Nothing is added to a full box, so the cursor is before the "b" again.
+    expect(typeAt("Other terms", `aaab${full.slice(3)}`, 4)).toEqual([3, 3]);
+    expect(box("Other terms")).toHaveValue(full);
+    expect(typeAt("Not included", "Paint 🔥xand permits", 9)).toEqual([7, 7]);
+    expect(box("Not included")).toHaveValue("Paint xand permits");
   });
 
   test("somebody else's change to the same box is told, and can be taken", () => {
@@ -264,6 +299,31 @@ describe("the settings for new proposals", () => {
       daysToPay: 30,
       were: { daysToPay: 14 },
     });
+  });
+
+  test("who changed them, and when, is listed", () => {
+    const at = new Date(2027, 0, 8, 14, 30).getTime();
+    h.stored["settings:proposalDefaultsHistory"] = {
+      changes: [
+        {
+          _id: "a2",
+          at,
+          by: "Dana",
+          terms: true,
+          daysToPay: { from: 7, to: 10 },
+        },
+        { _id: "a1", at, by: null, terms: true, daysToPay: null },
+      ],
+      more: false,
+    };
+    settings();
+    const [both, terms] = within(
+      screen.getByRole("region", { name: "History" }),
+    ).getAllByRole("listitem");
+    expect(both).toHaveTextContent(
+      /Default terms changed.*Days to pay 7 →to 10.*2:30 PM.*Dana/,
+    );
+    expect(terms).toHaveTextContent(/^Default terms changed.*Unknown person$/);
   });
 
   test("days that can't be used are not saved, and the box takes the focus", () => {
