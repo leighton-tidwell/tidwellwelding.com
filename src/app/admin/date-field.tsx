@@ -74,8 +74,8 @@ export type DateFieldProps = {
   onChange: (value: string) => void;
   /** Why the value cannot be used, from convex/lib/dates.ts, or null. */
   problem: string | null;
-  /** `attempt` from useDateGate: above 0 once Save or Download found a
-   * problem, so the problem shows without waiting for the box to be left. */
+  /** `attempt` from useDateGate: above 0 once Save, Download or Update status
+   * found a problem, so it shows without waiting for the box to be left. */
   reveal?: number;
   hint?: ReactNode;
   /** The id of a note elsewhere that is about this box too. */
@@ -97,9 +97,10 @@ export type DateFieldProps = {
  * Every date box in the admin console. The rules live in convex/lib/dates.ts;
  * this decides when to say so. A date is typed a digit at a time and passes
  * through years like 0002 on the way to 2027, so a problem waits until the box
- * is left, or its Save or Download button is pressed (`useDateGate`). While it
- * is being fixed the message stays, and goes once the date is right. A form
- * holding one needs `noValidate`, or the browser's own bubble runs first.
+ * is left, or its Save, Download or Update status button is pressed
+ * (`useDateGate`). While it is being fixed the message stays, and goes once the
+ * date is right. A form holding one needs `noValidate`, or the browser's own
+ * bubble runs first.
  */
 export default function DateField({
   id,

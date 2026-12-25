@@ -441,7 +441,7 @@ function ProposalEditor({
       {...form}
       status={{
         ...form.status,
-        saveFirst: ["sent", "accepted"],
+        needsReady: ["sent", "accepted"],
         options: locked
           ? form.status.options.filter(
               ({ value }) => value === form.status.value,
