@@ -374,7 +374,7 @@ export function InvoiceEditor({
                 ? `Milestone: ${milestoneName}, from proposal`
                 : "Milestone of proposal"}{" "}
             <ScreenLink
-              className="admin-linkish"
+              className="admin-linkish adm-nowrap"
               to={{ name: milestone ? "proposal" : "quote", id: quote._id }}
               onOpen={() =>
                 (milestone ? onOpenProposal : onOpenQuote)(quote._id)

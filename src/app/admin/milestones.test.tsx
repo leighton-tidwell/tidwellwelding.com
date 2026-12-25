@@ -251,6 +251,21 @@ test("the split does not change while that would lose a share", () => {
   expect(split()).toBeDisabled();
 });
 
+test("a split that waits for a price says so", () => {
+  open(HALVES, { lineItems: [] });
+  expect(
+    card().getByLabelText("Split the price by"),
+  ).toHaveAccessibleDescription("To change this, add a price first.");
+});
+
+test("characters the PDF can't print are not taken", () => {
+  open(HALVES);
+  for (const label of ["Name", "When it is due"]) {
+    type(row(1).getByLabelText(label), "Weld 🔥 only");
+    expect(row(1).getByLabelText(label)).toHaveValue("Weld  only");
+  }
+});
+
 test("a share or day that can't be used is not saved, and its box takes the focus", () => {
   open(HALVES);
   for (const [label, wrong, says] of [
@@ -501,10 +516,43 @@ test("pressed twice, a milestone is billed once, and a refusal is told", async (
   press("Invoice this: Finish");
   expect(h.sent).toHaveLength(1);
   refuse(new ConvexError("The milestones have changed."));
-  expect(
-    await screen.findByText("The milestones have changed."),
-  ).toBeInTheDocument();
+  expect(await row(1).findByRole("alert")).toHaveTextContent(
+    "The milestones have changed.",
+  );
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(opened).not.toHaveBeenCalled();
+});
+
+test("a refusal stays with its milestone when that moves, and is still told when it is gone", async () => {
+  h.answer = async () => {
+    throw new ConvexError("The milestones have changed.");
+  };
+  const { rerender } = open(HALVES, accepted());
+  press("Invoice this: Finish");
+  await row(2).findByRole("alert");
+  const [deposit, finish] = HALVES.milestones;
+  h.quote = proposal(
+    { ...HALVES, milestones: [finish!, deposit!] },
+    accepted(),
+  );
+  rerender(editor());
+  expect(row(1).getByRole("alert")).toBeInTheDocument();
+  h.quote = proposal({ ...HALVES, milestones: [deposit!] }, accepted());
+  rerender(editor());
+  expect(card().queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The milestones have changed.",
+  );
+});
+
+test("a locked milestone split by dollars says its amount once", () => {
+  const dollars: Schedule = {
+    splitBy: "amount",
+    milestones: HALVES.milestones.map((one) => ({ ...one, share: 50_000 })),
+  };
+  open(dollars, accepted({ a: { status: "sent", dueAt: DAY } }));
+  expect(row(1).getAllByText(/500\.00/)).toHaveLength(1);
+  expect(row(1).queryByText("Share ($)")).toBeNull();
 });
 
 test("a billed milestone links its invoice, and the price is locked while the rest is not", () => {
@@ -535,17 +583,12 @@ test("a billed milestone links its invoice, and the price is locked while the re
 
   const billing = within(screen.getByRole("region", { name: "Billing" }));
   for (const [label, amount] of [
-    ["Billed", "$500.00"],
-    ["Paid", "$0.00"],
-    ["Left to bill", "$500.00"],
+    ["Paid (0%)", "$0.00"],
+    ["Billed, not paid (50%)", "$500.00"],
+    ["Left to bill (50%)", "$500.00"],
   ] as const) {
-    // The row of figures, not the part of the bar by the same name.
-    const row = billing.getAllByText(label).at(-1)?.parentElement;
-    expect(row).toHaveTextContent(amount);
+    expect(billing.getByText(label).parentElement).toHaveTextContent(amount);
   }
-  expect(
-    billing.getAllByRole("listitem").map(({ textContent }) => textContent),
-  ).toEqual(["Billed, not paid 50%", "Left to bill 50%"]);
   expect(billing.queryByText(/draft/)).toBeNull();
 });
 
@@ -555,7 +598,9 @@ test("a draft locks the price and is a note under the money, not part of it", ()
     screen.getByText(/^A milestone has an invoice, so the price/),
   ).toBeVisible();
   const billing = within(screen.getByRole("region", { name: "Billing" }));
-  expect(billing.getByText("Billed").parentElement).toHaveTextContent("$0.00");
+  expect(
+    billing.getByText("Billed, not paid (0%)").parentElement,
+  ).toHaveTextContent("$0.00");
   expect(
     billing.getByText("1 draft invoice for $500.00 not counted until sent."),
   ).toBeVisible();

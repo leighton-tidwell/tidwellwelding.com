@@ -37,12 +37,16 @@ const styles = StyleSheet.create({
   termsHeading: { fontFamily: "Helvetica-Bold", marginTop: 10 },
   // The size too: a line height alone is of the renderer's own 18pt.
   termsText: { marginTop: 3, fontSize: 9, lineHeight: 1.35 },
+  // As far under TERMS as a heading would be.
+  ownTerms: { marginTop: 12 },
 });
 
 const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 
 /** An empty box prints nothing, not even its heading. */
-const printedTerms = (terms: Terms): { heading?: string; text: string }[] =>
+export const printedTerms = (
+  terms: Terms,
+): { heading?: string; text: string }[] =>
   (terms.own === undefined
     ? TERMS_BOXES.map(({ box, heading }) => ({ heading, text: terms[box] }))
     : [{ text: terms.own }]
@@ -169,7 +173,13 @@ export function ProposalPages({
               {heading}
             </Text>
           )}
-          <Text style={styles.termsText}>{text}</Text>
+          <Text
+            style={
+              heading ? styles.termsText : [styles.termsText, styles.ownTerms]
+            }
+          >
+            {text}
+          </Text>
         </Fragment>
       ))}
     </Page>

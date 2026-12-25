@@ -774,6 +774,7 @@ const milestone = (id, name, share, due, daysToPay = 7) => ({
 // What new proposals start with. The other terms boxes keep the built-in words.
 export const PROPOSAL_DEFAULTS = {
   terms: { exclusions: "Concrete, paint and permits, unless listed above." },
+  termsWere: { exclusions: "" },
   daysToPay: 10,
 };
 
@@ -782,8 +783,8 @@ export const PROPOSAL_DEFAULTS = {
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
 // the job, one per state between them; `invoice: true` bills an accepted one,
 // and one with a `proposal` is a proposal, split into those milestones (shares
-// in basis points of the total with tax, or in cents). `terms` are changes to
-// the shop's default terms.
+// in basis points of the total with tax, or in cents). `terms` are its own
+// terms, in place of the shop's.
 export const JOBS = [
   {
     customer: "brazos",

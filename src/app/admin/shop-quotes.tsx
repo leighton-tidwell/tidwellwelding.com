@@ -21,7 +21,7 @@ import {
   DEFAULT_DAYS_TO_PAY,
   type Schedule,
 } from "../../../convex/proposalMath";
-import { MoneySplit } from "./charts";
+import { SplitBar } from "./charts";
 import { HALF_TYPED } from "./date-field";
 import DocumentEditor, { TotalRow } from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
@@ -454,20 +454,27 @@ function ProposalEditor({
 
 /** How far the proposal has been billed and paid. */
 function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
+  const percent = (cents: number) => (100 * cents) / (billedCents + leftCents);
+  const parts = [
+    { tone: "paid", label: "Paid", cents: paidCents },
+    { tone: "open", label: "Billed, not paid", cents: billedCents - paidCents },
+    { tone: "left", label: "Left to bill", cents: leftCents },
+  ] as const;
   return (
     <section className="admin-card adm-strip" aria-labelledby="billing">
       <h2 className="admin-card__title" id="billing">
         Billing
       </h2>
-      <MoneySplit
-        paidCents={paidCents}
-        openCents={billedCents - paidCents}
-        leftCents={leftCents}
-      />
+      <SplitBar parts={parts} />
       <div className="admin-totals">
-        <TotalRow label="Billed" cents={billedCents} />
-        <TotalRow label="Paid" cents={paidCents} />
-        <TotalRow label="Left to bill" cents={leftCents} />
+        {parts.map(({ tone, label, cents }) => (
+          <TotalRow
+            key={tone}
+            tone={tone}
+            label={`${label} (${Math.round(percent(cents))}%)`}
+            cents={cents}
+          />
+        ))}
       </div>
       {drafts.count > 0 && (
         <p className="admin-note">

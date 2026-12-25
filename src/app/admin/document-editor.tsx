@@ -36,6 +36,7 @@ import {
   useReopened,
 } from "./archive";
 import { recheckQuestions, useAskWhy } from "./ask";
+import { SplitDot, type SplitTone } from "./charts";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -111,11 +112,13 @@ export type DocumentPatch = {
   termsWere?: TermsEdits;
 };
 
-/** What a button for a next step needs. The form is saved first, so the step
+/** What a button for a next step needs. `key` tells it from the others when its
+ * name can come to mean another one. The form is saved first, so the step
  * works from what is on screen. */
 type Step = (
   name: string,
   work: () => Promise<unknown>,
+  key?: string,
 ) => { ariaBusy: boolean; ariaDisabled: boolean; onClick: () => void };
 
 /** A part of the form that only one kind of document has, such as the
@@ -128,6 +131,8 @@ export type EditorExtra = {
   problems: { id: string; problem: string }[];
   /** That somebody else has changed it too, or null. */
   news: string | null;
+  /** The keys of the steps that it says itself were refused, by their button. */
+  tells?: string[];
   /** What to save, and what to do once it is. Null when nothing was changed. */
   changes: () => { patch: DocumentPatch; saved: () => void } | null;
   discard: () => void;
@@ -140,6 +145,8 @@ export type EditorExtra = {
     reveal: number;
     markEdited: () => void;
     step: Step;
+    /** The step that was refused, or null. */
+    refused: { key: string; error: string } | null;
   }) => ReactNode;
 };
 
@@ -520,8 +527,8 @@ export default function DocumentEditor({
   // The PDF button saves too, without `run`.
   const working = busy || sending;
   const button = (name: string) => buttonState(name, { doing, working });
-  const step: Step = (name, work) => ({
-    ...button(name),
+  const step: Step = (name, work, key = name) => ({
+    ...button(key),
     onClick: () => {
       if (!ready()) return;
       void run(
@@ -530,10 +537,13 @@ export default function DocumentEditor({
           await work();
         },
         `"${name}" did not finish. Try again.`,
-        name,
+        key,
       );
     },
   });
+  const toldByPart = extras.some(
+    ({ tells }) => failed !== null && tells?.includes(failed),
+  );
   // While a save runs, a change of what is saved can be this person's.
   const extraNews = sending || closed ? [] : extras.map(({ news }) => news);
   const partNews = [lineNews, ...extraNews].filter(Boolean).join(" ") || null;
@@ -765,6 +775,7 @@ export default function DocumentEditor({
                   reveal: dates.attempt,
                   markEdited,
                   step,
+                  refused: failed === null ? null : { key: failed, error },
                 }),
               )}
 
@@ -972,7 +983,7 @@ export default function DocumentEditor({
                   </span>
                 </div>
                 <SaveNews
-                  error={statusError ? "" : error}
+                  error={statusError || toldByPart ? "" : error}
                   noteId={noteId}
                   clashes={closed ? [] : clashes}
                   stored={stored}
@@ -1073,10 +1084,13 @@ export function TotalRow({
   label,
   cents,
   balance = false,
+  tone,
 }: {
   label: string;
   cents: number;
   balance?: boolean;
+  /** The part of the bar above that this row is about. */
+  tone?: SplitTone;
 }) {
   return (
     <div
@@ -1084,7 +1098,10 @@ export function TotalRow({
         balance ? "admin-total-row admin-total-row--balance" : "admin-total-row"
       }
     >
-      <span className="admin-total-row__label">{label}</span>
+      <span className="admin-total-row__label">
+        {tone && <SplitDot tone={tone} />}
+        {label}
+      </span>
       <span className="admin-total-row__value">
         <Money cents={cents} />
       </span>

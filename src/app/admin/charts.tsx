@@ -303,9 +303,36 @@ const percent = (share: number) => {
   return `${Math.round(share * 100)}%`;
 };
 
+export type SplitTone = "paid" | "open" | "left";
+
+/** The bar alone. What it shows has to be in words beside it. */
+export function SplitBar({
+  parts,
+}: {
+  parts: readonly { tone: SplitTone; cents: number }[];
+}) {
+  return (
+    <div className="adm-seg" aria-hidden="true">
+      {parts
+        .filter(({ cents }) => cents > 0)
+        .map(({ tone, cents }) => (
+          <span
+            key={tone}
+            className={`adm-seg--${tone}`}
+            style={{ flexGrow: cents }}
+          />
+        ))}
+    </div>
+  );
+}
+
+export const SplitDot = ({ tone }: { tone: SplitTone }) => (
+  <span className={`adm-seg__dot adm-seg--${tone}`} aria-hidden="true" />
+);
+
 /** One bar cut into what is paid, billed and still to bill, and its key in
  * words. The whole is the three together. */
-export function MoneySplit({
+function MoneySplit({
   paidCents,
   openCents,
   leftCents,
@@ -315,30 +342,20 @@ export function MoneySplit({
   leftCents: number;
 }) {
   const whole = paidCents + openCents + leftCents;
-  const parts = [
+  const all = [
     { tone: "paid", label: "Paid", cents: paidCents },
     { tone: "open", label: "Billed, not paid", cents: openCents },
     { tone: "left", label: "Left to bill", cents: leftCents },
-  ].filter(({ cents }) => cents > 0);
+  ] as const;
+  const parts = all.filter(({ cents }) => cents > 0);
   if (parts.length === 0) return null;
   return (
     <>
-      <div className="adm-seg" aria-hidden="true">
-        {parts.map(({ tone, cents }) => (
-          <span
-            key={tone}
-            className={`adm-seg--${tone}`}
-            style={{ flexGrow: cents }}
-          />
-        ))}
-      </div>
+      <SplitBar parts={parts} />
       <ul className="adm-seg__key">
         {parts.map(({ tone, label, cents }) => (
           <li key={tone}>
-            <span
-              className={`adm-seg__dot adm-seg--${tone}`}
-              aria-hidden="true"
-            />
+            <SplitDot tone={tone} />
             {label}{" "}
             <span className="adm-seg__share">{percent(cents / whole)}</span>
           </li>

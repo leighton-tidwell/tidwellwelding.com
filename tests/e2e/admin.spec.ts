@@ -1638,7 +1638,7 @@ test.describe("jobs", () => {
     const billing = page.getByRole("region", { name: "Billing" });
     const figure = (label: string) =>
       billing.locator(".admin-total-row", { hasText: label });
-    await expect(figure("Billed")).toContainText("$0.00");
+    await expect(figure("Billed, not paid (0%)")).toContainText("$0.00");
     await expect(figure("Left to bill")).toContainText("$974.25");
     await expect(
       billing.getByText("1 draft invoice for $324.72 not counted until sent."),
@@ -1651,13 +1651,9 @@ test.describe("jobs", () => {
     await milestone(1).getByRole("link", { name: invoice }).click();
     await setStatus("paid", "Paid");
     await page.getByRole("link", { name: proposal }).click();
-    await expect(figure("Billed")).toContainText("$324.72");
-    await expect(figure("Paid")).toContainText("$324.72");
-    await expect(figure("Left to bill")).toContainText("$649.53");
-    await expect(billing.getByRole("listitem")).toHaveText([
-      "Paid 33%",
-      "Left to bill 67%",
-    ]);
+    await expect(figure("Paid (33%)")).toContainText("$324.72");
+    await expect(figure("Billed, not paid (0%)")).toContainText("$0.00");
+    await expect(figure("Left to bill (67%)")).toContainText("$649.53");
     await expect(milestone(1).getByText("paid")).toBeVisible();
     await expect(
       page.getByText(/milestones and terms are locked/),
@@ -1683,6 +1679,9 @@ test.describe("jobs", () => {
     // Voided, it frees the milestone and the price.
     await milestone(1).getByRole("link", { name: invoice }).click();
     await expect(page.getByLabel("Due date")).toBeVisible({ timeout: 15_000 });
+    // The way back is one line, and big enough to press too.
+    const back = page.getByRole("link", { name: proposal });
+    expect((await back.boundingBox())!.height).toBe(44);
     await status.selectOption("void");
     await page.getByRole("button", { name: "Update status" }).click();
     const why = page.getByRole("dialog");

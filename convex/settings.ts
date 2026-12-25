@@ -7,6 +7,7 @@ import {
   query,
 } from "./_generated/server";
 import { requireAccess } from "./lib/access";
+import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
 import {
   BUILT_IN_DEFAULTS,
@@ -159,14 +160,15 @@ export const setProposalDefaults = mutation({
   args: {
     token: v.string(),
     terms: v.optional(v.object(termsBoxes)),
-    /** What the terms boxes sent said before they were changed. */
+    /** What the terms boxes sent said before they were changed. A change
+     * without it is refused. */
     termsWere: v.optional(v.object(termsBoxes)),
     ...daysBox,
     were: v.optional(v.object(daysBox)),
   },
   returns: v.null(),
   handler: async (ctx, { token, ...args }) => {
-    await requireAccess(ctx, token, "settings.shop");
+    const { user } = await requireAccess(ctx, token, "settings.shop");
     const stored = await readProposalDefaults(ctx);
     assertSeen(keysOf(daysBox), stored, args, args.were);
     const terms = termsToStore(stored.terms, args.terms ?? {}, args.termsWere);
@@ -193,6 +195,12 @@ export const setProposalDefaults = mutation({
         ...value,
       });
     }
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: "settings.proposalDefaults",
+      before: stored,
+      after: value.proposalDefaults,
+    });
     return null;
   },
 });

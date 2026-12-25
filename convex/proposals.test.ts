@@ -181,6 +181,26 @@ describe("a proposal", () => {
   });
 });
 
+test("a proposal's price is not told to someone who may not see money", async () => {
+  const { t, token: owner, id } = await proposed(DOLLARS);
+  const { id: userId, token } = await person(t, "manager");
+  for (const permission of ["financials.write", "jobs.read.all"] as const) {
+    await t.mutation(api.people.setOverride, {
+      token: owner,
+      userId,
+      permission,
+      effect: "grant",
+      reason: "Writes the quotes",
+    });
+  }
+  for (const attempt of [
+    () => t.mutation(api.shopQuotes.setStatus, { token, id, status: "sent" }),
+    () => t.mutation(api.shopQuotes.update, { token, id, lineItems: [] }),
+  ]) {
+    await expect(attempt()).rejects.toThrow("You do not have access");
+  }
+});
+
 describe("sending a proposal", () => {
   test("waits until its milestones come to exactly the price", async () => {
     const { t, jobId, save, set, get } = await proposed({
@@ -322,6 +342,34 @@ describe("saving milestones", () => {
       }),
     ).rejects.toThrow("up to 20 milestones");
     expect((await get()).proposal?.milestones).toHaveLength(1);
+  });
+
+  test("refuses a name or due text that the PDF can't print, and says which", async () => {
+    const { t, id, save, get } = await proposed(HALVES);
+    const [first, second] = HALVES.milestones;
+    if (!first || !second) throw new Error("no milestone");
+    const withSecond = (change: Partial<Milestone>): Schedule => ({
+      ...HALVES,
+      milestones: [first, { ...second, ...change }],
+    });
+    for (const text of ["Weld 🔥", "Spaw ł", "\u200Fback", "Two\nlines"]) {
+      await expect(
+        save({ proposal: withSecond({ name: text }) }),
+      ).rejects.toThrow("In milestone 2, “Name” has a character");
+      await expect(
+        save({ proposal: withSecond({ due: text }) }),
+      ).rejects.toThrow("In milestone 2, “When it is due” has a character");
+    }
+    expect((await get()).proposal).toMatchObject(HALVES);
+
+    // One saved before this was checked can be put right.
+    const old = withSecond({ name: "Weld 🔥" });
+    await t.run((ctx) => ctx.db.patch(id, { proposal: old }));
+    await expect(
+      save({ proposal: withSecond({ name: "Weld 🔥", daysToPay: 9 }) }),
+    ).rejects.toThrow("In milestone 2, “Name” has a character");
+    await save({ proposal: withSecond({ name: "Weld" }) });
+    expect((await get()).proposal?.milestones[1]?.name).toBe("Weld");
   });
 
   test("does not undo somebody else's change unseen", async () => {
@@ -568,6 +616,37 @@ describe("billing a milestone", () => {
     }
   });
 
+  test.each([
+    ["the job is not theirs", "manager", { read: "grant", write: "grant" }],
+    ["they may not see money", "developer", { read: "deny", write: "grant" }],
+  ] as const)("not by someone given billing when %s", async (_, role, may) => {
+    const { t, id } = await accepted();
+    const { id: userId, token } = await person(t, role);
+    await t.run(async (ctx) => {
+      for (const part of ["read", "write"] as const) {
+        await ctx.db.insert("permissionOverrides", {
+          userId,
+          permission: `financials.${part}`,
+          effect: may[part],
+          reason: "test",
+          grantedBy: userId,
+          createdAt: 1,
+        });
+      }
+    });
+    await expect(
+      t.mutation(api.invoices.createFromMilestone, {
+        token,
+        id,
+        milestoneId: "a",
+        cents: 200_000,
+      }),
+    ).rejects.toThrow("do not have access");
+    expect(await t.run((ctx) => ctx.db.query("invoices").collect())).toEqual(
+      [],
+    );
+  });
+
   test("shows what is billed, paid and left", async () => {
     const { t, token, bill, setInvoice, get } = await accepted();
     const paid = await bill("a");
@@ -749,7 +828,7 @@ describe("a proposal with an invoice for a milestone", () => {
   test("keeps its price, milestones, terms and status until no invoice bills it", async () => {
     const { t, token, save, set, get, bill, setInvoice, archive } =
       await accepted();
-    await save({ terms: { own: "Our way." } });
+    await save({ terms: { own: "Our way." }, termsWere: { own: null } });
     const { proposal } = await get();
     const one = await bill("a");
     const other = await bill("b");
@@ -787,6 +866,7 @@ describe("a proposal with an invoice for a milestone", () => {
     await t.mutation(api.settings.setProposalDefaults, {
       token,
       terms: { own: "New defaults." },
+      termsWere: { own: null },
       daysToPay: 45,
     });
     expect(await get()).toMatchObject({
@@ -800,7 +880,11 @@ describe("a proposal with an invoice for a milestone", () => {
     await setInvoice(one, VOID);
     await locked();
     await archive({ kind: "invoice", id: other }, true);
-    await save({ proposal: DOLLARS, terms: { own: null } });
+    await save({
+      proposal: DOLLARS,
+      terms: { own: null },
+      termsWere: { own: "Our way." },
+    });
     expect((await get()).proposal?.terms?.own).toBeUndefined();
     await set("declined", "Changed our minds");
   });

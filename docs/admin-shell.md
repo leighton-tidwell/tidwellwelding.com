@@ -94,7 +94,7 @@ The structure:
 - **Figures elsewhere.** With `financials.read`, a job sets what its sent
   and paid invoices have billed and collected against its accepted quotes and
   proposals, with what is left to bill or how far over it is. An accepted
-  proposal's Billing card has the same bar (`MoneySplit`), and a customer's page says what they
+  proposal's Billing card has the same bar, and a customer's page says what they
   owe, what of it is overdue and what was billed, each a link to those invoices.
   Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,
@@ -325,7 +325,8 @@ The structure:
   milestone has a name, a share of the total with tax, when it is due in the
   shop's own words, and days to pay. The price is split by percent or in dollars,
   and switching works the shares out again. Under them the page says whether they
-  come to the price, and what to add or take off. A draft saves without that; Sent and
+  come to the price: in dollars what to add or take off, and by percent what
+  they add up to. A draft saves without that; Sent and
   Accepted save what is typed first, and are refused until it is right. The one
   exception is an Expired proposal with a new date: that date sets it to Sent by
   itself, so nothing is saved first. Move
@@ -333,21 +334,31 @@ The structure:
   as a line. Unlike lines, milestones are compared as a whole, because half of
   each would not add up: when two people change them, the form says so, and
   saving puts this person's milestones in place of the other's. As with lines, a
-  save sent before its page could show the change is refused. Once the proposal is accepted, each row
+  save sent before its page could show the change is refused. Characters the PDF
+  can't print are not taken. Once the proposal is accepted, each row
   has "Invoice this", which saves the form first and opens the new invoice; a
-  billed row shows the invoice's status and links to it. A Billing card gives what
-  is billed, paid and left to bill, under one bar, with drafts in a note under it, as
-  they are not billed until sent. While a milestone has an invoice, a draft too, the editor's
-  `priceLocked` shows the lines, milestones and terms as text and says why; the rest of
-  the form still saves. A price typed before somebody else billed one is dropped,
-  and the page says so. An invoice for a milestone is locked the same way.
+  billed row shows the invoice's status and links to it. If it is refused, that row
+  says why (the save block does if the milestone is gone). A Billing card gives what
+  is paid, billed but not paid, and left to bill, each with its percent of the
+  price, under one bar (`SplitBar`) whose colours mark the rows, and drafts in a note under it, as they are not billed until sent. While a
+  milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
+  milestones and terms as text and says why (a share in dollars is left out, as the
+  amount under it is the same); the rest of the form still saves. Lines, milestones
+  or terms typed before somebody else billed one are dropped, and the page says so. An invoice for a
+  milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
-  turned off. Characters the PDF can't print are not taken. Each box is its own
-  change: only one that two people changed is refused once.
+  turned off. A box is two lines tall and grows as it is written. Characters the
+  PDF can't print are not taken. Each box is its own change: when two
+  people change the same box, the form says so, and saving puts this person's
+  text in place of the other's. As with lines, a save sent before its page could
+  show the change is refused. A change that does not say what it was typed
+  over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
-  and days to pay that new proposals start with, in the same boxes. A proposal
-  that exists already does not change.
+  and days to pay that new proposals start with, in the same boxes. Changed
+  terms leave a proposal that exists already as it is. Changed days to pay fill
+  in milestones added from now on, on any proposal; milestones already there
+  keep theirs.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

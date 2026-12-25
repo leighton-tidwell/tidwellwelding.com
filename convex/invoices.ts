@@ -207,6 +207,8 @@ export const createFromMilestone = mutation({
   returns: v.id("invoices"),
   handler: async (ctx, { token, id, milestoneId, cents }) => {
     await requireAccess(ctx, token, "financials.write");
+    // The answer tells whether `cents` is right, so only who may see money asks.
+    await requireAccess(ctx, token, "financials.read");
     const proposal = await ctx.db.get(id);
     if (!proposal) throw new Error("That proposal no longer exists");
     await requireJobScope(ctx, token, proposal.jobId);

@@ -240,6 +240,13 @@
   padding: var(--adm-space-3) var(--adm-space-4);
 }
 
+/* Two lines, and more as it is written. A browser without field-sizing keeps
+ * the two from `rows`. */
+.adm .admin-terms-box textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--adm-space-3));
+}
+
 .adm .tsws-control__input::placeholder {
   font-size: inherit;
   color: var(--adm-ink-3);
@@ -1567,6 +1574,17 @@
   display: block;
   width: fit-content;
   margin-top: var(--adm-space-2);
+}
+
+/* A document's number in a sentence. By touch it gets a full thumb's height,
+ * which the note around it does not grow by. */
+@media (max-width: 899px), (pointer: coarse) {
+  .admin-origin .adm-nowrap {
+    --more: calc((var(--adm-target) - 1lh) / 2);
+    display: inline-block;
+    padding-block: var(--more);
+    margin-block: calc(-1 * var(--more));
+  }
 }
 
 .admin-download {
@@ -2951,6 +2969,11 @@
   .admin-milestone-days {
     grid-area: days;
   }
+
+  /* With no share before it, it takes that place. */
+  .admin-milestone-due + .admin-milestone-days {
+    grid-area: share;
+  }
 }
 
 @container (min-width: 440px) {
@@ -3090,13 +3113,20 @@
   gap: var(--adm-space-3);
 }
 
-/* Billing is done on site too, so on a phone it gets a full thumb's height. */
+/* Always two rows, so a longer amount does not make one card taller. */
 @media (max-width: 639.98px) {
-  .admin-milestone-money > .tsws-btn--secondary,
-  .admin-milestone-invoice .admin-linkish {
-    min-height: 44px;
+  .admin-milestone-money {
+    gap: var(--adm-space-2);
   }
 
+  .admin-milestone-moves {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Billing is done on site too, so by touch it gets a full thumb's height. */
+@media (max-width: 899px), (pointer: coarse) {
   .admin-milestone-invoice {
     align-items: center;
   }
@@ -3104,6 +3134,7 @@
   .admin-milestone-invoice .admin-linkish {
     display: inline-flex;
     align-items: center;
+    min-height: var(--adm-target);
   }
 }
 
@@ -3405,6 +3436,17 @@
 
 .admin-quote-lines + .admin-card__title {
   margin-top: var(--adm-space-5);
+}
+
+/* A heading after a box starts a new part: 32px, with the stack's gap. */
+.adm-stack > .tsws-field + .admin-card__title {
+  margin-top: calc(var(--adm-space-6) - var(--adm-space-3));
+}
+
+@media (min-width: 640px) {
+  .adm-stack > .tsws-field + .admin-card__title {
+    margin-top: calc(var(--adm-space-6) - var(--adm-space-5));
+  }
 }
 
 .admin-files {
@@ -4355,6 +4397,12 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   width: 14px;
   height: 14px;
   border-radius: 3px;
+}
+
+.admin-total-row__label .adm-seg__dot {
+  display: inline-block;
+  margin-right: var(--adm-space-2);
+  vertical-align: -2px;
 }
 
 /* A figure in the band that opens the records it adds up. */

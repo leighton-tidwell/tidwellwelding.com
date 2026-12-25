@@ -405,6 +405,7 @@ await inBatches(JOBS, async (job) => {
         proposalWas: { splitBy: "percent", milestones: [] },
       }),
       terms: quote.terms,
+      termsWere: quote.terms && { own: null },
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
