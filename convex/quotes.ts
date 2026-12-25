@@ -17,6 +17,7 @@ import {
 import { type Estimate, estimateSchema, rejectOversize } from "./estimate";
 import {
   FIELD_MAX,
+  isQuotePhone,
   MAX_PHOTO_NAME_CHARS,
   MAX_PHOTO_NAMES,
 } from "./fieldLimits";
@@ -263,8 +264,10 @@ async function recordFailedQuote(
   err: unknown,
 ): Promise<void> {
   const reason = reasonFor(err);
-  const phone = clipOpt(args.phone, 40);
+  const phone = clipOpt(args.phone, FIELD_MAX.phone);
   const email = clipOpt(args.email, 200);
+  // Looser than isQuotePhone on purpose: a foreign number is refused, but it
+  // can still be called.
   const reachable =
     (phone?.replace(/\D/g, "").length ?? 0) >= 10 ||
     (!!email && isEmail(email));
@@ -361,8 +364,7 @@ async function runSubmit(
   assertSessionId(args.sessionId);
 
   if (!args.name.trim()) throw new ConvexError("Enter your name.");
-  const phoneDigits = args.phone.replace(/\D/g, "");
-  if (phoneDigits.length !== 10 && phoneDigits.length !== 11) {
+  if (!isQuotePhone(args.phone)) {
     throw new ConvexError("Enter a 10-digit number.");
   }
   if (!args.job.type.trim()) throw new ConvexError("Pick a job type.");
@@ -502,7 +504,7 @@ async function runSubmit(
   const quote = {
     name: clip(args.name, 120),
     company: clipOpt(args.company, 120),
-    phone: clip(args.phone, 40),
+    phone: clip(args.phone, FIELD_MAX.phone),
     email,
     job: {
       type: clip(args.job.type, 80),

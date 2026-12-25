@@ -173,10 +173,67 @@ describe("input validation", () => {
   test("rejects a phone number that is not 10 or 11 digits", async () => {
     const t = setup();
     await markSessionVerified(t);
+    for (const phone of ["555-0123", "+45 5 555-0100 ext 12"]) {
+      await expectConvexError(
+        t.action(api.quotes.submitQuote, { ...baseArgs(), phone }),
+        "Enter a 10-digit number.",
+      );
+    }
+  });
+
+  test("takes a phone with a leading 1 or an extension, and stores it as typed", async () => {
+    const t = setup();
+    const phones = [
+      "817-555-0100",
+      "+1 817 555 0100",
+      "1-817-555-0100",
+      "817-555-0100 ext 12",
+      "817-555-0100 x12",
+      "+817 555 0100",
+      "817x555x0142",
+      "+1 817x555x0142",
+      "+1 (817) 555-0100, front office, ask for Jane, ext 12",
+    ];
+    for (const [i, phone] of phones.entries()) {
+      const sessionId = `quote-session-phone-${i}`;
+      await markSessionVerified(t, sessionId);
+      await t.action(api.quotes.submitQuote, { ...baseArgs(sessionId), phone });
+    }
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("quoteRequests").collect(),
+    );
+    expect(rows.map((row) => row.phone)).toEqual(phones);
+  });
+
+  test.each([
+    "555-0100 ext 123",
+    "555-010 Ext 1234",
+    "555-0100 x-123",
+    "555-0100x-123",
+    "555-0100 x1 23",
+    "555-010 x1234",
+    "+1 817 555 010",
+    "+1 817 555 010 ext-1",
+    "28175550100",
+    "+44 20 7946 012",
+    "+45 5 555-0100 ext 1",
+    "+81 (0) 555-0100",
+  ])("refuses the phone %s, which has no 10-digit US number", async (phone) => {
+    const t = setup();
+    await markSessionVerified(t);
     await expectConvexError(
-      t.action(api.quotes.submitQuote, { ...baseArgs(), phone: "555-0123" }),
+      t.action(api.quotes.submitQuote, {
+        ...baseArgs(),
+        phone,
+        email: undefined,
+      }),
       "Enter a 10-digit number.",
     );
+    // The shop still sees it, since a person may be able to work it out.
+    const kept = await t.run(async (ctx) =>
+      ctx.db.query("failedQuotes").collect(),
+    );
+    expect(kept.map((row) => row.phone)).toEqual([phone]);
   });
 
   test("rejects an invalid email but accepts a blank one", async () => {
