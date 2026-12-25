@@ -173,7 +173,14 @@ describe("input validation", () => {
   test("rejects a phone number that is not 10 or 11 digits", async () => {
     const t = setup();
     await markSessionVerified(t);
-    for (const phone of ["555-0123", "+45 5 555-0100 ext 12"]) {
+    for (const phone of [
+      "555-0123",
+      "+45 5 555-0100 ext 12",
+      "+45 5 555-0100 12",
+      // Eleven digits, but none makes a US number.
+      "817-555-01001",
+      "555-0100 1234",
+    ]) {
       await expectConvexError(
         t.action(api.quotes.submitQuote, { ...baseArgs(), phone }),
         "Enter a 10-digit number.",
@@ -193,6 +200,10 @@ describe("input validation", () => {
       "817x555x0142",
       "+1 817x555x0142",
       "+1 (817) 555-0100, front office, ask for Jane, ext 12",
+      "817-555-0100 12",
+      "817-555-0100 ask for Sam at 5",
+      "817-555-0100 or 817-555-0142",
+      "+817 555 0100 ext 12",
     ];
     for (const [i, phone] of phones.entries()) {
       const sessionId = `quote-session-phone-${i}`;

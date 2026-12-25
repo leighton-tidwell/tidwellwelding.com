@@ -316,6 +316,78 @@ describe("phone helpers", () => {
     expect(html("+45 55 50 01 00")).toContain('href="tel:+4555500100"');
     expect(html("+376 312 345")).toContain('href="tel:+376312345"');
   });
+
+  test("the owner email shows words typed after the phone, escaped", () => {
+    const { html, text } = buildOwnerEmail(
+      payload({ phone: '817-555-0100 ask for <b title="x">Sam</b>' }),
+    );
+    const shown =
+      "817-555-0100 ask for &lt;b title=&quot;x&quot;&gt;Sam&lt;/b&gt;";
+    // The phone's own row and the call link.
+    expect(html.split(shown)).toHaveLength(3);
+    expect(html).not.toContain("<b title");
+    expect(html).toContain('href="tel:+18175550100"');
+    expect(text).toContain('817-555-0100 ask for <b title="x">Sam</b>');
+  });
+
+  test("anything beyond a plain US number is shown as typed", () => {
+    const cases: [string, string][] = [
+      ["817-555-0100 ask for Sam", "8175550100"],
+      ["817-555-0100 12", "8175550100"],
+      ["817-555-0100 ask for Sam at 5", "8175550100"],
+      ["817-555-0100 or 817-555-0142", "8175550100"],
+      ["cell 817-555-0100", "8175550100"],
+      ["1 817 555 0100 12", "8175550100"],
+      ["+1 817 555 0100 12", "8175550100"],
+      // Too short, or too long, to be a US number.
+      ["555-0100 Sam", "5550100"],
+      ["817-555-01001", "81755501001"],
+      // Another country's, some with ten digits or in groups of 3, 3 and 4.
+      ["+52 55 1234 5678", "+525512345678"],
+      ["+45 12 34 56 78", "+4512345678"],
+      ["+65 6123 4567", "+6561234567"],
+      ["+604 261 1234", "+6042611234"],
+      ["+354 555 1234", "+3545551234"],
+      ["+469 201 2345", "+4692012345"],
+      ["+254 201 2345", "+2542012345"],
+      ["+44 (0)20 7946 0958", "+442079460958"],
+      // Starts with 817, but not as an area code or not with ten digits.
+      ["+81 75 555 0100", "+81755550100"],
+      ["+817 555 01001", "+81755501001"],
+      ["+817 555 0100 12", "+817555010012"],
+      ["+817 155 0100", "+8171550100"],
+      // No area code starts with 0 or 1.
+      ["017-555-0100 12", "017555010012"],
+    ];
+    expect(
+      cases.map(([typed]) => [formatPhone(typed), phoneDigits(typed)]),
+    ).toEqual(cases);
+  });
+
+  test("a plain US number is laid out, with a slipped plus or not", () => {
+    for (const phone of [
+      "+817 555 0142",
+      "+8175550142",
+      "+(817) 555-0142",
+      "+1 817 555 0142",
+      "18175550142",
+      // Copied from a phone's contacts, with marks that cannot be seen.
+      "\u202a+1 (817) 555\u20110142\u202c",
+    ]) {
+      expect([formatPhone(phone), phoneDigits(phone)]).toEqual([
+        "(817) 555-0142",
+        "8175550142",
+      ]);
+    }
+    for (const area of ["214", "682", "817", "940", "945", "972"]) {
+      expect(formatPhone(`+${area}5550142`)).toBe(`(${area}) 555-0142`);
+      expect(phoneDigits(`+${area}5550142`)).toBe(`${area}5550142`);
+    }
+    // A mark that cannot be seen never changes which number is dialed.
+    for (const phone of ["+817 555 01\u202d00", "817-555-0100\u202a12"]) {
+      expect(phoneDigits(phone)).toBe(phoneDigits(formatPhone(phone)));
+    }
+  });
 });
 
 describe("competitor quote upload", () => {
