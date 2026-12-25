@@ -707,24 +707,41 @@ describe("signing out", () => {
         address,
       );
 
-    test("a signed-in reload keeps it on Back before the server answers", async () => {
-      for (const page of [1, 2]) searched(page);
-      server.me = undefined;
-      render(<AdminConsole />);
-      await back(1);
-      const { address, lists } = shown();
-      expect(address).toBe("?screen=customers&q=555-0120&page=1");
-      const trees = [1, 2].map(() => {
-        nextRewrites(address);
-        expect(shown()).toEqual({ address, lists });
-        return window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
-      });
-      expect(lists).toBeTruthy();
-      expect(trees[0]).not.toBe(trees[1]);
-      nextRewrites("/contact");
-      expect(window.location.pathname).toBe("/contact");
-      expect(window.history.state.adminViewer).toBeUndefined();
-    });
+    test.each([
+      ["its owner gets it back", "eli", "?screen=customers&page=1&q=555-0120"],
+      ["someone else does not", "ana", "?screen=customers&page=1"],
+    ])(
+      "Back before the server says who it is hides it: %s",
+      async (_, id, then) => {
+        for (const page of [1, 2]) searched(page);
+        server.me = undefined;
+        const { rerender } = render(<AdminConsole />);
+        await back(1);
+        const waiting = { ...clean(1), lists: expect.anything() };
+        expect(shown()).toEqual(waiting);
+        const trees = [1, 2].map(() => {
+          nextRewrites(shown().address);
+          expect(shown()).toEqual(waiting);
+          expect(window.history.state.adminSearch).toBe("555-0120");
+          return window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+        });
+        expect(trees[0]).not.toBe(trees[1]);
+
+        server.me = { id, role: "manager", permissions: ["businesses.read"] };
+        server.answers = {
+          "customers:list": [{ _id: "c1", name: "A", status: "active" }],
+        };
+        rerender(<AdminConsole />);
+        expect(shown().address).toBe(then);
+        expect(screen.getByLabelText("Search customers")).toHaveProperty(
+          "value",
+          id === "eli" ? "555-0120" : "",
+        );
+        nextRewrites("/contact");
+        expect(window.location.pathname).toBe("/contact");
+        expect(window.history.state.adminViewer).toBeUndefined();
+      },
+    );
 
     test("takes it off an entry that Next.js rewrote, but not off a link", () => {
       server.me = null;

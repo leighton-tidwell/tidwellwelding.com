@@ -8,10 +8,11 @@ let telling = false;
 /** Next.js would fetch the page of an entry that somebody left before another
  * page was loaded or opened. When that fails, it opens the address in an entry
  * that is nobody's, and a search in it would pass for a link. So the search
- * waits in the entry for its owner: `use-screens.ts` puts it back. */
+ * waits in the entry for its owner: `use-screens.ts` puts it back. It also waits
+ * while nobody listens, because it is not known yet who is signed in. */
 function beforeNext() {
   const { state } = window.history;
-  if (state?.adminViewer === undefined || isShown()) return;
+  if (state?.adminViewer === undefined || (isShown() && listener)) return;
   const entry = { ...state };
   const address = new URL(window.location.href);
   const search = address.searchParams.get("q");
