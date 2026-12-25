@@ -24,8 +24,9 @@ function later(): number {
   return Date.now();
 }
 
-/** The owner, and Wanda, whom the owner invited and gave a task. */
-async function start() {
+/** The owner, and Wanda, whom the owner invited (twice if asked) and gave a
+ * task. */
+async function start(inviteAgain = false) {
   const t = setup();
   const owner = await person(t, "owner");
 
@@ -71,9 +72,23 @@ async function start() {
     token: owner.token,
     ...invite,
   });
-  const joined = await join(tokenIn(link));
+  const again = { token: owner.token, userId: id };
+  const used = inviteAgain
+    ? await t.mutation(internal.people.prepareLink, again)
+    : { link };
+  const joined = await join(tokenIn(used.link));
   const assignedAt = later();
-  return { t, owner, id, invitedAt, ...joined, join, rename, rows, evidence };
+  /** As if her first password were older than the audit log. */
+  const forgetFirstPassword = () =>
+    t.run(async (ctx) => {
+      const log = await ctx.db.query("auditLog").collect();
+      const hers = log.filter((row) => row.targetId === id);
+      const set = hers.find((row) => row.action === "user.password.set");
+      if (!set) throw new Error("the row is missing");
+      await ctx.db.delete(set._id);
+    });
+  const steps = { join, rename, forgetFirstPassword };
+  return { t, owner, id, invitedAt, ...joined, ...steps, rows, evidence };
 }
 
 const tokenIn = (link: string) => new URL(link).searchParams.get("token") ?? "";
@@ -188,14 +203,12 @@ describe("signerEvidence: the password and its link", () => {
   });
 
   test("links from the command line, and an earlier password only if it left a row", async () => {
-    const { t, id, join, evidence } = await start();
-    await t.run(async (ctx) => {
-      const rows = await ctx.db.query("auditLog").collect();
-      const hers = rows.filter((row) => row.targetId === id);
-      const set = hers.find((row) => row.action === "user.password.set");
-      if (!set) throw new Error("the row is missing");
-      await ctx.db.delete(set._id);
-    });
+    const { t, owner, id, join, forgetFirstPassword, evidence } = await start();
+    await forgetFirstPassword();
+    // Someone else's reset, which is not hers.
+    const { id: userId } = await person(t, "hr");
+    const theirs = { token: owner.token, userId };
+    await t.mutation(internal.people.prepareLink, theirs);
     const by = "command line";
     let at = later();
     const reset = { userId: id };
@@ -216,22 +229,35 @@ describe("signerEvidence: the password and its link", () => {
     });
   });
 
-  test("an invite after a reset, once switched off and on, shows the earlier password", async () => {
-    const { t, id, join, evidence } = await start();
-    const hr = await person(t, "hr");
-    const args = { token: hr.token, userId: id };
-    await t.mutation(internal.people.prepareLink, args);
-    await t.mutation(api.people.setActive, { ...args, active: false });
-    await t.mutation(api.people.setActive, { ...args, active: true });
-    const at = later();
-    const { link } = await t.mutation(internal.people.prepareLink, args);
-    await join(tokenIn(link));
-    expect(await evidence()).toMatchObject({
-      passwordSetFrom: "invite",
-      earlierPasswordOnRecord: true,
-      linkSent: { by: hr.id, at },
-    });
+  test("an unused invite sent again is no earlier password", async () => {
+    const { evidence } = await start(true);
+    const first = { passwordSetFrom: "invite", earlierPasswordOnRecord: false };
+    expect(await evidence()).toMatchObject(first);
   });
+
+  test.each([
+    { first: "left a row", forget: false },
+    { first: "left no row", forget: true },
+  ])(
+    "a reset, off and on, then an invite: the first password $first",
+    async ({ forget }) => {
+      const { t, id, join, forgetFirstPassword, evidence } = await start();
+      if (forget) await forgetFirstPassword();
+      const hr = await person(t, "hr");
+      const args = { token: hr.token, userId: id };
+      await t.mutation(internal.people.prepareLink, args);
+      await t.mutation(api.people.setActive, { ...args, active: false });
+      await t.mutation(api.people.setActive, { ...args, active: true });
+      const at = later();
+      const { link } = await t.mutation(internal.people.prepareLink, args);
+      await join(tokenIn(link));
+      expect(await evidence()).toMatchObject({
+        passwordSetFrom: "invite",
+        earlierPasswordOnRecord: true,
+        linkSent: { by: hr.id, at },
+      });
+    },
+  );
 
   test("not known when only an older password left a row", async () => {
     const { t, id, passwordSetAt, evidence } = await start();

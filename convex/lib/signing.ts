@@ -22,9 +22,10 @@ export type SignerEvidence = {
   passwordSetAt: number;
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
-  /** The audit log has an earlier password of theirs, which passwordSetFrom may
-   * not show: a reset account switched off and on gets an invite. False means
-   * none on record, not never: older passwords may have left no row. */
+  /** The audit log shows they had a password before this one, which
+   * passwordSetFrom may not: a reset account switched off and on gets an
+   * invite. False means none found, never that there was none: an account older
+   * than the audit log may have no row. */
   earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */
   linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
@@ -67,8 +68,13 @@ export async function signerEvidence(
   const set = changes.find(
     (c) => c.action === "user.password.set" && c.at >= passwordSetAt,
   );
+  // People can send a reset only to an account that has had a password. The
+  // command line, which leaves no actor, can send one to any account.
   const earlierPasswordOnRecord = changes.some(
-    (c) => c.action === "user.password.set" && c.at < passwordSetAt,
+    (c) =>
+      c.at < passwordSetAt &&
+      (c.action === "user.password.set" ||
+        (c.action === "user.reset.send" && c.actorId !== undefined)),
   );
   // A new link stops the older ones working, so the newest is the one used.
   const link = changes.findLast(
