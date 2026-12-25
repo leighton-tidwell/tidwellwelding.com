@@ -222,9 +222,12 @@ export function BarColumns({
  * that reads the figures, so that it draws again when they change. Where a page
  * has two of those, each keeps to the charts `within` its own. */
 export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
-  const [over, setOver] = useState<{ text: string; mark: Element } | null>(
-    null,
-  );
+  const [over, setOver] = useState<{
+    text: string;
+    mark: Element;
+    /** Put away with Escape: stays away until something else is pointed at. */
+    away?: boolean;
+  } | null>(null);
   const tip = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -272,7 +275,9 @@ export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
     );
     document.addEventListener(
       "keydown",
-      (event) => event.key === "Escape" && hide(),
+      (event) =>
+        event.key === "Escape" &&
+        setOver((was) => was && { ...was, away: true }),
       on,
     );
     return () => stop.abort();
@@ -300,8 +305,16 @@ export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
     style.top = `${above < edge ? mark.bottom + edge : above}px`;
   });
 
-  return over ? (
-    <p className="adm-tip" ref={tip} aria-hidden="true">
+  return over && !over.away ? (
+    <p
+      className="adm-tip"
+      ref={tip}
+      aria-hidden="true"
+      // It can lie over the words of its own link: a click there is the link's.
+      onClick={({ nativeEvent }) =>
+        over.mark.dispatchEvent(new MouseEvent("click", nativeEvent))
+      }
+    >
       {over.text}
     </p>
   ) : null;

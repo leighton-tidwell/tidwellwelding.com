@@ -347,3 +347,28 @@ test("the exact figure stays while it is pointed at, and while its bar is scroll
   fireEvent.scroll(document);
   expect(tip()).toBeInTheDocument();
 });
+
+test("a click on the figure opens what is under it, as it can lie over the words of its link", () => {
+  const onOpen = open({ money: MONEY });
+  fireEvent.pointerOver(
+    card("What is owed").getByRole("link", { name: /^Not due yet/ }),
+  );
+  fireEvent.click(screen.getByText("Not due yet: $500.50 on 1 invoice"));
+  expect(onOpen).toHaveBeenCalledOnce();
+  expect(onOpen.mock.lastCall![0]).toMatchObject({ name: "invoices" });
+});
+
+test("a figure put away with Escape stays away until something else is pointed at", () => {
+  open({ money: MONEY });
+  const bar = screen.getByRole("link", { name: "Nov 2026 $12,346" });
+  const tip = () => document.querySelector(".adm-tip");
+  fireEvent.pointerOver(bar);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(tip()).toBeNull();
+  // With the figure gone, the pointer is over the bar beneath it.
+  fireEvent.pointerOver(bar);
+  expect(tip()).toBeNull();
+  fireEvent.pointerOver(document.body);
+  fireEvent.pointerOver(bar);
+  expect(tip()).toHaveTextContent("$12,345.67");
+});
