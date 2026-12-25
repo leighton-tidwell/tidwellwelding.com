@@ -4,12 +4,20 @@ import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
+import { taskKindValidator, workTypeValidator } from "./lib/onboarding";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
 import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
+
+/** One stored file, fixed: the hash and size are of exactly what is under `key`. */
+const pinnedFile = v.object({
+  key: v.string(),
+  sha256: v.string(),
+  bytes: v.number(),
+});
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -156,6 +164,9 @@ export default defineSchema({
     proposalDefaults: v.optional(
       v.object({ terms: termsValidator, daysToPay: v.number() }),
     ),
+    /** Whether open onboarding tasks will lock the console. No row, or anything
+     * but true, means off. Nothing reads or sets it yet. */
+    onboardingLock: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
@@ -195,6 +206,8 @@ export default defineSchema({
     phone: v.optional(v.string()),
     title: v.optional(v.string()),
     hiredAt: v.optional(v.number()),
+    // Missing means nobody has said yet. Never guessed.
+    workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
     // Set the first time a password is chosen. Its presence permanently blocks
@@ -236,8 +249,8 @@ export default defineSchema({
   // archived or restored, every change of a quote's or invoice's status or of
   // what was paid, every invoice made, every change to the price, milestones or
   // terms of a quote or proposal that has been sent, every change of what new
-  // proposals start with, and every resource added, changed or deleted.
-  // Append-only.
+  // proposals start with, every resource added, changed or deleted, and every
+  // onboarding task finished. Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
   auditLog: defineTable({
@@ -247,8 +260,8 @@ export default defineSchema({
     /** The person it was done to. A change of the shop's settings has neither
      * this nor a record. */
     targetId: v.optional(v.id("adminUsers")),
-    /** The job, quote, invoice, slip, request, customer or resource it was
-     * done to. */
+    /** The job, quote, invoice, slip, request, customer, resource or
+     * onboarding task it was done to. */
     recordId: v.optional(v.string()),
     before: v.optional(v.any()),
     after: v.optional(v.any()),
@@ -299,6 +312,105 @@ export default defineSchema({
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),
+
+  // --- Required onboarding -------------------------------------------------
+  // Only the tables: no screen or public function uses them yet. No row here
+  // is ever deleted.
+
+  // The catalog: one thing people can be asked to do.
+  onboardingTasks: defineTable({
+    /** Never changes after the task is made. */
+    kind: taskKindValidator,
+    title: v.string(),
+    /** False: can't be assigned or be a default any more. */
+    active: v.boolean(),
+    /** Set in the same mutation that makes the task. */
+    currentVersion: v.optional(v.id("onboardingVersions")),
+    createdBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
+
+  // What a task was at one moment. Never patched, and the only row that pins a
+  // document's or a video's bytes.
+  onboardingVersions: defineTable({
+    taskId: v.id("onboardingTasks"),
+    /** 1, 2, 3... */
+    number: v.number(),
+    title: v.string(),
+    /** Videos are in resources, documents in signing. */
+    bucket: v.union(v.literal("resources"), v.literal("signing")),
+    file: pinnedFile,
+    // The rest is for videos only.
+    captions: v.optional(pinnedFile),
+    cover: v.optional(pinnedFile),
+    /** What a browser said, not proof of how long it is. */
+    seconds: v.optional(v.number()),
+    /** Where it came from. That row may be gone later. */
+    resourceId: v.optional(v.id("resources")),
+    createdBy: v.id("adminUsers"),
+    createdAt: v.number(),
+  }).index("by_task", ["taskId", "number"]),
+
+  // What a new person gets, at most one row for each role and work type. No row
+  // means nothing.
+  onboardingDefaults: defineTable({
+    role: roleValidator,
+    workType: workTypeValidator,
+    /** In order, no repeats, at most 50. */
+    taskIds: v.array(v.id("onboardingTasks")),
+    updatedAt: v.number(),
+  }).index("by_role_type", ["role", "workType"]),
+
+  // One person has to do one version of one task. Only an open one can change,
+  // once, through endAssignment (lib/onboarding.ts).
+  onboardingAssignments: defineTable({
+    userId: v.id("adminUsers"),
+    taskId: v.id("onboardingTasks"),
+    /** Fixed when assigned. */
+    versionId: v.id("onboardingVersions"),
+    kind: taskKindValidator,
+    order: v.number(),
+    assignedBy: v.id("adminUsers"),
+    assignedAt: v.number(),
+    state: v.union(
+      v.literal("open"),
+      v.literal("done"),
+      v.literal("paper"),
+      v.literal("declined"),
+      v.literal("waived"),
+    ),
+    /** Server time, only with "done". */
+    finishedAt: v.optional(v.number()),
+    /** They would not sign. Recorded while still open, and does not end it. */
+    refusal: v.optional(
+      v.object({
+        by: v.id("adminUsers"),
+        at: v.number(),
+        /** The day it was given to them, and how. */
+        givenOn: v.number(),
+        how: v.union(v.literal("screen"), v.literal("paper")),
+        /** Never the account of who recorded it or who it is about. A name
+         * is for somebody with no account, at most 200 characters. */
+        witness: v.union(
+          v.object({ userId: v.id("adminUsers") }),
+          v.object({ name: v.string() }),
+        ),
+      }),
+    ),
+    /** How it ended without being done here: "paper", "declined", "waived". */
+    ended: v.optional(
+      v.object({
+        by: v.id("adminUsers"),
+        at: v.number(),
+        /** Required for "declined" and "waived". */
+        reason: v.optional(v.string()),
+        /** The date on the page. Required for "paper". */
+        signedOn: v.optional(v.number()),
+      }),
+    ),
+  })
+    .index("by_user_state", ["userId", "state"])
+    .index("by_user_task", ["userId", "taskId"]),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
