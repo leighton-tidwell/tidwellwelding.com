@@ -21,6 +21,7 @@ import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
+  acceptedMeanwhile,
   type InvoiceStatus,
   type QuoteStatus,
   statusNeedsReason,
@@ -273,8 +274,12 @@ export default function DocumentEditor({
     needsReady?: readonly DocumentStatus[];
   };
   totalLabel: string;
-  /** Gives back what to say if it changed the status too. */
-  save: (patch: DocumentPatch) => Promise<Omit<StatusNews, "bySave"> | null>;
+  /** Gives back what to say if it changed the status too. `seen` is the status
+   * this person made the changes under. */
+  save: (
+    patch: DocumentPatch,
+    seen: DocumentStatus,
+  ) => Promise<Omit<StatusNews, "bySave"> | null>;
   /** Why the lines and `extras` can't be changed, while the rest can. */
   priceLocked?: string;
   /** Makes the PDF. */
@@ -334,8 +339,14 @@ export default function DocumentEditor({
   // another one failed.
   if (!busy && picked === status.value) {
     setPicked(null);
-    // Set by somebody else, so that it was refused here is old news.
-    if (failed === "status" && pickedFrom !== status.value) setError("");
+    // Set by somebody else, so that it was refused here is old news. That it
+    // kept a price from being saved is not.
+    if (
+      failed === "status" &&
+      pickedFrom !== status.value &&
+      !error.endsWith(acceptedMeanwhile(noun))
+    )
+      setError("");
   }
   const nextStatus = picked ?? status.value;
   const labelOf = (value: DocumentStatus) =>
@@ -481,6 +492,25 @@ export default function DocumentEditor({
     setPriceLost(true);
   });
 
+  // The status while the price was typed. This page can turn to Accepted by
+  // itself, and the server is to refuse that price once, as on a page that has
+  // not shown it yet.
+  const [pricedAt, setPricedAt] = useState(status.value);
+  const [shownStatus, setShownStatus] = useState(status.value);
+  if (!priceTyped && !closed && pricedAt !== status.value)
+    setPricedAt(status.value);
+  if (shownStatus !== status.value) {
+    setShownStatus(status.value);
+    // Not Accepted any more, so the next time it is counts as a new one.
+    if (shownStatus === "accepted") setPricedAt(status.value);
+  }
+  const seen = status.value === "accepted" ? pricedAt : status.value;
+  // An open question keeps the save it was opened with, and is told only once.
+  const seenNow = useRef(seen);
+  useLayoutEffect(() => {
+    seenNow.current = seen;
+  }, [seen]);
+
   const [sendRefused, setSendRefused] = useState(false);
   // It is not going out any more, so nothing keeps it back.
   if (sendRefused && goingOut === undefined) setSendRefused(false);
@@ -554,7 +584,13 @@ export default function DocumentEditor({
     setSentDay(day);
     setNews((now) => (now.bySave ? NO_NEWS : now));
     await sendEdits(async () => {
-      const changed = await sends(edits, () => save(patch));
+      const changed = await sends(edits, () =>
+        save(patch, seenNow.current),
+      ).catch((err) => {
+        if (failureText(err, "").endsWith(acceptedMeanwhile(noun)))
+          setPricedAt("accepted");
+        throw err;
+      });
       if (changed) setNews({ ...changed, bySave: true });
       setTyped((now) => ({
         ...changedSince(now, edits),
@@ -581,6 +617,7 @@ export default function DocumentEditor({
     day,
     dateChanged,
     extras,
+    noun,
   ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
@@ -615,6 +652,7 @@ export default function DocumentEditor({
     // Another one may have been picked while this one was saved.
     setPicked((now) => (now === nextStatus ? null : now));
     setPickedFrom(nextStatus);
+    setPricedAt(nextStatus);
     setNews({
       text: `Status is now ${labelOf(nextStatus)}.`,
       about: nextStatus,
@@ -713,7 +751,11 @@ export default function DocumentEditor({
                 // The note is behind this question.
                 await saveFirst(
                   `Press Cancel, check the note under the Save changes button, then set the status to ${labelOf(nextStatus)} again.`,
-                );
+                ).catch((err) => {
+                  // The new status closes this question, and with it the words.
+                  if (status.value !== "accepted") setPricedAt(status.value);
+                  throw err;
+                });
                 // Not twice, when only what comes next is refused.
                 formFirst = false;
               }),
