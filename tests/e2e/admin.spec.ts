@@ -155,7 +155,7 @@ async function markAs(page: Page, status: "Sent" | "Paid") {
 }
 
 /** Wait until the list is in: the search box, or word that there are no jobs.
- * What loads above the form pushes it down, and a click on its way misses. */
+ * The form to start a job shows only then. */
 async function jobsLoaded(page: Page) {
   await page
     .getByLabel("Search jobs")
