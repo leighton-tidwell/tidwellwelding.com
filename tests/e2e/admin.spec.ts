@@ -154,8 +154,18 @@ async function markAs(page: Page, status: "Sent" | "Paid") {
   });
 }
 
+/** Wait until the list is in: the search box, or word that there are no jobs.
+ * What loads above the form pushes it down, and a click on its way misses. */
+async function jobsLoaded(page: Page) {
+  await page
+    .getByLabel("Search jobs")
+    .or(page.getByText("No jobs yet"))
+    .waitFor();
+}
+
 /** A new company, its first contact and a job for them, from one form. */
 async function startCompanyJob(page: Page, company: string, title: string) {
+  await jobsLoaded(page);
   await page.getByLabel("Job title").fill(title);
   await page
     .getByRole("combobox", { name: "Company", exact: true })
@@ -1473,6 +1483,7 @@ test.describe("jobs", () => {
     await savePerson(page, name);
 
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await jobsLoaded(page);
     await page.getByLabel("Job title").fill("Handrail");
     await page
       .getByLabel("Company or individual?")
