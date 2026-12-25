@@ -303,13 +303,14 @@ export function QuoteEditor({
           ? "To mark it Expired by hand, first save it with no end date."
           : undefined,
       dropped: `Expired was not saved. Only a sent ${noun} with no Valid until date can be set to Expired.`,
-      set: (status, reason) =>
+      set: (status, reason, totalCents) =>
         setStatus({
           token,
           id,
           status: status as QuoteStatus,
           reason,
           was: quote.status,
+          totalCents,
         }),
     },
     totalLabel: `${title} total`,

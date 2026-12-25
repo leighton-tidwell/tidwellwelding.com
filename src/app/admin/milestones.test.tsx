@@ -787,3 +787,14 @@ test("terms typed while somebody else bills it go, and do not come back", () => 
   rerender(editor());
   expect(late()).toHaveValue(saved);
 });
+
+test("Accepted is only for the proposal's total on the page", async () => {
+  open(HALVES, { status: "sent" });
+  type(screen.getByLabelText("Status"), "accepted");
+  press("Update status");
+  await waitFor(() =>
+    expect(h.sent).toMatchObject([
+      ["shopQuotes:setStatus", { status: "accepted", totalCents: 100_000 }],
+    ]),
+  );
+});

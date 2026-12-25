@@ -127,6 +127,64 @@ test.each([
   },
 );
 
+describe("the invoice list", () => {
+  /** Signs in someone holding `permissions`, on a server that refuses the
+   * customers without `businesses.read`, as the real one does. */
+  const allow = (permissions: string[]) => {
+    server.me = { id: "me", role: "employee", permissions };
+    server.answers = {
+      "invoices:list": [
+        {
+          _id: "i1",
+          number: "TSWS-1",
+          status: "sent",
+          customerId: "c1",
+          customerName: "Example Mill",
+          jobTitle: "Rail",
+          issuedAt: 0,
+          archived: false,
+          totals: { totalCents: 25000, balanceCents: 25000, paidCents: 0 },
+        },
+      ],
+      get "customers:list"() {
+        if (!permissions.includes("businesses.read")) {
+          throw new Error("You do not have access to that.");
+        }
+        return [{ _id: "c1", name: "Example Mill", status: "active" }];
+      },
+    };
+  };
+  const open = (permissions: string[]) => {
+    allow(permissions);
+    window.history.replaceState(null, "", "/admin?screen=invoices");
+    return render(<AdminConsole />);
+  };
+  const box = () =>
+    screen.queryByRole("region", { name: "Start a new invoice" });
+
+  test("opens without the customers for someone who may not read them, and offers the box to someone who may", () => {
+    const { unmount } = open(["financials.read", "financials.write"]);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(screen.getByText("Outstanding")).toBeVisible();
+    expect(box()).toBeNull();
+    unmount();
+
+    open(["financials.read", "financials.write", "businesses.read"]);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(box()).toBeVisible();
+  });
+
+  test("stays, without the box, when the customers are denied to someone who has it open", () => {
+    const { rerender } = open(["financials.read", "businesses.read"]);
+    expect(box()).toBeVisible();
+
+    allow(["financials.read"]);
+    rerender(<AdminConsole />);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(box()).toBeNull();
+  });
+});
+
 test("Back from a person returns to the list of people", async () => {
   server.me = { id: "me", role: "owner", permissions: ["users.read"] };
   server.answers = {

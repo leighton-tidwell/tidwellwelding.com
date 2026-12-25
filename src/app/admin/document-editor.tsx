@@ -718,6 +718,8 @@ export default function DocumentEditor({
                 formFirst = false;
               }),
             reason,
+          ).catch(
+            refusedBehind(`set the status to ${labelOf(nextStatus)} again.`),
           );
         },
       },
@@ -1171,6 +1173,22 @@ const refusedAs =
         next,
       );
     throw new ConvexError(`Not ${what}. ${why}`);
+  };
+
+/** Why a status was refused, in the question that asked for a reason. Update
+ * status is behind it, and the question keeps the total it was opened with:
+ * only Cancel, which drops the pick too, gets past that. */
+const refusedBehind =
+  (next: string) =>
+  (err: unknown): never => {
+    if (!(err instanceof ConvexError)) throw err;
+    throw new ConvexError(
+      String(err.data).replace(
+        /(\w)([^.]*), then press Update status again\.$/,
+        (_, first: string, rest: string) =>
+          `Press Cancel, ${first.toLowerCase()}${rest}, then ${next}`,
+      ),
+    );
   };
 
 const sameLines = (a: EditorLine[], stored: EditorLine[]) =>
