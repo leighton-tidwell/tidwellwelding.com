@@ -208,15 +208,16 @@ const slipFacts = (slip: SlipRow): Omit<Facts, "row"> => ({
   archived: slip.archived,
 });
 
-export function PackingSlipList({
+/** Starts a blank packing slip for a customer. Its own component, so the
+ * customers are only asked for when it shows: the server refuses them, and the
+ * screen with them, to someone without `businesses.read`. */
+function NewSlip({
   token,
   onOpen,
-  ...filtering
-}: FilterProps & {
+}: {
   token: string;
   onOpen: (id: Id<"packingSlips">) => void;
 }) {
-  const slips = useQuery(api.packingSlips.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.packingSlips.create);
   const { busy, error, run } = useWork();
@@ -235,6 +236,71 @@ export function PackingSlipList({
   );
 
   return (
+    <section className="admin-card adm-split__side" aria-labelledby="new-slip">
+      <h2 className="admin-card__title" id="new-slip">
+        Start a new packing slip
+      </h2>
+      {customers === undefined ? null : options.length === 0 ? (
+        <p className="admin-note">Add a customer first.</p>
+      ) : (
+        <div className="admin-start">
+          <Select
+            id="new-slip-customer"
+            required
+            error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+            label="Customer"
+            options={options}
+            placeholder="Pick a customer"
+            value={customerId}
+            onChange={(next) => {
+              setCustomerId(next);
+              markEdited();
+            }}
+          />
+          <Button
+            ariaBusy={busy}
+            onClick={() => {
+              if (!gate.ready([{ id: "new-slip-customer", problem }])) {
+                return;
+              }
+              void run(async () => {
+                const id = await sendEdits(() =>
+                  create({
+                    token,
+                    for: { customerId: customerId as Id<"customers"> },
+                  }),
+                );
+                onOpen(id);
+              }, "The packing slip was not created. Try again.");
+            }}
+          >
+            <Icon name="plus" /> Create packing slip
+          </Button>
+          {error ? (
+            <p className="admin-gate__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function PackingSlipList({
+  token,
+  onOpen,
+  readsCustomers,
+  ...filtering
+}: FilterProps & {
+  token: string;
+  onOpen: (id: Id<"packingSlips">) => void;
+  /** Holds `businesses.read`, which picking a customer to ship to needs. */
+  readsCustomers: boolean;
+}) {
+  const slips = useQuery(api.packingSlips.list, { token });
+
+  return (
     <FilteredList
       {...filtering}
       rows={slips}
@@ -243,62 +309,13 @@ export function PackingSlipList({
         slips?.length === 0 ? "What went out the door, and to whom." : undefined
       }
       side={
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-slip"
-        >
-          <h2 className="admin-card__title" id="new-slip">
-            Start a new packing slip
-          </h2>
-          {customers === undefined ? null : options.length === 0 ? (
-            <p className="admin-note">Add a customer first.</p>
-          ) : (
-            <div className="admin-start">
-              <Select
-                id="new-slip-customer"
-                required
-                error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
-                label="Customer"
-                options={options}
-                placeholder="Pick a customer"
-                value={customerId}
-                onChange={(next) => {
-                  setCustomerId(next);
-                  markEdited();
-                }}
-              />
-              <Button
-                ariaBusy={busy}
-                onClick={() => {
-                  if (!gate.ready([{ id: "new-slip-customer", problem }])) {
-                    return;
-                  }
-                  void run(async () => {
-                    const id = await sendEdits(() =>
-                      create({
-                        token,
-                        for: { customerId: customerId as Id<"customers"> },
-                      }),
-                    );
-                    onOpen(id);
-                  }, "The packing slip was not created. Try again.");
-                }}
-              >
-                <Icon name="plus" /> Create packing slip
-              </Button>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </section>
+        readsCustomers ? <NewSlip token={token} onOpen={onOpen} /> : undefined
       }
       empty={
         <EmptyState title="No packing slips yet">
-          Make this from the invoice when something ships, or start a blank one
-          here.
+          {readsCustomers
+            ? "Make this from the invoice when something ships, or start a blank one here."
+            : "Make this from the invoice when something ships."}
         </EmptyState>
       }
     >
