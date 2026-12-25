@@ -21,7 +21,7 @@ Fixed roles, defined in code (`convex/lib/permissions.ts`). A role is a named se
 | Manager   | Crew lead                | Jobs they manage or that their reports are on; assign their reports; see and approve their reports' time. No dollars or wages.                                 |
 | Employee  | Welder, fabricator, etc. | Jobs assigned to them (scope, drawings, files, site contact, notes); their own clock and timesheet. No dollars, website request or contact history.            |
 
-Money is its own permission (`financials.read` / `financials.write`). Only Owner and Developer hold it by default, so it can later be granted to one trusted manager through an override without inventing a role. Saving a quote, proposal or invoice, or setting its status, needs both. Archiving, and making an invoice from a quote, need `financials.write` alone.
+Money is its own permission (`financials.read` / `financials.write`). Only Owner and Developer hold it by default, so it can later be granted to one trusted manager through an override without inventing a role. Saving a quote, proposal or invoice, or setting its status, needs both. Archiving, and making an invoice from a quote, need `financials.write` alone. The shop's labor rate, which fills in new hourly lines, is sent to whoever holds `financials.write` or `settings.shop`; someone with only `financials.read` opens the same documents without it (`null`). Changing the rate needs `settings.shop`.
 
 ### Permissions
 

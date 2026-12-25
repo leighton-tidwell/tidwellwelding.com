@@ -6,7 +6,7 @@ import { EMAIL } from "../src/lib/business";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
-import type { Role } from "./lib/permissions";
+import type { Permission, Role } from "./lib/permissions";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -112,6 +112,7 @@ describe("who may see admin data", () => {
     expect(await t.query(api.people.list, { token })).toHaveLength(1);
     await refused(t.query(api.invoices.list, { token }));
     await refused(t.query(api.adminQuotes.list, { token }));
+    await refused(t.query(api.settings.getLaborRateAdmin, { token }));
   });
 
   test("the owner still reads invoices", async () => {
@@ -147,6 +148,60 @@ describe("who may see admin data", () => {
     await refused(t.query(api.invoices.list, { token: manager.token }));
     const log = await audits(t, manager.id);
     expect(log.filter((a) => a.action === "override.set")).toHaveLength(2);
+  });
+});
+
+describe("who gets the shop's labor rate", () => {
+  /** A shop with a rate set, and one account whose permissions change. */
+  async function shop(role: Role) {
+    const t = setup();
+    await t.mutation(internal.settings.setLaborRate, { rate: 95 });
+    const developer = await person(t, "developer");
+    const { id, token } = await person(t, role);
+    return {
+      rate: () => t.query(api.settings.getLaborRateAdmin, { token }),
+      change: () =>
+        t.mutation(api.settings.setLaborRateAdmin, { token, rate: 1 }),
+      override: (effect: "grant" | "deny", permission: Permission) =>
+        t.mutation(api.people.setOverride, {
+          token: developer.token,
+          userId: id,
+          permission,
+          effect,
+          reason: "Test",
+        }),
+    };
+  }
+
+  test("someone given both money permissions reads it but can't change it", async () => {
+    const { rate, change, override } = await shop("manager");
+    await override("grant", "financials.read");
+    await override("grant", "financials.write");
+    expect(await rate()).toBe(95);
+    await refused(change());
+    expect(await rate()).toBe(95);
+  });
+
+  test("someone who may only see money is let in without it", async () => {
+    const { rate, change, override } = await shop("manager");
+    await refused(rate());
+    await override("grant", "financials.read");
+    expect(await rate()).toBeNull();
+    await refused(change());
+  });
+
+  test("a denied permission does not count", async () => {
+    const { rate, change, override } = await shop("owner");
+    await override("deny", "settings.shop");
+    expect(await rate()).toBe(95);
+    await refused(change());
+    await override("deny", "financials.write");
+    expect(await rate()).toBeNull();
+    await override("deny", "financials.read");
+    await refused(rate());
+    // Shop settings are enough with no money permission at all.
+    await override("grant", "settings.shop");
+    expect(await rate()).toBe(95);
   });
 });
 
