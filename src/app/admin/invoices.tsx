@@ -123,15 +123,16 @@ function invoiceStats(
   ];
 }
 
-export function InvoiceList({
+/** Starts a blank invoice for a customer. Its own component, so the customers
+ * are only asked for when it shows: the server refuses them, and the screen
+ * with them, to someone without `businesses.read`. */
+function NewInvoice({
   token,
   onOpen,
-  ...filtering
-}: FilterProps & {
+}: {
   token: string;
   onOpen: (id: Id<"invoices">) => void;
 }) {
-  const invoices = useQuery(api.invoices.list, { token });
   const customers = useQuery(api.customers.list, { token });
   const create = useMutation(api.invoices.create);
   const { busy, error, run } = useWork();
@@ -141,9 +142,6 @@ export function InvoiceList({
     same: customerId === "",
   });
   const problem = customerId === "" ? "Pick a customer." : null;
-  // Read once per mount: "overdue" only has to be right to the day.
-  const [now] = useState(() => Date.now());
-
   const customerOptions = useMemo(
     () =>
       (customers ?? [])
@@ -151,6 +149,81 @@ export function InvoiceList({
         .map((c) => ({ value: c._id, label: c.name })),
     [customers],
   );
+
+  return (
+    <section
+      className="admin-card adm-split__side"
+      aria-labelledby="new-invoice"
+    >
+      <h2 className="admin-card__title" id="new-invoice">
+        Start a new invoice
+      </h2>
+      <p className="admin-note admin-card__lede">
+        For work on a job, start from the job or its quote instead, so the
+        invoice shows up there.
+      </p>
+      {customers === undefined ? null : customerOptions.length === 0 ? (
+        <p className="admin-note">Add a customer first, then bill them here.</p>
+      ) : (
+        <div className="admin-start">
+          <Select
+            id="new-invoice-customer"
+            required
+            error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
+            label="Customer"
+            options={customerOptions}
+            placeholder="Pick a customer"
+            value={customerId}
+            onChange={(next) => {
+              setCustomerId(next);
+              markEdited();
+            }}
+          />
+          <Button
+            ariaBusy={busy}
+            onClick={() => {
+              if (!gate.ready([{ id: "new-invoice-customer", problem }])) {
+                return;
+              }
+              void run(async () => {
+                const id = await sendEdits(() =>
+                  create({
+                    token,
+                    for: { customerId: customerId as Id<"customers"> },
+                  }),
+                );
+                onOpen(id);
+              }, "The invoice was not created. Try again.");
+            }}
+          >
+            <Icon name="plus" /> Create invoice
+          </Button>
+          {error ? (
+            <p className="admin-gate__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function InvoiceList({
+  token,
+  onOpen,
+  readsCustomers,
+  ...filtering
+}: FilterProps & {
+  token: string;
+  onOpen: (id: Id<"invoices">) => void;
+  /** Holds `businesses.read`, which picking a customer to bill needs. */
+  readsCustomers: boolean;
+}) {
+  const invoices = useQuery(api.invoices.list, { token });
+  // Read once per mount: "overdue" only has to be right to the day.
+  const [now] = useState(() => Date.now());
+
   const rows = useMemo(
     () =>
       invoices?.map((invoice): InvoiceRow => {
@@ -183,68 +256,15 @@ export function InvoiceList({
       }
       empty={
         <EmptyState title="No invoices yet">
-          Make one from an accepted quote, or start a blank one here for a
-          customer.
+          {readsCustomers
+            ? "Make one from an accepted quote, or start a blank one here for a customer."
+            : "Make one from an accepted quote."}
         </EmptyState>
       }
       side={
-        <section
-          className="admin-card adm-split__side"
-          aria-labelledby="new-invoice"
-        >
-          <h2 className="admin-card__title" id="new-invoice">
-            Start a new invoice
-          </h2>
-          <p className="admin-note admin-card__lede">
-            For work on a job, start from the job or its quote instead, so the
-            invoice shows up there.
-          </p>
-          {customers === undefined ? null : customerOptions.length === 0 ? (
-            <p className="admin-note">
-              Add a customer first, then bill them here.
-            </p>
-          ) : (
-            <div className="admin-start">
-              <Select
-                id="new-invoice-customer"
-                required
-                error={gate.attempt > 0 ? (problem ?? undefined) : undefined}
-                label="Customer"
-                options={customerOptions}
-                placeholder="Pick a customer"
-                value={customerId}
-                onChange={(next) => {
-                  setCustomerId(next);
-                  markEdited();
-                }}
-              />
-              <Button
-                ariaBusy={busy}
-                onClick={() => {
-                  if (!gate.ready([{ id: "new-invoice-customer", problem }])) {
-                    return;
-                  }
-                  void run(async () => {
-                    const id = await sendEdits(() =>
-                      create({
-                        token,
-                        for: { customerId: customerId as Id<"customers"> },
-                      }),
-                    );
-                    onOpen(id);
-                  }, "The invoice was not created. Try again.");
-                }}
-              >
-                <Icon name="plus" /> Create invoice
-              </Button>
-              {error ? (
-                <p className="admin-gate__error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </section>
+        readsCustomers ? (
+          <NewInvoice token={token} onOpen={onOpen} />
+        ) : undefined
       }
     >
       {(shown) => (

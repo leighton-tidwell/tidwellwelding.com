@@ -528,6 +528,7 @@ function Screens({
         <InvoiceList
           token={token}
           onOpen={openInvoice}
+          readsCustomers={can("businesses.read")}
           {...filtered("invoices")}
         />
       )}
