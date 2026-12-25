@@ -352,13 +352,14 @@ test("a sent proposal's History says which part changed, and keeps what it said"
     terms: { other: "Net 30" },
     termsWere: { other: "Net 14" },
   });
+  const BOTH = ["Part a", "Part b"];
   // The wording itself never leaves the row.
   expect(await changes()).toEqual([
     { kind: "price", fromCents: 541_250, toCents: 649_500 },
-    { kind: "milestones" },
-    { kind: "terms" },
-    { kind: "milestones" },
-    { kind: "terms" },
+    { kind: "milestones", which: BOTH },
+    { kind: "terms", which: ["Other terms"] },
+    { kind: "milestones", which: BOTH },
+    { kind: "terms", which: ["Other terms"] },
   ]);
   const kept = await t.run(async (ctx) =>
     (await ctx.db.query("auditLog").collect()).filter(

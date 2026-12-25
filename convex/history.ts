@@ -9,8 +9,10 @@ import {
 } from "./lib/documentStatus";
 import { shownName } from "./lib/names";
 import { JOB_READ, READ_NEEDS } from "./lib/permissions";
+import { termsChanged } from "./lib/proposalTerms";
 import { reasonShown, wentWith } from "./lib/putAway";
 import { reasonValidator } from "./lib/reason";
+import { milestonesChanged } from "./proposalMath";
 
 /** What was done to one record, by whom and why, read from auditLog for the
  * record's own page. */
@@ -42,20 +44,18 @@ const changeValidator = v.union(
       v.union(v.literal("quote"), v.literal("milestone"), v.literal("slip")),
     ),
   }),
-  /** The total of a quote or proposal that was no longer a draft. */
+  /** The total of a quote or proposal that had been sent. */
   v.object({
     kind: v.literal("price"),
     fromCents: v.number(),
     toCents: v.number(),
   }),
   /** Something else on one. What it said before and after stays in the row. */
+  v.object({ kind: v.union(v.literal("lines"), v.literal("discountTax")) }),
   v.object({
-    kind: v.union(
-      v.literal("lines"),
-      v.literal("discountTax"),
-      v.literal("milestones"),
-      v.literal("terms"),
-    ),
+    kind: v.union(v.literal("milestones"), v.literal("terms")),
+    /** What each one that changed is called. */
+    which: v.array(v.string()),
   }),
 );
 
@@ -77,9 +77,11 @@ function changeIn(row: Doc<"auditLog">): typeof changeValidator.type | null {
       return { kind: "price", fromCents: row.before, toCents: row.after };
     case "lines":
     case "discountTax":
-    case "milestones":
-    case "terms":
       return { kind: what };
+    case "milestones":
+      return { kind: what, which: milestonesChanged(row.before, row.after) };
+    case "terms":
+      return { kind: what, which: termsChanged(row.before, row.after) };
     default:
       return null;
   }

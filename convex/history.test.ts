@@ -284,6 +284,27 @@ describe("a quote the customer has", () => {
       { kind: "discountTax" },
       { kind: "lines" },
     ]);
+    // Both at once: $1,200 less $400, and the same 37.5%.
+    await save({
+      lineItems: [{ ...line, rateCents: 60000 }],
+      discountCents: 40000,
+    });
+    expect((await changes()).slice(0, 2)).toEqual([
+      { kind: "lines" },
+      { kind: "discountTax" },
+    ]);
+  });
+
+  test("still says so while it is a draft again, as the customer has the old one", async () => {
+    await save({ discountCents: 10000 });
+    expect(await changes()).toEqual([]);
+    await setQuote("sent");
+    await setQuote("draft", "The rail is longer");
+    await save({ discountCents: 20000 });
+    await setQuote("sent");
+    expect(await changes()).toEqual([
+      { kind: "price", fromCents: 99000, toCents: 88000 },
+    ]);
   });
 
   test("says nothing of a save that left the price alone, only of the one that did not", async () => {
