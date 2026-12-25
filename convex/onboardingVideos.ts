@@ -90,8 +90,8 @@ const progress = {
   lengthMs: v.union(v.number(), v.null()),
 };
 
-/** The caller's own progress. `play` is the player that counts; 0 is none yet.
- * It changes as soon as another tab or device starts. Once the video is
+/** The caller's own progress. `play` is the player that counts, or 0 for none.
+ * It changes as soon as another tab, device or video starts. Once the video is
  * finished the task isn't open, so this throws: a screen that follows it has to
  * expect that. */
 export const get = query({
@@ -107,41 +107,53 @@ export const get = query({
     const watch = await watchOf(ctx, assignmentId);
     const lengthMs = await lengthOf(ctx, version._id);
     return {
-      play: watch?.play ?? 0,
+      play: watch?.playing ? watch.play : 0,
       furthestMs: resumeAt(watch, lengthMs),
       lengthMs,
     };
   },
 });
 
-/** Makes the caller's player the one that counts, from the furthest point.
- * The newest start wins; reports of the player before it are answered
+/** Makes the caller's player the only one that counts, from the furthest point.
+ * The newest start wins over all their tabs, devices and other videos, so the
+ * same time never counts twice; reports of the others are answered
  * "elsewhere". It earns nothing, and the time counts from now. */
 export const start = mutation({
   args: ownVideo,
   returns: v.object({ play: v.number(), ...progress }),
   handler: async (ctx, { token, assignmentId }) => {
-    const { version } = await ownOpenAssignment(
+    const { assignment, version } = await ownOpenAssignment(
       ctx,
       token,
       assignmentId,
       "video",
     );
+    const { userId } = assignment;
     const watch = await watchOf(ctx, assignmentId);
+    // Of this video or another. Its time is never before that of the others.
+    const last = await ctx.db
+      .query("onboardingWatches")
+      .withIndex("by_user_playing", (q) =>
+        q.eq("userId", userId).eq("playing", true),
+      )
+      .unique();
+    if (last) await ctx.db.patch(last._id, { playing: false });
     const lengthMs = await lengthOf(ctx, version._id);
     const play = (watch?.play ?? 0) + 1;
     const furthestMs = resumeAt(watch, lengthMs);
     const started = {
+      playing: true,
       play,
       report: 0,
       positionMs: furthestMs,
-      reportedAt: Math.max(Date.now(), watch?.reportedAt ?? 0),
+      reportedAt: Math.max(Date.now(), last?.reportedAt ?? 0),
     };
     if (watch) {
       await ctx.db.patch(watch._id, started);
     } else {
       await ctx.db.insert("onboardingWatches", {
         assignmentId,
+        userId,
         furthestMs,
         ...started,
       });
@@ -158,8 +170,8 @@ export const start = mutation({
  * - "saved": it counts, as `limitMs` when it was up to 5 seconds past that.
  *   `finished` says whether that ended the task.
  * - "repeat": this report, or a later one, was here before.
- * - "elsewhere": another tab or device has started since. Start again to go on
- *   here.
+ * - "elsewhere": another tab or device, or another of their videos, has
+ *   started since. Start again to go on here.
  * - "ahead": more than 5 seconds past `limitMs`, the most that could have
  *   played.
  *
@@ -203,7 +215,7 @@ export const report = mutation({
 
     const watch = await watchOf(ctx, assignment._id);
     const unchanged = { furthestMs: resumeAt(watch, lengthMs), lengthMs };
-    if (watch?.play !== args.play) {
+    if (!watch?.playing || watch.play !== args.play) {
       return { state: "elsewhere" as const, ...unchanged };
     }
     if (args.report <= watch.report) {

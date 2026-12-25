@@ -410,16 +410,22 @@ export default defineSchema({
   // assignment. Only convex/onboardingVideos.ts writes it.
   onboardingWatches: defineTable({
     assignmentId: v.id("onboardingAssignments"),
+    /** Whose it is, copied from the assignment. */
+    userId: v.id("adminUsers"),
+    /** True on the one video a person started last. No other one counts. */
+    playing: v.boolean(),
     /** Everything up to here has had time to play. Never goes down. */
     furthestMs: v.number(),
-    /** Which start counts: the newest. 1, 2, 3... */
+    /** Which start of this video counts: the newest. 1, 2, 3... */
     play: v.number(),
     /** The last report taken from that play, 0 for none, with the place it
      * counted as (which can be before the one it gave) and the server's time. */
     report: v.number(),
     positionMs: v.number(),
     reportedAt: v.number(),
-  }).index("by_assignment", ["assignmentId"]),
+  })
+    .index("by_assignment", ["assignmentId"])
+    .index("by_user_playing", ["userId", "playing"]),
 
   // How long a version's video is, measured by the server from the file. At
   // most one row for each version. No row: nobody can finish it.

@@ -346,6 +346,20 @@ describe("going back, pausing and resuming", () => {
     });
   });
 
+  test("starting again after going back goes on from the furthest point", async () => {
+    const { t, me, task, send } = await watching();
+    await wait(t, 20 * SECOND);
+    await send(20 * SECOND);
+    await send(5 * SECOND);
+    const again = await player(t, me.token, task.id);
+    expect(again.furthestMs).toBe(20 * SECOND);
+    await wait(t, 10 * SECOND);
+    expect(await again.send(30 * SECOND)).toMatchObject({
+      state: "saved",
+      furthestMs: 30 * SECOND,
+    });
+  });
+
   test("a repeated and a late report change nothing", async () => {
     const { t, send } = await watching();
     await wait(t, 10 * SECOND);
@@ -384,7 +398,7 @@ describe("going back, pausing and resuming", () => {
   });
 });
 
-describe("two tabs", () => {
+describe("one place at a time", () => {
   test("the newest start counts, and the other is told", async () => {
     const { t, me, mine, task, send: first } = await watching();
     await wait(t, 10 * SECOND);
@@ -416,6 +430,118 @@ describe("two tabs", () => {
       });
     }
     expect(await furthest()).toBe(8 * 5 * SECOND);
+  });
+
+  test("starting another video takes over from the first, which keeps its place", async () => {
+    const { t, me, mine, send: first } = await watching();
+    const other = await assign(t, me.id);
+    await wait(t, 10 * SECOND);
+    await first(10 * SECOND);
+    const second = await player(t, me.token, other.id);
+    const before = await stored(t);
+    await wait(t, 10 * SECOND);
+    // The first never stopped playing.
+    expect(await first(20 * SECOND)).toEqual({
+      state: "elsewhere",
+      furthestMs: 10 * SECOND,
+      lengthMs: MINUTE,
+    });
+    // Nor does guessing the number of a next start help.
+    expect((await t.query(api.onboardingVideos.get, mine)).play).toBe(0);
+    for (const play of [1, 2, 3]) {
+      const answer = await t.mutation(api.onboardingVideos.report, {
+        ...mine,
+        play,
+        report: 9,
+        positionMs: 20 * SECOND,
+      });
+      expect(answer, `${play}`).toMatchObject({ state: "elsewhere" });
+    }
+    expect(await stored(t)).toEqual(before);
+    expect(await second.send(10 * SECOND)).toMatchObject({ state: "saved" });
+
+    // Back to the first: a new start, from where it was.
+    const back = await player(t, me.token, mine.assignmentId);
+    expect(back.furthestMs).toBe(10 * SECOND);
+    await wait(t, 10 * SECOND);
+    expect(await second.send(20 * SECOND)).toMatchObject({
+      state: "elsewhere",
+      furthestMs: 10 * SECOND,
+    });
+    expect(await first(20 * SECOND)).toMatchObject({ state: "elsewhere" });
+    expect(await back.send(20 * SECOND)).toMatchObject({ state: "saved" });
+  });
+
+  test("three videos at once earn no more than the time that went by", async () => {
+    const { t, me, task } = await watching();
+    const ids = [task.id];
+    while (ids.length < 3) ids.push((await assign(t, me.id)).id);
+    const begun = Date.now();
+    const players = await Promise.all(ids.map((id) => player(t, me.token, id)));
+    for (let turn = 0; turn < 12; turn++) {
+      // Every third turn somebody goes back to another of them.
+      const at = (turn / 3) % ids.length;
+      const id = ids[at];
+      if (id) players[at] = await player(t, me.token, id);
+      await wait(t, 4 * SECOND);
+      for (const [n, one] of players.entries()) {
+        const { watches } = await stored(t);
+        const furthest = watches.find((w) => w.assignmentId === ids[n]);
+        await one.send((furthest?.furthestMs ?? 0) + 4 * SECOND);
+      }
+      const { watches } = await stored(t);
+      const earned = watches.reduce((sum, w) => sum + w.furthestMs, 0);
+      expect(earned).toBeGreaterThan(turn * 4 * SECOND);
+      expect(earned).toBeLessThanOrEqual(Date.now() - begun);
+    }
+    const { watches } = await stored(t);
+    expect(watches.every((w) => w.furthestMs > 10 * SECOND)).toBe(true);
+  });
+
+  test("two people at the same time don't affect each other", async () => {
+    const { t, task, send } = await watching();
+    const other = await person(t, "manager");
+    const theirs = await assign(t, other.id, {
+      taskId: task.taskId,
+      versionId: task.versionId,
+      lengthMs: null,
+    });
+    const { send: sendTheirs } = await player(t, other.token, theirs.id);
+    vi.setSystemTime(Date.now() + 10 * SECOND);
+    const saved = { state: "saved", furthestMs: 9 * SECOND };
+    expect(await send(9 * SECOND)).toMatchObject(saved);
+    expect(await sendTheirs(9 * SECOND)).toMatchObject(saved);
+  });
+
+  test("a start never counts from before a report of any of their videos", async () => {
+    const { t, me, task } = await watching();
+    const other = await assign(t, me.id);
+    // As if the clock has stepped back since the report.
+    const ahead = Date.now() + 5 * SECOND;
+    await t.run(async (ctx) => {
+      const watch = await ctx.db.query("onboardingWatches").first();
+      if (watch) await ctx.db.patch(watch._id, { reportedAt: ahead });
+    });
+    await player(t, me.token, other.id);
+    await player(t, me.token, task.id);
+    expect((await stored(t)).watches).toMatchObject([
+      { reportedAt: ahead },
+      { reportedAt: ahead },
+    ]);
+  });
+
+  test("a play that was never handed out counts for nothing", async () => {
+    const { t, mine } = await watching();
+    const before = await stored(t);
+    await wait(t, 10 * SECOND);
+    const answer = await t.mutation(api.onboardingVideos.report, {
+      ...mine,
+      play: 2,
+      report: 1,
+      positionMs: 10 * SECOND,
+    });
+    expect(answer).toMatchObject({ state: "elsewhere", furthestMs: 0 });
+    expect(await stored(t)).toEqual(before);
   });
 
   test("a report before any start counts for nothing", async () => {
