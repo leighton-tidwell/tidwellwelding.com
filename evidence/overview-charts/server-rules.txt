@@ -1,0 +1,29 @@
+overview.money and overview.hours as owner
+  money: owed 11073.08, late 4759.12
+  hours: 1590 minutes on 3 jobs
+overview.money and overview.hours as hr
+  money: null
+  hours: 1590 minutes on 3 jobs
+overview.money and overview.hours as manager
+  money: REFUSED: You do not have access to that.
+  hours: REFUSED: You do not have access to that.
+overview.money and overview.hours as employee
+  money: REFUSED: You do not have access to that.
+  hours: REFUSED: You do not have access to that.
+as nobody, with a made-up token
+  money: REFUSED: Not signed in.
+  hours: REFUSED: Not signed in.
+as owner, for two days back
+  money: owed 11073.08, late 4759.12
+as owner, for two days on
+  money: owed 11073.08, late 4759.12
+as owner, for three days back
+  money: REFUSED: That is not a date.
+as owner, for three days on
+  money: REFUSED: That is not a date.
+as owner, for 2000-01-01
+  money: REFUSED: That is not a date.
+as owner, for 2026-02-30, which is no day
+  money: REFUSED: That is not a date.
+as owner, with no day
+  money: REFUSED: [Request ID: 592461735b53c39a] Server Error

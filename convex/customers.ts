@@ -19,8 +19,10 @@ import {
   requireText,
   setPrimaryContact as setPrimary,
 } from "./lib/customers";
+import { isBilled } from "./lib/documentStatus";
 import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
+import { owedOn } from "./lib/overview";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
 import { reasonValidator, refuseUnusedReason } from "./lib/reason";
@@ -103,7 +105,8 @@ async function moneyFor(
     .collect()) {
     if (!isLive(invoice)) continue;
     const amounts = amountsFor(access, invoice);
-    if (amounts) billedCents += amounts.totalCents;
+    // A draft has not been billed yet.
+    if (amounts && isBilled(invoice.status)) billedCents += amounts.totalCents;
     invoices.push({
       _id: invoice._id,
       number: invoice.number,
@@ -138,8 +141,11 @@ async function owedByCustomer(ctx: QueryCtx, access: Access) {
     .withIndex("by_status", (q) => q.eq("status", "sent"))
     .collect();
   for (const invoice of sent.filter(isLive)) {
-    const cents = totalsFor(invoice).balanceCents;
-    if (cents <= 0) continue;
+    const cents = owedOn({
+      status: invoice.status,
+      totals: totalsFor(invoice),
+    });
+    if (cents === 0) continue;
     const so = owed.get(invoice.customerId);
     const due = [so?.firstDueAt, invoice.dueAt].filter((day) => day != null);
     owed.set(invoice.customerId, {

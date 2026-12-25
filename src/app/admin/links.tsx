@@ -12,11 +12,11 @@ import {
 import type { ComponentProps } from "react";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { LATENESS } from "../../../convex/lib/documentStatus";
 import { shopWeekStart } from "../../../convex/lib/timesheet";
 import {
   configOf,
   type Filters,
-  LATENESS,
   LISTS,
   type ListName,
   SORTS,
@@ -25,6 +25,7 @@ import {
 import type { SectionId } from "./nav";
 
 export type View =
+  | { name: "overview" }
   | ({ name: "jobs" } & Filters)
   | { name: "job"; id: Id<"jobs"> }
   | { name: "archiveJob"; id: Id<"jobs"> }
@@ -52,6 +53,7 @@ export type View =
 /** Which nav section a screen belongs to, so detail screens keep their
  * section lit. */
 export const SECTION_OF: Record<View["name"], SectionId> = {
+  overview: "overview",
   jobs: "jobs",
   job: "jobs",
   archiveJob: "jobs",

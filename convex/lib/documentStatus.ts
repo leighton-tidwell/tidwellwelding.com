@@ -98,6 +98,33 @@ export function daysLate(dueAt: number, now: number): number {
   return Math.round((start(now) - start(dueAt)) / (24 * 60 * 60 * 1000));
 }
 
+/** How late an overdue invoice is, in days. */
+export const LATENESS = [
+  { value: "1-30", label: "1 to 30 days", from: 1, to: 30 },
+  { value: "31-60", label: "31 to 60 days", from: 31, to: 60 },
+  { value: "61-", label: "61 days or more", from: 61, to: Infinity },
+] as const;
+export type Lateness = (typeof LATENESS)[number]["value"];
+
+/** How a bill that is still owed is doing. */
+export type InvoiceAge = "not_due" | Lateness;
+
+/** Which of those an invoice is, by the same rule that calls it overdue. Null
+ * for one that is not owed. */
+export function invoiceAge(
+  invoice: Parameters<typeof invoiceStanding>[0],
+  now: number,
+): InvoiceAge | null {
+  if (invoice.status !== "sent") return null;
+  if (
+    invoice.dueAt === undefined ||
+    invoiceStanding(invoice, now) !== "overdue"
+  ) {
+    return "not_due";
+  }
+  const late = daysLate(invoice.dueAt, now);
+  return LATENESS.find(({ to }) => late <= to)?.value ?? null;
+}
 /** How long a quote's price holds when nobody picks a date. */
 export const QUOTE_VALID_DAYS = 7;
 

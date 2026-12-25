@@ -21,9 +21,15 @@ import {
   DEFAULT_DAYS_TO_PAY,
   type Schedule,
 } from "../../../convex/proposalMath";
+import { SplitBar } from "./charts";
 import { HALF_TYPED } from "./date-field";
 import DocumentEditor, { TotalRow } from "./document-editor";
-import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
+import {
+  formatDay,
+  formatValidUntil,
+  NO_END_DATE,
+  percentsOf,
+} from "./figures";
 import {
   ArchivedOn,
   FilteredList,
@@ -59,7 +65,7 @@ type QuoteRow = FunctionReturnType<typeof api.shopQuotes.list>[number] & {
   open: boolean;
 };
 
-const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
+export const quoteFacts = (quote: QuoteRow): Omit<Facts, "row"> => ({
   text: textOf([
     quote.number,
     quote.customerName,
@@ -461,26 +467,24 @@ function ProposalEditor({
 
 /** How far the proposal has been billed and paid. */
 function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
-  const percent = (cents: number) => (100 * cents) / (billedCents + leftCents);
   const parts = [
-    { label: "Paid", cents: paidCents },
-    { label: "Billed, not paid", cents: billedCents - paidCents },
-    { label: "Left to bill", cents: leftCents },
-  ];
+    { tone: "paid", label: "Paid", cents: paidCents },
+    { tone: "open", label: "Billed, not paid", cents: billedCents - paidCents },
+    { tone: "left", label: "Left to bill", cents: leftCents },
+  ] as const;
+  const shares = percentsOf(parts.map(({ cents }) => cents));
   return (
-    <section className="admin-card" aria-labelledby="billing">
+    <section className="admin-card adm-strip" aria-labelledby="billing">
       <h2 className="admin-card__title" id="billing">
         Billing
       </h2>
-      <div className="adm-billed" aria-hidden="true">
-        <span style={{ width: `${percent(paidCents)}%` }} />
-        <span style={{ width: `${percent(billedCents - paidCents)}%` }} />
-      </div>
+      <SplitBar parts={parts} />
       <div className="admin-totals">
-        {parts.map(({ label, cents }) => (
+        {parts.map(({ tone, label, cents }, i) => (
           <TotalRow
-            key={label}
-            label={`${label} (${Math.round(percent(cents))}%)`}
+            key={tone}
+            tone={tone}
+            label={`${label} (${shares[i]})`}
             cents={cents}
           />
         ))}

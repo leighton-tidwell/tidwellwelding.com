@@ -10,6 +10,7 @@ import {
   MAX_DAY,
   MIN_DAY,
 } from "../../../convex/lib/dates";
+import { LATENESS, type Lateness } from "../../../convex/lib/documentStatus";
 import DateField from "./date-field";
 import { formatDay } from "./figures";
 import {
@@ -19,8 +20,6 @@ import {
   type Facts,
   type Filters,
   isBackwards,
-  LATENESS,
-  type Lateness,
   type ListConfig,
   type ListPick,
   matcher,

@@ -10,9 +10,11 @@ import { formatPhone } from "../../../convex/emailTemplates";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
   invoiceStanding,
+  isBilled,
   quoteStanding,
 } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
+import { owedOn } from "../../../convex/lib/overview";
 import { listedOn, RootHeader } from "./archive";
 import { SaveNews } from "./clashes";
 import { ContactChanges } from "./contact-history";
@@ -39,15 +41,18 @@ import { closeAndFocus, useFocusOnOpen } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { type Facts, phoneText, textOf } from "./list-filters";
 import { monogram } from "./monogram";
+import { invoicesOf } from "./overview-links";
 import { RecordHistory } from "./record-history";
 import {
   type Back,
+  countOf,
   Dotted,
   Email,
   EmptyState,
   LoadingState,
   Money,
   RecordGone,
+  StatStrip,
   StatusMark,
   TitleBlock,
 } from "./shell";
@@ -280,6 +285,7 @@ export function CustomerDetail({
   onOpenProposal,
   onOpenInvoice,
   onOpenSlip,
+  onOpenInvoices,
   onArchive,
   onOpenRoot,
 }: {
@@ -292,6 +298,7 @@ export function CustomerDetail({
   onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
+  onOpenInvoices: (filtered: View) => void;
   onArchive: () => void;
   onOpenRoot: (root: Root) => void;
 }) {
@@ -469,17 +476,19 @@ export function CustomerDetail({
               ? `Primary contact: ${primary.name}`
               : "No primary contact"
         }
-        status={
-          // What went with an archived one is not counted, so this would say $0.
-          // One archived before its records went with it may still have
-          // invoices; its total is left off too.
-          billedCents !== null && !archived ? (
-            <span className="adm-figure">
-              <Money cents={billedCents} /> billed
-            </span>
-          ) : null
-        }
       />
+      {/* What went with an archived one is not counted, so this would say $0.
+          One archived before its records went with it may still have invoices;
+          its total is left off too. */}
+      {page.invoices && billedCents !== null && !archived ? (
+        <CustomerMoney
+          customer={customer._id}
+          invoices={page.invoices}
+          billedCents={billedCents}
+          now={now}
+          onOpen={onOpenInvoices}
+        />
+      ) : null}
       <TitleBlock
         label="Customer particulars"
         cells={[
@@ -520,6 +529,75 @@ export function CustomerDetail({
         </div>
       )}
     </>
+  );
+}
+
+/** What they owe, how much of it is late and what they were billed. Each figure
+ * opens the invoices it adds up. */
+function CustomerMoney({
+  customer,
+  invoices,
+  billedCents,
+  now,
+  onOpen,
+}: {
+  customer: Id<"customers">;
+  invoices: NonNullable<Page["invoices"]>;
+  billedCents: number;
+  now: number;
+  onOpen: (filtered: View) => void;
+}) {
+  const sent = invoices.filter(({ status }) => status === "sent");
+  const late = sent.filter((one) => invoiceStanding(one, now) === "overdue");
+  const billed = invoices.filter(({ status }) => isBilled(status));
+  const balance = (rows: typeof invoices) =>
+    rows.reduce(
+      (sum, { status, amounts }) =>
+        sum + (amounts ? owedOn({ status, totals: amounts }) : 0),
+      0,
+    );
+  const figure = (
+    label: string,
+    cents: number,
+    count: number,
+    status: string[],
+  ) => {
+    if (count === 0) return <Money cents={cents} />;
+    const to = invoicesOf(customer, status);
+    return (
+      <ScreenLink className="adm-figure-link" to={to} onOpen={() => onOpen(to)}>
+        <span className="admin-sr-only">{label}:</span> <Money cents={cents} />{" "}
+        <span className="adm-figure-link__count">
+          {countOf(count, "invoice")}
+        </span>
+      </ScreenLink>
+    );
+  };
+  return (
+    <StatStrip
+      stats={[
+        {
+          label: "Owes",
+          value: figure("Owes", balance(sent), sent.length, [
+            "sent",
+            "overdue",
+          ]),
+        },
+        {
+          label: "Overdue",
+          value: figure("Overdue", balance(late), late.length, ["overdue"]),
+          tone: balance(late) > 0 ? "accent" : undefined,
+        },
+        {
+          label: "Billed so far",
+          value: figure("Billed so far", billedCents, billed.length, [
+            "sent",
+            "overdue",
+            "paid",
+          ]),
+        },
+      ]}
+    />
   );
 }
 

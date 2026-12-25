@@ -20,6 +20,40 @@ export function splitMoney(cents: number): {
   return { lead, whole, fraction };
 }
 
+/** "$1,988": a bar's own figure, where cents would only crowd it. */
+export function wholeDollars(cents: number): string {
+  return formatMoney(Math.round(cents / 100) * 100).replace(/\.00$/, "");
+}
+
+/**
+ * Each part's share of them all, in words. The whole percents add up to 100:
+ * the points that rounding down leaves go to the parts that lost the most.
+ * Never "100%" while a part of it is still something else.
+ */
+export function percentsOf(parts: readonly number[]): string[] {
+  const whole = parts.reduce((sum, part) => sum + part, 0);
+  if (whole === 0) return parts.map(() => "0%");
+  const floors = parts.map((part) => Math.floor((part * 100) / whole));
+  const spare = 100 - floors.reduce((sum, floor) => sum + floor, 0);
+  const lost = (i: number) => ((parts[i] ?? 0) * 100) % whole;
+  const raised = new Set(
+    [...parts.keys()].sort((a, b) => lost(b) - lost(a)).slice(0, spare),
+  );
+  return parts.map((part, i) => {
+    const share = part / whole;
+    if (share > 0 && share < 0.01) return "under 1%";
+    if (share < 1 && share > 0.99) return "over 99%";
+    return `${(floors[i] ?? 0) + (raised.has(i) ? 1 : 0)}%`;
+  });
+}
+
+/** "3h 05m", or "45m". */
+export function hoursAndMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+
 /** Paid and void are final: those records get a stamp rather than a tag. */
 export function isSettled(status: InvoiceStatus): status is "paid" | "void" {
   return status === "paid" || status === "void";

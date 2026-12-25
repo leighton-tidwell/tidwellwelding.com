@@ -66,6 +66,7 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   ],
   discountCents: 0,
   taxRateBasisPoints: 0,
+  totals: { totalCents: 100_000 },
   sendTo: { name: "Example Mill" },
   job: null,
   request: null,

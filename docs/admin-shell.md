@@ -24,8 +24,8 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 
 The structure:
 
-- **Sidebar.** A workspace badge, then sections under mono headings (Work,
-  Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
+- **Sidebar.** A workspace badge, Overview, then sections under mono headings
+  (Work, Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
   at the rail's edge.
 - **List screens.** A ledger whose columns line up under a header. Resources is
   a plain list under topic headings instead. All but Customers, Packing slips
@@ -49,7 +49,8 @@ The structure:
     time; a reload in that pause loses the last letters.
   - **Counts.** Each box to tick says how many picking it would show. The line
     under the bar counts what shows and, for quotes, proposals and invoices,
-    adds it up without drafts and void ones. The archived ones are not added up. The figures
+    adds it up without drafts and void ones. The archived ones are not added up. On
+    invoices it also says what is left to pay of that, when some is paid. The figures
     over a list are always the live totals, whatever is picked.
   - **What is picked** is on chips after that line, with one "Clear all" after
     the last. When nothing matches, the button is in the empty card instead.
@@ -73,6 +74,29 @@ The structure:
   The rows are all in the browser, so nothing is asked of the server. Time has
   no bar: it shows one person's week, and has its own way through the weeks and
   people.
+- **Overview** (`overview.tsx`, `charts.tsx`). What was billed in each of the last
+  six months, what is owed and how late, what became of this year's quotes and
+  proposals, and
+  the hours on jobs in progress. The money cards need `financials.read` and the
+  hours `time.read.all`, both checked on the server; someone with neither has no
+  Overview. Each has its own query (`overview.money`, `overview.hours`) and its
+  own `ScreenBoundary`, so one that is slow or fails leaves the other on screen.
+  The money goes by the browser's day, which the server takes up to two days
+  either side of its own. The sums are in
+  `convex/lib/overview.ts`. Each money bar with anything in it opens the
+  list of the records it adds up (`overview-links.ts`); an hours bar opens its
+  job, for someone who may read all jobs. `overview-links.test.ts` puts the same rows through
+  the sums and the list's own filters, so a chart can't say something else than
+  its list. Drafts, void invoices and archived records are never counted, months
+  are the shop's, and "late" is the list's "overdue". A chart is a list of
+  labelled rows or links, so a screen reader and the keyboard get every figure
+  without the bars. Bars show whole dollars; the headline and the tips have cents.
+- **Figures elsewhere.** With `financials.read`, a job sets what its sent
+  and paid invoices have billed and collected against its accepted quotes and
+  proposals, with what is left to bill or how far over it is. An accepted
+  proposal's Billing card has the same bar, and a customer's page says what they
+  owe, what of it is overdue and what was billed, each a link to those invoices.
+  Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
   slip, and a void invoice, can be read but not typed in (`RecordForms`). A
@@ -316,7 +340,7 @@ The structure:
   billed row shows the invoice's status and links to it. If it is refused, that row
   says why (the save block does if the milestone is gone). A Billing card gives what
   is paid, billed but not paid, and left to bill, each with its percent of the
-  price, and drafts in a note under it, as they are not billed until sent. While a
+  price, under one bar (`SplitBar`) whose colours mark the rows, and drafts in a note under it, as they are not billed until sent. While a
   milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
   milestones and terms as text and says why (a share in dollars is left out, as the
   amount under it is the same); the rest of the form still saves. Lines, milestones
@@ -373,6 +397,7 @@ The structure:
 | `src/app/admin/layout.tsx` | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
 | `src/app/admin/nav.ts`     | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
 | `src/app/admin/shell.tsx`  | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
+| `src/app/admin/charts.tsx` | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
 | `src/app/admin/figures.ts` | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
@@ -411,7 +436,8 @@ screen readers and for the e2e suite. The current section has
      (`list-filters.ts`).
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
-     throws is caught by the shell and shows `ErrorState` with a retry.
+     throws is caught by the shell and shows `ErrorState` with a retry. Put
+     `ScreenBoundary` around a part that should fail by itself.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 
@@ -420,7 +446,7 @@ The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 | Employee  | Time     |
 | Manager   | Jobs     |
 | HR        | Time     |
-| Owner     | Invoices |
+| Owner     | Overview |
 | Developer | Jobs     |
 
 If an override hides that section, it opens on the first one in nav order.

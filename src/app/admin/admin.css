@@ -1005,12 +1005,6 @@
   }
 }
 
-.adm-figure {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--adm-text-title);
-  color: var(--adm-ink);
-}
-
 /* ---- title block: a record's particulars, and the list figures ---------- */
 
 /* A ruled grid like the title block of a shop drawing. The 1px gap shows the
@@ -3156,25 +3150,6 @@
 
 /* ======================================================== totals ======== */
 
-/* How much of a proposal is paid, then billed and not paid, then left. */
-.adm-billed {
-  display: flex;
-  height: 8px;
-  margin-bottom: var(--adm-space-4);
-  background: var(--adm-sunken);
-  border: var(--adm-hairline) solid var(--adm-rule);
-  border-radius: var(--adm-radius-panel);
-  overflow: hidden;
-}
-
-.adm-billed > :first-child {
-  background: var(--adm-ok);
-}
-
-.adm-billed > :last-child {
-  background: var(--adm-info);
-}
-
 .admin-totals {
   display: grid;
   gap: var(--adm-space-2);
@@ -3992,6 +3967,475 @@
 .adm-status--time-reopened,
 .adm-status--time-gps {
   text-transform: none;
+}
+
+/* ---- charts: plain bars, each with its name and figure in text ---------- */
+
+/* Two cards share a row once each is wide enough for its bars to stand. Any
+ * narrower and one of them lies down, and is far taller than its neighbour. */
+.adm-charts {
+  display: grid;
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(446px, 40%)), 1fr)
+    );
+  gap: var(--adm-space-3);
+}
+
+/* The cards one query fills, laid out with the others. */
+.adm-charts__part {
+  display: contents;
+}
+
+.adm-charts > .adm-loading,
+.adm-charts > .adm-error,
+.adm-chart--wide {
+  grid-column: 1 / -1;
+}
+
+.adm-chart.admin-card {
+  min-width: 0;
+  margin: 0;
+}
+
+.adm-chart {
+  display: flex;
+  flex-direction: column;
+  /* A bar chart lies down where its card is narrow, however wide the page. */
+  container-type: inline-size;
+}
+
+.adm .adm-chart .admin-card__title {
+  margin-bottom: var(--adm-space-2);
+}
+
+.adm-chart__span,
+.adm-chart__figure,
+.adm-chart__group-title {
+  margin: 0;
+}
+
+.adm-chart__span {
+  margin-bottom: var(--adm-space-2);
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-chart__lead {
+  margin-bottom: var(--adm-space-5);
+}
+
+.adm-chart__lead .admin-note {
+  margin-top: var(--adm-space-1);
+}
+
+.adm-chart__figure {
+  font-size: var(--adm-text-stat);
+  font-weight: var(--adm-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--adm-leading-tight);
+  letter-spacing: -0.03em;
+}
+
+.adm-chart__foot {
+  margin: auto 0 0;
+  padding-top: var(--adm-space-4);
+  font-size: var(--adm-text-label);
+  color: var(--adm-ink-2);
+}
+
+.adm-chart__none {
+  margin: 0;
+  padding: var(--adm-space-5) 0 var(--adm-space-4);
+  color: var(--adm-ink-2);
+}
+
+.adm-chart__all {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--adm-target);
+  font-size: var(--adm-text-small);
+}
+
+.adm-chart__group + .adm-chart__group {
+  margin-top: var(--adm-space-5);
+  padding-top: var(--adm-space-5);
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+@container (min-width: 640px) {
+  .adm-chart__groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--adm-space-7);
+  }
+
+  .adm-chart__group + .adm-chart__group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+.adm .adm-chart__group-title {
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+  font-weight: var(--adm-weight-medium);
+}
+
+.adm-chart__group-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--adm-target);
+  color: inherit;
+}
+
+.adm-bar {
+  display: block;
+  background: var(--adm-bar);
+}
+
+.adm-bar--ok {
+  background: var(--adm-bar-ok);
+}
+
+.adm-bar--late {
+  background: var(--adm-bar-late);
+}
+
+.adm-bar--mute {
+  background: var(--adm-bar-mute);
+}
+
+.adm-rows,
+.adm-cols,
+.adm-seg__key {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adm-rows {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: 0 calc(-1 * var(--adm-space-2));
+}
+
+/* Beside a taller card, the rows share out the height that is left. */
+.adm-chart > .adm-rows {
+  flex: 1;
+  align-content: space-between;
+}
+
+/* The last column is the chevron's. It stays empty in a row that opens
+ * nothing, so the figures line up. */
+.adm-rows__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  gap: 6px var(--adm-space-2);
+  align-items: center;
+  min-height: var(--adm-target);
+  padding: var(--adm-space-2);
+  border-radius: var(--adm-radius-control);
+  color: var(--adm-ink);
+  text-decoration: none;
+}
+
+.adm-rows__label {
+  overflow-wrap: anywhere;
+}
+
+.adm-rows__note {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-rows__value {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-rows__item .adm-chart__chev {
+  grid-area: 1 / 3;
+}
+
+.adm-rows__plot {
+  grid-column: 1 / -1;
+}
+
+.adm-rows__plot .adm-bar {
+  width: max(3px, calc(var(--v) * 100%));
+  height: 12px;
+  border-radius: 0 4px 4px 0;
+}
+
+.adm-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.adm-cols__item {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+  padding: var(--adm-space-1) 2px;
+  border-radius: var(--adm-radius-control);
+  color: var(--adm-ink);
+  text-align: center;
+  text-decoration: none;
+}
+
+/* Upright bars have no room for it, and stand in a row of their own. */
+.adm-cols__item .adm-chart__chev {
+  display: none;
+}
+
+.adm-cols__name {
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-cols__item--current .adm-cols__name {
+  color: var(--adm-ink);
+  font-weight: var(--adm-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.adm-cols__plot {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  height: 168px;
+  border-bottom: var(--adm-hairline) solid var(--adm-control-edge);
+}
+
+.adm-cols__plot .adm-bar {
+  width: 24px;
+  height: max(3px, calc(var(--v) * 140px));
+  border-radius: 4px 4px 0 0;
+}
+
+.adm-cols__value {
+  padding-bottom: var(--adm-space-1);
+  font-size: var(--adm-text-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@container (max-width: 380px) {
+  .adm-cols {
+    grid-auto-flow: row;
+  }
+
+  .adm-cols__item {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 16px;
+    gap: var(--adm-space-2);
+    align-items: center;
+    min-height: var(--adm-target);
+    padding: 0;
+    text-align: left;
+  }
+
+  .adm-cols--week .adm-cols__item {
+    min-height: 32px;
+  }
+
+  .adm-cols__item .adm-chart__chev {
+    display: block;
+  }
+
+  .adm-cols__plot {
+    flex-direction: row;
+    gap: var(--adm-space-2);
+    height: 32px;
+    border-bottom: 0;
+    border-left: var(--adm-hairline) solid var(--adm-control-edge);
+  }
+
+  .adm-cols--week .adm-cols__plot {
+    height: 26px;
+  }
+
+  /* Leaves room for the figure after the longest bar. */
+  .adm-cols__plot .adm-bar {
+    flex: none;
+    width: max(3px, calc(var(--v) * (100% - 72px)));
+    height: 16px;
+    border-radius: 0 4px 4px 0;
+  }
+
+  .adm-cols__value {
+    padding: 0;
+  }
+
+  .adm-cols__value:first-child {
+    padding-left: var(--adm-space-2);
+  }
+}
+
+a.adm-rows__item:focus-visible .adm-rows__name,
+a.adm-cols__item:focus-visible .adm-cols__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  a.adm-rows__item:hover,
+  a.adm-cols__item:hover {
+    background: var(--adm-hover);
+  }
+
+  a.adm-rows__item:hover .adm-rows__name,
+  a.adm-cols__item:hover .adm-cols__name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.adm-tip {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  max-width: min(300px, calc(100vw - 16px));
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--adm-select);
+  color: var(--adm-on-select);
+  border-radius: var(--adm-radius-control);
+  font-size: var(--adm-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bridges the gap to the bar, so the pointer can move onto the tip. */
+.adm-tip::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+/* How far the money is on a job: figures over one split bar. */
+.adm-strip {
+  display: grid;
+  gap: var(--adm-space-4);
+}
+
+.adm-strip__figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: var(--adm-space-4);
+  margin: 0;
+}
+
+.adm-strip__figures dd {
+  margin: 6px 0 0;
+  font-size: var(--adm-text-title);
+  font-weight: var(--adm-weight-medium);
+  line-height: var(--adm-leading-tight);
+  letter-spacing: -0.02em;
+}
+
+.adm-seg {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+}
+
+.adm-seg > span {
+  flex-basis: 0;
+  min-width: 4px;
+}
+
+.adm-seg > :first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.adm-seg > :last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.adm-seg > :only-child {
+  border-radius: 4px;
+}
+
+.adm-seg--paid {
+  background: var(--adm-bar-ok);
+}
+
+/* Striped, so it is told from paid without the colour. */
+.adm-seg--open {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--adm-bar) 0 5px,
+    color-mix(in srgb, var(--adm-bar) 55%, var(--adm-surface)) 5px 8px
+  );
+}
+
+.adm-seg--left {
+  background: var(--adm-surface);
+  box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+}
+
+.adm-seg__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-2) var(--adm-space-5);
+  font-size: var(--adm-text-small);
+}
+
+.adm-seg__key li {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+}
+
+.adm-seg__share {
+  color: var(--adm-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-seg__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.admin-total-row__label .adm-seg__dot {
+  display: inline-block;
+  margin-right: var(--adm-space-2);
+  vertical-align: -2px;
+}
+
+/* A figure in the band that opens the records it adds up. */
+.adm-figure-link {
+  display: inline-grid;
+  gap: var(--adm-space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.adm-figure-link__count {
+  font-size: var(--adm-text-small);
+  font-weight: var(--adm-weight);
+  letter-spacing: 0;
+  color: var(--adm-ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 640px) {
+  .adm-charts {
+    gap: var(--adm-space-5);
+  }
+
+  .adm-rows__note--beside {
+    display: inline;
+  }
 }
 
 /* ---- resources --------------------------------------------------------- */

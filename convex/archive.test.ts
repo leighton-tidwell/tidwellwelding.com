@@ -105,10 +105,17 @@ const request = (fields: { jobId?: Id<"jobs"> } = {}) =>
 describe("archiving", () => {
   test("takes paperwork off the job and customer pages and out of the total, and restoring brings it back", async () => {
     const { quote, invoice, slip } = await paperwork();
+    await t.mutation(api.invoices.setStatus, {
+      token,
+      id: invoice,
+      status: "sent",
+    });
     const before = [await jobPage(), await customerPage()];
     expect(before[1]).toMatchObject({ invoices: 1, billedCents: 90000 });
 
-    await archive({ kind: "invoice", id: invoice });
+    // Only a billed invoice is in the total, and archiving one is refused, so
+    // this one is put away behind that check.
+    await t.run((ctx) => ctx.db.patch(invoice, { archivedAt: Date.now() }));
     await archive({ kind: "quote", id: quote });
     await archive({ kind: "slip", id: slip });
     expect(await jobPage()).toEqual({ quotes: 0, invoices: 0, slips: 0 });

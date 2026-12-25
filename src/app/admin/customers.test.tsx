@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CustomerDetail, CustomerList } from "./customers";
 import { configOf } from "./list-filters";
@@ -107,6 +107,7 @@ test("the history says who got the invoices before and after, apart from the pri
       onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
+      onOpenInvoices={nothing}
     />,
   );
   const history = screen.getByRole("region", { name: "Contact history" });
@@ -132,4 +133,110 @@ test("the history says who got the invoices before and after, apart from the pri
   // The arrow is a picture, and "to" is what is read out.
   for (const arrow of within(history).getAllByText("→"))
     expect(arrow).toHaveAttribute("aria-hidden", "true");
+});
+
+describe("what a customer owes", () => {
+  const DAY = 86_400_000;
+  const invoice = (
+    status: string,
+    totalCents: number,
+    balanceCents: number,
+    dueAt?: number,
+  ) => ({
+    _id: `${status}${totalCents}`,
+    number: `TSWS-I-${totalCents}`,
+    status,
+    issuedAt: Date.now() - 40 * DAY,
+    dueAt,
+    amounts: { totalCents, balanceCents },
+  });
+  const open = (invoices: unknown[] | null, billedCents: number | null) => {
+    h.data = {
+      customer: {
+        _id: "c1",
+        kind: "company",
+        name: "Example Mill",
+        status: "active",
+      },
+      contacts: [],
+      history: [],
+      jobs: [],
+      quotes: [],
+      proposals: [],
+      invoices,
+      billedCents,
+      packingSlips: [],
+    };
+    const nothing = () => {};
+    const onOpenInvoices = vi.fn();
+    render(
+      <CustomerDetail
+        token="t"
+        id={"c1" as Id<"customers">}
+        canEdit
+        back={{
+          label: "All customers",
+          to: { name: "customers" },
+          onOpen: nothing,
+        }}
+        onOpenJob={nothing}
+        onOpenQuote={nothing}
+        onOpenProposal={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+        onOpenInvoices={onOpenInvoices}
+        onArchive={nothing}
+        onOpenRoot={nothing}
+      />,
+    );
+    return onOpenInvoices;
+  };
+  const figure = (label: string) =>
+    screen.getByText(label, { selector: "dt" }).parentElement as HTMLElement;
+
+  test("each figure opens this customer's invoices that add up to it", async () => {
+    const user = userEvent.setup();
+    const onOpenInvoices = open(
+      [
+        invoice("draft", 9_00, 9_00),
+        invoice("sent", 100_00, 60_00, Date.now() - 5 * DAY),
+        invoice("sent", 20_00, 20_00, Date.now() + 5 * DAY),
+        invoice("paid", 3_00, 0),
+      ],
+      123_00,
+    );
+    expect(figure("Owes")).toHaveTextContent("$80.00 2 invoices");
+    expect(figure("Overdue")).toHaveTextContent("$60.00 1 invoice");
+    expect(figure("Billed so far")).toHaveTextContent("$123.00 3 invoices");
+    for (const [label, status] of [
+      ["Owes", ["sent", "overdue"]],
+      ["Overdue", ["overdue"]],
+      ["Billed so far", ["sent", "overdue", "paid"]],
+    ] as const) {
+      await user.click(
+        within(figure(label)).getByRole("link", {
+          name: new RegExp(`^${label}: `),
+        }),
+      );
+      expect(onOpenInvoices).toHaveBeenLastCalledWith({
+        name: "invoices",
+        customer: ["c1"],
+        status,
+      });
+    }
+  });
+
+  test("nothing late is plain, and opens nothing", () => {
+    open([invoice("paid", 3_00, 0)], 3_00);
+    expect(figure("Overdue")).toHaveTextContent("$0.00");
+    expect(within(figure("Overdue")).queryByRole("link")).toBeNull();
+  });
+
+  test("only someone who may see money sees it", () => {
+    open([], 0);
+    expect(figure("Owes")).toHaveTextContent("$0.00");
+    cleanup();
+    open(null, null);
+    expect(screen.queryByText("Owes", { selector: "dt" })).toBeNull();
+  });
 });

@@ -5,6 +5,7 @@ import {
   dayOf,
   dayToInstant,
 } from "../../../convex/lib/dates";
+import { LATENESS, type Lateness } from "../../../convex/lib/documentStatus";
 import { JOB_STATUS_LABELS } from "../../../convex/lib/jobStatus";
 import {
   ARCHIVE_NEEDS,
@@ -29,14 +30,6 @@ import { formatDay } from "./figures";
 /** What a list can be narrowed to several of at once. Each is also the name of
  * its part of the address. */
 export type PickKey = "status" | "customer" | "role" | "topic" | "type";
-
-/** How late an overdue invoice is, in days. */
-export const LATENESS = [
-  { value: "1-30", label: "1 to 30 days", from: 1, to: 30 },
-  { value: "31-60", label: "31 to 60 days", from: 31, to: 60 },
-  { value: "61-", label: "61 days or more", from: 61, to: Infinity },
-] as const;
-export type Lateness = (typeof LATENESS)[number]["value"];
 
 export const SORTS = [
   "newest",
@@ -368,6 +361,8 @@ export type Facts<Row = unknown> = Partial<Record<PickKey, string>> & {
   /** How many days a late one is late. None once it is settled or finished. */
   late?: number;
   cents?: number;
+  /** What is still to be paid of `cents`, where that can be less. */
+  leftCents?: number;
   archived?: boolean;
 };
 
@@ -483,8 +478,8 @@ export const heldBack = (
     : rows.filter(keeps(config, { ...filters, status: [config.heldBack] }))
         .length;
 
-/** What is on screen, in words: "4 of 10 invoices, $10,390.50 billed". A draft
- * was never billed and a void one never will be, so neither is in the money.
+/** What is on screen, in words: "4 of 10 invoices, $10,390.50 billed". Where
+ * some of that is paid, it goes on ", $2,000.00 left to pay". A draft was never billed and a void one never will be, so neither is in the money.
  * An archived one is in no total either. */
 export function resultsLine(
   config: ListConfig,
@@ -511,7 +506,13 @@ export function resultsLine(
   );
   if (!money || archived || counted.length === 0) return count;
   const cents = counted.reduce((sum, row) => sum + (row.cents ?? 0), 0);
-  return `${count}, ${formatMoney(cents)} ${money}`;
+  const left = counted.reduce(
+    (sum, row) => sum + (row.leftCents ?? row.cents ?? 0),
+    0,
+  );
+  return `${count}, ${formatMoney(cents)} ${money}${
+    left === cents ? "" : `, ${formatMoney(left)} left to pay`
+  }`;
 }
 
 /** A value nobody foresaw reads as it is stored, but for the capital. */

@@ -31,6 +31,7 @@ import {
   type SectionId,
   visibleSections,
 } from "./nav";
+import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import { RequestInbox, RequestList } from "./quote-requests";
@@ -208,6 +209,7 @@ function LoginScreen({
 /** Where each section's nav item lands. A section with no screen yet is never
  * visible (see nav.ts), so it needs no entry. */
 const HOME_OF: Partial<Record<SectionId, View>> = {
+  overview: { name: "overview" },
   jobs: { name: "jobs" },
   invoices: { name: "invoices" },
   requests: { name: "requests" },
@@ -393,6 +395,9 @@ function Screens({
           An owner or HR can change what this account sees under People.
         </EmptyState>
       )}
+      {view?.name === "overview" && (
+        <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />
+      )}
       {view?.name === "jobs" && (
         <JobList
           token={token}
@@ -558,6 +563,7 @@ function Screens({
           onOpenProposal={openProposal}
           onOpenInvoice={openInvoice}
           onOpenSlip={openSlip}
+          onOpenInvoices={go}
           onArchive={() => go({ name: "archiveCustomer", id: view.id })}
           onOpenRoot={openRoot}
         />

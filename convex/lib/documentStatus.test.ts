@@ -3,6 +3,7 @@ import {
   canMarkExpired,
   daysLate,
   defaultValidUntil,
+  invoiceAge,
   invoiceStanding,
   QUOTE_STATUSES,
   quoteStanding,
@@ -74,6 +75,35 @@ describe("where an invoice stands", () => {
       ).toBe(status);
     }
     expect(invoiceStanding({ status: "sent" }, central(20, 12))).toBe("sent");
+  });
+});
+
+describe("how late a bill is", () => {
+  // Due December 1, read in the afternoon of each later day.
+  const age = (now: number, invoice = {}) =>
+    invoiceAge({ status: "sent", dueAt: central(1, 12), ...invoice }, now);
+
+  test("turns over at the end of the shop's day, on the days it says", () => {
+    expect(age(central(1, 23))).toBe("not_due");
+    expect(age(central(2, 0))).toBe("1-30");
+    expect(age(central(31, 23))).toBe("1-30");
+    expect(age(central(32, 0))).toBe("31-60");
+    expect(age(central(61, 23))).toBe("31-60");
+    expect(age(central(62, 0))).toBe("61-");
+  });
+
+  test("a clock change does not move a day", () => {
+    // Due February 26, 2027; the clocks go forward on March 14.
+    const due = { dueAt: Date.UTC(2027, 1, 26, 18) };
+    expect(age(Date.UTC(2027, 2, 29, 4), due)).toBe("1-30");
+    expect(age(Date.UTC(2027, 2, 29, 6), due)).toBe("31-60");
+  });
+
+  test("one with no due date is not late, and one not owed has no age", () => {
+    expect(age(central(28, 12), { dueAt: undefined })).toBe("not_due");
+    for (const status of ["draft", "paid", "void"]) {
+      expect(age(central(28, 12), { status })).toBeNull();
+    }
   });
 });
 

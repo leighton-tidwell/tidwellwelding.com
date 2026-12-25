@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
@@ -411,6 +411,103 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   expect(screen.getByText("(817) 555-0142")).toBeInTheDocument();
 });
 
+describe("the money on a job", () => {
+  const quote = (status: string, totalCents: number) => ({
+    _id: `q${totalCents}`,
+    number: `TSWS-Q-${totalCents}`,
+    status,
+    issuedAt: 0,
+    validUntil: 0,
+    amounts: { totalCents, balanceCents: totalCents },
+  });
+  const invoice = (
+    status: string,
+    totalCents: number,
+    balanceCents: number,
+  ) => ({
+    _id: `i${totalCents}`,
+    number: `TSWS-I-${totalCents}`,
+    status,
+    issuedAt: 0,
+    amounts: { totalCents, balanceCents },
+  });
+  const open = (
+    quotes: unknown[] | null,
+    invoices: unknown[] | null,
+    proposals: unknown[] | null = quotes && [],
+  ) => {
+    h.data = {
+      "jobs:get": {
+        job: { _id: "j1", number: "TSWS-J-1", title: "Gate", status: "lead" },
+        can: {},
+        contact: null,
+        crew: [],
+        pastCrew: [],
+        contactHistory: [],
+        packingSlips: [],
+        quotes,
+        proposals,
+        invoices,
+      },
+    };
+    render(
+      <JobDetail
+        token="t"
+        id={"j1" as Id<"jobs">}
+        canArchive
+        back={BACK}
+        onArchive={nothing}
+        onOpenRoot={nothing}
+        onOpenInvoice={nothing}
+        onOpenSlip={nothing}
+        onOpenRequest={nothing}
+        onOpenQuote={nothing}
+        onOpenProposal={nothing}
+        onOpenCustomer={nothing}
+      />,
+    );
+    return screen.queryByRole("region", { name: "Money" });
+  };
+
+  test("counts what was accepted, sent and paid, and says a draft is left out", () => {
+    const money = open(
+      [quote("accepted", 800_00), quote("sent", 9_000_00)],
+      [
+        invoice("paid", 300_00, 0),
+        invoice("sent", 200_00, 150_00),
+        invoice("draft", 90_00, 90_00),
+      ],
+    );
+    for (const text of [
+      "Quoted$800.00",
+      "Billed$500.00",
+      "Paid$350.00",
+      "Left to bill$300.00",
+      "1 draft invoice for $90.00 not counted until sent.",
+    ]) {
+      expect(money).toHaveTextContent(text);
+    }
+  });
+
+  test("counts an accepted proposal as agreed, and one still out as not", () => {
+    const money = open(
+      [quote("accepted", 800_00)],
+      [],
+      [quote("accepted", 7_000_00), quote("sent", 50_000_00)],
+    );
+    expect(money).toHaveTextContent("Quoted$7,800.00");
+    expect(money).toHaveTextContent("Left to bill$7,800.00");
+  });
+
+  test("is there once there is any, for someone who may see money", () => {
+    expect(open([quote("accepted", 800_00)], [])).not.toBeNull();
+    cleanup();
+    expect(open(null, null)).toBeNull();
+    cleanup();
+    expect(open([], [])).toBeNull();
+  });
+});
+
 test("Edit job sits in the page header beside the status", () => {
   h.data = {
     "jobs:get": {
@@ -537,6 +634,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
       <Questions />
     </>,
@@ -577,6 +675,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
       <Questions />
     </>,
@@ -828,18 +927,19 @@ test("a customer somebody else archives says so, and its button does not turn ro
         onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
+        onOpenInvoices={nothing}
       />
     );
   };
   const { rerender } = render(page("active"));
   expect(screen.getByText("Nothing billed to this customer yet")).toBeVisible();
-  expect(screen.getByText("billed")).toBeVisible();
+  expect(screen.getByText("Billed so far")).toBeVisible();
   screen.getByRole("button", { name: "Archive" }).focus();
   rerender(page("archived"));
   expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
   // What went with it is not listed, so it can't say there never was any.
   expect(screen.queryByText(/this customer yet$/)).toBeNull();
-  expect(screen.queryByText("billed")).toBeNull();
+  expect(screen.queryByText("Billed so far")).toBeNull();
   screen.getByRole("button", { name: "Restore" }).focus();
   rerender(page("active"));
   expect(screen.getByText("This customer is restored.")).toHaveFocus();
@@ -1028,6 +1128,7 @@ test.each([
           onOpenProposal={nothing}
           onOpenInvoice={nothing}
           onOpenSlip={nothing}
+          onOpenInvoices={nothing}
         />
       );
     };
@@ -1158,6 +1259,7 @@ const customerPage = (over: object, contact: object = {}) => {
       onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
+      onOpenInvoices={nothing}
     />
   );
 };

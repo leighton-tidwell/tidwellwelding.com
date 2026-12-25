@@ -36,6 +36,7 @@ import {
   useReopened,
 } from "./archive";
 import { recheckQuestions, useAskWhy } from "./ask";
+import { SplitDot, type SplitTone } from "./charts";
 import { listed, SaveNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -1092,10 +1093,13 @@ export function TotalRow({
   label,
   cents,
   balance = false,
+  tone,
 }: {
   label: string;
   cents: number;
   balance?: boolean;
+  /** The part of the bar above that this row is about. */
+  tone?: SplitTone;
 }) {
   return (
     <div
@@ -1103,7 +1107,10 @@ export function TotalRow({
         balance ? "admin-total-row admin-total-row--balance" : "admin-total-row"
       }
     >
-      <span className="admin-total-row__label">{label}</span>
+      <span className="admin-total-row__label">
+        {tone && <SplitDot tone={tone} />}
+        {label}
+      </span>
       <span className="admin-total-row__value">
         <Money cents={cents} />
       </span>

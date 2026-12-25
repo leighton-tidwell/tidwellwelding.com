@@ -16,6 +16,7 @@ import {
  * regardless (convex/lib/access.ts).
  */
 export type SectionId =
+  | "overview"
   | "today"
   | "jobs"
   | "requests"
@@ -29,8 +30,10 @@ export type SectionId =
   | "settings"
   | "resources";
 
-/** Headings the sidebar and the drawer group sections under, in order. */
+/** Headings the sidebar and the drawer group sections under, in order. The
+ * first group needs none: Overview stands above them all. */
 export const GROUPS = [
+  { id: "top", label: null },
   { id: "work", label: "Work" },
   { id: "billing", label: "Billing" },
   { id: "contacts", label: "Contacts" },
@@ -55,6 +58,18 @@ export type Section = {
 
 export const SECTIONS: readonly Section[] = [
   {
+    id: "overview",
+    label: "Overview",
+    icon: "chart-column",
+    group: "top",
+    ready: true,
+    needs: [],
+    // The money cards need the first, team hours the second. Each card shows
+    // to those who hold its own.
+    needsAny: ["financials.read", "time.read.all"],
+  },
+  {
+    // A worker's own day, which is not what Overview is for.
     id: "today",
     label: "Today",
     icon: "sun",
@@ -179,7 +194,7 @@ export function visibleSections(
 /** Visible sections under their sidebar headings, empty groups dropped. */
 export function groupSections(
   sections: readonly Section[],
-): { id: GroupId; label: string; sections: Section[] }[] {
+): { id: GroupId; label: string | null; sections: Section[] }[] {
   return GROUPS.map((group) => ({
     ...group,
     sections: sections.filter((section) => section.group === group.id),
@@ -188,18 +203,18 @@ export function groupSections(
 
 /** The section each role's console opens on: the one that role works in most.
  * Employees clock in, HR looks after hours, managers and developers start from
- * the work, and the owner bills it. */
+ * the work, and the owner looks over the money and the hours. */
 const OPENS_ON: Record<Role, SectionId> = {
   employee: "time",
   manager: "jobs",
   hr: "time",
-  owner: "invoices",
+  owner: "overview",
   developer: "jobs",
 };
 
 /** Where this viewer's console opens. An override can hide a role's usual
- * section; the first one in nav order stands in. Undefined when the account
- * can see no section at all. */
+ * section; the first one in nav order stands in, and Overview only when there
+ * is nothing else. Undefined when the account can see no section at all. */
 export function openingSection(
   role: Role,
   sections: readonly Section[],
@@ -207,5 +222,6 @@ export function openingSection(
   const ids = groupSections(sections).flatMap((g) =>
     g.sections.map((s) => s.id),
   );
-  return ids.includes(OPENS_ON[role]) ? OPENS_ON[role] : ids[0];
+  if (ids.includes(OPENS_ON[role])) return OPENS_ON[role];
+  return ids.find((id) => id !== "overview") ?? ids[0];
 }

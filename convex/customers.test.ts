@@ -399,6 +399,12 @@ describe("who may see a customer", () => {
       ],
     });
 
+    await t.mutation(api.invoices.setStatus, {
+      token: owner.token,
+      id: invoiceId,
+      status: "sent",
+    });
+
     const page = await t.query(api.customers.get, { token, id });
     expect(page?.contacts).toHaveLength(1);
     expect(page).toMatchObject({
@@ -440,11 +446,11 @@ describe("who may see a customer", () => {
     }
   });
 
-  test("a voided invoice is neither listed nor counted as billed", async () => {
+  test("a voided invoice is neither listed nor counted as billed, and a draft is only listed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");
     const { id } = await carvell(t, token);
-    for (const status of ["sent", "void"] as const) {
+    for (const status of ["sent", "void", "draft"] as const) {
       const invoiceId = await t.mutation(api.invoices.create, {
         token,
         for: { customerId: id },
@@ -471,7 +477,10 @@ describe("who may see a customer", () => {
       });
     }
     const page = await t.query(api.customers.get, { token, id });
-    expect(page?.invoices).toHaveLength(1);
+    expect(page?.invoices?.map(({ status }) => status).sort()).toEqual([
+      "draft",
+      "sent",
+    ]);
     expect(page?.billedCents).toBe(100000);
   });
 
@@ -483,7 +492,9 @@ describe("who may see a customer", () => {
       token,
       customer: { kind: "individual", name: "Boyd" },
     });
-    for (const [status, dueAt, dollars] of [
+    for (const [status, dueAt, dollars, paymentsCents = 0] of [
+      // Paid past its total: a credit takes nothing off the others.
+      ["sent", 1_700_000_000_000, 5, 900],
       ["sent", undefined, 1],
       ["sent", 2_000_000_000_000, 10],
       ["sent", 1_900_000_000_000, 100],
@@ -492,7 +503,7 @@ describe("who may see a customer", () => {
       ["void", 1_800_000_000_000, 1000],
       ["archived", 1_800_000_000_000, 1000],
       // Paid in full, so its day no longer counts.
-      ["settled", 1_700_000_000_000, 1000],
+      ["settled", 1_700_000_000_000, 1000, 100_000],
     ] as const) {
       const invoice = await t.mutation(api.invoices.create, {
         token,
@@ -502,9 +513,9 @@ describe("who may see a customer", () => {
         ctx.db.patch(invoice, {
           status:
             status === "archived" || status === "settled" ? "sent" : status,
-          paymentsCents: status === "settled" ? dollars * 100 : 0,
           archivedAt: status === "archived" ? 1 : undefined,
           dueAt,
+          paymentsCents,
           taxRateBasisPoints: 0,
           lineItems: [
             {

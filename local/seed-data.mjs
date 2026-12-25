@@ -17,20 +17,21 @@
 //               percent, accepted and split in dollars with its own terms, one
 //               milestone paid, one sent and one not billed yet
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
-//               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
-//               every unit, taxable mix, notes, customer PO, two on one day,
-//               raised from a quote, billed from a packing slip, on a job and
-//               not on one, six months of paid history, a payment taken back
-//               off (its History says why)
+//               overdue by days, weeks and months), paid, overpaid (credit),
+//               void; discount, no tax, every unit, taxable mix, notes,
+//               customer PO, two on one day, raised from a quote, billed from
+//               a packing slip, on a job and not on one, six months of paid
+//               history, a payment taken back off (its History says why)
 //   slips       standalone, from an invoice, billed into an invoice, every
 //               shipping field, notes
 //   people      one account per role (local/owner.mjs), an invite still
 //               waiting on its link, a deactivated account, a granted and a
 //               denied permission override, one of them expiring
-//   jobs        every status; with and without a manager, crew, past crew,
-//               a contact pinned or changed, and dates; one with an invoice
-//               and a slip; a crew the manager only partly leads; something
-//               on the job list of every role account
+//   jobs        every status, two of them in progress; with and without a
+//               manager, crew, past crew, a contact pinned or changed, and
+//               dates; one with an invoice and a slip; a crew the manager
+//               only partly leads; something on the job list of every role
+//               account
 //   archived    a customer; a job with its proposal, invoice, slip and
 //               hours; and a quote and a request archived by themselves
 //   resources   links shared by role, by name and with nobody
@@ -886,6 +887,13 @@ export const JOBS = [
     // Pinned to Wade for this job while the company's primary is the foreman.
     pinFirstContact: true,
     slip: { shippedVia: "Shop truck", packages: "4 stringers, strapped" },
+  },
+  // Under way with fewer hours on it, so the Overview has two to compare.
+  {
+    customer: "patel",
+    title: "Trailer gate hinges",
+    status: "in_progress",
+    crew: ["helper@tidwellwelding.test"],
   },
   {
     customer: "school",
