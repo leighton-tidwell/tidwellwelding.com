@@ -59,6 +59,7 @@ import type * as lib_shopQuotes from "../lib/shopQuotes.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
 import type * as market from "../market.js";
 import type * as noteLines from "../noteLines.js";
+import type * as onboardingVideos from "../onboardingVideos.js";
 import type * as overview from "../overview.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
 import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
@@ -137,6 +138,7 @@ declare const fullApi: ApiFromModules<{
   "lib/timesheet": typeof lib_timesheet;
   market: typeof market;
   noteLines: typeof noteLines;
+  onboardingVideos: typeof onboardingVideos;
   overview: typeof overview;
   packingSlipPdf: typeof packingSlipPdf;
   packingSlipPdfAction: typeof packingSlipPdfAction;
