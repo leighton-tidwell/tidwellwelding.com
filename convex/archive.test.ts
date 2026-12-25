@@ -596,6 +596,7 @@ test("archiving, restoring and a document's status are on the audit log", async 
   expect(
     rows.filter((r) => r.recordId).map((r) => [r.action, r.recordId]),
   ).toEqual([
+    ["invoice.create", invoice],
     // Billing it accepted it.
     ["quote.status", quote],
     ["slip.archive", slip],

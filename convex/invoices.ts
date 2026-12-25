@@ -60,9 +60,11 @@ import {
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
- * the invoice date. He can move it before generating the PDF. */
+ * the invoice date. He can move it before generating the PDF. Every way to make
+ * one goes through here, so this is where its History starts. */
 async function insertInvoice(
   ctx: MutationCtx,
+  actorId: Id<"adminUsers">,
   fields: { customerId: Id<"customers"> } & Partial<
     Pick<
       Doc<"invoices">,
@@ -82,7 +84,7 @@ async function insertInvoice(
 ): Promise<Id<"invoices">> {
   const now = Date.now();
   const issuedAt = fields.issuedAt ?? now;
-  return await ctx.db.insert("invoices", {
+  const id = await ctx.db.insert("invoices", {
     lineItems: [],
     discountCents: 0,
     taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
@@ -95,6 +97,25 @@ async function insertInvoice(
     createdAt: now,
     updatedAt: now,
   });
+  await writeAudit(ctx, {
+    actorId,
+    action: "invoice.create",
+    recordId: id,
+    after: madeFrom(fields),
+  });
+  return id;
+}
+
+/** What a new invoice bills. One from a packing slip can name a quote too. */
+function madeFrom(
+  invoice: Pick<
+    Doc<"invoices">,
+    "fromPackingSlipId" | "milestone" | "shopQuoteId"
+  >,
+) {
+  if (invoice.fromPackingSlipId) return "slip";
+  if (invoice.milestone) return "milestone";
+  return invoice.shopQuoteId ? "quote" : undefined;
 }
 
 /** Start an invoice from nothing: for a customer, or on a job, which already
@@ -110,18 +131,18 @@ export const create = mutation({
   },
   returns: v.id("invoices"),
   handler: async (ctx, { token, for: target, issuedAt }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     if (issuedAt !== undefined) requireDate(issuedAt, "Invoice date");
     if ("jobId" in target) {
       const job = await loadVisibleJob(ctx, token, target.jobId);
-      return await insertInvoice(ctx, {
+      return await insertInvoice(ctx, user._id, {
         customerId: job.customerId,
         jobId: job._id,
         issuedAt,
       });
     }
     assertActiveCustomer(await loadCustomer(ctx, target.customerId));
-    return await insertInvoice(ctx, { ...target, issuedAt });
+    return await insertInvoice(ctx, user._id, { ...target, issuedAt });
   },
 });
 
@@ -164,7 +185,7 @@ export const createFromQuote = mutation({
     }
     await loadCustomer(ctx, quote.customerId);
 
-    const id = await insertInvoice(ctx, {
+    const id = await insertInvoice(ctx, user._id, {
       customerId: quote.customerId,
       jobId: quote.jobId,
       shopQuoteId: quoteId,
@@ -206,7 +227,7 @@ export const createFromMilestone = mutation({
   },
   returns: v.id("invoices"),
   handler: async (ctx, { token, id, milestoneId, cents }) => {
-    await requireAccess(ctx, token, "financials.write");
+    const { user } = await requireAccess(ctx, token, "financials.write");
     // The answer tells whether `cents` is right, so only who may see money asks.
     await requireAccess(ctx, token, "financials.read");
     const proposal = await ctx.db.get(id);
@@ -233,7 +254,7 @@ export const createFromMilestone = mutation({
     await loadCustomer(ctx, proposal.customerId);
     const { daysToPay, milestone, lineItems } = bill;
     const issuedAt = Date.now();
-    return await insertInvoice(ctx, {
+    return await insertInvoice(ctx, user._id, {
       customerId: proposal.customerId,
       jobId: proposal.jobId,
       shopQuoteId: id,
@@ -272,7 +293,7 @@ export const createFromPackingSlip = mutation({
   args: { token: v.string(), packingSlipId: v.id("packingSlips") },
   returns: v.id("invoices"),
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.write");
+    const { user } = await requireAccess(ctx, args.token, "financials.write");
     const slip = await ctx.db.get(args.packingSlipId);
     if (!slip) throw new Error("That packing slip no longer exists");
     if (slip.jobId) await requireJobScope(ctx, args.token, slip.jobId);
@@ -315,7 +336,7 @@ export const createFromPackingSlip = mutation({
       });
     }
 
-    const id = await insertInvoice(ctx, {
+    const id = await insertInvoice(ctx, user._id, {
       ...bill,
       jobId: slip.jobId,
       customerPo: slip.customerPo,

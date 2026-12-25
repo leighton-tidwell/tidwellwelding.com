@@ -15,6 +15,13 @@ type History = FunctionReturnType<typeof api.history.list>;
 /** How many a phone shows until the rest is asked for (admin.css). */
 const ON_PHONE = 3;
 
+/** What an invoice can be made from. */
+const SOURCES = {
+  quote: "quote",
+  milestone: "proposal milestone",
+  slip: "packing slip",
+};
+
 /** What was done to a record, who did it, and why. Nothing to tell, no card. */
 export function RecordHistory({
   token,
@@ -95,15 +102,24 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
     case "status":
       return <FromTo from={sentence(change.from)} to={sentence(change.to)} />;
     case "payments":
+    case "price":
       return (
         <>
-          Amount paid{" "}
+          {change.kind === "price" ? "Total" : "Amount paid"}{" "}
           <FromTo
             from={<Money cents={change.fromCents} />}
             to={<Money cents={change.toCents} />}
           />
         </>
       );
+    case "created":
+      return change.from ? `Created from a ${SOURCES[change.from]}` : "Created";
+    case "discountTax":
+      return "Discount or tax changed";
+    case "lines":
+    case "milestones":
+    case "terms":
+      return `${sentence(change.kind)} changed`;
     default:
       return sentence(change.kind);
   }

@@ -67,6 +67,10 @@ export const BUILT_IN_DEFAULTS: { terms: Terms; daysToPay: number } = {
 export const termsOf = (proposal: { terms?: Terms }): Terms =>
   proposal.terms ?? BUILT_IN_DEFAULTS.terms;
 
+/** Whether two sets of terms say the same. */
+export const sameTerms = (a: Terms, b: Terms): boolean =>
+  keysOf(termsBoxes).every((box) => a[box] === b[box]);
+
 /** What is missing from the terms, or null. A draft may still have it. */
 export const termsProblem = (terms: Terms): string | null =>
   terms.own?.trim() === ""

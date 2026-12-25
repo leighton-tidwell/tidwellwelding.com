@@ -324,6 +324,57 @@ describe("sending a proposal", () => {
   });
 });
 
+test("a sent proposal's History says which part changed, and keeps what it said", async () => {
+  const { t, token, id, save, set, get } = await proposed(HALVES);
+  const changes = async () => {
+    const { rows } = await t.query(api.history.list, {
+      token,
+      record: { kind: "quote", id },
+    });
+    return rows.map((row) => row.change).filter((c) => c.kind !== "status");
+  };
+  const thirds = {
+    ...HALVES,
+    milestones: [milestone("a", 3333), milestone("b", 6667)],
+  };
+  const { other: said } = (await get()).proposal?.terms ?? {};
+  // A draft was sent to nobody.
+  await save({ terms: { other: "Net 7" }, termsWere: { other: said } });
+  await set("sent");
+  await save({ proposal: HALVES, terms: { other: "Net 7 " } });
+  expect(await changes()).toEqual([]);
+
+  await save({ terms: { other: "Net 14" }, termsWere: { other: "Net 7" } });
+  await save({ proposal: thirds });
+  await save({
+    lineItems: [{ ...line, rateCents: 600_000 }],
+    proposal: HALVES,
+    terms: { other: "Net 30" },
+    termsWere: { other: "Net 14" },
+  });
+  // The wording itself never leaves the row.
+  expect(await changes()).toEqual([
+    { kind: "price", fromCents: 541_250, toCents: 649_500 },
+    { kind: "milestones" },
+    { kind: "terms" },
+    { kind: "milestones" },
+    { kind: "terms" },
+  ]);
+  const kept = await t.run(async (ctx) =>
+    (await ctx.db.query("auditLog").collect()).filter(
+      (row) => row.recordId === id,
+    ),
+  );
+  expect(kept.find((row) => row.action === "quote.terms")).toMatchObject({
+    before: { other: "Net 7" },
+    after: { other: "Net 14" },
+  });
+  expect(kept.find((row) => row.action === "quote.milestones")).toMatchObject({
+    before: HALVES,
+    after: thirds,
+  });
+});
+
 describe("saving milestones", () => {
   test("a draft can be unfinished, but not unusable", async () => {
     const { save, get } = await proposed();
@@ -519,6 +570,24 @@ describe("billing a milestone", () => {
     ]);
     const days = ((made.dueAt ?? 0) - made.issuedAt) / DAY;
     expect(Math.round(days)).toBe(30);
+  });
+
+  test("the invoice's History says it was made from one", async () => {
+    const { t, token, id, set } = await proposed(DOLLARS);
+    await set("accepted");
+    const invoice = await t.mutation(api.invoices.createFromMilestone, {
+      token,
+      id,
+      milestoneId: "a",
+      cents: 241_250,
+    });
+    const { rows } = await t.query(api.history.list, {
+      token,
+      record: { kind: "invoice", id: invoice },
+    });
+    expect(rows).toMatchObject([
+      { by: "owner", change: { kind: "created", from: "milestone" } },
+    ]);
   });
 
   test("all of them together charge the proposal's own tax, in any order", async () => {
