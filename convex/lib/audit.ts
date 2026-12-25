@@ -9,7 +9,8 @@ import type { Reason } from "./reason";
  * a customer, changing a quote's or an invoice's status or what was paid on it,
  * making an invoice, changing the price, milestones or terms of a quote or
  * proposal that has been sent, adding, changing or deleting a resource,
- * finishing an onboarding task, and changing what new proposals start with
+ * making, renaming, retiring or finishing an onboarding task or giving it a new
+ * version, and changing what new proposals start with
  * (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.

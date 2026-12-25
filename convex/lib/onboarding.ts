@@ -8,8 +8,13 @@ import { requireReason } from "./reason";
 
 /**
  * Required onboarding: the rules for how one person's task ends. Only an open
- * one can, once. No public function uses this yet.
+ * one can, once. No public function uses this yet. The list of tasks is in
+ * onboardingCatalog.ts.
  */
+
+/** Characters that draw nothing or only look like a space, and line breaks. */
+export const HIDDEN =
+  /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 export const taskKindValidator = v.union(
   v.literal("video"),
@@ -88,10 +93,7 @@ export function requireRefusal(
   }
   const name = witness.name.trim();
   // Hidden characters can leave a blank where the name should be.
-  if (
-    !/\p{L}/u.test(name) ||
-    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name)
-  ) {
+  if (!/\p{L}/u.test(name) || HIDDEN.test(name)) {
     throw new ConvexError("Type the witness's name.");
   }
   if (name.length > MAX_WITNESS_NAME) {

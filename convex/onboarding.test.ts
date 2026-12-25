@@ -1,0 +1,489 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { requireSession } from "./lib/access";
+import type { TaskKind } from "./lib/onboarding";
+import { addVersion, makeTask, type TaskFiles } from "./lib/onboardingCatalog";
+import type { Permission } from "./lib/permissions";
+import * as onboarding from "./onboarding";
+import { person, setup, type T } from "./testing.setup";
+
+const NO_ACCESS = "You do not have access to that.";
+const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
+
+const pin = (key: string, digit = "a") => ({
+  key,
+  sha256: digit.repeat(64),
+  bytes: 1000,
+});
+const document = (key = "secret/doc"): TaskFiles => ({
+  bucket: "signing",
+  file: pin(key),
+});
+const video = (key = "secret/video"): TaskFiles => ({
+  bucket: "resources",
+  file: pin(key),
+  captions: pin(`${key}-captions`, "b"),
+  cover: pin(`${key}-cover`, "c"),
+  seconds: 90,
+});
+const filesFor = (kind: TaskKind, key?: string) =>
+  kind === "video" ? video(key) : document(key);
+
+let t: T;
+let hr: { id: Id<"adminUsers">; token: string };
+beforeEach(async () => {
+  t = setup();
+  hr = await person(t, "hr");
+});
+
+const make = (kind: TaskKind, title = "Welcome", files = filesFor(kind)) =>
+  t.run(async (ctx) =>
+    makeTask(ctx, await requireSession(ctx, hr.token), { kind, title, files }),
+  );
+const publish = (
+  taskId: Id<"onboardingTasks">,
+  title: string,
+  files: TaskFiles,
+) =>
+  t.run(async (ctx) =>
+    addVersion(ctx, await requireSession(ctx, hr.token), taskId, {
+      title,
+      files,
+    }),
+  );
+const rename = (taskId: Id<"onboardingTasks">, title: string) =>
+  t.mutation(api.onboarding.renameTask, { token: hr.token, taskId, title });
+const retire = (taskId: Id<"onboardingTasks">) =>
+  t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
+
+const deny = (permission: Permission) =>
+  t.run((ctx) =>
+    ctx.db.insert("permissionOverrides", {
+      userId: hr.id,
+      permission,
+      effect: "deny",
+      reason: "test",
+      grantedBy: hr.id,
+      createdAt: 1,
+    }),
+  );
+
+/** Everything the list of tasks is made of. */
+const stored = () =>
+  t.run(async (ctx) => ({
+    tasks: await ctx.db.query("onboardingTasks").collect(),
+    versions: await ctx.db.query("onboardingVersions").collect(),
+    assignments: await ctx.db.query("onboardingAssignments").collect(),
+    audit: (await ctx.db.query("auditLog").collect()).filter((row) =>
+      row.action.startsWith("onboarding."),
+    ),
+  }));
+
+/** One open and one finished assignment of the task's current version. */
+async function assignTwice(taskId: Id<"onboardingTasks">) {
+  await t.run(async (ctx) => {
+    const task = (await ctx.db.get(taskId)) as Doc<"onboardingTasks">;
+    for (const state of ["open", "done"] as const) {
+      await ctx.db.insert("onboardingAssignments", {
+        userId: hr.id,
+        taskId,
+        versionId: task.currentVersion as Id<"onboardingVersions">,
+        kind: task.kind,
+        order: 1,
+        assignedBy: hr.id,
+        assignedAt: 1,
+        state,
+        ...(state === "done" ? { finishedAt: 2 } : {}),
+      });
+    }
+  });
+}
+
+describe("making a task", () => {
+  test.each(KINDS)(
+    "%s: the task, its version 1 and one audit row",
+    async (kind) => {
+      const taskId = await make(kind, "  Welcome  ");
+      const { tasks, versions, audit } = await stored();
+      expect(tasks).toMatchObject([
+        {
+          _id: taskId,
+          kind,
+          title: "Welcome",
+          active: true,
+          currentVersion: versions[0]?._id,
+          createdBy: hr.id,
+        },
+      ]);
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject({
+        ...filesFor(kind),
+        taskId,
+        number: 1,
+        title: "Welcome",
+        createdBy: hr.id,
+      });
+      expect(audit).toMatchObject([
+        {
+          actorId: hr.id,
+          action: "onboarding.task.created",
+          recordId: taskId,
+          after: {
+            kind,
+            title: "Welcome",
+            versionId: versions[0]?._id,
+            number: 1,
+          },
+        },
+      ]);
+    },
+  );
+
+  test("a video needs no captions, cover or length, and may name its resource", async () => {
+    await make("video", "Bare", { bucket: "resources", file: pin("copy") });
+    const resourceId = await resource();
+    await make("video", "From a resource", { ...video(), resourceId });
+    const { versions } = await stored();
+    expect(versions[0]).not.toHaveProperty("captions");
+    expect(versions[1]).toMatchObject({ resourceId });
+  });
+});
+
+const resource = () =>
+  t.run((ctx) =>
+    ctx.db.insert("resources", {
+      kind: "video",
+      name: "How to clock in",
+      topic: "Time clock",
+      file: "resource-file",
+      captions: "resource-captions",
+      cover: "resource-cover",
+      roles: [],
+      people: [],
+      createdBy: hr.id,
+      updatedAt: 1,
+    }),
+  );
+
+describe("the next version", () => {
+  test.each(KINDS)(
+    "%s: two in a row leave the earlier ones and every assignment as they were",
+    async (kind) => {
+      const taskId = await make(kind, "First");
+      await assignTwice(taskId);
+      const first = await stored();
+
+      const second = await publish(taskId, " Second ", filesFor(kind, "two"));
+      const between = await stored();
+      const third = await publish(taskId, "Third", filesFor(kind, "three"));
+      const after = await stored();
+
+      expect(after.versions.map((v) => v.number)).toEqual([1, 2, 3]);
+      expect(JSON.stringify(after.versions[0])).toBe(
+        JSON.stringify(first.versions[0]),
+      );
+      expect(after.versions[1]).toEqual(between.versions[1]);
+      expect(after.versions[1]).toMatchObject({
+        ...filesFor(kind, "two"),
+        _id: second,
+        taskId,
+        title: "Second",
+      });
+      expect(after.assignments).toEqual(first.assignments);
+      expect(after.tasks).toEqual([
+        {
+          ...first.tasks[0],
+          title: "Third",
+          currentVersion: third,
+          updatedAt: after.versions[2]?.createdAt,
+        },
+      ]);
+      expect(after.audit.slice(1)).toMatchObject([
+        {
+          actorId: hr.id,
+          action: "onboarding.task.versioned",
+          recordId: taskId,
+          before: {
+            title: "First",
+            versionId: first.versions[0]?._id,
+            number: 1,
+          },
+          after: { title: "Second", versionId: second, number: 2 },
+        },
+        {
+          action: "onboarding.task.versioned",
+          before: { title: "Second", versionId: second, number: 2 },
+          after: { title: "Third", versionId: third, number: 3 },
+        },
+      ]);
+    },
+  );
+
+  test("each task counts its own versions", async () => {
+    const one = await make("sign", "One");
+    await publish(one, "One", document("one-2"));
+    const two = await make("sign", "Two");
+    await publish(two, "Two", document("two-2"));
+    const { versions } = await stored();
+    expect(
+      versions.filter((v) => v.taskId === two).map((v) => v.number),
+    ).toEqual([1, 2]);
+  });
+
+  test("a retired task takes none", async () => {
+    const taskId = await make("sign");
+    await retire(taskId);
+    const before = await stored();
+    await expect(publish(taskId, "New", document("new"))).rejects.toThrow(
+      "That task is retired",
+    );
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe("files that can't belong to the kind", () => {
+  const wrong: [string, TaskKind, () => TaskFiles][] = [
+    ["a video in signing", "video", () => ({ ...video(), bucket: "signing" })],
+    ...(["acknowledge", "sign"] as const).flatMap(
+      (kind): [string, TaskKind, () => TaskFiles][] => [
+        [
+          `${kind} in resources`,
+          kind,
+          () => ({ ...document(), bucket: "resources" }),
+        ],
+        [
+          `${kind} with captions`,
+          kind,
+          () => ({ ...document(), captions: pin("x") }),
+        ],
+        [
+          `${kind} with a cover`,
+          kind,
+          () => ({ ...document(), cover: pin("x") }),
+        ],
+        [`${kind} with a length`, kind, () => ({ ...document(), seconds: 0 })],
+      ],
+    ),
+    ["no key", "sign", () => document("")],
+    [
+      "a hash that is not SHA-256",
+      "sign",
+      () => ({ ...document(), file: { ...pin("x"), sha256: "abc" } }),
+    ],
+    [
+      "captions with no size",
+      "video",
+      () => ({ ...video(), captions: { ...pin("x"), bytes: 0 } }),
+    ],
+    ["a negative length", "video", () => ({ ...video(), seconds: -1 })],
+    [
+      "a length that is no number",
+      "video",
+      () => ({ ...video(), seconds: NaN }),
+    ],
+  ];
+
+  test.each(wrong)(
+    "%s is refused and writes nothing",
+    async (_, kind, files) => {
+      const taskId = await make(kind);
+      const before = await stored();
+      await expect(make(kind, "New", files())).rejects.toThrow();
+      await expect(publish(taskId, "New", files())).rejects.toThrow();
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  test("a document that names a resource is refused", async () => {
+    const files = { ...document(), resourceId: await resource() };
+    await expect(make("sign", "New", files)).rejects.toThrow("one file");
+  });
+
+  test.each(["file", "captions", "cover"] as const)(
+    "a resource's own %s is refused, whether or not the resource is named",
+    async (part) => {
+      const resourceId = await resource();
+      const files = { ...video(), [part]: pin(`resource-${part}`) };
+      for (const from of [files, { ...files, resourceId }]) {
+        await expect(make("video", "New", from)).rejects.toThrow("own copy");
+      }
+      expect((await stored()).versions).toEqual([]);
+    },
+  );
+});
+
+describe("renaming", () => {
+  test("changes the task's title, no version and no assignment", async () => {
+    const taskId = await make("video", "Old");
+    await assignTwice(taskId);
+    const before = await stored();
+    expect(await rename(taskId, "  New ")).toBeNull();
+    const after = await stored();
+    expect(after.tasks).toEqual([
+      {
+        ...before.tasks[0],
+        title: "New",
+        updatedAt: after.tasks[0]?.updatedAt,
+      },
+    ]);
+    expect(after.versions).toEqual(before.versions);
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.audit.slice(1)).toMatchObject([
+      {
+        actorId: hr.id,
+        action: "onboarding.task.updated",
+        recordId: taskId,
+        before: { title: "Old" },
+        after: { title: "New" },
+      },
+    ]);
+
+    await rename(taskId, "New");
+    expect(await stored()).toEqual(after);
+  });
+
+  test.each(["acknowledge", "sign"] as const)(
+    "a document to %s keeps its title",
+    async (kind) => {
+      const taskId = await make(kind);
+      const before = await stored();
+      await expect(rename(taskId, "New")).rejects.toThrow(
+        "A document's title changes only when a new version is published.",
+      );
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  test.each([
+    ["blank", "  ", "Enter a title."],
+    ["only marks", "...", "Enter a title."],
+    ["too long", "x".repeat(121), "120 characters"],
+    ["one that turns the line around", "Safety\u202efdp", "hidden character"],
+    ["one with a line break", "Safety\nfirst", "hidden character"],
+  ])("a %s title is refused everywhere", async (_, title, message) => {
+    const taskId = await make("video");
+    const before = await stored();
+    await expect(rename(taskId, title)).rejects.toThrow(message);
+    await expect(make("sign", title)).rejects.toThrow(message);
+    await expect(publish(taskId, title, video("new"))).rejects.toThrow(message);
+    expect(await stored()).toEqual(before);
+  });
+});
+
+test.each(KINDS)(
+  "retiring a task (%s) keeps its versions and open assignments",
+  async (kind) => {
+    const taskId = await make(kind);
+    await assignTwice(taskId);
+    const before = await stored();
+    expect(await retire(taskId)).toBeNull();
+    const after = await stored();
+    expect(after.tasks).toEqual([
+      {
+        ...before.tasks[0],
+        active: false,
+        updatedAt: after.tasks[0]?.updatedAt,
+      },
+    ]);
+    expect(after.versions).toEqual(before.versions);
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.audit.slice(1)).toMatchObject([
+      {
+        actorId: hr.id,
+        action: "onboarding.task.updated",
+        recordId: taskId,
+        before: { active: true },
+        after: { active: false },
+      },
+    ]);
+
+    await retire(taskId);
+    expect(await stored()).toEqual(after);
+  },
+);
+
+describe("who may", () => {
+  test("without onboarding.manage, nothing works and nothing is written", async () => {
+    const tasks = [];
+    for (const kind of KINDS) tasks.push({ kind, id: await make(kind) });
+    await deny("onboarding.manage");
+    const before = await stored();
+    for (const { kind, id } of tasks) {
+      await expect(make(kind), kind).rejects.toThrow(NO_ACCESS);
+      await expect(publish(id, "New", filesFor(kind)), kind).rejects.toThrow(
+        NO_ACCESS,
+      );
+      await expect(rename(id, "New"), kind).rejects.toThrow(NO_ACCESS);
+      await expect(retire(id), kind).rejects.toThrow(NO_ACCESS);
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  test("without resources.manage, documents work and new videos don't", async () => {
+    const film = await make("video");
+    await deny("resources.manage");
+    const before = await stored();
+    await expect(make("video")).rejects.toThrow(NO_ACCESS);
+    await expect(publish(film, "New", video("new"))).rejects.toThrow(NO_ACCESS);
+    expect(await stored()).toEqual(before);
+
+    const paper = await make("sign");
+    await publish(paper, "Second", document("two"));
+    await rename(film, "Renamed");
+    await retire(film);
+    expect((await stored()).tasks).toMatchObject([
+      { title: "Renamed", active: false },
+      { title: "Second" },
+    ]);
+  });
+
+  test("someone signed out, or a worker, can't rename or retire", async () => {
+    const taskId = await make("video");
+    const worker = await person(t, "employee");
+    const before = await stored();
+    for (const [token, message] of [
+      ["nobody", "Not signed in."],
+      [worker.token, NO_ACCESS],
+    ] as const) {
+      await expect(
+        t.mutation(api.onboarding.renameTask, { token, taskId, title: "New" }),
+      ).rejects.toThrow(message);
+      await expect(
+        t.mutation(api.onboarding.retireTask, { token, taskId }),
+      ).rejects.toThrow(message);
+    }
+    expect(await stored()).toEqual(before);
+  });
+});
+
+test("no audit row says where a file is kept, or its hash", async () => {
+  for (const kind of KINDS) {
+    const taskId = await make(kind);
+    await publish(taskId, "Second", filesFor(kind, "secret/two"));
+    if (kind === "video") await rename(taskId, "Third");
+    await retire(taskId);
+  }
+  const { audit } = await stored();
+  expect(audit).toHaveLength(10);
+  expect(JSON.stringify(audit)).not.toMatch(/secret|a{64}|b{64}|c{64}/);
+});
+
+test("no public function takes or returns a file's key, size or hash", () => {
+  type Registered = {
+    isPublic?: boolean;
+    exportArgs: () => string;
+    exportReturns: () => string;
+  };
+  const functions = Object.values(onboarding) as unknown as Registered[];
+  expect(functions.length).toBeGreaterThan(0);
+  for (const fn of functions.filter((f) => f.isPublic)) {
+    expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
+      /"(any|key|sha256|bytes|bucket|file|files|captions|cover)"/,
+    );
+  }
+  // The two that do take them can't be called from outside.
+  for (const helper of [makeTask, addVersion]) {
+    expect(helper).not.toHaveProperty("isPublic");
+  }
+});

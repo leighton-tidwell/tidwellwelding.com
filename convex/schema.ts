@@ -250,7 +250,8 @@ export default defineSchema({
   // what was paid, every invoice made, every change to the price, milestones or
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
-  // onboarding task finished. Append-only.
+  // onboarding task made, renamed, retired, given a new version or finished.
+  // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
   auditLog: defineTable({
@@ -308,8 +309,8 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // Only the tables: no screen or public function uses them yet. No row here
-  // is ever deleted.
+  // No screen uses these yet. Tasks and versions are made in
+  // lib/onboardingCatalog.ts. No row here is ever deleted.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
