@@ -317,8 +317,8 @@ The structure:
   price, and drafts in a note under it, as they are not billed until sent. While a
   milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
   milestones and terms as text and says why (a share in dollars is left out, as the
-  amount under it is the same); the rest of the form still saves. A price typed
-  before somebody else billed one is dropped, and the page says so. An invoice for a
+  amount under it is the same); the rest of the form still saves. Lines, milestones
+  or terms typed before somebody else billed one are dropped, and the page says so. An invoice for a
   milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
