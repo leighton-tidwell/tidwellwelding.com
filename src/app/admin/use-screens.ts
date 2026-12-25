@@ -44,21 +44,39 @@ export const listsBefore = (viewer: string): Lists => {
   return state?.adminViewer === viewer ? (state.adminLists ?? {}) : {};
 };
 
-/** Whether someone else made this entry. Nobody made a link that was opened. */
-const isOthers = (viewer: string) => {
+/** Whether someone else made this entry: anyone at all, while nobody is signed
+ * in. Nobody made a link that was opened. */
+const isOthers = (viewer?: string) => {
   const state: Entry | null = window.history.state;
   return state?.adminViewer !== undefined && state.adminViewer !== viewer;
 };
 
 /** Takes what was searched for out of the address and the history entry, for
- * whoever sits down at this tab next. Next's router replaces the page's own
- * `replaceState` to hear of each write; the browser's goes past it. */
-export function forgetSearches({ tellRouter = true } = {}) {
+ * whoever sits down at this tab next. */
+export function forgetSearches() {
   const { adminLists: _, ...state } = window.history.state ?? {};
   const address = new URL(window.location.href);
   address.searchParams.delete("q");
-  const { replaceState } = tellRouter ? window.history : History.prototype;
-  replaceState.call(window.history, state, "", address);
+  window.history.replaceState(state, "", address);
+}
+
+/** The same while no console is on screen to do it: from the moment nobody is
+ * signed in until the next person's console opens. A reload by someone signed
+ * in is not that, so it keeps their searches. */
+export function useForgetBetweenPeople(ready: boolean, signedIn: boolean) {
+  const nobodyWas = useRef(false);
+  // Before the console's own effects, so its listener takes over from this one.
+  useLayoutEffect(() => {
+    if (!ready) return;
+    if (!signedIn) {
+      nobodyWas.current = true;
+      if (isOthers()) forgetSearches();
+    }
+    if (!nobodyWas.current) return;
+    return listenFirst(() => {
+      if (isOthers()) forgetSearches();
+    });
+  }, [ready, signedIn]);
 }
 
 /** Those with this view in its place, when it is a list. */
@@ -206,8 +224,8 @@ export function useScreens(viewer: string) {
     let agreed = false;
     const onPop = (event: PopStateEvent) => {
       // Before anything else, because a question below can keep the browser
-      // here. The router must not hear of the move before it is answered.
-      if (isOthers(viewer)) forgetSearches({ tellRouter: false });
+      // here.
+      if (isOthers(viewer)) forgetSearches();
       const at = placeOf(event.state);
       // The browser is back at the screen it never left: they stayed, or went
       // Forward again by hand. Then there is nothing left to ask, and a later
