@@ -18,8 +18,12 @@ on:
 #   verify  a newer push to main cancels an older run's tests;
 #   deploy  never cancelled once it starts, because stopping between the
 #           Convex and Worker steps would leave the backend and the site on
-#           different commits. A deploy that is still waiting is replaced by a
-#           newer one, so pushes deploy in order and the newest one wins.
+#           different commits. A deploy queued behind a running one is
+#           replaced by a newer one.
+# When the `production` environment requires approval, each deploy also waits
+# for the owner. GitHub doesn't document how that wait affects the queue, so
+# approve only the newest run and reject older ones, or the site may go back to
+# an older version.
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -53,12 +57,33 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Holds the live secrets and says which branch may use them. Only this job
+    # names it.
+    environment: production
+    cache-mode: none # this job holds the live secrets, so it installs fresh
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     permissions:
       contents: read
     steps:
+      # First, so a missing secret stops the deploy before Convex or the Worker
+      # changes. The PROD_ names exist nowhere else, so nothing can stand in.
+      - name: Check the live secrets are set
+        env:
+          PROD_CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
+          PROD_CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          PROD_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PROD_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          MISSING=""
+          for NAME in PROD_CONVEX_DEPLOY_KEY PROD_CLOUDFLARE_API_TOKEN PROD_CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!NAME}" ]; then MISSING="$MISSING $NAME"; fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing from the production environment's secrets:$MISSING"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
@@ -66,7 +91,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-          cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
@@ -77,7 +101,7 @@ jobs:
       # it sees exactly the env the build will inline.
       - name: Convex production deploy + build
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: |
           npx convex deploy \
             --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' \
@@ -92,15 +116,15 @@ jobs:
       # only, never addresses.
       - name: Assign roles to accounts that have none
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: npx convex run people:assignMissingRoles
 
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.
       - name: Deploy production Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PROD_CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler deploy
 
       # Tells Bing and the other IndexNow engines the sitemap pages changed.
