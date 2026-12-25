@@ -639,10 +639,11 @@ export default function DocumentEditor({
     !dateSetsStatus &&
     // Nothing can be changed after a void.
     (nextStatus === "void" || !savedOnlyAfter);
+  // With nothing typed, a saved line that breaks a later rule must not stop it.
   const readyForStatus = () =>
-    formBeforeStatus
-      ? ready(nextStatus)
-      : passes(nextStatus, [{ id: date.id, problem }]);
+    saved || closed
+      ? passes(nextStatus, [{ id: date.id, problem }])
+      : ready(nextStatus);
   /** `next` is what to do when somebody else's change stops it. */
   const saveFirst = (next: string) =>
     saveForm().catch(

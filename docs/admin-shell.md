@@ -125,16 +125,17 @@ The structure:
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. "Update status"
   on a quote, proposal or invoice saves what is typed first, and a box that can't
-  be saved stops both. It changes only the status, and says that the rest is not
-  saved yet, when saving first would get in the way: a new date on an expired
-  quote (it sets it to Sent), a date typed before picking Expired, a new total on
-  a paid invoice, or a sent or accepted proposal that is not ready to be sent and
-  is going to another status. Void always saves first. Paid is refused when the
-  total is no longer the one on the page.
+  be saved stops both. In these cases it changes only the status, and says that
+  the rest is not saved yet: a new date on a quote or proposal set to Expired by
+  hand (saving the date would set it to Sent); a new date with Expired picked; a
+  new total on a paid invoice; a sent or accepted proposal that is not ready to
+  be sent, going to Draft, Declined or Expired; and a void invoice with typing
+  kept out of sight. Void always saves first. Paid is refused when the total is
+  no longer the one on the page.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
-  the box says so when Save or Download is pressed, or at once for a saved line
+  the box says so when Save, Download or Update status is pressed, or at once for a saved line
   whose quantity or price can't be used. The server takes no tax rate
   over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
@@ -391,7 +392,7 @@ The structure:
   cannot be in the past, a quote cannot expire before its quote date, an
   invoice cannot be due before its invoice date, and a job cannot be due
   before it starts. A problem shows under the box, in place of its hint, once the box is left or its
-  Save or Download button is pressed, never while a date is being typed, and the
+  Save, Download or Update status button is pressed, never while a date is being typed, and the
   first box with a problem takes the focus (`useDateGate`). The message stays
   until the date is right. A `<form>` that holds a date box is
   `noValidate`, so the browser's own bubble does not run first. On quotes, invoices,

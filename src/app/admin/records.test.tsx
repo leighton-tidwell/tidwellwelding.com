@@ -2670,6 +2670,25 @@ test("a due date that is refused leaves the status alone, and says why", async (
   expect(hasUnsaved()).toBe(true);
 });
 
+test("a price that can't be used stops a status that is saved by itself too", async () => {
+  render(<Questions />);
+  render(invoice({ status: "paid", standing: "paid", lineItems: [LINE] }));
+  const price = screen.getByLabelText(/^(Rate|Price)/);
+  type(price, "abc");
+  await pickStatus("sent");
+  expect(price).toHaveFocus();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(h.sent).toEqual([]);
+});
+
+test("a saved line over today's limits does not stop Paid, and counts in full", async () => {
+  render(invoice({ lineItems: [{ ...LINE, qty: 1_234_567 }] }));
+  await pickStatus("paid");
+  expect(h.sent).toMatchObject([
+    ["invoices:setStatus", { status: "paid", totalCents: 1_234_567_000 }],
+  ]);
+});
+
 test("a new total is saved before the status, and Paid is only for that total", async () => {
   render(invoice({ lineItems: [LINE] }));
   type(screen.getByLabelText(/^(Rate|Price)/), "15");
@@ -2729,17 +2748,23 @@ test("another status picked while the form is saved is still to be saved", async
   expect(hasUnsaved()).toBe(true);
 });
 
-test("somebody else's change to a box is told at Update status too, which saves over it", () => {
-  const { rerender } = render(invoice({}));
-  fireEvent.change(screen.getByLabelText("Due date"), DUE);
-  rerender(invoice({ dueAt: DAY + 86_400_000 }));
-  const status = within(screen.getByRole("group", { name: /the status$/ }));
-  expect(status.getByRole("status")).toBeEmptyDOMElement();
-  type(screen.getByLabelText("Status"), "sent");
-  expect(status.getByRole("status")).toHaveTextContent(
-    "Someone else has changed this invoice too. Update status saves your changes in place of theirs.",
-  );
-});
+test.each([
+  ["Due date", "2027-02-08", { dueAt: DAY + 86_400_000 }],
+  [/^(Rate|Price)/, "15", { lineItems: [{ ...LINE, rateCents: 2000 }] }],
+])(
+  "somebody else's change to %s is told at Update status too, which saves over it",
+  (box, mine, theirs) => {
+    const { rerender } = render(invoice({ lineItems: [LINE] }));
+    type(screen.getByLabelText(box), mine);
+    rerender(invoice({ lineItems: [LINE], ...theirs }));
+    const status = within(screen.getByRole("group", { name: /the status$/ }));
+    expect(status.getByRole("status")).toBeEmptyDOMElement();
+    type(screen.getByLabelText("Status"), "sent");
+    expect(status.getByRole("status")).toHaveTextContent(
+      "Someone else has changed this invoice too. Update status saves your changes in place of theirs.",
+    );
+  },
+);
 
 test("a quote saves what is typed before a status, but not a date that gets in its way", async () => {
   const names = async (
