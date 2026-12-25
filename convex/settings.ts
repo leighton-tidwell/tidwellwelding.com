@@ -6,7 +6,7 @@ import {
   type QueryCtx,
   query,
 } from "./_generated/server";
-import { requireAccess } from "./lib/access";
+import { requireAccess, requireWidest } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
 import { shownName } from "./lib/names";
@@ -91,16 +91,24 @@ export const setLaborRate = internalMutation({
 });
 
 /**
- * Session-gated wrappers for the admin console. The rate stays invisible to the
- * public site — only a signed-in owner can read or change it, and it is used to
- * prefill hourly quote and invoice lines.
+ * Session-gated wrappers for the admin console. The rate is never on the public
+ * site. It prefills hourly quote and invoice lines, so whoever may change shop
+ * settings or edit money can read it. The editor asks for it on every document
+ * it opens, so someone who may only see money gets null, not a refusal: that is
+ * also the answer when no rate is set. Changing it needs settings.shop.
  */
 export const getLaborRateAdmin = query({
   args: { token: v.string() },
   returns: v.union(v.number(), v.null()),
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "settings.shop");
-    return await readLaborRate(ctx);
+    const { permissions } = await requireWidest(ctx, token, [
+      "settings.shop",
+      "financials.write",
+      "financials.read",
+    ]);
+    const mayReadRate =
+      permissions.has("settings.shop") || permissions.has("financials.write");
+    return mayReadRate ? await readLaborRate(ctx) : null;
   },
 });
 
