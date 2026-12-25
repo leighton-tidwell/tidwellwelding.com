@@ -15,6 +15,7 @@ import {
   isArchived,
   isLive,
   liveInvoiceOf,
+  liveInvoicesOf,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -26,7 +27,13 @@ import {
   loadCustomer,
   optionalText,
 } from "./lib/customers";
-import { requireDate, sameDay } from "./lib/dates";
+import {
+  addDays,
+  dayOf,
+  dayToInstant,
+  requireDate,
+  sameDay,
+} from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import {
   invoiceStatusValidator,
@@ -42,6 +49,7 @@ import {
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { assertMilestoneStillFits, milestoneBill } from "./lib/milestones";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
 import {
@@ -60,10 +68,12 @@ async function insertInvoice(
       Doc<"invoices">,
       | "jobId"
       | "shopQuoteId"
+      | "milestone"
       | "packingSlipIds"
       | "fromPackingSlipId"
       | "customerPo"
       | "issuedAt"
+      | "dueAt"
       | "lineItems"
       | "discountCents"
       | "taxRateBasisPoints"
@@ -76,11 +86,11 @@ async function insertInvoice(
     lineItems: [],
     discountCents: 0,
     taxRateBasisPoints: DEFAULT_TAX_BASIS_POINTS,
+    dueAt: issuedAt,
     ...fields,
     number: await nextNumber(ctx, "invoices", issuedAt),
     status: "draft",
     issuedAt,
-    dueAt: issuedAt,
     paymentsCents: 0,
     createdAt: now,
     updatedAt: now,
@@ -178,6 +188,62 @@ export const createFromQuote = mutation({
       await advanceJob(ctx, quote.jobId, ["lead", "quoted"], "won");
     }
     return id;
+  },
+});
+
+/**
+ * Bill one milestone of an accepted proposal, for exactly its share, on the
+ * same job. One live invoice per milestone, as for a quote. `cents` is what the
+ * screen said the milestone comes to, so nobody bills an amount they did not
+ * see.
+ */
+export const createFromMilestone = mutation({
+  args: {
+    token: v.string(),
+    id: v.id("shopQuotes"),
+    milestoneId: v.string(),
+    cents: v.number(),
+  },
+  returns: v.id("invoices"),
+  handler: async (ctx, { token, id, milestoneId, cents }) => {
+    await requireAccess(ctx, token, "financials.write");
+    // The answer tells whether `cents` is right, so only who may see money asks.
+    await requireAccess(ctx, token, "financials.read");
+    const proposal = await ctx.db.get(id);
+    if (!proposal) throw new Error("That proposal no longer exists");
+    await requireJobScope(ctx, token, proposal.jobId);
+    assertNotArchived(proposal, quoteNoun(proposal));
+    if (proposal.status !== "accepted") {
+      throw new ConvexError(
+        "Only an accepted proposal can be billed. Set its status to Accepted first.",
+      );
+    }
+    const job = proposal.jobId ? await ctx.db.get(proposal.jobId) : null;
+    if (job) assertNotArchived(job, "job");
+    const live = (await liveInvoicesOf(ctx, id)).find(
+      ({ milestone }) => milestone?.id === milestoneId,
+    );
+    if (live) return live._id;
+    const bill = milestoneBill(proposal, milestoneId);
+    if (bill?.cents !== cents) {
+      throw new ConvexError(
+        "The milestones have changed. Check the amount, then try again.",
+      );
+    }
+    await loadCustomer(ctx, proposal.customerId);
+    const { daysToPay, milestone, lineItems } = bill;
+    const issuedAt = Date.now();
+    return await insertInvoice(ctx, {
+      customerId: proposal.customerId,
+      jobId: proposal.jobId,
+      shopQuoteId: id,
+      milestone,
+      customerPo: proposal.customerPo,
+      issuedAt,
+      dueAt: dayToInstant(addDays(dayOf(issuedAt), daysToPay)) ?? undefined,
+      lineItems,
+      taxRateBasisPoints: proposal.taxRateBasisPoints,
+    });
   },
 });
 
@@ -296,6 +362,15 @@ export const update = mutation({
     await requireJobScope(ctx, args.token, existing.jobId);
     assertNotArchived(existing, "invoice");
     assertNotVoid(existing);
+    if (
+      existing.milestone &&
+      (args.lineItems ?? args.discountCents ?? args.taxRateBasisPoints) !==
+        undefined
+    ) {
+      throw new ConvexError(
+        "This invoice bills a proposal milestone, so its price can't be changed. Bill extra work on a new invoice.",
+      );
+    }
 
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, "invoice");
@@ -401,6 +476,7 @@ export const setStatus = mutation({
     assertStatusSeen(existing.status, args.was);
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
+      await assertMilestoneStillFits(ctx, existing);
     }
     const why = statusNeedsReason(existing.status, args.status)
       ? requireReason(args.reason, "the status is changing")
@@ -438,6 +514,10 @@ export const get = query({
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "invoice"),
       quote: quote ? { _id: quote._id, number: quote.number } : null,
+      /** The name of the milestone it bills. A void one's may be gone. */
+      milestoneName: quote?.proposal?.milestones.find(
+        ({ id }) => id === invoice.milestone?.id,
+      )?.name,
       totals: totalsFor(invoice),
     };
   },

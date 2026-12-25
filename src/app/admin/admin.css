@@ -1544,7 +1544,8 @@
 
 .admin-actions + .admin-note,
 .admin-actions + .admin-live:not(:empty),
-.admin-grid-2 + .admin-note {
+.admin-grid-2 + .admin-note,
+.admin-totals + .admin-note {
   margin-top: var(--adm-space-3);
 }
 
@@ -1579,6 +1580,17 @@
   display: block;
   width: fit-content;
   margin-top: var(--adm-space-2);
+}
+
+/* A document's number in a sentence. By touch it gets a full thumb's height,
+ * which the note around it does not grow by. */
+@media (max-width: 899px), (pointer: coarse) {
+  .admin-origin .adm-nowrap {
+    --more: calc((var(--adm-target) - 1lh) / 2);
+    display: inline-block;
+    padding-block: var(--more);
+    margin-block: calc(-1 * var(--more));
+  }
 }
 
 .admin-download {
@@ -2963,6 +2975,11 @@
   .admin-milestone-days {
     grid-area: days;
   }
+
+  /* With no share before it, it takes that place. */
+  .admin-milestone-due + .admin-milestone-days {
+    grid-area: share;
+  }
 }
 
 @container (min-width: 440px) {
@@ -3060,11 +3077,33 @@
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
-.admin-milestone-moves {
-  display: flex;
+/* What a milestone comes to and its invoice, then what moves or removes it. On a
+ * phone the second goes under the first. */
+.admin-line-foot--milestone {
+  justify-content: space-between;
 }
 
+.admin-milestone-money,
+.admin-milestone-moves,
+.admin-milestone-invoice {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.admin-milestone-money {
+  align-items: center;
+  gap: var(--adm-space-3);
+}
+
+.admin-milestone-moves {
+  gap: var(--adm-space-2);
+  margin-left: auto;
+}
+
+/* Narrow sides, so all three fit one row on the smallest phone. */
 .adm .admin-milestone-moves .tsws-btn {
+  min-width: 44px;
+  padding-inline: var(--adm-space-2);
   color: var(--adm-ink);
 }
 
@@ -3075,13 +3114,66 @@
   color: var(--adm-ink-3);
 }
 
+.admin-milestone-invoice {
+  align-items: baseline;
+  gap: var(--adm-space-3);
+}
+
+/* Always two rows, so a longer amount does not make one card taller. */
+@media (max-width: 639.98px) {
+  .admin-milestone-money {
+    gap: var(--adm-space-2);
+  }
+
+  .admin-milestone-moves {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Billing is done on site too, so by touch it gets a full thumb's height. */
+@media (max-width: 899px), (pointer: coarse) {
+  .admin-milestone-invoice {
+    align-items: center;
+  }
+
+  .admin-milestone-invoice .admin-linkish {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--adm-target);
+  }
+}
+
 .admin-line-amount {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   color: var(--adm-ink);
 }
 
+.admin-milestone-money .admin-line-amount {
+  margin-left: 0;
+}
+
 /* ======================================================== totals ======== */
+
+/* How much of a proposal is paid, then billed and not paid, then left. */
+.adm-billed {
+  display: flex;
+  height: 8px;
+  margin-bottom: var(--adm-space-4);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
+  overflow: hidden;
+}
+
+.adm-billed > :first-child {
+  background: var(--adm-ok);
+}
+
+.adm-billed > :last-child {
+  background: var(--adm-info);
+}
 
 .admin-totals {
   display: grid;

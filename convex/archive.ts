@@ -31,6 +31,7 @@ import {
 } from "./lib/archiveAll";
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
+import { assertMilestoneStillFits } from "./lib/milestones";
 import { ARCHIVE_NEEDS } from "./lib/permissions";
 import { quoteNoun } from "./lib/proposals";
 import {
@@ -80,6 +81,7 @@ async function assertMayRestore(ctx: MutationCtx, record: ArchivableRef) {
     const invoice = await ctx.db.get(record.id);
     if (invoice && invoice.status !== "void") {
       await assertNotBilledTwice(ctx, invoice, invoice._id);
+      await assertMilestoneStillFits(ctx, invoice);
     }
   }
 }

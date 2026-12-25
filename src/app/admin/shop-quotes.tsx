@@ -3,12 +3,14 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { type ComponentProps, useMemo, useState } from "react";
+import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Root } from "../../../convex/lib/archiveAll";
 import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import {
   canMarkExpired,
+  invoiceStanding,
   isQuoteOpen,
   type QuoteStatus,
   quoteStanding,
@@ -20,7 +22,7 @@ import {
   type Schedule,
 } from "../../../convex/proposalMath";
 import { HALF_TYPED } from "./date-field";
-import DocumentEditor from "./document-editor";
+import DocumentEditor, { TotalRow } from "./document-editor";
 import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
 import {
   ArchivedOn,
@@ -30,9 +32,10 @@ import {
 } from "./filter-bar";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
-import { useMilestones } from "./milestones";
+import { type MilestoneBilling, useMilestones } from "./milestones";
 import {
   type Back,
+  countOf,
   Dotted,
   EmptyState,
   LoadingState,
@@ -238,6 +241,7 @@ export function QuoteEditor({
   const setStatus = useMutation(api.shopQuotes.setStatus);
   const generatePdf = useAction(api.invoicePdfAction.generateQuote);
   const makeInvoice = useMutation(api.invoices.createFromQuote);
+  const billMilestone = useMutation(api.invoices.createFromMilestone);
 
   if (quote === undefined) return <LoadingState rows={5} />;
   const noun = quote === null ? kind : quote.proposal ? "proposal" : "quote";
@@ -324,12 +328,34 @@ export function QuoteEditor({
     onOpenJob,
     onOpenCustomer,
   };
-  if (quote.proposal) {
+  const { proposal, billing } = quote;
+  if (proposal) {
     return (
       <ProposalEditor
         form={form}
-        proposal={quote.proposal}
+        proposal={proposal}
         defaultDaysToPay={quote.defaultDaysToPay ?? DEFAULT_DAYS_TO_PAY}
+        billing={
+          billing && quote.status === "accepted"
+            ? {
+                ...billing,
+                locked: billing.milestones.some(({ invoice }) => invoice),
+                invoiceOf: (milestoneId) => {
+                  const bill = billing.milestones.find(
+                    ({ id }) => id === milestoneId,
+                  )?.invoice;
+                  return bill
+                    ? { ...bill, standing: invoiceStanding(bill, now) }
+                    : null;
+                },
+                bill: async (milestoneId, cents) =>
+                  onOpenInvoice(
+                    await billMilestone({ token, id, milestoneId, cents }),
+                  ),
+                onOpen: onOpenInvoice,
+              }
+            : null
+        }
       />
     );
   }
@@ -375,26 +401,97 @@ export function QuoteEditor({
   );
 }
 
-/** The quote form with milestones, which must add up before it can be sent, and
- * terms. */
+type Billed = {
+  billedCents: number;
+  paidCents: number;
+  leftCents: number;
+  drafts: { count: number; cents: number };
+};
+
+/** The quote form with terms, and milestones, which must add up before it can be
+ * sent and are billed one by one once it is accepted. */
 function ProposalEditor({
   form,
   proposal,
+  billing,
   defaultDaysToPay,
 }: {
   form: ComponentProps<typeof DocumentEditor>;
   proposal: Schedule & { terms?: Terms };
+  billing: (MilestoneBilling & Billed) | null;
   defaultDaysToPay: number;
 }) {
-  const closed = form.doc.archivedAt !== undefined;
-  const milestones = useMilestones(proposal, closed, defaultDaysToPay);
-  const terms = useTerms(termsOf(proposal), closed);
+  const archived = form.doc.archivedAt !== undefined;
+  const locked = billing?.locked ?? false;
+  const milestones = useMilestones(
+    proposal,
+    archived,
+    billing,
+    defaultDaysToPay,
+  );
+  const terms = useTerms(termsOf(proposal), archived || locked);
   return (
     <DocumentEditor
       {...form}
-      status={{ ...form.status, saveFirst: ["sent", "accepted"] }}
+      status={{
+        ...form.status,
+        saveFirst: ["sent", "accepted"],
+        options: locked
+          ? form.status.options.filter(
+              ({ value }) => value === form.status.value,
+            )
+          : form.status.options,
+        dropped: locked
+          ? "The status was not changed. A milestone has an invoice now."
+          : form.status.dropped,
+        hint: locked
+          ? "To change the status, void or archive its invoices first."
+          : form.status.hint,
+      }}
+      priceLocked={
+        locked
+          ? "A milestone has an invoice, so the price, milestones and terms are locked. Void or archive its invoices to change them."
+          : undefined
+      }
       extras={[milestones, terms]}
+      aside={billing ? <BillingCard {...billing} /> : null}
     />
+  );
+}
+
+/** How far the proposal has been billed and paid. */
+function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
+  const percent = (cents: number) => (100 * cents) / (billedCents + leftCents);
+  const parts = [
+    { label: "Paid", cents: paidCents },
+    { label: "Billed, not paid", cents: billedCents - paidCents },
+    { label: "Left to bill", cents: leftCents },
+  ];
+  return (
+    <section className="admin-card" aria-labelledby="billing">
+      <h2 className="admin-card__title" id="billing">
+        Billing
+      </h2>
+      <div className="adm-billed" aria-hidden="true">
+        <span style={{ width: `${percent(paidCents)}%` }} />
+        <span style={{ width: `${percent(billedCents - paidCents)}%` }} />
+      </div>
+      <div className="admin-totals">
+        {parts.map(({ label, cents }) => (
+          <TotalRow
+            key={label}
+            label={`${label} (${Math.round(percent(cents))}%)`}
+            cents={cents}
+          />
+        ))}
+      </div>
+      {drafts.count > 0 && (
+        <p className="admin-note">
+          {countOf(drafts.count, "draft invoice")} for{" "}
+          {formatMoney(drafts.cents)} not counted until sent.
+        </p>
+      )}
+    </section>
   );
 }
 

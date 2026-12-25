@@ -5,7 +5,7 @@ import { type Access, requireAccess } from "./lib/access";
 import {
   assertNotArchived,
   isArchived,
-  liveInvoiceOf,
+  liveInvoicesOf,
   seesArchived,
 } from "./lib/archive";
 import { writeAudit } from "./lib/audit";
@@ -22,6 +22,7 @@ import { totalsFor } from "./lib/financials";
 import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { assertPriceOpen, billingOf } from "./lib/milestones";
 import {
   assertCanStandAs,
   proposalValidator,
@@ -49,8 +50,9 @@ import { readProposalDefaults } from "./settings";
  * invoices.createFromQuote, which refuses a proposal.
  *
  * A proposal is a row here too, with `proposal` set: the same price, dates and
- * statuses, with the milestones it is paid in and its terms. It has its own
- * list, and the quotes' list leaves it out.
+ * statuses, its terms, and the milestones it is paid in, each billed through
+ * invoices.createFromMilestone. It has its own list, and the quotes' list leaves
+ * it out.
  */
 
 export const create = mutation({
@@ -119,6 +121,7 @@ export const update = mutation({
     assertNotArchived(existing, noun);
     // What it refuses can name the price.
     if (existing.proposal) await requireAccess(ctx, token, "financials.read");
+    await assertPriceOpen(ctx, existing, args);
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, noun);
     assertSeen(keysOf(boxes), existing, args, args.were);
@@ -221,6 +224,11 @@ export const setStatus = mutation({
     if (quote.proposal) await requireAccess(ctx, token, "financials.read");
     if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
+    if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
+      throw new ConvexError(
+        "Status not changed. A milestone has an invoice. Void or archive its invoices before changing the status.",
+      );
+    }
     if (status === "expired" && !canMarkExpired(quote)) {
       throw new ConvexError(
         `Status not changed. Only a sent ${noun} with no Valid until date can be set to Expired. One with a date expires by itself.`,
@@ -262,7 +270,8 @@ export const get = query({
         ? await ctx.db.get(quote.requestId)
         : null;
     const estimate = readEstimate(request?.estimate);
-    const invoice = await liveInvoiceOf(ctx, quote._id);
+    const invoices = await liveInvoicesOf(ctx, quote._id);
+    const invoice = quote.proposal ? undefined : invoices[0];
     return {
       ...quote,
       /** For a milestone that is added. Here because whoever writes proposals
@@ -293,6 +302,10 @@ export const get = query({
         invoice && !invoice.fromPackingSlipId
           ? { _id: invoice._id, number: invoice.number }
           : null,
+      /** Null for a quote, which is billed whole. */
+      billing: quote.proposal
+        ? billingOf(quote.proposal, totalsFor(quote).totalCents, invoices)
+        : null,
       totals: totalsFor(quote),
     };
   },

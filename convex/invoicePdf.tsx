@@ -66,6 +66,8 @@ export type InvoicePdfInput = {
   lineItems: InvoiceLine[];
   discountCents: number;
   taxRateBasisPoints: number;
+  /** Set on an invoice for a milestone (invoiceMath.ts). */
+  fixedTaxCents?: number;
   paymentsCents: number;
   paid?: boolean;
   /** Heads the page VOID, so it is never sent out as money owed. */
@@ -145,6 +147,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     lines: input.lineItems,
     discountCents: input.discountCents,
     taxRateBasisPoints: input.taxRateBasisPoints,
+    fixedTaxCents: input.fixedTaxCents,
     paymentsCents: input.paymentsCents,
     paid: input.paid,
   });

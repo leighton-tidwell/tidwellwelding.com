@@ -4,6 +4,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { printableNote } from "../../../convex/noteLines";
 import {
   formatPercent,
@@ -17,8 +18,12 @@ import {
   sumProblem,
   switchSplit,
 } from "../../../convex/proposalMath";
+import { RecordForms } from "./archive";
 import type { EditorExtra } from "./document-editor";
+import { useFailureInView } from "./focus";
+import { ScreenLink } from "./links";
 import { newLineId, useRemovedLines } from "./removed-lines";
+import { StatusMark } from "./shell";
 
 /** A milestone as the form holds it: numbers stay text while they are typed. */
 type Row = {
@@ -32,6 +37,21 @@ type Form = { splitBy: SplitBy; rows: Row[] };
 
 /** What was typed, and the saved schedule that it was typed over. */
 type Typed = { over: Schedule; form: Form };
+
+/** Billing an accepted proposal, one milestone at a time. */
+export type MilestoneBilling = {
+  /** The invoice that bills this milestone, if one does. */
+  invoiceOf: (
+    milestoneId: string,
+  ) => { _id: Id<"invoices">; number: string; standing: string } | null;
+  /** Bills it. `cents` is what the screen says it comes to. */
+  bill: (milestoneId: string, cents: number) => Promise<unknown>;
+  onOpen: (invoice: Id<"invoices">) => void;
+  /** An invoice is there, so the milestones can't be changed. */
+  locked: boolean;
+};
+type StepOf = Parameters<EditorExtra["render"]>[0]["step"];
+type Refused = Parameters<EditorExtra["render"]>[0]["refused"];
 
 const SPLIT_OPTIONS = [
   { value: "percent", label: "Percent of the total" },
@@ -122,16 +142,19 @@ const CLASH =
   "Someone else has changed the milestones too. Saving puts yours in their place.";
 
 /** The milestones of a proposal, as the part of its form that a quote does not
- * have. `closed` is while nothing can be changed: then it shows what is saved. */
+ * have. `archived` is while nothing can be changed: then it shows what is saved,
+ * as it does while they are locked. `billing` is null until it is accepted. */
 export function useMilestones(
   saved: Schedule,
-  closed: boolean,
+  archived: boolean,
+  billing: MilestoneBilling | null,
   /** For the milestones that are added. */
   defaultDaysToPay: number,
 ): EditorExtra {
+  const locked = billing?.locked ?? false;
   const [typed, setTyped] = useState<Typed>();
   const savedForm = useMemo(() => toForm(saved), [saved]);
-  const form = (closed ? undefined : typed?.form) ?? savedForm;
+  const form = (archived || locked ? undefined : typed?.form) ?? savedForm;
   const clash =
     typed !== undefined &&
     !sameSchedule(typed.over, saved) &&
@@ -141,6 +164,7 @@ export function useMilestones(
     same: typed === undefined || readsAs(typed.form, saved),
     problems: problemsIn(form),
     news: clash ? CLASH : null,
+    tells: form.rows.map(({ id }) => id),
     changes: () => {
       if (typed === undefined || readsAs(typed.form, saved)) return null;
       const proposal = toSchedule(typed.form);
@@ -156,15 +180,18 @@ export function useMilestones(
       };
     },
     discard: () => setTyped(undefined),
-    render: ({ totalCents, sending, reveal, markEdited }) => (
+    render: ({ totalCents, sending, reveal, markEdited, step, refused }) => (
       <MilestonesCard
         key="milestones"
+        billing={billing}
+        step={step}
+        refused={refused}
         defaultDaysToPay={defaultDaysToPay}
         form={form}
         savedForm={savedForm}
         totalCents={totalCents}
         reveal={reveal}
-        clash={clash && !sending}
+        clash={clash && !sending && !locked}
         onChange={(change) => {
           setTyped((now) => ({
             over: now?.over ?? saved,
@@ -191,6 +218,9 @@ export function useMilestones(
 type Change<T> = (change: (now: T) => T) => void;
 
 function MilestonesCard({
+  billing,
+  step,
+  refused,
   defaultDaysToPay,
   form,
   savedForm,
@@ -201,6 +231,9 @@ function MilestonesCard({
   onDiscard,
   onSettle,
 }: {
+  billing: MilestoneBilling | null;
+  step: StepOf;
+  refused: Refused;
   defaultDaysToPay: number;
   form: Form;
   savedForm: Form;
@@ -213,7 +246,7 @@ function MilestonesCard({
   /** Runs after every draw, to drop what is no change any more. */
   onSettle: () => void;
 }) {
-  const closed = useContext(ReadOnlyFields);
+  const closed = useContext(ReadOnlyFields) || billing?.locked === true;
   const { splitBy, rows } = form;
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(onSettle);
@@ -268,23 +301,28 @@ function MilestonesCard({
       <p className="admin-note">
         What the customer pays, and when. Shares are of the total with tax.
       </p>
-      <Select
-        label="Split the price by"
-        options={SPLIT_OPTIONS}
-        value={splitBy}
-        disabled={stuck !== undefined}
-        hint={stuck}
-        onChange={(to) => {
-          onChange((now) =>
-            toForm(switchSplit(toSchedule(now), to as SplitBy, totalCents)),
-          );
-          setPressed(true);
-        }}
-      />
+      <RecordForms closed={closed}>
+        <Select
+          label="Split the price by"
+          options={SPLIT_OPTIONS}
+          value={splitBy}
+          disabled={stuck !== undefined}
+          hint={stuck}
+          onChange={(to) => {
+            onChange((now) =>
+              toForm(switchSplit(toSchedule(now), to as SplitBy, totalCents)),
+            );
+            setPressed(true);
+          }}
+        />
+      </RecordForms>
       {/* Its own Undo would bring back dollars as a percent, so it goes when
        * the split changes. */}
       <MilestoneRows
         key={splitBy}
+        billing={billing}
+        step={step}
+        refused={refused}
         defaultDaysToPay={defaultDaysToPay}
         splitBy={splitBy}
         rows={rows}
@@ -333,6 +371,9 @@ function MilestonesCard({
 }
 
 function MilestoneRows({
+  billing,
+  step,
+  refused,
   defaultDaysToPay,
   splitBy,
   rows,
@@ -343,6 +384,9 @@ function MilestoneRows({
   onLeaveBox,
   onRemove,
 }: {
+  billing: MilestoneBilling | null;
+  step: StepOf;
+  refused: Refused;
   defaultDaysToPay: number;
   splitBy: SplitBy;
   rows: Row[];
@@ -354,7 +398,8 @@ function MilestoneRows({
   onLeaveBox: () => void;
   onRemove: () => void;
 }) {
-  const closed = useContext(ReadOnlyFields);
+  const archived = useContext(ReadOnlyFields);
+  const closed = archived || billing?.locked === true;
   const { remove, list, note } = useRemovedLines(
     rows,
     saved,
@@ -362,6 +407,9 @@ function MilestoneRows({
     "milestone",
   );
   const [moved, setMoved] = useState("");
+  const refusal = useFailureInView<HTMLParagraphElement>(
+    rows.some(({ id }) => id === refused?.key) ? (refused?.error ?? "") : "",
+  );
 
   const update = (id: string, patch: Partial<Row>) => {
     setMoved("");
@@ -394,6 +442,7 @@ function MilestoneRows({
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
         const usable = shareOf(row.share, splitBy) !== null;
+        const invoice = billing?.invoiceOf(row.id);
         return (
           // biome-ignore lint/a11y/useSemanticElements: role=group is valid; <fieldset> brings UA layout quirks to the grid.
           <div
@@ -406,49 +455,82 @@ function MilestoneRows({
             <p className="admin-line__no" aria-hidden="true">
               Milestone {index + 1}
             </p>
-            <div className="admin-line-grid admin-line-grid--milestone">
-              <Input
-                label="Name"
-                value={row.name}
-                maxLength={MILESTONE_MAX.name}
-                onChange={(name) =>
-                  update(row.id, { name: printableNote(name) })
-                }
-                onBlur={onLeaveBox}
-                className="admin-milestone-name"
-              />
-              <Input
-                label="When it is due"
-                value={row.due}
-                maxLength={MILESTONE_MAX.due}
-                placeholder="On acceptance"
-                onChange={(due) => update(row.id, { due: printableNote(due) })}
-                onBlur={onLeaveBox}
-                className="admin-milestone-due"
-              />
-              <Input
-                label={splitBy === "percent" ? "Share (%)" : "Share ($)"}
-                id={boxId(row, "share")}
-                error={errorIn(boxId(row, "share"))}
-                value={row.share}
-                inputMode="decimal"
-                adornment={splitBy === "amount" ? "$" : undefined}
-                onChange={(share) => update(row.id, { share })}
-                onBlur={onLeaveBox}
-                className="admin-milestone-share"
-              />
-              <Input
-                label="Days to pay"
-                id={boxId(row, "daysToPay")}
-                error={errorIn(boxId(row, "daysToPay"))}
-                value={row.daysToPay}
-                inputMode="numeric"
-                onChange={(daysToPay) => update(row.id, { daysToPay })}
-                onBlur={onLeaveBox}
-                className="admin-milestone-days"
-              />
-            </div>
-            <div className="admin-line-foot">
+            <RecordForms closed={closed}>
+              <div className="admin-line-grid admin-line-grid--milestone">
+                <Input
+                  label="Name"
+                  value={row.name}
+                  maxLength={MILESTONE_MAX.name}
+                  onChange={(name) =>
+                    update(row.id, { name: printableNote(name) })
+                  }
+                  onBlur={onLeaveBox}
+                  className="admin-milestone-name"
+                />
+                <Input
+                  label="When it is due"
+                  value={row.due}
+                  maxLength={MILESTONE_MAX.due}
+                  placeholder="On acceptance"
+                  onChange={(due) =>
+                    update(row.id, { due: printableNote(due) })
+                  }
+                  onBlur={onLeaveBox}
+                  className="admin-milestone-due"
+                />
+                {/* In dollars, as text, it is the amount under it again. */}
+                {closed && splitBy === "amount" ? null : (
+                  <Input
+                    label={splitBy === "percent" ? "Share (%)" : "Share ($)"}
+                    id={boxId(row, "share")}
+                    error={errorIn(boxId(row, "share"))}
+                    value={row.share}
+                    inputMode="decimal"
+                    adornment={splitBy === "amount" ? "$" : undefined}
+                    onChange={(share) => update(row.id, { share })}
+                    onBlur={onLeaveBox}
+                    className="admin-milestone-share"
+                  />
+                )}
+                <Input
+                  label="Days to pay"
+                  id={boxId(row, "daysToPay")}
+                  error={errorIn(boxId(row, "daysToPay"))}
+                  value={row.daysToPay}
+                  inputMode="numeric"
+                  onChange={(daysToPay) => update(row.id, { daysToPay })}
+                  onBlur={onLeaveBox}
+                  className="admin-milestone-days"
+                />
+              </div>
+            </RecordForms>
+            <div className="admin-line-foot admin-line-foot--milestone">
+              <span className="admin-milestone-money">
+                <span className="admin-line-amount">
+                  {usable ? formatMoney(cents[index] ?? 0) : "—"}
+                </span>
+                {billing && invoice ? (
+                  <span className="admin-milestone-invoice">
+                    <StatusMark status={invoice.standing} />
+                    <ScreenLink
+                      className="admin-linkish"
+                      to={{ name: "invoice", id: invoice._id }}
+                      onOpen={() => billing.onOpen(invoice._id)}
+                    >
+                      {invoice.number}
+                    </ScreenLink>
+                  </span>
+                ) : billing && !archived ? (
+                  <BillButton
+                    name={row.name.trim() || `Milestone ${index + 1}`}
+                    {...step(
+                      `Invoice milestone ${index + 1}`,
+                      () => billing.bill(row.id, cents[index] ?? 0),
+                      row.id,
+                    )}
+                  />
+                ) : null}
+              </span>
               {closed ? null : (
                 <span className="admin-milestone-moves">
                   {([-1, 1] as const).map((by) => (
@@ -464,27 +546,27 @@ function MilestoneRows({
                       <Icon name={by < 0 ? "chevron-up" : "chevron-down"} />
                     </Button>
                   ))}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    harmless
+                    ariaLabel={`Remove milestone ${index + 1}`}
+                    onClick={() => {
+                      setMoved("");
+                      remove(row, index);
+                      onRemove();
+                    }}
+                  >
+                    <Icon name="x" /> Remove
+                  </Button>
                 </span>
               )}
-              <span className="admin-line-amount">
-                {usable ? formatMoney(cents[index] ?? 0) : "—"}
-              </span>
-              {closed ? null : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  harmless
-                  ariaLabel={`Remove milestone ${index + 1}`}
-                  onClick={() => {
-                    setMoved("");
-                    remove(row, index);
-                    onRemove();
-                  }}
-                >
-                  <Icon name="x" /> Remove
-                </Button>
-              )}
             </div>
+            {refused?.key === row.id ? (
+              <p className="admin-gate__error" role="alert" ref={refusal}>
+                {refused.error}
+              </p>
+            ) : null}
           </div>
         );
       })}
@@ -524,5 +606,18 @@ function MilestoneRows({
         </span>
       )}
     </div>
+  );
+}
+
+function BillButton({ name, ...step }: { name: string } & ReturnType<StepOf>) {
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      ariaLabel={`Invoice this: ${name}`}
+      {...step}
+    >
+      {step.ariaBusy ? "Working…" : "Invoice this"}
+    </Button>
   );
 }

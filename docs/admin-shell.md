@@ -87,13 +87,12 @@ The structure:
 - **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for
   all three, on the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
-  place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
-  print and links to the customer's page to change them. Each adds only what is
-  its own: a quote has a "Valid until" box and "Make invoice"; an invoice has a
-  due date and "Make packing slip"; a proposal has "Valid until", milestones
-  and terms,
-  and no "Make invoice" yet. The hint under the date box says what prints. The totals follow what is typed. A
-  status takes effect on "Update status", not as it is picked, and so do a
+  place of the balance; a void invoice shows nothing due), then a proposal's Billing card or a website quote's estimate, then "Who this goes to", which shows the name and contact that will
+  print and links to the customer's page to change them. Quotes and invoices
+  each add only what is theirs: a quote has a "Valid until" box and "Make
+  invoice"; an invoice has a due date and "Make packing slip", unless it bills a milestone; a proposal is a
+  quote with milestones and terms. The hint under the date box says what prints.
+  The totals follow what is typed. A status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. A line with anything
@@ -312,7 +311,17 @@ The structure:
   each would not add up: when two people change them, the form says so, and
   saving puts this person's milestones in place of the other's. As with lines, a
   save sent before its page could show the change is refused. Characters the PDF
-  can't print are not taken.
+  can't print are not taken. Once the proposal is accepted, each row
+  has "Invoice this", which saves the form first and opens the new invoice; a
+  billed row shows the invoice's status and links to it. If it is refused, that row
+  says why (the save block does if the milestone is gone). A Billing card gives what
+  is paid, billed but not paid, and left to bill, each with its percent of the
+  price, and drafts in a note under it, as they are not billed until sent. While a
+  milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
+  milestones and terms as text and says why (a share in dollars is left out, as the
+  amount under it is the same); the rest of the form still saves. Lines, milestones
+  or terms typed before somebody else billed one are dropped, and the page says so. An invoice for a
+  milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. A box is two lines tall and grows as it is written. Characters the

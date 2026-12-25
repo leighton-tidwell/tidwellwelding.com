@@ -19,6 +19,7 @@ import {
   requestStanding,
 } from "./archive";
 import { totalsFor } from "./financials";
+import { milestoneFits } from "./milestones";
 import { shownName } from "./names";
 import { ARCHIVE_NEEDS, JOB_READ, READ_NEEDS } from "./permissions";
 import { quoteNoun } from "./proposals";
@@ -282,10 +283,13 @@ async function archiveBlockers(
   return blockers;
 }
 
-/** What was started since would double one of the records coming back. */
+/** What was started since would double one of the records coming back, or an
+ * invoice's milestone is no longer what it bills. */
 async function restoreBlockers(ctx: Ctx, rows: Row[]): Promise<Blocker[]> {
   const blockers: Blocker[] = [];
   let invoices: Doc<"invoices">[] | null = null;
+  // Everything comes back at once, so a proposal among them counts as back.
+  const back = new Set<string>(rows.map((row) => row.doc._id));
   for (const { kind, doc } of rows) {
     if (kind === "quote" && doc.requestId) {
       const other = await liveQuoteFor(ctx, doc.requestId);
@@ -306,6 +310,21 @@ async function restoreBlockers(ctx: Ctx, rows: Row[]): Promise<Blocker[]> {
         blockers.push({
           row: { kind: "invoice", doc: clash.invoice },
           why: `bills the same ${clash.what} as invoice ${doc.number}. Void or archive it first.`,
+        });
+      }
+      if (!doc.milestone || !doc.shopQuoteId) continue;
+      const proposal = await ctx.db.get(doc.shopQuoteId);
+      if (!proposal) throw new Error("That invoice's proposal is gone");
+      const row = { kind: "quote", doc: proposal } as const;
+      if (isArchived(proposal) && !back.has(proposal._id)) {
+        blockers.push({
+          row,
+          why: `is archived, and invoice ${doc.number} bills one of its milestones. Restore the proposal first.`,
+        });
+      } else if (!milestoneFits(proposal, doc)) {
+        blockers.push({
+          row,
+          why: `has changed since invoice ${doc.number} billed one of its milestones. Change its status, price and milestones back first.`,
         });
       }
     }

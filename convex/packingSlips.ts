@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import {
   internalQuery,
@@ -90,6 +90,11 @@ export const createFromInvoice = mutation({
     if (!invoice) throw new Error("That invoice no longer exists");
     assertNotArchived(invoice, "invoice");
     assertNotVoid(invoice);
+    if (invoice.milestone) {
+      throw new ConvexError(
+        "This invoice bills a proposal milestone, not goods. Start the packing slip from the job.",
+      );
+    }
     const customer = await loadCustomer(ctx, invoice.customerId);
     const job = await jobOf(ctx, invoice);
     if (job) assertNotArchived(job, "job");

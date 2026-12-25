@@ -210,8 +210,8 @@ const boxesIn = (edits: Partial<TermsForm>) =>
 export function useTerms(saved: Terms, closed: boolean): EditorExtra {
   const [typed, setTyped] = useState(NOTHING);
   const stored = toTermsForm(saved);
-  const { edits, over } = closed ? NOTHING : typed;
-  const form = shownTerms(stored, edits);
+  const { edits, over } = typed;
+  const form = closed ? stored : shownTerms(stored, edits);
   const changed = boxesIn(edits).filter(
     (box) => !sameBox(box, edits[box], stored[box]),
   );
@@ -250,33 +250,35 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
     },
     discard: () => setTyped(NOTHING),
     render: ({ sending, reveal, markEdited }) => (
-      <TermsCard
-        key="terms"
-        form={form}
-        reveal={reveal}
-        news={sending ? null : news}
-        onChange={(box, value) => {
-          setTyped((now) => ({
-            edits: { ...now.edits, [box]: value },
-            over: { [box]: stored[box], ...now.over },
-          }));
-          markEdited();
-        }}
-        onDiscard={() => setTyped((now) => withoutBoxes(now, clashes))}
-        onSettle={() => {
-          // While a save runs, what is saved changes because of this form.
-          if (sending) return;
-          // It reads as saved, so it is no change: it must not come back as
-          // one over what somebody else saves next.
-          const settled = boxesIn(edits).filter(
-            (box) =>
-              !sameBox(box, over[box], stored[box]) &&
-              (sameBox(box, edits[box], stored[box]) ||
-                sameBox(box, edits[box], over[box])),
-          );
-          if (settled.length > 0) setTyped((now) => withoutBoxes(now, settled));
-        }}
-      />
+      <ReadOnlyFields key="terms" value={closed}>
+        <TermsCard
+          form={form}
+          reveal={reveal}
+          news={sending || closed ? null : news}
+          onChange={(box, value) => {
+            setTyped((now) => ({
+              edits: { ...now.edits, [box]: value },
+              over: { [box]: stored[box], ...now.over },
+            }));
+            markEdited();
+          }}
+          onDiscard={() => setTyped((now) => withoutBoxes(now, clashes))}
+          onSettle={() => {
+            // While a save runs, what is saved changes because of this form.
+            if (sending) return;
+            // It reads as saved, so it is no change: it must not come back as
+            // one over what somebody else saves next.
+            const settled = boxesIn(edits).filter(
+              (box) =>
+                !sameBox(box, over[box], stored[box]) &&
+                (sameBox(box, edits[box], stored[box]) ||
+                  sameBox(box, edits[box], over[box])),
+            );
+            if (settled.length > 0)
+              setTyped((now) => withoutBoxes(now, settled));
+          }}
+        />
+      </ReadOnlyFields>
     ),
   };
 }

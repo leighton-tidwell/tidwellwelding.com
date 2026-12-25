@@ -236,6 +236,82 @@ describe("invoice PDF generation", () => {
     expect(text).toContain("Old wording.");
   });
 
+  test("a billed proposal still prints its own terms, and its invoice prints none", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: { kind: "individual", name: "Wade Ferris" },
+    });
+    const jobId = await t.mutation(api.jobs.create, {
+      token,
+      customerId,
+      title: "Mezzanine",
+    });
+    const id = await t.mutation(api.shopQuotes.createProposal, {
+      token,
+      jobId,
+    });
+    const share = { share: 5_000, due: "On acceptance", daysToPay: 7 };
+    await t.mutation(api.shopQuotes.update, {
+      token,
+      id,
+      lineItems: [
+        {
+          qty: 1,
+          unit: "lot",
+          description: "Mezzanine frame",
+          rateCents: 500_000,
+          taxable: true,
+        },
+      ],
+      proposalWas: { splitBy: "percent", milestones: [] },
+      proposal: {
+        splitBy: "percent",
+        milestones: [
+          { id: "a", name: "Deposit", ...share },
+          { id: "b", name: "Finish", ...share },
+        ],
+      },
+      terms: { suspend: "Work stops after ten days." },
+      termsWere: { suspend: BUILT_IN_DEFAULTS.terms.suspend },
+    });
+    for (const status of ["sent", "accepted"] as const) {
+      await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+    }
+    const invoiceId = await t.mutation(api.invoices.createFromMilestone, {
+      token,
+      id,
+      milestoneId: "a",
+      cents: 270_625,
+    });
+    await t.mutation(api.settings.setProposalDefaults, {
+      token,
+      terms: { suspend: "New wording." },
+      termsWere: { suspend: BUILT_IN_DEFAULTS.terms.suspend },
+    });
+
+    const proposal = await extractText(
+      new Uint8Array(
+        await t.action(api.invoicePdfAction.generateQuote, { token, id }),
+      ),
+    );
+    expect(proposal).toContain("PAYMENT SCHEDULE");
+    expect(proposal).toContain("Work stops after ten days.");
+    const invoice = await extractText(
+      new Uint8Array(
+        await t.action(api.invoicePdfAction.generate, {
+          token,
+          id: invoiceId,
+        }),
+      ),
+    );
+    expect(invoice).toContain("INVOICE #");
+    expect(invoice).toContain("$2,706.25");
+    expect(invoice).not.toContain("PAYMENT SCHEDULE");
+    expect(invoice).not.toContain("Work stops");
+  });
+
   test("refuses to generate for a caller without a session", async () => {
     const t = convexTestWithLimiter();
     const token = await signedIn(t);
