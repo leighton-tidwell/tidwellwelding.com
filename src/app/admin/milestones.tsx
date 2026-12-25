@@ -4,6 +4,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
+import { printableNote } from "../../../convex/noteLines";
 import {
   formatPercent,
   MILESTONE_MAX,
@@ -249,7 +250,9 @@ function MilestonesCard({
       ? "To change this, fix the shares first."
       : (splitBy === "amount" || totalCents <= 0) &&
           schedule.milestones.some(({ share }) => share > totalCents)
-        ? "To change this, make the price more than each share first."
+        ? totalCents > 0
+          ? "To change this, make the price more than each share first."
+          : "To change this, add a price first."
         : undefined;
 
   return (
@@ -408,7 +411,9 @@ function MilestoneRows({
                 label="Name"
                 value={row.name}
                 maxLength={MILESTONE_MAX.name}
-                onChange={(name) => update(row.id, { name })}
+                onChange={(name) =>
+                  update(row.id, { name: printableNote(name) })
+                }
                 onBlur={onLeaveBox}
                 className="admin-milestone-name"
               />
@@ -417,7 +422,7 @@ function MilestoneRows({
                 value={row.due}
                 maxLength={MILESTONE_MAX.due}
                 placeholder="On acceptance"
-                onChange={(due) => update(row.id, { due })}
+                onChange={(due) => update(row.id, { due: printableNote(due) })}
                 onBlur={onLeaveBox}
                 className="admin-milestone-due"
               />

@@ -222,6 +222,21 @@ test("the split does not change while that would lose a share", () => {
   expect(split()).toBeDisabled();
 });
 
+test("a split that waits for a price says so", () => {
+  open(HALVES, { lineItems: [] });
+  expect(
+    card().getByLabelText("Split the price by"),
+  ).toHaveAccessibleDescription("To change this, add a price first.");
+});
+
+test("characters the PDF can't print are not taken", () => {
+  open(HALVES);
+  for (const label of ["Name", "When it is due"]) {
+    type(row(1).getByLabelText(label), "Weld 🔥 only");
+    expect(row(1).getByLabelText(label)).toHaveValue("Weld  only");
+  }
+});
+
 test("a share or day that can't be used is not saved, and its box takes the focus", () => {
   open(HALVES);
   for (const [label, wrong, says] of [

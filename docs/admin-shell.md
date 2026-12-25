@@ -310,11 +310,14 @@ The structure:
   as a line. Unlike lines, milestones are compared as a whole, because half of
   each would not add up: when two people change them, the form says so, and
   saving puts this person's milestones in place of the other's. As with lines, a
-  save sent before its page could show the change is refused.
+  save sent before its page could show the change is refused. Characters the PDF
+  can't print are not taken.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
-  turned off. Characters the PDF can't print are not taken. Each box is its own
-  change: only one that two people changed is refused once.
+  turned off. A box is two lines tall and grows as it is written. Characters the
+  PDF can't print are not taken. Each box is its own change: only one that two
+  people changed is refused once. A change that does not say what it was typed
+  over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
   and days to pay that new proposals start with, in the same boxes. A proposal
   that exists already does not change.

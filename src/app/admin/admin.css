@@ -240,6 +240,13 @@
   padding: var(--adm-space-3) var(--adm-space-4);
 }
 
+/* Two lines, and more as it is written. A browser without field-sizing keeps
+ * the two from `rows`. */
+.adm .admin-terms-box textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--adm-space-3));
+}
+
 .adm .tsws-control__input::placeholder {
   font-size: inherit;
   color: var(--adm-ink-3);
@@ -3362,6 +3369,17 @@
 
 .admin-quote-lines + .admin-card__title {
   margin-top: var(--adm-space-5);
+}
+
+/* A heading after a box starts a new part: 32px, with the stack's gap. */
+.adm-stack > .tsws-field + .admin-card__title {
+  margin-top: calc(var(--adm-space-6) - var(--adm-space-3));
+}
+
+@media (min-width: 640px) {
+  .adm-stack > .tsws-field + .admin-card__title {
+    margin-top: calc(var(--adm-space-6) - var(--adm-space-5));
+  }
 }
 
 .admin-files {
