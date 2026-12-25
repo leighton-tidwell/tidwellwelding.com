@@ -2838,3 +2838,27 @@ test.each(["declined", "expired"])(
     ]);
   },
 );
+
+test("Make invoice is only for the total on the page, also one just typed", async () => {
+  const pressMake = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Make invoice" }));
+    });
+  const line = { ...LINE, taxable: true };
+  render(quote({ lineItems: [line], taxRateBasisPoints: 1000 }));
+  await pressMake();
+  expect(h.sent).toEqual([
+    [
+      "invoices:createFromQuote",
+      { token: "t", quoteId: "d1", totalCents: 1100 },
+    ],
+  ]);
+
+  h.sent = [];
+  type(screen.getByLabelText(/^(Rate|Price)/), "15");
+  await pressMake();
+  expect(h.sent).toMatchObject([
+    ["shopQuotes:update", { lineItems: [{ rateCents: 1500 }] }],
+    ["invoices:createFromQuote", { totalCents: 1650 }],
+  ]);
+});

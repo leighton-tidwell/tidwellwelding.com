@@ -449,6 +449,64 @@ describe("billing a quote", () => {
     expect((await get(t, token, id))?.invoice?._id).toBe(second);
   });
 
+  test.each(["sent", "accepted"] as const)(
+    "a %s quote is billed only at the total the page showed",
+    async (status) => {
+      const t = setup();
+      const { token } = await person(t, "owner");
+      const { id, jobId } = await quoted(t, token);
+      await t.mutation(api.shopQuotes.setStatus, { token, id, status });
+      const bill = (totalCents?: number) =>
+        t.mutation(api.invoices.createFromQuote, {
+          token,
+          quoteId: id,
+          totalCents,
+        });
+      const state = async () => ({
+        quote: await t.run((ctx) => ctx.db.get(id)),
+        invoices: await t.run((ctx) => ctx.db.query("invoices").collect()),
+        history: await t.run((ctx) => ctx.db.query("auditLog").collect()),
+        job: await jobStatus(t, jobId),
+      });
+
+      const shown = (await get(t, token, id))?.totals.totalCents;
+      // Somebody else changes the price after the page was drawn.
+      await t.mutation(api.shopQuotes.update, {
+        token,
+        id,
+        lineItems: LINES.map((line) => ({ ...line, rateCents: 50000 })),
+        discountCents: 0,
+        taxRateBasisPoints: 0,
+      });
+      const before = await state();
+      expect(before).toMatchObject({ quote: { status }, invoices: [] });
+      await expect(bill(shown)).rejects.toThrow(
+        "Invoice not made. The saved total is $1,000.00, not the one your page showed. Check the total, then press Make invoice again.",
+      );
+      expect(await state()).toEqual(before);
+
+      const invoiceId = await bill(100_000);
+      const invoice = await t.query(api.invoices.get, { token, id: invoiceId });
+      expect(invoice?.totals.totalCents).toBe(100_000);
+      expect(await state()).toMatchObject({
+        quote: { status: "accepted" },
+        job: "won",
+      });
+
+      // The invoice there is opens, whatever total the page showed.
+      expect(await bill(shown)).toBe(invoiceId);
+
+      // A tab from before the total was sent.
+      await t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoiceId,
+        status: "void",
+        reason: "Billed the wrong job",
+      });
+      expect(await bill()).not.toBe(invoiceId);
+    },
+  );
+
   test("a declined quote is not billed", async () => {
     const t = setup();
     const { token } = await person(t, "owner");

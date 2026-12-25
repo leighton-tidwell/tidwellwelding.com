@@ -705,6 +705,14 @@ describe("creating and editing jobs", () => {
       }),
     );
     const mine = await quoteOn(s.managed);
+    // The answer names the price, which they may not see.
+    await refused(
+      t.mutation(api.invoices.createFromQuote, {
+        token: s.manager.token,
+        quoteId: mine,
+        totalCents: 1,
+      }),
+    );
     const invoiceId = await t.mutation(api.invoices.createFromQuote, {
       token: s.manager.token,
       quoteId: mine,
