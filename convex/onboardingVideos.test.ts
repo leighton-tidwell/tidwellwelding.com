@@ -107,7 +107,7 @@ async function player(
   token: string,
   assignmentId: Id<"onboardingAssignments">,
 ) {
-  const { play, furthestMs } = await t.mutation(api.onboardingVideos.start, {
+  const started = await t.mutation(api.onboardingVideos.start, {
     token,
     assignmentId,
   });
@@ -116,11 +116,11 @@ async function player(
     t.mutation(api.onboardingVideos.report, {
       token,
       assignmentId,
-      play,
+      play: started.play,
       report,
       positionMs,
     });
-  return { play, furthestMs, send };
+  return { ...started, send };
 }
 
 /** One person with one open video, playing. */
@@ -129,10 +129,10 @@ async function watching(options?: Parameters<typeof assign>[2]) {
   const me = await person(t, "employee");
   const task = await assign(t, me.id, options);
   const mine = { token: me.token, assignmentId: task.id };
-  const { send } = await player(t, me.token, task.id);
+  const { send, lengthMs } = await player(t, me.token, task.id);
   const furthest = async () =>
     (await t.query(api.onboardingVideos.get, mine)).furthestMs;
-  return { t, me, task, mine, send, furthest };
+  return { t, me, task, mine, send, lengthMs, furthest };
 }
 
 describe("watching in real time", () => {
@@ -343,7 +343,11 @@ describe("going back, pausing and resuming", () => {
     await send(10 * SECOND);
     await wait(t, 20 * SECOND);
     const phone = await player(t, me.token, task.id);
-    expect(phone.furthestMs).toBe(10 * SECOND);
+    expect(phone).toMatchObject({
+      play: 2,
+      furthestMs: 10 * SECOND,
+      lengthMs: MINUTE,
+    });
     expect(await furthest()).toBe(10 * SECOND);
     await wait(t, 5 * SECOND);
     expect(await phone.send(20 * SECOND)).toMatchObject({
@@ -602,6 +606,29 @@ describe("numbers and length", () => {
     });
   });
 
+  test.each([10 * SECOND + 1, 11 * SECOND])(
+    "%i of a 10-second video is refused after 5 seconds, like any place that far ahead",
+    async (past) => {
+      const { t, send } = await watching({ lengthMs: 10 * SECOND });
+      await wait(t, 5 * SECOND);
+      const before = await stored(t);
+      expect(await send(past)).toEqual({
+        state: "ahead",
+        limitMs: 5 * SECOND,
+        furthestMs: 0,
+        lengthMs: 10 * SECOND,
+      });
+      expect(await stored(t)).toEqual(before);
+
+      // Once there has been time to play it all, the same place finishes it.
+      await wait(t, 10 * SECOND);
+      expect(await send(past)).toMatchObject({
+        state: "saved",
+        finished: true,
+      });
+    },
+  );
+
   test("a one-second video can't be finished by opening it", async () => {
     const { t, send } = await watching({ lengthMs: SECOND });
     await wait(t, 899);
@@ -611,7 +638,8 @@ describe("numbers and length", () => {
   });
 
   test("with no measured length progress is kept but nothing finishes, whatever the browser said", async () => {
-    const { t, me, task, send } = await watching({ lengthMs: null });
+    const { t, me, task, send, lengthMs } = await watching({ lengthMs: null });
+    expect(lengthMs).toBeNull();
     for (const at of [30, 60]) {
       await wait(t, 30 * SECOND);
       expect(await send(at * SECOND)).toEqual({
@@ -646,7 +674,7 @@ describe("numbers and length", () => {
     const end = { furthestMs: 20 * SECOND, lengthMs: 20 * SECOND };
     expect(await t.query(api.onboardingVideos.get, mine)).toMatchObject(end);
     const again = await player(t, me.token, task.id);
-    expect(again.furthestMs).toBe(20 * SECOND);
+    expect(again).toMatchObject(end);
     expect(await again.send(0)).toMatchObject({ finished: true, ...end });
   });
 

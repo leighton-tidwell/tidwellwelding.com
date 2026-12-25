@@ -222,16 +222,15 @@ export const report = mutation({
       return { state: "repeat" as const, ...unchanged };
     }
     const now = Date.now();
-    const placeMs = Math.min(args.positionMs, lengthMs ?? Infinity);
     const limitMs = limitOf(watch, now);
     // Not saved as the limit however far it is: somebody could then jump far
     // ahead, pause there, and earn time from every report. A pause closer than
     // MAX_CREDIT_MS and this together still earns, no faster than playing.
-    if (placeMs > limitMs + AHEAD_ALLOWANCE_MS) {
+    if (args.positionMs > limitMs + AHEAD_ALLOWANCE_MS) {
       return { state: "ahead" as const, limitMs, ...unchanged };
     }
 
-    const positionMs = Math.min(placeMs, limitMs);
+    const positionMs = Math.min(args.positionMs, lengthMs ?? Infinity, limitMs);
     const furthestMs = Math.max(watch.furthestMs, positionMs);
     await ctx.db.patch(watch._id, {
       report: args.report,
