@@ -110,7 +110,9 @@ export const update = mutation({
     /** What the terms boxes sent said before they were changed. A change
      * without it is refused. */
     termsWere: v.optional(v.object(termsBoxes)),
-    /** The status the page showed. Tabs from before this don't send it. */
+    /** The status the page showed, or for a price typed before the page turned
+     * to Accepted, the one it was typed under. Tabs from before this don't send
+     * it. */
     was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {

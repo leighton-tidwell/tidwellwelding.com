@@ -70,6 +70,22 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Convex refuses a push while a stored row doesn't match the schema, and
+      # prints that row. A sign-in from before tokens were stored as a hash holds
+      # the token, and this log is public, so stop before the push if one is left.
+      # This asks the code that is live now. Only a clean exit and exactly 0 pass,
+      # so it also stops when that code can't answer. It prints fixed text only.
+      - name: Check that every stored sign-in is a hash
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if left=$(npx convex run auth:sessionsWithoutHash 2>/dev/null) && [ "$left" = "0" ]; then
+            echo "Every stored sign-in is a hash."
+          else
+            echo "::error::Stopped before the push: could not confirm that every stored sign-in is a hash. See Accounts in docs/admin-rbac-jobs.md."
+            exit 1
+          fi
+
       # Pushes backend functions to the production Convex deployment (chosen by
       # CONVEX_DEPLOY_KEY — note there is no --preview-name here), then runs the
       # Worker build with that deployment's URL exported as
@@ -94,15 +110,6 @@ jobs:
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: npx convex run people:assignMissingRoles
-
-      # Sign-ins from before tokens were stored as a hash still hold the token.
-      # This hashes the live ones, so nobody is signed out, and deletes the
-      # expired ones. It is a no-op once none are left, and prints counts only.
-      # Once it has printed `left: 0` in production, it can be removed.
-      - name: Hash the tokens of older sign-ins
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: npx convex run auth:hashOldSessions
 
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.

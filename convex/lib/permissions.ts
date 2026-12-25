@@ -44,6 +44,7 @@ export const PERMISSIONS = [
   "financials.read",
   "financials.write",
   "resources.manage",
+  "onboarding.manage",
   "settings.shop",
   "system.developer",
 ] as const;
@@ -84,6 +85,7 @@ const HR: Permission[] = [
   "jobs.read.all",
   "businesses.read",
   "resources.manage",
+  "onboarding.manage",
 ];
 
 const OWNER: Permission[] = PERMISSIONS.filter((p) => p !== "system.developer");
@@ -152,6 +154,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "financials.write":
     "Create and edit quotes and invoices (editing also needs “See quotes and invoices”)",
   "resources.manage": "Add, edit and delete resources",
+  "onboarding.manage": "Set and assign onboarding tasks",
   "settings.shop": "Change shop settings",
   "system.developer": "Developer tools",
 };

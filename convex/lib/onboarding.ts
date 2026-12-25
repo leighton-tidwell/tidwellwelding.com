@@ -1,0 +1,232 @@
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { type Access, requireSessionEvenLocked } from "./access";
+import { writeAudit } from "./audit";
+import { dayOf, requireDate } from "./dates";
+import { requireReason } from "./reason";
+
+/**
+ * Required onboarding: the rules for how one person's task ends. Only an open
+ * one can, once.
+ */
+
+export const taskKindValidator = v.union(
+  v.literal("video"),
+  v.literal("acknowledge"),
+  v.literal("sign"),
+);
+export type TaskKind = typeof taskKindValidator.type;
+
+export const workTypeValidator = v.union(
+  v.literal("employee"),
+  v.literal("contractor"),
+);
+
+type Assignment = Doc<"onboardingAssignments">;
+type Refusal = NonNullable<Assignment["refusal"]>;
+/** The assignment's own version: nothing was given or signed before it was
+ * made. */
+type Version = Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
+
+const MAX_WITNESS_NAME = 200;
+
+/** One answer for a task that is someone else's, ended, of another kind or not
+ * there, so that nobody can find out which tasks exist. */
+const NOT_OPEN = "That task is not open for you.";
+
+/** A real day on the shop's calendar, from the one the assigned version was
+ * made on up to today. */
+function requirePossibleDay(
+  ms: number,
+  label: string,
+  assignment: Pick<Assignment, "versionId">,
+  version: Version,
+  now: number,
+): number {
+  if (version._id !== assignment.versionId) {
+    throw new ConvexError("That is not the version this person was given.");
+  }
+  requireDate(ms, label, {
+    notBefore: {
+      at: version.createdAt,
+      message: `${label} is before this version was made.`,
+    },
+  });
+  if (dayOf(ms) > dayOf(now)) {
+    throw new ConvexError(`${label} is in the future.`);
+  }
+  return ms;
+}
+
+/** Refuse a refusal nobody could stand behind: given on a day that has not
+ * come or before the version was made, or witnessed by the person who recorded
+ * it or the one it is about. Returns it as it is stored. For the caller to
+ * check: who may record one (this takes one recorded by the person it is
+ * about), whether the task may have one, and whether a witness's account
+ * exists. A typed name can match one of those two people, since families share
+ * names. */
+export function requireRefusal(
+  refusal: Refusal,
+  assignment: Pick<Assignment, "userId" | "versionId">,
+  version: Version,
+  now: number,
+): Refusal {
+  requirePossibleDay(
+    refusal.givenOn,
+    "The day it was given",
+    assignment,
+    version,
+    now,
+  );
+  const { witness } = refusal;
+  if ("userId" in witness) {
+    if (witness.userId === refusal.by || witness.userId === assignment.userId) {
+      throw new ConvexError(
+        "The witness can't be who recorded it or who it is about.",
+      );
+    }
+    return refusal;
+  }
+  const name = witness.name.trim();
+  // Hidden characters can leave a blank where the name should be.
+  if (
+    !/\p{L}/u.test(name) ||
+    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name)
+  ) {
+    throw new ConvexError("Type the witness's name.");
+  }
+  if (name.length > MAX_WITNESS_NAME) {
+    throw new ConvexError(
+      `Keep the witness's name to ${MAX_WITNESS_NAME} characters or fewer.`,
+    );
+  }
+  return { ...refusal, witness: { name } };
+}
+
+export type Ending =
+  | { state: "done" }
+  | {
+      state: "paper";
+      by: Id<"adminUsers">;
+      signedOn: number;
+      version: Version;
+    }
+  | {
+      state: "declined";
+      by: Id<"adminUsers">;
+      reason: string;
+      version: Version;
+    }
+  | { state: "waived"; by: Id<"adminUsers">; reason: string };
+
+/**
+ * What to write on an assignment to end it, or an error for an end that can't
+ * be true. Every end state is made here. It does not check who may do it.
+ */
+export function endAssignment(
+  assignment: Pick<
+    Assignment,
+    "userId" | "versionId" | "kind" | "state" | "refusal"
+  >,
+  ending: Ending,
+  now: number,
+): Pick<Assignment, "state" | "finishedAt" | "ended"> {
+  if (assignment.state !== "open") {
+    throw new ConvexError("That task has already ended.");
+  }
+  if (ending.state === "done") return { state: "done", finishedAt: now };
+
+  const { state, by } = ending;
+  if (assignment.kind === "video" && state !== "waived") {
+    throw new ConvexError("A video can only be watched or waived.");
+  }
+  if (ending.state === "paper") {
+    const signedOn = requirePossibleDay(
+      ending.signedOn,
+      "The date on the page",
+      assignment,
+      ending.version,
+      now,
+    );
+    return { state, ended: { by, at: now, signedOn } };
+  }
+  if (ending.state === "declined") {
+    if (!assignment.refusal) {
+      throw new ConvexError("Record the refusal first.");
+    }
+    requireRefusal(assignment.refusal, assignment, ending.version, now);
+  }
+  const reason = requireReason(
+    ending.reason,
+    state === "declined"
+      ? "they may work without signing"
+      : "this task is waived",
+  );
+  return { state, ended: { by, at: now, reason } };
+}
+
+async function requireOwnOpen(
+  ctx: Pick<QueryCtx, "db">,
+  access: Access,
+  assignmentId: Id<"onboardingAssignments">,
+  kind: TaskKind,
+): Promise<Assignment> {
+  const assignment = await ctx.db.get(assignmentId);
+  if (
+    !assignment ||
+    assignment.userId !== access.user._id ||
+    assignment.state !== "open" ||
+    assignment.kind !== kind
+  ) {
+    throw new ConvexError(NOT_OPEN);
+  }
+  return assignment;
+}
+
+/** The caller's own open assignment of this kind, or an error. The same error
+ * for one that is someone else's, finished, or never there. Works while
+ * locked. */
+export async function ownOpenAssignment(
+  ctx: Pick<QueryCtx, "db">,
+  token: string,
+  assignmentId: Id<"onboardingAssignments">,
+  kind: TaskKind,
+): Promise<{
+  access: Access;
+  assignment: Assignment;
+  version: Doc<"onboardingVersions">;
+}> {
+  const access = await requireSessionEvenLocked(ctx, token);
+  const assignment = await requireOwnOpen(ctx, access, assignmentId, kind);
+  const version = await ctx.db.get(assignment.versionId);
+  if (!version) throw new Error(`No version for assignment ${assignmentId}`);
+  return { access, assignment, version };
+}
+
+/** Checks again that it is the caller's, open and of this kind, then marks it
+ * done with server time and writes the audit row. It does not check any proof:
+ * call it last, in the same mutation that checked and stored the proof. */
+export async function finishAssignment(
+  ctx: MutationCtx,
+  access: Access,
+  assignment: Assignment,
+  kind: TaskKind,
+): Promise<void> {
+  // Read again: the one passed in may be from before it ended.
+  const current = await requireOwnOpen(ctx, access, assignment._id, kind);
+  await ctx.db.patch(
+    current._id,
+    endAssignment(current, { state: "done" }, Date.now()),
+  );
+  await writeAudit(ctx, {
+    actorId: access.user._id,
+    action: "onboarding.finished",
+    targetId: current.userId,
+    after: {
+      assignmentId: current._id,
+      taskId: current.taskId,
+      versionId: current.versionId,
+    },
+  });
+}

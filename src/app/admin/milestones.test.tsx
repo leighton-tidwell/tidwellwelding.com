@@ -11,6 +11,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { acceptedMeanwhile } from "../../../convex/lib/documentStatus";
 import type { Milestone, Schedule } from "../../../convex/proposalMath";
 import { Questions } from "./ask";
 import { QuoteEditor } from "./shop-quotes";
@@ -764,6 +765,37 @@ test("a price typed while somebody else bills it goes, and says so, but notes st
   expect(row(1).getByLabelText("Name")).toHaveValue("Deposit");
   expect(screen.queryByText(/are locked/)).toBeNull();
 });
+
+test.each([
+  ["a price", () => screen.getByLabelText("Rate"), "2000"],
+  ["a milestone", () => row(1).getByLabelText("Name"), "Mine"],
+  ["terms", () => screen.getByLabelText("Late payment"), "Mine."],
+])(
+  "%s typed before somebody else accepted it is refused once, and stays",
+  async (_, box, typed) => {
+    const { rerender } = open(HALVES, { status: "sent" });
+    type(box(), typed);
+    h.quote = proposal(HALVES, accepted());
+    rerender(editor());
+    expect(screen.getByLabelText("Status")).toHaveValue("accepted");
+    expect(box()).toHaveValue(typed);
+
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("proposal")}`);
+    };
+    press("Save changes");
+    expect(
+      await screen.findByText(/Someone else has just set this proposal/),
+    ).toBeInTheDocument();
+    expect(box()).toHaveValue(typed);
+
+    h.answer = async () => {};
+    press("Save changes");
+    await waitFor(() =>
+      expect(updates()).toMatchObject([{ was: "sent" }, { was: "accepted" }]),
+    );
+  },
+);
 
 test("an archived proposal shows what was billed and bills nothing more", () => {
   open(HALVES, { ...accepted({ a: { status: "paid" } }), archivedAt: DAY });
