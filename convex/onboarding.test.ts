@@ -56,6 +56,8 @@ const rename = (taskId: Id<"onboardingTasks">, title: string) =>
   t.mutation(api.onboarding.renameTask, { token: hr.token, taskId, title });
 const retire = (taskId: Id<"onboardingTasks">) =>
   t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
+const unretire = (taskId: Id<"onboardingTasks">) =>
+  t.mutation(api.onboarding.unretireTask, { token: hr.token, taskId });
 
 const deny = (permission: Permission) =>
   t.run((ctx) =>
@@ -336,6 +338,7 @@ test.each(["link", "pdf"] as const)(
     const files = { ...video(), resourceId };
     await expect(make("video", "New", files)).rejects.toThrow("Only a video");
     expect((await stored()).versions).toEqual([]);
+    await make("video", "Other", { ...video(), resourceId: await resource() });
     await t.run((ctx) => ctx.db.delete(resourceId));
     await make("video", "New", files);
   },
@@ -448,6 +451,85 @@ test.each(KINDS)(
   },
 );
 
+test.each(KINDS)(
+  "a retired task (%s) comes back as it was and takes its next version",
+  async (kind) => {
+    const taskId = await make(kind);
+    await assignTwice(taskId);
+    await retire(taskId);
+    const before = await stored();
+    expect(await unretire(taskId)).toBeNull();
+    const after = await stored();
+    expect(after.tasks).toEqual([
+      {
+        ...before.tasks[0],
+        active: true,
+        updatedAt: after.tasks[0]?.updatedAt,
+      },
+    ]);
+    expect(after.versions).toEqual(before.versions);
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.audit.slice(2)).toMatchObject([
+      {
+        actorId: hr.id,
+        action: "onboarding.task.updated",
+        recordId: taskId,
+        before: { active: false },
+        after: { active: true },
+      },
+    ]);
+
+    await unretire(taskId);
+    expect(await stored()).toEqual(after);
+
+    await publish(taskId, "Next", filesFor(kind, "next"));
+    expect((await stored()).versions).toMatchObject([
+      { taskId, number: 1 },
+      { taskId, number: 2 },
+    ]);
+  },
+);
+
+test("a refusal still counts once its document was retired, brought back and given a new version", async () => {
+  const taskId = await make("sign");
+  await assignTwice(taskId);
+  const witness = await person(t, "owner");
+  const refused = await t.run(async (ctx) => {
+    const rows = await ctx.db.query("onboardingAssignments").collect();
+    const open = rows.find((row) => row.state === "open") as (typeof rows)[0];
+    await ctx.db.patch(open._id, {
+      refusal: {
+        by: hr.id,
+        at: 2,
+        givenOn: 2,
+        how: "paper",
+        witness: { userId: witness.id },
+      },
+    });
+    return await ctx.db.get(open._id);
+  });
+
+  await retire(taskId);
+  await expect(publish(taskId, "New", document("new"))).rejects.toThrow(
+    "That task is retired",
+  );
+  await unretire(taskId);
+  const versionId = await publish(taskId, "New", document("new"));
+
+  const { tasks, versions } = await stored();
+  expect(tasks).toMatchObject([{ _id: taskId, currentVersion: versionId }]);
+  expect(versions[1]).toMatchObject({ _id: versionId, taskId });
+  const found = await t.run((ctx) =>
+    ctx.db
+      .query("onboardingAssignments")
+      .withIndex("by_user_task", (q) =>
+        q.eq("userId", hr.id).eq("taskId", taskId),
+      )
+      .collect(),
+  );
+  expect(found.filter((row) => row.refusal)).toEqual([refused]);
+});
+
 describe("who may", () => {
   test("without onboarding.manage, nothing works and nothing is written", async () => {
     const tasks = [];
@@ -461,6 +543,7 @@ describe("who may", () => {
       );
       await expect(rename(id, "New"), kind).rejects.toThrow(NO_ACCESS);
       await expect(retire(id), kind).rejects.toThrow(NO_ACCESS);
+      await expect(unretire(id), kind).rejects.toThrow(NO_ACCESS);
     }
     expect(await stored()).toEqual(before);
   });
@@ -475,6 +558,7 @@ describe("who may", () => {
     await expect(publish(gone, "New", document())).rejects.toThrow(NO_ACCESS);
     await expect(rename(gone, "New")).rejects.toThrow(NO_ACCESS);
     await expect(retire(gone)).rejects.toThrow(NO_ACCESS);
+    await expect(unretire(gone)).rejects.toThrow(NO_ACCESS);
   });
 
   test("without resources.manage, documents work and new videos don't", async () => {
@@ -495,7 +579,7 @@ describe("who may", () => {
     ]);
   });
 
-  test("someone signed out, or a worker, can't rename or retire", async () => {
+  test("someone signed out, or a worker, can't rename, retire or bring back", async () => {
     const taskId = await make("video");
     const worker = await person(t, "employee");
     const before = await stored();
@@ -509,6 +593,9 @@ describe("who may", () => {
       await expect(
         t.mutation(api.onboarding.retireTask, { token, taskId }),
       ).rejects.toThrow(message);
+      await expect(
+        t.mutation(api.onboarding.unretireTask, { token, taskId }),
+      ).rejects.toThrow(message);
     }
     expect(await stored()).toEqual(before);
   });
@@ -520,9 +607,10 @@ test("no audit row says where a file is kept, or its hash", async () => {
     await publish(taskId, "Second", filesFor(kind, "secret/two"));
     if (kind === "video") await rename(taskId, "Third");
     await retire(taskId);
+    await unretire(taskId);
   }
   const { audit } = await stored();
-  expect(audit).toHaveLength(10);
+  expect(audit).toHaveLength(13);
   expect(JSON.stringify(audit)).not.toMatch(/secret|a{64}|b{64}|c{64}/);
 });
 

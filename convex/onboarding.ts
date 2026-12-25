@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { mutation } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { type MutationCtx, mutation } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
@@ -42,22 +43,37 @@ export const renameTask = mutation({
   },
 });
 
-/** For good. Whoever has the task open still has to do it. */
+async function setActive(
+  ctx: MutationCtx,
+  token: string,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<null> {
+  const access = await requireAccess(ctx, token, "onboarding.manage");
+  const task = await requireTask(ctx, taskId);
+  if (task.active === active) return null;
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: access.user._id,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: task.active },
+    after: { active },
+  });
+  return null;
+}
+
+/** Whoever has the task open still has to do it. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
-  handler: async (ctx, { token, taskId }) => {
-    const access = await requireAccess(ctx, token, "onboarding.manage");
-    const task = await requireTask(ctx, taskId);
-    if (!task.active) return null;
-    await ctx.db.patch(taskId, { active: false, updatedAt: Date.now() });
-    await writeAudit(ctx, {
-      actorId: access.user._id,
-      action: "onboarding.task.updated",
-      recordId: taskId,
-      before: { active: true },
-      after: { active: false },
-    });
-    return null;
-  },
+  handler: (ctx, { token, taskId }) => setActive(ctx, token, taskId, false),
+});
+
+/** Brings a retired task back. Without this, the next edition of a retired
+ * document would need a new task, and an earlier refusal would be lost. */
+export const unretireTask = mutation({
+  args: { token: v.string(), taskId: v.id("onboardingTasks") },
+  returns: v.null(),
+  handler: (ctx, { token, taskId }) => setActive(ctx, token, taskId, true),
 });

@@ -250,7 +250,8 @@ export default defineSchema({
   // what was paid, every invoice made, every change to the price, milestones or
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
-  // onboarding task made, renamed, retired, given a new version or finished.
+  // onboarding task made, renamed, retired, brought back, given a new
+  // version or finished.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
