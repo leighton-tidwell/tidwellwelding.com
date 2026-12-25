@@ -125,7 +125,9 @@ export function TermsFields({
           <Input
             key={box}
             label={heading}
+            className="admin-terms-box"
             multiline
+            rows={2}
             maxLength={TERMS_MAX.box}
             value={form[box]}
             onChange={(typed) => onChange(box, printableNote(typed))}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
-import { BUILT_IN_DEFAULTS } from "./lib/proposalTerms";
+import { BUILT_IN_DEFAULTS, type Terms, termsOf } from "./lib/proposalTerms";
 import type { Schedule } from "./proposalMath";
 import { person, setup } from "./testing.setup";
 
@@ -29,6 +29,8 @@ async function shop() {
     customerId,
     title: "Mezzanine",
   });
+  /** What a page says that it was typed over: all it has drawn. */
+  const shown = ({ own, ...boxes }: Terms) => ({ ...boxes, own: own ?? null });
   const start = (as = token) =>
     t.mutation(api.shopQuotes.createProposal, { token: as, jobId });
   type Id = Awaited<ReturnType<typeof start>>;
@@ -38,15 +40,25 @@ async function shop() {
     jobId,
     start,
     defaults: () => t.query(api.settings.getProposalDefaults, { token }),
-    setDefaults: (
+    setDefaults: async (
       boxes: Omit<
         Parameters<
           typeof t.mutation<typeof api.settings.setProposalDefaults>
         >[1],
         "token"
       >,
-    ) => t.mutation(api.settings.setProposalDefaults, { token, ...boxes }),
-    /** As the page does: milestones go with the ones they were typed over. */
+    ) => {
+      const { terms } = await t.query(api.settings.getProposalDefaults, {
+        token,
+      });
+      return await t.mutation(api.settings.setProposalDefaults, {
+        token,
+        termsWere: shown(terms),
+        ...boxes,
+      });
+    },
+    /** As the page does: milestones and terms go with what they were typed
+     * over. */
     save: async (
       id: Id,
       boxes: Omit<
@@ -59,6 +71,8 @@ async function shop() {
         token,
         id,
         ...(boxes.proposal && { proposalWas: quote?.proposal }),
+        ...(boxes.terms &&
+          quote?.proposal && { termsWere: shown(termsOf(quote.proposal)) }),
         ...boxes,
       });
     },
@@ -115,6 +129,31 @@ describe("the shop's proposal defaults", () => {
     expect(await defaults()).toEqual({
       terms: { ...BUILT_IN, suspend: LATE, other: "Cash or check." },
       daysToPay: 10,
+    });
+  });
+
+  test("are not changed by a save that does not say what it was typed over", async () => {
+    const { defaults, setDefaults } = await shop();
+    for (const termsWere of [undefined, {}, { suspend: BUILT_IN.suspend }]) {
+      await expect(
+        setDefaults({ terms: { other: "Mine." }, termsWere }),
+      ).rejects.toThrow("Not saved. Reload this page");
+    }
+    // Nothing is lost by one that changes nothing.
+    await setDefaults({ terms: { ...BUILT_IN }, termsWere: undefined });
+    expect(await defaults()).toEqual(BUILT_IN_DEFAULTS);
+  });
+
+  test("keep who changed them, and what they said before and after", async () => {
+    const { t, setDefaults } = await shop();
+    await setDefaults({ terms: { suspend: LATE }, daysToPay: 10 });
+    const rows = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    const owner = await t.run((ctx) => ctx.db.query("adminUsers").first());
+    expect(rows.at(-1)).toMatchObject({
+      actorId: owner?._id,
+      action: "settings.proposalDefaults",
+      before: BUILT_IN_DEFAULTS,
+      after: { terms: { ...BUILT_IN, suspend: LATE }, daysToPay: 10 },
     });
   });
 
@@ -248,6 +287,18 @@ describe("a proposal's terms", () => {
       "Not saved. Write your own terms",
     );
     expect((await get(id)).proposal?.terms?.own).toBe("Our way.");
+  });
+
+  test("are not changed by a save that does not say what it was typed over", async () => {
+    const { start, get, save } = await shop();
+    const id = await start();
+    for (const terms of [{ other: "Mine." }, { own: "Mine." }]) {
+      await expect(save(id, { terms, termsWere: undefined })).rejects.toThrow(
+        "Not saved. Reload this page",
+      );
+    }
+    await save(id, { terms: { ...BUILT_IN }, termsWere: undefined });
+    expect((await get(id)).proposal?.terms).toEqual(BUILT_IN);
   });
 
   test("are never put on a quote", async () => {

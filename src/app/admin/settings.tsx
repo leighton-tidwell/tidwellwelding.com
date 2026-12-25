@@ -123,7 +123,8 @@ function ProposalDefaults({
         New proposals
       </h2>
       <p className="admin-note">
-        What each new proposal starts with. Changes apply to new proposals only.
+        What each new proposal starts with. Changed terms apply to new proposals
+        only. Changed days to pay apply to milestones added from now on.
       </p>
       <Input
         id={DAYS_ID}

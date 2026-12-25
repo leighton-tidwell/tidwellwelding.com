@@ -73,3 +73,21 @@ take it back to draft with a reason
 give a plain quote terms
   REFUSED: Uncaught Error: Only a proposal has terms
   stored quote status=draft proposal=none
+owner changes the shop defaults without saying what they were typed over
+  REFUSED: Not saved. Reload this page, then change the terms again.
+  stored shop days=10 suspend="Work stops after 10 days." own=none
+proposal: change Late payment without saying what it was typed over
+  REFUSED: Not saved. Reload this page, then change the terms again.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+proposal: a milestone name with an emoji
+  REFUSED: Not saved. In milestone 1, “Name” has a character the PDF can't print. Type it again.
+  stored proposal milestone 1 name="Deposit" due="On acceptance"
+proposal: a milestone due text of two lines
+  REFUSED: Not saved. In milestone 1, “When it is due” has a character the PDF can't print. Type it again.
+  stored proposal milestone 1 name="Deposit" due="On acceptance"
+manager granted financials.write but not financials.read: change the proposal
+  REFUSED: You do not have access to that.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none
+the same manager sends the proposal
+  REFUSED: You do not have access to that.
+  stored proposal status=draft suspend="Work stops after 5 days." own=none

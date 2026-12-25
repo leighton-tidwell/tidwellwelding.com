@@ -92,6 +92,22 @@ describe("a proposal's PDF", () => {
     expect(text).not.toContain("Late payment");
   });
 
+  test("does not promise terms when every box is empty", async () => {
+    const text = await textOf(
+      withProposal({
+        terms: {
+          progress: "",
+          suspend: "",
+          changes: "",
+          acceptance: "",
+          exclusions: "",
+          other: "",
+        },
+      }),
+    );
+    expect(text).toContain("The payment schedule is on the next page.");
+  });
+
   test("prints the built-in wording on one from before terms were added", async () => {
     expect(await textOf(withProposal({ terms: undefined }))).toContain(
       terms.acceptance,

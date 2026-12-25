@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { printableNote } from "../noteLines";
 import {
   MILESTONE_MAX,
   maxShare,
@@ -46,6 +47,11 @@ export const quoteNoun = (quote: {
 const wholeUpTo = (value: number, max: number) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max;
 
+/** Whether the PDF can print it in its cell. The form takes out what it can't as
+ * it is typed. */
+const prints = (text: string) =>
+  printableNote(text) === text && !text.includes("\n");
+
 /** The proposal with the schedule that was sent, or a refusal. For drafts too:
  * it need not be finished, but every part of it has to be usable. */
 export function scheduleToStore(
@@ -74,13 +80,19 @@ export function scheduleToStore(
   if (new Set(milestones.map(({ id }) => id)).size !== milestones.length) {
     throw new Error("Two milestones have the same id");
   }
-  for (const { id, name, due, share, daysToPay } of milestones) {
+  for (const [i, milestone] of milestones.entries()) {
+    const { id, name, due, share, daysToPay } = milestone;
     if (id === "" || id.length > MILESTONE_MAX.id) {
       throw new Error("A milestone's id is empty or too long");
     }
     if (name.length > MILESTONE_MAX.name || due.length > MILESTONE_MAX.due) {
       throw new ConvexError(
         `Not saved. A milestone's name can be up to ${MILESTONE_MAX.name} characters, and when it is due up to ${MILESTONE_MAX.due}.`,
+      );
+    }
+    if (!prints(name) || !prints(due)) {
+      throw new ConvexError(
+        `Not saved. In milestone ${i + 1}, “${prints(name) ? "When it is due" : "Name"}” has a character the PDF can't print. Type it again.`,
       );
     }
     if (!wholeUpTo(share, maxShare(splitBy))) {

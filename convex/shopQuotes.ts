@@ -106,7 +106,8 @@ export const update = mutation({
      * it is refused. */
     proposalWas: v.optional(proposalValidator),
     terms: v.optional(v.object(termsBoxes)),
-    /** What the terms boxes sent said before they were changed. */
+    /** What the terms boxes sent said before they were changed. A change
+     * without it is refused. */
     termsWere: v.optional(v.object(termsBoxes)),
     /** The status the page showed. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
@@ -118,6 +119,8 @@ export const update = mutation({
     await requireJobScope(ctx, token, existing.jobId);
     const noun = quoteNoun(existing);
     assertNotArchived(existing, noun);
+    // What it refuses can name the price.
+    if (existing.proposal) await requireAccess(ctx, token, "financials.read");
     await assertPriceOpen(ctx, existing, args);
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, noun);
@@ -217,6 +220,8 @@ export const setStatus = mutation({
     await requireJobScope(ctx, token, quote.jobId);
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
+    // What it refuses can name the price.
+    if (quote.proposal) await requireAccess(ctx, token, "financials.read");
     if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
