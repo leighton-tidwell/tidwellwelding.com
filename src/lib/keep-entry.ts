@@ -46,6 +46,14 @@ if (typeof window !== "undefined") {
 /** Whether Next.js already shows the page that the address names. */
 export const isShown = () => shows?.pathname === window.location.pathname;
 
+/** Whether Next.js has yet to start, on the page that the address names. */
+export function isLoading() {
+  const loaded = window.navigation?.activation?.entry?.url;
+  return (
+    !shows && !!loaded && new URL(loaded).pathname === window.location.pathname
+  );
+}
+
 /** An entry from before a reload describes the page as it was loaded then, so
  * Next.js would fetch it anew on Back, and open the address when that fails.
  * The console is one page, so its entries get the description of the one on
@@ -60,7 +68,7 @@ export function describeAsShown() {
   ) {
     return null;
   }
-  const described = { ...state, [TREE]: shows.tree };
+  const described = { ...state, __NA: true, [TREE]: shows.tree };
   try {
     rewrite?.(described, "");
   } catch {

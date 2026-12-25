@@ -53,6 +53,14 @@ const isOthers = (viewer?: string) => {
   return state?.adminViewer !== undefined && state.adminViewer !== viewer;
 };
 
+/** What the address of this entry asks for, with its owner's search in it. */
+const searchNow = () => {
+  const asks = new URLSearchParams(window.location.search);
+  const state: Entry | null = window.history.state;
+  if (state?.adminSearch !== undefined) asks.set("q", state.adminSearch);
+  return asks.toString();
+};
+
 /** Takes what was searched for out of the address and the history entry, for
  * whoever sits down at this tab next. */
 export function forgetSearches() {
@@ -65,14 +73,6 @@ export function forgetSearches() {
   address.searchParams.delete("q");
   window.history.replaceState(state, "", address);
 }
-
-/** What the address of this entry asks for, with its owner's search in it. */
-const searchNow = () => {
-  const asks = new URLSearchParams(window.location.search);
-  const state: Entry | null = window.history.state;
-  if (state?.adminSearch !== undefined) asks.set("q", state.adminSearch);
-  return asks.toString();
-};
 
 /** The same while no console is on screen to do it: from the moment nobody is
  * signed in until the next person's console opens. A reload by someone signed

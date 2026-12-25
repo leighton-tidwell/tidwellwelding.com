@@ -756,12 +756,11 @@ describe("signing out", () => {
 
     /** What Next.js hears of Back or Forward: the address, the entry, and
      * whether it is the browser's own event. */
-    const nextHears = async (page: number) => {
+    const nextHears = async (page: number, first = vi.fn()) => {
       const heard: unknown[] = [];
       const next = ({ state, isTrusted }: PopStateEvent) =>
         heard.push(window.location.search, state, isTrusted);
       window.addEventListener("popstate", next);
-      const first = vi.fn();
       const stop = listenFirst(first);
       window.history.go(page - window.history.state.page);
       await waitFor(() => expect(window.history.state.page).toBe(page));
@@ -782,26 +781,37 @@ describe("signing out", () => {
         adminViewer: "eli",
         adminLists: shown().lists,
         page: 1,
+        __NA: true,
         __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
       });
       expect(window.history.state).toEqual(state);
       expect(shown()).toEqual({ address, lists: expect.anything() });
       // Nothing to put right: Safari allows few writes in a row.
       expect((await nextHears(2))[2]).toBe(true);
+      // The console's own write can be refused, by Safari too.
+      window.history.replaceState(
+        {
+          ...window.history.state,
+          __NA: true,
+          __PRIVATE_NEXTJS_INTERNALS_TREE: "another",
+        },
+        "",
+      );
+      const failed = vi.fn((event: ErrorEvent) => event.preventDefault());
+      window.addEventListener("error", failed);
+      const refused = vi.fn(() => {
+        throw new DOMException("too many", "SecurityError");
+      });
+      const [, told] = await nextHears(1, refused);
+      window.removeEventListener("error", failed);
+      expect(failed).toHaveBeenCalledOnce();
+      expect(told).toEqual(window.history.state);
       // Nobody's.
       const link = ["?screen=jobs", { page: 0 }, true];
       expect(await nextHears(0)).toEqual(link);
     });
 
     describe("Back to it while Next.js shows something else", () => {
-      const reload = vi.fn();
-      beforeEach(() => {
-        reload.mockClear();
-        const real = window.location;
-        const get = (_: object, key: string) =>
-          key === "reload" ? reload : Reflect.get(real, key);
-        vi.stubGlobal("location", new Proxy({}, { get }));
-      });
       const refuse = () => {
         throw new DOMException("too many", "SecurityError");
       };
@@ -811,25 +821,37 @@ describe("signing out", () => {
         page: 1,
         adminSearch: "555-0120",
       };
-      const loadedAgain = () => {
-        expect(reload).toHaveBeenCalledOnce();
-        expect(shown().address).toBe("?screen=customers&page=1");
-        expect(window.history.state).toEqual(waits);
-      };
-      const fromAnotherPage = async () => {
-        window.history.pushState({ page: 0 }, "", "/search?q=steel");
+      const NA = { __NA: true };
+      const searchedInNext = () => {
         searched(1);
+        window.history.replaceState({ ...window.history.state, ...NA }, "");
+      };
+      /** The browser's page load, by the entry it was for. */
+      const loadedFor = (url: string, key = "before") =>
+        vi.stubGlobal("navigation", {
+          activation: { entry: { key, url: new URL(url, location.href).href } },
+          currentEntry: { key: "here" },
+        });
+      const elsewhere = () => {
         window.history.pushState({}, "", "/contact");
         nextRewrites("/contact", { page: 2 });
-        const next = vi.fn();
-        window.addEventListener("popstate", next);
-        await back(1);
-        window.removeEventListener("popstate", next);
-        expect(next).not.toHaveBeenCalled();
-        loadedAgain();
+      };
+      const fromAnotherPage = async () => {
+        loadedFor("/admin");
+        searchedInNext();
+        elsewhere();
+        const [address] = await nextHears(1);
+        expect(address).toBe("?screen=customers&page=1");
+        expect(window.history.state).toEqual({ ...waits, ...NA });
+      };
+      /** Loads the code anew, on an entry that Back went to before it ran. */
+      const loadsOn = async (...load: Parameters<typeof loadedFor>) => {
+        loadedFor(...load);
+        vi.resetModules();
+        await import("@/lib/first-popstate");
       };
 
-      test("loads the page without the search, and its owner gets it back", async () => {
+      test("Next.js fetches it without the search, and its owner gets it back", async () => {
         await fromAnotherPage();
         server.me = {
           id: "eli",
@@ -861,31 +883,32 @@ describe("signing out", () => {
         expect(JSON.stringify(window.history.state)).not.toContain("555-0120");
       });
 
-      test("also when Safari refuses the write, but not for a link", async () => {
-        window.history.pushState({ page: 0 }, "", "/admin?q=steel");
-        searched(1);
-        window.history.pushState({}, "", "/contact");
-        nextRewrites("/contact", { page: 2 });
-        vi.spyOn(window.history, "replaceState").mockImplementation(refuse);
-        await back(1);
-        expect(reload).toHaveBeenCalledOnce();
-        expect(window.history.state.adminViewer).toBe("eli");
-        await back(0);
-        expect(shown().address).toBe("?q=steel");
-        expect(reload).toHaveBeenCalledOnce();
+      test("but leaves a link alone, and an entry without a search", async () => {
+        const link = "/admin?screen=customers&q=steel";
+        window.history.pushState({ page: -1 }, "", link);
+        const state = { adminViewer: "eli", page: 0 };
+        window.history.pushState(state, "", "/admin?screen=jobs");
+        await fromAnotherPage();
+        expect(await nextHears(0)).toEqual(["?screen=jobs", state, true]);
+        expect(window.history.state).toEqual(state);
+        expect((await nextHears(-1))[0]).toBe("?screen=customers&q=steel");
+        expect(window.history.state).toEqual({ page: -1 });
       });
 
-      test("lets Next.js fetch it without the search while a punch is being saved", async () => {
-        searched(1);
-        window.history.pushState({}, "", "/contact");
-        nextRewrites("/contact", { page: 2 });
-        const asks = (event: Event) => event.preventDefault();
-        window.addEventListener("beforeunload", asks);
-        const heard = await nextHears(1);
-        window.removeEventListener("beforeunload", asks);
-        expect(heard[0]).toBe("?screen=customers&page=1");
-        expect(window.history.state).toEqual(waits);
-        expect(reload).not.toHaveBeenCalled();
+      test("but not once Next.js has opened the console", async () => {
+        await fromAnotherPage();
+        const write = { ...NA, __PRIVATE_NEXTJS_INTERNALS_TREE: {} };
+        window.history.pushState(write, "", "/admin");
+        for (const page of [2, 3]) searched(page);
+        expect((await nextHears(2))[0]).toContain("q=555-0120");
+      });
+
+      test("and still says whose it is when Safari refuses the write", async () => {
+        searched(0);
+        await fromAnotherPage();
+        vi.spyOn(window.history, "replaceState").mockImplementation(refuse);
+        await nextHears(0);
+        expect(window.history.state.adminViewer).toBe("eli");
       });
 
       test("Next.js has nothing to fetch when Safari refuses to describe it", async () => {
@@ -900,18 +923,24 @@ describe("signing out", () => {
         expect((await nextHears(1)).at(-2)).toMatchObject(tree);
       });
 
-      test("a Back from before this code ran", async () => {
-        searched(1);
-        for (const key of ["here", "before"]) {
-          expect(reload).not.toHaveBeenCalled();
-          vi.stubGlobal("navigation", {
-            activation: { entry: { key } },
-            currentEntry: { key: "here" },
-          });
-          vi.resetModules();
-          await import("@/lib/first-popstate");
-        }
-        loadedAgain();
+      test("a Back from before this code ran, to another page", async () => {
+        searchedInNext();
+        const before = window.history.state;
+        await loadsOn("/contact", "here");
+        expect(window.history.state).toEqual(before);
+        await loadsOn("/contact");
+        expect(shown().address).toBe("?screen=customers&page=1");
+        expect(window.history.state).toEqual({ ...waits, ...NA });
+      });
+
+      test("a Back while the console loads has Next.js describe it, not fetch it", async () => {
+        searchedInNext();
+        await loadsOn("/admin?screen=time");
+        expect(window.history.state).toEqual(waits);
+
+        nextRewrites("/admin?screen=time");
+        expect(shown().address).toBe("?screen=customers&page=1");
+        expect(window.history.state).toMatchObject({ ...waits, ...NA });
       });
     });
   });

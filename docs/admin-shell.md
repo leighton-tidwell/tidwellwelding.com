@@ -177,10 +177,11 @@ The structure:
   the page while a question is open, and reads out the new name. Each entry says
   whose it is, by account id, and `src/lib/keep-entry.ts` keeps that when the
   router writes to it. After a reload it also tells the router on Back that the
-  page is the one on show, so the router fetches nothing. Back to a searched list
-  from another page, or before the router has started, loads the page again
-  without the search. It waits in the entry until its owner's console opens, and
-  goes when anybody else's does, or the sign-in form. An open
+  page is the one on show, so the router fetches nothing. On Back to a searched
+  list from another page, or before the router has started, the search is taken
+  out of the address, so the router can't ask for it. It waits in the entry until
+  its owner's console opens, and goes when anybody else's does, or the sign-in
+  form. An open
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
