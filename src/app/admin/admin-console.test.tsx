@@ -180,6 +180,23 @@ describe("the invoice list", () => {
     expect(box()).toBeNull();
   });
 
+  test("points at the box when it is empty only for someone who has the box", () => {
+    const text = (permissions: string[]) => {
+      allow(permissions);
+      server.answers = { ...server.answers, "invoices:list": [] };
+      window.history.replaceState(null, "", "/admin?screen=invoices");
+      const { unmount } = render(<AdminConsole />);
+      const words = screen.getByText(
+        /^Make one from an accepted quote/,
+      ).textContent;
+      unmount();
+      return words;
+    };
+    const reads = ["financials.read", "businesses.read"];
+    expect(text(reads)).toBe("Make one from an accepted quote.");
+    expect(text([...reads, "financials.write"])).toMatch(/start a blank one/);
+  });
+
   test("stays, without the box, when the customers are denied to someone who has it open", () => {
     const { rerender } = open([
       "financials.read",

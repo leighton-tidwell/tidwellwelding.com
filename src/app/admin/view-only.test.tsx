@@ -265,17 +265,24 @@ describe.each(["quote", "invoice", "proposal"])(
 test.each([
   ["milestone", "Deposit"],
   ["terms", "Billed in steps."],
-])("losing the right puts a proposal's typed %s out of sight", (_, saved) => {
-  const { rerender } = render(page("proposal", PROPOSAL));
-  const box = screen.getByDisplayValue(saved);
-  fireEvent.change(box, { target: { value: "Typed, not saved" } });
-  expect(box).toHaveValue("Typed, not saved");
+])(
+  "losing the right puts a proposal's typed %s out of sight, and the PDF does not save it",
+  async (_, saved) => {
+    const { rerender } = render(page("proposal", PROPOSAL));
+    const box = screen.getByDisplayValue(saved);
+    fireEvent.change(box, { target: { value: "Typed, not saved" } });
+    expect(box).toHaveValue("Typed, not saved");
 
-  rerender(page("proposal", { ...PROPOSAL, canEdit: false }));
-  expect(document.body).toHaveTextContent(saved);
-  expect(document.body).not.toHaveTextContent("Typed, not saved");
-  expect(screen.queryByDisplayValue("Typed, not saved")).toBeNull();
-});
+    rerender(page("proposal", { ...PROPOSAL, canEdit: false }));
+    expect(document.body).toHaveTextContent(saved);
+    expect(document.body).not.toHaveTextContent("Typed, not saved");
+    expect(screen.queryByDisplayValue("Typed, not saved")).toBeNull();
+
+    download();
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatch(/pdf/i);
+  },
+);
 
 test("losing the right while asked why closes the question and sends nothing", async () => {
   const paid = { ...DOC, status: "paid", standing: "paid" };
