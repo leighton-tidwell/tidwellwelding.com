@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
+import { BUILT_IN_DEFAULTS } from "./lib/proposalTerms";
 import { extractText } from "./pdfText";
 import schema from "./schema";
 
@@ -213,10 +214,11 @@ describe("invoice PDF generation", () => {
           await t.action(api.invoicePdfAction.generateQuote, { token, id }),
         ),
       );
-    const setLate = (suspend: string) =>
+    const setLate = (was: string, suspend: string) =>
       t.mutation(api.settings.setProposalDefaults, {
         token,
         terms: { suspend },
+        termsWere: { suspend: was },
       });
     const before = await start();
     await t.run((ctx) =>
@@ -224,9 +226,9 @@ describe("invoice PDF generation", () => {
         proposal: { splitBy: "percent", milestones: [] },
       }),
     );
-    await setLate("Old wording.");
+    await setLate(BUILT_IN_DEFAULTS.terms.suspend, "Old wording.");
     const copied = await start();
-    await setLate("New wording.");
+    await setLate("Old wording.", "New wording.");
 
     expect(await print(before)).toContain("If a payment is late, work may");
     const text = await print(copied);

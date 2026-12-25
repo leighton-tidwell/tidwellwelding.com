@@ -239,7 +239,8 @@ export default defineSchema({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
-    /** The person it was done to. */
+    /** The person it was done to. A change of the shop's settings has neither
+     * this nor a record. */
     targetId: v.optional(v.id("adminUsers")),
     /** The job, quote, invoice, slip, request, customer or resource it was
      * done to. */

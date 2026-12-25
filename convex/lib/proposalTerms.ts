@@ -1,7 +1,7 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import { printableNote } from "../noteLines";
 import { DEFAULT_DAYS_TO_PAY } from "../proposalMath";
-import { assertSeen, keysOf } from "./boxes";
+import { assertSeen, keysOf, sameBox } from "./boxes";
 
 /** The terms of a proposal. Shared by the server, the admin's forms and the
  * PDF, so all three name and limit the boxes alike. */
@@ -79,7 +79,20 @@ export function termsToStore(
   sent: TermsEdits,
   were: TermsEdits | undefined,
 ): Terms {
-  assertSeen(keysOf(termsBoxes), stored, sent, were);
+  const boxes = keysOf(termsBoxes);
+  // Every page that has terms says what they were typed over.
+  const unseen = boxes.some(
+    (box) =>
+      sent[box] !== undefined &&
+      were?.[box] === undefined &&
+      !sameBox(box, sent[box], stored[box]),
+  );
+  if (unseen) {
+    throw new ConvexError(
+      "Not saved. Reload this page, then change the terms again.",
+    );
+  }
+  assertSeen(boxes, stored, sent, were);
   const next = { ...stored };
   for (const { box } of TERMS_BOXES) {
     const text = sent[box];
