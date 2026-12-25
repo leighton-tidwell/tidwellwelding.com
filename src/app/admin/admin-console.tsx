@@ -575,6 +575,7 @@ function Screens({
         <PackingSlipList
           token={token}
           onOpen={openSlip}
+          readsCustomers={can("businesses.read")}
           {...filtered("slips")}
         />
       )}

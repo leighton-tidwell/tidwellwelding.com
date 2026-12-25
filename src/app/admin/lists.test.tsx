@@ -124,7 +124,12 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
     (p) => <InvoiceList {...p} readsCustomers />,
     { status: "sent" },
   ],
-  ["slips", "packingSlips:list", (p) => <PackingSlipList {...p} />, {}],
+  [
+    "slips",
+    "packingSlips:list",
+    (p) => <PackingSlipList {...p} readsCustomers />,
+    {},
+  ],
   [
     "customers",
     "customers:list",
@@ -226,7 +231,12 @@ test("a packing slip names whom it goes to only when that is not the customer", 
     { ...ROW, _id: "1", number: "SAME" },
     { ...ROW, _id: "2", number: "OTHER", shipToName: "Example Yard" },
   ];
-  render(<Kept name="slips" list={(p) => <PackingSlipList {...p} />} />);
+  render(
+    <Kept
+      name="slips"
+      list={(p) => <PackingSlipList {...p} readsCustomers />}
+    />,
+  );
   expect(row("SAME")).not.toHaveTextContent("To ");
   expect(row("OTHER")).toHaveTextContent("To Example Yard · 0 lines");
 });

@@ -157,9 +157,15 @@ export const create = mutation({
  * the quote's own.
  */
 export const createFromQuote = mutation({
-  args: { token: v.string(), quoteId: v.id("shopQuotes") },
+  args: {
+    token: v.string(),
+    quoteId: v.id("shopQuotes"),
+    /** The total the page showed, so nobody bills an amount they did not see.
+     * Tabs from before this don't send it. */
+    totalCents: v.optional(v.number()),
+  },
   returns: v.id("invoices"),
-  handler: async (ctx, { token, quoteId }) => {
+  handler: async (ctx, { token, quoteId, totalCents }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
@@ -183,6 +189,16 @@ export const createFromQuote = mutation({
       throw new ConvexError(
         "The customer declined this quote. Mark it accepted before billing it.",
       );
+    }
+    if (totalCents !== undefined) {
+      // What it refuses names the price.
+      await requireAccess(ctx, token, "financials.read");
+      const saved = totalsFor(quote).totalCents;
+      if (totalCents !== saved) {
+        throw new ConvexError(
+          `Invoice not made. The saved total is ${formatMoney(saved)}, not the one your page showed. Check the total, then press Make invoice again.`,
+        );
+      }
     }
     await loadCustomer(ctx, quote.customerId);
 
