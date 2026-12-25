@@ -155,6 +155,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const { customer } = input;
   const isInvoice = input.kind === "invoice";
   const title = input.kind.toUpperCase();
+  const heading = input.voided ? `VOID ${title}` : title;
   // Nothing is owed on a quote or proposal: it says how long the price holds in
   // place of the due date, and ends on a total with no payments or balance.
   const dateLabel = isInvoice ? "DUE DATE" : "VALID UNTIL";
@@ -205,12 +206,9 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const fillerCount = input.fillerRows ?? 0;
 
   return (
-    <Document>
+    <Document title={`${heading} ${input.number}`} language="en-US">
       <Page size="LETTER" style={base.page}>
-        <Letterhead
-          title={input.voided ? `VOID ${title}` : title}
-          logoPngBytes={input.logoPngBytes}
-        />
+        <Letterhead title={heading} logoPngBytes={input.logoPngBytes} />
 
         {/* Paired by row, not by column, so a taller left cell (two contact
             lines) stretches its right-hand neighbour and the rules line up. */}

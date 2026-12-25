@@ -325,7 +325,9 @@ The structure:
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. A box is two lines tall and grows as it is written. Characters the
-  PDF can't print are not taken. Each box is its own change: when two
+  PDF can't print are not taken, nor is text past the limit, and the form says
+  so. Setting a proposal to Sent or Accepted with its own terms blank moves the
+  focus to that box. Each box is its own change: when two
   people change the same box, the form says so, and saving puts this person's
   text in place of the other's. As with lines, a save sent before its page could
   show the change is refused. A change that does not say what it was typed

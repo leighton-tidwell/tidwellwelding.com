@@ -1,4 +1,10 @@
-import { decodePDFRawStream, PDFDocument, PDFRawStream } from "pdf-lib";
+import {
+  decodePDFRawStream,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFString,
+} from "pdf-lib";
 
 /**
  * Pull the visible text out of a rendered PDF.
@@ -107,4 +113,17 @@ export async function extractText(bytes: Uint8Array): Promise<string> {
 export async function countPages(bytes: Uint8Array): Promise<number> {
   const pdf = await PDFDocument.load(bytes);
   return pdf.getPageCount();
+}
+
+/** What a PDF reader calls the document, and the language it reads it in. */
+export async function documentInfo(
+  bytes: Uint8Array,
+): Promise<{ title?: string; language?: string }> {
+  const pdf = await PDFDocument.load(bytes);
+  return {
+    title: pdf.getTitle(),
+    language: pdf.catalog
+      .lookupMaybe(PDFName.of("Lang"), PDFString)
+      ?.decodeText(),
+  };
 }
