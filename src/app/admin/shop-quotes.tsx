@@ -436,6 +436,14 @@ function ProposalEditor({
       status={{
         ...form.status,
         saveFirst: ["sent", "accepted"],
+        options: locked
+          ? form.status.options.filter(
+              ({ value }) => value === form.status.value,
+            )
+          : form.status.options,
+        dropped: locked
+          ? "The status was not changed. A milestone has an invoice now."
+          : form.status.dropped,
         hint: locked
           ? "To change the status, void or archive its invoices first."
           : form.status.hint,
