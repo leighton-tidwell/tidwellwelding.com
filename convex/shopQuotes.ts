@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
+import { formatMoney } from "./invoiceMath";
 import { type Access, requireAccess } from "./lib/access";
 import {
   assertNotArchived,
@@ -210,11 +211,14 @@ export const setStatus = mutation({
     status: quoteStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(quoteStatusValidator),
+    /** The total the page showed. The customer's yes is to that price, so it is
+     * not taken for another one. Tabs from before this don't send it. */
+    totalCents: v.optional(v.number()),
     /** Needed when statusNeedsReason says so. Tabs from before it was asked
      * for don't send it, and are refused. */
     reason: v.optional(v.string()),
   },
-  handler: async (ctx, { token, id, status, was, reason }) => {
+  handler: async (ctx, { token, id, status, was, totalCents, reason }) => {
     const { user } = await requireAccess(ctx, token, "financials.write");
     const quote = await ctx.db.get(id);
     if (!quote) throw new Error("That quote no longer exists");
@@ -225,6 +229,14 @@ export const setStatus = mutation({
     await requireAccess(ctx, token, "financials.read");
     if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
+    const saved = totalsFor(quote).totalCents;
+    if (status === "accepted" && (totalCents ?? saved) !== saved) {
+      // Not always somebody else's change: a price typed beside a new date on
+      // an expired quote is not saved before the status.
+      throw new ConvexError(
+        `Status not changed. The saved total is ${formatMoney(saved)}, not the one your page showed. Save any changes of your own, check the total, then press Update status again.`,
+      );
+    }
     if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {
       throw new ConvexError(
         "Status not changed. A milestone has an invoice. Void or archive its invoices before changing the status.",

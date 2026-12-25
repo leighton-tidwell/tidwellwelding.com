@@ -2796,3 +2796,13 @@ test("a quote saves what is typed before a status, but not a date that gets in i
     "setStatus",
   ]);
 });
+
+test("a quote's new total is saved before the status, and Accepted is only for that total", async () => {
+  render(quote({ status: "sent", lineItems: [LINE] }));
+  type(screen.getByLabelText(/^(Rate|Price)/), "15");
+  await pickStatus("accepted");
+  expect(h.sent).toMatchObject([
+    ["shopQuotes:update", { lineItems: [{ rateCents: 1500 }] }],
+    ["shopQuotes:setStatus", { status: "accepted", totalCents: 1500 }],
+  ]);
+});

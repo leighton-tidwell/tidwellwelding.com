@@ -130,8 +130,9 @@ The structure:
   hand (saving the date would set it to Sent); a new date with Expired picked; a
   new total on a paid invoice; a sent or accepted proposal that is not ready to
   be sent, going to Draft, Declined or Expired; and a void invoice with typing
-  kept out of sight. Void always saves first. Paid is refused when the total is
-  no longer the one on the page.
+  kept out of sight. Void always saves first. Paid on an invoice, and Accepted on
+  a quote or proposal, are refused when the saved total is not the one on the
+  page.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
