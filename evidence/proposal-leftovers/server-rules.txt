@@ -1,0 +1,37 @@
+A manager granted financials.write and jobs.read.all, but not financials.read
+
+quote: set status to sent
+  REFUSED: You do not have access to that.
+quote: change the notes
+  REFUSED: You do not have access to that.
+proposal: change the notes
+  REFUSED: You do not have access to that.
+invoice: take off a $1.00 discount to learn the price
+  REFUSED: You do not have access to that.
+invoice: set the amount paid
+  REFUSED: You do not have access to that.
+invoice: set status to sent
+  REFUSED: You do not have access to that.
+
+The same manager, now granted financials.read too
+
+quote: set status to sent
+  ok
+quote: change the notes
+  ok
+proposal: change the notes
+  ok
+invoice: take off a $1.00 discount to learn the price
+  ok
+invoice: set the amount paid
+  ok
+invoice: set status to sent
+  ok
+
+Default terms
+
+changes listed: 2
+after a save that changes nothing: 2
+after days to pay 14 to 7: 3
+the manager asks for the history
+  REFUSED: You do not have access to that.
