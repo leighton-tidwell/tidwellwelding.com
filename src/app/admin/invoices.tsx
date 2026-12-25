@@ -410,13 +410,14 @@ export function InvoiceEditor({
         hint: hasPayment(invoice)
           ? "It has a payment on it, so it can't be archived."
           : undefined,
-        set: (status, reason) =>
+        set: (status, reason, totalCents) =>
           setStatus({
             token,
             id,
             status: status as InvoiceStatus,
             reason,
             was: invoice.status,
+            totalCents,
           }),
       }}
       totalLabel="Balance due"

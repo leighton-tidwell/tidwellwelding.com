@@ -131,10 +131,11 @@ export type EditorExtra = {
   same: boolean;
   /** Boxes that hold something that can't be saved. */
   problems: { id: string; problem: string }[];
-  /** What a draft may still have, but not one that goes out. */
+  /** What a draft may still have, but not one that goes out. One without an `id`
+   * is no box's fault: the server says it. */
   sendProblem?: (
     totalCents: number,
-  ) => { id: string; problem: string | null } | null;
+  ) => { id?: string; problem: string | null } | null;
   /** That somebody else has changed it too, or null. */
   news: string | null;
   /** The keys of the steps that it says itself were refused, by their button. */
@@ -197,6 +198,8 @@ type StatusNews = {
   bySave?: boolean;
   /** Said in place of the usual words for a status somebody else changed. */
   clash?: boolean;
+  /** Only the status was saved, and not what was typed. */
+  onlyStatus?: boolean;
 };
 const NO_NEWS: StatusNews = { text: "", about: "" };
 
@@ -260,7 +263,12 @@ export default function DocumentEditor({
     hint?: string;
     /** Why a change to the form took the picked one off the list. */
     dropped?: string;
-    set: (value: DocumentStatus, reason?: string) => Promise<unknown>;
+    set: (
+      value: DocumentStatus,
+      reason: string | undefined,
+      /** What it comes to on this page. */
+      totalCents: number,
+    ) => Promise<unknown>;
     /** Statuses that `extras` can keep it out of, with a `sendProblem`. */
     needsReady?: readonly DocumentStatus[];
   };
@@ -481,7 +489,9 @@ export default function DocumentEditor({
       ? extras.flatMap((extra) => extra.sendProblem?.(totals.totalCents) ?? [])
       : [];
   const passes = (as: DocumentStatus, boxes: DateCheck[]) => {
-    const toSend = problemsAs(as);
+    const toSend = problemsAs(as).flatMap(({ id, problem }) =>
+      id === undefined ? [] : [{ id, problem }],
+    );
     const pass = dates.ready([...boxes, ...toSend]);
     setSendRefused(!pass && toSend.some(({ problem }) => problem !== null));
     return pass;
@@ -608,6 +618,7 @@ export default function DocumentEditor({
     setNews({
       text: `Status is now ${labelOf(nextStatus)}.`,
       about: nextStatus,
+      onlyStatus: !saved && !formBeforeStatus,
     });
   };
   // What is typed is saved before a new status, but not when that would get in
@@ -619,7 +630,9 @@ export default function DocumentEditor({
   const savedOnlyAfter =
     (status.value === "paid" &&
       totals.totalCents !== totalsFor(doc).totalCents) ||
-    problemsAs(status.value).some(({ problem }) => problem !== null);
+    // To go out, it has to be ready anyway.
+    (!status.needsReady?.includes(nextStatus) &&
+      problemsAs(status.value).some(({ problem }) => problem !== null));
   const formBeforeStatus =
     !saved &&
     !closed &&
@@ -630,6 +643,36 @@ export default function DocumentEditor({
     formBeforeStatus
       ? ready(nextStatus)
       : passes(nextStatus, [{ id: date.id, problem }]);
+  /** `next` is what to do when somebody else's change stops it. */
+  const saveFirst = (next: string) =>
+    saveForm().catch(
+      refusedAs(nextStatus === "void" ? "voided" : "updated", next),
+    );
+  const saveStatus = (
+    formFirst: false | (() => Promise<void>),
+    reason?: string,
+  ) =>
+    // All in one: another one picked while the form is saved is a new pick.
+    pick.sendEdits(async () => {
+      if (formFirst) await formFirst();
+      // A line that can't be used counts as 0 here, so not for a saved one.
+      const { totalCents } = sameLines(editorLines, storedLines)
+        ? totalsFor(doc)
+        : totals;
+      await status.set(nextStatus, reason, totalCents);
+    });
+  const notYet =
+    said && news.onlyStatus && !saved
+      ? "Your other changes are not saved yet."
+      : "";
+  // The note by the Save button only speaks of saving, and can be a screen away.
+  const overTheirs =
+    formBeforeStatus &&
+    !working &&
+    nextStatus !== status.value &&
+    (clashes.length > 0 || partNews)
+      ? `Someone else has changed this ${noun} too. Update status saves your changes in place of theirs. The note under the Save changes button says what they changed.`
+      : "";
   // A question about one change must not be answered for another.
   const stands = useRef({ status: status.value, archived });
   useEffect(() => {
@@ -648,7 +691,8 @@ export default function DocumentEditor({
         [
           voiding &&
             "It comes off the lists and totals. You can undo this by picking another status.",
-          formFirst && "Your other changes on this page will be saved first.",
+          !saved &&
+            `Your other changes on this page will ${formFirst ? "be saved first" : "not be saved yet"}.`,
         ]
           .filter(Boolean)
           .join(" ") || undefined,
@@ -662,17 +706,18 @@ export default function DocumentEditor({
         draft,
         fallback: "The status was not changed. Try again.",
         send: async (reason) => {
-          if (formFirst) {
-            await saveForm().catch(
-              refusedAs(
-                voiding ? "voided" : "updated",
-                `set the status to ${labelOf(nextStatus)} again`,
-              ),
-            );
-          }
-          // Not twice, when only what comes next is refused.
-          formFirst = false;
-          await pick.sendEdits(() => status.set(nextStatus, reason));
+          await saveStatus(
+            formFirst &&
+              (async () => {
+                // The note is behind this question.
+                await saveFirst(
+                  `Press Cancel, check the note under the Save changes button, then set the status to ${labelOf(nextStatus)} again.`,
+                );
+                // Not twice, when only what comes next is refused.
+                formFirst = false;
+              }),
+            reason,
+          );
         },
       },
       onYes: statusChanged,
@@ -918,21 +963,15 @@ export default function DocumentEditor({
                         return;
                       }
                       if (!readyForStatus()) return;
-                      if (
-                        formBeforeStatus &&
-                        !(await run(
-                          () =>
-                            saveForm().catch(
-                              refusedAs("updated", "press Update status again"),
-                            ),
-                          "The status was not changed. Try again.",
-                          "status",
-                        ))
-                      ) {
-                        return;
-                      }
                       const done = await run(
-                        () => pick.sendEdits(() => status.set(nextStatus)),
+                        () =>
+                          saveStatus(
+                            formBeforeStatus &&
+                              (() =>
+                                saveFirst(
+                                  "Check the note under the Save changes button, then press Update status again.",
+                                )),
+                          ),
                         "The status was not changed. Try again.",
                         "status",
                       );
@@ -949,7 +988,7 @@ export default function DocumentEditor({
                 ) : null}
                 <p
                   className={
-                    clashText
+                    clashText || overTheirs
                       ? "admin-clash"
                       : said
                         ? "admin-note"
@@ -957,7 +996,9 @@ export default function DocumentEditor({
                   }
                   role="status"
                 >
-                  {clashText || said}
+                  {[clashText || said, notYet, overTheirs]
+                    .filter(Boolean)
+                    .join(" ")}
                 </p>
               </div>
               <div className="admin-totals">
@@ -1119,13 +1160,14 @@ const NOT_SAVED_FIRST = /^Not updated\./;
 /** Why the save before a status was refused, for the person who asked for the
  * status and not for a save. */
 const refusedAs =
-  (what: "voided" | "updated", again: string) => (err: unknown) => {
+  (what: "voided" | "updated", next: string) =>
+  (err: unknown): never => {
     const why = failureText(err, "Your changes could not be saved. Try again.")
       .replace(/^Not saved\. /, "")
       // That note is not below this one, and lines are far from it.
       .replace(
         /(The note below says what they changed\. )?Check (it|them), then save again\.$/,
-        `Check the note under the Save changes button, then ${again}.`,
+        next,
       );
     throw new ConvexError(`Not ${what}. ${why}`);
   };

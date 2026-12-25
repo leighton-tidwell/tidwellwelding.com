@@ -148,14 +148,14 @@ const problemsIn = ({ splitBy, rows }: Form) =>
 const readsAs = (form: Form, schedule: Schedule) =>
   problemsIn(form).length === 0 && sameSchedule(toSchedule(form), schedule);
 
-/** The box that keeps the proposal from going out. What is wrong with no one box
- * is left for the server to say. */
+/** What keeps the proposal from going out, and the box to fix. What is wrong
+ * with no one box is left for the server to say. */
 const sendProblem = (form: Form, totalCents: number) => {
   const fault = scheduleFault(toSchedule(form), totalCents);
-  if (!fault?.at) return null;
-  const { milestone, box } = fault.at;
-  const row = form.rows[milestone];
-  return row ? { id: boxId(row, box), problem: fault.problem } : null;
+  if (!fault) return null;
+  const { problem, at } = fault;
+  const row = at && form.rows[at.milestone];
+  return row ? { id: boxId(row, at.box), problem } : { problem };
 };
 
 const CLASH =

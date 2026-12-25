@@ -526,10 +526,10 @@ test("an expired proposal with a new date does not save its form before a status
 
 test("a sent proposal saves its form before going back to Draft, unless it can't be saved as Sent", async () => {
   render(<Questions />);
-  const back = async (name: string) => {
+  const back = async (change: () => void) => {
     h.sent = [];
     const { unmount } = open(HALVES, { status: "sent" });
-    type(row(1).getByLabelText("Name"), name);
+    change();
     type(screen.getByLabelText("Status"), "draft");
     press("Update status");
     const why = within(await screen.findByRole("dialog"));
@@ -539,11 +539,23 @@ test("a sent proposal saves its form before going back to Draft, unless it can't
     unmount();
     return h.sent.map(([sent]) => sent);
   };
-  expect(await back("Start")).toEqual([
+  const rename = (to: string) => () => type(row(1).getByLabelText("Name"), to);
+  expect(await back(rename("Start"))).toEqual([
     "shopQuotes:update",
     "shopQuotes:setStatus",
   ]);
-  expect(await back("")).toEqual(["shopQuotes:setStatus"]);
+  expect(await back(rename(""))).toEqual(["shopQuotes:setStatus"]);
+  // No price, which is no one box's fault.
+  const free = () => type(screen.getByLabelText(/^(Rate|Price)/), "0");
+  expect(await back(free)).toEqual(["shopQuotes:setStatus"]);
+  // To go out it has to be saved, and the server says why it can't be.
+  open(HALVES, { status: "sent" });
+  free();
+  h.sent = [];
+  type(screen.getByLabelText("Status"), "accepted");
+  press("Update status");
+  await waitFor(() => expect(h.sent.length).toBeGreaterThan(0));
+  expect(h.sent[0]?.[0]).toBe("shopQuotes:update");
 });
 
 test("the status says how to mark it Expired by hand, or once billed, what to void", () => {

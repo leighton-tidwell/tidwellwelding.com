@@ -125,10 +125,12 @@ The structure:
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. "Update status"
   on a quote, proposal or invoice saves what is typed first, and a box that can't
-  be saved stops both. It changes only the status, and what is typed stays
-  unsaved, when saving first would get in the way: a new date on an expired quote
-  (it sets it to Sent), a date typed before picking Expired, a new total on a paid
-  invoice, or a sent or accepted proposal that is not ready to be sent. Void always saves first.
+  be saved stops both. It changes only the status, and says that the rest is not
+  saved yet, when saving first would get in the way: a new date on an expired
+  quote (it sets it to Sent), a date typed before picking Expired, a new total on
+  a paid invoice, or a sent or accepted proposal that is not ready to be sent and
+  is going to another status. Void always saves first. Paid is refused when the
+  total is no longer the one on the page.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
@@ -300,7 +302,9 @@ The structure:
   it in a form that Enter saves. The one about a status is under Update status,
   and why a save failed is beside the button that was pressed. A new
   status saves what is typed first, as its own save, and says why that failed
-  under Update status, or in the question if it asks why. Download PDF saves first too, and says why under its own button. The
+  under Update status, or in the question if it asks why. If somebody else changed
+  the same boxes or lines, Update status says so before it is pressed, as it saves
+  over them. Download PDF saves first too, and says why under its own button. The
   page scrolls to the reason, and back to it when a later note moves it (a note
   about a box or a line, or for Update status the note about the status),
   unless the person had scrolled away from it, or is by then in another box, or

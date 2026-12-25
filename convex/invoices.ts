@@ -6,6 +6,7 @@ import {
   type QueryCtx,
   query,
 } from "./_generated/server";
+import { formatMoney } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
 import {
   assertActiveCustomer,
@@ -485,6 +486,9 @@ export const setStatus = mutation({
     status: invoiceStatusValidator,
     /** What the page showed as saved. Tabs from before this don't send it. */
     was: v.optional(invoiceStatusValidator),
+    /** The total the page showed. Paid means all of it, so it is not taken for
+     * another one. Tabs from before this don't send it. */
+    totalCents: v.optional(v.number()),
     /** Needed when statusNeedsReason says so. Tabs from before it was asked
      * for don't send it, and are refused. */
     reason: v.optional(v.string()),
@@ -499,6 +503,15 @@ export const setStatus = mutation({
     assertNotArchived(existing, "invoice");
     if (existing.status === args.status) return refuseUnusedReason(args.reason);
     assertStatusSeen(existing.status, args.was);
+    const { totalCents } = totalsFor(existing);
+    if (
+      args.status === "paid" &&
+      (args.totalCents ?? totalCents) !== totalCents
+    ) {
+      throw new ConvexError(
+        `Status not changed. Someone else has just changed the total to ${formatMoney(totalCents)}. Check it, then press Update status again.`,
+      );
+    }
     if (existing.status === "void" && args.status !== "void") {
       await assertNotBilledTwice(ctx, existing, existing._id);
       await assertMilestoneStillFits(ctx, existing);

@@ -325,7 +325,20 @@ describe("invoices", () => {
     expect(await money()).toMatchObject({
       totals: { totalCents: 10000, paymentsCents: 0, balanceCents: 10000 },
     });
-    await t.mutation(api.invoices.setStatus, { token, id, status: "paid" });
+    // Somebody else changed the total after this page was drawn.
+    const pay = (totalCents: number) =>
+      t.mutation(api.invoices.setStatus, {
+        token,
+        id,
+        status: "paid",
+        was: "sent",
+        totalCents,
+      });
+    await expect(pay(5000)).rejects.toThrow(
+      "Status not changed. Someone else has just changed the total to $100.00.",
+    );
+    expect((await money()).status).toBe("sent");
+    await pay(10000);
     expect(await money()).toMatchObject({
       totals: { totalCents: 10000, paymentsCents: 10000, balanceCents: 0 },
     });
