@@ -259,6 +259,12 @@ describe("QuoteFlow", () => {
     await user.type(screen.getByLabelText(/^Phone/), "(817) 555-010");
     await user.click(screen.getByRole("button", { name: "Run the estimate" }));
     expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
+
+    // Another country's number is not ten digits because its extension is cut.
+    await user.clear(screen.getByLabelText(/^Phone/));
+    await user.type(screen.getByLabelText(/^Phone/), "+45 5 555-0100 ext 12");
+    await user.click(screen.getByRole("button", { name: "Run the estimate" }));
+    expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
   });
 
   test.each([
@@ -288,7 +294,14 @@ describe("QuoteFlow", () => {
     );
   });
 
-  test.each(["555-0100 ext 123", "555-010 ext 1234", "+1 817 555 010"])(
+  test.each([
+    "555-0100 ext 123",
+    "555-010 ext 1234",
+    "555-0100 x-123",
+    "555-0100 x1 23",
+    "555-010 x1234",
+    "+1 817 555 010",
+  ])(
     "step 2 refuses the phone %s, which has no 10-digit number",
     async (phone) => {
       const user = userEvent.setup();

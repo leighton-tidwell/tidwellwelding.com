@@ -34,15 +34,19 @@ export const MAX_PHOTO_NAMES = 20;
 /** Length of any one of those names. */
 export const MAX_PHOTO_NAME_CHARS = 300;
 
-/** Too few digits before "ext" to be a number: "555-010 ext 1234". */
-const SHORT_BEFORE_EXT = /^\D*(?:\d\D*){1,9}ext/i;
+/** An extension after too few digits to be a number: "555-0100 x-123" or
+ * "555-010 ext 1234". A bare "x" after 3 or 6 digits may be a separator, as in
+ * "817x555x0142". */
+const SHORT_BEFORE_EXT =
+  /^\D*(?:(?:\d\D*){1,9}(?:ext|\s[x#][\s.:=(-]*\d)|(?:\d\D*){7,9}[x#,;])/i;
 
 /** Whether a quote's phone is a US number with its area code. A leading 1 and
  * an extension are allowed but never count toward the ten digits. */
 export function isQuotePhone(phone: string): boolean {
-  // An area code never starts with 0 or 1, so "+1 817 555 010" is one digit
-  // short. phoneDigits keeps the "+" of "+817 555 0100".
-  return (
-    /^\+?[2-9]\d{9}$/.test(phoneDigits(phone)) && !SHORT_BEFORE_EXT.test(phone)
-  );
+  const dialed = phoneDigits(phone);
+  // Another country's number keeps its "+". Every digit of it counts, so only
+  // a US number typed as "+817 555 0100" is ten long.
+  const digits = dialed.startsWith("+") ? phone.replace(/\D/g, "") : dialed;
+  // An area code never starts with 0 or 1, so "+1 817 555 010" is one short.
+  return /^[2-9]\d{9}$/.test(digits) && !SHORT_BEFORE_EXT.test(phone);
 }
