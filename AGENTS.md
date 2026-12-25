@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # tidwellwelding.com
 
-Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` deploys production.
+Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` starts the production deploy, which waits for the owner's approval in GitHub Actions when the `production` environment requires it. The change isn't live until that run is green.
 
 ## Commands
 

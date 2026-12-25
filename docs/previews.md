@@ -9,7 +9,7 @@ Previews are opt-in, and nothing builds one automatically.
 - **First build:** add the `deploy-environment` label to the PR.
 - **Rebuild:** Actions → **PR preview** → **Run workflow**, and enter the PR number. Or run `gh workflow run pr-preview.yml -f pr=N`. Starting a preview this way also adds the label.
 - **Pushes do not rebuild it.** The PR comment names the commit the preview shows. Rebuild when you want the latest.
-- **Teardown:** closing or merging the PR, or removing the label, deletes the Worker.
+- **Teardown:** closing or merging the PR, or removing the label, deletes the Worker. If the teardown run fails, the Worker may still be up and the PR comment is not updated. Re-run the job, or delete the Worker in the preview Cloudflare account.
 
 Only branches in this repo get previews. The build holds deploy secrets, so it refuses a PR from a fork.
 

@@ -18,8 +18,12 @@ on:
 #   verify  a newer push to main cancels an older run's tests;
 #   deploy  never cancelled once it starts, because stopping between the
 #           Convex and Worker steps would leave the backend and the site on
-#           different commits. A deploy that is still waiting is replaced by a
-#           newer one, so pushes deploy in order and the newest one wins.
+#           different commits. A deploy queued behind a running one is
+#           replaced by a newer one.
+# When the `production` environment requires approval, each deploy also waits
+# for the owner. GitHub doesn't document how that wait affects the queue, so
+# approve only the newest run and reject older ones, or the site may go back to
+# an older version.
 jobs:
   verify:
     runs-on: ubuntu-latest
