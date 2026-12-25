@@ -157,12 +157,52 @@ describe("the shop's proposal defaults", () => {
     });
   });
 
+  test("list their changes, newest first, and none for a save that changed nothing", async () => {
+    const { t, token, defaults, setDefaults } = await shop();
+    const history = () =>
+      t.query(api.settings.proposalDefaultsHistory, { token });
+    expect(await history()).toEqual({ changes: [], more: false });
+    await setDefaults({ terms: { suspend: LATE } });
+    await setDefaults({ daysToPay: 10 });
+    const { terms, daysToPay } = await defaults();
+    await setDefaults({ terms: { suspend: terms.suspend }, daysToPay });
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query("auditLog")
+        .withIndex("by_action", (q) =>
+          q.eq("action", "settings.proposalDefaults"),
+        )
+        .collect(),
+    );
+    expect(rows).toHaveLength(2);
+    // As such a save was written down before.
+    await t.run((ctx) =>
+      ctx.db.insert("auditLog", {
+        action: "settings.proposalDefaults",
+        before: { terms, daysToPay },
+        after: { terms, daysToPay },
+        at: Date.now(),
+      }),
+    );
+    const by = expect.any(String);
+    expect(await history()).toMatchObject({
+      changes: [
+        { terms: false, daysToPay: { from: 7, to: 10 }, by },
+        { terms: true, daysToPay: null, by },
+      ],
+      more: false,
+    });
+  });
+
   test("are only for those who may change shop settings", async () => {
     const { t, defaults } = await shop();
     for (const role of ["employee", "manager", "hr"] as const) {
       const { token } = await person(t, role);
       await expect(
         t.query(api.settings.getProposalDefaults, { token }),
+      ).rejects.toThrow("You do not have access");
+      await expect(
+        t.query(api.settings.proposalDefaultsHistory, { token }),
       ).rejects.toThrow("You do not have access");
       await expect(
         t.mutation(api.settings.setProposalDefaults, { token, daysToPay: 1 }),

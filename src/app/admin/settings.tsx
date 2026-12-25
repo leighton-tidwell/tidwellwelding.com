@@ -7,7 +7,9 @@ import { Button, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { MILESTONE_MAX } from "../../../convex/proposalMath";
 import { SaveNews } from "./clashes";
+import { FromTo } from "./contact-history";
 import { useDateGate } from "./date-field";
+import { formatClock, formatDay } from "./figures";
 import { LoadingState, PageHeader } from "./shell";
 import {
   formProblem,
@@ -25,15 +27,60 @@ import { useClearedOnceSaved, useWork } from "./use-work";
 /** What the shop sets once for all of its paperwork. */
 export default function ShopSettings({ token }: { token: string }) {
   const defaults = useQuery(api.settings.getProposalDefaults, { token });
+  const history = useQuery(api.settings.proposalDefaultsHistory, { token });
   return (
     <>
       <PageHeader title="Settings" />
       {defaults === undefined ? (
         <LoadingState rows={5} />
       ) : (
-        <ProposalDefaults token={token} defaults={defaults} />
+        <>
+          <ProposalDefaults token={token} defaults={defaults} />
+          {history && history.changes.length > 0 ? (
+            <DefaultsHistory {...history} />
+          ) : null}
+        </>
       )}
     </>
+  );
+}
+
+/** Who changed what new proposals start with, newest first. */
+function DefaultsHistory({
+  changes,
+  more,
+}: FunctionReturnType<typeof api.settings.proposalDefaultsHistory>) {
+  return (
+    <section className="admin-card" aria-labelledby="defaults-history">
+      <h2 className="admin-card__title" id="defaults-history">
+        History
+      </h2>
+      <ol className="adm-history">
+        {changes.map(({ _id, at, by, terms, daysToPay }) => (
+          <li key={_id} className="adm-history__item">
+            {terms ? (
+              <span className="adm-history__change">Default terms changed</span>
+            ) : null}
+            {daysToPay ? (
+              <span className="adm-history__change">
+                Days to pay <FromTo {...daysToPay} />
+              </span>
+            ) : null}
+            <span className="adm-history__meta">
+              <span className="adm-nowrap">
+                {formatDay(at)}, {formatClock(at)} ·
+              </span>{" "}
+              {by ?? "Unknown person"}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {more ? (
+        <p className="admin-note adm-history__more">
+          Only the newest changes are shown.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
