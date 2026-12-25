@@ -747,6 +747,8 @@ test("a draft locks the price and is a note under the money, not part of it", ()
 test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
   const { rerender } = open(HALVES, accepted());
   type(screen.getByLabelText("Rate"), "2000");
+  // Not a number, and still in the lines when they lock.
+  type(screen.getByLabelText("Qty"), "2 ft");
   type(row(1).getByLabelText("Name"), "Mine");
   type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
   h.quote = proposal(HALVES, accepted({ b: { status: "draft" } }));

@@ -212,8 +212,16 @@ test.each([
   "a saved line that breaks a later rule counts on a %s nobody can change (%o), as in its PDF",
   (kind, over) => {
     const [line] = DOC.lineItems;
+    // Its prices are locked, which is not the same as nobody can change it.
+    const invoice = { _id: "i1", number: "TSWS-010927", status: "draft" };
+    const billing = {
+      ...ACCEPTED.billing,
+      milestones: [{ id: "a", cents: 100_000, invoice }],
+      drafts: { count: 1, cents: 100_000 },
+    };
+    const billed = { ...ACCEPTED, billing };
     const doc = {
-      ...(kind === "proposal" ? PROPOSAL : DOC),
+      ...(kind === "proposal" ? billed : DOC),
       lineItems: [{ ...line, qty: 2_000_000, rateCents: 1 }],
       totals: { totalCents: 2_000_000 },
     };
@@ -224,6 +232,9 @@ test.each([
 
     rerender(page(kind, { ...doc, ...over }));
     expect(screen.queryByText(/not in the total/)).toBeNull();
+    expect(
+      screen.getByRole("group", { name: "Line item 1" }),
+    ).toHaveTextContent("$20,000.00");
     // The line, the subtotal and what it comes to.
     expect(shown()).toBeGreaterThanOrEqual(3);
   },

@@ -343,10 +343,10 @@ The structure:
   price that can't be used is not in the total; the page says which by the
   numbers over the lines, and reads it out when the person leaves them. While
   the document can't be changed, the line counts as it is saved, so the page
-  shows the total its PDF has. A box put back to what is stored is no longer an
-  edit, and neither is one that only reads differently, such as 10 for 10.00. A
-  job or contact form stays open after a save if something was typed while it
-  ran.
+  shows the saved total, the same one its PDF has when one can be made. A box
+  put back to what is stored is no longer an edit, and neither is one that only
+  reads differently, such as 10 for 10.00. A job or contact form stays open
+  after a save if something was typed while it ran.
 - **Removing a line** from a quote, invoice or packing slip shows Undo remove
   (`removed-lines.tsx`), which puts the lines back one at a time, the last one
   first, until the page is left. A line that is back already, such as when the

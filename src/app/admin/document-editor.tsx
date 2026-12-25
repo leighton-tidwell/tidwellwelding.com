@@ -926,6 +926,7 @@ export default function DocumentEditor({
                     lines={editorLines}
                     stored={storedLines}
                     edited={edits.lines}
+                    asSaved={closed}
                     laborRate={laborRate ?? null}
                     onChange={(change) => {
                       setTyped((now) => ({
