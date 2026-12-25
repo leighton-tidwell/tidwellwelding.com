@@ -1,18 +1,30 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { FunctionReturnType } from "convex/server";
+import { type FunctionReturnType, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import Overview from "./overview";
 
-type Figures = FunctionReturnType<typeof api.overview.get>;
+type Figures = {
+  money: FunctionReturnType<typeof api.overview.money>;
+  hours: FunctionReturnType<typeof api.overview.hours>;
+};
+/** What each query answers: undefined while it loads, an Error to throw. */
+type Answers = { [K in keyof Figures]?: Figures[K] | Error };
 
-const h = vi.hoisted(() => ({ data: undefined as unknown, day: "" }));
+const h = vi.hoisted(() => ({ data: {} as Answers, day: "" }));
 vi.mock("convex/react", () => ({
-  useQuery: (_: unknown, { day }: { day: string }) => {
-    h.day = day;
-    return h.data;
+  useQuery: (
+    query: typeof api.overview.money | typeof api.overview.hours,
+    { day }: { day?: string },
+  ) => {
+    if (day) h.day = day;
+    const part =
+      getFunctionName(query) === "overview:money" ? "money" : "hours";
+    const answer = h.data[part];
+    if (answer instanceof Error) throw answer;
+    return answer;
   },
 }));
 // Noon in the shop.
@@ -71,7 +83,7 @@ const HOURS: NonNullable<Figures["hours"]> = {
   ],
 };
 
-function open(figures: Partial<Figures>, readsJobs = true) {
+function open(figures: Answers, readsJobs = true) {
   h.data = { money: null, hours: null, ...figures };
   const onOpen = vi.fn();
   render(<Overview token="t" readsJobs={readsJobs} onOpen={onOpen} />);
@@ -109,7 +121,9 @@ test("each part names itself and its figure, and opens its own list", async () =
   });
 
   const quotes = card("Quotes and proposals");
-  expect(quotes.getByText("2 of 3 closed were accepted.")).toBeVisible();
+  expect(
+    quotes.getByText(/^accepted this year\.\s*2 of 3 closed were accepted\.$/),
+  ).toBeVisible();
   await user.click(
     quotes.getByRole("link", { name: "Waiting on them 1 $18,000" }),
   );
@@ -166,7 +180,9 @@ test("a kind that was not sent this year says so under its own heading", () => {
   const quotes = card("Quotes and proposals");
   expect(quotes.getByText("No proposals sent this year.")).toBeVisible();
   expect(quotes.getByRole("link", { name: "Proposals" })).toBeVisible();
-  expect(quotes.getByText("2 of 2 closed were accepted.")).toBeVisible();
+  expect(
+    quotes.getByText(/^accepted this year\.\s*2 of 2 closed were accepted\.$/),
+  ).toBeVisible();
 });
 
 test("someone sees only the cards the server sent them", () => {
@@ -175,6 +191,41 @@ test("someone sees only the cards the server sent them", () => {
   // Jobs they may not open are not links.
   expect(card("Hours by job").queryAllByRole("link")).toEqual([]);
   expect(card("Hours by job").getByText("10h 30m")).toBeVisible();
+});
+
+test.each([
+  ["money", "Hours by job", { hours: HOURS }],
+  ["hours", "What is owed", { money: MONEY }],
+] as const)(
+  "the %s loading or failing leaves the other on screen",
+  async (part, other, rest) => {
+    open({ ...rest, [part]: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.getByRole("region", { name: other })).toBeVisible();
+    cleanup();
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    open({ ...rest, [part]: new Error("too much to read") });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `The ${part} didn't load`,
+    );
+    expect(screen.getByRole("region", { name: other })).toBeVisible();
+    logged.mockRestore();
+
+    h.data = { money: MONEY, hours: HOURS };
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("region")).toHaveLength(4);
+  },
+);
+
+test("only one tip shows, whichever query its bar came from", async () => {
+  open({ money: MONEY, hours: HOURS });
+  await userEvent.hover(screen.getByRole("link", { name: /^Dock rail/ }));
+  expect(screen.getByText("TSWS-J-121526: 10h 30m")).toBeVisible();
+  await userEvent.hover(screen.getByRole("link", { name: /^Not due yet/ }));
+  expect(screen.getByText("Not due yet: $500.50 on 1 invoice")).toBeVisible();
+  expect(screen.queryByText("TSWS-J-121526: 10h 30m")).toBeNull();
 });
 
 test("a page left open past the shop's midnight asks about the new day", () => {

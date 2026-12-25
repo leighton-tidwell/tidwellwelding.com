@@ -77,9 +77,12 @@ The structure:
 - **Overview** (`overview.tsx`, `charts.tsx`). What was billed in each of the last
   six months, what is owed and how late, what became of this year's quotes and
   proposals, and
-  the hours on jobs in progress. One query, `overview.get`, sends all of it. The money cards
-  need `financials.read` and the hours `time.read.all`, both checked on the
-  server; someone with neither has no Overview. The sums are in
+  the hours on jobs in progress. The money cards need `financials.read` and the
+  hours `time.read.all`, both checked on the server; someone with neither has no
+  Overview. Each has its own query (`overview.money`, `overview.hours`) and its
+  own `ScreenBoundary`, so one that is slow or fails leaves the other on screen.
+  The money goes by the browser's day, which the server takes up to two days
+  either side of its own. The sums are in
   `convex/lib/overview.ts`. Each bar opens the list of the records it adds up
   (`overview-links.ts`), and `overview-links.test.ts` puts the same rows through
   the sums and the list's own filters, so a chart can't say something else than
@@ -418,7 +421,8 @@ screen readers and for the e2e suite. The current section has
      (`list-filters.ts`).
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
-     throws is caught by the shell and shows `ErrorState` with a retry.
+     throws is caught by the shell and shows `ErrorState` with a retry. Put
+     `ScreenBoundary` around a part that should fail by itself.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 

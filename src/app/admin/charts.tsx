@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -217,8 +218,9 @@ export function BarColumns({
 /** Shows the `data-tip` of whatever is pointed at or has the keyboard focus.
  * It only repeats, to the cent, what is on the page or one click away, so a
  * finger gets none and a screen reader is not told twice. Goes in the component
- * that reads the figures, so that it draws again when they change. */
-export function ChartTips() {
+ * that reads the figures, so that it draws again when they change. Where a page
+ * has two of those, each keeps to the charts `within` its own. */
+export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
   const [over, setOver] = useState<{ text: string; mark: Element } | null>(
     null,
   );
@@ -230,7 +232,8 @@ export function ChartTips() {
     const hide = () => setOver(null);
     const show = (target: EventTarget | null) => {
       const link =
-        target instanceof Element
+        target instanceof Element &&
+        (!within || within.current?.contains(target))
           ? target.closest<HTMLElement>("[data-tip]")
           : null;
       setOver((was) =>
@@ -262,7 +265,7 @@ export function ChartTips() {
       on,
     );
     return () => stop.abort();
-  }, []);
+  }, [within]);
 
   // After every draw, as new figures can change, move or remove the bar.
   useLayoutEffect(() => {

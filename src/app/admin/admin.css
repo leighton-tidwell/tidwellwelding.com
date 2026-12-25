@@ -3940,6 +3940,13 @@
   gap: var(--adm-space-3);
 }
 
+/* The cards one query fills, laid out with the others. */
+.adm-charts__part {
+  display: contents;
+}
+
+.adm-charts > .adm-loading,
+.adm-charts > .adm-error,
 .adm-chart--wide {
   grid-column: 1 / -1;
 }
@@ -3986,12 +3993,6 @@
   font-variant-numeric: tabular-nums;
   line-height: var(--adm-leading-tight);
   letter-spacing: -0.03em;
-}
-
-.adm-chart__unit {
-  font-size: var(--adm-text-body);
-  font-weight: var(--adm-weight);
-  letter-spacing: 0;
 }
 
 .adm-chart__foot {

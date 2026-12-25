@@ -2,6 +2,7 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { useRef } from "react";
 import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import { dayOf } from "../../../convex/lib/dates";
@@ -19,11 +20,17 @@ import {
 import { hoursAndMinutes, wholeDollars } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { answeredWith, billedIn, jobsUnderWay, owedAt } from "./overview-links";
-import { countOf, LoadingState, Money, PageHeader } from "./shell";
+import {
+  countOf,
+  LoadingState,
+  Money,
+  PageHeader,
+  ScreenBoundary,
+} from "./shell";
 import { useMinuteTick } from "./use-minute-tick";
 
-type Figures = FunctionReturnType<typeof api.overview.get>;
-type MoneyFigures = NonNullable<Figures["money"]>;
+type MoneyFigures = NonNullable<FunctionReturnType<typeof api.overview.money>>;
+type HoursFigures = NonNullable<FunctionReturnType<typeof api.overview.hours>>;
 type Open = (to: View) => void;
 
 /** A shop day, "YYYY-MM-DD", in words. Noon UTC is that day everywhere it is
@@ -47,18 +54,6 @@ export default function Overview({
   onOpen: Open;
 }) {
   const today = dayOf(useMinuteTick());
-  const figures = useQuery(api.overview.get, { token, day: today });
-  if (figures === undefined) {
-    return (
-      <>
-        <PageHeader title="Overview" />
-        <LoadingState />
-      </>
-    );
-  }
-  const { money, hours } = figures;
-  // One sentence beside a chart would leave most of its card blank.
-  const apart = money?.everBilled === true && money.owed.cents === 0;
   return (
     <>
       <PageHeader
@@ -71,36 +66,70 @@ export default function Overview({
         })}
       />
       <div className="adm-charts">
-        {money && (
-          <>
-            <Billed money={money} wide={apart} onOpen={onOpen} />
-            <Owed owed={money.owed} wide={apart} onOpen={onOpen} />
-            <Answers
-              year={today.slice(0, 4)}
-              groups={[
-                {
-                  title: "Quotes",
-                  noun: "quote",
-                  figures: money.quotes,
-                  list: "quotes",
-                },
-                {
-                  title: "Proposals",
-                  noun: "proposal",
-                  figures: money.proposals,
-                  list: "proposals",
-                },
-              ]}
-              onOpen={onOpen}
-            />
-          </>
-        )}
-        {hours && (
-          <Hours hours={hours} onOpen={readsJobs ? onOpen : undefined} />
-        )}
+        {/* A new day asks again by itself, also after a failure. */}
+        <ScreenBoundary key={today} what="The money">
+          <MoneyCards token={token} today={today} onOpen={onOpen} />
+        </ScreenBoundary>
+        <ScreenBoundary what="The hours">
+          <HoursCard token={token} onOpen={readsJobs ? onOpen : undefined} />
+        </ScreenBoundary>
       </div>
-      <ChartTips />
     </>
+  );
+}
+
+function MoneyCards({
+  token,
+  today,
+  onOpen,
+}: {
+  token: string;
+  today: string;
+  onOpen: Open;
+}) {
+  const cards = useRef<HTMLDivElement>(null);
+  const money = useQuery(api.overview.money, { token, day: today });
+  if (money === undefined) return <LoadingState />;
+  if (money === null) return null;
+  // One sentence beside a chart would leave most of its card blank.
+  const apart = money.everBilled && money.owed.cents === 0;
+  return (
+    <div className="adm-charts__part" ref={cards}>
+      <Billed money={money} wide={apart} onOpen={onOpen} />
+      <Owed owed={money.owed} wide={apart} onOpen={onOpen} />
+      <Answers
+        year={today.slice(0, 4)}
+        groups={[
+          {
+            title: "Quotes",
+            noun: "quote",
+            figures: money.quotes,
+            list: "quotes",
+          },
+          {
+            title: "Proposals",
+            noun: "proposal",
+            figures: money.proposals,
+            list: "proposals",
+          },
+        ]}
+        onOpen={onOpen}
+      />
+      <ChartTips within={cards} />
+    </div>
+  );
+}
+
+function HoursCard({ token, onOpen }: { token: string; onOpen?: Open }) {
+  const card = useRef<HTMLDivElement>(null);
+  const hours = useQuery(api.overview.hours, { token });
+  if (hours === undefined) return <LoadingState />;
+  if (hours === null) return null;
+  return (
+    <div className="adm-charts__part" ref={card}>
+      <Hours hours={hours} onOpen={onOpen} />
+      <ChartTips within={card} />
+    </div>
   );
 }
 
@@ -260,14 +289,9 @@ function Answers({
   );
   return (
     <ChartCard title={title} wide foot={`Dated in ${year}. Bars show dollars.`}>
-      <Headline
-        figure={
-          <>
-            <Money cents={sum("accepted", "cents")} />{" "}
-            <span className="adm-chart__unit">accepted this year</span>
-          </>
-        }
-      >
+      <Headline figure={<Money cents={sum("accepted", "cents")} />}>
+        accepted this year.
+        <br />
         {closed > 0
           ? `${won} of ${closed} closed ${won === 1 ? "was" : "were"} accepted.`
           : "None has an answer yet."}
@@ -322,7 +346,7 @@ function Hours({
   hours: { jobCount, totalMinutes, most },
   onOpen,
 }: {
-  hours: NonNullable<Figures["hours"]>;
+  hours: HoursFigures;
   onOpen?: Open;
 }) {
   const title = "Hours by job";

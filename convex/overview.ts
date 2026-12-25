@@ -4,7 +4,7 @@ import { type QueryCtx, query } from "./_generated/server";
 import { requireWidest } from "./lib/access";
 import { isArchived, isLive } from "./lib/archive";
 import { customerName } from "./lib/customers";
-import { dayToInstant } from "./lib/dates";
+import { addDays, dayOf, dayToInstant } from "./lib/dates";
 import { totalsFor } from "./lib/financials";
 import {
   billedByMonth,
@@ -14,9 +14,18 @@ import {
 } from "./lib/overview";
 import { entryMinutes, shopDayStart } from "./lib/timesheet";
 
-/** Everything the Overview shows, in one read. A part the caller may not see
- * comes back null, so the page can leave it out. */
-export const get = query({
+/** Who may open the Overview: anyone who may see a part of it. Each part comes
+ * back null to someone who may see only the other, so the page can leave it
+ * out. They are read apart, so one with too much to add up can't take the
+ * other down. */
+const requireOverview = (ctx: QueryCtx, token: string) =>
+  requireWidest(ctx, token, ["financials.read", "time.read.all"]);
+
+/** How far a caller's day may be from the server's: a wrong time zone, or a
+ * page left open overnight. An older one would only read more records. */
+const DAYS_APART = 2;
+
+export const money = query({
   args: {
     token: v.string(),
     // The shop's day, "YYYY-MM-DD", by the caller's clock, as the lists behind
@@ -25,24 +34,33 @@ export const get = query({
     day: v.string(),
   },
   handler: async (ctx, { token, day }) => {
-    const access = await requireWidest(ctx, token, [
-      "financials.read",
-      "time.read.all",
-    ]);
+    const access = await requireOverview(ctx, token);
     const noon = dayToInstant(day);
-    if (noon === null) throw new ConvexError("That is not a date.");
-    return {
-      money: access.permissions.has("financials.read")
-        ? await money(ctx, noon)
-        : null,
-      hours: access.permissions.has("time.read.all")
-        ? await hoursByJob(
-            ctx,
-            Date.now(),
-            access.permissions.has("jobs.read.all"),
-          )
-        : null,
-    };
+    const today = dayOf(Date.now());
+    if (
+      noon === null ||
+      dayOf(noon) < addDays(today, -DAYS_APART) ||
+      dayOf(noon) > addDays(today, DAYS_APART)
+    ) {
+      throw new ConvexError("That is not a date.");
+    }
+    return access.permissions.has("financials.read")
+      ? await moneyFigures(ctx, noon)
+      : null;
+  },
+});
+
+export const hours = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const access = await requireOverview(ctx, token);
+    return access.permissions.has("time.read.all")
+      ? await hoursByJob(
+          ctx,
+          Date.now(),
+          access.permissions.has("jobs.read.all"),
+        )
+      : null;
   },
 });
 
@@ -53,7 +71,7 @@ const priced = <T extends Doc<"invoices"> | Doc<"shopQuotes">>(records: T[]) =>
 
 /** Reads this year and the last six months by date, and everything still owed
  * however old it is. */
-async function money(ctx: QueryCtx, now: number) {
+async function moneyFigures(ctx: QueryCtx, now: number) {
   const from = shopDayStart(dayToInstant(chartsFrom(now)) as number);
   const invoices = priced(
     await ctx.db

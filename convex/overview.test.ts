@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import type { Role } from "./lib/permissions";
+import type { Permission, Role } from "./lib/permissions";
 import schema from "./schema";
 import { archiveAll } from "./testing.setup";
 
@@ -148,8 +148,13 @@ async function job(
   return jobId;
 }
 
-const overview = (token = owner, day = "2026-12-15") =>
-  t.query(api.overview.get, { token, day });
+const money = (token = owner, day = "2026-12-15") =>
+  t.query(api.overview.money, { token, day });
+const hours = (token = owner) => t.query(api.overview.hours, { token });
+const overview = async (token = owner) => ({
+  money: await money(token),
+  hours: await hours(token),
+});
 
 describe("the money", () => {
   test("counts what was sent and stands: no drafts, void or archived ones", async () => {
@@ -171,10 +176,21 @@ describe("the money", () => {
   test("goes by the day it is asked about, so a page open past midnight moves on", async () => {
     await invoice(700, { status: "sent", dueAt: NOW });
     expect((await overview()).money?.owed.lateCents).toBe(0);
-    expect((await overview(owner, "2026-12-16")).money?.owed.lateCents).toBe(
-      700,
-    );
-    await expect(overview(owner, "2026-02-30")).rejects.toThrow("not a date");
+    expect((await money(owner, "2026-12-16"))?.owed.lateCents).toBe(700);
+  });
+
+  test("takes a day by a clock ahead or a page left open, and no other", async () => {
+    for (const day of ["2026-12-13", "2026-12-17"]) {
+      expect(await money(owner, day)).not.toBeNull();
+    }
+    for (const day of [
+      "2026-12-12",
+      "2026-12-18",
+      "2000-01-01",
+      "2026-02-30",
+    ]) {
+      await expect(money(owner, day)).rejects.toThrow("That is not a date.");
+    }
   });
 
   test("an old invoice nobody paid is still owed, though no month shows it", async () => {
@@ -372,6 +388,35 @@ describe("who sees what", () => {
     await job("Rail", 2);
   });
 
+  const override = (
+    role: Role,
+    permission: Permission,
+    effect: "grant" | "deny",
+  ) =>
+    t.run(async (ctx) => {
+      const user = await ctx.db
+        .query("adminUsers")
+        .filter((q) => q.eq(q.field("email"), `${role}@example.com`))
+        .unique();
+      if (!user) throw new Error(`no ${role} account`);
+      await ctx.db.insert("permissionOverrides", {
+        userId: user._id,
+        permission,
+        effect,
+        reason: "Made up",
+        grantedBy: user._id,
+        createdAt: NOW,
+      });
+    });
+
+  test("a manager given the money gets no hours", async () => {
+    const manager = await signedIn("manager");
+    await override("manager", "financials.read", "grant");
+    const page = await overview(manager);
+    expect(page.money?.owed.cents).toBe(987_654);
+    expect(page.hours).toBeNull();
+  });
+
   test("HR gets the hours and no money", async () => {
     const page = await overview(await signedIn("hr"));
     expect(page.money).toBeNull();
@@ -384,27 +429,15 @@ describe("who sees what", () => {
     expect((await overview(hr)).hours?.most[0]?.customerName).toBe(
       "Carvell Grocers",
     );
-    await t.run(async (ctx) => {
-      const user = await ctx.db
-        .query("adminUsers")
-        .filter((q) => q.eq(q.field("email"), "hr@example.com"))
-        .unique();
-      if (!user) throw new Error("no HR account");
-      await ctx.db.insert("permissionOverrides", {
-        userId: user._id,
-        permission: "jobs.read.all",
-        effect: "deny",
-        reason: "Payroll only",
-        grantedBy: user._id,
-        createdAt: NOW,
-      });
-    });
+    await override("hr", "jobs.read.all", "deny");
     const page = await overview(hr);
     expect(page.hours?.most[0]?.title).toBe("Rail");
     expect(JSON.stringify(page)).not.toContain("Carvell");
   });
 
   test.each(["manager", "employee"] as const)("%s is refused", async (role) => {
-    await expect(overview(await signedIn(role))).rejects.toThrow(ConvexError);
+    const token = await signedIn(role);
+    await expect(money(token)).rejects.toThrow(ConvexError);
+    await expect(hours(token)).rejects.toThrow(ConvexError);
   });
 });

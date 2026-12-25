@@ -438,10 +438,11 @@ export function ErrorState({
 /**
  * A query that throws (a dropped connection, an expired session) used to take
  * the whole console down to a blank page. This keeps the nav on screen and
- * offers a retry instead.
+ * offers a retry instead. Around `what` is only a part of a screen, it keeps
+ * the rest of the screen too.
  */
-class ScreenBoundary extends Component<
-  { children: ReactNode },
+export class ScreenBoundary extends Component<
+  { what?: string; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -458,7 +459,7 @@ class ScreenBoundary extends Component<
     if (this.state.failed) {
       return (
         <ErrorState
-          title="This screen didn't load"
+          title={`${this.props.what ?? "This screen"} didn't load`}
           onRetry={() => this.setState({ failed: false })}
         >
           Check the connection, then try again. If you came from a link, part of
