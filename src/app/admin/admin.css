@@ -3216,6 +3216,11 @@
   }
 }
 
+/* So that what is wrong with a box shows whole under it. */
+html:has(.adm-side) {
+  scroll-padding-bottom: 24px;
+}
+
 /* Keeps a box that takes the focus clear of this bar and of the one at the
  * top. In plain sizes: the tokens are set on .adm, so html can't read them. */
 @media (max-width: 899.98px) {

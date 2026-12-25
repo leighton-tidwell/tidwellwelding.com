@@ -258,6 +258,7 @@ export default defineSchema({
   })
     .index("by_target", ["targetId", "at"])
     .index("by_record", ["recordId", "at"])
+    .index("by_action", ["action", "at"])
     .index("by_at", ["at"]),
 
   adminSessions: defineTable({

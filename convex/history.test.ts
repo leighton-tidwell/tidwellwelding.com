@@ -337,16 +337,16 @@ describe("a quote the customer has", () => {
         reason: "Writes the quotes",
       });
     }
-    expect(await save({ discountCents: 10000 }, writer.token)).toBeNull();
+    await expect(save({ discountCents: 10000 }, writer.token)).rejects.toThrow(
+      "You do not have access",
+    );
     await expect(
       history({ kind: "quote", id: quote }, writer.token),
     ).rejects.toThrow("You do not have access");
     await expect(
       history({ kind: "invoice", id: invoice }, writer.token),
     ).rejects.toThrow("You do not have access");
-    expect(await changes()).toEqual([
-      { kind: "price", fromCents: 110000, toCents: 99000 },
-    ]);
+    expect(await changes()).toEqual([]);
   });
 });
 

@@ -779,7 +779,9 @@ describe("creating and editing jobs", () => {
     test.each(writes)("refuses a %s", async (_name, write) => {
       const t = setup();
       const s = await shop(t);
-      await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+      for (const p of ["financials.write", "financials.read"] as const) {
+        await override(t, s.manager.id, p, "grant", s.owner.id);
+      }
       const papersOn = async (jobId: Id<"jobs">): Promise<Papers> => ({
         quoteId: await t.mutation(api.shopQuotes.create, {
           token: s.owner.token,

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
+import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { formatPhone } from "../../../convex/emailTemplates";
@@ -38,7 +39,7 @@ import {
 import { recheckQuestions, useAskWhy } from "./ask";
 import { SplitDot, type SplitTone } from "./charts";
 import { listed, SaveNews } from "./clashes";
-import DateField, { useDateGate } from "./date-field";
+import DateField, { type DateCheck, useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
   changeLines,
@@ -130,7 +131,9 @@ export type EditorExtra = {
   /** Boxes that hold something that can't be saved. */
   problems: { id: string; problem: string }[];
   /** What a draft may still have, but not one that goes out. */
-  sendProblems?: { id: string; problem: string | null }[];
+  sendProblem?: (
+    totalCents: number,
+  ) => { id: string; problem: string | null } | null;
   /** That somebody else has changed it too, or null. */
   news: string | null;
   /** The keys of the steps that it says itself were refused, by their button. */
@@ -142,9 +145,13 @@ export type EditorExtra = {
   render: (form: {
     /** Of the lines on screen, with tax. */
     totalCents: number;
+    /** What a `sendProblem` stands in the way of, such as "send this". */
+    before: string;
     sending: boolean;
     /** Above 0 once a save was refused. */
     reveal: number;
+    /** The last press was refused for a `sendProblem`. */
+    sendRefused: boolean;
     markEdited: () => void;
     step: Step;
     /** The step that was refused, or null. */
@@ -330,6 +337,19 @@ export default function DocumentEditor({
       ? `The status is now ${labelOf(status.value)}. Update status puts yours in its place.`
       : "";
   const statusError = failed === "status" ? error : "";
+  const goingOut = [nextStatus, status.value].find((one) =>
+    status.saveFirst?.includes(one),
+  );
+  const before =
+    goingOut === status.value
+      ? "save this"
+      : goingOut === undefined || goingOut === "sent"
+        ? "send this"
+        : `set this to ${labelOf(goingOut)}`;
+  // Such as a proposal with a milestone that was billed.
+  const onlyStatus = status.options.every(
+    ({ value }) => value === status.value,
+  );
   const saidBySave = news.bySave ? said : "";
   const clashText = news.clash && said ? said : statusClash;
   const statusBox = useFailureInView<HTMLDivElement>(
@@ -422,6 +442,20 @@ export default function DocumentEditor({
   const [told, setTold] = useState("");
   // Old news: the same words later on are to be read out again.
   if (told && told !== uncountedText) setTold("");
+  const totalText = `${balance.label} is now ${formatMoney(balance.cents)}.`;
+  // The total is read out once a box is left, and only if it changed.
+  const [toldTotal, setToldTotal] = useState("");
+  const [knownCents, setKnownCents] = useState(balance.cents);
+  if (toldTotal && toldTotal !== totalText) setToldTotal("");
+  // A line that is removed or put back is in the total once it is drawn.
+  const [tellTotal, setTellTotal] = useState(false);
+  if (tellTotal) {
+    setTellTotal(false);
+    if (balance.cents !== knownCents) {
+      setKnownCents(balance.cents);
+      setToldTotal(totalText);
+    }
+  }
   const [lineNews, setLineNews] = useState<string | null>(null);
 
   // A price typed before somebody else billed it can't be saved any more, and
@@ -438,19 +472,27 @@ export default function DocumentEditor({
     setPriceLost(true);
   });
 
-  /** Not while a save runs, either: a second one, sent before the first has
-   * shown here, would pass for somebody else's change and be refused. */
+  const [sendRefused, setSendRefused] = useState(false);
+  // It is not going out any more, so nothing keeps it back.
+  if (sendRefused && goingOut === undefined) setSendRefused(false);
   const problemsAs = (as: DocumentStatus) =>
     status.saveFirst?.includes(as)
-      ? extras.flatMap((extra) => extra.sendProblems ?? [])
+      ? extras.flatMap((extra) => extra.sendProblem?.(totals.totalCents) ?? [])
       : [];
+  const passes = (as: DocumentStatus, boxes: DateCheck[]) => {
+    const toSend = problemsAs(as);
+    const pass = dates.ready([...boxes, ...toSend]);
+    setSendRefused(!pass && toSend.some(({ problem }) => problem !== null));
+    return pass;
+  };
+  /** Not while a save runs, either: a second one, sent before the first has
+   * shown here, would pass for somebody else's change and be refused. */
   const ready = (as: DocumentStatus = status.value) =>
     !sending &&
-    dates.ready([
+    passes(as, [
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
       ...extras.flatMap((extra) => extra.problems),
-      ...problemsAs(as),
     ]);
 
   const stored = {
@@ -577,7 +619,7 @@ export default function DocumentEditor({
     !saved &&
     !closed;
   const readyForStatus = () =>
-    formBeforeStatus ? ready(nextStatus) : dates.ready(problemsAs(nextStatus));
+    formBeforeStatus ? ready(nextStatus) : passes(nextStatus, []);
   // A question about one change must not be answered for another.
   const stands = useRef({ status: status.value, archived });
   useEffect(() => {
@@ -772,6 +814,7 @@ export default function DocumentEditor({
                     }}
                     reveal={dates.attempt}
                     onNews={setLineNews}
+                    onLeaveBox={() => setTellTotal(true)}
                     onLeave={() => setTold(uncountedText)}
                   />
                 </RecordForms>
@@ -780,8 +823,10 @@ export default function DocumentEditor({
               {extras.map((extra) =>
                 extra.render({
                   totalCents: totals.totalCents,
+                  before,
                   sending,
                   reveal: dates.attempt,
+                  sendRefused,
                   markEdited,
                   step,
                   refused: failed === null ? null : { key: failed, error },
@@ -842,7 +887,7 @@ export default function DocumentEditor({
                         : "Not changed yet. Press Update status."
                   }
                 />
-                {archived ? null : (
+                {archived || onlyStatus ? null : (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -918,6 +963,9 @@ export default function DocumentEditor({
                 {uncountedText ? (
                   <p className="admin-note">{uncountedText}</p>
                 ) : null}
+                <p className="admin-sr-only" role="status">
+                  {toldTotal}
+                </p>
                 <p className="admin-sr-only" role="status">
                   {told}
                 </p>

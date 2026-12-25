@@ -146,7 +146,9 @@ async function markAs(page: Page, status: "Sent" | "Paid") {
   await page
     .getByLabel("Status", { exact: true })
     .selectOption({ label: status });
-  await page.getByRole("button", { name: "Update status" }).click();
+  // By keyboard: it can land where the button that opened this invoice was just
+  // clicked, and a second click this fast is what the double-click guard drops.
+  await page.getByRole("button", { name: "Update status" }).press("Enter");
   await expect(page.getByText(`Status is now ${status}.`)).toBeVisible({
     timeout: 15_000,
   });
@@ -1488,6 +1490,25 @@ test.describe("jobs", () => {
     await late.fill("Something else.", { timeout: 15_000 });
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("Settings saved.")).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "History", exact: true })
+        .getByRole("listitem")
+        .first(),
+    ).toContainText("Default terms changed");
+
+    // A full box takes no more, and the cursor stays where the person types.
+    const other = page.getByLabel("Other terms");
+    await other.fill("a".repeat(1000));
+    await other.evaluate((box: HTMLTextAreaElement) =>
+      box.setSelectionRange(3, 3),
+    );
+    await other.press("b");
+    await expect(page.getByText(/^This box is full/)).toBeVisible();
+    expect(
+      await other.evaluate((box: HTMLTextAreaElement) => box.selectionStart),
+    ).toBe(3);
+    await other.fill("");
     await page.goto(proposal);
     await expect(late).toHaveValue(first, { timeout: 20_000 });
     const boxes = await downloadedText(page, /^TSWS-P-\d{6}(-\d+)?\.pdf$/);
@@ -1544,10 +1565,14 @@ test.describe("jobs", () => {
       "Milestones add up to 93.33%. They must add up to 100%. Add 6.67%.";
     await status.selectOption("sent");
     await updateStatus.click();
-    await expect(formAlert(page).filter({ hasText: wrong })).toBeVisible();
+    const share = milestone(2).getByLabel("Share (%)");
+    await expect(share).toBeFocused();
+    await expect(share).toHaveAccessibleDescription(
+      `Before you can send this: ${wrong}`,
+    );
 
     // Put right, it saves and is sent in one press.
-    await milestone(2).getByLabel("Share (%)").fill("66.67");
+    await share.fill("66.67");
     await expect(milestone(2).getByText("$649.53")).toBeVisible();
     await updateStatus.click();
     await expect(page.getByText("Status is now Sent.")).toBeVisible({
@@ -1655,6 +1680,10 @@ test.describe("jobs", () => {
     await expect(
       page.getByText(/^A milestone has an invoice, so/),
     ).toBeVisible();
+    // There is no other status to pick.
+    await expect(
+      page.getByRole("button", { name: "Update status" }),
+    ).toHaveCount(0);
     await expect(page.getByLabel("Rate")).toHaveCount(0);
 
     await milestone(1).getByRole("link", { name: invoice }).click();

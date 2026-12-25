@@ -148,6 +148,24 @@ describe("the terms of a proposal", () => {
     );
   });
 
+  test("what blank own terms stand in the way of is the status picked", () => {
+    proposalWith({ ...TERMS, own: "" });
+    render(editor());
+    type("Status", "accepted");
+    expect(
+      card().getByText(/^Before you can set this to Accepted: Write/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Add at least one before you set this to Accepted\./),
+    ).toBeInTheDocument();
+    cleanup();
+    proposalWith({ ...TERMS, own: "" }, { status: "sent" });
+    render(editor());
+    expect(
+      card().getByText(/^Before you can save this: Write/),
+    ).toBeInTheDocument();
+  });
+
   test("a draft with blank own terms can be saved", async () => {
     proposalWith(TERMS);
     render(editor());
@@ -162,8 +180,10 @@ describe("the terms of a proposal", () => {
     type("Other terms", "Weld 🔥 only");
     expect(box("Other terms")).toHaveValue("Weld  only");
     const said = "Characters the PDF can't print were left out.";
-    expect(card().getByText(said)).toHaveAttribute("role", "status");
-    type("Other terms", "Weld only");
+    expect(card().getByText(said).closest("[role=status]")).not.toBeNull();
+    // A non-breaking space, as pasted from Word, prints as a space.
+    type("Other terms", "Net\u00a030\u202fdeposit");
+    expect(box("Other terms")).toHaveValue("Net 30 deposit");
     expect(card().queryByText(said)).toBeNull();
   });
 
@@ -178,10 +198,29 @@ describe("the terms of a proposal", () => {
     );
     type("Other terms", `b${full}`);
     expect(box("Other terms")).toHaveValue(full);
-    expect(card().getByText(/This box is full/)).toHaveAttribute(
-      "role",
-      "status",
-    );
+    expect(
+      card()
+        .getByText(/This box is full/)
+        .closest("[role=status]"),
+    ).not.toBeNull();
+    expect(box("Other terms")).toHaveAccessibleDescription(/This box is full/);
+  });
+
+  test("the cursor stays where it was when what is typed is not taken", () => {
+    const full = "a".repeat(TERMS_MAX.box);
+    proposalWith({ ...TERMS, other: full, exclusions: "Paint and permits" });
+    render(editor());
+    const typeAt = (name: string, value: string, cursor: number) => {
+      fireEvent.change(box(name), {
+        target: { value, selectionStart: cursor, selectionEnd: cursor },
+      });
+      return [box(name).selectionStart, box(name).selectionEnd];
+    };
+    // Nothing is added to a full box, so the cursor is before the "b" again.
+    expect(typeAt("Other terms", `aaab${full.slice(3)}`, 4)).toEqual([3, 3]);
+    expect(box("Other terms")).toHaveValue(full);
+    expect(typeAt("Not included", "Paint 🔥xand permits", 9)).toEqual([7, 7]);
+    expect(box("Not included")).toHaveValue("Paint xand permits");
   });
 
   test("somebody else's change to the same box is told, and can be taken", () => {
@@ -264,6 +303,52 @@ describe("the settings for new proposals", () => {
       daysToPay: 30,
       were: { daysToPay: 14 },
     });
+  });
+
+  test("who changed them, and when, is listed", () => {
+    const at = Date.UTC(2027, 0, 8, 20, 30);
+    h.stored["settings:proposalDefaultsHistory"] = {
+      changes: [
+        {
+          _id: "a2",
+          at,
+          by: "Dana",
+          terms: ["Late payment", "Own terms"],
+          daysToPay: { from: 7, to: 10 },
+        },
+        { _id: "a1", at, by: null, terms: ["Other terms"], daysToPay: null },
+      ],
+      more: false,
+    };
+    settings();
+    const [both, terms] = within(
+      screen.getByRole("region", { name: "History" }),
+    ).getAllByRole("listitem");
+    expect(both).toHaveTextContent(
+      /Default terms changed: Late payment and Own terms.*Days to pay 7 →to 10.*2:30 PM.*Dana/,
+    );
+    expect(terms).toHaveTextContent(
+      /^Default terms changed: Other terms.*Unknown person$/,
+    );
+  });
+
+  test("a phone shows three changes until the rest is asked for", () => {
+    h.stored["settings:proposalDefaultsHistory"] = {
+      changes: [14, 13, 12, 11].map((to) => ({
+        _id: `a${to}`,
+        at: DAY,
+        by: "Dana",
+        terms: [],
+        daysToPay: { from: to - 1, to },
+      })),
+      more: false,
+    };
+    settings();
+    const history = screen.getByRole("region", { name: "History" });
+    expect(history).toHaveClass("adm-history-cut");
+    press("Show all 4 changes");
+    expect(history).not.toHaveClass("adm-history-cut");
+    expect(within(history).getAllByRole("listitem")[3]).toHaveFocus();
   });
 
   test("days that can't be used are not saved, and the box takes the focus", () => {

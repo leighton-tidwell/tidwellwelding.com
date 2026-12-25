@@ -435,11 +435,12 @@ describe("the money on a job", () => {
     quotes: unknown[] | null,
     invoices: unknown[] | null,
     proposals: unknown[] | null = quotes && [],
+    can: object = {},
   ) => {
     h.data = {
       "jobs:get": {
         job: { _id: "j1", number: "TSWS-J-1", title: "Gate", status: "lead" },
-        can: {},
+        can,
         contact: null,
         crew: [],
         pastCrew: [],
@@ -486,6 +487,19 @@ describe("the money on a job", () => {
       "1 draft invoice for $90.00 not counted until sent.",
     ]) {
       expect(money).toHaveTextContent(text);
+    }
+  });
+
+  test("with nothing billed, says what to bill from", () => {
+    const says = () => screen.getByText("Nothing billed on this job yet");
+    for (const [quotes, proposals, words] of [
+      [[quote("sent", 1)], [quote("sent", 1)], /press Make invoice/],
+      [[], [quote("sent", 1)], /press Invoice this on a milestone/],
+      [[quote("declined", 1)], [quote("declined", 1)], /or start a blank one/],
+    ] as const) {
+      open([...quotes], [], [...proposals], { bill: true });
+      expect(says().parentElement).toHaveTextContent(words);
+      cleanup();
     }
   });
 
@@ -2017,6 +2031,46 @@ test("lines that are not in the total are read out on leaving the lines", () => 
   expect(said()).toEqual([]);
   fireEvent.blur(boxes[1] as HTMLElement, { relatedTarget: document.body });
   expect(said()).toHaveLength(1);
+});
+
+test("the new total is read out when a line is removed, and when it is back", () => {
+  render(invoice({ lineItems: [LINE, RAIL] }));
+  const said = () =>
+    screen
+      .getAllByRole("status")
+      .map(({ textContent }) => textContent)
+      .filter((text) => text?.includes(" is now "));
+  fireEvent.click(screen.getByRole("button", { name: "Remove line 1" }));
+  const without = said();
+  expect(without).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+  expect(said()).toHaveLength(1);
+  expect(said()).not.toEqual(without);
+});
+
+test("a total that changed is read out on leaving the box, and only then", () => {
+  render(invoice({ lineItems: [LINE, RAIL] }));
+  const [price] = screen.getAllByLabelText(/^(Rate|Price)/) as HTMLElement[];
+  const [qty] = screen.getAllByLabelText(/^Qty/) as HTMLElement[];
+  if (!price || !qty) throw new Error("no line");
+  const leave = () => fireEvent.blur(price, { relatedTarget: qty });
+  const said = () =>
+    screen
+      .getAllByRole("status")
+      .map(({ textContent }) => textContent)
+      .filter((text) => text?.includes(" is now "));
+  leave();
+  expect(said()).toEqual([]);
+  type(price, "15");
+  expect(said()).toEqual([]);
+  leave();
+  expect(said()).toEqual(["Balance due is now $25.00."]);
+  // Gone at the next key, so the same words can be read out again.
+  type(price, "16");
+  expect(said()).toEqual([]);
+  type(price, "15");
+  leave();
+  expect(said()).toEqual([]);
 });
 
 test("long notes somebody else wrote can be opened and read", () => {

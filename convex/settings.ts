@@ -9,10 +9,13 @@ import {
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
+import { shownName } from "./lib/names";
 import {
   BUILT_IN_DEFAULTS,
+  sameTerms,
   type Terms,
   termsBoxes,
+  termsChanged,
   termsProblem,
   termsToStore,
   termsValidator,
@@ -154,6 +157,57 @@ export const getProposalDefaults = query({
   },
 });
 
+const DEFAULTS_CHANGED = "settings.proposalDefaults";
+const CHANGES_SHOWN = 10;
+
+/** Who changed what new proposals start with, newest first. */
+export const proposalDefaultsHistory = query({
+  args: { token: v.string() },
+  returns: v.object({
+    changes: v.array(
+      v.object({
+        _id: v.id("auditLog"),
+        at: v.number(),
+        by: v.union(v.string(), v.null()),
+        /** What each box of the terms that changed is called. */
+        terms: v.array(v.string()),
+        daysToPay: v.union(
+          v.object({ from: v.number(), to: v.number() }),
+          v.null(),
+        ),
+      }),
+    ),
+    more: v.boolean(),
+  }),
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "settings.shop");
+    const rows = ctx.db
+      .query("auditLog")
+      .withIndex("by_action", (q) => q.eq("action", DEFAULTS_CHANGED))
+      .order("desc");
+    const changes = [];
+    for await (const { _id, at, actorId, before, after } of rows) {
+      const terms = termsChanged(before.terms, after.terms);
+      const daysToPay =
+        before.daysToPay === after.daysToPay
+          ? null
+          : { from: before.daysToPay, to: after.daysToPay };
+      // A save that changed nothing used to be written down too.
+      if (terms.length === 0 && !daysToPay) continue;
+      if (changes.length === CHANGES_SHOWN) return { changes, more: true };
+      const actor = actorId ? await ctx.db.get(actorId) : null;
+      changes.push({
+        _id,
+        at,
+        by: actor ? shownName(actor) : null,
+        terms,
+        daysToPay,
+      });
+    }
+    return { changes, more: false };
+  },
+});
+
 const daysBox = { daysToPay: v.optional(v.number()) };
 
 export const setProposalDefaults = mutation({
@@ -183,6 +237,9 @@ export const setProposalDefaults = mutation({
     ) {
       throw new Error("Days to pay must be a whole number from 0 to 365");
     }
+    if (sameTerms(terms, stored.terms) && daysToPay === stored.daysToPay) {
+      return null;
+    }
     const value = {
       proposalDefaults: { terms, daysToPay },
       updatedAt: Date.now(),
@@ -197,7 +254,7 @@ export const setProposalDefaults = mutation({
     }
     await writeAudit(ctx, {
       actorId: user._id,
-      action: "settings.proposalDefaults",
+      action: DEFAULTS_CHANGED,
       before: stored,
       after: value.proposalDefaults,
     });

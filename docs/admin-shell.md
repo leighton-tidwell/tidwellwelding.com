@@ -119,8 +119,9 @@ The structure:
   each add only what is theirs: a quote has a "Valid until" box and "Make
   invoice"; an invoice has a due date and "Make packing slip", unless it bills a milestone; a proposal is a
   quote with milestones and terms. The hint under the date box says what prints.
-  The totals follow what is typed. A status takes effect on "Update status", not as it is picked, and so do a
-  person's role and supervisor on their own buttons: arrow keys step through a
+  The totals follow what is typed, and a new total is read out once the box is
+  left. A status takes effect on "Update status" (hidden while there is no other
+  status to pick), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
@@ -330,7 +331,8 @@ The structure:
   and switching works the shares out again. Under them the page says whether they
   come to the price: in dollars what to add or take off, and by percent what
   they add up to. A draft saves without that; Sent and
-  Accepted save what is typed first, and are refused until it is right. The one
+  Accepted save what is typed first, and are refused until it is right: the focus
+  goes to the box at fault, the last share when they do not add up. The one
   exception is an Expired proposal with a new date: that date sets it to Sent by
   itself, so nothing is saved first. Move
   up and Move down keep the focus on the button. Removing one has the same undo
@@ -351,10 +353,13 @@ The structure:
   milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
-  turned off. A box is two lines tall and grows as it is written. Characters the
-  PDF can't print are not taken, nor is text past the limit, and the form says
-  so. Setting a proposal to Sent or Accepted with its own terms blank moves the
-  focus to that box. Each box is its own change: when two
+  turned off. A box is two lines tall and, where the browser supports it, grows
+  as it is written. Characters the PDF can't print are not taken, nor is text past
+  the limit: the form says so, and the cursor stays where it was. The Name and
+  "When it is due" boxes of a milestone do the same with such characters. A
+  non-breaking space, as pasted from Word, becomes a normal one. Setting a
+  proposal to Sent or Accepted with its own terms blank moves the focus to that
+  box. Each box is its own change: when two
   people change the same box, the form says so, and saving puts this person's
   text in place of the other's. As with lines, a save sent before its page could
   show the change is refused. A change that does not say what it was typed
@@ -363,7 +368,8 @@ The structure:
   and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
-  keep theirs.
+  keep theirs. A History card under them lists the newest changes: who, when,
+  which terms boxes changed, and the days to pay from and to.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

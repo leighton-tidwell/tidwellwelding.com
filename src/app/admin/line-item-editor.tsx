@@ -139,6 +139,10 @@ export type LineItemEditorProps = {
   reveal?: number;
   /** Told what somebody else did to the lines being edited, null for nothing. */
   onNews?: (summary: string | null) => void;
+  /** Runs when the focus goes from one box, and when a line was removed or put
+   * back. */
+  onLeaveBox?: () => void;
+  /** Runs when the focus goes from all of the lines. */
   onLeave?: () => void;
 };
 
@@ -150,14 +154,19 @@ export default function LineItemEditor({
   laborRate,
   reveal = 0,
   onNews,
+  onLeaveBox,
   onLeave,
 }: LineItemEditorProps) {
-  const { remove, list, note } = useRemovedLines(lines, stored, onChange);
+  const { remove, list, note } = useRemovedLines(lines, stored, (change) => {
+    onChange(change);
+    onLeaveBox?.();
+  });
   const news = useLineNews({
     lines,
     stored,
     edited,
     list,
+    onLeaveBox,
     onLeave,
   });
   const { summary } = news;

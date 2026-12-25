@@ -1194,9 +1194,12 @@ function InvoicesSection({
   const { busy, error, run } = useWork();
   const invoices = page.invoices ?? [];
   // A blank invoice here would mean typing the quoted prices a second time.
-  const quoted =
-    invoices.length === 0 &&
-    (page.quotes ?? []).some((quote) => quote.status !== "declined");
+  const isLive = ({ status }: { status: string }) => status !== "declined";
+  const billFrom = (page.quotes ?? []).some(isLive)
+    ? "Already quoted? Open the quote and press Make invoice. The prices and PO copy over."
+    : (page.proposals ?? []).some(isLive)
+      ? "Have a proposal? Once it is accepted, open it and press Invoice this on a milestone. The price and PO copy over."
+      : "Make this from the quote, or start a blank one.";
   // Read once per mount: "overdue" only has to be right to the day.
   const [now] = useState(() => Date.now());
   return (
@@ -1206,11 +1209,7 @@ function InvoicesSection({
       </h2>
       {invoices.length === 0 ? (
         <EmptyState title="Nothing billed on this job yet">
-          {!canCreate
-            ? null
-            : quoted
-              ? "Already quoted? Open the quote and press Make invoice. The prices and PO copy over."
-              : "Make this from the quote, or start a blank one."}
+          {canCreate ? billFrom : null}
         </EmptyState>
       ) : (
         <div className="admin-list admin-list--invoices admin-list--inset">

@@ -14,6 +14,8 @@ import {
 import { printableNote } from "../../../convex/noteLines";
 import { listed } from "./clashes";
 import type { EditorExtra } from "./document-editor";
+import { useLeftOut } from "./left-out";
+import { leftOutOf, putAccepted } from "./printable-text";
 import { without } from "./use-boxes";
 
 /** The terms as a form holds them. `own` is kept while `useOwn` is off, so
@@ -89,6 +91,7 @@ function TermsBox({
   max,
   hint,
   value,
+  describedBy,
   onChange,
   ...box
 }: {
@@ -103,7 +106,7 @@ function TermsBox({
   describedBy?: string;
   onChange: (value: string) => void;
 }) {
-  const [left, setLeft] = useState("");
+  const leftOut = useLeftOut();
   // Only once it gets near, or six boxes would each carry a count.
   const count =
     value.length > max * 0.8
@@ -116,7 +119,11 @@ function TermsBox({
         multiline
         hint={[hint, count].filter(Boolean).join(" ") || undefined}
         value={value}
-        onChange={(typed) => {
+        describedBy={
+          [describedBy, leftOut.describedBy].filter(Boolean).join(" ") ||
+          undefined
+        }
+        onChange={(typed, { target }) => {
           const next = printableNote(typed);
           // As in the notes box: text added at the end is cut at the limit, and
           // text added elsewhere is refused, or the end would be lost.
@@ -126,19 +133,16 @@ function TermsBox({
               : next.startsWith(value)
                 ? next.slice(0, max)
                 : value;
-          setLeft(
+          leftOut.tell(
             accepted !== next
               ? `This box is full at ${max.toLocaleString("en-US")} characters. Text past that was not added.`
-              : next.length < typed.length
-                ? "Characters the PDF can't print were left out."
-                : "",
+              : leftOutOf(typed),
           );
+          putAccepted(target, typed, accepted);
           if (accepted !== value) onChange(accepted);
         }}
       />
-      <p className={left ? "admin-note" : "admin-sr-only"} role="status">
-        {left}
-      </p>
+      {leftOut.note}
     </>
   );
 }
@@ -226,7 +230,7 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
   return {
     same: changed.length === 0,
     problems: [],
-    sendProblems: [{ id: OWN_BOX_ID, problem: formProblem(form) }],
+    sendProblem: () => ({ id: OWN_BOX_ID, problem: formProblem(form) }),
     news,
     changes: () => {
       if (changed.length === 0) return null;
@@ -249,11 +253,12 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
       };
     },
     discard: () => setTyped(NOTHING),
-    render: ({ sending, reveal, markEdited }) => (
+    render: ({ before, sending, sendRefused, markEdited }) => (
       <ReadOnlyFields key="terms" value={closed}>
         <TermsCard
           form={form}
-          reveal={reveal}
+          before={before}
+          refused={sendRefused}
           news={sending || closed ? null : news}
           onChange={(box, value) => {
             setTyped((now) => ({
@@ -294,15 +299,18 @@ const withoutBoxes = (
 
 function TermsCard({
   form,
-  reveal,
+  before,
+  refused,
   news,
   onChange,
   onDiscard,
   onSettle,
 }: {
   form: TermsForm;
-  /** Above 0 once a save or a send was refused. */
-  reveal: number;
+  /** What the problem stands in the way of, such as "send this". */
+  before: string;
+  /** It was tried, and refused for the problem. */
+  refused: boolean;
   /** That somebody else has changed some of the same boxes, or null. */
   news: string | null;
   onChange: (...change: TermsChange) => void;
@@ -314,8 +322,7 @@ function TermsCard({
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(onSettle);
   const missing = formProblem(form);
-  const problem = missing ? `Before you can send this: ${missing}` : undefined;
-  const refused = reveal > 0;
+  const problem = missing ? `Before you can ${before}: ${missing}` : undefined;
 
   return (
     <section className="admin-card adm-stack" aria-labelledby="terms">

@@ -1,6 +1,13 @@
 "use client";
 
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
@@ -14,6 +21,7 @@ import {
   type Schedule,
   type SplitBy,
   sameSchedule,
+  scheduleFault,
   scheduleProblem,
   sumProblem,
   switchSplit,
@@ -21,7 +29,9 @@ import {
 import { RecordForms } from "./archive";
 import type { EditorExtra } from "./document-editor";
 import { useFailureInView } from "./focus";
+import { useLeftOut } from "./left-out";
 import { ScreenLink } from "./links";
+import { leftOutOf, putAccepted } from "./printable-text";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import { StatusMark } from "./shell";
 
@@ -58,7 +68,7 @@ const SPLIT_OPTIONS = [
   { value: "amount", label: "Dollar amounts" },
 ] satisfies { value: SplitBy; label: string }[];
 
-const boxId = (row: Row, box: "share" | "daysToPay") =>
+const boxId = (row: Row, box: "name" | "due" | "share" | "daysToPay") =>
   `milestone-${row.id}-${box}`;
 
 /** A share as it is typed. None yet is an empty box, not a 0. */
@@ -138,6 +148,16 @@ const problemsIn = ({ splitBy, rows }: Form) =>
 const readsAs = (form: Form, schedule: Schedule) =>
   problemsIn(form).length === 0 && sameSchedule(toSchedule(form), schedule);
 
+/** The box that keeps the proposal from going out. What is wrong with no one box
+ * is left for the server to say. */
+const sendProblem = (form: Form, totalCents: number) => {
+  const fault = scheduleFault(toSchedule(form), totalCents);
+  if (!fault?.at) return null;
+  const { milestone, box } = fault.at;
+  const row = form.rows[milestone];
+  return row ? { id: boxId(row, box), problem: fault.problem } : null;
+};
+
 const CLASH =
   "Someone else has changed the milestones too. Saving puts yours in their place.";
 
@@ -163,6 +183,7 @@ export function useMilestones(
   return {
     same: typed === undefined || readsAs(typed.form, saved),
     problems: problemsIn(form),
+    sendProblem: (totalCents) => sendProblem(form, totalCents),
     news: clash ? CLASH : null,
     tells: form.rows.map(({ id }) => id),
     changes: () => {
@@ -180,7 +201,16 @@ export function useMilestones(
       };
     },
     discard: () => setTyped(undefined),
-    render: ({ totalCents, sending, reveal, markEdited, step, refused }) => (
+    render: ({
+      totalCents,
+      before,
+      sending,
+      reveal,
+      sendRefused,
+      markEdited,
+      step,
+      refused,
+    }) => (
       <MilestonesCard
         key="milestones"
         billing={billing}
@@ -190,7 +220,9 @@ export function useMilestones(
         form={form}
         savedForm={savedForm}
         totalCents={totalCents}
+        before={before}
         reveal={reveal}
+        sendRefused={sendRefused}
         clash={clash && !sending && !locked}
         onChange={(change) => {
           setTyped((now) => ({
@@ -225,7 +257,9 @@ function MilestonesCard({
   form,
   savedForm,
   totalCents,
+  before,
   reveal,
+  sendRefused,
   clash,
   onChange,
   onDiscard,
@@ -238,8 +272,12 @@ function MilestonesCard({
   form: Form;
   savedForm: Form;
   totalCents: number;
+  /** What the problems stand in the way of, such as "send this". */
+  before: string;
   /** Above 0 once a save was refused, so each box shows what is wrong. */
   reveal: number;
+  /** The last press was refused for a `sendProblem`. */
+  sendRefused: boolean;
   clash: boolean;
   onChange: Change<Form>;
   onDiscard: () => void;
@@ -266,11 +304,28 @@ function MilestonesCard({
             : `Adds up to ${formatMoney(totalCents)}, the whole price.`));
   const added = unusable < 0 && sumProblem(schedule, totalCents) === null;
   const left = added ? scheduleProblem(schedule, totalCents) : null;
-  const summary = left ? `${sum} Before you can send this: ${left}` : sum;
+  const fault = sendRefused ? sendProblem(form, totalCents) : null;
+  // The box that was in the way at that press. The next one is only named in the
+  // sum below, or the page would move while someone types in the first.
+  const [blamed, setBlamed] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(0);
+  if (revealed !== reveal) {
+    setRevealed(reveal);
+    setBlamed(fault?.id ?? null);
+  } else if (blamed !== null && blamed !== fault?.id) setBlamed(null);
+  const keptBack = fault?.id === blamed ? fault : null;
+  // What is said under the box is not said again below.
+  const toDo = keptBack ? null : left;
+  const summary = [
+    sum === keptBack?.problem ? "" : sum,
+    toDo && `Before you can ${before}: ${toDo}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   // Read out once a box is left, not at every key.
   const [told, setTold] = useState("");
   if (told && told !== summary) setTold("");
-  // A press can change it too, and is told once what it left is drawn.
+  // It is told once what a press left is drawn.
   const [pressed, setPressed] = useState(false);
   if (pressed) {
     setPressed(false);
@@ -328,22 +383,27 @@ function MilestonesCard({
         rows={rows}
         saved={savedForm.rows}
         cents={milestoneCents(schedule, totalCents)}
+        problem={
+          keptBack && {
+            ...keptBack,
+            problem: `Before you can ${before}: ${keptBack.problem}`,
+          }
+        }
         reveal={reveal}
         onChange={(change) =>
           onChange((now) => ({ ...now, rows: change(now.rows) }))
         }
-        onLeaveBox={() => setTold(summary)}
-        onRemove={() => setPressed(true)}
+        onLeaveBox={() => setPressed(true)}
       />
       {summary ? (
-        <p className={added && !left ? "admin-note" : "admin-clash"}>
+        <p className={added && !toDo ? "admin-note" : "admin-clash"}>
           {summary}
         </p>
-      ) : closed ? (
+      ) : rows.length > 0 ? null : closed ? (
         <p className="admin-note">No milestones yet.</p>
       ) : (
         <p className="admin-note">
-          No milestones yet. Add at least one before you send this.
+          No milestones yet. Add at least one before you {before}.
         </p>
       )}
       <p className="admin-sr-only" role="status">
@@ -379,10 +439,10 @@ function MilestoneRows({
   rows,
   saved,
   cents,
+  problem: sendingProblem,
   reveal,
   onChange,
   onLeaveBox,
-  onRemove,
 }: {
   billing: MilestoneBilling | null;
   step: StepOf;
@@ -393,17 +453,22 @@ function MilestoneRows({
   saved: Row[];
   /** What each one comes to. */
   cents: number[];
+  /** What keeps the proposal from going out, once a save was refused. */
+  problem: { id: string; problem: string } | null;
   reveal: number;
   onChange: Change<Row[]>;
+  /** Runs too when a milestone was removed or put back. */
   onLeaveBox: () => void;
-  onRemove: () => void;
 }) {
   const archived = useContext(ReadOnlyFields);
   const closed = archived || billing?.locked === true;
   const { remove, list, note } = useRemovedLines(
     rows,
     saved,
-    onChange,
+    (change) => {
+      onChange(change);
+      onLeaveBox();
+    },
     "milestone",
   );
   const [moved, setMoved] = useState("");
@@ -438,7 +503,8 @@ function MilestoneRows({
   return (
     <div className="admin-lines" ref={list}>
       {rows.map((row, index) => {
-        const problem = reveal > 0 ? rowProblem(row, splitBy) : null;
+        const problem =
+          (reveal > 0 ? rowProblem(row, splitBy) : null) ?? sendingProblem;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
         const usable = shareOf(row.share, splitBy) !== null;
@@ -457,24 +523,24 @@ function MilestoneRows({
             </p>
             <RecordForms closed={closed}>
               <div className="admin-line-grid admin-line-grid--milestone">
-                <Input
+                <PrintedInput
                   label="Name"
+                  id={boxId(row, "name")}
+                  error={errorIn(boxId(row, "name"))}
                   value={row.name}
                   maxLength={MILESTONE_MAX.name}
-                  onChange={(name) =>
-                    update(row.id, { name: printableNote(name) })
-                  }
+                  onChange={(name) => update(row.id, { name })}
                   onBlur={onLeaveBox}
                   className="admin-milestone-name"
                 />
-                <Input
+                <PrintedInput
                   label="When it is due"
+                  id={boxId(row, "due")}
+                  error={errorIn(boxId(row, "due"))}
                   value={row.due}
                   maxLength={MILESTONE_MAX.due}
                   placeholder="On acceptance"
-                  onChange={(due) =>
-                    update(row.id, { due: printableNote(due) })
-                  }
+                  onChange={(due) => update(row.id, { due })}
                   onBlur={onLeaveBox}
                   className="admin-milestone-due"
                 />
@@ -554,7 +620,6 @@ function MilestoneRows({
                     onClick={() => {
                       setMoved("");
                       remove(row, index);
-                      onRemove();
                     }}
                   >
                     <Icon name="x" /> Remove
@@ -606,6 +671,30 @@ function MilestoneRows({
         </span>
       )}
     </div>
+  );
+}
+
+/** A box for text that prints. What the PDF can't print is left out, and that
+ * is said. */
+function PrintedInput({
+  onChange,
+  ...box
+}: Omit<ComponentProps<typeof Input>, "onChange" | "under" | "describedBy"> & {
+  onChange: (text: string) => void;
+}) {
+  const leftOut = useLeftOut();
+  return (
+    <Input
+      {...box}
+      describedBy={leftOut.describedBy}
+      under={leftOut.note}
+      onChange={(typed, { target }) => {
+        const text = printableNote(typed);
+        putAccepted(target, typed, text);
+        leftOut.tell(leftOutOf(typed));
+        onChange(text);
+      }}
+    />
   );
 }
 

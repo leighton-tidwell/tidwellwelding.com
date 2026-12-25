@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
@@ -98,5 +104,24 @@ describe("NotesField", () => {
 
     await user.type(field, "{Backspace}");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  test("says that characters were left out, again at each one, and keeps the cursor", () => {
+    render(<Harness initial="Weld only" />);
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Notes");
+    const said = () =>
+      within(screen.getByRole("status")).getByText(/can't print were left out/);
+    const typeAt = (value: string, cursor: number) =>
+      fireEvent.change(field, {
+        target: { value, selectionStart: cursor, selectionEnd: cursor },
+      });
+    typeAt("Weld 🔥only", 7);
+    expect(field).toHaveValue("Weld only");
+    expect(field.selectionStart).toBe(5);
+    expect(field).toHaveAccessibleDescription(/can't print were left out/);
+    const first = said();
+    typeAt("Weld 🔥only", 7);
+    // The same words in the same place would not be read out.
+    expect(said()).not.toBe(first);
   });
 });
