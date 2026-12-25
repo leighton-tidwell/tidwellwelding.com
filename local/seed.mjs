@@ -417,6 +417,13 @@ await inBatches(JOBS, async (job) => {
       for (const status of steps) {
         await mutation("shopQuotes:setStatus", { token, id: quoteId, status });
       }
+      if (quote.revised) {
+        await mutation("shopQuotes:update", {
+          token,
+          id: quoteId,
+          ...quote.revised,
+        });
+      }
       // Accepting a quote moves the job to Won; put back the status it is here
       // to show.
       await mutation("jobs:update", { token, id, status: job.status });

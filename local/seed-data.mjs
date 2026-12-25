@@ -14,7 +14,8 @@
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
 //   proposals   draft with milestones that do not add up yet, sent and split by
-//               percent, accepted and split in dollars with its own terms, one
+//               percent, with its price and terms changed since (its History
+//               says so), accepted and split in dollars with its own terms, one
 //               milestone paid, one sent and one not billed yet
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days, weeks and months), paid, overpaid (credit),
@@ -784,7 +785,7 @@ export const PROPOSAL_DEFAULTS = {
 // the job, one per state between them; `invoice: true` bills an accepted one,
 // and one with a `proposal` is a proposal, split into those milestones (shares
 // in basis points of the total with tax, or in cents). `terms` are its own
-// terms, in place of the shop's.
+// terms, in place of the shop's. `revised` is saved once it has been sent.
 export const JOBS = [
   {
     customer: "brazos",
@@ -936,6 +937,15 @@ export const JOBS = [
             milestone("frame", "Frame set", 4000, "When the frame is up"),
             milestone("done", "Final", 2000, "When the job is done", 14),
           ],
+        },
+        revised: {
+          lineItems: [
+            hr(96, "Fabricate and set canopy frame"),
+            part(1, "lot", "Steel tube, plate and anchors", 1164000),
+            part(1, "lot", "Standing seam roof panels", 642500),
+          ],
+          terms: { other: "The church moves the chairs and tables." },
+          termsWere: { other: "" },
         },
       },
       // A second price, still being written: 60% so far.
