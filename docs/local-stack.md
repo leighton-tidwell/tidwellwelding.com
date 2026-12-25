@@ -13,6 +13,7 @@
 - **Email:** sent mail lands in the Resend fake, and `GET http://127.0.0.1:$FAKES_PORT/emails` lists it. `tests/e2e/quote.spec.ts` reads it there. Invite and reset links in those emails point at this worktree's web server (`ADMIN_SITE_URL`, set by `make up`).
 - **Config:** backend env vars are in `local/convex.env`. They're all harmless local defaults, with no real secrets.
 - **Ports:** each git worktree gets its own port block and compose project, so agents can run stacks side by side. Run `make -p | grep _PORT` to see them, or override one with `make dev WEB_PORT=3000`.
+- **"Schema validation failed" from `make up`:** a stored row is older than the schema, such as a sign-in from before tokens were stored as a hash. `make reset` wipes the local data and seeds it again.
 - **Logs:** `make logs` shows backend, fakes and web-server output.
 
 `.env.local` is not needed. The harness exports the local URLs, and those override anything in it.
