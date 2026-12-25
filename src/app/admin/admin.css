@@ -1575,6 +1575,17 @@
   margin-top: var(--adm-space-2);
 }
 
+/* A document's number in a sentence. By touch it gets a full thumb's height,
+ * which the note around it does not grow by. */
+@media (max-width: 899px), (pointer: coarse) {
+  .admin-origin .adm-nowrap {
+    --more: calc((var(--adm-target) - 1lh) / 2);
+    display: inline-block;
+    padding-block: var(--more);
+    margin-block: calc(-1 * var(--more));
+  }
+}
+
 .admin-download {
   display: grid;
 }
@@ -2957,6 +2968,11 @@
   .admin-milestone-days {
     grid-area: days;
   }
+
+  /* With no share before it, it takes that place. */
+  .admin-milestone-due + .admin-milestone-days {
+    grid-area: share;
+  }
 }
 
 @container (min-width: 440px) {
@@ -3096,13 +3112,20 @@
   gap: var(--adm-space-3);
 }
 
-/* Billing is done on site too, so on a phone it gets a full thumb's height. */
+/* Always two rows, so a longer amount does not make one card taller. */
 @media (max-width: 639.98px) {
-  .admin-milestone-money > .tsws-btn--secondary,
-  .admin-milestone-invoice .admin-linkish {
-    min-height: 44px;
+  .admin-milestone-money {
+    gap: var(--adm-space-2);
   }
 
+  .admin-milestone-moves {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Billing is done on site too, so by touch it gets a full thumb's height. */
+@media (max-width: 899px), (pointer: coarse) {
   .admin-milestone-invoice {
     align-items: center;
   }
@@ -3110,6 +3133,7 @@
   .admin-milestone-invoice .admin-linkish {
     display: inline-flex;
     align-items: center;
+    min-height: var(--adm-target);
   }
 }
 

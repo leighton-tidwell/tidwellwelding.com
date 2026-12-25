@@ -453,22 +453,29 @@ function ProposalEditor({
 
 /** How far the proposal has been billed and paid. */
 function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
-  const width = (cents: number) => ({
-    width: `${(100 * cents) / (billedCents + leftCents)}%`,
-  });
+  const percent = (cents: number) => (100 * cents) / (billedCents + leftCents);
+  const parts = [
+    { label: "Paid", cents: paidCents },
+    { label: "Billed, not paid", cents: billedCents - paidCents },
+    { label: "Left to bill", cents: leftCents },
+  ];
   return (
     <section className="admin-card" aria-labelledby="billing">
       <h2 className="admin-card__title" id="billing">
         Billing
       </h2>
       <div className="adm-billed" aria-hidden="true">
-        <span style={width(paidCents)} />
-        <span style={width(billedCents - paidCents)} />
+        <span style={{ width: `${percent(paidCents)}%` }} />
+        <span style={{ width: `${percent(billedCents - paidCents)}%` }} />
       </div>
       <div className="admin-totals">
-        <TotalRow label="Billed" cents={billedCents} />
-        <TotalRow label="Paid" cents={paidCents} />
-        <TotalRow label="Left to bill" cents={leftCents} />
+        {parts.map(({ label, cents }) => (
+          <TotalRow
+            key={label}
+            label={`${label} (${Math.round(percent(cents))}%)`}
+            cents={cents}
+          />
+        ))}
       </div>
       {drafts.count > 0 && (
         <p className="admin-note">

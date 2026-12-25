@@ -311,12 +311,15 @@ The structure:
   saving puts this person's milestones in place of the other's. As with lines, a
   save sent before its page could show the change is refused. Once the proposal is accepted, each row
   has "Invoice this", which saves the form first and opens the new invoice; a
-  billed row shows the invoice's status and links to it. A Billing card gives what
-  is billed, paid and left to bill, with drafts in a note under it, as they are not
-  billed until sent. While a milestone has an invoice, a draft too, the editor's
-  `priceLocked` shows the lines, milestones and terms as text and says why; the rest of
-  the form still saves. A price typed before somebody else billed one is dropped,
-  and the page says so. An invoice for a milestone is locked the same way.
+  billed row shows the invoice's status and links to it. If it is refused, that row
+  says why (the save block does if the milestone is gone). A Billing card gives what
+  is paid, billed but not paid, and left to bill, each with its percent of the
+  price, and drafts in a note under it, as they are not billed until sent. While a
+  milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
+  milestones and terms as text and says why (a share in dollars is left out, as the
+  amount under it is the same); the rest of the form still saves. A price typed
+  before somebody else billed one is dropped, and the page says so. An invoice for a
+  milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. Characters the PDF can't print are not taken. Each box is its own
