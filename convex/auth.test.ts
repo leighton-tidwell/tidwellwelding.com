@@ -1,4 +1,5 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { defineSchema } from "convex/server";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
@@ -684,6 +685,26 @@ describe("a session row read from the table", () => {
         await ctx.db.insert("adminSessions", old);
       }),
     ).rejects.toThrow(/tokenHash/);
+  });
+});
+
+describe("sessionsWithoutHash", () => {
+  test("counts only the sign-ins that have no hash", async () => {
+    // Stored rows can be older than the schema, so this one checks none.
+    const t = convexTest(
+      defineSchema(schema.tables, { schemaValidation: false }),
+      modules,
+    );
+    rateLimiterComponent.register(t);
+    const { id } = await person(t, "owner");
+    const count = () => t.query(internal.auth.sessionsWithoutHash, {});
+    expect(await count()).toBe(0);
+    const old = { token: "old", userId: id, expiresAt: 0, createdAt: 0 };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("adminSessions", old as never);
+      await ctx.db.insert("adminSessions", old as never);
+    });
+    expect(await count()).toBe(2);
   });
 });
 
