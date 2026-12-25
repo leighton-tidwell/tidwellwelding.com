@@ -8,11 +8,12 @@ import { requireReason } from "./reason";
 
 /**
  * Required onboarding: the rules for how one person's task ends. Only an open
- * one can, once. No public function uses this yet. The list of tasks is in
+ * one can, once. No public function ends one yet. The list of tasks is in
  * onboardingCatalog.ts.
  */
 
-/** Characters that draw nothing or only look like a space, and line breaks. */
+/** Characters that draw nothing, the blank braille cell, and line breaks. Not
+ * the other wide or no-break spaces. */
 export const HIDDEN =
   /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 

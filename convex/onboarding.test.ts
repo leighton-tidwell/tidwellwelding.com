@@ -276,6 +276,21 @@ describe("files that can't belong to the kind", () => {
       "video",
       () => ({ ...video(), captions: { ...pin("x"), bytes: 0 } }),
     ],
+    [
+      "a hash with more after it",
+      "sign",
+      () => ({ ...document(), file: { ...pin("x"), sha256: "a".repeat(65) } }),
+    ],
+    [
+      "a size that is no whole number",
+      "sign",
+      () => ({ ...document(), file: { ...pin("x"), bytes: 1.5 } }),
+    ],
+    [
+      "a length without end",
+      "video",
+      () => ({ ...video(), seconds: Number.POSITIVE_INFINITY }),
+    ],
     ["a negative length", "video", () => ({ ...video(), seconds: -1 })],
     [
       "a length that is no number",
@@ -311,6 +326,27 @@ describe("files that can't belong to the kind", () => {
       expect((await stored()).versions).toEqual([]);
     },
   );
+});
+
+test.each(["link", "pdf"] as const)(
+  "a video task can't come from a %s, but may from a video that is gone",
+  async (kind) => {
+    const resourceId = await resource();
+    await t.run((ctx) => ctx.db.patch(resourceId, { kind }));
+    const files = { ...video(), resourceId };
+    await expect(make("video", "New", files)).rejects.toThrow("Only a video");
+    expect((await stored()).versions).toEqual([]);
+    await t.run((ctx) => ctx.db.delete(resourceId));
+    await make("video", "New", files);
+  },
+);
+
+test("a file that is waiting to be deleted is refused", async () => {
+  await t.run((ctx) =>
+    ctx.db.insert("looseFiles", { key: "secret/video-cover", deleteAt: 1 }),
+  );
+  await expect(make("video")).rejects.toThrow("own copy");
+  expect((await stored()).versions).toEqual([]);
 });
 
 describe("renaming", () => {
@@ -361,6 +397,7 @@ describe("renaming", () => {
     ["too long", "x".repeat(121), "120 characters"],
     ["one that turns the line around", "Safety\u202efdp", "hidden character"],
     ["one with a line break", "Safety\nfirst", "hidden character"],
+    ["one with an emoji", "Heat \u26a0\ufe0f", "leave out emoji"],
   ])("a %s title is refused everywhere", async (_, title, message) => {
     const taskId = await make("video");
     const before = await stored();
@@ -369,6 +406,14 @@ describe("renaming", () => {
     await expect(publish(taskId, title, video("new"))).rejects.toThrow(message);
     expect(await stored()).toEqual(before);
   });
+});
+
+test("a title may have 120 characters, not counting spaces around it, also once retired", async () => {
+  const taskId = await make("video");
+  await retire(taskId);
+  const title = "x".repeat(120);
+  await rename(taskId, `  ${title}  `);
+  expect((await stored()).tasks).toMatchObject([{ title, active: false }]);
 });
 
 test.each(KINDS)(
@@ -491,7 +536,7 @@ test("no public function takes or returns a file's key, size or hash", () => {
   expect(functions.length).toBeGreaterThan(0);
   for (const fn of functions.filter((f) => f.isPublic)) {
     expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
-      /"(any|key|sha256|bytes|bucket|file|files|captions|cover)"/,
+      /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover)"/,
     );
   }
   // The two that do take them can't be called from outside.

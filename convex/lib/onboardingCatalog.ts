@@ -14,7 +14,8 @@ import type { Permission } from "./permissions";
 type Version = Doc<"onboardingVersions">;
 
 /** What a version pins. Only server code may make one: a public function never
- * passes on a key, size or fingerprint it was sent. */
+ * passes on a key, size or fingerprint it was sent. Every file has a new key of
+ * its own, one that no other file ever had; that is up to whoever stores it. */
 export type TaskFiles = Pick<
   Version,
   "bucket" | "file" | "captions" | "cover" | "seconds" | "resourceId"
@@ -32,7 +33,7 @@ export function requireTitle(typed: string): string {
   }
   if (HIDDEN.test(title)) {
     throw new ConvexError(
-      "The title has a hidden character in it. Type it instead of pasting it.",
+      "The title has a hidden character in it. Type it instead of pasting it, and leave out emoji.",
     );
   }
   return title;
@@ -95,7 +96,16 @@ async function requireFiles(
   if (kind === "video") {
     // A resource's file can be replaced or deleted, so a version has a copy.
     const resources = await ctx.db.query("resources").collect();
-    const theirs = resources.flatMap((r) => [r.file, r.captions, r.cover]);
+    // One that is gone is fine: the copy may outlive it.
+    if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {
+      throw new Error("Only a video can be a video task");
+    }
+    // Loose files are deleted once their time is up.
+    const loose = await ctx.db.query("looseFiles").collect();
+    const theirs = [
+      ...resources.flatMap((r) => [r.file, r.captions, r.cover]),
+      ...loose.map((l) => l.key),
+    ];
     if (pinned.some(({ key }) => theirs.includes(key))) {
       throw new Error("A version needs its own copy of a resource's file");
     }
