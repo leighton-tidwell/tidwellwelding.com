@@ -6,6 +6,7 @@ import {
   overrideRefusal,
   type Permission,
   ROLE_PERMISSIONS,
+  ROLES,
   type Role,
   roleChangeRefusal,
 } from "./permissions";
@@ -44,6 +45,12 @@ describe("role map", () => {
     }
     expect(hr).not.toContain("quotes.inbox");
     expect(hr).not.toContain("settings.shop");
+  });
+
+  test("HR, owner and developer manage onboarding; workers and managers don't", () => {
+    const holds = (role: Role) =>
+      ROLE_PERMISSIONS[role].includes("onboarding.manage");
+    expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
   });
 
   test("a manager sees their team's time and jobs, no wages or people admin", () => {

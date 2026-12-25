@@ -125,8 +125,17 @@ export async function inScope(
   return false;
 }
 
-/** The signed-in user and their effective permissions, whatever they are. */
-export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
+/**
+ * The signed-in user and their effective permissions, whatever they are. Same
+ * as requireSession for now. Once open onboarding tasks lock the console, this
+ * one will still let the person in, so call it only for what a locked person
+ * may still do, such as finishing those tasks or clocking out, and only for
+ * their own rows.
+ */
+export async function requireSessionEvenLocked(
+  ctx: Ctx,
+  token: string,
+): Promise<Access> {
   const session = await findSession(ctx, token);
   if (!session || session.expiresAt <= Date.now()) {
     throw new ConvexError("Not signed in.");
@@ -143,6 +152,11 @@ export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
     permissions: await permissionsFor(ctx, user, role),
     scope: "all",
   };
+}
+
+/** The signed-in user and their effective permissions, whatever they are. */
+export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
+  return await requireSessionEvenLocked(ctx, token);
 }
 
 /**

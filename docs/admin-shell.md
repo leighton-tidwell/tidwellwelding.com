@@ -134,6 +134,11 @@ The structure:
   a quote or proposal, are refused when the saved total is not the one on the
   page. "Make invoice" on a quote saves what is typed first, sets the quote to
   Accepted, and is refused the same way.
+  A price, milestones or terms typed before somebody else set the quote or
+  proposal to Accepted are refused once, by every button that saves. The typing
+  stays, and saving again puts it through. If the question that asks why was
+  opened before the page showed Accepted, the page refuses it once more, as the
+  question closes and takes the message with it.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
