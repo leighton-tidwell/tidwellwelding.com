@@ -2,6 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { findSession } from "./auth";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -112,10 +113,7 @@ describe("adminQuotes — authorization", () => {
 
     // Age the session past its window rather than waiting 12 hours.
     await t.run(async (ctx) => {
-      const session = await ctx.db
-        .query("adminSessions")
-        .withIndex("by_token", (q) => q.eq("token", token))
-        .unique();
+      const session = await findSession(ctx, token);
       if (!session) throw new Error("no session row");
       await ctx.db.patch(session._id, { expiresAt: Date.now() - 1000 });
     });
