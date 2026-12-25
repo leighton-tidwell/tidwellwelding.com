@@ -286,7 +286,7 @@ describe("a quote the customer has", () => {
     ]);
   });
 
-  test("says nothing of a save that left the price alone", async () => {
+  test("says nothing of a save that left the price alone, only of the one that did not", async () => {
     await setQuote("sent");
     await save({
       lineItems: [line],
@@ -298,7 +298,10 @@ describe("a quote the customer has", () => {
     });
     // A line from before they had ids gets one, and reads the same.
     await save({ lineItems: [{ ...line, id: undefined }] });
-    expect(await changes()).toEqual([]);
+    await save({ lineItems: [{ ...line, qty: 1 }] });
+    expect(await changes()).toEqual([
+      { kind: "price", fromCents: 110000, toCents: 55000 },
+    ]);
   });
 
   test("tells its price to nobody who may not see money, in History or in an error", async () => {
