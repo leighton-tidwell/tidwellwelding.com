@@ -185,6 +185,89 @@ describe("the invoice list", () => {
   });
 });
 
+describe.each([
+  {
+    list: "packing slip",
+    at: "slips",
+    query: "packingSlips:list",
+    record: { shipToName: "Example Mill", lineItems: [], shippedAt: 0 },
+    box: ["region", "Start a new packing slip"],
+    empty: "Make this from the invoice when something ships.",
+  },
+  {
+    list: "job",
+    at: "jobs",
+    query: "jobs:list",
+    record: { title: "Rail", status: "lead", dueAt: null, crew: [] },
+    box: ["form", "Start a job"],
+    empty: "Jobs this account is put on show up here.",
+  },
+] as const)("the $list list", ({ at, query, record, box, empty }) => {
+  const without = ["jobs.read.all", "jobs.write"];
+  /** Signs in someone holding `permissions`, on a server that refuses the
+   * customers without `businesses.read`, as the real one does. */
+  const allow = (permissions: string[], rows: object[]) => {
+    server.me = { id: "me", role: "employee", permissions };
+    server.answers = {
+      [query]: rows,
+      get "customers:list"() {
+        if (!permissions.includes("businesses.read")) {
+          throw new Error("You do not have access to that.");
+        }
+        return [
+          {
+            _id: "c1",
+            name: "Example Mill",
+            kind: "company",
+            status: "active",
+          },
+        ];
+      },
+      "customers:activeContacts": [],
+    };
+  };
+  const row = {
+    _id: "r1",
+    number: "TSWS-1",
+    customerId: "c1",
+    customerName: "Example Mill",
+    archived: false,
+    ...record,
+  };
+  const open = (permissions: string[], rows: object[] = [row]) => {
+    allow(permissions, rows);
+    window.history.replaceState(null, "", `/admin?screen=${at}`);
+    return render(<AdminConsole />);
+  };
+  const start = () => screen.queryByRole(box[0], { name: box[1] });
+
+  test("opens without the customers for someone who may not read them, and offers the box to someone who may", () => {
+    const { unmount } = open(without);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(start()).toBeNull();
+    unmount();
+
+    open([...without, "businesses.read"]);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(start()).toBeVisible();
+  });
+
+  test("stays, without the box, when the customers are denied to someone who has it open", () => {
+    const { rerender } = open([...without, "businesses.read"]);
+    expect(start()).toBeVisible();
+
+    allow(without, [row]);
+    rerender(<AdminConsole />);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(start()).toBeNull();
+  });
+
+  test("does not point at the box when it is empty and the box is not there", () => {
+    open(without, []);
+    expect(screen.getByText(empty)).toBeVisible();
+  });
+});
+
 test("Back from a person returns to the list of people", async () => {
   server.me = { id: "me", role: "owner", permissions: ["users.read"] };
   server.answers = {
