@@ -83,15 +83,17 @@ The structure:
   own `ScreenBoundary`, so one that is slow or fails leaves the other on screen.
   The money goes by the browser's day, which the server takes up to two days
   either side of its own. The sums are in
-  `convex/lib/overview.ts`. Each bar opens the list of the records it adds up
-  (`overview-links.ts`), and `overview-links.test.ts` puts the same rows through
+  `convex/lib/overview.ts`. Each money bar with anything in it opens the
+  list of the records it adds up (`overview-links.ts`); an hours bar opens its
+  job, for someone who may read all jobs. `overview-links.test.ts` puts the same rows through
   the sums and the list's own filters, so a chart can't say something else than
   its list. Drafts, void invoices and archived records are never counted, months
   are the shop's, and "late" is the list's "overdue". A chart is a list of
   labelled rows or links, so a screen reader and the keyboard get every figure
   without the bars. Bars show whole dollars; the headline and the tips have cents.
-- **Figures elsewhere.** With `financials.read`, a job says how much of its
-  accepted quotes and proposals is billed, paid and left to bill, an accepted
+- **Figures elsewhere.** With `financials.read`, a job sets what its sent
+  and paid invoices have billed and collected against its accepted quotes and
+  proposals, with what is left to bill or how far over it is. An accepted
   proposal's Billing card has the same bar (`MoneySplit`), and a customer's page says what they
   owe, what of it is overdue and what was billed, each a link to those invoices.
   Time shows the team's week as bars to whoever can see the team's time.

@@ -12,9 +12,9 @@ import {
 
 /**
  * The figures behind the charts. Pure, so the job page and the tests work them
- * out the way the server does. Every figure is the count and the sum of one
- * filtered list (src/app/admin/overview-links.ts says which), so each function
- * leaves out drafts itself. Archived and void records never get here.
+ * out the way the server does. Each Overview money figure is the count
+ * and the sum of one filtered list (src/app/admin/overview-links.ts says which).
+ * Drafts and void ones are never counted as billed or owed.
  */
 
 /** How many records, and what they come to. */
