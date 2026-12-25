@@ -18,6 +18,7 @@ import {
   SETUP_TOKEN_TTL_MS,
 } from "./auth";
 import { esc, isEmail } from "./emailTemplates";
+import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
   isInTeam,
@@ -28,6 +29,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { shownName } from "./lib/names";
 import {
   neverGranted,
   outranks,
@@ -98,6 +100,91 @@ function requireName(typed: string, missing: string): string {
   return name;
 }
 
+/** Letters that look like another one, by the letter they are compared as:
+ * those on any keyboard, and the Greek, Cyrillic and other letters most like
+ * Latin ones. Escaped, because in print they can't be told apart. Not every
+ * look-alike there is. */
+const LOOK_ALIKES = new Map(
+  Object.entries({
+    a: "\u0430\u03b1\u0251",
+    b: "\u0432\u03b2",
+    c: "\u0441",
+    d: "\u0501",
+    e: "\u0435\u03b5",
+    h: "\u043d\u03b7\u04bb",
+    i: "l1\u0131\u0456\u03b9\u04cf",
+    j: "\u0458",
+    k: "\u043a\u03ba",
+    m: "\u043c\u03bc",
+    n: "\u03bd",
+    o: "0\u043e\u03bf\u0585",
+    p: "\u0440\u03c1",
+    s: "\u0455",
+    t: "\u0442\u03c4",
+    x: "\u0445\u03c7",
+    y: "\u0443\u03c5",
+    z: "\u03b6",
+  }).flatMap(([plain, others]) =>
+    [...others].map((other) => [other, plain] as const),
+  ),
+);
+
+/** A name as the eye takes it, only to compare it with another: case, spaces,
+ * punctuation, accents and look-alike letters don't count. */
+const readsAs = (name: string) =>
+  [
+    ...name
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]|\p{Lm}/gu, ""),
+  ]
+    .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
+    .join("");
+
+/** How names begin that screens show for an account without a name, for nobody
+ * and for a deleted account. */
+const PLACEHOLDER = /^(unnamed|unknown|removed)/;
+
+/** Refuses a name that would pass its owner off as someone else. Records show
+ * names as they are now, so a taken name would change who seems to have done
+ * past work too. Deactivated accounts count: they are still in those records. */
+async function requireOwnName(
+  ctx: MutationCtx,
+  userId: Id<"adminUsers">,
+  name: string,
+) {
+  const wanted = readsAs(name);
+  const users = await ctx.db.query("adminUsers").collect();
+  if (
+    PLACEHOLDER.test(wanted) ||
+    users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
+  ) {
+    throw new ConvexError(
+      "That name is taken or too close to another one. Ask someone who manages accounts to set it.",
+    );
+  }
+}
+
+/** The phone to store: as typed, less the space around it. An empty one clears
+ * it. The stored one always passes, because an invite takes numbers that the
+ * rule here refuses. */
+function requirePhone(
+  typed: string,
+  stored: string | undefined,
+): string | undefined {
+  const phone = typed.trim();
+  if (phone === (stored ?? "").trim()) return stored;
+  if (!phone) return undefined;
+  if (phone.length > FIELD_MAX.phone) {
+    throw new ConvexError(
+      `Keep the phone number under ${FIELD_MAX.phone + 1} characters.`,
+    );
+  }
+  refuseHidden(phone, "phone number");
+  if (!isQuotePhone(phone)) throw new ConvexError("Enter a 10-digit number.");
+  return phone;
+}
+
 async function audit(
   ctx: MutationCtx,
   actor: Access | null,
@@ -149,6 +236,29 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+    };
+  },
+});
+
+/** The signed-in person's own details. Null without a session, like `me`. Of
+ * anyone else it gives only the supervisor's name. */
+export const myProfile = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const access = await requireSession(ctx, token).catch(() => null);
+    if (!access) return null;
+    const { user, role } = access;
+    const supervisor = user.supervisorId
+      ? await ctx.db.get(user.supervisorId)
+      : null;
+    return {
+      name: user.name ?? null,
+      phone: user.phone || null,
+      email: user.email,
+      role,
+      title: user.title || null,
+      supervisorName: supervisor ? shownName(supervisor) : null,
+      hiredAt: user.hiredAt ?? null,
     };
   },
 });
@@ -389,8 +499,8 @@ export const setActive = mutation({
 });
 
 /** Accounts made before invites asked for a name have none, and the trail says
- * who did what by name. So this is the one thing here people who manage
- * accounts may also change on their own account. */
+ * who did what by name. So people who manage accounts may also use this on
+ * their own account. */
 export const setName = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), name: v.string() },
   handler: async (ctx, { token, userId, name }) => {
@@ -403,6 +513,39 @@ export const setName = mutation({
     if (target.name === after) return;
     await ctx.db.patch(userId, { name: after });
     await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
+/** Anyone signed in may change their own name and phone, and nothing else. A
+ * field that is left out stays as it is; an empty phone clears it. */
+export const updateMyProfile = mutation({
+  args: {
+    token: v.string(),
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const actor = await requireSession(ctx, args.token);
+    const { user } = actor;
+    // Both are checked before either is saved. The stored name always passes,
+    // because older ones may fail today's rule.
+    const name =
+      args.name === undefined || args.name === user.name
+        ? user.name
+        : requireName(args.name, "Enter your name.");
+    const phone =
+      args.phone === undefined
+        ? user.phone
+        : requirePhone(args.phone, user.phone);
+    if (name !== undefined && name !== user.name) {
+      await requireOwnName(ctx, user._id, name);
+      await ctx.db.patch(user._id, { name });
+      await audit(ctx, actor, "user.name", user._id, user.name, name);
+    }
+    if (phone !== user.phone) {
+      await ctx.db.patch(user._id, { phone });
+      await audit(ctx, actor, "user.phone", user._id, user.phone, phone);
+    }
   },
 });
 

@@ -8,8 +8,7 @@ import { requireReason } from "./reason";
 
 /**
  * Required onboarding: the rules for how one person's task ends. Only an open
- * one can, once. No public function ends one yet. The list of tasks is in
- * onboardingCatalog.ts.
+ * one can, once. The list of tasks is in onboardingCatalog.ts.
  */
 
 /** Characters that draw nothing, the blank braille cell, and line breaks. Not
