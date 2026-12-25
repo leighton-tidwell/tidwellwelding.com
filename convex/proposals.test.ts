@@ -181,8 +181,16 @@ describe("a proposal", () => {
   });
 });
 
-test("a proposal's price is not told to someone who may not see money", async () => {
-  const { t, token: owner, id } = await proposed(DOLLARS);
+test("a price is not told to someone who may not see money", async () => {
+  const { t, token: owner, id, jobId } = await proposed(DOLLARS);
+  const quoteId = await t.mutation(api.shopQuotes.create, {
+    token: owner,
+    jobId,
+  });
+  const invoiceId = await t.mutation(api.invoices.create, {
+    token: owner,
+    for: { jobId },
+  });
   const { id: userId, token } = await person(t, "manager");
   for (const permission of ["financials.write", "jobs.read.all"] as const) {
     await t.mutation(api.people.setOverride, {
@@ -196,6 +204,26 @@ test("a proposal's price is not told to someone who may not see money", async ()
   for (const attempt of [
     () => t.mutation(api.shopQuotes.setStatus, { token, id, status: "sent" }),
     () => t.mutation(api.shopQuotes.update, { token, id, lineItems: [] }),
+    () =>
+      t.mutation(api.shopQuotes.setStatus, {
+        token,
+        id: quoteId,
+        status: "sent",
+      }),
+    () =>
+      t.mutation(api.shopQuotes.update, { token, id: quoteId, lineItems: [] }),
+    () =>
+      t.mutation(api.invoices.setStatus, {
+        token,
+        id: invoiceId,
+        status: "sent",
+      }),
+    () =>
+      t.mutation(api.invoices.update, {
+        token,
+        id: invoiceId,
+        paymentsCents: 1,
+      }),
   ]) {
     await expect(attempt()).rejects.toThrow("You do not have access");
   }

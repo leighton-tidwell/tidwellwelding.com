@@ -120,7 +120,7 @@ export const update = mutation({
     const noun = quoteNoun(existing);
     assertNotArchived(existing, noun);
     // What it refuses can name the price.
-    if (existing.proposal) await requireAccess(ctx, token, "financials.read");
+    await requireAccess(ctx, token, "financials.read");
     await assertPriceOpen(ctx, existing, args);
     assertPricing(args);
     assertNoteFits(args.notes, INVOICE_NOTES, noun);
@@ -221,7 +221,7 @@ export const setStatus = mutation({
     const noun = quoteNoun(quote);
     assertNotArchived(quote, noun);
     // What it refuses can name the price.
-    if (quote.proposal) await requireAccess(ctx, token, "financials.read");
+    await requireAccess(ctx, token, "financials.read");
     if (quote.status === status) return refuseUnusedReason(reason);
     assertStatusSeen(quote.status, was);
     if (quote.proposal && (await liveInvoicesOf(ctx, id)).length > 0) {

@@ -357,6 +357,8 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "financials.write");
+    // What it refuses can name the price.
+    await requireAccess(ctx, args.token, "financials.read");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
@@ -468,6 +470,8 @@ export const setStatus = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireAccess(ctx, args.token, "financials.write");
+    // What it refuses can name the price.
+    await requireAccess(ctx, args.token, "financials.read");
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("That invoice no longer exists");
     await requireJobScope(ctx, args.token, existing.jobId);
