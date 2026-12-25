@@ -38,7 +38,7 @@ import {
   TAKES_NO_REASON,
 } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
-import { insertShopQuote } from "./lib/shopQuotes";
+import { auditSentChange, insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 import { readProposalDefaults } from "./settings";
 
@@ -198,6 +198,7 @@ export const update = mutation({
     const changed = { ...existing, ...patch };
     assertCanStandAs(changed.status, changed, "Not saved.");
     await ctx.db.patch(id, patch);
+    await auditSentChange(ctx, user._id, existing, changed);
   },
 });
 

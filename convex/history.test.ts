@@ -38,6 +38,9 @@ const history = (record: Ref, as = token) =>
   t.query(api.history.list, { token: as, record });
 const told = ({ change, reason }: Entry) => ({ ...change, reason });
 
+/** The oldest line on every invoice made from nothing. */
+const MADE = { kind: "created", reason: null };
+
 const setQuote = (status: QuoteStatus, reason?: string) =>
   t.mutation(api.shopQuotes.setStatus, { token, id: quote, status, reason });
 const setInvoice = (
@@ -77,6 +80,7 @@ describe("a status that goes back says why", () => {
     expect(rows.map((row) => row.reason)).toEqual([
       "Voided the wrong one",
       WHY,
+      null,
       null,
     ]);
   });
@@ -129,7 +133,11 @@ describe("a status that goes back says why", () => {
       }),
     ).rejects.toThrow("Someone else has just set it to Paid.");
     const { rows } = await history({ kind: "invoice", id: invoice });
-    expect(rows.map((row) => row.reason)).toEqual([null, null]);
+    expect(rows.map(told)).toMatchObject([
+      { to: "paid", reason: null },
+      { to: "sent", reason: null },
+      MADE,
+    ]);
   });
 
   describe("a quote marked expired by hand", () => {
@@ -216,12 +224,167 @@ describe("a status that goes back says why", () => {
         reason: WHY,
       }),
     ).rejects.toThrow(unasked);
-    for (const record of [
-      { kind: "quote", id: quote },
-      { kind: "invoice", id: invoice },
-    ] as const) {
-      expect((await history(record)).rows).toEqual([]);
+    expect((await history({ kind: "quote", id: quote })).rows).toEqual([]);
+    const { rows } = await history({ kind: "invoice", id: invoice });
+    expect(rows.map(told)).toEqual([MADE]);
+  });
+});
+
+describe("a quote the customer has", () => {
+  type Boxes = Omit<FunctionArgs<typeof api.shopQuotes.update>, "token" | "id">;
+  const save = (boxes: Boxes, as = token) =>
+    t.mutation(api.shopQuotes.update, { token: as, id: quote, ...boxes });
+  const line = {
+    id: "line-1",
+    qty: 2,
+    unit: "ea" as const,
+    description: "Guard rail section",
+    rateCents: 50000,
+    taxable: true,
+  };
+  const changes = async () => {
+    const { rows } = await history({ kind: "quote", id: quote });
+    return rows.map((row) => row.change).filter((c) => c.kind !== "status");
+  };
+  beforeEach(async () => {
+    await save({ lineItems: [line], taxRateBasisPoints: 1000 });
+  });
+
+  test("says when its total changed, from what, and who did it", async () => {
+    await save({ discountCents: 10000 });
+    await setQuote("sent");
+    // Nothing from while it was a draft.
+    expect(await changes()).toEqual([]);
+    const other = await person(t, "developer");
+    await save({ discountCents: 20000 }, other.token);
+    await setQuote("accepted");
+    await save({ lineItems: [{ ...line, qty: 3 }], discountCents: 0 });
+    const { rows } = await history({ kind: "quote", id: quote });
+    expect(rows).toMatchObject([
+      { change: { kind: "price", fromCents: 88000, toCents: 165000 } },
+      { change: { kind: "status" } },
+      {
+        by: "developer",
+        change: { kind: "price", fromCents: 99000, toCents: 88000 },
+        reason: null,
+      },
+      { change: { kind: "status" } },
+    ]);
+  });
+
+  test("says when the same total is made up of something else", async () => {
+    await setQuote("sent");
+    await save({
+      lineItems: [{ ...line, description: "Guard rail, painted" }],
+    });
+    expect(await changes()).toEqual([{ kind: "lines" }]);
+    // $1,000 and 10% is $1,000 and 37.5% once $200 is off.
+    await save({ discountCents: 20000, taxRateBasisPoints: 3750 });
+    expect(await changes()).toEqual([
+      { kind: "discountTax" },
+      { kind: "lines" },
+    ]);
+  });
+
+  test("says nothing of a save that left the price alone", async () => {
+    await setQuote("sent");
+    await save({
+      lineItems: [line],
+      discountCents: 0,
+      taxRateBasisPoints: 1000,
+      customerPo: "PO 4471",
+      notes: "Call first",
+      validUntil: null,
+    });
+    // A line from before they had ids gets one, and reads the same.
+    await save({ lineItems: [{ ...line, id: undefined }] });
+    expect(await changes()).toEqual([]);
+  });
+
+  test("tells its price to nobody who may not see money, in History or in an error", async () => {
+    await setQuote("sent");
+    const writer = await person(t, "manager");
+    for (const permission of ["financials.write", "jobs.read.all"] as const) {
+      await t.mutation(api.people.setOverride, {
+        token,
+        userId: writer.id,
+        permission,
+        effect: "grant",
+        reason: "Writes the quotes",
+      });
     }
+    expect(await save({ discountCents: 10000 }, writer.token)).toBeNull();
+    await expect(
+      history({ kind: "quote", id: quote }, writer.token),
+    ).rejects.toThrow("You do not have access");
+    await expect(
+      history({ kind: "invoice", id: invoice }, writer.token),
+    ).rejects.toThrow("You do not have access");
+    expect(await changes()).toEqual([
+      { kind: "price", fromCents: 110000, toCents: 99000 },
+    ]);
+  });
+});
+
+describe("an invoice says who made it, and from what", () => {
+  const madeOf = async (id: Id<"invoices">, as = token) =>
+    (await history({ kind: "invoice", id }, as)).rows;
+
+  test("from nothing or a quote, and one from before that says nothing", async () => {
+    const other = await person(t, "developer");
+    const blank = await t.mutation(api.invoices.create, {
+      token: other.token,
+      for: { customerId },
+    });
+    expect(await madeOf(blank)).toMatchObject([
+      { by: "developer", change: { kind: "created" }, reason: null },
+    ]);
+    const billed = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: quote,
+    });
+    // Asking again opens the one there is, and makes nothing.
+    await t.mutation(api.invoices.createFromQuote, {
+      token: other.token,
+      quoteId: quote,
+    });
+    expect(await madeOf(billed)).toMatchObject([
+      { by: "owner", change: { kind: "created", from: "quote" } },
+    ]);
+    // The customer's own History is not about their paperwork.
+    expect((await history({ kind: "customer", id: customerId })).rows).toEqual(
+      [],
+    );
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("auditLog").collect()) {
+        if (row.recordId === invoice) await ctx.db.delete(row._id);
+      }
+    });
+    expect(await madeOf(invoice)).toEqual([]);
+  });
+
+  test("from a packing slip, also when that slip was billed on a quote before", async () => {
+    const first = await t.mutation(api.invoices.createFromQuote, {
+      token,
+      quoteId: quote,
+    });
+    const slip = await t.mutation(api.packingSlips.createFromInvoice, {
+      token,
+      invoiceId: first,
+    });
+    await t.mutation(api.invoices.setStatus, {
+      token,
+      id: first,
+      status: "void",
+      reason: WHY,
+    });
+    const again = await t.mutation(api.invoices.createFromPackingSlip, {
+      token,
+      packingSlipId: slip,
+    });
+    expect(await madeOf(again)).toMatchObject([
+      { by: "owner", change: { kind: "created", from: "slip" } },
+    ]);
   });
 });
 
@@ -244,6 +407,7 @@ test("the amount paid can go up freely, and down only with a reason", async () =
   expect(rows.map(told)).toEqual([
     { kind: "payments", fromCents: 50000, toCents: 20000, reason: WHY },
     { kind: "payments", fromCents: 0, toCents: 50000, reason: null },
+    MADE,
   ]);
 });
 
@@ -267,6 +431,7 @@ test("a reason sent when the amount paid does not go down is refused, and nothin
   const { rows } = await history({ kind: "invoice", id: invoice });
   expect(rows.map(told)).toEqual([
     { kind: "payments", fromCents: 0, toCents: 50000, reason: null },
+    MADE,
   ]);
 });
 
@@ -299,6 +464,7 @@ describe("putting a record away says why", () => {
       },
       { kind: "restored", reason: "It was the other one" },
       { kind: "archived", reason: { kind: "duplicate" } },
+      MADE,
     ]);
   });
 
@@ -348,7 +514,9 @@ describe("reading a history", () => {
       { kind: "customer", id: customerId },
       { kind: "job", id: jobId },
     ] satisfies Ref[]) {
-      expect((await history(record)).rows).toEqual([]);
+      expect((await history(record)).rows.map(told)).toEqual(
+        record.kind === "invoice" ? [MADE] : [],
+      );
       await expect(history(record, worker.token)).rejects.toThrow();
     }
     // On the job, the worker can open it, and so read what was done to it.
@@ -437,15 +605,15 @@ describe("reading a history", () => {
     await t.run(async (ctx) => {
       for (let at = 1; at <= 51; at++) {
         await ctx.db.insert("auditLog", {
-          action: "invoice.payments",
-          recordId: invoice,
+          action: "quote.price",
+          recordId: quote,
           before: at - 1,
           after: at,
           at,
         });
       }
     });
-    const { rows, more } = await history({ kind: "invoice", id: invoice });
+    const { rows, more } = await history({ kind: "quote", id: quote });
     expect(rows).toHaveLength(50);
     expect(rows[0]?.change).toMatchObject({ toCents: 51 });
     expect(more).toBe(true);

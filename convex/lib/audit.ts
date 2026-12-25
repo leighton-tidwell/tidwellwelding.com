@@ -7,8 +7,9 @@ import type { Reason } from "./reason";
  * One row in auditLog. Every change to a person, role, override, supervisor,
  * link or password writes one, and so does archiving or restoring a record or
  * a customer, changing a quote's or an invoice's status or what was paid on it,
- * adding, changing or deleting a resource, and changing what new proposals
- * start with (docs/admin-rbac-jobs.md).
+ * making an invoice, changing the price, milestones or terms of a quote or
+ * proposal that is no longer a draft, adding, changing or deleting a resource,
+ * and changing what new proposals start with (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.
  */

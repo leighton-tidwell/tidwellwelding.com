@@ -35,6 +35,28 @@ const changeValidator = v.union(
     fromCents: v.number(),
     toCents: v.number(),
   }),
+  /** An invoice, and what it was made from, unless from nothing. */
+  v.object({
+    kind: v.literal("created"),
+    from: v.optional(
+      v.union(v.literal("quote"), v.literal("milestone"), v.literal("slip")),
+    ),
+  }),
+  /** The total of a quote or proposal that was no longer a draft. */
+  v.object({
+    kind: v.literal("price"),
+    fromCents: v.number(),
+    toCents: v.number(),
+  }),
+  /** Something else on one. What it said before and after stays in the row. */
+  v.object({
+    kind: v.union(
+      v.literal("lines"),
+      v.literal("discountTax"),
+      v.literal("milestones"),
+      v.literal("terms"),
+    ),
+  }),
 );
 
 /** The change a row stands for, or null for one this page does not show. */
@@ -49,6 +71,15 @@ function changeIn(row: Doc<"auditLog">): typeof changeValidator.type | null {
       return { kind: "status", from: row.before, to: row.after };
     case "payments":
       return { kind: "payments", fromCents: row.before, toCents: row.after };
+    case "create":
+      return { kind: "created", from: row.after };
+    case "price":
+      return { kind: "price", fromCents: row.before, toCents: row.after };
+    case "lines":
+    case "discountTax":
+    case "milestones":
+    case "terms":
+      return { kind: what };
     default:
       return null;
   }
