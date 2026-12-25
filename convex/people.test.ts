@@ -645,6 +645,19 @@ describe("your own profile", () => {
     id: Id<"adminUsers">,
     fields: Partial<Doc<"adminUsers">>,
   ) => t.run((ctx) => ctx.db.patch(id, fields));
+  /** The save is refused, and says which box it is about. */
+  const refusedBox = async (
+    save: Promise<unknown>,
+    field: "name" | "phone",
+    message: string,
+  ) => {
+    const err = await save.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConvexError);
+    expect((err as ConvexError<Record<string, string>>).data).toStrictEqual({
+      field,
+      message: expect.stringContaining(message),
+    });
+  };
 
   test.each(ROLES)(
     "%s reads and changes their own name and phone",
@@ -688,10 +701,14 @@ describe("your own profile", () => {
       "Unknown person",
       "(removed)",
     ]) {
-      await refused(
-        t.mutation(api.people.updateMyProfile, { token, name, phone: PHONE }),
-        "That name is taken",
-      );
+      // A bad phone beside it doesn't change which box is named.
+      for (const phone of [PHONE, "555-0142"]) {
+        await refusedBox(
+          t.mutation(api.people.updateMyProfile, { token, name, phone }),
+          "name",
+          "That name is taken or too close to another one.",
+        );
+      }
     }
     expect([await row(t, id), await audits(t, id)]).toStrictEqual(before);
   });
@@ -714,9 +731,10 @@ describe("your own profile", () => {
     const { id, token } = await person(t, "employee");
     await store(t, other.id, { name: theirs });
     await store(t, id, { name: "Sam Doe" });
-    await refused(
+    await refusedBox(
       t.mutation(api.people.updateMyProfile, { token, name: typed }),
-      "That name is taken",
+      "name",
+      "That name is taken or too close to another one.",
     );
     expect((await row(t, id))?.name).toBe("Sam Doe");
   });
@@ -865,25 +883,31 @@ describe("your own profile", () => {
     }
   });
 
-  test("a bad name or phone is refused, and nothing of the save is kept", async () => {
+  test("a bad name or phone is refused by box, and nothing of the save is kept", async () => {
     const t = setup();
     const { id, token } = await person(t, "employee");
     await store(t, id, { name: "Sam Doe", phone: PHONE });
     const before = [await row(t, id), await audits(t, id)];
     const good = { name: "Pat Roe", phone: "817-555-0199" };
-    for (const [bad, message] of [
-      [{ name: "  " }, "Enter your name"],
-      [{ name: "x".repeat(101) }, "under 101"],
-      [{ name: "Pat\u202eRoe" }, "The name has a hidden character"],
-      [{ name: "P\u0430t Roe" }, "two alphabets"],
-      [{ name: "123" }, "Use letters"],
-      [{ phone: "555-0142" }, "10-digit"],
-      [{ phone: "+44 20 7946 0958" }, "10-digit"],
-      [{ phone: "817-555-\u200b0142" }, "The phone number has a hidden"],
-      [{ phone: `${PHONE} ext ${"1".repeat(90)}` }, "under 101"],
+    for (const [bad, field, message] of [
+      [{ name: "  " }, "name", "Enter your name"],
+      [{ name: "x".repeat(101) }, "name", "under 101"],
+      [{ name: "Pat\u202eRoe" }, "name", "The name has a hidden character"],
+      [{ name: "P\u0430t Roe" }, "name", "two alphabets"],
+      [{ name: "123" }, "name", "Use letters"],
+      [{ phone: "555-0142" }, "phone", "10-digit"],
+      [{ phone: "+44 20 7946 0958" }, "phone", "10-digit"],
+      [
+        { phone: "817-555-\u200b0142" },
+        "phone",
+        "The phone number has a hidden",
+      ],
+      [{ phone: `${PHONE} ext ${"1".repeat(90)}` }, "phone", "under 101"],
+      [{ name: "123", phone: "555-0142" }, "name", "Use letters"],
     ] as const) {
-      await refused(
+      await refusedBox(
         t.mutation(api.people.updateMyProfile, { token, ...good, ...bad }),
+        field,
         message,
       );
     }
