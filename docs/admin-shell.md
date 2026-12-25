@@ -302,7 +302,8 @@ The structure:
   milestone has a name, a share of the total with tax, when it is due in the
   shop's own words, and days to pay. The price is split by percent or in dollars,
   and switching works the shares out again. Under them the page says whether they
-  come to the price, and what to add or take off. A draft saves without that; Sent and
+  come to the price: in dollars what to add or take off, and by percent what
+  they add up to. A draft saves without that; Sent and
   Accepted save what is typed first, and are refused until it is right. The one
   exception is an Expired proposal with a new date: that date sets it to Sent by
   itself, so nothing is saved first. Move
@@ -315,12 +316,16 @@ The structure:
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. A box is two lines tall and grows as it is written. Characters the
-  PDF can't print are not taken. Each box is its own change: only one that two
-  people changed is refused once. A change that does not say what it was typed
+  PDF can't print are not taken. Each box is its own change: when two
+  people change the same box, the form says so, and saving puts this person's
+  text in place of the other's. As with lines, a save sent before its page could
+  show the change is refused. A change that does not say what it was typed
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
-  and days to pay that new proposals start with, in the same boxes. A proposal
-  that exists already does not change.
+  and days to pay that new proposals start with, in the same boxes. Changed
+  terms leave a proposal that exists already as it is. Changed days to pay fill
+  in milestones added from now on, on any proposal; milestones already there
+  keep theirs.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

@@ -44,7 +44,9 @@ const styles = StyleSheet.create({
 const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 
 /** An empty box prints nothing, not even its heading. */
-const printedTerms = (terms: Terms): { heading?: string; text: string }[] =>
+export const printedTerms = (
+  terms: Terms,
+): { heading?: string; text: string }[] =>
   (terms.own === undefined
     ? TERMS_BOXES.map(({ box, heading }) => ({ heading, text: terms[box] }))
     : [{ text: terms.own }]

@@ -146,7 +146,9 @@ export default defineSchema({
 
   // Operator-editable shop settings, one row for each key. Lives in the
   // database, never in code, so the admin console can edit it without a
-  // deploy. The labor rate is confidential: only settings.shop reads it.
+  // deploy. The labor rate is confidential: only settings.shop can query
+  // it. The server also reads it to price a quote made from a request, and for
+  // the AI estimate.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),

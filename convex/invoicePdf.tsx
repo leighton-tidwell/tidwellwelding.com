@@ -12,6 +12,7 @@ import {
   lineAmountCents,
 } from "./invoiceMath";
 import type { proposalValidator } from "./lib/proposals";
+import { termsOf } from "./lib/proposalTerms";
 import { INVOICE_NOTES } from "./noteLines";
 import {
   base,
@@ -27,7 +28,7 @@ import {
   renderWithFiller,
   SHADE,
 } from "./pdfLayout";
-import { ProposalPages } from "./proposalPages";
+import { ProposalPages, printedTerms } from "./proposalPages";
 
 /**
  * Invoice PDF rendering.
@@ -354,7 +355,9 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
         <View style={base.footer}>
           {input.proposal && (
             <Text style={styles.nextPage}>
-              Payment schedule and terms are on the next page.
+              {printedTerms(termsOf(input.proposal)).length > 0
+                ? "Payment schedule and terms are on the next page."
+                : "The payment schedule is on the next page."}
             </Text>
           )}
           <Text style={base.thanks}>Thank you for your business.</Text>
