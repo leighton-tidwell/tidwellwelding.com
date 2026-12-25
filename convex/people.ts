@@ -100,6 +100,34 @@ function requireName(typed: string, missing: string): string {
   return name;
 }
 
+/** A name as the eye takes it: case, spaces and punctuation don't count. */
+const readsAs = (name: string) =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+
+/** Refuses a name that would pass its owner off as someone else. Records show
+ * names as they are now, so a taken name would change who seems to have done
+ * past work too. Deactivated accounts count: they are still in those records.
+ * "Unnamed" is what an account without a name is shown as. */
+async function requireOwnName(
+  ctx: MutationCtx,
+  userId: Id<"adminUsers">,
+  name: string,
+) {
+  const wanted = readsAs(name);
+  const users = await ctx.db.query("adminUsers").collect();
+  if (
+    wanted.startsWith("unnamed") ||
+    users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
+  ) {
+    throw new ConvexError(
+      "That name is taken. Ask someone who manages accounts to set it.",
+    );
+  }
+}
+
 /** The phone to store: as typed, less the space around it. An empty one clears
  * it. The stored one always passes, because an invite takes numbers that the
  * rule here refuses. */
@@ -462,16 +490,18 @@ export const updateMyProfile = mutation({
   handler: async (ctx, args) => {
     const actor = await requireSession(ctx, args.token);
     const { user } = actor;
-    // Both are checked before either is saved.
+    // Both are checked before either is saved. The stored name always passes,
+    // because older ones may fail today's rule.
     const name =
-      args.name === undefined
+      args.name === undefined || args.name === user.name
         ? user.name
         : requireName(args.name, "Enter your name.");
     const phone =
       args.phone === undefined
         ? user.phone
         : requirePhone(args.phone, user.phone);
-    if (name !== user.name) {
+    if (name !== undefined && name !== user.name) {
+      await requireOwnName(ctx, user._id, name);
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
     }

@@ -670,6 +670,58 @@ describe("your own profile", () => {
     },
   );
 
+  test("a colleague's name can't be taken, and a save that tries keeps nothing", async () => {
+    const t = setup();
+    const pat = await person(t, "manager");
+    const gone = await person(t, "hr");
+    const { id, token } = await person(t, "employee");
+    await store(t, pat.id, { name: "Pat O'Roe" });
+    await store(t, gone.id, { name: "Lee Poe", status: "deactivated" });
+    await store(t, id, { name: "Sam Doe" });
+    const before = [await row(t, id), await audits(t, id)];
+    for (const name of [
+      "Pat O'Roe",
+      "PAT  o\u2019roe.",
+      "Lee Poe",
+      "Unnamed owner",
+      "un-named Owner",
+    ]) {
+      await refused(
+        t.mutation(api.people.updateMyProfile, { token, name, phone: PHONE }),
+        "That name is taken",
+      );
+    }
+    expect([await row(t, id), await audits(t, id)]).toStrictEqual(before);
+  });
+
+  test("your own name can be respelled, and one you already share kept", async () => {
+    const t = setup();
+    const other = await person(t, "manager");
+    const { id, token } = await person(t, "employee");
+    const save = (name: string, phone?: string) =>
+      t.mutation(api.people.updateMyProfile, { token, name, phone });
+    await store(t, id, { name: "sam doe" });
+    await save("Sam Doe");
+    expect((await audits(t, id)).at(-1)).toMatchObject({
+      action: "user.name",
+      before: "sam doe",
+      after: "Sam Doe",
+    });
+    await store(t, other.id, { name: "Sam Doe" });
+    await save("Sam Doe", PHONE);
+    expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
+  });
+
+  test("an older name that fails today's rule doesn't block a new phone", async () => {
+    const t = setup();
+    const { id, token } = await person(t, "employee");
+    const name = "Sam_Doe #2";
+    await store(t, id, { name });
+    await t.mutation(api.people.updateMyProfile, { token, name, phone: PHONE });
+    expect(await row(t, id)).toMatchObject({ name, phone: PHONE });
+    expect((await audits(t, id)).at(-1)?.action).toBe("user.phone");
+  });
+
   test("a worker who can't manage accounts still can't rename anyone with setName", async () => {
     const t = setup();
     const { id, token } = await person(t, "employee");
