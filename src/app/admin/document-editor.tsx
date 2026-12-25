@@ -437,12 +437,13 @@ export default function DocumentEditor({
   useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
-  // follow the typing and match what a save will store.
+  // follow the typing and match what a save will store. While it can't be
+  // changed, from the saved ones: one that breaks a later rule is in the PDF.
   const paid = status.value === "paid";
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
-        lines: toSavedLines(editorLines),
+        lines: closed ? doc.lineItems : toSavedLines(editorLines),
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
@@ -450,6 +451,8 @@ export default function DocumentEditor({
         fixedTaxCents: doc.milestone?.taxCents,
       }),
     [
+      closed,
+      doc.lineItems,
       editorLines,
       doc.discountCents,
       doc.taxRateBasisPoints,
@@ -466,7 +469,7 @@ export default function DocumentEditor({
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
   const uncounted = editorLines.flatMap((line, i) =>
-    isUncounted(line) ? [i + 1] : [],
+    !closed && isUncounted(line) ? [i + 1] : [],
   );
   const uncountedText =
     uncounted.length === 0

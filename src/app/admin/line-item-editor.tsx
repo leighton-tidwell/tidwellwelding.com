@@ -118,11 +118,12 @@ export function lineProblem(
   return null;
 }
 
-/** The amount for a line, or null when the numbers are not yet usable. */
-function lineAmountCentsOrNull(line: EditorLine): number | null {
-  if (line.rate.trim() === "" || isUncounted(line)) return null;
-  const [saved] = toSavedLines([line]);
-  return saved ? lineAmountCents(saved) : null;
+/** The amount for a line, or null when the numbers are not yet usable. One that
+ * can only be read counts as it is saved, also when it breaks a later rule. */
+function lineAmountCentsOrNull(line: EditorLine, closed: boolean) {
+  const rateCents = parseMoneyToCents(line.rate);
+  if (rateCents === null || (!closed && isUncounted(line))) return null;
+  return lineAmountCents({ ...line, qty: Number(line.qty), rateCents });
 }
 
 export type LineItemEditorProps = {
@@ -203,7 +204,7 @@ export default function LineItemEditor({
   return (
     <div className="admin-lines" ref={list} {...news.holder}>
       {lines.map((line, index) => {
-        const amount = lineAmountCentsOrNull(line);
+        const amount = lineAmountCentsOrNull(line, closed);
         // One saved before the limits existed says so at once: nobody has typed
         // it, and it is missing from the total.
         const old = stored.find(({ id }) => id === line.id);
@@ -288,7 +289,7 @@ export default function LineItemEditor({
         );
       })}
 
-      {note}
+      {closed ? null : note}
       {news.status}
       {closed ? null : (
         <span>

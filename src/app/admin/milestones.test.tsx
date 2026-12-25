@@ -830,3 +830,18 @@ test("Accepted is only for the proposal's total on the page", async () => {
     ]),
   );
 });
+
+test("a price typed at Sent is still sent as Sent after the right to change it was lost and came back", async () => {
+  const { rerender } = open(HALVES, { status: "sent" });
+  type(screen.getByLabelText(/^Rate/), "1500.00");
+  const show = (over: object) => {
+    h.quote = proposal(HALVES, over);
+    rerender(editor());
+  };
+  show({ status: "sent", canEdit: false });
+  show({ ...accepted(), canEdit: false });
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  show(accepted());
+  press("Save changes");
+  await waitFor(() => expect(updates()).toMatchObject([{ was: "sent" }]));
+});

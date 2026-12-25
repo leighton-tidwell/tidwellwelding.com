@@ -258,7 +258,7 @@ export function InvoiceList({
         <EmptyState title="No invoices yet">
           {canCreate
             ? "Make one from an accepted quote, or start a blank one here for a customer."
-            : "Make one from an accepted quote."}
+            : "Invoices show up here once one is made."}
         </EmptyState>
       }
       side={

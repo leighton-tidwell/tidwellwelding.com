@@ -203,6 +203,32 @@ describe.each([
   });
 });
 
+test.each([
+  ["quote", { canEdit: false }],
+  ["invoice", { canEdit: false }],
+  ["proposal", { canEdit: false }],
+  ["quote", { archivedAt: DAY }],
+])(
+  "a saved line that breaks a later rule counts on a %s nobody can change (%o), as in its PDF",
+  (kind, over) => {
+    const [line] = DOC.lineItems;
+    const doc = {
+      ...(kind === "proposal" ? PROPOSAL : DOC),
+      lineItems: [{ ...line, qty: 2_000_000, rateCents: 1 }],
+      totals: { totalCents: 2_000_000 },
+    };
+    const { rerender } = render(page(kind, doc));
+    const shown = () => document.body.textContent.split("20,000.00").length - 1;
+    expect(shown()).toBe(0);
+    expect(screen.getByText(/^Line 1 is not in the total/)).toBeVisible();
+
+    rerender(page(kind, { ...doc, ...over }));
+    expect(screen.queryByText(/not in the total/)).toBeNull();
+    // The line, the subtotal and what it comes to.
+    expect(shown()).toBeGreaterThanOrEqual(3);
+  },
+);
+
 test("an accepted quote's invoice opens, and can't be made, for someone who can't change the quote", async () => {
   const quote = { ...DOC, status: "accepted", canEdit: false };
   const { rerender } = render(page("quote", quote));
@@ -281,6 +307,33 @@ test.each([
     download();
     await waitFor(() => expect(h.sent).toHaveLength(1));
     expect(h.sent[0]).toMatch(/pdf/i);
+  },
+);
+
+test.each([
+  ["line", "Add line", /^Description/],
+  ["milestone", "Add milestone", "Name"],
+])(
+  "losing the right hides what was typed in a removed %s until it is back",
+  (noun, add, label) => {
+    const { rerender } = render(page("proposal", PROPOSAL));
+    fireEvent.click(screen.getByRole("button", { name: add }));
+    const boxes = () => screen.getAllByLabelText(label);
+    fireEvent.change(boxes()[1] as HTMLElement, { target: { value: "Oops" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(`^Remove ${noun} 2`) }),
+    );
+    const removed = () => screen.queryByText(`Removed ${noun} 2: Oops.`);
+    expect(removed()).toBeVisible();
+
+    rerender(page("proposal", { ...PROPOSAL, canEdit: false }));
+    expect(document.body).not.toHaveTextContent("Oops");
+    expect(buttons()).toEqual(["Download PDF"]);
+
+    rerender(page("proposal", PROPOSAL));
+    expect(removed()).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+    expect(boxes()[1]).toHaveValue("Oops");
   },
 );
 

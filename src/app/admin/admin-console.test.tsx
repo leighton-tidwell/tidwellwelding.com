@@ -180,20 +180,20 @@ describe("the invoice list", () => {
     expect(box()).toBeNull();
   });
 
-  test("points at the box when it is empty only for someone who has the box", () => {
+  test("says how to make one when it is empty only to someone who can", () => {
     const text = (permissions: string[]) => {
       allow(permissions);
       server.answers = { ...server.answers, "invoices:list": [] };
       window.history.replaceState(null, "", "/admin?screen=invoices");
       const { unmount } = render(<AdminConsole />);
       const words = screen.getByText(
-        /^Make one from an accepted quote/,
+        /^Make one from an accepted quote|^Invoices show up here/,
       ).textContent;
       unmount();
       return words;
     };
     const reads = ["financials.read", "businesses.read"];
-    expect(text(reads)).toBe("Make one from an accepted quote.");
+    expect(text(reads)).toBe("Invoices show up here once one is made.");
     expect(text([...reads, "financials.write"])).toMatch(/start a blank one/);
   });
 
