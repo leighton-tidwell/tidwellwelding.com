@@ -24,7 +24,12 @@ import {
 import { SplitBar } from "./charts";
 import { HALF_TYPED } from "./date-field";
 import DocumentEditor, { TotalRow } from "./document-editor";
-import { formatDay, formatValidUntil, NO_END_DATE } from "./figures";
+import {
+  formatDay,
+  formatValidUntil,
+  NO_END_DATE,
+  percentsOf,
+} from "./figures";
 import {
   ArchivedOn,
   FilteredList,
@@ -462,12 +467,12 @@ function ProposalEditor({
 
 /** How far the proposal has been billed and paid. */
 function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
-  const percent = (cents: number) => (100 * cents) / (billedCents + leftCents);
   const parts = [
     { tone: "paid", label: "Paid", cents: paidCents },
     { tone: "open", label: "Billed, not paid", cents: billedCents - paidCents },
     { tone: "left", label: "Left to bill", cents: leftCents },
   ] as const;
+  const shares = percentsOf(parts.map(({ cents }) => cents));
   return (
     <section className="admin-card adm-strip" aria-labelledby="billing">
       <h2 className="admin-card__title" id="billing">
@@ -475,11 +480,11 @@ function BillingCard({ billedCents, paidCents, leftCents, drafts }: Billed) {
       </h2>
       <SplitBar parts={parts} />
       <div className="admin-totals">
-        {parts.map(({ tone, label, cents }) => (
+        {parts.map(({ tone, label, cents }, i) => (
           <TotalRow
             key={tone}
             tone={tone}
-            label={`${label} (${Math.round(percent(cents))}%)`}
+            label={`${label} (${shares[i]})`}
             cents={cents}
           />
         ))}

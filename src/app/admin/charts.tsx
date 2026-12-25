@@ -11,6 +11,7 @@ import {
 import { Icon } from "@/components/ds/icon";
 import { formatMoney } from "@/lib/invoice-format";
 import type { moneyOn } from "../../../convex/lib/overview";
+import { percentsOf } from "./figures";
 import { ScreenLink, type View } from "./links";
 import { countOf, Money } from "./shell";
 
@@ -306,13 +307,6 @@ export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
   ) : null;
 }
 
-/** Never "100%" while a part of it is still something else. */
-const percent = (share: number) => {
-  if (share < 0.01) return "under 1%";
-  if (share < 1 && share > 0.99) return "over 99%";
-  return `${Math.round(share * 100)}%`;
-};
-
 export type SplitTone = "paid" | "open" | "left";
 
 /** The bar alone. What it shows has to be in words beside it. */
@@ -351,7 +345,6 @@ function MoneySplit({
   openCents: number;
   leftCents: number;
 }) {
-  const whole = paidCents + openCents + leftCents;
   const all = [
     { tone: "paid", label: "Paid", cents: paidCents },
     { tone: "open", label: "Billed, not paid", cents: openCents },
@@ -359,15 +352,15 @@ function MoneySplit({
   ] as const;
   const parts = all.filter(({ cents }) => cents > 0);
   if (parts.length === 0) return null;
+  const shares = percentsOf(parts.map(({ cents }) => cents));
   return (
     <>
       <SplitBar parts={parts} />
       <ul className="adm-seg__key">
-        {parts.map(({ tone, label, cents }) => (
+        {parts.map(({ tone, label }, i) => (
           <li key={tone}>
             <SplitDot tone={tone} />
-            {label}{" "}
-            <span className="adm-seg__share">{percent(cents / whole)}</span>
+            {label} <span className="adm-seg__share">{shares[i]}</span>
           </li>
         ))}
       </ul>

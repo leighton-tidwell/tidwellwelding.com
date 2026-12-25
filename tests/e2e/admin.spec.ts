@@ -595,7 +595,7 @@ test.describe("invoicing, end to end", () => {
     await page.getByRole("link", { name: "Customers" }).click();
     await page.getByRole("link", { name: new RegExp(name) }).click();
     const owes = page
-      .getByRole("link", { name: "$1,082.50 1 invoice", exact: true })
+      .getByRole("link", { name: "Owes: $1,082.50 1 invoice", exact: true })
       .first();
     await owes.click({ timeout: 15_000 });
     await expect(page.getByText(/^1 of \d+ invoices/)).toBeVisible();

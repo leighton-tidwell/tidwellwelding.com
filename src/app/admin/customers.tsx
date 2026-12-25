@@ -566,8 +566,7 @@ function CustomerMoney({
     const to = invoicesOf(customer, status);
     return (
       <ScreenLink className="adm-figure-link" to={to} onOpen={() => onOpen(to)}>
-        <span className="admin-sr-only">{label}: </span>
-        <Money cents={cents} />{" "}
+        <span className="admin-sr-only">{label}:</span> <Money cents={cents} />{" "}
         <span className="adm-figure-link__count">
           {countOf(count, "invoice")}
         </span>
