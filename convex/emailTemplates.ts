@@ -89,6 +89,26 @@ export function phoneDigits(phone: string): string {
     : digits;
 }
 
+/** The line a phone reaches: the number `phoneDigits` dials, and the digits typed
+ * after it, which are its extension. Null when the text does not start with a
+ * whole number, so that two phones are never taken for one on a guess: a US
+ * number needs its area code, another country's its "+" and nine digits. */
+export function phoneLine(
+  phone: string,
+): { number: string; extension: string } | null {
+  const typed = phone.replace(DIRECTION_MARKS, "");
+  const rest = withoutExtension(typed);
+  const us = US_NUMBER.exec(rest)?.[0];
+  // An extension still there follows too few digits: "+49 5551 ext 12345".
+  if (!us && (!FOREIGN.test(rest) || EXTENSION.test(rest))) return null;
+  const whole = us ?? rest;
+  const number = phoneDigits(phone);
+  // A word among the digits is not part of a number: "555-010 ext 1234".
+  if (number.length < 10 || !ONLY_NUMBER.test(whole.replace(/^[^\d+]*/, "")))
+    return null;
+  return { number, extension: typed.slice(whole.length).replace(/\D/g, "") };
+}
+
 /** A `tel:` link that dials the number. An extension is left out, since phone
  * apps differ in how they take one; `formatPhone` still shows it. */
 export function telHref(phone: string): string {
