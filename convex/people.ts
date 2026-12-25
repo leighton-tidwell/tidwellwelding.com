@@ -28,6 +28,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { workTypeValidator } from "./lib/onboarding";
 import {
   neverGranted,
   outranks,
@@ -180,6 +181,8 @@ export const list = query({
           role: roleOf(u),
           status: statusOf(u),
           supervisorId: u.supervisorId ?? null,
+          /** Null when nobody has said. */
+          workType: u.workType ?? null,
           linkExpiresAt: pending?.expiresAt ?? null,
           overrides: overrides
             .filter((o) => o.expiresAt === undefined || o.expiresAt > now)
@@ -207,6 +210,7 @@ const inviteArgs = {
   phone: v.optional(v.string()),
   supervisorId: v.optional(v.id("adminUsers")),
   hiredAt: v.optional(v.number()),
+  workType: v.optional(workTypeValidator),
 };
 
 type Link = {
@@ -403,6 +407,24 @@ export const setName = mutation({
     if (target.name === after) return;
     await ctx.db.patch(userId, { name: after });
     await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
+/** Records it and nothing more: what they have to do, may do and are paid all
+ * stay as they were. */
+export const setWorkType = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    workType: workTypeValidator,
+  },
+  handler: async (ctx, { token, userId, workType }) => {
+    const actor = await requireAccess(ctx, token, "users.manage");
+    const target = await requireSubordinate(ctx, actor, userId);
+    const before = target.workType ?? null;
+    if (before === workType) return;
+    await ctx.db.patch(userId, { workType });
+    await audit(ctx, actor, "user.workType", userId, before, workType);
   },
 });
 
