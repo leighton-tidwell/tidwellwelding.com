@@ -261,6 +261,51 @@ describe("QuoteFlow", () => {
     expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
   });
 
+  test.each([
+    "+1 817 555 0100",
+    "1-817-555-0100",
+    "817-555-0100 ext 12",
+    "817-555-0100 x12",
+  ])("step 2 takes the phone %s and sends it as typed", async (phone) => {
+    const user = userEvent.setup();
+    const { container } = render(<QuoteFlow />);
+    await fillStep1(user);
+    await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+    await user.type(screen.getByLabelText(/^Phone/), phone);
+    await user.click(screen.getByRole("button", { name: "Run the estimate" }));
+
+    const send = await screen.findByRole(
+      "button",
+      { name: "Send the request" },
+      { timeout: 4000 },
+    );
+    await user.click(container.querySelector(".qf-slot") as HTMLElement);
+    await user.click(send);
+    await screen.findByText(/Q-2026-777/);
+    expect(h.action).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ phone }),
+    );
+  });
+
+  test.each(["555-0100 ext 123", "555-010 ext 1234", "+1 817 555 010"])(
+    "step 2 refuses the phone %s, which has no 10-digit number",
+    async (phone) => {
+      const user = userEvent.setup();
+      render(<QuoteFlow />);
+      await fillStep1(user);
+      await user.type(screen.getByLabelText(/^Name/), "Jane Rig");
+      await user.type(screen.getByLabelText(/^Phone/), phone);
+      await user.click(
+        screen.getByRole("button", { name: "Run the estimate" }),
+      );
+
+      expect(screen.getByText("Enter a 10-digit number.")).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Phone/)).toHaveFocus();
+      expect(h.action).not.toHaveBeenCalled();
+    },
+  );
+
   test("a look at another page keeps the answers, and a sent request forgets them", async () => {
     const user = userEvent.setup();
     const typed = "Cracked bucket ear on a 320 excavator.";

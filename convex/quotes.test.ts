@@ -179,6 +179,42 @@ describe("input validation", () => {
     );
   });
 
+  test("takes a phone with a leading 1 or an extension, and stores it as typed", async () => {
+    const t = setup();
+    const phones = [
+      "817-555-0100",
+      "+1 817 555 0100",
+      "1-817-555-0100",
+      "817-555-0100 ext 12",
+      "817-555-0100 x12",
+      "+1 (817) 555-0100, front office, ask for Jane, ext 12",
+    ];
+    for (const [i, phone] of phones.entries()) {
+      const sessionId = `quote-session-phone-${i}`;
+      await markSessionVerified(t, sessionId);
+      await t.action(api.quotes.submitQuote, { ...baseArgs(sessionId), phone });
+    }
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("quoteRequests").collect(),
+    );
+    expect(rows.map((row) => row.phone)).toEqual(phones);
+  });
+
+  test.each([
+    "555-0100 ext 123",
+    "555-010 ext 1234",
+    "+1 817 555 010",
+    "28175550100",
+    "+44 20 7946 012",
+  ])("refuses the phone %s, which has no 10-digit US number", async (phone) => {
+    const t = setup();
+    await markSessionVerified(t);
+    await expectConvexError(
+      t.action(api.quotes.submitQuote, { ...baseArgs(), phone }),
+      "Enter a 10-digit number.",
+    );
+  });
+
   test("rejects an invalid email but accepts a blank one", async () => {
     const t = setup();
     await markSessionVerified(t);
