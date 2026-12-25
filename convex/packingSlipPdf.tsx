@@ -2,7 +2,6 @@
 
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { PHONE_DISPLAY } from "../src/lib/business";
-import { formatPhone } from "./emailTemplates";
 import { PACKING_SLIP_NOTES } from "./noteLines";
 import {
   base,
@@ -64,12 +63,6 @@ const styles = StyleSheet.create({
   signLabel: { fontSize: 6.5, fontFamily: "Helvetica-Bold", marginTop: 3 },
 });
 
-function contactLine(customer: PackingSlipPdfInput["customer"]): string {
-  return [customer.contact, customer.phone && formatPhone(customer.phone)]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
   const rows: Array<[[string, MetaValue], [string, string]]> = [
     [
@@ -81,7 +74,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
       ["SHIP DATE", formatDate(input.shippedAt)],
     ],
     [
-      ["CONTACT", phoneLinesFor(contactLine(input.customer))],
+      ["CONTACT", phoneLinesFor(input.customer.phone, input.customer.contact)],
       // A person rarely has a PO, so an empty box would only look unfinished.
       input.customer.individual && !input.customerPo
         ? ["", ""]

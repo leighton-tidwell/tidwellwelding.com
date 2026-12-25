@@ -3,7 +3,6 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { Infer } from "convex/values";
 import { LEGAL_NAME } from "../src/lib/business";
-import { formatPhone } from "./emailTemplates";
 import {
   computeInvoiceTotals,
   formatMoney,
@@ -170,7 +169,7 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
     ...(customer.individual
       ? []
       : ([["ATTN", customer.contact ?? ""]] as Array<[string, MetaValue]>)),
-    ["PHONE", phoneLinesFor(formatPhone(customer.phone ?? ""))],
+    ["PHONE", phoneLinesFor(customer.phone)],
     ["EMAIL", emailLines],
   ];
   const rightFields: Array<[string, string]> = [

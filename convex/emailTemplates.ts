@@ -75,10 +75,12 @@ const ONLY_NUMBER = /^(?:\dx(?=\d)|[\d\s()+.,/\u2010-\u2015\u2212-])*$/i;
  * country's number keeps its "+", which it cannot be dialed without, and loses
  * the "(0)" that is only dialed inside that country. */
 export function phoneDigits(phone: string): string {
-  const number = withoutExtension(phone);
+  // As in `formatPhone`, so the number shown is the one dialed.
+  const typed = phone.replace(DIRECTION_MARKS, "");
+  const number = withoutExtension(typed);
   const us = US_NUMBER.exec(number);
   if (us) return us.slice(1).join("");
-  if (FOREIGN.test(phone)) {
+  if (FOREIGN.test(typed)) {
     return `+${number.replace(/\(\s*0\s*\)/, "").replace(/\D/g, "")}`;
   }
   const digits = number.replace(/\D/g, "");

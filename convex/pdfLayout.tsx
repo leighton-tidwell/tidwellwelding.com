@@ -19,6 +19,7 @@ import {
   SITE_URL,
   STREET_ADDRESS,
 } from "../src/lib/business";
+import { formatPhone } from "./emailTemplates";
 import { type NoteBox, printableNote, wrapEmail, wrapNote } from "./noteLines";
 
 /**
@@ -80,9 +81,15 @@ export function emailLinesFor(email?: string): string[] {
   return wrapEmail(email ?? "", META_VALUE_WIDTH, META_FONT_SIZE);
 }
 
-/** A phone with whatever was typed after it, on as many lines as it takes. */
-export function phoneLinesFor(text: string): string[] {
-  return wrapNote(printableNote(text), META_VALUE_WIDTH, META_FONT_SIZE);
+/** A phone with whatever was typed after it, on as many lines as it takes. Line
+ * breaks in it are spaces, so they cannot stretch the grid onto a second page. */
+export function phoneLinesFor(phone = "", contact?: string): string[] {
+  const printed = printableNote(formatPhone(phone).replace(/\s+/g, " "));
+  return wrapNote(
+    [contact, printed].filter(Boolean).join(" · "),
+    META_VALUE_WIDTH,
+    META_FONT_SIZE,
+  );
 }
 
 export const base = StyleSheet.create({

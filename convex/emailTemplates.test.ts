@@ -354,6 +354,10 @@ describe("phone helpers", () => {
       // Starts with 817, but not as an area code or not with ten digits.
       ["+81 75 555 0100", "+81755550100"],
       ["+817 555 01001", "+81755501001"],
+      ["+817 555 0100 12", "+817555010012"],
+      ["+817 155 0100", "+8171550100"],
+      // No area code starts with 0 or 1.
+      ["017-555-0100 12", "017555010012"],
     ];
     expect(
       cases.map(([typed]) => [formatPhone(typed), phoneDigits(typed)]),
@@ -374,6 +378,14 @@ describe("phone helpers", () => {
         "(817) 555-0142",
         "8175550142",
       ]);
+    }
+    for (const area of ["214", "682", "817", "940", "945", "972"]) {
+      expect(formatPhone(`+${area}5550142`)).toBe(`(${area}) 555-0142`);
+      expect(phoneDigits(`+${area}5550142`)).toBe(`${area}5550142`);
+    }
+    // A mark that cannot be seen never changes which number is dialed.
+    for (const phone of ["+817 555 01\u202d00", "817-555-0100\u202a12"]) {
+      expect(phoneDigits(phone)).toBe(phoneDigits(formatPhone(phone)));
     }
   });
 });
