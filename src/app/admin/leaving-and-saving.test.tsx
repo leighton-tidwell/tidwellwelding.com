@@ -517,3 +517,77 @@ test("the next person on this tab does not get how the last one left a list", ()
   expect(listsBefore("a")).toEqual(adminLists);
   expect(listsBefore("b")).toEqual({});
 });
+
+/** Nothing in this entry says what the last person searched for. */
+const expectNoSearch = () => {
+  expect(JSON.stringify(window.history.state)).not.toContain("gate");
+  expect(window.location.search).not.toContain("gate");
+};
+
+test("Back keeps your own searches, and none of the last person's", async () => {
+  window.history.replaceState(null, "", "/admin");
+  const open = (viewer: string) => renderHook(() => useScreens(viewer)).result;
+  const back = async (screens: ReturnType<typeof open>, view: View | null) => {
+    window.history.back();
+    await waitFor(() => expect(screens.current.view).toEqual(view));
+  };
+  const searched: View = { name: "jobs", q: "gate" };
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
+  const first = open("a");
+  act(() => first.current.settle(searched));
+  act(() => first.current.go(job));
+  act(() => first.current.go({ name: "customers" }));
+  await back(first, job);
+  cleanup();
+
+  const reloaded = open("a");
+  expect(listsBefore("a")).toEqual({ jobs: searched });
+  await back(reloaded, searched);
+  act(() => reloaded.current.go(job));
+  act(() => reloaded.current.go(searched));
+  // Their session ends by itself, so Sign out has not cleaned this entry.
+  cleanup();
+
+  const next = open("b");
+  // The console then opens a screen of its own, if the account has any.
+  const overview: View = { name: "overview" };
+  const opens = () => {
+    act(() => next.current.settle(overview));
+    expect(window.history.state).toMatchObject({ adminViewer: "b" });
+    expectNoSearch();
+  };
+  expectNoSearch();
+  opens();
+  await back(next, null);
+  expectNoSearch();
+  opens();
+  act(() => next.current.go({ name: "jobs" }));
+  expect(listsBefore("b")).toEqual({});
+  await back(next, overview);
+  await back(next, null);
+  expectNoSearch();
+  opens();
+});
+
+test("a question about unsaved edits does not show the last person's search", async () => {
+  render(<Questions />);
+  const adminLists = { jobs: { name: "jobs", q: "gate" } };
+  window.history.replaceState(
+    { adminViewer: "a", adminAt: 0, adminLists },
+    "",
+    "/admin?screen=jobs&q=gate",
+  );
+  window.history.pushState({ adminViewer: "b", adminAt: 1 }, "", "/admin");
+  const { result } = renderHook(() => useScreens("b"));
+  const own: View = { name: "newResource" };
+  act(() => result.current.settle(own));
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  window.history.back();
+  await screen.findByRole("alertdialog");
+  expect(window.history.state).toMatchObject({ adminViewer: "a", adminAt: 0 });
+  expectNoSearch();
+  answer("Keep editing");
+  await waitFor(() => expect(viewIn(window.location.search)).toEqual(own));
+  expect(result.current.view).toEqual(own);
+});

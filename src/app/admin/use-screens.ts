@@ -44,6 +44,13 @@ export const listsBefore = (viewer: string): Lists => {
   return state?.adminViewer === viewer ? (state.adminLists ?? {}) : {};
 };
 
+/** Whether someone else made this entry: anyone at all, while nobody is signed
+ * in. Nobody made a link that was opened. */
+const isOthers = (viewer?: string) => {
+  const state: Entry | null = window.history.state;
+  return state?.adminViewer !== undefined && state.adminViewer !== viewer;
+};
+
 /** Takes what was searched for out of the address and the history entry, for
  * whoever sits down at this tab next. */
 export function forgetSearches() {
@@ -51,6 +58,25 @@ export function forgetSearches() {
   const address = new URL(window.location.href);
   address.searchParams.delete("q");
   window.history.replaceState(state, "", address);
+}
+
+/** The same while no console is on screen to do it: from the moment nobody is
+ * signed in until the next person's console opens. A reload by someone signed
+ * in is not that, so it keeps their searches. */
+export function useForgetBetweenPeople(ready: boolean, signedIn: boolean) {
+  const nobodyWas = useRef(false);
+  // Before the console's own effects, so its listener takes over from this one.
+  useLayoutEffect(() => {
+    if (!ready) return;
+    if (!signedIn) {
+      nobodyWas.current = true;
+      if (isOthers()) forgetSearches();
+    }
+    if (!nobodyWas.current) return;
+    return listenFirst(() => {
+      if (isOthers()) forgetSearches();
+    });
+  }, [ready, signedIn]);
 }
 
 /** Those with this view in its place, when it is a list. */
@@ -80,13 +106,10 @@ export const withList = (lists: Lists, view: View | null): Lists =>
  * Reads `window`: render it in the browser only.
  */
 export function useScreens(viewer: string) {
-  const asked = useCallback((): View | null => {
-    const state: Entry | null = window.history.state;
-    const theirs = state?.adminViewer !== undefined;
-    return theirs && state.adminViewer !== viewer
-      ? null
-      : viewIn(window.location.search);
-  }, [viewer]);
+  const asked = useCallback(
+    () => (isOthers(viewer) ? null : viewIn(window.location.search)),
+    [viewer],
+  );
   const [{ view, moved, visit }, setScreen] = useState<{
     view: View | null;
     moved: boolean;
@@ -126,6 +149,7 @@ export function useScreens(viewer: string) {
   }, [viewer]);
 
   useEffect(() => {
+    if (isOthers(viewer)) forgetSearches();
     const state: Entry | null = window.history.state;
     const at = state?.adminAt ?? 0;
     // Marked as theirs from here on, also when it was a link they were sent.
@@ -199,6 +223,9 @@ export function useScreens(viewer: string) {
     // Set once they agreed to lose the edits: the next move is that answer.
     let agreed = false;
     const onPop = (event: PopStateEvent) => {
+      // Before anything else, because a question below can keep the browser
+      // here.
+      if (isOthers(viewer)) forgetSearches();
       const at = placeOf(event.state);
       // The browser is back at the screen it never left: they stayed, or went
       // Forward again by hand. Then there is nothing left to ask, and a later
@@ -236,7 +263,7 @@ export function useScreens(viewer: string) {
       );
     };
     return listenFirst(onPop);
-  }, [show, asked]);
+  }, [show, asked, viewer]);
 
   return { view, moved, go, settle };
 }

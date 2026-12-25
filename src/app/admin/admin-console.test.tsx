@@ -198,15 +198,21 @@ describe("opening a link", () => {
 
   test("shows its screen and filter after signing in", async () => {
     window.sessionStorage.clear();
-    window.history.replaceState(null, "", "/admin?screen=quotes&show=archived");
+    window.history.replaceState(
+      null,
+      "",
+      "/admin?screen=quotes&show=archived&q=mill",
+    );
     server.result = { ok: true, token: "the-token" };
     render(<AdminConsole />);
+    expect(address().q).toBe("mill");
     await userEvent.type(screen.getByLabelText("Email"), "ana@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "a long password");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByRole("link", { name: /TSWS-Q-2/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /TSWS-Q-1/ })).toBeNull();
+    expect(address().q).toBe("mill");
   });
 
   test("to the archived ones opens the usual list for someone who may not archive them", async () => {
@@ -494,6 +500,56 @@ describe("signing out", () => {
       "?key=abc&screen=customers&sort=highest",
     );
     expect(window.history.state).not.toHaveProperty("adminLists");
+  });
+
+  describe("without anyone asking", () => {
+    const searched = (page: number) =>
+      window.history.pushState(
+        {
+          adminViewer: "eli",
+          adminLists: { customers: { name: "customers", q: "555-0120" } },
+          page,
+        },
+        "",
+        `/admin?screen=customers&q=555-0120&page=${page}`,
+      );
+    const shown = () => ({
+      address: window.location.search,
+      lists: window.history.state.adminLists,
+    });
+    const clean = (page: number) => ({
+      address: `?screen=customers&page=${page}`,
+      lists: undefined,
+    });
+    const back = async (page: number) => {
+      window.history.back();
+      await waitFor(() => expect(window.history.state.page).toBe(page));
+    };
+
+    test("leaves no search until the next person's console opens", async () => {
+      for (const page of [1, 2, 3]) searched(page);
+      // After a reload, before the server says who is signed in.
+      server.me = undefined;
+      const { rerender } = render(<AdminConsole />);
+      expect(shown().address).toBe("?screen=customers&q=555-0120&page=3");
+
+      server.me = null;
+      rerender(<AdminConsole />);
+      expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
+      expect(shown()).toEqual(clean(3));
+      await back(2);
+      expect(shown()).toEqual(clean(2));
+
+      // Signed in, but who it is has not arrived yet.
+      server.me = undefined;
+      server.result = { ok: true, token: "another-token" };
+      await userEvent.type(screen.getByLabelText("Email"), "ana@example.com");
+      await userEvent.type(screen.getByLabelText("Password"), "a password");
+      await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(screen.queryByLabelText("Email")).toBeNull();
+      await back(1);
+      expect(shown()).toEqual(clean(1));
+    });
   });
 
   test("still leaves the console when the server cannot be reached", async () => {
