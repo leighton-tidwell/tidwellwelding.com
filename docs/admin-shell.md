@@ -117,8 +117,8 @@ The structure:
   invoice"; an invoice has a due date and "Make packing slip", unless it bills a milestone; a proposal is a
   quote with milestones and terms. The hint under the date box says what prints.
   The totals follow what is typed, and a new total is read out once the box is
-  left. A status takes effect on "Update status" (hidden while there is no other status to pick), not as it is picked, and so do a
-  person's role and supervisor on their own buttons: arrow keys step through a
+  left. A status takes effect on "Update status" (hidden while there is no other
+  status to pick), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
@@ -352,8 +352,11 @@ The structure:
   swaps the six boxes for one, and the boxes keep their text for when it is
   turned off. A box is two lines tall and, where the browser supports it, grows
   as it is written. Characters the PDF can't print are not taken, nor is text past
-  the limit: the form says so, and the cursor stays where it was. Setting a proposal to Sent or Accepted with its own terms blank moves the
-  focus to that box. Each box is its own change: when two
+  the limit: the form says so, and the cursor stays where it was. The Name and
+  "When it is due" boxes of a milestone do the same with such characters. A
+  non-breaking space, as pasted from Word, becomes a normal one. Setting a
+  proposal to Sent or Accepted with its own terms blank moves the focus to that
+  box. Each box is its own change: when two
   people change the same box, the form says so, and saving puts this person's
   text in place of the other's. As with lines, a save sent before its page could
   show the change is refused. A change that does not say what it was typed

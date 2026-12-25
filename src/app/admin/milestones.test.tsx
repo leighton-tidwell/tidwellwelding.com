@@ -258,11 +258,22 @@ test("a split that waits for a price says so", () => {
   ).toHaveAccessibleDescription("To change this, add a price first.");
 });
 
-test("characters the PDF can't print are not taken", () => {
+test("characters the PDF can't print are not taken, and the milestone says so", () => {
   open(HALVES);
+  const said = "Characters the PDF can't print were left out.";
   for (const label of ["Name", "When it is due"]) {
-    type(row(1).getByLabelText(label), "Weld 🔥 only");
-    expect(row(1).getByLabelText(label)).toHaveValue("Weld  only");
+    const box = row(1).getByLabelText<HTMLInputElement>(label);
+    fireEvent.change(box, {
+      target: { value: "Weld 🔥 only", selectionStart: 7, selectionEnd: 7 },
+    });
+    expect(box).toHaveValue("Weld  only");
+    expect(box.selectionStart).toBe(5);
+    expect(row(1).getByText(said)).toHaveAttribute("role", "status");
+    expect(row(2).queryByText(said)).toBeNull();
+    // A non-breaking space, as pasted from Word, prints as a space.
+    type(box, "Net\u00a030\u202fdeposit");
+    expect(box).toHaveValue("Net 30 deposit");
+    expect(row(1).queryByText(said)).toBeNull();
   }
 });
 

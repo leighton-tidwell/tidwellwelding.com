@@ -181,7 +181,9 @@ describe("the terms of a proposal", () => {
     expect(box("Other terms")).toHaveValue("Weld  only");
     const said = "Characters the PDF can't print were left out.";
     expect(card().getByText(said)).toHaveAttribute("role", "status");
-    type("Other terms", "Weld only");
+    // A non-breaking space, as pasted from Word, prints as a space.
+    type("Other terms", "Net\u00a030\u202fdeposit");
+    expect(box("Other terms")).toHaveValue("Net 30 deposit");
     expect(card().queryByText(said)).toBeNull();
   });
 

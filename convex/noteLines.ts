@@ -131,11 +131,12 @@ export function wrapEmail(
 /**
  * Drop what the PDF's Helvetica cannot draw: emoji, symbols and non-Latin
  * scripts. The renderer prints those as stray marks over the neighbouring
- * letters, so the editor takes them out as they are typed.
+ * letters, so the editor takes them out as they are typed. The non-breaking
+ * spaces that come with text from Word are spaces all the same.
  */
 export function printableNote(text: string): string {
   return text
-    .replace(/\t/g, " ")
+    .replace(/[\t\xA0\u202F]/g, " ")
     .replace(/[^\n\x20-\x7E\xA1-\xFF‘’“”–—…]/gu, "");
 }
 

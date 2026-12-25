@@ -23,6 +23,7 @@ import { RecordForms } from "./archive";
 import type { EditorExtra } from "./document-editor";
 import { useFailureInView } from "./focus";
 import { ScreenLink } from "./links";
+import { leftOutOf, putAccepted } from "./printable-text";
 import { newLineId, useRemovedLines } from "./removed-lines";
 import { StatusMark } from "./shell";
 
@@ -441,6 +442,8 @@ function MilestoneRows({
     "milestone",
   );
   const [moved, setMoved] = useState("");
+  /** The box that text was just left out of, and that it was. */
+  const [leftOut, setLeftOut] = useState({ id: "", said: "" });
   const refusal = useFailureInView<HTMLParagraphElement>(
     rows.some(({ id }) => id === refused?.key) ? (refused?.error ?? "") : "",
   );
@@ -450,6 +453,18 @@ function MilestoneRows({
     onChange((now) =>
       now.map((row) => (row.id === id ? { ...row, ...patch } : row)),
     );
+  };
+
+  const updateText = (
+    row: Row,
+    box: "name" | "due",
+    typed: string,
+    target: HTMLInputElement | HTMLTextAreaElement,
+  ) => {
+    const text = printableNote(typed);
+    putAccepted(target, typed, text);
+    setLeftOut({ id: boxId(row, box), said: leftOutOf(typed) });
+    update(row.id, { [box]: text });
   };
 
   const move = (row: Row, from: number, by: 1 | -1) => {
@@ -476,6 +491,14 @@ function MilestoneRows({
           (reveal > 0 ? rowProblem(row, splitBy) : null) ?? sendingProblem;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
+        const leftOutIn = (id: string) => {
+          const said = leftOut.id === id ? leftOut.said : "";
+          return (
+            <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+              {said}
+            </p>
+          );
+        };
         const usable = shareOf(row.share, splitBy) !== null;
         const invoice = billing?.invoiceOf(row.id);
         return (
@@ -496,10 +519,11 @@ function MilestoneRows({
                   label="Name"
                   id={boxId(row, "name")}
                   error={errorIn(boxId(row, "name"))}
+                  under={leftOutIn(boxId(row, "name"))}
                   value={row.name}
                   maxLength={MILESTONE_MAX.name}
-                  onChange={(name) =>
-                    update(row.id, { name: printableNote(name) })
+                  onChange={(typed, { target }) =>
+                    updateText(row, "name", typed, target)
                   }
                   onBlur={onLeaveBox}
                   className="admin-milestone-name"
@@ -508,11 +532,12 @@ function MilestoneRows({
                   label="When it is due"
                   id={boxId(row, "due")}
                   error={errorIn(boxId(row, "due"))}
+                  under={leftOutIn(boxId(row, "due"))}
                   value={row.due}
                   maxLength={MILESTONE_MAX.due}
                   placeholder="On acceptance"
-                  onChange={(due) =>
-                    update(row.id, { due: printableNote(due) })
+                  onChange={(typed, { target }) =>
+                    updateText(row, "due", typed, target)
                   }
                   onBlur={onLeaveBox}
                   className="admin-milestone-due"

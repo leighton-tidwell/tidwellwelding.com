@@ -14,6 +14,7 @@ import {
 import { printableNote } from "../../../convex/noteLines";
 import { listed } from "./clashes";
 import type { EditorExtra } from "./document-editor";
+import { leftOutOf, putAccepted } from "./printable-text";
 import { without } from "./use-boxes";
 
 /** The terms as a form holds them. `own` is kept while `useOwn` is off, so
@@ -129,20 +130,9 @@ function TermsBox({
           setLeft(
             accepted !== next
               ? `This box is full at ${max.toLocaleString("en-US")} characters. Text past that was not added.`
-              : next.length < typed.length
-                ? "Characters the PDF can't print were left out."
-                : "",
+              : leftOutOf(typed),
           );
-          if (accepted !== typed) {
-            // Put in here, or React would do it and leave the cursor at the end.
-            // What is after the cursor is still there, so it is counted back.
-            const after = printableNote(
-              typed.slice(target.selectionStart ?? typed.length),
-            ).length;
-            target.value = accepted;
-            const at = accepted.length - after;
-            target.setSelectionRange(at, at);
-          }
+          putAccepted(target, typed, accepted);
           if (accepted !== value) onChange(accepted);
         }}
       />
