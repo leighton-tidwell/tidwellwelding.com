@@ -39,7 +39,7 @@ import {
 import { recheckQuestions, useAskWhy } from "./ask";
 import { SplitDot, type SplitTone } from "./charts";
 import { listed, SaveNews } from "./clashes";
-import DateField, { useDateGate } from "./date-field";
+import DateField, { type DateCheck, useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
 import {
   changeLines,
@@ -150,6 +150,8 @@ export type EditorExtra = {
     sending: boolean;
     /** Above 0 once a save was refused. */
     reveal: number;
+    /** The last press was refused for a `sendProblem`. */
+    sendRefused: boolean;
     markEdited: () => void;
     step: Step;
     /** The step that was refused, or null. */
@@ -445,6 +447,15 @@ export default function DocumentEditor({
   const [toldTotal, setToldTotal] = useState("");
   const [knownCents, setKnownCents] = useState(balance.cents);
   if (toldTotal && toldTotal !== totalText) setToldTotal("");
+  // A line that is removed or put back is in the total once it is drawn.
+  const [tellTotal, setTellTotal] = useState(false);
+  if (tellTotal) {
+    setTellTotal(false);
+    if (balance.cents !== knownCents) {
+      setKnownCents(balance.cents);
+      setToldTotal(totalText);
+    }
+  }
   const [lineNews, setLineNews] = useState<string | null>(null);
 
   // A price typed before somebody else billed it can't be saved any more, and
@@ -461,19 +472,27 @@ export default function DocumentEditor({
     setPriceLost(true);
   });
 
-  /** Not while a save runs, either: a second one, sent before the first has
-   * shown here, would pass for somebody else's change and be refused. */
+  const [sendRefused, setSendRefused] = useState(false);
+  // It is not going out any more, so nothing keeps it back.
+  if (sendRefused && goingOut === undefined) setSendRefused(false);
   const problemsAs = (as: DocumentStatus) =>
     status.saveFirst?.includes(as)
       ? extras.flatMap((extra) => extra.sendProblem?.(totals.totalCents) ?? [])
       : [];
+  const passes = (as: DocumentStatus, boxes: DateCheck[]) => {
+    const toSend = problemsAs(as);
+    const pass = dates.ready([...boxes, ...toSend]);
+    setSendRefused(!pass && toSend.some(({ problem }) => problem !== null));
+    return pass;
+  };
+  /** Not while a save runs, either: a second one, sent before the first has
+   * shown here, would pass for somebody else's change and be refused. */
   const ready = (as: DocumentStatus = status.value) =>
     !sending &&
-    dates.ready([
+    passes(as, [
       { id: date.id, problem },
       ...editorLines.flatMap((line) => lineProblem(line) ?? []),
       ...extras.flatMap((extra) => extra.problems),
-      ...problemsAs(as),
     ]);
 
   const stored = {
@@ -600,7 +619,7 @@ export default function DocumentEditor({
     !saved &&
     !closed;
   const readyForStatus = () =>
-    formBeforeStatus ? ready(nextStatus) : dates.ready(problemsAs(nextStatus));
+    formBeforeStatus ? ready(nextStatus) : passes(nextStatus, []);
   // A question about one change must not be answered for another.
   const stands = useRef({ status: status.value, archived });
   useEffect(() => {
@@ -795,11 +814,7 @@ export default function DocumentEditor({
                     }}
                     reveal={dates.attempt}
                     onNews={setLineNews}
-                    onLeaveBox={() => {
-                      if (balance.cents === knownCents) return;
-                      setKnownCents(balance.cents);
-                      setToldTotal(totalText);
-                    }}
+                    onLeaveBox={() => setTellTotal(true)}
                     onLeave={() => setTold(uncountedText)}
                   />
                 </RecordForms>
@@ -811,6 +826,7 @@ export default function DocumentEditor({
                   before,
                   sending,
                   reveal: dates.attempt,
+                  sendRefused,
                   markEdited,
                   step,
                   refused: failed === null ? null : { key: failed, error },

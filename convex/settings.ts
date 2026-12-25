@@ -15,6 +15,7 @@ import {
   sameTerms,
   type Terms,
   termsBoxes,
+  termsChanged,
   termsProblem,
   termsToStore,
   termsValidator,
@@ -168,7 +169,8 @@ export const proposalDefaultsHistory = query({
         _id: v.id("auditLog"),
         at: v.number(),
         by: v.union(v.string(), v.null()),
-        terms: v.boolean(),
+        /** What each box of the terms that changed is called. */
+        terms: v.array(v.string()),
         daysToPay: v.union(
           v.object({ from: v.number(), to: v.number() }),
           v.null(),
@@ -179,33 +181,30 @@ export const proposalDefaultsHistory = query({
   }),
   handler: async (ctx, { token }) => {
     await requireAccess(ctx, token, "settings.shop");
-    const rows = await ctx.db
+    const rows = ctx.db
       .query("auditLog")
       .withIndex("by_action", (q) => q.eq("action", DEFAULTS_CHANGED))
-      .order("desc")
-      .take(CHANGES_SHOWN + 1);
-    const changes = await Promise.all(
-      rows
-        .slice(0, CHANGES_SHOWN)
-        .map(async ({ _id, at, actorId, before, after }) => {
-          const actor = actorId ? await ctx.db.get(actorId) : null;
-          return {
-            _id,
-            at,
-            by: actor ? shownName(actor) : null,
-            terms: !sameTerms(before.terms, after.terms),
-            daysToPay:
-              before.daysToPay === after.daysToPay
-                ? null
-                : { from: before.daysToPay, to: after.daysToPay },
-          };
-        }),
-    );
-    return {
+      .order("desc");
+    const changes = [];
+    for await (const { _id, at, actorId, before, after } of rows) {
+      const terms = termsChanged(before.terms, after.terms);
+      const daysToPay =
+        before.daysToPay === after.daysToPay
+          ? null
+          : { from: before.daysToPay, to: after.daysToPay };
       // A save that changed nothing used to be written down too.
-      changes: changes.filter(({ terms, daysToPay }) => terms || daysToPay),
-      more: rows.length > CHANGES_SHOWN,
-    };
+      if (terms.length === 0 && !daysToPay) continue;
+      if (changes.length === CHANGES_SHOWN) return { changes, more: true };
+      const actor = actorId ? await ctx.db.get(actorId) : null;
+      changes.push({
+        _id,
+        at,
+        by: actor ? shownName(actor) : null,
+        terms,
+        daysToPay,
+      });
+    }
+    return { changes, more: false };
   },
 });
 

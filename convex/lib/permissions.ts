@@ -114,8 +114,7 @@ export const READ_NEEDS = {
   customer: "businesses.read",
 } as const satisfies Record<string, Permission>;
 
-/** Whoever may change a record may archive it, and only they see archived ones
- * in its list. */
+/** What archiving takes. Only who has it sees archived ones in the list. */
 export const ARCHIVE_NEEDS = {
   request: "quotes.inbox",
   job: "jobs.write",
@@ -150,7 +149,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "businesses.write": "Create and edit customers",
   "quotes.inbox": "See website requests",
   "financials.read": "See quotes and invoices",
-  "financials.write": "Create and edit quotes and invoices",
+  "financials.write":
+    "Create and edit quotes and invoices (editing also needs “See quotes and invoices”)",
   "resources.manage": "Add, edit and delete resources",
   "settings.shop": "Change shop settings",
   "system.developer": "Developer tools",

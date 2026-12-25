@@ -2033,6 +2033,21 @@ test("lines that are not in the total are read out on leaving the lines", () => 
   expect(said()).toHaveLength(1);
 });
 
+test("the new total is read out when a line is removed, and when it is back", () => {
+  render(invoice({ lineItems: [LINE, RAIL] }));
+  const said = () =>
+    screen
+      .getAllByRole("status")
+      .map(({ textContent }) => textContent)
+      .filter((text) => text?.includes(" is now "));
+  fireEvent.click(screen.getByRole("button", { name: "Remove line 1" }));
+  const without = said();
+  expect(without).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Undo remove" }));
+  expect(said()).toHaveLength(1);
+  expect(said()).not.toEqual(without);
+});
+
 test("a total that changed is read out on leaving the box, and only then", () => {
   render(invoice({ lineItems: [LINE, RAIL] }));
   const [price] = screen.getAllByLabelText(/^(Rate|Price)/) as HTMLElement[];

@@ -180,7 +180,7 @@ describe("the terms of a proposal", () => {
     type("Other terms", "Weld 🔥 only");
     expect(box("Other terms")).toHaveValue("Weld  only");
     const said = "Characters the PDF can't print were left out.";
-    expect(card().getByText(said)).toHaveAttribute("role", "status");
+    expect(card().getByText(said).closest("[role=status]")).not.toBeNull();
     // A non-breaking space, as pasted from Word, prints as a space.
     type("Other terms", "Net\u00a030\u202fdeposit");
     expect(box("Other terms")).toHaveValue("Net 30 deposit");
@@ -198,10 +198,12 @@ describe("the terms of a proposal", () => {
     );
     type("Other terms", `b${full}`);
     expect(box("Other terms")).toHaveValue(full);
-    expect(card().getByText(/This box is full/)).toHaveAttribute(
-      "role",
-      "status",
-    );
+    expect(
+      card()
+        .getByText(/This box is full/)
+        .closest("[role=status]"),
+    ).not.toBeNull();
+    expect(box("Other terms")).toHaveAccessibleDescription(/This box is full/);
   });
 
   test("the cursor stays where it was when what is typed is not taken", () => {
@@ -304,17 +306,17 @@ describe("the settings for new proposals", () => {
   });
 
   test("who changed them, and when, is listed", () => {
-    const at = new Date(2027, 0, 8, 14, 30).getTime();
+    const at = Date.UTC(2027, 0, 8, 20, 30);
     h.stored["settings:proposalDefaultsHistory"] = {
       changes: [
         {
           _id: "a2",
           at,
           by: "Dana",
-          terms: true,
+          terms: ["Late payment", "Own terms"],
           daysToPay: { from: 7, to: 10 },
         },
-        { _id: "a1", at, by: null, terms: true, daysToPay: null },
+        { _id: "a1", at, by: null, terms: ["Other terms"], daysToPay: null },
       ],
       more: false,
     };
@@ -323,9 +325,30 @@ describe("the settings for new proposals", () => {
       screen.getByRole("region", { name: "History" }),
     ).getAllByRole("listitem");
     expect(both).toHaveTextContent(
-      /Default terms changed.*Days to pay 7 →to 10.*2:30 PM.*Dana/,
+      /Default terms changed: Late payment and Own terms.*Days to pay 7 →to 10.*2:30 PM.*Dana/,
     );
-    expect(terms).toHaveTextContent(/^Default terms changed.*Unknown person$/);
+    expect(terms).toHaveTextContent(
+      /^Default terms changed: Other terms.*Unknown person$/,
+    );
+  });
+
+  test("a phone shows three changes until the rest is asked for", () => {
+    h.stored["settings:proposalDefaultsHistory"] = {
+      changes: [14, 13, 12, 11].map((to) => ({
+        _id: `a${to}`,
+        at: DAY,
+        by: "Dana",
+        terms: [],
+        daysToPay: { from: to - 1, to },
+      })),
+      more: false,
+    };
+    settings();
+    const history = screen.getByRole("region", { name: "History" });
+    expect(history).toHaveClass("adm-history-cut");
+    press("Show all 4 changes");
+    expect(history).not.toHaveClass("adm-history-cut");
+    expect(within(history).getAllByRole("listitem")[3]).toHaveFocus();
   });
 
   test("days that can't be used are not saved, and the box takes the focus", () => {

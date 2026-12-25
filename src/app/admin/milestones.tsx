@@ -1,6 +1,13 @@
 "use client";
 
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { Button, Icon, Input, ReadOnlyFields, Select } from "@/components/ds";
 import { formatMoney, parseMoneyToCents } from "@/lib/invoice-format";
@@ -22,6 +29,7 @@ import {
 import { RecordForms } from "./archive";
 import type { EditorExtra } from "./document-editor";
 import { useFailureInView } from "./focus";
+import { useLeftOut } from "./left-out";
 import { ScreenLink } from "./links";
 import { leftOutOf, putAccepted } from "./printable-text";
 import { newLineId, useRemovedLines } from "./removed-lines";
@@ -198,6 +206,7 @@ export function useMilestones(
       before,
       sending,
       reveal,
+      sendRefused,
       markEdited,
       step,
       refused,
@@ -213,6 +222,7 @@ export function useMilestones(
         totalCents={totalCents}
         before={before}
         reveal={reveal}
+        sendRefused={sendRefused}
         clash={clash && !sending && !locked}
         onChange={(change) => {
           setTyped((now) => ({
@@ -249,6 +259,7 @@ function MilestonesCard({
   totalCents,
   before,
   reveal,
+  sendRefused,
   clash,
   onChange,
   onDiscard,
@@ -265,6 +276,8 @@ function MilestonesCard({
   before: string;
   /** Above 0 once a save was refused, so each box shows what is wrong. */
   reveal: number;
+  /** The last press was refused for a `sendProblem`. */
+  sendRefused: boolean;
   clash: boolean;
   onChange: Change<Form>;
   onDiscard: () => void;
@@ -291,12 +304,28 @@ function MilestonesCard({
             : `Adds up to ${formatMoney(totalCents)}, the whole price.`));
   const added = unusable < 0 && sumProblem(schedule, totalCents) === null;
   const left = added ? scheduleProblem(schedule, totalCents) : null;
-  const keptBack = reveal > 0 ? sendProblem(form, totalCents) : null;
-  const summary = left ? `${sum} Before you can ${before}: ${left}` : sum;
+  const fault = sendRefused ? sendProblem(form, totalCents) : null;
+  // The box that was in the way at that press. The next one is only named in the
+  // sum below, or the page would move while someone types in the first.
+  const [blamed, setBlamed] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(0);
+  if (revealed !== reveal) {
+    setRevealed(reveal);
+    setBlamed(fault?.id ?? null);
+  } else if (blamed !== null && blamed !== fault?.id) setBlamed(null);
+  const keptBack = fault?.id === blamed ? fault : null;
+  // What is said under the box is not said again below.
+  const toDo = keptBack ? null : left;
+  const summary = [
+    sum === keptBack?.problem ? "" : sum,
+    toDo && `Before you can ${before}: ${toDo}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   // Read out once a box is left, not at every key.
   const [told, setTold] = useState("");
   if (told && told !== summary) setTold("");
-  // A press can change it too, and is told once what it left is drawn.
+  // It is told once what a press left is drawn.
   const [pressed, setPressed] = useState(false);
   if (pressed) {
     setPressed(false);
@@ -364,14 +393,13 @@ function MilestonesCard({
         onChange={(change) =>
           onChange((now) => ({ ...now, rows: change(now.rows) }))
         }
-        onLeaveBox={() => setTold(summary)}
-        onRemove={() => setPressed(true)}
+        onLeaveBox={() => setPressed(true)}
       />
       {summary ? (
-        <p className={added && !left ? "admin-note" : "admin-clash"}>
+        <p className={added && !toDo ? "admin-note" : "admin-clash"}>
           {summary}
         </p>
-      ) : closed ? (
+      ) : rows.length > 0 ? null : closed ? (
         <p className="admin-note">No milestones yet.</p>
       ) : (
         <p className="admin-note">
@@ -415,7 +443,6 @@ function MilestoneRows({
   reveal,
   onChange,
   onLeaveBox,
-  onRemove,
 }: {
   billing: MilestoneBilling | null;
   step: StepOf;
@@ -430,20 +457,21 @@ function MilestoneRows({
   problem: { id: string; problem: string } | null;
   reveal: number;
   onChange: Change<Row[]>;
+  /** Runs too when a milestone was removed or put back. */
   onLeaveBox: () => void;
-  onRemove: () => void;
 }) {
   const archived = useContext(ReadOnlyFields);
   const closed = archived || billing?.locked === true;
   const { remove, list, note } = useRemovedLines(
     rows,
     saved,
-    onChange,
+    (change) => {
+      onChange(change);
+      onLeaveBox();
+    },
     "milestone",
   );
   const [moved, setMoved] = useState("");
-  /** The box that text was just left out of, and that it was. */
-  const [leftOut, setLeftOut] = useState({ id: "", said: "" });
   const refusal = useFailureInView<HTMLParagraphElement>(
     rows.some(({ id }) => id === refused?.key) ? (refused?.error ?? "") : "",
   );
@@ -453,18 +481,6 @@ function MilestoneRows({
     onChange((now) =>
       now.map((row) => (row.id === id ? { ...row, ...patch } : row)),
     );
-  };
-
-  const updateText = (
-    row: Row,
-    box: "name" | "due",
-    typed: string,
-    target: HTMLInputElement | HTMLTextAreaElement,
-  ) => {
-    const text = printableNote(typed);
-    putAccepted(target, typed, text);
-    setLeftOut({ id: boxId(row, box), said: leftOutOf(typed) });
-    update(row.id, { [box]: text });
   };
 
   const move = (row: Row, from: number, by: 1 | -1) => {
@@ -491,14 +507,6 @@ function MilestoneRows({
           (reveal > 0 ? rowProblem(row, splitBy) : null) ?? sendingProblem;
         const errorIn = (id: string) =>
           problem?.id === id ? problem.problem : undefined;
-        const leftOutIn = (id: string) => {
-          const said = leftOut.id === id ? leftOut.said : "";
-          return (
-            <p className={said ? "admin-note" : "admin-sr-only"} role="status">
-              {said}
-            </p>
-          );
-        };
         const usable = shareOf(row.share, splitBy) !== null;
         const invoice = billing?.invoiceOf(row.id);
         return (
@@ -515,30 +523,24 @@ function MilestoneRows({
             </p>
             <RecordForms closed={closed}>
               <div className="admin-line-grid admin-line-grid--milestone">
-                <Input
+                <PrintedInput
                   label="Name"
                   id={boxId(row, "name")}
                   error={errorIn(boxId(row, "name"))}
-                  under={leftOutIn(boxId(row, "name"))}
                   value={row.name}
                   maxLength={MILESTONE_MAX.name}
-                  onChange={(typed, { target }) =>
-                    updateText(row, "name", typed, target)
-                  }
+                  onChange={(name) => update(row.id, { name })}
                   onBlur={onLeaveBox}
                   className="admin-milestone-name"
                 />
-                <Input
+                <PrintedInput
                   label="When it is due"
                   id={boxId(row, "due")}
                   error={errorIn(boxId(row, "due"))}
-                  under={leftOutIn(boxId(row, "due"))}
                   value={row.due}
                   maxLength={MILESTONE_MAX.due}
                   placeholder="On acceptance"
-                  onChange={(typed, { target }) =>
-                    updateText(row, "due", typed, target)
-                  }
+                  onChange={(due) => update(row.id, { due })}
                   onBlur={onLeaveBox}
                   className="admin-milestone-due"
                 />
@@ -618,7 +620,6 @@ function MilestoneRows({
                     onClick={() => {
                       setMoved("");
                       remove(row, index);
-                      onRemove();
                     }}
                   >
                     <Icon name="x" /> Remove
@@ -670,6 +671,30 @@ function MilestoneRows({
         </span>
       )}
     </div>
+  );
+}
+
+/** A box for text that prints. What the PDF can't print is left out, and that
+ * is said. */
+function PrintedInput({
+  onChange,
+  ...box
+}: Omit<ComponentProps<typeof Input>, "onChange" | "under" | "describedBy"> & {
+  onChange: (text: string) => void;
+}) {
+  const leftOut = useLeftOut();
+  return (
+    <Input
+      {...box}
+      describedBy={leftOut.describedBy}
+      under={leftOut.note}
+      onChange={(typed, { target }) => {
+        const text = printableNote(typed);
+        putAccepted(target, typed, text);
+        leftOut.tell(leftOutOf(typed));
+        onChange(text);
+      }}
+    />
   );
 }
 

@@ -268,7 +268,8 @@ test("characters the PDF can't print are not taken, and the milestone says so", 
     });
     expect(box).toHaveValue("Weld  only");
     expect(box.selectionStart).toBe(5);
-    expect(row(1).getByText(said)).toHaveAttribute("role", "status");
+    expect(row(1).getByText(said).closest("[role=status]")).not.toBeNull();
+    expect(box).toHaveAccessibleDescription(said);
     expect(row(2).queryByText(said)).toBeNull();
     // A non-breaking space, as pasted from Word, prints as a space.
     type(box, "Net\u00a030\u202fdeposit");
@@ -377,6 +378,56 @@ test("a send that a milestone keeps back goes to its box, not to the server", ()
     cleanup();
   }
   expect(h.sent).toEqual([]);
+});
+
+test("what kept a send back is said once, under its box, until that is right", () => {
+  const [first, last] = HALVES.milestones as [Milestone, Milestone];
+  open({ ...HALVES, milestones: [first, { ...last, name: "", due: "" }] });
+  const refused = /^Before you can send this/;
+  const inWay = () =>
+    card()
+      .getAllByText(/Before you can send this/)
+      .filter((one) => !one.closest("[role=status]"));
+  type(screen.getByLabelText("Status"), "sent");
+  press("Update status");
+  const name = row(2).getByLabelText("Name");
+  expect(name).toHaveAccessibleDescription(refused);
+  expect(inWay()).toHaveLength(1);
+  // The next one is said below, not in red in the row, until the next press.
+  type(name, "F");
+  expect(name).not.toHaveAccessibleDescription(refused);
+  const due = row(2).getByLabelText("When it is due");
+  fireEvent.blur(name, { relatedTarget: due });
+  expect(due).not.toHaveAccessibleDescription(refused);
+  expect(inWay()).toHaveLength(1);
+  press("Update status");
+  expect(due).toHaveAccessibleDescription(refused);
+  expect(inWay()).toHaveLength(1);
+});
+
+test("a wrong sum that kept a send back is said once", () => {
+  const [first, last] = HALVES.milestones as [Milestone, Milestone];
+  open({ ...HALVES, milestones: [first, { ...last, share: 4000 }] });
+  expect(card().getAllByText(/add up to 90%/)).toHaveLength(1);
+  type(screen.getByLabelText("Status"), "sent");
+  press("Update status");
+  expect(card().getAllByText(/add up to 90%/)).toHaveLength(1);
+  expect(row(2).getByText(/add up to 90%/)).toBeInTheDocument();
+});
+
+test("a send that was refused is not held against a draft that stays one", () => {
+  const [first, last] = HALVES.milestones as [Milestone, Milestone];
+  open({ ...HALVES, milestones: [first, { ...last, name: "" }] });
+  const status = screen.getByLabelText("Status");
+  const name = row(2).getByLabelText("Name");
+  type(status, "sent");
+  press("Update status");
+  expect(name).toBeInvalid();
+  type(status, "draft");
+  expect(name).not.toBeInvalid();
+  // Nor is it red before the next press.
+  type(status, "sent");
+  expect(name).not.toBeInvalid();
 });
 
 test("a draft with a milestone that keeps it from being sent can be saved", async () => {

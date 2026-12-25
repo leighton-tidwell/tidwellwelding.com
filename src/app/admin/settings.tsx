@@ -9,7 +9,8 @@ import { MILESTONE_MAX } from "../../../convex/proposalMath";
 import { SaveNews } from "./clashes";
 import { FromTo } from "./contact-history";
 import { useDateGate } from "./date-field";
-import { formatClock, formatDay } from "./figures";
+import { HistoryList } from "./history-list";
+import { whichOnes } from "./record-history";
 import { LoadingState, PageHeader } from "./shell";
 import {
   formProblem,
@@ -51,36 +52,30 @@ function DefaultsHistory({
   more,
 }: FunctionReturnType<typeof api.settings.proposalDefaultsHistory>) {
   return (
-    <section className="admin-card" aria-labelledby="defaults-history">
-      <h2 className="admin-card__title" id="defaults-history">
-        History
-      </h2>
-      <ol className="adm-history">
-        {changes.map(({ _id, at, by, terms, daysToPay }) => (
-          <li key={_id} className="adm-history__item">
-            {terms ? (
-              <span className="adm-history__change">Default terms changed</span>
+    <HistoryList
+      id="defaults-history"
+      title="History"
+      more={more}
+      items={changes.map(({ _id, at, by, terms, daysToPay }) => ({
+        key: _id,
+        at,
+        by,
+        what: (
+          <>
+            {terms.length > 0 ? (
+              <span className="adm-history__change">
+                Default terms changed{whichOnes(terms)}
+              </span>
             ) : null}
             {daysToPay ? (
               <span className="adm-history__change">
                 Days to pay <FromTo {...daysToPay} />
               </span>
             ) : null}
-            <span className="adm-history__meta">
-              <span className="adm-nowrap">
-                {formatDay(at)}, {formatClock(at)} ·
-              </span>{" "}
-              {by ?? "Unknown person"}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {more ? (
-        <p className="admin-note adm-history__more">
-          Only the newest changes are shown.
-        </p>
-      ) : null}
-    </section>
+          </>
+        ),
+      }))}
+    />
   );
 }
 

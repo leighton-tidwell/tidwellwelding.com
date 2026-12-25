@@ -368,8 +368,8 @@ The structure:
   and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
-  keep theirs. A History card under them lists the newest changes: who, when, that
-  the terms changed, and the days to pay from and to.
+  keep theirs. A History card under them lists the newest changes: who, when,
+  which terms boxes changed, and the days to pay from and to.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

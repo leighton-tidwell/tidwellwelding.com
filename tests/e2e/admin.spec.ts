@@ -146,7 +146,9 @@ async function markAs(page: Page, status: "Sent" | "Paid") {
   await page
     .getByLabel("Status", { exact: true })
     .selectOption({ label: status });
-  await page.getByRole("button", { name: "Update status" }).click();
+  // By keyboard: it can land where the button that opened this invoice was just
+  // clicked, and a second click this fast is what the double-click guard drops.
+  await page.getByRole("button", { name: "Update status" }).press("Enter");
   await expect(page.getByText(`Status is now ${status}.`)).toBeVisible({
     timeout: 15_000,
   });

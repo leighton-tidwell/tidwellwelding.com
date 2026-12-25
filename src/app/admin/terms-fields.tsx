@@ -14,6 +14,7 @@ import {
 import { printableNote } from "../../../convex/noteLines";
 import { listed } from "./clashes";
 import type { EditorExtra } from "./document-editor";
+import { useLeftOut } from "./left-out";
 import { leftOutOf, putAccepted } from "./printable-text";
 import { without } from "./use-boxes";
 
@@ -90,6 +91,7 @@ function TermsBox({
   max,
   hint,
   value,
+  describedBy,
   onChange,
   ...box
 }: {
@@ -104,7 +106,7 @@ function TermsBox({
   describedBy?: string;
   onChange: (value: string) => void;
 }) {
-  const [left, setLeft] = useState("");
+  const leftOut = useLeftOut();
   // Only once it gets near, or six boxes would each carry a count.
   const count =
     value.length > max * 0.8
@@ -117,6 +119,10 @@ function TermsBox({
         multiline
         hint={[hint, count].filter(Boolean).join(" ") || undefined}
         value={value}
+        describedBy={
+          [describedBy, leftOut.describedBy].filter(Boolean).join(" ") ||
+          undefined
+        }
         onChange={(typed, { target }) => {
           const next = printableNote(typed);
           // As in the notes box: text added at the end is cut at the limit, and
@@ -127,7 +133,7 @@ function TermsBox({
               : next.startsWith(value)
                 ? next.slice(0, max)
                 : value;
-          setLeft(
+          leftOut.tell(
             accepted !== next
               ? `This box is full at ${max.toLocaleString("en-US")} characters. Text past that was not added.`
               : leftOutOf(typed),
@@ -136,9 +142,7 @@ function TermsBox({
           if (accepted !== value) onChange(accepted);
         }}
       />
-      <p className={left ? "admin-note" : "admin-sr-only"} role="status">
-        {left}
-      </p>
+      {leftOut.note}
     </>
   );
 }
@@ -249,12 +253,12 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
       };
     },
     discard: () => setTyped(NOTHING),
-    render: ({ before, sending, reveal, markEdited }) => (
+    render: ({ before, sending, sendRefused, markEdited }) => (
       <ReadOnlyFields key="terms" value={closed}>
         <TermsCard
           form={form}
           before={before}
-          reveal={reveal}
+          refused={sendRefused}
           news={sending || closed ? null : news}
           onChange={(box, value) => {
             setTyped((now) => ({
@@ -296,7 +300,7 @@ const withoutBoxes = (
 function TermsCard({
   form,
   before,
-  reveal,
+  refused,
   news,
   onChange,
   onDiscard,
@@ -305,8 +309,8 @@ function TermsCard({
   form: TermsForm;
   /** What the problem stands in the way of, such as "send this". */
   before: string;
-  /** Above 0 once a save or a send was refused. */
-  reveal: number;
+  /** It was tried, and refused for the problem. */
+  refused: boolean;
   /** That somebody else has changed some of the same boxes, or null. */
   news: string | null;
   onChange: (...change: TermsChange) => void;
@@ -319,7 +323,6 @@ function TermsCard({
   useLayoutEffect(onSettle);
   const missing = formProblem(form);
   const problem = missing ? `Before you can ${before}: ${missing}` : undefined;
-  const refused = reveal > 0;
 
   return (
     <section className="admin-card adm-stack" aria-labelledby="terms">

@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Input } from "@/components/ds";
 import {
   clipNote,
@@ -9,13 +8,14 @@ import {
   printableNote,
   wrapNote,
 } from "../../../convex/noteLines";
+import { useLeftOut } from "./left-out";
+import { leftOutOf, putAccepted } from "./printable-text";
 
 /**
  * The notes box of a printed document. It takes only what fits on the ruled
  * lines of the PDF, the way `maxLength` caps a plain field, and the hint counts
- * lines as they fill. Text that is refused is announced, since nobody who
- * cannot see the box would know it stopped.
- * Characters the PDF font cannot draw are dropped. The card's heading shows the
+ * lines as they fill. Text that is refused, and characters that the PDF font
+ * cannot draw, are left out, and that is said. The card's heading shows the
  * same words as `label`, which is therefore only there for screen readers.
  */
 export default function NotesField({
@@ -33,14 +33,17 @@ export default function NotesField({
   onChange: (value: string) => void;
 }) {
   const used = wrapNote(value, box.width).length;
-  const [refused, setRefused] = useState(false);
+  const leftOut = useLeftOut();
   const full = `The note is full: ${box.lines} lines print. Text past that was not added.`;
   return (
     <>
       <Input
         className="adm-label-hidden"
         label={label}
-        describedBy={describedBy}
+        describedBy={
+          [describedBy, leftOut.describedBy].filter(Boolean).join(" ") ||
+          undefined
+        }
         multiline
         rows={box.lines}
         value={value}
@@ -54,7 +57,7 @@ export default function NotesField({
             ? `Too long: ${used} lines, and ${box.lines} print. Shorten it to save.`
             : undefined
         }
-        onChange={(typed) => {
+        onChange={(typed, { target }) => {
           const next = printableNote(typed);
           // Deleting is always allowed, so an older over-long note can be cut
           // down. Text added at the end is cut where the lines run out. Text
@@ -66,13 +69,12 @@ export default function NotesField({
               : noteFits(value, box) && next.startsWith(value)
                 ? clipNote(next, box)
                 : value;
-          setRefused(accepted !== next);
+          leftOut.tell(accepted !== next ? full : leftOutOf(typed));
+          putAccepted(target, typed, accepted);
           if (accepted !== value) onChange(accepted);
         }}
       />
-      <p className={refused ? "admin-note" : "admin-sr-only"} role="status">
-        {refused ? full : ""}
-      </p>
+      {leftOut.note}
     </>
   );
 }
