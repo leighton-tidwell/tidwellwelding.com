@@ -104,14 +104,6 @@ export const SECTIONS: readonly Section[] = [
     needs: ["financials.read"],
   },
   {
-    id: "proposals",
-    label: "Proposals",
-    icon: "list-checks",
-    group: "billing",
-    ready: true,
-    needs: ["financials.read"],
-  },
-  {
     id: "invoices",
     label: "Invoices",
     icon: "receipt",
@@ -127,6 +119,14 @@ export const SECTIONS: readonly Section[] = [
     ready: true,
     // The screen is mostly a creation form, so reading alone isn't enough.
     needs: ["jobs.read.all", "jobs.write"],
+  },
+  {
+    id: "proposals",
+    label: "Proposals",
+    icon: "list-checks",
+    group: "billing",
+    ready: true,
+    needs: ["financials.read"],
   },
   {
     id: "customers",

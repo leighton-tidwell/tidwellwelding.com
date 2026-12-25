@@ -317,14 +317,17 @@ export function QuoteEditor({
         }),
     },
     totalLabel: `${title} total`,
-    save: async ({ date, were: { date: dateWas, ...were } = {}, ...patch }) => {
+    save: async (
+      { date, were: { date: dateWas, ...were } = {}, ...patch },
+      seen,
+    ) => {
       await update({
         token,
         id,
         ...patch,
         ...(date === undefined ? {} : { validUntil: date }),
         were: { ...were, validUntil: dateWas },
-        was: quote.status,
+        was: seen as QuoteStatus,
       });
       if (patch.lineItems) shown = { ...quote, lineItems: patch.lineItems };
       // A date that has passed leaves it reading as expired.
