@@ -58,8 +58,21 @@ const linesText = ({ lineItems }: PricedFields) =>
     ]),
   );
 
+/** Whether it has ever been more than a draft: leaving draft, or going back to
+ * it, wrote a row. */
+async function wasSent(ctx: MutationCtx, { _id, status }: Doc<"shopQuotes">) {
+  if (status !== "draft") return true;
+  const change = await ctx.db
+    .query("auditLog")
+    .withIndex("by_record", (q) => q.eq("recordId", _id))
+    .filter((q) => q.eq(q.field("action"), "quote.status"))
+    .first();
+  return change !== null;
+}
+
 /** Puts a changed price, milestones or terms in the History of a quote or
- * proposal that is no longer a draft. One row for each that changed, so each
+ * proposal that has been sent, also while it is a draft again: the customer
+ * still has the one from before. One row for each that changed, so each
  * holds only its own before and after. */
 export async function auditSentChange(
   ctx: MutationCtx,
@@ -67,7 +80,7 @@ export async function auditSentChange(
   was: Doc<"shopQuotes">,
   now: Doc<"shopQuotes">,
 ): Promise<void> {
-  if (was.status === "draft") return;
+  if (!(await wasSent(ctx, was))) return;
   const write = (what: string, before: unknown, after: unknown) =>
     writeAudit(ctx, {
       actorId,

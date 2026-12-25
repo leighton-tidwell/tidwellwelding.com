@@ -3,6 +3,7 @@ import { computeInvoiceTotals } from "./invoiceMath";
 import {
   type Milestone,
   milestoneCents,
+  milestonesChanged,
   type Schedule,
   type SplitBy,
   scheduleProblem,
@@ -257,5 +258,41 @@ describe("what each milestone bills", () => {
         ).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+});
+
+describe("which milestones changed", () => {
+  const was = schedule("percent", 5000, 3000, 2000);
+  const [first, second, third] = was.milestones as [
+    Milestone,
+    Milestone,
+    Milestone,
+  ];
+  const now = (...milestones: Milestone[]) =>
+    milestonesChanged(was, { ...was, milestones });
+
+  test("names the ones changed, added and removed", () => {
+    const added = { ...first, id: "new", name: "Extra" };
+    expect(now(first, { ...second, share: 1000 }, added)).toEqual([
+      "Part 2",
+      "Extra",
+      "Part 3",
+    ]);
+    expect(now(first, second, { ...third, daysToPay: 30 })).toEqual(["Part 3"]);
+  });
+
+  test("names none when only the order changed", () => {
+    expect(now(third, first, second)).toEqual([]);
+  });
+
+  test("does not compare a percent with an amount", () => {
+    const dollars = switchSplit(was, "amount", 10_000);
+    expect(milestonesChanged(was, dollars)).toEqual([]);
+  });
+
+  test("gives one without a name its place", () => {
+    expect(now(first, { ...second, name: " " }, third)).toEqual([
+      "Milestone 2",
+    ]);
   });
 });

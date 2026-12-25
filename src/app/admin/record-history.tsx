@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ARCHIVE_REASONS, type Reason } from "../../../convex/lib/reason";
+import { listed } from "./clashes";
 import { FromTo, sentence } from "./contact-history";
 import { formatClock, formatDay } from "./figures";
 import { Money } from "./shell";
@@ -97,6 +98,17 @@ export function RecordHistory({
   );
 }
 
+const NAMED = 3;
+
+/** ": Deposit and Final", for the end of what changed. A long list is cut. */
+export function whichOnes(names: string[]): string {
+  if (names.length === 0) return "";
+  const more = names.length - NAMED;
+  return `: ${listed.format(
+    more > 1 ? [...names.slice(0, NAMED), `${more} more`] : names,
+  )}`;
+}
+
 function Change({ change }: { change: History["rows"][number]["change"] }) {
   switch (change.kind) {
     case "status":
@@ -117,9 +129,10 @@ function Change({ change }: { change: History["rows"][number]["change"] }) {
     case "discountTax":
       return "Discount or tax changed";
     case "lines":
+      return "Lines changed";
     case "milestones":
     case "terms":
-      return `${sentence(change.kind)} changed`;
+      return `${sentence(change.kind)} changed${whichOnes(change.which)}`;
     default:
       return sentence(change.kind);
   }

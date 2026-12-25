@@ -107,7 +107,8 @@ The structure:
   is something to tell: when it was archived and restored, and on a quote or
   invoice its status changes too, newest first. An invoice's also has who made
   it, from what, and the amount paid. A quote's or proposal's also has each
-  change to its total, lines, milestones or terms once it is no longer a draft.
+  change to its total, lines, discount or tax, milestones or terms from the first
+  time it is sent, and names the milestones and terms boxes that changed.
   Each line says who, when and any reason. On a phone it opens with the newest
   three. A customer's is called Record history, next to Contact history.
 - **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for
