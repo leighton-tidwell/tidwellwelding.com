@@ -12,6 +12,7 @@ import { assertSeen, keysOf } from "./lib/boxes";
 import { shownName } from "./lib/names";
 import {
   BUILT_IN_DEFAULTS,
+  sameTerms,
   type Terms,
   termsBoxes,
   termsProblem,
@@ -157,9 +158,6 @@ export const getProposalDefaults = query({
 
 const DEFAULTS_CHANGED = "settings.proposalDefaults";
 const CHANGES_SHOWN = 10;
-
-const sameTerms = (a: Terms, b: Terms) =>
-  keysOf(termsBoxes).every((box) => a[box] === b[box]);
 
 /** Who changed what new proposals start with, newest first. */
 export const proposalDefaultsHistory = query({
