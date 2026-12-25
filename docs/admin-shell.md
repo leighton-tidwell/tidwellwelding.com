@@ -99,7 +99,9 @@ The structure:
   Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
-  slip, and a void invoice, can be read but not typed in (`RecordForms`). A
+  slip, and a void invoice, can be read but not typed in (`RecordForms`). So can
+  a quote, proposal or invoice this person may not change (`canEdit`,
+  docs/admin-rbac-jobs.md); its PDF still downloads, and nothing is saved first. A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
   Phone numbers are shown the way they print, with `formatPhone`. Every record
@@ -121,7 +123,7 @@ The structure:
   quote with milestones and terms. The hint under the date box says what prints.
   The totals follow what is typed, and a new total is read out once the box is
   left. A status takes effect on "Update status" (hidden while there is no other
-  status to pick), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
+  status to pick, or for someone who may not change it), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. "Update status"
   on a quote, proposal or invoice saves what is typed first, and a box that can't
@@ -225,11 +227,15 @@ The structure:
   has its own words for a punch, and says only "Adding your location." while a
   location is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
-  a void invoice say so over the page, with what to do to change it again. If
+  a void invoice say so over the page, with what to do to change it again for
+  someone who may. A quote, proposal or invoice says it too when this person
+  loses the right to change it while it is open; someone who never had it gets
+  no notice. If
   someone else closes it while you type in it, the notice takes the focus and
   the page shows what was saved. What was typed is kept out of sight until the
   record is open again, and the notice says so. A status picked but not updated
-  is dropped when the record is archived, and it says that too. On an invoice
+  is dropped when the record is archived or the right goes, and it says that
+  too. On an invoice
   voided meanwhile it stays in the Status box, and Update status still applies
   it. The notice also says when the record can be changed
   again. An archived customer has the same notice, but stays editable, with the
@@ -260,6 +266,8 @@ The structure:
   press Cancel, check it, then set the status again; Cancel clears the reason, so
   it has to be typed again. The question goes away when its screen is left, or
   when somebody else changes the status, archives or restores the record first.
+  The one about a status also goes when this person loses the right to change the
+  record.
   The page then says what changed, and if anything was typed, that the reason
   was not saved. After a status
   change the pick and the reason are kept, unless the status picked is the one
