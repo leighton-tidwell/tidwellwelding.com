@@ -12,7 +12,7 @@
 - **Resource files:** `next dev` keeps the R2 bucket on disk in `.wrangler`, so videos and PDFs added by hand stay on your machine. `make reset` does not empty it.
 - **Email:** sent mail lands in the Resend fake, and `GET http://127.0.0.1:$FAKES_PORT/emails` lists it. `tests/e2e/quote.spec.ts` reads it there. Invite and reset links in those emails point at this worktree's web server (`ADMIN_SITE_URL`, set by `make up`).
 - **Config:** backend env vars are in `local/convex.env`. They're all harmless local defaults, with no real secrets.
-- **Ports:** each git worktree gets its own port block and compose project, so agents can run stacks side by side. Run `make -p | grep _PORT` to see them, or override one with `make dev WEB_PORT=3000`.
+- **Ports:** each git worktree gets its own port block and compose project, so agents can run stacks side by side. Run `echo 'ports: ; @env | grep _PORT=' | make -f Makefile -f - ports` to see them (it starts nothing), or override one with `make dev WEB_PORT=3000`.
 - **Logs:** `make logs` shows backend, fakes and web-server output.
 
 `.env.local` is not needed. The harness exports the local URLs, and those override anything in it.
