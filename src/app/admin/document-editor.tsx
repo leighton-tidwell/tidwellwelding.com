@@ -1274,7 +1274,7 @@ function SendTo({
                   <Email key="email" address={sendTo.email} />
                 ) : null,
                 sendTo.phone ? (
-                  <span key="phone" className="adm-nowrap">
+                  <span key="phone" className="adm-phone">
                     {formatPhone(sendTo.phone)}
                   </span>
                 ) : null,

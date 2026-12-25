@@ -345,6 +345,21 @@
   white-space: nowrap;
 }
 
+/* The call button names the phone, so a long one wraps inside it. */
+.adm-reach .tsws-btn {
+  max-width: 100%;
+  padding-block: var(--adm-space-1);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A phone stays on one line until it is wider than the screen, as one with
+ * words typed after it can be. */
+.adm-phone {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
 .adm .tsws-control__input:disabled {
   color: var(--adm-ink-2);
   -webkit-text-fill-color: var(--adm-ink-2);

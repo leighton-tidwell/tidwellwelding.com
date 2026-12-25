@@ -105,12 +105,16 @@ function pack(
  * Break a note into printed lines no wider than `width` points. A newline the
  * writer typed always starts a new line.
  */
-export function wrapNote(text: string, width: number): string[] {
+export function wrapNote(
+  text: string,
+  width: number,
+  fontSize = FONT_SIZE,
+): string[] {
   if (text === "") return [];
   return text
     .split("\n")
     .flatMap((paragraph) =>
-      pack(paragraph.split(/\s+/).filter(Boolean), " ", width, FONT_SIZE),
+      pack(paragraph.split(/\s+/).filter(Boolean), " ", width, fontSize),
     );
 }
 

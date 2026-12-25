@@ -58,12 +58,29 @@ function withoutExtension(phone: string): string {
   return digits.length < (FOREIGN.test(phone) ? 9 : 7) ? phone : number;
 }
 
+/** A whole US number at the start of the text, in its groups of 3, 3 and 4, and
+ * nothing more of a number run into it. Digits after a gap are an extension.
+ *
+ * A "+" with no 1 after it is a slip only for the North Texas area codes below,
+ * and only with ten digits. It is a list because grouping cannot tell: "+604 261
+ * 1234" is in Malaysia. 469 and 254 are left out, as ten digits after a "+" that
+ * start with them can be a real number in Sweden or Kenya. */
+const US_NUMBER =
+  /^[^\d+]*(?:(?:\+\D*)?1\D*|\+\D*(?=(?:214|682|817|940|945|972)\D*[2-9](?:\D*\d){6}\D*$))?([2-9]\d{2})\D*(\d{3})\D*(\d{4})(?!\d)/;
+
+/** Only digits and the marks people put between them, "817x555x0142" too. */
+const ONLY_NUMBER = /^(?:\dx(?=\d)|[\d\s()+.,/\u2010-\u2015\u2212-])*$/i;
+
 /** The digits to dial, without an extension or a leading US 1. Another
  * country's number keeps its "+", which it cannot be dialed without, and loses
  * the "(0)" that is only dialed inside that country. */
 export function phoneDigits(phone: string): string {
-  const number = withoutExtension(phone);
-  if (FOREIGN.test(phone)) {
+  // As in `formatPhone`, so the number shown is the one dialed.
+  const typed = phone.replace(DIRECTION_MARKS, "");
+  const number = withoutExtension(typed);
+  const us = US_NUMBER.exec(number);
+  if (us) return us.slice(1).join("");
+  if (FOREIGN.test(typed)) {
     return `+${number.replace(/\(\s*0\s*\)/, "").replace(/\D/g, "")}`;
   }
   const digits = number.replace(/\D/g, "");
@@ -78,13 +95,15 @@ export function telHref(phone: string): string {
   return `tel:${phoneDigits(phone)}`;
 }
 
-/** The phone as printed. One with an extension or another country's code stays
- * as it was typed. */
+/** The phone as printed. Only a US number with nothing else typed is laid out;
+ * any other text stays as it was typed, less marks that could make it read as
+ * another number. */
 export function formatPhone(phone: string): string {
-  if (FOREIGN.test(phone) || withoutExtension(phone) !== phone) return phone;
-  const d = phoneDigits(phone);
-  if (d.length !== 10) return phone;
-  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  const typed = phone.replace(DIRECTION_MARKS, "");
+  const us = US_NUMBER.exec(typed);
+  return us && us[0] === typed.trimEnd() && ONLY_NUMBER.test(typed)
+    ? `(${us[1]}) ${us[2]}-${us[3]}`
+    : typed;
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -175,7 +194,7 @@ function fieldsHtml(fields: Field[]): string {
         (f) =>
           `<tr>` +
           `<td style="padding: 6px 12px 6px 0; font-size: 13px; color: #555555; white-space: nowrap; vertical-align: top;">${esc(f.label)}</td>` +
-          `<td style="padding: 6px 0; font-size: 14px; color: #000000; vertical-align: top;">${f.href ? `<a href="${esc(f.href)}" style="color: #c90314;">${esc(f.value)}</a>` : esc(f.value)}</td>` +
+          `<td style="padding: 6px 0; font-size: 14px; color: #000000; vertical-align: top; word-break: break-word;">${f.href ? `<a href="${esc(f.href)}" style="color: #c90314;">${esc(f.value)}</a>` : esc(f.value)}</td>` +
           `</tr>`,
       )
       .join("") +
@@ -263,7 +282,7 @@ export function buildOwnerEmail(q: QuotePayload): {
   // A number without a country code is called as a US one, if it is whole.
   const dial = /^\d{10}$/.test(digits) ? `+1${digits}` : digits;
   const telHtml = dial.startsWith("+")
-    ? `<p style="margin: 10px 0 0;"><a href="tel:${dial}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
+    ? `<p style="margin: 10px 0 0; word-break: break-word;"><a href="tel:${dial}" style="color: #c90314; font-size: 16px; font-weight: bold; text-decoration: none;">Call ${esc(q.name)}: ${esc(formatPhone(q.phone))}</a></p>`
     : "";
   const html = wrap(
     `<h2 style="font-size: 20px; margin: 0; color: #000000;">Quote request ${esc(q.requestId)}</h2>` +

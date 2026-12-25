@@ -162,7 +162,7 @@ export function CustomerList({
                         ? "Individual"
                         : customer.contactName,
                       customer.phone && (
-                        <span className="adm-nowrap">
+                        <span className="adm-phone">
                           {formatPhone(customer.phone)}
                         </span>
                       ),
@@ -992,7 +992,7 @@ function ContactRow({
                   <Email key="email" address={contact.email} />
                 ) : null,
                 contact.phone ? (
-                  <span key="phone" className="adm-nowrap">
+                  <span key="phone" className="adm-phone">
                     {formatPhone(contact.phone)}
                   </span>
                 ) : null,

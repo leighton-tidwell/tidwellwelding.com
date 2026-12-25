@@ -137,6 +137,22 @@ describe("who may see admin data", () => {
     expect(await t.query(api.invoices.list, { token: manager.token })).toEqual(
       [],
     );
+    expect(await t.query(api.customers.list, { token: manager.token })).toEqual(
+      [],
+    );
+
+    // Money without the customers: the invoices stay, the customers don't.
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: manager.id,
+      permission: "businesses.read",
+      effect: "deny",
+      reason: "Only checks the bills",
+    });
+    expect(await t.query(api.invoices.list, { token: manager.token })).toEqual(
+      [],
+    );
+    await refused(t.query(api.customers.list, { token: manager.token }));
 
     await t.mutation(api.people.setOverride, {
       token: owner.token,
@@ -147,7 +163,7 @@ describe("who may see admin data", () => {
     });
     await refused(t.query(api.invoices.list, { token: manager.token }));
     const log = await audits(t, manager.id);
-    expect(log.filter((a) => a.action === "override.set")).toHaveLength(2);
+    expect(log.filter((a) => a.action === "override.set")).toHaveLength(3);
   });
 });
 
