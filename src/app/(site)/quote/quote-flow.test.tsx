@@ -272,6 +272,7 @@ describe("QuoteFlow", () => {
     "1-817-555-0100",
     "817-555-0100 ext 12",
     "817-555-0100 x12",
+    "1 817, 555, 0100",
   ])("step 2 takes the phone %s and sends it as typed", async (phone) => {
     const user = userEvent.setup();
     const { container } = render(<QuoteFlow />);
@@ -298,9 +299,11 @@ describe("QuoteFlow", () => {
     "555-0100 ext 123",
     "555-010 ext 1234",
     "555-0100 x-123",
+    "555-0100x-123",
     "555-0100 x1 23",
     "555-010 x1234",
     "+1 817 555 010",
+    "+81 (0) 555-0100",
   ])(
     "step 2 refuses the phone %s, which has no 10-digit number",
     async (phone) => {

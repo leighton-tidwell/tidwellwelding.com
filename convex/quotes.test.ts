@@ -190,6 +190,8 @@ describe("input validation", () => {
       "817-555-0100 ext 12",
       "817-555-0100 x12",
       "+817 555 0100",
+      "817x555x0142",
+      "+1 817x555x0142",
       "+1 (817) 555-0100, front office, ask for Jane, ext 12",
     ];
     for (const [i, phone] of phones.entries()) {
@@ -207,12 +209,15 @@ describe("input validation", () => {
     "555-0100 ext 123",
     "555-010 Ext 1234",
     "555-0100 x-123",
+    "555-0100x-123",
     "555-0100 x1 23",
     "555-010 x1234",
     "+1 817 555 010",
+    "+1 817 555 010 ext-1",
     "28175550100",
     "+44 20 7946 012",
     "+45 5 555-0100 ext 1",
+    "+81 (0) 555-0100",
   ])("refuses the phone %s, which has no 10-digit US number", async (phone) => {
     const t = setup();
     await markSessionVerified(t);
