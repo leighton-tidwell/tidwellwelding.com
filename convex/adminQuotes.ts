@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
+import { phoneLine } from "./emailTemplates";
 import { requireAccess } from "./lib/access";
 import {
   assertActiveCustomer,
@@ -239,10 +240,34 @@ export const get = query({
 
 /* ------------------------------------------------------- request → work --- */
 
-const digits = (text: string | undefined) => text?.replace(/\D/g, "") ?? "";
+/** The one person whose phone is the one given. The same extension is surest; a
+ * number with no extension also matches one that has it. Coworkers can share a
+ * line, so when several people fit, none of them is picked. */
+function personByPhone(
+  people: Doc<"contacts">[],
+  phone: string,
+): Doc<"contacts"> | undefined {
+  const line = phoneLine(phone);
+  if (!line) return undefined;
+  const onNumber = people.flatMap((person) => {
+    const theirs = phoneLine(person.phone ?? "");
+    return theirs?.number === line.number
+      ? [{ person, extension: theirs.extension }]
+      : [];
+  });
+  const same = onNumber.filter((p) => p.extension === line.extension);
+  if (same.length) return same.length === 1 ? same[0]?.person : undefined;
+  // "x12 after 5" may be extension 12, so it is neither that nor the front desk.
+  const unclear = onNumber.some(
+    (p) =>
+      p.extension && line.extension && /\s/.test(p.extension + line.extension),
+  );
+  const open = onNumber.filter((p) => !p.extension || !line.extension);
+  return open.length === 1 && !unclear ? open[0]?.person : undefined;
+}
 
 /** The person who sent a request, at the company it was linked to: the contact
- * already on file, matched by email, phone or name, or a new one. */
+ * already on file, matched by email, name or phone, or a new one. */
 async function contactForRequest(
   ctx: MutationCtx,
   customer: Doc<"customers">,
@@ -251,7 +276,6 @@ async function contactForRequest(
 ): Promise<Id<"contacts"> | undefined> {
   if (customer.kind === "individual") return undefined;
   const email = request.email?.trim().toLowerCase();
-  const phone = digits(request.phone);
   const name = request.name.trim().toLowerCase();
   const people = (
     await ctx.db
@@ -263,7 +287,7 @@ async function contactForRequest(
   const known =
     people.find((c) => email && c.email?.toLowerCase() === email) ??
     people.find((c) => c.name.toLowerCase() === name) ??
-    people.find((c) => phone && digits(c.phone) === phone);
+    personByPhone(people, request.phone);
   if (known) return known._id;
   const contactId = await insertContact(ctx, customer._id, request);
   if (!customer.primaryContactId) {
