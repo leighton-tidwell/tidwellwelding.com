@@ -44,13 +44,21 @@ export const listsBefore = (viewer: string): Lists => {
   return state?.adminViewer === viewer ? (state.adminLists ?? {}) : {};
 };
 
+/** Whether someone else made this entry. Nobody made a link that was opened. */
+const isOthers = (viewer: string) => {
+  const state: Entry | null = window.history.state;
+  return state?.adminViewer !== undefined && state.adminViewer !== viewer;
+};
+
 /** Takes what was searched for out of the address and the history entry, for
- * whoever sits down at this tab next. */
-export function forgetSearches() {
+ * whoever sits down at this tab next. Next's router replaces the page's own
+ * `replaceState` to hear of each write; the browser's goes past it. */
+export function forgetSearches({ tellRouter = true } = {}) {
   const { adminLists: _, ...state } = window.history.state ?? {};
   const address = new URL(window.location.href);
   address.searchParams.delete("q");
-  window.history.replaceState(state, "", address);
+  const { replaceState } = tellRouter ? window.history : History.prototype;
+  replaceState.call(window.history, state, "", address);
 }
 
 /** Those with this view in its place, when it is a list. */
@@ -80,13 +88,10 @@ export const withList = (lists: Lists, view: View | null): Lists =>
  * Reads `window`: render it in the browser only.
  */
 export function useScreens(viewer: string) {
-  const asked = useCallback((): View | null => {
-    const state: Entry | null = window.history.state;
-    const theirs = state?.adminViewer !== undefined;
-    return theirs && state.adminViewer !== viewer
-      ? null
-      : viewIn(window.location.search);
-  }, [viewer]);
+  const asked = useCallback(
+    () => (isOthers(viewer) ? null : viewIn(window.location.search)),
+    [viewer],
+  );
   const [{ view, moved, visit }, setScreen] = useState<{
     view: View | null;
     moved: boolean;
@@ -118,20 +123,15 @@ export function useScreens(viewer: string) {
     if (!shown.current || placeOf(window.history.state) !== place.current) {
       return;
     }
-    // The entry can be someone else's, reached with Back. Their searches do not
-    // become this person's.
     window.history.replaceState(
-      {
-        ...window.history.state,
-        adminViewer: viewer,
-        adminLists: listsBefore(viewer),
-      },
+      { ...window.history.state, adminViewer: viewer },
       "",
       hrefOf(shown.current),
     );
   }, [viewer]);
 
   useEffect(() => {
+    if (isOthers(viewer)) forgetSearches();
     const state: Entry | null = window.history.state;
     const at = state?.adminAt ?? 0;
     // Marked as theirs from here on, also when it was a link they were sent.
@@ -205,6 +205,9 @@ export function useScreens(viewer: string) {
     // Set once they agreed to lose the edits: the next move is that answer.
     let agreed = false;
     const onPop = (event: PopStateEvent) => {
+      // Before anything else, because a question below can keep the browser
+      // here. The router must not hear of the move before it is answered.
+      if (isOthers(viewer)) forgetSearches({ tellRouter: false });
       const at = placeOf(event.state);
       // The browser is back at the screen it never left: they stayed, or went
       // Forward again by hand. Then there is nothing left to ask, and a later
@@ -242,7 +245,7 @@ export function useScreens(viewer: string) {
       );
     };
     return listenFirst(onPop);
-  }, [show, asked]);
+  }, [show, asked, viewer]);
 
   return { view, moved, go, settle };
 }
