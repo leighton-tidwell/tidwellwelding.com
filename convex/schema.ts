@@ -308,8 +308,8 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // Only the tables: no screen or public function uses them yet. No row here
-  // is ever deleted.
+  // No screen uses these yet, and only videos have public functions
+  // (convex/onboardingVideos.ts). No row here is ever deleted.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
@@ -405,6 +405,35 @@ export default defineSchema({
   })
     .index("by_user_state", ["userId", "state"])
     .index("by_user_task", ["userId", "taskId"]),
+
+  // How far somebody got in an assigned video, at most one row for each
+  // assignment. Only convex/onboardingVideos.ts writes it.
+  onboardingWatches: defineTable({
+    assignmentId: v.id("onboardingAssignments"),
+    /** Whose it is, copied from the assignment. */
+    userId: v.id("adminUsers"),
+    /** True on the one video a person started last. No other one counts. */
+    playing: v.boolean(),
+    /** Everything up to here has had time to play. Never goes down. */
+    furthestMs: v.number(),
+    /** Which start of this video counts: the newest. 1, 2, 3... */
+    play: v.number(),
+    /** The last report taken from that play, 0 for none, with the place it
+     * counted as (which can be before the one it gave) and the server's time. */
+    report: v.number(),
+    positionMs: v.number(),
+    reportedAt: v.number(),
+  })
+    .index("by_assignment", ["assignmentId"])
+    .index("by_user_playing", ["userId", "playing"]),
+
+  // How long a version's video is, measured by the server from the file. At
+  // most one row for each version. No row: nobody can finish it.
+  onboardingVideoLengths: defineTable({
+    versionId: v.id("onboardingVersions"),
+    lengthMs: v.number(),
+    measuredAt: v.number(),
+  }).index("by_version", ["versionId"]),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
