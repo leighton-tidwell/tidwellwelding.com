@@ -249,6 +249,8 @@ describe("requireRefusal", () => {
     ["blank", "   "],
     ["drawn as a blank", "\u3164\u3164"],
     ["turned around by a hidden character", "Pat \u202eelpmaxE"],
+    ["split over two lines", "Pat\u2028Example"],
+    ["spaced with a character that only looks blank", "Pat\u2800Example"],
   ])("a witness's name can't be %s", (_, name) => {
     expect(() => check({ witness: { name } })).toThrow(
       "Type the witness's name.",

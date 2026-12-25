@@ -43,8 +43,9 @@ function requirePastDay(ms: number, label: string, now: number): number {
 
 /** Refuse a refusal nobody could stand behind: given on a day that has not
  * come, or witnessed by the person who recorded it or the one it is about.
- * Returns it as it is stored. Whether the task may have one, and whether a
- * witness's account exists, is for the caller to check. */
+ * Returns it as it is stored. For the caller to check: whether the task may
+ * have one, whether a witness's account exists, and whether a typed name is one
+ * of those two people. */
 export function requireRefusal(
   refusal: Refusal,
   aboutId: Id<"adminUsers">,
@@ -64,7 +65,7 @@ export function requireRefusal(
   // Hidden characters can leave a blank where the name should be.
   if (
     !/\p{L}/u.test(name) ||
-    /[\p{C}\p{Default_Ignorable_Code_Point}]/u.test(name)
+    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name)
   ) {
     throw new ConvexError("Type the witness's name.");
   }
