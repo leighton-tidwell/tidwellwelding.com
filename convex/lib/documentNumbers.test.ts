@@ -6,6 +6,7 @@ const DEC_21 = Date.UTC(2026, 11, 21, 18);
 test("each kind of record has its own prefix", () => {
   expect(nextNumberAfter("jobs", DEC_21, [])).toBe("TSWS-J-122126");
   expect(nextNumberAfter("shopQuotes", DEC_21, [])).toBe("TSWS-Q-122126");
+  expect(nextNumberAfter("proposals", DEC_21, [])).toBe("TSWS-P-122126");
   expect(nextNumberAfter("invoices", DEC_21, [])).toBe("TSWS-122126");
   expect(nextNumberAfter("packingSlips", DEC_21, [])).toBe("PS-122126");
 });

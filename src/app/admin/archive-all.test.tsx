@@ -302,12 +302,19 @@ test("an invoice past its day reads overdue, and a quote expired, as on the list
       records: [
         { ...invoice, until: 1 },
         { ...quote, until: 1 },
+        { ...quote, kind: "proposal", id: "q2", label: "TSWS-P-1", until: 1 },
       ],
     }),
   );
   const status = (name: string) => screen.getByRole("region", { name });
   expect(status("Invoices (1)")).toHaveTextContent(/overdue/i);
   expect(status("Quotes (1)")).toHaveTextContent(/expired/i);
+  expect(status("Proposals (1)")).toHaveTextContent(/expired/i);
+  expect(goes()[0]).toBe(
+    "The customer, with 1 quote, 1 proposal, and 1 invoice.",
+  );
+  fireEvent.click(screen.getByRole("link", { name: /TSWS-P-1/ }));
+  expect(onOpen).toHaveBeenCalledWith({ name: "proposal", id: "q2" });
 });
 
 test("a link to a customer that is not there leads back to the list", () => {

@@ -119,6 +119,25 @@ const CUSTOMER: ListPick = {
 const choices = (labels: Record<string, string>): Choice[] =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 
+/** A proposal is a quote for a big job, so it stands the same ways. */
+const QUOTE_STATUS: ListPick = {
+  key: "status",
+  label: "Status",
+  choices: choices({
+    draft: "Draft",
+    sent: "Sent",
+    accepted: "Accepted",
+    declined: "Declined",
+    expired: "Expired",
+  }),
+};
+const QUOTE_SORTS = [
+  NEWEST,
+  OLDEST,
+  LARGEST,
+  { value: "due", label: "Expires soonest" },
+] as const;
+
 /** Another list is one more entry here. */
 export const LISTS = {
   jobs: {
@@ -154,27 +173,19 @@ export const LISTS = {
     one: "quote",
     many: "quotes",
     finds: "Number, customer or job",
-    picks: [
-      {
-        key: "status",
-        label: "Status",
-        choices: choices({
-          draft: "Draft",
-          sent: "Sent",
-          accepted: "Accepted",
-          declined: "Declined",
-          expired: "Expired",
-        }),
-      },
-      CUSTOMER,
-    ],
+    picks: [QUOTE_STATUS, CUSTOMER],
     date: "Quote date",
-    sorts: [
-      NEWEST,
-      OLDEST,
-      LARGEST,
-      { value: "due", label: "Expires soonest" },
-    ],
+    sorts: QUOTE_SORTS,
+    archive: "quote",
+    money: "quoted",
+  },
+  proposals: {
+    one: "proposal",
+    many: "proposals",
+    finds: "Number, customer or job",
+    picks: [QUOTE_STATUS, CUSTOMER],
+    date: "Proposal date",
+    sorts: QUOTE_SORTS,
     archive: "quote",
     money: "quoted",
   },

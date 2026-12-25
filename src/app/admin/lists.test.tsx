@@ -109,7 +109,13 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
   [
     "quotes",
     "shopQuotes:list",
-    (p) => <QuoteList {...p} />,
+    (p) => <QuoteList kind="quote" {...p} />,
+    { status: "sent", standing: "sent" },
+  ],
+  [
+    "proposals",
+    "shopQuotes:listProposals",
+    (p) => <QuoteList kind="proposal" {...p} />,
     { status: "sent", standing: "sent" },
   ],
   [
@@ -729,7 +735,7 @@ describe("soonest first puts what is over and done with last", () => {
     render(
       <Kept
         name="quotes"
-        list={(p) => <QuoteList {...p} />}
+        list={(p) => <QuoteList kind="quote" {...p} />}
         start={{ sort: "due" }}
       />,
     );

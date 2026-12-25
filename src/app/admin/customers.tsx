@@ -277,6 +277,7 @@ export function CustomerDetail({
   back,
   onOpenJob,
   onOpenQuote,
+  onOpenProposal,
   onOpenInvoice,
   onOpenSlip,
   onArchive,
@@ -288,6 +289,7 @@ export function CustomerDetail({
   back: Back;
   onOpenJob: (id: Id<"jobs">) => void;
   onOpenQuote: (id: Id<"shopQuotes">) => void;
+  onOpenProposal: (id: Id<"shopQuotes">) => void;
   onOpenInvoice: (id: Id<"invoices">) => void;
   onOpenSlip: (id: Id<"packingSlips">) => void;
   onArchive: () => void;
@@ -304,6 +306,7 @@ export function CustomerDetail({
   const archived = customer.status === "archived";
   const jobs = listedOn(archived, page.jobs);
   const quotes = listedOn(archived, page.quotes);
+  const proposals = listedOn(archived, page.proposals);
   const invoices = listedOn(archived, page.invoices);
   const slips = listedOn(archived, page.packingSlips);
   const primary = contacts.find((c) => c._id === customer.primaryContactId);
@@ -354,6 +357,24 @@ export function CustomerDetail({
             end: <StatusMark status={quoteStanding(quote, now)} />,
             to: { name: "quote", id: quote._id },
             open: () => onOpenQuote(quote._id),
+          }))}
+        />
+      ) : null}
+
+      {proposals ? (
+        <RecordLinks
+          id="customer-proposals"
+          title="Proposals"
+          empty="No proposals for this customer yet"
+          kind="invoices"
+          rows={proposals.map((proposal) => ({
+            key: proposal._id,
+            number: proposal.number,
+            meta: `Issued ${formatDay(proposal.issuedAt)}`,
+            cents: proposal.amounts?.totalCents,
+            end: <StatusMark status={quoteStanding(proposal, now)} />,
+            to: { name: "proposal", id: proposal._id },
+            open: () => onOpenProposal(proposal._id),
           }))}
         />
       ) : null}

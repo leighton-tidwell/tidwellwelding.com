@@ -1,0 +1,57 @@
+new proposal
+  stored status=draft total=0 split=percent shares=none
+price it at $5,000.00 and tax
+  ok
+  stored status=draft total=541250 split=percent shares=none
+send it with no milestones
+  REFUSED: Status not changed. Add at least one milestone.
+  stored status=draft total=541250 split=percent shares=none
+save 60% as a draft
+  ok
+  stored status=draft total=541250 split=percent shares=6000
+send it at 60%
+  REFUSED: Status not changed. Milestones add up to 60%. They must add up to 100%.
+  stored status=draft total=541250 split=percent shares=6000
+save a milestone over 100%
+  REFUSED: Uncaught Error: A milestone's share is out of range
+  stored status=draft total=541250 split=percent shares=6000
+save 33.33% + 33.33% + 33.34%
+  ok
+  stored status=draft total=541250 split=percent shares=3333+3333+3334
+send it
+  ok
+  stored status=sent total=541250 split=percent shares=3333+3333+3334
+back to draft with no reason
+  REFUSED: Reload this page. This change now needs a reason.
+  stored status=sent total=541250 split=percent shares=3333+3333+3334
+sent: change the shares to 90%
+  REFUSED: Not saved. Milestones add up to 90%. They must add up to 100%.
+  stored status=sent total=541250 split=percent shares=3333+3333+3334
+sent: change to dollars that add up
+  ok
+  stored status=sent total=541250 split=amount shares=241250+300000
+sent: change the price and not the dollars
+  REFUSED: Not saved. Milestones come to $5,412.50. The proposal is $6,495.00. Add $1,082.50.
+  stored status=sent total=541250 split=amount shares=241250+300000
+sent: change the price and the dollars together
+  ok
+  stored status=sent total=649500 split=amount shares=349500+300000
+save milestones from a tab that still shows the old ones
+  REFUSED: Not saved. Someone else has just changed the milestones. Check them, then save again.
+  stored status=sent total=649500 split=amount shares=349500+300000
+make an invoice from it
+  REFUSED: This is a proposal. Bill it one milestone at a time.
+  stored status=sent total=649500 split=amount shares=349500+300000
+accept it
+  ok
+  stored status=accepted total=649500 split=amount shares=349500+300000
+  job status=won
+back to sent with no reason
+  REFUSED: Reload this page. This change now needs a reason.
+  stored status=accepted total=649500 split=amount shares=349500+300000
+print it
+  REFUSED: Proposals can't be printed yet.
+  stored status=accepted total=649500 split=amount shares=349500+300000
+give a plain quote milestones
+  REFUSED: Uncaught Error: Only a proposal has milestones
+  stored status=draft total=0 split=none shares=none

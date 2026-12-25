@@ -32,6 +32,7 @@ import {
 import { writeAudit } from "./lib/audit";
 import { requireJobScope } from "./lib/jobs";
 import { ARCHIVE_NEEDS } from "./lib/permissions";
+import { quoteNoun } from "./lib/proposals";
 import {
   ARCHIVE_REASONS,
   reasonValidator,
@@ -47,10 +48,11 @@ import { moveOffJob } from "./timeClock";
 
 async function assertMayArchive(ctx: MutationCtx, record: ArchivableRef) {
   if (record.kind === "quote") {
+    const quote = await ctx.db.get(record.id);
     const invoice = await liveInvoiceOf(ctx, record.id);
-    if (invoice) {
+    if (quote && invoice) {
       throw new ConvexError(
-        `Invoice ${invoice.number} bills this quote. Void or archive the invoice first.`,
+        `Invoice ${invoice.number} bills this ${quoteNoun(quote)}. Void or archive the invoice first.`,
       );
     }
   }

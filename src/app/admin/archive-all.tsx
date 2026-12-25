@@ -46,6 +46,7 @@ const GROUPS: { kind: Listed["kind"]; title: string; noun: string }[] = [
   { kind: "request", title: "Quote requests", noun: "quote request" },
   { kind: "job", title: "Jobs", noun: "job" },
   { kind: "quote", title: "Quotes", noun: "quote" },
+  { kind: "proposal", title: "Proposals", noun: "proposal" },
   { kind: "invoice", title: "Invoices", noun: "invoice" },
   { kind: "slip", title: "Packing slips", noun: "packing slip" },
 ];
@@ -316,7 +317,7 @@ function Status({
 }) {
   if (status === null) return null;
   const day = until ?? undefined;
-  if (kind === "quote") {
+  if (kind === "quote" || kind === "proposal") {
     const quote = { status: status as QuoteStatus, validUntil: day };
     return <StatusMark status={quoteStanding(quote, now)} />;
   }

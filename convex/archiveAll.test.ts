@@ -42,6 +42,9 @@ const put = (
 const bringBack = (root: Root) =>
   archiveAll(t, { token, root, archived: false });
 
+const newProposal = () =>
+  t.mutation(api.shopQuotes.createProposal, { token, jobId: job.id });
+
 /** What the confirm screen shows, for someone who may do all of it. */
 async function planFor(root: Root, as = token) {
   const shown = await t.query(api.archive.preview, { token: as, root });
@@ -210,6 +213,27 @@ describe("everything goes together and comes back together", () => {
       true,
       ...went.map(() => true),
     ]);
+  });
+
+  test("a proposal, listed as one with its own number", async () => {
+    const proposal = await newProposal();
+    const { quote } = await paperwork();
+    const listed = expect.arrayContaining([
+      expect.objectContaining({
+        kind: "proposal",
+        id: proposal,
+        label: expect.stringMatching(/^TSWS-P-/),
+      }),
+      expect.objectContaining({ kind: "quote", id: quote }),
+    ]);
+    for (const root of [job, customer]) {
+      expect((await planFor(root)).records).toEqual(listed);
+      await put(root);
+      expect(await live([proposal])).toEqual([false]);
+      expect((await planFor(root)).records).toEqual(listed);
+      await bringBack(root);
+      expect(await live([proposal])).toEqual([true]);
+    }
   });
 
   test("each record says why, and what it went with", async () => {
@@ -806,5 +830,11 @@ describe("in one go", () => {
       /too many for one go.*restore it by itself too/,
     );
     expect(await live([job.id])).toEqual([true]);
+  });
+
+  test("a proposal counts towards the most", async () => {
+    await fill(MAX_AT_ONCE);
+    await newProposal();
+    await expect(put(job)).rejects.toThrow("too many for one go");
   });
 });

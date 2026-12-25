@@ -42,6 +42,7 @@ import {
   lineItemValidator,
 } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
+import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
 import {
   refuseUnusedReason,
@@ -131,7 +132,12 @@ export const createFromQuote = mutation({
     const quote = await ctx.db.get(quoteId);
     if (!quote) throw new Error("That quote no longer exists");
     await requireJobScope(ctx, token, quote.jobId);
-    assertNotArchived(quote, "quote");
+    assertNotArchived(quote, quoteNoun(quote));
+    if (quote.proposal) {
+      throw new ConvexError(
+        "This is a proposal. Bill it one milestone at a time.",
+      );
+    }
     const live = await liveInvoiceOf(ctx, quoteId);
     if (live?.fromPackingSlipId) {
       throw new ConvexError(

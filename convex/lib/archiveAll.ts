@@ -21,6 +21,7 @@ import {
 import { totalsFor } from "./financials";
 import { shownName } from "./names";
 import { ARCHIVE_NEEDS, JOB_READ, READ_NEEDS } from "./permissions";
+import { quoteNoun } from "./proposals";
 
 /**
  * A customer or a job is archived with everything on it, and restored with
@@ -45,6 +46,7 @@ const kindValidator = v.union(
   v.literal("request"),
   v.literal("job"),
   v.literal("quote"),
+  v.literal("proposal"),
   v.literal("invoice"),
   v.literal("slip"),
 );
@@ -73,7 +75,11 @@ export const planValidator = v.object({
   /** The records that have to be dealt with first. */
   blockers: v.array(
     v.object({
-      kind: v.union(v.literal("quote"), v.literal("invoice")),
+      kind: v.union(
+        v.literal("quote"),
+        v.literal("proposal"),
+        v.literal("invoice"),
+      ),
       id: v.string(),
       label: v.string(),
       why: v.string(),
@@ -269,7 +275,7 @@ async function archiveBlockers(
       if (!isLive(invoice)) continue;
       blockers.push({
         row: { kind: "invoice", doc: invoice },
-        why: `bills quote ${doc.number} but is not on this job. Void or archive it first.`,
+        why: `bills ${quoteNoun(doc)} ${doc.number} but is not on this job. Void or archive it first.`,
       });
     }
   }
@@ -337,7 +343,7 @@ async function seesAll(ctx: Ctx, access: Access, rows: Row[]) {
   return await seesJobs(ctx, access, jobs);
 }
 
-const NAMES = { quote: "Quote", invoice: "Invoice", slip: "Packing slip" };
+const NAMES = { quote: "Quote", proposal: "Proposal", invoice: "Invoice" };
 
 async function shownRow(
   ctx: Ctx,
@@ -363,7 +369,8 @@ async function shownRow(
   const until =
     kind === "quote" ? doc.validUntil : kind === "invoice" ? doc.dueAt : null;
   return {
-    kind,
+    // Stored and archived as a quote, but listed as what it is.
+    kind: kind === "quote" ? quoteNoun(doc) : kind,
     id: doc._id,
     label: doc.number,
     about: kind === "job" ? doc.title : null,
@@ -425,12 +432,15 @@ export async function planAll(ctx: Ctx, found: Found): Promise<Plan | Refusal> {
     records: await Promise.all(rows.map((r) => shownRow(ctx, r, rows))),
     unpaidCents,
     clockedIn,
-    blockers: blockers.map(({ row: { kind, doc }, why }) => ({
-      kind,
-      id: doc._id,
-      label: `${NAMES[kind]} ${doc.number}`,
-      why,
-    })),
+    blockers: blockers.map(({ row, why }) => {
+      const kind = row.kind === "quote" ? quoteNoun(row.doc) : row.kind;
+      return {
+        kind,
+        id: row.doc._id,
+        label: `${NAMES[kind]} ${row.doc.number}`,
+        why,
+      };
+    }),
   };
   const seen = await sha256Hex(
     JSON.stringify([

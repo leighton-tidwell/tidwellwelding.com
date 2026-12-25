@@ -93,6 +93,7 @@ test("a quote's line in the list gives its last day first, then the job", () => 
   };
   render(
     <QuoteList
+      kind="quote"
       token="t"
       filters={{}}
       onFilters={nothing}
@@ -116,6 +117,7 @@ test("a quote with no last day says so, and one marked expired is under Expired"
   };
   const list = (status: string) => (
     <QuoteList
+      kind="quote"
       token="t"
       filters={{ status: [status] }}
       onFilters={nothing}
@@ -139,11 +141,12 @@ const quote = (over: object) => {
   h.data = { "shopQuotes:get": { ...DOC, ...over } };
   return (
     <QuoteEditor
+      kind="quote"
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
       onOpenRoot={nothing}
-      back={BACK}
+      back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />
@@ -392,11 +395,12 @@ test("a quote's notes are not called work performed, and its phone reads as prin
   h.data = { "shopQuotes:get": DOC };
   render(
     <QuoteEditor
+      kind="quote"
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"shopQuotes">}
       canArchive
-      back={BACK}
+      back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
     />,
@@ -429,6 +433,7 @@ test("Edit job sits in the page header beside the status", () => {
       onOpenSlip={nothing}
       onOpenRequest={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenCustomer={nothing}
     />,
   );
@@ -495,6 +500,7 @@ test.each([
         onOpenSlip={nothing}
         onOpenRequest={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenCustomer={nothing}
       />,
     );
@@ -526,6 +532,7 @@ test("editing a contact shows the phone as printed, and Cancel asks once it is c
         back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -565,6 +572,7 @@ test("starting on another contact asks before the typing in the first is lost", 
         back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -597,6 +605,7 @@ test("a link to a job that is not there says so and leads back to the jobs", () 
       onOpenSlip={nothing}
       onOpenRequest={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenCustomer={nothing}
     />,
   );
@@ -763,6 +772,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         history: [],
         jobs: [],
         quotes: [],
+        proposals: [],
         invoices: [],
         packingSlips: [],
         billedCents: 0,
@@ -778,6 +788,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
         back={BACK}
         onOpenJob={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenInvoice={nothing}
         onOpenSlip={nothing}
       />
@@ -790,7 +801,7 @@ test("a customer somebody else archives says so, and its button does not turn ro
   rerender(page("archived"));
   expect(screen.getByText(/^This customer is archived/)).toHaveFocus();
   // What went with it is not listed, so it can't say there never was any.
-  expect(screen.queryByText(/to this customer yet$/)).toBeNull();
+  expect(screen.queryByText(/this customer yet$/)).toBeNull();
   expect(screen.queryByText("billed")).toBeNull();
   screen.getByRole("button", { name: "Restore" }).focus();
   rerender(page("active"));
@@ -977,6 +988,7 @@ test.each([
           back={BACK}
           onOpenJob={nothing}
           onOpenQuote={nothing}
+          onOpenProposal={nothing}
           onOpenInvoice={nothing}
           onOpenSlip={nothing}
         />
@@ -1047,6 +1059,7 @@ test("the form for a job stays open for what is typed while it saves", async () 
         onOpenSlip={nothing}
         onOpenRequest={nothing}
         onOpenQuote={nothing}
+        onOpenProposal={nothing}
         onOpenCustomer={nothing}
       />
     );
@@ -1105,6 +1118,7 @@ const customerPage = (over: object, contact: object = {}) => {
       back={BACK}
       onOpenJob={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenInvoice={nothing}
       onOpenSlip={nothing}
     />

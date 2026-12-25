@@ -1443,6 +1443,15 @@
   margin: 0;
 }
 
+/* The stack's own gap is enough, and a message not yet there takes none. */
+:where(.admin-card.adm-stack) > .admin-card__title {
+  margin-bottom: 0;
+}
+
+:where(.admin-card.adm-stack) > .admin-live:empty {
+  position: absolute;
+}
+
 /* A titled list sits closer to its own heading and button than to the next. */
 .adm-stack > section.adm-stack + section.adm-stack {
   margin-top: var(--adm-space-4);
@@ -1614,7 +1623,7 @@
 }
 
 /* Phone: small buttons get the 44px touch floor too. */
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) {
   .adm .tsws-btn--sm,
   .adm .admin-date__under {
     min-height: var(--adm-target);
@@ -2885,6 +2894,11 @@
   gap: var(--adm-space-2) var(--adm-space-3);
 }
 
+.admin-lines__removed p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .admin-lines > .admin-lines__removed:not(:has(.admin-note)) {
   margin-top: 0;
 }
@@ -2915,6 +2929,33 @@
   display: grid;
   gap: var(--adm-space-3);
   grid-template-columns: 1fr;
+}
+
+/* Side by side on most phones, not on the narrowest. */
+@container (min-width: 300px) {
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-areas:
+      "name name"
+      "due due"
+      "share days";
+  }
+
+  .admin-milestone-name {
+    grid-area: name;
+  }
+
+  .admin-milestone-due {
+    grid-area: due;
+  }
+
+  .admin-milestone-share {
+    grid-area: share;
+  }
+
+  .admin-milestone-days {
+    grid-area: days;
+  }
 }
 
 @container (min-width: 440px) {
@@ -2973,6 +3014,13 @@
   .admin-slip-uom {
     grid-area: uom;
   }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "name due"
+      "share days";
+  }
 }
 
 @container (min-width: 760px) {
@@ -2985,22 +3033,39 @@
     grid-template-columns: 160px minmax(0, 1fr) 90px 90px;
     grid-template-areas: "part desc qty uom";
   }
+
+  .admin-line-grid--milestone {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) 130px 110px;
+    grid-template-areas: "name due share days";
+  }
 }
 
+/* The amount's own margin keeps what is before it on the left. From the end, so
+ * a Remove that wraps on a phone stays under the amount. */
 .admin-line-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--adm-space-3);
   margin-top: var(--adm-space-3);
   padding-top: var(--adm-space-2);
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
-/* A slip has no amount, so Remove goes where it is on a quote. */
-.admin-line-grid--slip + .admin-line-foot {
-  justify-content: flex-end;
+.admin-milestone-moves {
+  display: flex;
+}
+
+.adm .admin-milestone-moves .tsws-btn {
+  color: var(--adm-ink);
+}
+
+/* No box: a filled arrow looks like the one to press. */
+.adm .admin-milestone-moves .tsws-btn[aria-disabled="true"] {
+  background: none;
+  border-color: transparent;
+  color: var(--adm-ink-3);
 }
 
 .admin-line-amount {

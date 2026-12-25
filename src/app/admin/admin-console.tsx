@@ -211,6 +211,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   invoices: { name: "invoices" },
   requests: { name: "requests" },
   quotes: { name: "quotes" },
+  proposals: { name: "proposals" },
   customers: { name: "customers" },
   slips: { name: "slips" },
   people: { name: "people" },
@@ -342,6 +343,7 @@ function Screens({
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
+  const openProposal = (id: Id<"shopQuotes">) => go({ name: "proposal", id });
   const openInvoice = (id: Id<"invoices">) => go({ name: "invoice", id });
   const openSlip = (id: Id<"packingSlips">) => go({ name: "slip", id });
   const openResource = (id: Id<"resources">) => go({ name: "resource", id });
@@ -405,6 +407,7 @@ function Screens({
           back={back("jobs")}
           onOpenRequest={openRequest}
           onOpenQuote={openQuote}
+          onOpenProposal={openProposal}
           onOpenInvoice={openInvoice}
           onOpenSlip={openSlip}
           onOpenCustomer={openCustomer}
@@ -481,19 +484,31 @@ function Screens({
       )}
       {view?.name === "quotes" && (
         <QuoteList
+          kind="quote"
           token={token}
           {...filtered("quotes")}
           onOpen={openQuote}
           onOpenJobs={readJob ? () => go({ name: "jobs" }) : undefined}
         />
       )}
-      {view?.name === "quote" && (
+      {view?.name === "proposals" && (
+        <QuoteList
+          key="proposals"
+          kind="proposal"
+          token={token}
+          {...filtered("proposals")}
+          onOpen={openProposal}
+          onOpenJobs={readJob ? () => go({ name: "jobs" }) : undefined}
+        />
+      )}
+      {(view?.name === "quote" || view?.name === "proposal") && (
         <QuoteEditor
+          kind={view.name}
           token={token}
           onOpenRoot={openRoot}
           id={view.id}
           canArchive={can("financials.write")}
-          back={back("quotes")}
+          back={back}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
           onOpenJob={readJob}
@@ -537,6 +552,7 @@ function Screens({
           back={back("customers")}
           onOpenJob={openJob}
           onOpenQuote={openQuote}
+          onOpenProposal={openProposal}
           onOpenInvoice={openInvoice}
           onOpenSlip={openSlip}
           onArchive={() => go({ name: "archiveCustomer", id: view.id })}

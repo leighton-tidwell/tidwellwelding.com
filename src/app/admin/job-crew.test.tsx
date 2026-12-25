@@ -70,6 +70,7 @@ function jobPage(
       onOpenSlip={nothing}
       onOpenRequest={nothing}
       onOpenQuote={nothing}
+      onOpenProposal={nothing}
       onOpenCustomer={nothing}
     />
   );
@@ -319,12 +320,12 @@ test("a reason typed for a job somebody else archives waits out of sight", async
 test("an archived job does not say it was never quoted, billed or shipped", () => {
   const page = jobPage(true);
   const { job } = h.page as { job: object };
-  const none = { quotes: [], invoices: [], packingSlips: [] };
+  const none = { quotes: [], proposals: [], invoices: [], packingSlips: [] };
   h.page = { ...h.page, ...none };
   const { rerender } = render(page);
-  expect(screen.getAllByText(/^Nothing .* on this job yet$/)).toHaveLength(3);
+  expect(screen.getAllByText(/(on|for) this job yet$/)).toHaveLength(4);
   const archived = jobPage(true);
   h.page = { ...h.page, ...none, job: { ...job, archivedAt: 1 } };
   rerender(archived);
-  expect(screen.queryByText(/^Nothing .* on this job yet$/)).toBeNull();
+  expect(screen.queryByText(/(on|for) this job yet$/)).toBeNull();
 });

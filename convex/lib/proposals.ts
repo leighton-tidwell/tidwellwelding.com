@@ -1,0 +1,98 @@
+import { ConvexError, v } from "convex/values";
+import {
+  MILESTONE_MAX,
+  maxShare,
+  type Schedule,
+  sameSchedule,
+  scheduleProblem,
+} from "../proposalMath";
+import type { QuoteStatus } from "./documentStatus";
+import { type PricedFields, totalsFor } from "./financials";
+
+/** What makes a `shopQuotes` row a proposal, and the server's rules for it. */
+
+export const proposalValidator = v.object({
+  splitBy: v.union(v.literal("percent"), v.literal("amount")),
+  milestones: v.array(
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      /** Basis points when split by percent, else cents. */
+      share: v.number(),
+      due: v.string(),
+      daysToPay: v.number(),
+    }),
+  ),
+});
+
+/** What to call a row in a message. */
+export const quoteNoun = (quote: {
+  proposal?: unknown;
+}): "proposal" | "quote" => (quote.proposal ? "proposal" : "quote");
+
+const wholeUpTo = (value: number, max: number) =>
+  Number.isSafeInteger(value) && value >= 0 && value <= max;
+
+/** The schedule to store, or a refusal. For drafts too: it need not be
+ * finished, but every part of it has to be usable. */
+export function scheduleToStore(
+  stored: Schedule | undefined,
+  sent: Schedule,
+  was: Schedule | undefined,
+): Schedule {
+  if (!stored) throw new Error("Only a proposal has milestones");
+  const next = {
+    ...sent,
+    milestones: sent.milestones.map((milestone) => ({
+      ...milestone,
+      name: milestone.name.trim(),
+      due: milestone.due.trim(),
+    })),
+  };
+  const { milestones, splitBy } = next;
+  if (milestones.length > MILESTONE_MAX.count) {
+    throw new ConvexError(
+      `A proposal can have up to ${MILESTONE_MAX.count} milestones.`,
+    );
+  }
+  if (new Set(milestones.map(({ id }) => id)).size !== milestones.length) {
+    throw new Error("Two milestones have the same id");
+  }
+  for (const { id, name, due, share, daysToPay } of milestones) {
+    if (id === "" || id.length > MILESTONE_MAX.id) {
+      throw new Error("A milestone's id is empty or too long");
+    }
+    if (name.length > MILESTONE_MAX.name || due.length > MILESTONE_MAX.due) {
+      throw new ConvexError(
+        `Not saved. A milestone's name can be up to ${MILESTONE_MAX.name} characters, and when it is due up to ${MILESTONE_MAX.due}.`,
+      );
+    }
+    if (!wholeUpTo(share, maxShare(splitBy))) {
+      throw new Error("A milestone's share is out of range");
+    }
+    if (!wholeUpTo(daysToPay, MILESTONE_MAX.daysToPay)) {
+      throw new Error("Days to pay must be a whole number from 0 to 365");
+    }
+  }
+  // Whole, not row by row: two people's rows together may not add up.
+  // A change that does not say what it was typed over is refused too.
+  const seen = was !== undefined && sameSchedule(stored, was);
+  if (!seen && !sameSchedule(stored, next)) {
+    throw new ConvexError(
+      "Not saved. Someone else has just changed the milestones. Check them, then save again.",
+    );
+  }
+  return next;
+}
+
+/** Refuse a proposal that the customer has, or is about to get, unless its
+ * milestones come to exactly its price. */
+export function assertCanStandAs(
+  status: QuoteStatus,
+  quote: PricedFields & { proposal?: Schedule },
+  refused: string,
+): void {
+  if (!quote.proposal || (status !== "sent" && status !== "accepted")) return;
+  const problem = scheduleProblem(quote.proposal, totalsFor(quote).totalCents);
+  if (problem) throw new ConvexError(`${refused} ${problem}`);
+}

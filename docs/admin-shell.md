@@ -48,8 +48,8 @@ The structure:
     waits for a pause, because Safari refuses more than 100 changes in that
     time; a reload in that pause loses the last letters.
   - **Counts.** Each box to tick says how many picking it would show. The line
-    under the bar counts what shows and, for quotes and invoices, adds it up
-    without drafts and void ones. The archived ones are not added up. The figures
+    under the bar counts what shows and, for quotes, proposals and invoices,
+    adds it up without drafts and void ones. The archived ones are not added up. The figures
     over a list are always the live totals, whatever is picked.
   - **What is picked** is on chips after that line, with one "Clear all" after
     the last. When nothing matches, the button is in the empty card instead.
@@ -84,14 +84,15 @@ The structure:
   invoice its status changes too (on an invoice, also the amount paid), newest
   first, with who, when and any reason. On a phone it opens with the newest
   three. A customer's is called Record history, next to Contact history.
-- **Quote and invoice editor** (`document-editor.tsx`). One form for both, on
-  the left; on the right a panel with status, totals and the document's
+- **Quote, proposal and invoice editor** (`document-editor.tsx`). One form for
+  all three, on the left; on the right a panel with status, totals and the document's
   actions (when a customer has paid more than the total, it shows "Credit" in
   place of the balance; a void invoice shows nothing due), then "Who this goes to", which shows the name and contact that will
-  print and links to the customer's page to change them. Quotes and invoices
-  each add only what is theirs: a quote has a "Valid until" box and "Make
-  invoice"; an invoice has a due date and "Make packing slip". The hint
-  under the date box says what prints. The totals follow what is typed. A
+  print and links to the customer's page to change them. Each adds only what is
+  its own: a quote has a "Valid until" box and "Make invoice"; an invoice has a
+  due date and "Make packing slip"; a proposal has "Valid until" and milestones,
+  and no "Make invoice" or PDF yet. On a quote or invoice the hint under the
+  date box says what prints. The totals follow what is typed. A
   status takes effect on "Update status", not as it is picked, and so do a
   person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
@@ -164,7 +165,8 @@ The structure:
   server has not answered yet, the question says it is still being sent. If more
   was typed since, or another form is not saved, it says that part is lost. A save
   that lands after its person has left does not pull them to another screen.
-  Archiving a quote, invoice or packing slip with unsaved edits asks too,
+  Archiving a quote, proposal, invoice or packing slip with unsaved edits asks
+  too,
   and "Archive without saving" drops them. While they are still being sent it
   says that instead. Approving a week makes the same difference. The question
   goes away if somebody else archives the record first. Restoring keeps edits,
@@ -295,6 +297,20 @@ The structure:
   was when removed. The empty line of a document with no lines is only on the
   screen. It is stored only once it has a description, or on a packing slip a
   part number or a description.
+- **Milestones** (`milestones.tsx`). A proposal's part of the form, given to the
+  editor as `extra`, so it is saved, checked and dropped with the lines. Each
+  milestone has a name, a share of the total with tax, when it is due in the
+  shop's own words, and days to pay. The price is split by percent or in dollars,
+  and switching works the shares out again. Under them the page says whether they
+  come to the price, and what to add or take off. A draft saves without that; Sent and
+  Accepted save what is typed first, and are refused until it is right. The one
+  exception is an Expired proposal with a new date: that date sets it to Sent by
+  itself, so nothing is saved first. Move
+  up and Move down keep the focus on the button. Removing one has the same undo
+  as a line. Unlike lines, milestones are compared as a whole, because half of
+  each would not add up: when two people change them, the form says so, and
+  saving puts this person's milestones in place of the other's. As with lines, a
+  save sent before its page could show the change is refused.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server

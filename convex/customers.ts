@@ -21,6 +21,7 @@ import {
 } from "./lib/customers";
 import { amountsFor, totalsFor } from "./lib/financials";
 import { shownName } from "./lib/names";
+import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
 import { reasonValidator, refuseUnusedReason } from "./lib/reason";
 
@@ -68,24 +69,31 @@ async function moneyFor(
   customerId: Id<"customers">,
 ) {
   if (!access.permissions.has("financials.read")) {
-    return { quotes: null, invoices: null, billedCents: null };
+    return {
+      quotes: null,
+      proposals: null,
+      invoices: null,
+      billedCents: null,
+    };
   }
-  const quotes = (
+  const quoteDocs = (
     await ctx.db
       .query("shopQuotes")
       .withIndex("by_customer", (q) => q.eq("customerId", customerId))
       .order("desc")
       .collect()
-  )
-    .filter(isLive)
-    .map((quote) => ({
-      _id: quote._id,
-      number: quote.number,
-      status: quote.status,
-      issuedAt: quote.issuedAt,
-      validUntil: quote.validUntil,
-      amounts: amountsFor(access, quote),
-    }));
+  ).filter(isLive);
+  const quoteRows = (noun: "quote" | "proposal") =>
+    quoteDocs
+      .filter((quote) => quoteNoun(quote) === noun)
+      .map((quote) => ({
+        _id: quote._id,
+        number: quote.number,
+        status: quote.status,
+        issuedAt: quote.issuedAt,
+        validUntil: quote.validUntil,
+        amounts: amountsFor(access, quote),
+      }));
   let billedCents = 0;
   const invoices = [];
   for (const invoice of await ctx.db
@@ -105,7 +113,12 @@ async function moneyFor(
       amounts,
     });
   }
-  return { quotes, invoices, billedCents };
+  return {
+    quotes: quoteRows("quote"),
+    proposals: quoteRows("proposal"),
+    invoices,
+    billedCents,
+  };
 }
 
 /**

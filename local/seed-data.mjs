@@ -13,6 +13,8 @@
 //   quotes      draft, sent, expired, accepted, declined, sent with no end
 //               date, one like that marked expired by hand, made from a
 //               website request, turned into an invoice
+//   proposals   draft with milestones that do not add up yet, sent and split by
+//               percent, accepted and split in dollars
 //   invoices    draft (empty and filled), sent (unpaid, part-paid, net 30,
 //               overdue by days and by months), paid, overpaid (credit), void; discount, no tax,
 //               every unit, taxable mix, notes, customer PO, two on one day,
@@ -28,8 +30,8 @@
 //               a contact pinned or changed, and dates; one with an invoice
 //               and a slip; a crew the manager only partly leads; something
 //               on the job list of every role account
-//   archived    a customer; a job with its invoice, slip and hours; and a
-//               quote and a request archived by themselves
+//   archived    a customer; a job with its proposal, invoice, slip and
+//               hours; and a quote and a request archived by themselves
 //   resources   links shared by role, by name and with nobody
 //
 // Not covered: an account with no role, which the console labels "No role",
@@ -759,10 +761,20 @@ export const PEOPLE = {
     },
   ],
 };
-// Jobs started by hand, one per status. `crew` is on the job now; `pastCrew`
+const milestone = (id, name, share, due, daysToPay = 7) => ({
+  id,
+  name,
+  share,
+  due,
+  daysToPay,
+});
+
+// Jobs started by hand, at least one per status. `crew` is on the job now; `pastCrew`
 // was on it and came off. People are role accounts from local/owner.mjs.
 // `slip` adds a packing slip from the job page. `quotes` are priced quotes on
-// the job, one per state between them; `invoice: true` bills an accepted one.
+// the job, one per state between them; `invoice: true` bills an accepted one,
+// and one with a `proposal` is a proposal, split into those milestones (shares
+// in basis points of the total with tax, or in cents).
 export const JOBS = [
   {
     customer: "brazos",
@@ -887,6 +899,69 @@ export const JOBS = [
       },
     ],
     status: "lost",
+  },
+  {
+    customer: "riverbend",
+    title: "Fellowship hall canopy",
+    quotes: [
+      {
+        status: "sent",
+        daysAgo: 4,
+        lineItems: [
+          hr(96, "Fabricate and set canopy frame"),
+          part(1, "lot", "Steel tube, plate and anchors", 1164000),
+          part(1, "lot", "Standing seam roof panels", 685000),
+        ],
+        proposal: {
+          splitBy: "percent",
+          milestones: [
+            milestone("deposit", "Deposit", 4000, "On acceptance"),
+            milestone("frame", "Frame set", 4000, "When the frame is up"),
+            milestone("done", "Final", 2000, "When the job is done", 14),
+          ],
+        },
+      },
+      // A second price, still being written: 60% so far.
+      {
+        status: "draft",
+        daysAgo: 0,
+        lineItems: [
+          hr(140, "Fabricate and set canopy with side walls"),
+          part(1, "lot", "Steel tube, plate and anchors", 1390000),
+        ],
+        proposal: {
+          splitBy: "percent",
+          milestones: [
+            milestone("deposit", "Deposit", 6000, "On acceptance"),
+            milestone("rest", "", 0, ""),
+          ],
+        },
+      },
+    ],
+    status: "quoted",
+    manager: "manager@tidwellwelding.test",
+  },
+  {
+    customer: "school",
+    title: "Practice field gates",
+    quotes: [
+      {
+        status: "accepted",
+        daysAgo: 12,
+        customerPo: "PO-7730",
+        lineItems: [hr(120, "Build and hang four double gates", 10000)],
+        proposal: {
+          splitBy: "amount",
+          milestones: [
+            milestone("materials", "Materials", 500000, "Before we order"),
+            milestone("done", "Gates hung", 700000, "When all four swing", 30),
+          ],
+        },
+      },
+    ],
+    status: "won",
+    manager: "manager@tidwellwelding.test",
+    startsInDays: 5,
   },
 ];
 

@@ -386,12 +386,19 @@ await inBatches(JOBS, async (job) => {
   }
   for (const quote of job.quotes ?? []) {
     const issuedAt = now - quote.daysAgo * DAY;
-    const quoteId = await mutation("shopQuotes:create", { token, jobId: id });
+    const quoteId = await mutation(
+      quote.proposal ? "shopQuotes:createProposal" : "shopQuotes:create",
+      { token, jobId: id },
+    );
     await mutation("shopQuotes:update", {
       token,
       id: quoteId,
       issuedAt,
-      validUntil: quote.noEndDate ? null : issuedAt + 7 * DAY,
+      validUntil: quote.noEndDate || quote.proposal ? null : issuedAt + 7 * DAY,
+      ...(quote.proposal && {
+        proposal: quote.proposal,
+        proposalWas: { splitBy: "percent", milestones: [] },
+      }),
       customerPo: quote.customerPo,
       lineItems: quote.lineItems,
       notes: quote.notes,
@@ -569,8 +576,8 @@ await mutation("timeClock:recordShift", {
   entries: [{ kind: "shop", startedAt: now - 13 * HOUR }],
 });
 
-// A job entered twice, archived with its invoice, its slip and the hours worked
-// on it. Its quote and a junk request were archived by themselves.
+// A job entered twice, archived with its proposal, its invoice, its slip and the
+// hours worked on it. Its quote and a junk request were archived by themselves.
 const archive = (kind, id, reason) =>
   mutation("archive:set", {
     token,
@@ -599,6 +606,7 @@ await archive(
   await mutation("shopQuotes:create", { token, jobId: mistake }),
   { kind: "mistake", note: "Priced the wrong dock" },
 );
+await mutation("shopQuotes:createProposal", { token, jobId: mistake });
 await mutation("invoices:create", { token, for: { jobId: mistake } });
 await mutation("packingSlips:create", { token, for: { jobId: mistake } });
 await archiveAll({ kind: "job", id: mistake }, { kind: "duplicate" });
@@ -606,7 +614,8 @@ const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
 await archive("request", spam, { kind: "other", note: "Junk mail" });
 
 // Billed quotes and billed slips each add an invoice.
-const jobQuotes = JOBS.flatMap((j) => j.quotes ?? []);
+const priced = JOBS.flatMap((j) => j.quotes ?? []);
+const jobQuotes = priced.filter((q) => !q.proposal);
 const invoiceCount =
   INVOICES.length +
   jobQuotes.filter((q) => q.invoice).length +
@@ -617,7 +626,7 @@ console.log(
   `seed: owner ${owner.email} (password: ${previewName ? "PREVIEW_OWNER_PASSWORD secret" : "local/owner.mjs"}), ` +
     `${STAFF.map((p) => p.email.split("@")[0]).join(", ")} @tidwellwelding.test (same password), ` +
     `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
-    `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
+    `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${priced.length - jobQuotes.length} proposals, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
     `${RESOURCES.length} resources, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
