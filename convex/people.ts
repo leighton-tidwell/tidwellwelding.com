@@ -100,17 +100,54 @@ function requireName(typed: string, missing: string): string {
   return name;
 }
 
-/** A name as the eye takes it: case, spaces and punctuation don't count. */
+/** Letters that look like another one, by the letter they are compared as:
+ * those on any keyboard, and the Greek, Cyrillic and other letters most like
+ * Latin ones. Escaped, because in print they can't be told apart. Not every
+ * look-alike there is. */
+const LOOK_ALIKES = new Map(
+  Object.entries({
+    a: "\u0430\u03b1\u0251",
+    b: "\u0432\u03b2",
+    c: "\u0441",
+    d: "\u0501",
+    e: "\u0435\u03b5",
+    h: "\u043d\u03b7\u04bb",
+    i: "l1\u0131\u0456\u03b9\u04cf",
+    j: "\u0458",
+    k: "\u043a\u03ba",
+    m: "\u043c\u03bc",
+    n: "\u03bd",
+    o: "0\u043e\u03bf\u0585",
+    p: "\u0440\u03c1",
+    s: "\u0455",
+    t: "\u0442\u03c4",
+    x: "\u0445\u03c7",
+    y: "\u0443\u03c5",
+    z: "\u03b6",
+  }).flatMap(([plain, others]) =>
+    [...others].map((other) => [other, plain] as const),
+  ),
+);
+
+/** A name as the eye takes it, only to compare it with another: case, spaces,
+ * punctuation, accents and look-alike letters don't count. */
 const readsAs = (name: string) =>
-  name
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  [
+    ...name
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]|\p{Lm}/gu, ""),
+  ]
+    .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
+    .join("");
+
+/** How names begin that screens show for an account without a name, for nobody
+ * and for a deleted account. */
+const PLACEHOLDER = /^(unnamed|unknown|removed)/;
 
 /** Refuses a name that would pass its owner off as someone else. Records show
  * names as they are now, so a taken name would change who seems to have done
- * past work too. Deactivated accounts count: they are still in those records.
- * "Unnamed" is what an account without a name is shown as. */
+ * past work too. Deactivated accounts count: they are still in those records. */
 async function requireOwnName(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
@@ -119,11 +156,11 @@ async function requireOwnName(
   const wanted = readsAs(name);
   const users = await ctx.db.query("adminUsers").collect();
   if (
-    wanted.startsWith("unnamed") ||
+    PLACEHOLDER.test(wanted) ||
     users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
   ) {
     throw new ConvexError(
-      "That name is taken. Ask someone who manages accounts to set it.",
+      "That name is taken or too close to another one. Ask someone who manages accounts to set it.",
     );
   }
 }

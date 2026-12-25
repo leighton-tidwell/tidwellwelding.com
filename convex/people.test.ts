@@ -685,6 +685,8 @@ describe("your own profile", () => {
       "Lee Poe",
       "Unnamed owner",
       "un-named Owner",
+      "Unknown person",
+      "(removed)",
     ]) {
       await refused(
         t.mutation(api.people.updateMyProfile, { token, name, phone: PHONE }),
@@ -692,6 +694,47 @@ describe("your own profile", () => {
       );
     }
     expect([await row(t, id), await audits(t, id)]).toStrictEqual(before);
+  });
+
+  test.each([
+    ["capital i for small L", "Bill Hall", "BiIl HaII"],
+    ["small L for capital i", "Ian Poe", "lan Poe"],
+    ["1 for small L", "Al Roe", "A1 Roe"],
+    ["0 for o", "Pat Obrien", "Pat 0brien"],
+    ["an accent", "Pat Roe", "Pat Ro\u1eb9"],
+    ["a letter that draws as an apostrophe", "Pat O'Roe", "Pat O\u02bcRoe"],
+    ["a Latin look-alike", "Pat Roe", "P\u0251t Roe"],
+    ["an Armenian look-alike", "Joe Poe", "J\u0585e P\u0585e"],
+    ["all Cyrillic", "Joe Pace", "\u0408\u043e\u0435 \u0420\u0430\u0441\u0435"],
+    ["all Greek", "Tom Hope", "\u03a4\u039f\u039c \u0397\u039f\u03a1\u0395"],
+    ["an older name in full-width letters", "\uff30at Roe", "Pat Roe"],
+  ])("a colleague's name can't be taken with %s", async (_, theirs, typed) => {
+    const t = setup();
+    const other = await person(t, "owner");
+    const { id, token } = await person(t, "employee");
+    await store(t, other.id, { name: theirs });
+    await store(t, id, { name: "Sam Doe" });
+    await refused(
+      t.mutation(api.people.updateMyProfile, { token, name: typed }),
+      "That name is taken",
+    );
+    expect((await row(t, id))?.name).toBe("Sam Doe");
+  });
+
+  test("ordinary names in any alphabet are kept as typed", async () => {
+    const t = setup();
+    const other = await person(t, "owner");
+    const { id, token } = await person(t, "employee");
+    await store(t, other.id, { name: "Pat Roe" });
+    for (const name of [
+      "Bill O\u2019Doe-N\u00fa\u00f1ez, Jr. (2)",
+      "S\u00f8ren \u0141uk",
+      "Nguy\u1ec5n V\u0103n \u0110\u1ee9c",
+      "\u0418\u0432\u0430\u043d \u041f\u0435\u0442\u0440\u043e\u0432",
+    ]) {
+      await t.mutation(api.people.updateMyProfile, { token, name });
+      expect((await row(t, id))?.name).toBe(name);
+    }
   });
 
   test("your own name can be respelled, and one you already share kept", async () => {
