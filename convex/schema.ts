@@ -274,14 +274,20 @@ export default defineSchema({
     .index("by_action", ["action", "at"])
     .index("by_at", ["at"]),
 
+  // Who is signed in. Only the hash of the token is stored, so reading the
+  // table does not yield a sign-in.
   adminSessions: defineTable({
-    token: v.string(),
+    tokenHash: v.optional(v.string()),
+    /** Only on sign-ins from before tokenHash, until auth:hashOldSessions has
+     * run. Nothing writes it any more. */
+    token: v.optional(v.string()),
     userId: v.id("adminUsers"),
     expiresAt: v.number(),
     createdAt: v.number(),
     /** Not used any more. Sign-ins from before files moved to R2 still have it. */
     filePass: v.optional(v.object({ pass: v.string(), expiresAt: v.number() })),
   })
+    .index("by_tokenHash", ["tokenHash"])
     .index("by_token", ["token"])
     .index("by_user", ["userId"]),
 

@@ -1,11 +1,14 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
-import { components } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import { components, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
+  internalAction,
   internalMutation,
+  internalQuery,
   type MutationCtx,
   mutation,
+  type QueryCtx,
   query,
 } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
@@ -111,6 +114,43 @@ export async function burnSetupTokens(
     if (row.usedAt === undefined) await ctx.db.patch(row._id, { usedAt: now });
   }
 }
+
+/**
+ * The row a token belongs to, or null. Not a gate: the row may have expired, and
+ * its account may be deactivated. requireSession (lib/access.ts) checks both.
+ */
+export async function findSession(
+  ctx: Pick<QueryCtx, "db">,
+  token: string,
+): Promise<Doc<"adminSessions"> | null> {
+  const tokenHash = await sha256Hex(token);
+  const session = await ctx.db
+    .query("adminSessions")
+    .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+    .unique();
+  if (session) return session;
+  // A sign-in from before tokenHash that hashOldSessions has not reached yet.
+  // Goes away with that migration.
+  return await ctx.db
+    .query("adminSessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+}
+
+/** How many sign-ins are stored without a hash, counting no further than 100. A
+ * number only, because the production deploy reads it in a public log. */
+export const sessionsWithoutHash = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("adminSessions")
+      // A missing hash sorts before every string.
+      .withIndex("by_tokenHash", (q) => q.lt("tokenHash", ""))
+      .take(100);
+    return rows.length;
+  },
+});
 
 export async function revokeSessions(
   ctx: MutationCtx,
@@ -369,7 +409,7 @@ export const login = mutation({
     const now = Date.now();
     const expiresAt = now + SESSION_TTL_MS;
     await ctx.db.insert("adminSessions", {
-      token,
+      tokenHash: await sha256Hex(token),
       userId: user._id,
       expiresAt,
       createdAt: now,
@@ -383,10 +423,7 @@ export const logout = mutation({
   args: { token: v.string() },
   returns: v.null(),
   handler: async (ctx, { token }) => {
-    const session = await ctx.db
-      .query("adminSessions")
-      .withIndex("by_token", (q) => q.eq("token", token))
-      .unique();
+    const session = await findSession(ctx, token);
     if (session) await ctx.db.delete(session._id);
     return null;
   },
@@ -407,5 +444,72 @@ export const issuePasswordReset = internalMutation({
     const token = await mintSetupToken(ctx, userId, "reset");
     await writeAudit(ctx, { action: "user.reset.send", targetId: userId });
     return token;
+  },
+});
+
+/* ----------------------------------------------------------- migration --- */
+
+const OLD_SESSIONS_PER_BATCH = 100;
+
+/** One batch of hashOldSessions. A row it has handled holds no token any more,
+ * so the next batch does not see it. */
+export const hashOldSessionsBatch = internalMutation({
+  args: {},
+  returns: v.object({ hashed: v.number(), expired: v.number() }),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("adminSessions")
+      // Every string sorts at or after "", and a missing token before it.
+      .withIndex("by_token", (q) => q.gte("token", ""))
+      .take(OLD_SESSIONS_PER_BATCH);
+    const now = Date.now();
+    let hashed = 0;
+    let expired = 0;
+    for (const { _id, token, expiresAt } of rows) {
+      if (token === undefined) continue;
+      if (expiresAt <= now) {
+        await ctx.db.delete(_id);
+        expired++;
+      } else {
+        await ctx.db.patch(_id, {
+          tokenHash: await sha256Hex(token),
+          token: undefined,
+          filePass: undefined,
+        });
+        hashed++;
+      }
+    }
+    return { hashed, expired };
+  },
+});
+
+/**
+ * Replaces the token on sign-ins from before tokenHash with its hash, so those
+ * people stay signed in until their normal time, and deletes the ones that have
+ * expired. The production deploy runs it right after `convex deploy`
+ * (.github/workflows/deploy-production.yml). It goes on until a batch finds no
+ * row with a token, so finishing means none are left, and running it again
+ * changes nothing. It returns counts only, because CI prints the result.
+ */
+export const hashOldSessions = internalAction({
+  args: {},
+  returns: v.object({
+    hashed: v.number(),
+    expired: v.number(),
+    left: v.literal(0),
+  }),
+  handler: async (ctx) => {
+    let hashed = 0;
+    let expired = 0;
+    for (;;) {
+      const batch: { hashed: number; expired: number } = await ctx.runMutation(
+        internal.auth.hashOldSessionsBatch,
+      );
+      if (batch.hashed + batch.expired === 0) {
+        return { hashed, expired, left: 0 as const };
+      }
+      hashed += batch.hashed;
+      expired += batch.expired;
+    }
   },
 });
