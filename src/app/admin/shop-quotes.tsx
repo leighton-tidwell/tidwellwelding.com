@@ -222,7 +222,6 @@ export function QuoteEditor({
   kind,
   token,
   id,
-  canArchive,
   onOpenRoot,
   back,
   onOpenInvoice,
@@ -234,7 +233,6 @@ export function QuoteEditor({
   kind: Kind;
   token: string;
   id: Id<"shopQuotes">;
-  canArchive: boolean;
   onOpenRoot: (root: Root) => void;
   back: (list: "quotes" | "proposals") => Back;
   onOpenInvoice: (id: Id<"invoices">) => void;
@@ -264,7 +262,8 @@ export function QuoteEditor({
     doc: quote,
     noun,
     record: { kind: "quote", id },
-    canArchive,
+    canEdit: quote.canEdit,
+    canArchive: quote.canEdit,
     onOpenRoot,
     personNote: "The person is this job's point of contact.",
     back: back(list),
@@ -389,27 +388,33 @@ export function QuoteEditor({
           </p>
         ) : null
       }
-      actions={[
+      actions={
         invoice
-          ? {
-              label: "Open invoice",
-              number: invoice.number,
-              icon: "receipt",
-              run: async () => onOpenInvoice(invoice._id),
-            }
-          : {
-              label: "Make invoice",
-              icon: "receipt",
-              run: async () =>
-                onOpenInvoice(
-                  await makeInvoice({
-                    token,
-                    quoteId: id,
-                    totalCents: totalsFor(shown).totalCents,
-                  }),
-                ),
-            },
-      ]}
+          ? [
+              {
+                label: "Open invoice",
+                number: invoice.number,
+                icon: "receipt",
+                run: async () => onOpenInvoice(invoice._id),
+              },
+            ]
+          : quote.canEdit
+            ? [
+                {
+                  label: "Make invoice",
+                  icon: "receipt",
+                  run: async () =>
+                    onOpenInvoice(
+                      await makeInvoice({
+                        token,
+                        quoteId: id,
+                        totalCents: totalsFor(shown).totalCents,
+                      }),
+                    ),
+                },
+              ]
+            : []
+      }
       aside={
         request?.estimate ? (
           <WebsiteEstimate estimate={request.estimate} />
@@ -439,15 +444,10 @@ function ProposalEditor({
   billing: (MilestoneBilling & Billed) | null;
   defaultDaysToPay: number;
 }) {
-  const archived = form.doc.archivedAt !== undefined;
+  const closed = form.doc.archivedAt !== undefined || !form.canEdit;
   const locked = billing?.locked ?? false;
-  const milestones = useMilestones(
-    proposal,
-    archived,
-    billing,
-    defaultDaysToPay,
-  );
-  const terms = useTerms(termsOf(proposal), archived || locked);
+  const milestones = useMilestones(proposal, closed, billing, defaultDaysToPay);
+  const terms = useTerms(termsOf(proposal), closed || locked);
   return (
     <DocumentEditor
       {...form}

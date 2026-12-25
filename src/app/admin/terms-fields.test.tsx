@@ -44,7 +44,6 @@ const editor = () => (
     kind="proposal"
     token="t"
     id={"p1" as Id<"shopQuotes">}
-    canArchive
     back={(name) => ({
       label: `All ${name}`,
       to: { name },
@@ -60,6 +59,7 @@ const proposalWith = (terms: Terms | undefined, over: object = {}) => {
     _id: "p1",
     _creationTime: DAY,
     number: "TSWS-P-010827",
+    canEdit: true,
     status: "draft",
     customerId: "c1",
     issuedAt: DAY,

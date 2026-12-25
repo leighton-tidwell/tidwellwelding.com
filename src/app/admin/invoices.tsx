@@ -212,13 +212,13 @@ function NewInvoice({
 export function InvoiceList({
   token,
   onOpen,
-  readsCustomers,
+  canCreate,
   ...filtering
 }: FilterProps & {
   token: string;
   onOpen: (id: Id<"invoices">) => void;
-  /** Holds `businesses.read`, which picking a customer to bill needs. */
-  readsCustomers: boolean;
+  /** The server takes a new one, and its box may pick from the customers. */
+  canCreate: boolean;
 }) {
   const invoices = useQuery(api.invoices.list, { token });
   // Read once per mount: "overdue" only has to be right to the day.
@@ -256,15 +256,13 @@ export function InvoiceList({
       }
       empty={
         <EmptyState title="No invoices yet">
-          {readsCustomers
+          {canCreate
             ? "Make one from an accepted quote, or start a blank one here for a customer."
             : "Make one from an accepted quote."}
         </EmptyState>
       }
       side={
-        readsCustomers ? (
-          <NewInvoice token={token} onOpen={onOpen} />
-        ) : undefined
+        canCreate ? <NewInvoice token={token} onOpen={onOpen} /> : undefined
       }
     >
       {(shown) => (
@@ -328,7 +326,6 @@ export function InvoiceList({
 export function InvoiceEditor({
   token,
   id,
-  canArchive,
   onOpenRoot,
   canMakeSlip,
   back,
@@ -340,7 +337,6 @@ export function InvoiceEditor({
 }: {
   token: string;
   id: Id<"invoices">;
-  canArchive: boolean;
   onOpenRoot: (root: Root) => void;
   canMakeSlip: boolean;
   back: Back;
@@ -368,8 +364,10 @@ export function InvoiceEditor({
       doc={invoice}
       noun="invoice"
       record={{ kind: "invoice", id }}
+      canEdit={invoice.canEdit}
       canArchive={
-        canArchive && (invoice.archivedAt !== undefined || !hasPayment(invoice))
+        invoice.canEdit &&
+        (invoice.archivedAt !== undefined || !hasPayment(invoice))
       }
       onOpenRoot={onOpenRoot}
       personNote={`The person is whoever is ticked "Send invoices to this person" there.${invoice.job ? " If nobody is, it is the job's point of contact." : ""}`}

@@ -20,7 +20,12 @@ import {
   validUntilMessage,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
+import {
+  advanceJob,
+  canEditMoney,
+  loadVisibleJob,
+  requireJobScope,
+} from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { assertPriceOpen, billingOf } from "./lib/milestones";
@@ -287,6 +292,7 @@ export const get = query({
     const invoice = quote.proposal ? undefined : invoices[0];
     return {
       ...quote,
+      canEdit: await canEditMoney(ctx, access, quote),
       /** For a milestone that is added. Here because whoever writes proposals
        * may not open the shop's settings. */
       defaultDaysToPay: quote.proposal

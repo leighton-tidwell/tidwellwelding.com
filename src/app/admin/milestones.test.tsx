@@ -51,6 +51,7 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   _id: "p1",
   _creationTime: DAY,
   number: "TSWS-P-010827",
+  canEdit: true,
   status: "draft",
   customerId: "c1",
   issuedAt: DAY,
@@ -109,7 +110,6 @@ const editor = () => (
     kind="quote"
     token="t"
     id={"p1" as Id<"shopQuotes">}
-    canArchive
     onOpenRoot={nothing}
     back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={opened}

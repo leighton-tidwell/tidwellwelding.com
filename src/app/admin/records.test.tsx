@@ -60,6 +60,7 @@ const DOC = {
   _id: "d1",
   _creationTime: DAY,
   number: "TSWS-010827",
+  canEdit: true,
   status: "draft",
   standing: "draft",
   customerId: "c1",
@@ -144,7 +145,6 @@ const quote = (over: object) => {
       kind="quote"
       token="t"
       id={"d1" as Id<"shopQuotes">}
-      canArchive
       onOpenRoot={nothing}
       back={() => BACK}
       onOpenInvoice={nothing}
@@ -297,7 +297,7 @@ test("an invoice's line in the list says which job it is for, or that it has non
   render(
     <InvoiceList
       token="t"
-      readsCustomers
+      canCreate
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -325,7 +325,7 @@ test("an invoice's line in the list says what it came to, also once it is paid",
   render(
     <InvoiceList
       token="t"
-      readsCustomers
+      canCreate
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -347,7 +347,6 @@ test("an invoice with a payment on it can't be archived, and says why", () => {
         onOpenProposal={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
-        canArchive
         canMakeSlip
         back={BACK}
         onOpenQuote={nothing}
@@ -377,7 +376,6 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         onOpenRoot={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
-        canArchive
         canMakeSlip
         back={BACK}
         onOpenQuote={nothing}
@@ -403,7 +401,6 @@ test("a quote's notes are not called work performed, and its phone reads as prin
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"shopQuotes">}
-      canArchive
       back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
@@ -773,7 +770,6 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
-      canArchive
       canMakeSlip
       back={BACK}
       onOpenQuote={nothing}
@@ -798,7 +794,6 @@ const invoice = (over: object) => {
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
-      canArchive
       canMakeSlip
       back={BACK}
       onOpenQuote={nothing}
@@ -1352,7 +1347,7 @@ test("the invoices don't ask for a first customer while the customers are still 
     return (
       <InvoiceList
         token="t"
-        readsCustomers
+        canCreate
         filters={{}}
         onFilters={nothing}
         config={configOf("invoices")}
