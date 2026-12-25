@@ -41,7 +41,7 @@ The preview password is a secret, not the committed local one, because the repo 
 
 **Changing the password, or a seed that stopped partway:** the owner already exists, so the next build skips seeding, finds the owner can't sign in, and fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.
 
-**"Schema validation failed" on a rebuild:** the preview was seeded under an older schema than the branch now has. Reset it the same way. Convex prints the row it refuses, and this log is public, so delete the `pr-N` deployment **before** you rebuild a preview from before #124: its sign-ins still hold the token.
+**"Schema validation failed" on a rebuild:** the preview was seeded under an older schema than the branch now has. Reset it the same way. Convex prints the row it refuses, and this log is public, so delete the `pr-N` deployment **before** you rebuild a preview first built before #123: its sign-ins may still hold the token.
 
 ## Cloudflare Workers Builds stays off
 
