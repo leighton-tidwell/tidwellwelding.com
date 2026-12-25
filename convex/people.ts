@@ -32,10 +32,12 @@ import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import {
+  NO_ROLE_LABEL,
   neverGranted,
   outranks,
   overrideRefusal,
   permissionValidator,
+  ROLE_LABELS,
   type Role,
   roleChangeRefusal,
   roleRank,
@@ -51,6 +53,10 @@ import { hasResources } from "./resources";
  */
 
 const MAX_NAME = 100;
+
+/** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
+ * most five typed units become one, such as a two-unit alpha and three accents. */
+const MAX_TYPED_NAME = MAX_NAME * 5;
 
 /** Control and invisible characters, and those that only look like a space. */
 const HIDDEN =
@@ -79,14 +85,14 @@ const mixesAlphabets = (name: string) =>
 /** A name as it is stored: look-alike forms of a letter, such as full-width
  * ones, become the plain letter, and every kind of space a plain one. */
 function requireName(typed: string, missing: string): string {
-  const name = typed
-    .normalize("NFKC")
-    .replace(/\p{Zs}+/gu, " ")
-    .trim();
+  const oneSpace = (text: string) => text.replace(/\p{Zs}+/gu, " ").trim();
+  const tooLong = `Keep the name under ${MAX_NAME + 1} characters.`;
+  // Before normalizing, which takes seconds on a very long run of accents.
+  const short = oneSpace(typed);
+  if (short.length > MAX_TYPED_NAME) throw new ConvexError(tooLong);
+  const name = oneSpace(short.normalize("NFKC"));
   if (!name) throw new ConvexError(missing);
-  if (name.length > MAX_NAME) {
-    throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
-  }
+  if (name.length > MAX_NAME) throw new ConvexError(tooLong);
   refuseHidden(name, "name");
   if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
     throw new ConvexError(
@@ -121,6 +127,7 @@ const LOOK_ALIKES = new Map(
     o: "0\u043e\u03bf\u0585",
     p: "\u0440\u03c1",
     s: "\u0455",
+    "\u03c3": "\u03c2",
     t: "\u0442\u03c4",
     x: "\u0445\u03c7",
     y: "\u0443\u03c5",
@@ -131,13 +138,14 @@ const LOOK_ALIKES = new Map(
 );
 
 /** A name as the eye takes it, only to compare it with another: case, spaces,
- * punctuation, accents and look-alike letters don't count. */
+ * punctuation, accents, look-alike letters and the two hieroglyphs that are
+ * blanks don't count. */
 const readsAs = (name: string) =>
   [
     ...name
       .normalize("NFKD")
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]|\p{Lm}/gu, ""),
+      .replace(/[^\p{L}\p{N}]|[\p{Lm}\u{13441}\u{13442}]/gu, ""),
   ]
     .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
     .join("");
@@ -146,18 +154,49 @@ const readsAs = (name: string) =>
  * and for a deleted account. */
 const PLACEHOLDER = /^(unnamed|unknown|removed)/;
 
-/** Refuses a name that would pass its owner off as someone else. Records show
- * names as they are now, so a taken name would change who seems to have done
- * past work too. Deactivated accounts count: they are still in those records. */
+/** What screens show in place of a person's name when there is none to show,
+ * and the roles, which a resource's list of people shows as "Owners". */
+const STAND_INS = new Set(
+  [
+    "Imported",
+    "No crew",
+    "No supervisor",
+    "Nobody",
+    "None",
+    "Not set",
+    "Someone",
+    "Someone else",
+    NO_ROLE_LABEL,
+    ...Object.values(ROLE_LABELS).flatMap((label) => [label, `${label}s`]),
+  ].map(readsAs),
+);
+
+/** The one comma a person's name may have: "Sam Doe, Jr." */
+const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?= \(|$)/iu;
+
+/** What sets two names apart in a list, and what draws like a comma: three
+ * letters, and a low accent after a space, which is how a typed cedilla is
+ * stored. */
+const SEPARATOR = /[,&/\u02cc\u02cf\ua4f9]| [\u0317\u0326-\u0329]/u;
+
+/** Refuses a name that would pass its owner off as someone else, as nobody or
+ * as two people. Records show names as they are now, so a taken name would
+ * change who seems to have done past work too. Deactivated accounts count:
+ * they are still in those records. */
 async function requireOwnName(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
   name: string,
 ) {
   const wanted = readsAs(name);
+  if (!wanted) throw new ConvexError("Type a name that people can read.");
+  if (SEPARATOR.test(name.replace(SUFFIX, ""))) {
+    throw new ConvexError("Type one person's name, without a comma, & or /.");
+  }
   const users = await ctx.db.query("adminUsers").collect();
   if (
     PLACEHOLDER.test(wanted) ||
+    STAND_INS.has(wanted) ||
     users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
   ) {
     throw new ConvexError(
@@ -566,9 +605,12 @@ export const updateMyProfile = mutation({
     const actor = await requireSession(ctx, args.token);
     const { user } = actor;
     // Both are checked before either is saved, the name first. The stored name
-    // always passes, because older ones may fail today's rule.
+    // always passes, because older ones may fail today's rule. The space around
+    // it doesn't count, because a page may send it back trimmed.
     const name = await checkBox("name", async () => {
-      if (args.name === undefined || args.name === user.name) return user.name;
+      if (args.name === undefined || args.name.trim() === user.name?.trim()) {
+        return user.name;
+      }
       const typed = requireName(args.name, "Enter your name.");
       if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
       return typed;
