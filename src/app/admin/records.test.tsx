@@ -11,6 +11,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { acceptedMeanwhile } from "../../../convex/lib/documentStatus";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
@@ -172,6 +173,112 @@ test("a quote's last day can be cleared", async () => {
       },
     ],
   ]);
+});
+
+describe("a quote that somebody else accepts while it is open", () => {
+  const priced = (status: string) =>
+    quote({ status, lineItems: [{ ...LINE, id: "a" }] });
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+  const known = () => h.sent.map(([, { was }]) => was);
+
+  test("a price typed before is refused once, and stays typed", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await save();
+    expect(
+      screen.getByText(/Someone else has just set this quote to Accepted/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Rate")).toHaveValue("2000");
+    expect(screen.getByLabelText("Status")).toHaveValue("accepted");
+    h.answer = async () => {};
+    await save();
+    expect(known()).toEqual(["sent", "accepted"]);
+  });
+
+  test("any other failure does not count as told", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    h.answer = async () => {
+      throw new Error("offline");
+    };
+    await save();
+    await save();
+    expect(known()).toEqual(["sent", "sent"]);
+  });
+
+  test("only a price typed before it shows Accepted counts", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
+    rerender(priced("accepted"));
+    type(screen.getByLabelText("Rate"), "2000");
+    await save();
+    rerender(priced("sent"));
+    type(screen.getByLabelText("Rate"), "3000");
+    rerender(priced("accepted"));
+    await save();
+    expect(known()).toEqual(["accepted", "sent"]);
+  });
+
+  test("a price refused behind the question why is refused again on the page", async () => {
+    const { rerender } = render(priced("sent"));
+    render(<Questions />);
+    type(screen.getByLabelText("Rate"), "2000");
+    await pickStatus("draft");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await sendReason("Set to Draft", "Picked the wrong one");
+    rerender(priced("accepted"));
+    await save();
+    expect(known()).toEqual(["sent", "sent"]);
+  });
+
+  test("a price refused on the way to Accepted is still told once it shows Accepted", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await pickStatus("accepted");
+    rerender(priced("accepted"));
+    expect(
+      screen.getByText(/^Not updated\. Someone else has just set this quote/),
+    ).toBeInTheDocument();
+    expect(known()).toEqual(["sent"]);
+  });
+
+  test("this person's own Accepted is not somebody else's", async () => {
+    // With a new date on an expired one, the status goes first.
+    const typed = () => {
+      cleanup();
+      h.sent = [];
+      h.answer = async () => {};
+      const { rerender } = render(priced("expired"));
+      render(<Questions />);
+      type(screen.getByLabelText("Valid until"), "2027-02-08");
+      type(screen.getByLabelText("Rate"), "2000");
+      return () => rerender(priced("accepted"));
+    };
+    const acceptOwn = typed();
+    await pickStatus("accepted");
+    h.answer = async () => acceptOwn();
+    await sendReason("Set to Accepted", "They said yes after all");
+    await save();
+    expect(known()).toEqual(["expired", "accepted"]);
+
+    const acceptTheirs = typed();
+    acceptTheirs();
+    await save();
+    expect(known()).toEqual(["expired"]);
+  });
 });
 
 test("the Status box offers Expired only on a sent quote with no last day", () => {
