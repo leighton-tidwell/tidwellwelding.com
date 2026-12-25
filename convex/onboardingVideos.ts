@@ -23,13 +23,18 @@ const MAX_CREDIT_MS = 30_000;
  * this close to its end, and a report may be this far past it. */
 const END_TOLERANCE_MS = 1_000;
 
+/** How far past its limit a report may be and still count, as the limit. A
+ * report that took longer to arrive than the next one makes an honest player
+ * look this far ahead. */
+const AHEAD_ALLOWANCE_MS = 5_000;
+
 type Watch = Doc<"onboardingWatches">;
 
 /** How far somebody must get. A very short video gets a smaller tolerance. */
 const finishAt = (lengthMs: number) =>
   lengthMs - Math.min(END_TOLERANCE_MS, lengthMs / 10);
 
-/** The furthest point a report may give now: anything already earned, or
+/** The furthest point a report can count as now: anything already earned, or
  * onwards from the last reported point for as long as has gone by. Counting
  * from that point, and not from the furthest, is what keeps watching a part
  * again from earning anything. */
@@ -150,11 +155,13 @@ export const start = mutation({
  * when there is one. `report` counts up from 1 in each play, so one that comes
  * twice or late is known. docs/admin-rbac-jobs.md says when a player reports.
  *
- * - "saved": it counts. `finished` says whether that ended the task.
+ * - "saved": it counts, as `limitMs` when it was up to 5 seconds past that.
+ *   `finished` says whether that ended the task.
  * - "repeat": this report, or a later one, was here before.
  * - "elsewhere": another tab or device has started since. Start again to go on
  *   here.
- * - "ahead": more than could have played. The most it could say was `limitMs`.
+ * - "ahead": more than 5 seconds past `limitMs`, the most that could have
+ *   played.
  *
  * Only "saved" writes anything.
  */
@@ -203,12 +210,16 @@ export const report = mutation({
       return { state: "repeat" as const, ...unchanged };
     }
     const now = Date.now();
-    const positionMs = Math.min(args.positionMs, lengthMs ?? Infinity);
+    const placeMs = Math.min(args.positionMs, lengthMs ?? Infinity);
     const limitMs = limitOf(watch, now);
-    if (positionMs > limitMs) {
+    // Not saved as the limit however far it is: somebody could then jump far
+    // ahead, pause there, and earn time from every report. A pause closer than
+    // MAX_CREDIT_MS and this together still earns, no faster than playing.
+    if (placeMs > limitMs + AHEAD_ALLOWANCE_MS) {
       return { state: "ahead" as const, limitMs, ...unchanged };
     }
 
+    const positionMs = Math.min(placeMs, limitMs);
     const furthestMs = Math.max(watch.furthestMs, positionMs);
     await ctx.db.patch(watch._id, {
       report: args.report,

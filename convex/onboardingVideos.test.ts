@@ -158,11 +158,25 @@ describe("watching in real time", () => {
     expect(await stored(t)).toEqual(after);
   });
 
-  test("a millisecond more than has gone by is refused and stores nothing", async () => {
+  test("five seconds more than has gone by is saved as what has gone by", async () => {
+    const { t, send } = await watching();
+    await wait(t, 10 * SECOND);
+    expect(await send(15 * SECOND)).toEqual({
+      state: "saved",
+      finished: false,
+      furthestMs: 10 * SECOND,
+      lengthMs: MINUTE,
+    });
+    expect((await stored(t)).watches).toMatchObject([
+      { positionMs: 10 * SECOND, furthestMs: 10 * SECOND },
+    ]);
+  });
+
+  test("a millisecond more than that is refused and stores nothing", async () => {
     const { t, send } = await watching();
     const before = await stored(t);
     await wait(t, 10 * SECOND);
-    expect(await send(10 * SECOND + 1)).toEqual({
+    expect(await send(15 * SECOND + 1)).toEqual({
       state: "ahead",
       limitMs: 10 * SECOND,
       furthestMs: 0,
@@ -170,6 +184,31 @@ describe("watching in real time", () => {
     });
     expect(await stored(t)).toEqual(before);
     expect(await send(10 * SECOND)).toMatchObject({ state: "saved" });
+  });
+
+  test("always reporting five seconds too far is no faster than real time", async () => {
+    const { t, send } = await watching();
+    for (let gone = 500; gone < MINUTE - SECOND; gone += 500) {
+      await wait(t, 500);
+      expect(
+        await send(Math.min(gone + 5 * SECOND, MINUTE)),
+        `${gone}`,
+      ).toMatchObject({ state: "saved", finished: false, furthestMs: gone });
+    }
+    await wait(t, 500);
+    expect(await send(MINUTE)).toMatchObject({ finished: true });
+  });
+
+  test("sitting paused at the end earns nothing, however often it reports", async () => {
+    const { t, send } = await watching();
+    await wait(t, 10 * SECOND);
+    await send(10 * SECOND);
+    const before = await stored(t);
+    for (let gone = SECOND; gone <= 3 * MINUTE; gone += SECOND) {
+      await wait(t, gone);
+      expect(await send(MINUTE), `${gone}`).toMatchObject({ state: "ahead" });
+    }
+    expect(await stored(t)).toEqual(before);
   });
 
   test("a jump to the end is refused and does not finish", async () => {
@@ -188,19 +227,19 @@ describe("watching in real time", () => {
   test("a long silence is worth 30 seconds, not the whole video", async () => {
     const { t, send, furthest } = await watching();
     await wait(t, 60 * MINUTE);
-    expect(await send(30 * SECOND + 1)).toMatchObject({
-      state: "ahead",
-      limitMs: 30 * SECOND,
+    expect(await send(35 * SECOND)).toMatchObject({
+      state: "saved",
+      furthestMs: 30 * SECOND,
     });
-    expect(await send(30 * SECOND)).toMatchObject({ state: "saved" });
     // Used up: nothing is left of the hour.
-    expect(await send(31 * SECOND)).toMatchObject({ state: "ahead" });
+    expect(await send(36 * SECOND)).toMatchObject({ state: "ahead" });
     expect(await furthest()).toBe(30 * SECOND);
   });
 
   test.each([
-    ["an ordinary", [40, 60, 45, 90, 50], 10 * SECOND],
-    ["a very uneven", [50, 250, 5000, 400, 60, 1500, 150], 3 * MINUTE],
+    ["an ordinary", [40, 60, 45, 90, 50], SECOND],
+    ["a very uneven", [50, 250, 5000, 400, 60, 1500, 150], 10 * SECOND],
+    ["a worse", [50, 250, 8000, 400, 60, 1500, 150], 15 * SECOND],
   ])(
     "ten minutes on %s connection do finish, and never before the real end",
     async (_, delays, wait) => {
@@ -220,9 +259,12 @@ describe("watching in real time", () => {
           if (answer.state === "saved") finished = answer.finished;
           return answer;
         };
-        clock += clock < lengthMs ? 10 * SECOND : SECOND;
+        clock +=
+          clock < lengthMs ? Math.min(10 * SECOND, lengthMs - clock) : SECOND;
         const answer = await roundTrip(Math.min(clock, lengthMs));
-        if (answer.state === "ahead") await roundTrip(answer.limitMs);
+        if (answer.state === "ahead") {
+          await roundTrip(Math.min(answer.limitMs + 5 * SECOND, lengthMs));
+        }
       }
       expect(finished).toBe(true);
       const took = ((await stored(t)).watches[0]?.reportedAt ?? 0) - begun;
@@ -241,11 +283,10 @@ describe("watching in real time", () => {
       const watch = await ctx.db.query("onboardingWatches").first();
       if (watch) await ctx.db.patch(watch._id, { reportedAt: ahead });
     });
-    expect(await send(10 * SECOND + 1)).toMatchObject({
-      state: "ahead",
-      limitMs: 10 * SECOND,
+    expect(await send(15 * SECOND)).toMatchObject({
+      state: "saved",
+      furthestMs: 10 * SECOND,
     });
-    expect(await send(10 * SECOND)).toMatchObject({ state: "saved" });
     expect((await stored(t)).watches).toMatchObject([{ reportedAt: ahead }]);
   });
 });
@@ -284,8 +325,10 @@ describe("going back, pausing and resuming", () => {
     await send(10 * SECOND); // plays on
     expect(await furthest()).toBe(10 * SECOND);
     await wait(t, 5 * SECOND);
-    expect(await send(15 * SECOND + 1)).toMatchObject({ state: "ahead" });
-    expect(await send(15 * SECOND)).toMatchObject({ state: "saved" });
+    expect(await send(20 * SECOND)).toMatchObject({
+      state: "saved",
+      furthestMs: 15 * SECOND,
+    });
   });
 
   test("resuming on another device goes on from the server's point and earns nothing", async () => {
@@ -296,9 +339,11 @@ describe("going back, pausing and resuming", () => {
     const phone = await player(t, me.token, task.id);
     expect(phone.furthestMs).toBe(10 * SECOND);
     expect(await furthest()).toBe(10 * SECOND);
-    expect(await phone.send(11 * SECOND)).toMatchObject({ state: "ahead" });
     await wait(t, 5 * SECOND);
-    expect(await phone.send(15 * SECOND)).toMatchObject({ state: "saved" });
+    expect(await phone.send(20 * SECOND)).toMatchObject({
+      state: "saved",
+      furthestMs: 15 * SECOND,
+    });
   });
 
   test("a repeated and a late report change nothing", async () => {
@@ -365,8 +410,10 @@ describe("two tabs", () => {
       const tab = await player(t, me.token, task.id);
       await wait(t, 5 * SECOND);
       const limit = tab.furthestMs + 5 * SECOND;
-      expect(await tab.send(limit + 1)).toMatchObject({ state: "ahead" });
-      expect(await tab.send(limit)).toMatchObject({ state: "saved" });
+      expect(await tab.send(limit + 5 * SECOND)).toMatchObject({
+        state: "saved",
+        furthestMs: limit,
+      });
     }
     expect(await furthest()).toBe(8 * 5 * SECOND);
   });
@@ -425,11 +472,10 @@ describe("numbers and length", () => {
 
   test("a one-second video can't be finished by opening it", async () => {
     const { t, send } = await watching({ lengthMs: SECOND });
-    expect(await send(0)).toMatchObject({ finished: false });
-    await wait(t, 900);
-    expect(await send(899)).toMatchObject({ finished: false });
+    await wait(t, 899);
+    expect(await send(SECOND)).toMatchObject({ finished: false });
     await wait(t, 1);
-    expect(await send(900)).toMatchObject({ finished: true });
+    expect(await send(SECOND)).toMatchObject({ finished: true });
   });
 
   test("with no measured length progress is kept but nothing finishes, whatever the browser said", async () => {

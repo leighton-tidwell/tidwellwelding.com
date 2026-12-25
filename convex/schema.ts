@@ -415,7 +415,7 @@ export default defineSchema({
     /** Which start counts: the newest. 1, 2, 3... */
     play: v.number(),
     /** The last report taken from that play, 0 for none, with the place it
-     * gave and the server's time. */
+     * counted as (which can be before the one it gave) and the server's time. */
     report: v.number(),
     positionMs: v.number(),
     reportedAt: v.number(),
