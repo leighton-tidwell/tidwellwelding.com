@@ -750,23 +750,57 @@ describe("signing out", () => {
       }
     });
 
-    test("Next.js hears of Back without it, so a failed request can't bring it back", async () => {
-      const link = "?q=steel";
-      window.history.pushState({ page: 0 }, "", `/search${link}`);
-      for (const page of [1, 2]) searched(page);
-      const heard: string[] = [];
-      const next = () => heard.push(window.location.search);
+    /** What Next.js hears of Back or Forward: the address, the entry, and
+     * whether it is the browser's own event. */
+    const nextHears = async (page: number) => {
+      const heard: unknown[] = [];
+      const next = ({ state, isTrusted }: PopStateEvent) =>
+        heard.push(window.location.search, state, isTrusted);
       window.addEventListener("popstate", next);
       const first = vi.fn();
       const stop = listenFirst(first);
-      await back(1);
-      expect(heard).toEqual(["?screen=customers&page=1"]);
-      expect(first).toHaveBeenCalledOnce();
-      expect(shown().address).toBe("?screen=customers&q=555-0120&page=1");
-      await back(0);
-      expect(heard[1]).toBe(link);
+      window.history.go(page - window.history.state.page);
+      await waitFor(() => expect(window.history.state.page).toBe(page));
       stop();
       window.removeEventListener("popstate", next);
+      expect(first).toHaveBeenCalledOnce();
+      return heard;
+    };
+
+    test("Back tells Next.js that it shows the page already, so it fetches nothing", async () => {
+      window.history.pushState({ page: 0 }, "", "/admin?screen=jobs");
+      for (const page of [1, 2]) searched(page);
+      nextRewrites(shown().address, window.history.state);
+      const tree = window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+      const [address, state] = await nextHears(1);
+      expect(address).toBe("?screen=customers&q=555-0120&page=1");
+      expect(state).toEqual({
+        adminViewer: "eli",
+        adminLists: shown().lists,
+        page: 1,
+        __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
+      });
+      expect(window.history.state).toEqual(state);
+      expect(shown()).toEqual({ address, lists: expect.anything() });
+      // Nothing to put right: Safari allows few writes in a row.
+      expect((await nextHears(2))[2]).toBe(true);
+      // Nobody's.
+      const link = ["?screen=jobs", { page: 0 }, true];
+      expect(await nextHears(0)).toEqual(link);
+    });
+
+    test("Back from another page tells Next.js nothing of the search, so a failed request can't bring it back", async () => {
+      const link = "?q=steel";
+      window.history.pushState({ page: 0 }, "", `/search${link}`);
+      searched(1);
+      const { state } = window.history;
+      window.history.pushState({}, "", "/contact");
+      nextRewrites("/contact", { page: 2 });
+      const heard = await nextHears(1);
+      expect(heard).toEqual(["?screen=customers&page=1", state, false]);
+      expect(shown().address).toBe("?screen=customers&q=555-0120&page=1");
+      expect(window.history.state).toEqual(state);
+      expect((await nextHears(0))[0]).toBe(link);
     });
   });
 

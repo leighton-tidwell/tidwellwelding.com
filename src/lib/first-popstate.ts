@@ -1,12 +1,21 @@
+import { describeAsShown, isShown } from "./keep-entry";
+
 type Listener = (event: PopStateEvent) => void;
 
 let listener: Listener | null = null;
 let telling = false;
 
-/** Next.js remembers the address it hears of on Back, and opens it anew when
- * its request for the page fails. By then that person may have signed out, and
- * their search would be back for the next one. So Next.js hears of an entry
- * that is somebody's without what was searched for. */
+/** Tells Next.js of this move in place of the browser's own event. */
+function tell(event: PopStateEvent, state: unknown) {
+  event.stopImmediatePropagation();
+  telling = true;
+  window.dispatchEvent(new PopStateEvent("popstate", { state }));
+  telling = false;
+}
+
+/** Back from another page to somebody's entry can still make Next.js fetch. When
+ * that fails, it opens the address it heard of, and that entry is nobody's. So
+ * it hears of the address without what was searched for. */
 function tellWithoutSearch(event: PopStateEvent) {
   const { state } = window.history;
   const { href } = window.location;
@@ -16,10 +25,7 @@ function tellWithoutSearch(event: PopStateEvent) {
   }
   address.searchParams.delete("q");
   window.history.replaceState(state, "", address);
-  event.stopImmediatePropagation();
-  telling = true;
-  window.dispatchEvent(new PopStateEvent("popstate", { state: event.state }));
-  telling = false;
+  tell(event, event.state);
   window.history.replaceState(window.history.state, "", href);
 }
 
@@ -31,9 +37,12 @@ function tellWithoutSearch(event: PopStateEvent) {
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", (event) => {
     if (telling) return;
+    const described = describeAsShown();
     listener?.(event);
     // True once the listener has stopped it.
-    if (!event.cancelBubble) tellWithoutSearch(event);
+    if (event.cancelBubble) return;
+    if (described) tell(event, window.history.state);
+    else if (!isShown()) tellWithoutSearch(event);
   });
 }
 

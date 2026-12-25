@@ -1043,20 +1043,17 @@ test.describe("jobs", () => {
     const number = await heading.innerText();
     await page.reload();
     await expect(heading).toHaveText(number, { timeout: 20_000 });
-    // Back still walks the screens opened before the refresh. Next.js fetches
-    // the page again for it, slowly here, as it can be on the live site.
-    await page.route("**/admin?*_rsc=*", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      await route.continue();
-    });
+    // Back still walks the screens opened before the refresh.
     await page.goBack();
     await expect(heading).toContainText("Gate hinge");
-    // Once that is in, Next.js reads the tab's name out: this screen's, not
-    // the one just left. The page's own title must not have replaced it.
+    // As on any Back, Next.js reads the section out while the record loads, and
+    // the record's heading then takes the focus. The page's own title, "Admin",
+    // must not have replaced either.
+    await expect(page.locator("#__next-route-announcer__")).toHaveText(
+      `Jobs | ${NAME}`,
+    );
+    await expect(heading).toBeFocused();
     const tab = `${await heading.innerText()} | ${NAME}`;
-    await expect(page.locator("#__next-route-announcer__")).toHaveText(tab, {
-      timeout: 15_000,
-    });
     await expect(page).toHaveTitle(tab);
     // From a record, its own section goes back to the list.
     await page.goForward();
@@ -2394,15 +2391,15 @@ test.describe("signing out", () => {
     await expect(page).toHaveURL(/q=Acuff/);
     await time.click();
     await expect(heading).toHaveText("Time clock");
-    // After a reload Next.js fetches the page anew on Back, and then writes
-    // the history entry over.
     await page.reload();
     await expect(heading).toHaveText("Time clock");
-    const fetched = page.waitForResponse(
-      (response) => response.request().headers().rsc !== undefined,
-    );
+    // Were Next.js to fetch the page anew on Back, it would write the history
+    // entry over, and open its address if the request failed.
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers().rsc !== undefined) asked.push(request.url());
+    });
     await page.goBack();
-    await fetched;
     await expect(search).toHaveValue("Acuff");
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await expect(heading).toHaveText("Jobs");
@@ -2417,46 +2414,6 @@ test.describe("signing out", () => {
     await expect(page).not.toHaveURL(/q=/);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(heading).toHaveText("Jobs");
-  });
-
-  test("a failed request after it does not bring the search back", async ({
-    page,
-  }) => {
-    await signIn(page);
-    const heading = page.locator("h1.admin-title");
-    await page.getByRole("link", { name: "Customers" }).click();
-    await page.getByLabel("Search customers").fill("Acuff");
-    await expect(page).toHaveURL(/q=Acuff/);
-    await page.getByRole("link", { name: "Time", exact: true }).click();
-    await page.reload();
-    await expect(heading).toHaveText("Time clock");
-    // Next.js asks for the page anew on Back, and opens its address when that
-    // fails.
-    let fail = () => {};
-    const signedOut = new Promise<void>((resolve) => {
-      fail = resolve;
-    });
-    await page.route(/\/admin/, async (route) => {
-      if (route.request().headers().rsc === undefined) return route.continue();
-      await signedOut;
-      return route.abort();
-    });
-    const asked = page.waitForRequest(
-      (request) => request.headers().rsc !== undefined,
-    );
-    await page.goBack();
-    await asked;
-    await expect(heading).toHaveText("Customers");
-    await page.getByRole("button", { name: "Sign out" }).click();
-    cachedSessionToken = null;
-    await expect(page.getByLabel("Email")).toBeVisible();
-    await expect(page).not.toHaveURL(/q=/);
-
-    const opened = page.waitForEvent("load");
-    fail();
-    await opened;
-    await expect(page.getByLabel("Email")).toBeVisible();
-    await expect(page).toHaveURL(/screen=customers/);
-    await expect(page).not.toHaveURL(/q=/);
+    expect(asked).toEqual([]);
   });
 });
