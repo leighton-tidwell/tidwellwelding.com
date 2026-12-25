@@ -25,6 +25,9 @@ export const workTypeValidator = v.union(
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
+/** The assignment's own version: nothing was given or signed before it was
+ * made. */
+type Version = Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
 
 const MAX_WITNESS_NAME = 200;
 
@@ -32,9 +35,24 @@ const MAX_WITNESS_NAME = 200;
  * there, so that nobody can find out which tasks exist. */
 const NOT_OPEN = "That task is not open for you.";
 
-/** A real day, and not after today on the shop's calendar. */
-function requirePastDay(ms: number, label: string, now: number): number {
-  requireDate(ms, label);
+/** A real day on the shop's calendar, from the one the assigned version was
+ * made on up to today. */
+function requirePossibleDay(
+  ms: number,
+  label: string,
+  assignment: Pick<Assignment, "versionId">,
+  version: Version,
+  now: number,
+): number {
+  if (version._id !== assignment.versionId) {
+    throw new ConvexError("That is not the version this person was given.");
+  }
+  requireDate(ms, label, {
+    notBefore: {
+      at: version.createdAt,
+      message: `${label} is before this version was made.`,
+    },
+  });
   if (dayOf(ms) > dayOf(now)) {
     throw new ConvexError(`${label} is in the future.`);
   }
@@ -42,19 +60,26 @@ function requirePastDay(ms: number, label: string, now: number): number {
 }
 
 /** Refuse a refusal nobody could stand behind: given on a day that has not
- * come, or witnessed by the person who recorded it or the one it is about.
- * Returns it as it is stored. For the caller to check: whether the task may
- * have one, whether a witness's account exists, and whether a typed name is one
- * of those two people. */
+ * come or before the version was made, or witnessed by the person who recorded
+ * it or the one it is about. Returns it as it is stored. For the caller to
+ * check: whether the task may have one, and whether a witness's account exists.
+ * A typed name can match one of those two people, since families share names. */
 export function requireRefusal(
   refusal: Refusal,
-  aboutId: Id<"adminUsers">,
+  assignment: Pick<Assignment, "userId" | "versionId">,
+  version: Version,
   now: number,
 ): Refusal {
-  requirePastDay(refusal.givenOn, "The day it was given", now);
+  requirePossibleDay(
+    refusal.givenOn,
+    "The day it was given",
+    assignment,
+    version,
+    now,
+  );
   const { witness } = refusal;
   if ("userId" in witness) {
-    if (witness.userId === refusal.by || witness.userId === aboutId) {
+    if (witness.userId === refusal.by || witness.userId === assignment.userId) {
       throw new ConvexError(
         "The witness can't be who recorded it or who it is about.",
       );
@@ -83,10 +108,15 @@ export type Ending =
       state: "paper";
       by: Id<"adminUsers">;
       signedOn: number;
-      /** The assignment's own version: nobody signed it before it was made. */
-      version: Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
+      version: Version;
     }
-  | { state: "declined" | "waived"; by: Id<"adminUsers">; reason: string };
+  | {
+      state: "declined";
+      by: Id<"adminUsers">;
+      reason: string;
+      version: Version;
+    }
+  | { state: "waived"; by: Id<"adminUsers">; reason: string };
 
 /**
  * What to write on an assignment to end it, or an error for an end that can't
@@ -110,24 +140,20 @@ export function endAssignment(
     throw new ConvexError("A video can only be watched or waived.");
   }
   if (ending.state === "paper") {
-    if (ending.version._id !== assignment.versionId) {
-      throw new ConvexError("That is not the version this person was given.");
-    }
-    const label = "The date on the page";
-    const signedOn = requirePastDay(ending.signedOn, label, now);
-    requireDate(signedOn, label, {
-      notBefore: {
-        at: ending.version.createdAt,
-        message: `${label} is before this version was made.`,
-      },
-    });
+    const signedOn = requirePossibleDay(
+      ending.signedOn,
+      "The date on the page",
+      assignment,
+      ending.version,
+      now,
+    );
     return { state, ended: { by, at: now, signedOn } };
   }
-  if (state === "declined") {
+  if (ending.state === "declined") {
     if (!assignment.refusal) {
       throw new ConvexError("Record the refusal first.");
     }
-    requireRefusal(assignment.refusal, assignment.userId, now);
+    requireRefusal(assignment.refusal, assignment, ending.version, now);
   }
   const reason = requireReason(
     ending.reason,

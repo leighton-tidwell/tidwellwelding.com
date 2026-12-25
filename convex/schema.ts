@@ -383,8 +383,8 @@ export default defineSchema({
         /** The day it was given to them, and how. */
         givenOn: v.number(),
         how: v.union(v.literal("screen"), v.literal("paper")),
-        /** Never who recorded it or who it is about. A name is for somebody
-         * with no account, at most 200 characters. */
+        /** Never the account of who recorded it or who it is about. A name
+         * is for somebody with no account, at most 200 characters. */
         witness: v.union(
           v.object({ userId: v.id("adminUsers") }),
           v.object({ name: v.string() }),

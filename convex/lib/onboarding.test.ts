@@ -39,6 +39,10 @@ const hr = "hr" as Id<"adminUsers">;
 const witness = "witness" as Id<"adminUsers">;
 const versionId = "version" as Id<"onboardingVersions">;
 const version = { _id: versionId, createdAt: VERSION_MADE };
+const olderVersion = {
+  _id: "older" as Id<"onboardingVersions">,
+  createdAt: VERSION_MADE - 30 * DAY,
+};
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
@@ -68,6 +72,7 @@ const declined: Ending = {
   state: "declined",
   by: hr,
   reason: "Owner agreed they may start",
+  version,
 };
 const waived: Ending = {
   state: "waived",
@@ -104,6 +109,11 @@ describe("endAssignment: ends that can be true", () => {
   test("paper may be signed on the shop day the version was made", () => {
     // Earlier than the version by the clock, and a day earlier in UTC.
     expect(endAssignment(open, paper(MARCH_10), NOW).state).toBe("paper");
+  });
+
+  test("declined may rest on a refusal given the day the version was made", () => {
+    const sameDay = { ...refused, refusal: { ...refusal, givenOn: MARCH_10 } };
+    expect(endAssignment(sameDay, declined, NOW).state).toBe("declined");
   });
 
   test("declined and waived keep the trimmed reason", () => {
@@ -191,14 +201,10 @@ describe("endAssignment: ends that can't be true", () => {
   });
 
   test("paper checked against another version than the assigned one", () => {
-    const older = {
-      _id: "older" as Id<"onboardingVersions">,
-      createdAt: VERSION_MADE - 30 * DAY,
-    };
     expect(() =>
       endAssignment(
         open,
-        { state: "paper", by: hr, signedOn: MARCH_9, version: older },
+        { state: "paper", by: hr, signedOn: MARCH_9, version: olderVersion },
         NOW,
       ),
     ).toThrow("not the version");
@@ -209,6 +215,20 @@ describe("endAssignment: ends that can't be true", () => {
     expect(() => endAssignment(early, declined, NOW)).toThrow(
       "The day it was given is in the future.",
     );
+  });
+
+  test("declined on a refusal given the day before the version was made", () => {
+    const early = { ...refused, refusal: { ...refusal, givenOn: MARCH_9 } };
+    expect(() => endAssignment(early, declined, NOW)).toThrow(
+      "The day it was given is before this version was made.",
+    );
+  });
+
+  test("declined checked against another version than the assigned one", () => {
+    const early = { ...refused, refusal: { ...refusal, givenOn: MARCH_9 } };
+    expect(() =>
+      endAssignment(early, { ...declined, version: olderVersion }, NOW),
+    ).toThrow("not the version");
   });
 
   test("declined on a refusal witnessed by the person themselves", () => {
@@ -222,7 +242,7 @@ describe("endAssignment: ends that can't be true", () => {
 
 describe("requireRefusal", () => {
   const check = (change: Partial<Refusal>) =>
-    requireRefusal({ ...refusal, ...change }, worker, NOW);
+    requireRefusal({ ...refusal, ...change }, open, version, NOW);
 
   test("takes a third person with an account, or a trimmed name", () => {
     expect(check({})).toEqual(refusal);
@@ -235,6 +255,19 @@ describe("requireRefusal", () => {
     expect(check({ givenOn: MARCH_14 }).givenOn).toBe(MARCH_14);
     expect(() => check({ givenOn: MARCH_15 })).toThrow("in the future");
     expect(() => check({ givenOn: Number.NaN })).toThrow("is not a date");
+  });
+
+  test("the day it was given can be the day the version was made, not before", () => {
+    expect(check({ givenOn: MARCH_10 }).givenOn).toBe(MARCH_10);
+    expect(() => check({ givenOn: MARCH_9 })).toThrow(
+      "before this version was made",
+    );
+  });
+
+  test("another version than the assigned one can't vouch for the day", () => {
+    expect(() =>
+      requireRefusal({ ...refusal, givenOn: MARCH_9 }, open, olderVersion, NOW),
+    ).toThrow("not the version");
   });
 
   test("the recorder can't be the witness", () => {
