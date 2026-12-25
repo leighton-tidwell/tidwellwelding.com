@@ -297,6 +297,7 @@ test("an invoice's line in the list says which job it is for, or that it has non
   render(
     <InvoiceList
       token="t"
+      readsCustomers
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -324,6 +325,7 @@ test("an invoice's line in the list says what it came to, also once it is paid",
   render(
     <InvoiceList
       token="t"
+      readsCustomers
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -1350,6 +1352,7 @@ test("the invoices don't ask for a first customer while the customers are still 
     return (
       <InvoiceList
         token="t"
+        readsCustomers
         filters={{}}
         onFilters={nothing}
         config={configOf("invoices")}

@@ -121,7 +121,7 @@ describe.each<[ListName, string, (p: Shown) => ReactElement, object]>([
   [
     "invoices",
     "invoices:list",
-    (p) => <InvoiceList {...p} />,
+    (p) => <InvoiceList {...p} readsCustomers />,
     { status: "sent" },
   ],
   ["slips", "packingSlips:list", (p) => <PackingSlipList {...p} />, {}],
@@ -257,7 +257,7 @@ describe("the invoices", () => {
     render(
       <Kept
         name="invoices"
-        list={(props) => <InvoiceList {...props} />}
+        list={(props) => <InvoiceList {...props} readsCustomers />}
         start={start}
       />,
     );
