@@ -4310,7 +4310,13 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-radius: var(--adm-radius-control);
   font-size: var(--adm-text-label);
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
+}
+
+/* Bridges the gap to the bar, so the pointer can move onto the tip. */
+.adm-tip::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
 }
 
 /* How far the money is on a job: figures over one split bar. */

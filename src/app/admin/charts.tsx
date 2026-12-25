@@ -231,6 +231,8 @@ export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
     const on = { signal: stop.signal };
     const hide = () => setOver(null);
     const show = (target: EventTarget | null) => {
+      // Pointing at the figure itself keeps it, to read it zoomed in.
+      if (target instanceof Node && tip.current?.contains(target)) return;
       const link =
         target instanceof Element &&
         (!within || within.current?.contains(target))
@@ -258,7 +260,15 @@ export function ChartTips({ within }: { within?: RefObject<Element | null> }) {
       on,
     );
     document.addEventListener("focusout", hide, on);
-    document.addEventListener("scroll", hide, { ...on, capture: true });
+    // Tab scrolls to a bar under the fold: its figure moves along with it.
+    document.addEventListener(
+      "scroll",
+      () =>
+        setOver((was) =>
+          was && was.mark === document.activeElement ? { ...was } : null,
+        ),
+      { ...on, capture: true },
+    );
     document.addEventListener(
       "keydown",
       (event) => event.key === "Escape" && hide(),
@@ -388,7 +398,10 @@ export function MoneyBar({
         : []),
   ];
   return (
-    <section className="admin-card adm-strip" aria-label="Money">
+    <section className="admin-card adm-strip" aria-labelledby="money">
+      <h2 className="admin-card__title" id="money">
+        Money
+      </h2>
       <dl className="adm-strip__figures">
         {figures.map(({ label, cents }) => (
           <div key={label}>

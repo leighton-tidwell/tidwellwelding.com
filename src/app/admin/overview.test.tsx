@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type FunctionReturnType, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -317,4 +324,26 @@ test("the exact figure shows to the keyboard as well as the pointer, and Escape 
     card("What is owed").getByRole("link", { name: /^Not due yet/ }),
   );
   expect(screen.getByText("Not due yet: $500.50 on 1 invoice")).toBeVisible();
+});
+
+test("the exact figure stays while it is pointed at, and while its bar is scrolled to", () => {
+  open({ money: MONEY });
+  const bar = screen.getByRole("link", { name: "Nov 2026 $12,346" });
+  const tip = () => document.querySelector(".adm-tip");
+
+  fireEvent.pointerOver(bar);
+  expect(tip()).toHaveTextContent("$12,345.67");
+  fireEvent.pointerOver(tip()!);
+  expect(tip()).toBeInTheDocument();
+  fireEvent.pointerOver(document.body);
+  expect(tip()).toBeNull();
+
+  fireEvent.pointerOver(bar);
+  fireEvent.scroll(document);
+  expect(tip()).toBeNull();
+
+  act(() => bar.focus());
+  fireEvent.pointerOver(bar);
+  fireEvent.scroll(document);
+  expect(tip()).toBeInTheDocument();
 });

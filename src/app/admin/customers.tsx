@@ -556,11 +556,17 @@ function CustomerMoney({
         sum + (amounts ? owedOn({ status, totals: amounts }) : 0),
       0,
     );
-  const figure = (cents: number, count: number, status: string[]) => {
+  const figure = (
+    label: string,
+    cents: number,
+    count: number,
+    status: string[],
+  ) => {
     if (count === 0) return <Money cents={cents} />;
     const to = invoicesOf(customer, status);
     return (
       <ScreenLink className="adm-figure-link" to={to} onOpen={() => onOpen(to)}>
+        <span className="admin-sr-only">{label}: </span>
         <Money cents={cents} />{" "}
         <span className="adm-figure-link__count">
           {countOf(count, "invoice")}
@@ -573,16 +579,19 @@ function CustomerMoney({
       stats={[
         {
           label: "Owes",
-          value: figure(balance(sent), sent.length, ["sent", "overdue"]),
+          value: figure("Owes", balance(sent), sent.length, [
+            "sent",
+            "overdue",
+          ]),
         },
         {
           label: "Overdue",
-          value: figure(balance(late), late.length, ["overdue"]),
+          value: figure("Overdue", balance(late), late.length, ["overdue"]),
           tone: balance(late) > 0 ? "accent" : undefined,
         },
         {
           label: "Billed so far",
-          value: figure(billedCents, billed.length, [
+          value: figure("Billed so far", billedCents, billed.length, [
             "sent",
             "overdue",
             "paid",

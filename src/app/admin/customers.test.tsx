@@ -213,7 +213,11 @@ describe("what a customer owes", () => {
       ["Overdue", ["overdue"]],
       ["Billed so far", ["sent", "overdue", "paid"]],
     ] as const) {
-      await user.click(within(figure(label)).getByRole("link"));
+      await user.click(
+        within(figure(label)).getByRole("link", {
+          name: new RegExp(`^${label}: `),
+        }),
+      );
       expect(onOpenInvoices).toHaveBeenLastCalledWith({
         name: "invoices",
         customer: ["c1"],
