@@ -82,6 +82,67 @@ export function termsPatch(
   };
 }
 
+/** One box of terms. The PDF prints only some characters and the text has a
+ * limit, so what is left out is said: typing or a paste would otherwise lose it
+ * without a word. */
+function TermsBox({
+  max,
+  hint,
+  value,
+  onChange,
+  ...box
+}: {
+  id?: string;
+  label: string;
+  className?: string;
+  rows: number;
+  max: number;
+  hint?: string;
+  error?: string;
+  value: string;
+  describedBy?: string;
+  onChange: (value: string) => void;
+}) {
+  const [left, setLeft] = useState("");
+  // Only once it gets near, or six boxes would each carry a count.
+  const count =
+    value.length > max * 0.8
+      ? `${value.length.toLocaleString("en-US")} of ${max.toLocaleString("en-US")} characters used.`
+      : "";
+  return (
+    <>
+      <Input
+        {...box}
+        multiline
+        hint={[hint, count].filter(Boolean).join(" ") || undefined}
+        value={value}
+        onChange={(typed) => {
+          const next = printableNote(typed);
+          // As in the notes box: text added at the end is cut at the limit, and
+          // text added elsewhere is refused, or the end would be lost.
+          const accepted =
+            next.length <= max || next.length < value.length
+              ? next
+              : next.startsWith(value)
+                ? next.slice(0, max)
+                : value;
+          setLeft(
+            accepted !== next
+              ? `This box is full at ${max.toLocaleString("en-US")} characters. Text past that was not added.`
+              : next.length < typed.length
+                ? "Characters the PDF can't print were left out."
+                : "",
+          );
+          if (accepted !== value) onChange(accepted);
+        }}
+      />
+      <p className={left ? "admin-note" : "admin-sr-only"} role="status">
+        {left}
+      </p>
+    </>
+  );
+}
+
 /** The boxes for the terms of a proposal, or for what new ones start with. Put
  * them in an `adm-stack`. */
 export function TermsFields({
@@ -91,7 +152,7 @@ export function TermsFields({
   onChange,
 }: {
   form: TermsForm;
-  /** Why the shop's own terms can't be saved. */
+  /** Why the shop's own terms can't be saved or sent. */
   error?: string;
   describedBy?: (box: keyof TermsForm) => string | undefined;
   onChange: (...change: TermsChange) => void;
@@ -108,29 +169,27 @@ export function TermsFields({
         />
       )}
       {form.useOwn ? (
-        <Input
+        <TermsBox
           id={OWN_BOX_ID}
           label={TERMS_NAMES.own}
           hint="Prints in place of the boxes. The payment schedule still prints above it."
           error={error}
-          multiline
           rows={12}
-          maxLength={TERMS_MAX.own}
+          max={TERMS_MAX.own}
           value={form.own}
-          onChange={(typed) => onChange("own", printableNote(typed))}
+          onChange={(typed) => onChange("own", typed)}
           describedBy={describedBy("own")}
         />
       ) : (
         TERMS_BOXES.map(({ box, heading }) => (
-          <Input
+          <TermsBox
             key={box}
             label={heading}
             className="admin-terms-box"
-            multiline
             rows={2}
-            maxLength={TERMS_MAX.box}
+            max={TERMS_MAX.box}
             value={form[box]}
-            onChange={(typed) => onChange(box, printableNote(typed))}
+            onChange={(typed) => onChange(box, typed)}
             describedBy={describedBy(box)}
           />
         ))
@@ -167,6 +226,7 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
   return {
     same: changed.length === 0,
     problems: [],
+    sendProblems: [{ id: OWN_BOX_ID, problem: formProblem(form) }],
     news,
     changes: () => {
       if (changed.length === 0) return null;
@@ -189,10 +249,11 @@ export function useTerms(saved: Terms, closed: boolean): EditorExtra {
       };
     },
     discard: () => setTyped(NOTHING),
-    render: ({ sending, markEdited }) => (
+    render: ({ sending, reveal, markEdited }) => (
       <TermsCard
         key="terms"
         form={form}
+        reveal={reveal}
         news={sending ? null : news}
         onChange={(box, value) => {
           setTyped((now) => ({
@@ -231,12 +292,15 @@ const withoutBoxes = (
 
 function TermsCard({
   form,
+  reveal,
   news,
   onChange,
   onDiscard,
   onSettle,
 }: {
   form: TermsForm;
+  /** Above 0 once a save or a send was refused. */
+  reveal: number;
   /** That somebody else has changed some of the same boxes, or null. */
   news: string | null;
   onChange: (...change: TermsChange) => void;
@@ -247,7 +311,9 @@ function TermsCard({
   const closed = useContext(ReadOnlyFields);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(onSettle);
-  const problem = formProblem(form);
+  const missing = formProblem(form);
+  const problem = missing ? `Before you can send this: ${missing}` : undefined;
+  const refused = reveal > 0;
 
   return (
     <section className="admin-card adm-stack" aria-labelledby="terms">
@@ -259,15 +325,17 @@ function TermsCard({
           For this proposal only. An empty box does not print.
         </p>
       )}
-      <TermsFields form={form} onChange={onChange} />
-      {problem ? (
-        <p className="admin-clash">Before you can send this: {problem}</p>
-      ) : null}
+      <TermsFields
+        form={form}
+        error={refused ? problem : undefined}
+        onChange={onChange}
+      />
+      {problem && !refused ? <p className="admin-clash">{problem}</p> : null}
       <div className="admin-live" role="status">
         {news ? <p className="admin-clash">{news}</p> : null}
       </div>
       {news ? (
-        <span>
+        <span className="admin-drop-mine">
           <Button
             variant="quiet"
             size="sm"
