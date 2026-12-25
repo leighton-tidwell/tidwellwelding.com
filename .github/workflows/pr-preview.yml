@@ -29,6 +29,7 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    cache-mode: read # runs PR code, so it may use caches but never save one
     permissions:
       contents: read
       issues: write # to label a PR whose preview was started by hand
@@ -44,6 +45,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ADMIN_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
           OWNER_PASSWORD: ${{ secrets.PREVIEW_OWNER_PASSWORD }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
         run: |
           read -r STATE FORK SHA < <(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --json state,isCrossRepository,headRefOid \
@@ -57,8 +60,8 @@ jobs:
             echo "::error::PR #$PR_NUMBER comes from a fork; previews build only this repo's branches."
             exit 1
           fi
-          if [ -z "$ADMIN_KEY" ] || [ -z "$OWNER_PASSWORD" ]; then
-            echo "::error::Set the PREVIEW_ADMIN_KEY and PREVIEW_OWNER_PASSWORD secrets first (docs/previews.md)."
+          if [ -z "$ADMIN_KEY" ] || [ -z "$OWNER_PASSWORD" ] || [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Set the PREVIEW_ADMIN_KEY, PREVIEW_OWNER_PASSWORD, CLOUDFLARE_PREVIEW_API_TOKEN and CLOUDFLARE_PREVIEW_ACCOUNT_ID secrets first (docs/previews.md)."
             exit 1
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
@@ -116,8 +119,8 @@ jobs:
       - name: Deploy preview Worker
         id: upload
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
           ADMIN_ACCESS_KEY: ${{ secrets.PREVIEW_ADMIN_KEY }}
         run: |
           node scripts/preview-config.mjs "$PR_NUMBER"

@@ -25,6 +25,16 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      - name: Check the preview secrets are set
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Set the CLOUDFLARE_PREVIEW_API_TOKEN and CLOUDFLARE_PREVIEW_ACCOUNT_ID secrets first (docs/previews.md). The preview Worker was not deleted."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
@@ -39,16 +49,21 @@ jobs:
       - name: Delete preview Worker
         id: delete
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+        shell: bash # adds pipefail, so `tee` can't hide a failed delete
         run: |
           NAME="tidwellwelding-pr-${{ github.event.pull_request.number }}"
-          # A PR closed without ever being labeled has no Worker; that is not a
-          # failure, so swallow the error and report what happened either way.
+          # A labeled PR whose build never got as far as a Worker has none to
+          # delete; Cloudflare answers 10007 or 10090 and that is not a failure.
+          # Any other error is: the Worker may still be up.
           if pnpm exec wrangler delete "$NAME" --force 2>&1 | tee delete.log; then
             echo "deleted=true" >> "$GITHUB_OUTPUT"
-          else
+          elif grep -qE '\[code: (10007|10090)\]' delete.log; then
             echo "deleted=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not delete $NAME, so the preview may still be up. Re-run this job, or delete the Worker in the preview Cloudflare account."
+            exit 1
           fi
           cat delete.log
 
