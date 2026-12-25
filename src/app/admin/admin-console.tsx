@@ -52,6 +52,7 @@ import {
   forgetSearches,
   listsBefore,
   sameScreen,
+  useForgetBetweenPeople,
   useScreens,
   withList,
 } from "./use-screens";
@@ -64,6 +65,7 @@ export default function AdminConsole() {
   const logout = useMutation(api.auth.logout);
   // Whether the console was on screen before the sign-in form.
   const [left, setLeft] = useState(false);
+  useForgetBetweenPeople(ready, token !== null);
 
   if (!ready) return <div className="adm adm-blank" />;
   return (
