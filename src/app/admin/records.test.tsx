@@ -2258,7 +2258,7 @@ test.each(["Save changes", "Download PDF"])(
 
 test("why a status was refused stays while that status is not saved", async () => {
   h.answer = async () => {
-    throw new Error("no");
+    if (h.sent.at(-1)?.[0] === "invoices:setStatus") throw new Error("no");
   };
   render(invoice({}));
   const po = screen.getByLabelText(/^Customer PO/);
@@ -2348,7 +2348,7 @@ test("what was written on a line that was removed is named after that line", () 
 
 test("picking the saved status again takes away why the other one was refused", async () => {
   h.answer = async () => {
-    throw new Error("no");
+    if (h.sent.at(-1)?.[0] === "invoices:setStatus") throw new Error("no");
   };
   render(invoice({}));
   // Something else unsaved must not keep it.
@@ -2589,4 +2589,146 @@ test("a removed line says which one it was only when they removed another like i
   expect(notedAfter(3)).toContain("changed “Post” (saved line 1), which");
   // The other one is still on screen.
   expect(notedAfter(1)).toContain("changed “Post”, which");
+});
+
+const DUE = { target: { value: "2027-02-08" } };
+const FEB_8 = Date.UTC(2027, 1, 8, 18);
+
+test.each([
+  ["draft", "sent"],
+  ["sent", "paid"],
+])(
+  "Update status saves a new due date too, before going from %s to %s",
+  async (was, status) => {
+    render(invoice({ status: was, standing: was }));
+    fireEvent.change(screen.getByLabelText("Due date"), DUE);
+    await pickStatus(status);
+    expect(h.sent).toEqual([
+      [
+        "invoices:update",
+        { token: "t", id: "d1", dueAt: FEB_8, were: { dueAt: DAY } },
+      ],
+      [
+        "invoices:setStatus",
+        expect.objectContaining({ id: "d1", status, was }),
+      ],
+    ]);
+  },
+);
+
+test("a status that asks why saves a new due date too, and says so", async () => {
+  render(invoice({ status: "sent", standing: "sent" }));
+  render(<Questions />);
+  fireEvent.change(screen.getByLabelText("Due date"), DUE);
+  await pickStatus("draft");
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+    "Your other changes on this page will be saved first.",
+  );
+  expect(h.sent).toEqual([]);
+  await sendReason("Set to Draft", "Picked the wrong one");
+  expect(h.sent).toMatchObject([
+    ["invoices:update", { dueAt: FEB_8, were: { dueAt: DAY } }],
+    [
+      "invoices:setStatus",
+      { status: "draft", was: "sent", reason: "Picked the wrong one" },
+    ],
+  ]);
+});
+
+test.each([
+  ["draft", "sent"],
+  ["sent", "draft"],
+])(
+  "a due date that can't be used stops going from %s to %s, and says why",
+  async (was, status) => {
+    render(invoice({ status: was, standing: was }));
+    render(<Questions />);
+    const due = screen.getByLabelText("Due date");
+    type(due, "2027-01-01");
+    await pickStatus(status);
+    expect(due).toHaveAccessibleDescription(
+      /The due date cannot be before the invoice date/,
+    );
+    expect(due).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.sent).toEqual([]);
+  },
+);
+
+test("a due date that is refused leaves the status alone, and says why", async () => {
+  h.answer = async () => {
+    throw new ConvexError("Not saved. No.");
+  };
+  render(invoice({}));
+  fireEvent.change(screen.getByLabelText("Due date"), DUE);
+  await pickStatus("sent");
+  expect(h.sent.map(([name]) => name)).toEqual(["invoices:update"]);
+  expect(screen.getByRole("alert")).toHaveTextContent("Not updated. No.");
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("a paid invoice saves what it can before going back to Sent, but not a new total", async () => {
+  const paid = { status: "paid", standing: "paid", lineItems: [LINE] };
+  render(<Questions />);
+  const { unmount } = render(invoice(paid));
+  type(screen.getByLabelText(/^Description/), "Corner post");
+  await pickStatus("sent");
+  await sendReason("Set to Sent", "The check bounced");
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "invoices:update",
+    "invoices:setStatus",
+  ]);
+  unmount();
+
+  // The server takes no new total until it is Sent.
+  h.sent = [];
+  render(invoice(paid));
+  type(screen.getByLabelText(/^(Rate|Price)/), "15");
+  await pickStatus("sent");
+  await sendReason("Set to Sent", "The check bounced");
+  expect(h.sent.map(([name]) => name)).toEqual(["invoices:setStatus"]);
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("a quote saves what is typed before a status, but not a date that sets the status itself", async () => {
+  render(<Questions />);
+  const names = async (over: object, box: RegExp, value: string) => {
+    h.sent = [];
+    const { unmount } = render(quote(over));
+    type(screen.getByLabelText(box), value);
+    await pickStatus("accepted");
+    if (screen.queryByRole("dialog"))
+      await sendReason("Set to Accepted", "They said yes after all");
+    const sent = h.sent.map(([name]) => name);
+    unmount();
+    return sent;
+  };
+  const both = ["shopQuotes:update", "shopQuotes:setStatus"];
+  const expired = { status: "expired", validUntil: undefined };
+  expect(await names({ status: "sent" }, /^Valid until/, "2027-02-08")).toEqual(
+    both,
+  );
+  expect(await names(expired, /^Customer PO/, "PO-1")).toEqual(both);
+  // Saved first, it would set the quote to Sent.
+  expect(await names(expired, /^Valid until/, "2027-02-08")).toEqual([
+    "shopQuotes:setStatus",
+  ]);
+});
+
+test("setting a quote to Expired saves what is typed first, but not a last day", async () => {
+  const sent = { status: "sent", validUntil: undefined };
+  const { unmount } = render(quote(sent));
+  type(screen.getByLabelText(/^Customer PO/), "PO-1");
+  await pickStatus("expired");
+  expect(h.sent.map(([name]) => name)).toEqual([
+    "shopQuotes:update",
+    "shopQuotes:setStatus",
+  ]);
+  unmount();
+  // One with a last day can't be set to Expired by hand.
+  h.sent = [];
+  render(quote(sent));
+  fireEvent.change(screen.getByLabelText("Valid until"), DUE);
+  await pickStatus("expired");
+  expect(h.sent.map(([name]) => name)).toEqual(["shopQuotes:setStatus"]);
 });

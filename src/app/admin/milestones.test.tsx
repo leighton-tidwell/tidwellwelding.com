@@ -524,6 +524,28 @@ test("an expired proposal with a new date does not save its form before a status
   expect(hasUnsaved()).toBe(true);
 });
 
+test("a sent proposal saves its form before going back to Draft, unless it can't be saved as Sent", async () => {
+  render(<Questions />);
+  const back = async (name: string) => {
+    h.sent = [];
+    const { unmount } = open(HALVES, { status: "sent" });
+    type(row(1).getByLabelText("Name"), name);
+    type(screen.getByLabelText("Status"), "draft");
+    press("Update status");
+    const why = within(await screen.findByRole("dialog"));
+    type(why.getByLabelText(/^Reason/), "Not ready yet");
+    fireEvent.click(why.getByRole("button", { name: "Set to Draft" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    unmount();
+    return h.sent.map(([sent]) => sent);
+  };
+  expect(await back("Start")).toEqual([
+    "shopQuotes:update",
+    "shopQuotes:setStatus",
+  ]);
+  expect(await back("")).toEqual(["shopQuotes:setStatus"]);
+});
+
 test("the status says how to mark it Expired by hand, or once billed, what to void", () => {
   const { rerender } = open(HALVES, { status: "sent", validUntil: DAY });
   const status = screen.getByLabelText("Status");

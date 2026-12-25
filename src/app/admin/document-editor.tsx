@@ -25,6 +25,7 @@ import {
   type QuoteStatus,
   statusNeedsReason,
 } from "../../../convex/lib/documentStatus";
+import { totalsFor } from "../../../convex/lib/financials";
 import { withIds } from "../../../convex/lib/mergeLines";
 import type { TermsEdits } from "../../../convex/lib/proposalTerms";
 import { INVOICE_NOTES } from "../../../convex/noteLines";
@@ -260,8 +261,8 @@ export default function DocumentEditor({
     /** Why a change to the form took the picked one off the list. */
     dropped?: string;
     set: (value: DocumentStatus, reason?: string) => Promise<unknown>;
-    /** Statuses that depend on what the form says, so it is saved first. */
-    saveFirst?: readonly DocumentStatus[];
+    /** Statuses that `extras` can keep it out of, with a `sendProblem`. */
+    needsReady?: readonly DocumentStatus[];
   };
   totalLabel: string;
   /** Gives back what to say if it changed the status too. */
@@ -338,7 +339,7 @@ export default function DocumentEditor({
       : "";
   const statusError = failed === "status" ? error : "";
   const goingOut = [nextStatus, status.value].find((one) =>
-    status.saveFirst?.includes(one),
+    status.needsReady?.includes(one),
   );
   const before =
     goingOut === status.value
@@ -476,7 +477,7 @@ export default function DocumentEditor({
   // It is not going out any more, so nothing keeps it back.
   if (sendRefused && goingOut === undefined) setSendRefused(false);
   const problemsAs = (as: DocumentStatus) =>
-    status.saveFirst?.includes(as)
+    status.needsReady?.includes(as)
       ? extras.flatMap((extra) => extra.sendProblem?.(totals.totalCents) ?? [])
       : [];
   const passes = (as: DocumentStatus, boxes: DateCheck[]) => {
@@ -609,17 +610,26 @@ export default function DocumentEditor({
       about: nextStatus,
     });
   };
-  // Nothing can be changed after a void, so what is typed goes first there too.
-  // But a date saved on an expired one sets it to Sent by itself, and then the
-  // status picked, and the reason for it, would be refused.
-  const dateSetsStatus = status.value === "expired" && dateChanged;
+  // What is typed is saved before a new status, but not when that would get in
+  // the way of the status. A date saved on an expired one sets it to Sent by
+  // itself, and one with a date can't be set to Expired by hand.
+  const dateSetsStatus =
+    dateChanged && (status.value === "expired" || nextStatus === "expired");
+  // The server refuses these until the status has changed.
+  const savedOnlyAfter =
+    (status.value === "paid" &&
+      totals.totalCents !== totalsFor(doc).totalCents) ||
+    problemsAs(status.value).some(({ problem }) => problem !== null);
   const formBeforeStatus =
-    !dateSetsStatus &&
-    (nextStatus === "void" || status.saveFirst?.includes(nextStatus)) &&
     !saved &&
-    !closed;
+    !closed &&
+    !dateSetsStatus &&
+    // Nothing can be changed after a void.
+    (nextStatus === "void" || !savedOnlyAfter);
   const readyForStatus = () =>
-    formBeforeStatus ? ready(nextStatus) : passes(nextStatus, []);
+    formBeforeStatus
+      ? ready(nextStatus)
+      : passes(nextStatus, [{ id: date.id, problem }]);
   // A question about one change must not be answered for another.
   const stands = useRef({ status: status.value, archived });
   useEffect(() => {
