@@ -1140,6 +1140,40 @@ describe("your own profile", () => {
     }
   });
 
+  test("a refused name says which marks are fine, and they are", async () => {
+    const t = setup();
+    const { id, token } = await person(t, "owner");
+    const saveOwn = (name: string) =>
+      t.mutation(api.people.updateMyProfile, { token, name });
+    await refusedBox(
+      saveOwn("123"),
+      "name",
+      "Use letters in the name. Numbers, spaces and . ' - ( ) are fine too.",
+    );
+    const own = "Sam 2 O'Doe-Roe Jr. (Bo)";
+    await saveOwn(own);
+    expect((await row(t, id))?.name).toBe(own);
+
+    // Whoever manages accounts may also use the other three.
+    const rename = (name: string) =>
+      t.mutation(api.people.setName, { token, userId: id, name });
+    const invite = (name: string) =>
+      t.action(api.people.invite, {
+        token,
+        name,
+        email: "new@example.com",
+        role: "employee",
+      });
+    const any = "Sam 2 O'Doe-Roe, Pat & Kim/Lee Jr. (Bo)";
+    for (const save of [rename, invite]) {
+      await refused(
+        save("123"),
+        "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
+      );
+      await save(any);
+    }
+  });
+
   test("ordinary names in any alphabet are kept as typed", async () => {
     const t = setup();
     const other = await person(t, "owner");

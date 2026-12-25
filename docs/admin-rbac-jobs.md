@@ -51,7 +51,7 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. C
 - Changing your own name has stricter rules, so that nobody can pass for someone else:
   - It may not read like another account's name, deactivated and invited ones included. Case, spaces, punctuation and accents don't count, and common look-alikes, such as capital i, small L and 1, count as one letter, but not every look-alike is caught.
   - It may not start with "Unnamed", "Unknown" or "Removed". Nor may the whole name be what a screen shows when there is no name to show ("Someone", "Someone else", "Nobody", "None", "Imported", "No crew", "No supervisor", "No role", "Not set") or a role ("Owner", "Owners"). "Someone Smith" is fine.
-  - It has to be one person's name, because a job lists its crew with commas: no comma, `&` or `/`, except a comma before Jr, Sr, II, III or IV.
+  - It has to be one person's name, because a job lists its crew with commas: no comma, `&` or `/`, except a comma before Jr, Sr, II, III or IV. Known limit: "Sam Doe and Pat Roe" and "Sam Doe - Pat Roe" still pass, because the list uses commas, real names have hyphens, and the audit trail shows who made the change.
   - It needs something people can read, not only marks or blanks.
   - The name already saved always passes, with or without the space around it.
   - Known limit: some different names count as the same, such as "Ila" and "Lia", and some Japanese and Hindi names that differ only in their marks. Someone with `users.manage` can set a real name that these rules refuse, because `people:setName` and invites don't have them.

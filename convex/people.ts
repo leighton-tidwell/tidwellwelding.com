@@ -83,8 +83,13 @@ const mixesAlphabets = (name: string) =>
   /[\p{Script=Greek}\p{Script=Cyrillic}]/u.test(name);
 
 /** A name as it is stored: look-alike forms of a letter, such as full-width
- * ones, become the plain letter, and every kind of space a plain one. */
-function requireName(typed: string, missing: string): string {
+ * ones, become the plain letter, and every kind of space a plain one. `marks`
+ * are the ones a refusal says are fine. */
+function requireName(
+  typed: string,
+  missing: string,
+  marks = ". , ' - ( ) & /",
+): string {
   const oneSpace = (text: string) => text.replace(/\p{Zs}+/gu, " ").trim();
   const tooLong = `Keep the name under ${MAX_NAME + 1} characters.`;
   // Before normalizing, which takes seconds on a very long run of accents.
@@ -96,7 +101,7 @@ function requireName(typed: string, missing: string): string {
   refuseHidden(name, "name");
   if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
     throw new ConvexError(
-      "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
+      `Use letters in the name. Numbers, spaces and ${marks} are fine too.`,
     );
   }
   if (mixesAlphabets(name)) {
@@ -611,7 +616,7 @@ export const updateMyProfile = mutation({
       if (args.name === undefined || args.name.trim() === user.name?.trim()) {
         return user.name;
       }
-      const typed = requireName(args.name, "Enter your name.");
+      const typed = requireName(args.name, "Enter your name.", ". ' - ( )");
       if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
       return typed;
     });
