@@ -30,6 +30,7 @@ import { isEmail } from "../../../../convex/emailTemplates";
 import { fallbackDraft } from "../../../../convex/estimateFallback";
 import {
   FIELD_MAX,
+  isQuotePhone,
   MAX_PHOTO_NAME_CHARS,
 } from "../../../../convex/fieldLimits";
 import {
@@ -745,7 +746,7 @@ export default function QuoteFlow() {
     if (!c.name.trim()) next.name = MSG.name;
     else if (c.name.length > MAX.name) next.name = tooLong(MAX.name);
     if (c.company.length > MAX.company) next.company = tooLong(MAX.company);
-    if (c.phone.replace(/\D/g, "").length !== 10) next.phone = MSG.phone;
+    if (!isQuotePhone(c.phone)) next.phone = MSG.phone;
     else if (c.phone.length > MAX.phone) next.phone = tooLong(MAX.phone);
     if (c.email.trim()) {
       if (c.email.length > MAX.email) next.email = tooLong(MAX.email);
