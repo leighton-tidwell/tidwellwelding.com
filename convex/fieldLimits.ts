@@ -46,7 +46,7 @@ export function isQuotePhone(phone: string): boolean {
   const dialed = phoneDigits(phone);
   const typed = phone.replace(/\D/g, "");
   // phoneDigits keeps the "+" of any code but 1. Such a number passes only when
-  // the ten digits typed are the ones dialed, as in "+817 555 0100".
+  // the ten digits typed are the ones dialed, as in "+469 555 0100".
   const digits = dialed === `+${typed}` ? typed : dialed;
   // An area code never starts with 0 or 1, so "+1 817 555 010" is one short.
   return /^[2-9]\d{9}$/.test(digits) && !SHORT_BEFORE_EXT.test(phone);

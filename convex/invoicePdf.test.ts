@@ -406,6 +406,19 @@ describe("long and awkward text", () => {
     expect(runs).toContain(email);
   });
 
+  it("prints all of a phone with words typed after it", async () => {
+    const phone =
+      "817-555-0100/817-555-0142/817-555-0177 ask for Sam in the front office, not before 9 or after 4:30";
+    const bytes = await renderInvoicePdf({
+      ...REFERENCE,
+      customer: { ...CUSTOMER, phone },
+    });
+    expect((await extractText(bytes)).replace(/\s/g, "")).toContain(
+      phone.replace(/\s/g, ""),
+    );
+    expect(await countPages(bytes)).toBe(1);
+  });
+
   it("fills the email line and breaks only an address too wide for it", async () => {
     const runsFor = async (email: string) =>
       extractTextRuns(

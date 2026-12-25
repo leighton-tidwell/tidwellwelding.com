@@ -80,6 +80,11 @@ export function emailLinesFor(email?: string): string[] {
   return wrapEmail(email ?? "", META_VALUE_WIDTH, META_FONT_SIZE);
 }
 
+/** A phone with whatever was typed after it, on as many lines as it takes. */
+export function phoneLinesFor(text: string): string[] {
+  return wrapNote(printableNote(text), META_VALUE_WIDTH, META_FONT_SIZE);
+}
+
 export const base = StyleSheet.create({
   page: {
     paddingTop: 28,
@@ -221,9 +226,10 @@ export function MetaLine({
         {typeof value === "string" ? (
           <Text style={base.metaValueText}>{value}</Text>
         ) : (
-          value.map((line) => (
+          value.map((line, i) => (
             <Text
-              key={line}
+              // biome-ignore lint/suspicious/noArrayIndexKey: static PDF render, and wrapped lines can repeat.
+              key={`line-${i}`}
               style={base.metaValueFull}
               hyphenationCallback={keepContactWhole}
             >

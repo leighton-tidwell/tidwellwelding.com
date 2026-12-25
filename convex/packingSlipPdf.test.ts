@@ -85,6 +85,18 @@ describe("the packing slip PDF", () => {
     }
   });
 
+  it("prints all of a phone with words typed after it", async () => {
+    const phone = "817-555-0100 ask for Sam in the front office after 4:30";
+    const bytes = await renderPackingSlipPdf({
+      ...SLIP,
+      customer: { ...SLIP.customer, phone },
+    });
+    expect((await extractText(bytes)).replace(/\s+/g, " ")).toContain(
+      `Wade Ferris · ${phone}`,
+    );
+    expect(await countPages(bytes)).toBe(1);
+  });
+
   it("has no PO box for a person who gave none", async () => {
     const { customerPo, ...rest } = SLIP;
     const customer = { name: "Wade Ferris", individual: true };

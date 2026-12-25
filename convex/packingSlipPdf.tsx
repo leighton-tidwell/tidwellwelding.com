@@ -11,7 +11,9 @@ import {
   HAIRLINE,
   Letterhead,
   MetaLine,
+  type MetaValue,
   NoteLines,
+  phoneLinesFor,
   renderWithFiller,
 } from "./pdfLayout";
 
@@ -69,7 +71,7 @@ function contactLine(customer: PackingSlipPdfInput["customer"]): string {
 }
 
 function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
-  const rows: Array<[[string, string], [string, string]]> = [
+  const rows: Array<[[string, MetaValue], [string, string]]> = [
     [
       ["CUSTOMER", input.customer.name],
       ["PACKING SLIP #", input.number],
@@ -79,7 +81,7 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
       ["SHIP DATE", formatDate(input.shippedAt)],
     ],
     [
-      ["CONTACT", contactLine(input.customer)],
+      ["CONTACT", phoneLinesFor(contactLine(input.customer))],
       // A person rarely has a PO, so an empty box would only look unfinished.
       input.customer.individual && !input.customerPo
         ? ["", ""]
