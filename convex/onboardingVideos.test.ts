@@ -30,8 +30,8 @@ async function wait(t: T, ms: number) {
 
 type Assignment = Doc<"onboardingAssignments">;
 
-/** An open video task. Its version claims to be one second long, as a browser
- * could have said. */
+/** An open video task, made and given by somebody else. Its version claims to be
+ * one second long, as a browser could have said. */
 async function assign(
   t: T,
   userId: Id<"adminUsers">,
@@ -44,11 +44,17 @@ async function assign(
 ) {
   const kind = extra.kind ?? "video";
   const made = await t.run(async (ctx) => {
+    const giver = await ctx.db.insert("adminUsers", {
+      email: "giver@example.com",
+      role: "hr",
+      status: "invited",
+      createdAt: NOW,
+    });
     const taskId = await ctx.db.insert("onboardingTasks", {
       kind,
       title: "Example video",
       active: true,
-      createdBy: userId,
+      createdBy: giver,
       updatedAt: NOW,
     });
     const versionId = await ctx.db.insert("onboardingVersions", {
@@ -58,7 +64,7 @@ async function assign(
       bucket: kind === "video" ? "resources" : "signing",
       file: { key: "example-key", sha256: "0".repeat(64), bytes: 1 },
       seconds: 1,
-      createdBy: userId,
+      createdBy: giver,
       createdAt: NOW,
     });
     const id = await ctx.db.insert("onboardingAssignments", {
@@ -67,7 +73,7 @@ async function assign(
       versionId,
       kind,
       order: 0,
-      assignedBy: userId,
+      assignedBy: giver,
       assignedAt: NOW,
       state: "open",
       ...extra,
