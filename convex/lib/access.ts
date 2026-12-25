@@ -127,8 +127,9 @@ export async function inScope(
 /**
  * The signed-in user and their effective permissions, whatever they are. Same
  * as requireSession for now. Once open onboarding tasks lock the console, this
- * one will still let the person in, so call it only for what they need to get
- * those tasks done, and only for their own rows.
+ * one will still let the person in, so call it only for what a locked person
+ * may still do, such as finishing those tasks or clocking out, and only for
+ * their own rows.
  */
 export async function requireSessionEvenLocked(
   ctx: Ctx,
