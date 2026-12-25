@@ -240,9 +240,9 @@ export const get = query({
 
 /* ------------------------------------------------------- request → work --- */
 
-/** The person whose phone is the one given. The same extension is surest. A
- * number with no extension also matches one that has it, but only when that
- * points to one extension: two extensions are two people. */
+/** The one person whose phone is the one given. The same extension is surest; a
+ * number with no extension also matches one that has it. Coworkers can share a
+ * line, so when several people fit, none of them is picked. */
 function personByPhone(
   people: Doc<"contacts">[],
   phone: string,
@@ -255,12 +255,11 @@ function personByPhone(
       ? [{ person, extension: theirs.extension }]
       : [];
   });
-  const same = onNumber.find((p) => p.extension === line.extension);
-  if (same) return same.person;
-  const open = onNumber.filter((p) => !p.extension || !line.extension);
-  return new Set(open.map((p) => p.extension)).size === 1
-    ? open[0]?.person
-    : undefined;
+  const same = onNumber.filter((p) => p.extension === line.extension);
+  const fits = same.length
+    ? same
+    : onNumber.filter((p) => !p.extension || !line.extension);
+  return fits.length === 1 ? fits[0]?.person : undefined;
 }
 
 /** The person who sent a request, at the company it was linked to: the contact

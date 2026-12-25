@@ -90,9 +90,10 @@ export function phoneDigits(phone: string): string {
 }
 
 /** The line a phone reaches: the number `phoneDigits` dials, and the digits typed
- * after it, which are its extension. Null when the text does not start with a
- * whole number, so that two phones are never taken for one on a guess: a US
- * number needs its area code, another country's its "+" and nine digits. */
+ * after it, which are its extension. Those stay apart where they were typed
+ * apart, so "x1 after 2" is not extension 12. Null when the text does not start
+ * with a whole number, so that two phones are never taken for one on a guess: a
+ * US number needs its area code, another country's its "+" and nine digits. */
 export function phoneLine(
   phone: string,
 ): { number: string; extension: string } | null {
@@ -103,10 +104,12 @@ export function phoneLine(
   if (!us && (!FOREIGN.test(rest) || EXTENSION.test(rest))) return null;
   const whole = us ?? rest;
   const number = phoneDigits(phone);
-  // A word among the digits is not part of a number: "555-010 ext 1234".
-  if (number.length < 10 || !ONLY_NUMBER.test(whole.replace(/^[^\d+]*/, "")))
-    return null;
-  return { number, extension: typed.slice(whole.length).replace(/\D/g, "") };
+  // Any mark may stand between the digits, but a word, "#" or ";" there starts
+  // an extension of a number cut short: "817-555 ext 1234".
+  const between = whole.replace(/^[^\d+]*/, "").replace(/(\d)x(?=\d)/gi, "$1");
+  if (number.length < 10 || /[\p{L}#;]/u.test(between)) return null;
+  const after = typed.slice(whole.length).match(/\d+/g) ?? [];
+  return { number, extension: after.join(" ") };
 }
 
 /** A `tel:` link that dials the number. An extension is left out, since phone

@@ -496,6 +496,9 @@ describe("adminQuotes — turning a quote into a customer", () => {
       ["+1 (817) 555-0100", "817.555.0100"],
       ["18175550100", "cell 817x555x0100"],
       ["817-555-0100", "\u202a+1 (817) 555\u20110100\u202c"],
+      ["817\u2022555\u20220100", "817\u2022555\u20220100"],
+      ["817-555-0100", "[817] 555_0100"],
+      ["817-555-0100", "817\u200b555\u200b0100"],
       // An extension on one side only, or the same one on both.
       ["817-555-0100", "817-555-0100 ext 12"],
       ["817-555-0100 x12", "+1 817 555 0100"],
@@ -503,6 +506,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
       ["817-555-0100", "817-555-0100 ask for Sam"],
       // Another country's.
       ["+44 20 7946 0958", "+44 (0)20 7946-0958 ext 12"],
+      ["+44 20 7946 0958", "\u202a+44 20 7946 0958 ext\u202c 12"],
     ];
     for (const [onFile, typed] of cases) {
       const found = await linkedTo(t, token, [onFile], typed);
@@ -533,8 +537,11 @@ describe("adminQuotes — turning a quote into a customer", () => {
       ["817-555-0123", "817-5550 123"],
       ["817-555-0123", "817-5550 x-123"],
       ["817-555-1234", "817-555 ext 1234"],
+      ["817-555-1234", "817-555 #1234"],
+      ["817-555-1234", "817-555;1234"],
       ["+49 5551 12345", "+49 5551 ext 12345"],
       ["+49 5551 12345", "+49 5551 x-12345"],
+      ["+49 5551 12345", "+49 5551x12345"],
     ];
     for (const [onFile, typed] of cases) {
       const found = await linkedTo(t, token, [onFile], typed);
@@ -550,8 +557,15 @@ describe("adminQuotes — turning a quote into a customer", () => {
       [[desk, `${desk} x12`], `${desk} ext 12`, 1],
       [[`${desk} x12`, desk], `+1 ${desk}`, 1],
       [[`${desk} x12`, desk], `${desk} x13`, 1],
+      // Digits typed apart are not one extension.
+      [[desk, `${desk} x12`], `${desk} x1 after 2`, 0],
       // Either could have written in, so neither is picked.
       [[`${desk} x12`, `${desk} x13`], `+1 ${desk}`, "new"],
+      [[desk, desk], desk, "new"],
+      [[desk, desk], `+1 ${desk}`, "new"],
+      [[desk, desk], `${desk} x13`, "new"],
+      [[`${desk} x12`, `${desk} x12`], desk, "new"],
+      [[`${desk} x12`, `${desk} x12`], `1 ${desk} ext 12`, "new"],
     ];
     for (const [onFile, typed, expected] of cases) {
       const found = await linkedTo(t, token, onFile, typed);
