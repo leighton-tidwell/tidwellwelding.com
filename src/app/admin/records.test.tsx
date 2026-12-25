@@ -224,7 +224,11 @@ describe("a quote that somebody else accepts while it is open", () => {
     type(screen.getByLabelText("Rate"), "3000");
     rerender(priced("accepted"));
     await save();
-    expect(known()).toEqual(["accepted", "sent"]);
+    rerender(priced("sent"));
+    type(screen.getByLabelText("Rate"), "4000");
+    rerender(priced("expired"));
+    await save();
+    expect(known()).toEqual(["accepted", "sent", "expired"]);
   });
 
   test("a price refused behind the question why is refused again on the page", async () => {
@@ -240,6 +244,47 @@ describe("a quote that somebody else accepts while it is open", () => {
     await save();
     expect(known()).toEqual(["sent", "sent"]);
   });
+
+  test("a price refused in a question why opened on Accepted goes through on the second press", async () => {
+    const { rerender } = render(priced("sent"));
+    render(<Questions />);
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    await pickStatus("draft");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await sendReason("Set to Draft", "Picked the wrong one");
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        /^Not updated\. Someone else/,
+      ),
+    ).toBeInTheDocument();
+    h.answer = async () => {};
+    await sendReason("Set to Draft", "Picked the wrong one");
+    expect(known().slice(0, 2)).toEqual(["sent", "accepted"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test.each([
+    ["refused once", "sent"],
+    ["typed under Accepted", "accepted"],
+  ])(
+    "a price %s is refused again when it is accepted a second time",
+    async (_, first) => {
+      const { rerender } = render(priced(first));
+      type(screen.getByLabelText("Rate"), "2000");
+      rerender(priced("accepted"));
+      h.answer = async () => {
+        throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+      };
+      if (first === "sent") await save();
+      rerender(priced("sent"));
+      rerender(priced("accepted"));
+      await save();
+      expect(known().at(-1)).toBe("sent");
+    },
+  );
 
   test("a price refused on the way to Accepted is still told once it shows Accepted", async () => {
     const { rerender } = render(priced("sent"));

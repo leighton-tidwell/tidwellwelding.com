@@ -496,9 +496,20 @@ export default function DocumentEditor({
   // itself, and the server is to refuse that price once, as on a page that has
   // not shown it yet.
   const [pricedAt, setPricedAt] = useState(status.value);
+  const [shownStatus, setShownStatus] = useState(status.value);
   if (!priceTyped && !closed && pricedAt !== status.value)
     setPricedAt(status.value);
+  if (shownStatus !== status.value) {
+    setShownStatus(status.value);
+    // Not Accepted any more, so the next time it is counts as a new one.
+    if (shownStatus === "accepted") setPricedAt(status.value);
+  }
   const seen = status.value === "accepted" ? pricedAt : status.value;
+  // An open question keeps the save it was opened with, and is told only once.
+  const seenNow = useRef(seen);
+  useLayoutEffect(() => {
+    seenNow.current = seen;
+  }, [seen]);
 
   const [sendRefused, setSendRefused] = useState(false);
   // It is not going out any more, so nothing keeps it back.
@@ -573,13 +584,13 @@ export default function DocumentEditor({
     setSentDay(day);
     setNews((now) => (now.bySave ? NO_NEWS : now));
     await sendEdits(async () => {
-      const changed = await sends(edits, () => save(patch, seen)).catch(
-        (err) => {
-          if (failureText(err, "").endsWith(acceptedMeanwhile(noun)))
-            setPricedAt("accepted");
-          throw err;
-        },
-      );
+      const changed = await sends(edits, () =>
+        save(patch, seenNow.current),
+      ).catch((err) => {
+        if (failureText(err, "").endsWith(acceptedMeanwhile(noun)))
+          setPricedAt("accepted");
+        throw err;
+      });
       if (changed) setNews({ ...changed, bySave: true });
       setTyped((now) => ({
         ...changedSince(now, edits),
@@ -606,7 +617,6 @@ export default function DocumentEditor({
     day,
     dateChanged,
     extras,
-    seen,
     noun,
   ]);
 
