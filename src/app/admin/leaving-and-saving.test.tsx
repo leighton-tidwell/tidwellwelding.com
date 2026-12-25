@@ -20,7 +20,7 @@ import {
   trackUpload,
   useUnsavedChanges,
 } from "./unsaved-changes";
-import { listsBefore, useScreens } from "./use-screens";
+import { forgetSearches, listsBefore, useScreens } from "./use-screens";
 import { useWork } from "./use-work";
 
 afterEach(() => {
@@ -516,4 +516,48 @@ test("the next person on this tab does not get how the last one left a list", ()
   window.history.replaceState({ adminViewer: "a", adminLists }, "");
   expect(listsBefore("a")).toEqual(adminLists);
   expect(listsBefore("b")).toEqual({});
+});
+
+test("Back keeps your own searches, and none of the last person's", async () => {
+  window.history.replaceState(null, "", "/admin");
+  const open = (viewer: string) => renderHook(() => useScreens(viewer)).result;
+  const back = async (screens: ReturnType<typeof open>, view: View | null) => {
+    window.history.back();
+    await waitFor(() => expect(screens.current.view).toEqual(view));
+  };
+  const searched: View = { name: "jobs", q: "gate" };
+  const job: View = { name: "job", id: "j1" as Id<"jobs"> };
+  const first = open("a");
+  act(() => first.current.settle(searched));
+  act(() => first.current.go(job));
+  act(() => first.current.go({ name: "customers" }));
+  await back(first, job);
+  cleanup();
+
+  const reloaded = open("a");
+  act(() => reloaded.current.settle(job));
+  expect(listsBefore("a")).toEqual({ jobs: searched });
+  await back(reloaded, searched);
+  act(() => reloaded.current.go(job));
+  act(() => reloaded.current.go({ name: "customers" }));
+  cleanup();
+  forgetSearches();
+
+  const next = open("b");
+  // The console opens a screen of its own when the entry is not theirs.
+  const overview: View = { name: "overview" };
+  const opensClean = () => {
+    act(() => next.current.settle(overview));
+    expect(window.history.state).toMatchObject({ adminViewer: "b" });
+    expect(JSON.stringify(window.history.state)).not.toContain("gate");
+    expect(window.location.search).not.toContain("gate");
+  };
+  opensClean();
+  await back(next, null);
+  opensClean();
+  act(() => next.current.go({ name: "jobs" }));
+  expect(listsBefore("b")).toEqual({});
+  await back(next, overview);
+  await back(next, null);
+  opensClean();
 });

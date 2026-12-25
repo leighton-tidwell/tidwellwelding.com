@@ -118,8 +118,14 @@ export function useScreens(viewer: string) {
     if (!shown.current || placeOf(window.history.state) !== place.current) {
       return;
     }
+    // The entry can be someone else's, reached with Back. Their searches do not
+    // become this person's.
     window.history.replaceState(
-      { ...window.history.state, adminViewer: viewer },
+      {
+        ...window.history.state,
+        adminViewer: viewer,
+        adminLists: listsBefore(viewer),
+      },
       "",
       hrefOf(shown.current),
     );
