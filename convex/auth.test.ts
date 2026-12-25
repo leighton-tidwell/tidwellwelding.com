@@ -3,7 +3,6 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import * as auth from "./auth";
 import { requireSession } from "./lib/access";
 import schema from "./schema";
@@ -674,136 +673,17 @@ describe("a session row read from the table", () => {
     }
     expect((await t.query(api.people.me, { token }))?.role).toBe("owner");
   });
-});
 
-describe("sign-ins from before tokens were stored as a hash", () => {
-  /** A row as login used to write it: the token itself and no hash. The oldest
-   * ones also have a filePass. */
-  async function oldSession(
-    t: ReturnType<typeof setup>,
-    userId: Id<"adminUsers">,
-    token: string,
-    expiresAt = Date.now() + 60_000,
-  ) {
-    await t.run(async (ctx) => {
-      await ctx.db.insert("adminSessions", {
-        token,
-        userId,
-        expiresAt,
-        createdAt: Date.now(),
-        filePass: { pass: "unused", expiresAt },
-      });
-    });
-  }
-  const sessions = (t: ReturnType<typeof setup>) =>
-    t.run(async (ctx) => ctx.db.query("adminSessions").collect());
-
-  test("keep working before and after the migration, until their normal time", async () => {
+  test("can't be one that holds the token itself", async () => {
     const t = setup();
     const { id } = await person(t, "owner");
-    const expiresAt = Date.now() + 60_000;
-    await oldSession(t, id, "old-token", expiresAt);
-    const me = () => t.query(api.people.me, { token: "old-token" });
-
-    expect((await me())?.role).toBe("owner");
-    expect(await t.action(internal.auth.hashOldSessions, {})).toEqual({
-      hashed: 1,
-      expired: 0,
-      left: 0,
-    });
-    expect((await me())?.role).toBe("owner");
-
-    const tokenHash = await sha256Hex("old-token");
-    const row = (await sessions(t)).find((s) => s.tokenHash === tokenHash);
-    expect(row).toMatchObject({ userId: id, expiresAt });
-    expect(JSON.stringify(await sessions(t))).not.toContain("old-token");
-    expect(await t.query(api.people.me, { token: tokenHash })).toBeNull();
-
-    await t.run(async (ctx) => {
-      await ctx.db.patch(row!._id, { expiresAt: Date.now() - 1 });
-    });
-    expect(await me()).toBeNull();
-  });
-
-  test("can be signed out before and after the migration", async () => {
-    const t = setup();
-    const { id } = await person(t, "owner");
-    await oldSession(t, id, "old-1");
-    await oldSession(t, id, "old-2");
-
-    await t.mutation(api.auth.logout, { token: "old-1" });
-    expect(await t.action(internal.auth.hashOldSessions, {})).toMatchObject({
-      hashed: 1,
-    });
-    await t.mutation(api.auth.logout, { token: "old-2" });
-    for (const token of ["old-1", "old-2"]) {
-      expect(await t.query(api.people.me, { token })).toBeNull();
-    }
-    // Only the sign-in that person() made is left.
-    expect(await sessions(t)).toHaveLength(1);
-  });
-
-  test("end when the person is deactivated or their password is reset", async () => {
-    const t = setup();
-    const hr = await person(t, "hr");
-    const employee = await person(t, "employee");
-    const manager = await person(t, "manager");
-    // One of each is migrated and one is not.
-    await oldSession(t, employee.id, "employee-1");
-    await oldSession(t, manager.id, "manager-1");
-    await t.action(internal.auth.hashOldSessions, {});
-    await oldSession(t, employee.id, "employee-2");
-    await oldSession(t, manager.id, "manager-2");
-    const tokens = ["employee-1", "employee-2", "manager-1", "manager-2"];
-    for (const token of tokens) {
-      expect(await t.query(api.people.me, { token })).not.toBeNull();
-    }
-
-    await t.mutation(api.people.setActive, {
-      token: hr.token,
-      userId: employee.id,
-      active: false,
-    });
-    await t.mutation(internal.auth.issuePasswordReset, { userId: manager.id });
-    for (const token of tokens) {
-      expect(await t.query(api.people.me, { token })).toBeNull();
-    }
-  });
-
-  test("are all migrated over several batches, expired ones deleted, and a second run changes nothing", async () => {
-    const t = setup();
-    const { id, token } = await person(t, "owner");
-    // Every fifth one is still live.
-    for (let i = 0; i < 250; i++) {
-      const life = i % 5 === 0 ? 60_000 : -1;
-      await oldSession(t, id, `old-${i}`, Date.now() + life);
-    }
-
-    expect(await t.action(internal.auth.hashOldSessions, {})).toEqual({
-      hashed: 50,
-      expired: 200,
-      left: 0,
-    });
-    const after = await sessions(t);
-    // The 50 live ones and the sign-in that person() made.
-    expect(after).toHaveLength(51);
-    for (const row of after) {
-      expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-      expect(row).not.toHaveProperty("token");
-      expect(row).not.toHaveProperty("filePass");
-    }
-
-    expect(await t.action(internal.auth.hashOldSessions, {})).toEqual({
-      hashed: 0,
-      expired: 0,
-      left: 0,
-    });
-    expect(await sessions(t)).toEqual(after);
-    for (const live of [token, "old-0", "old-245"]) {
-      expect((await t.query(api.people.me, { token: live }))?.role).toBe(
-        "owner",
-      );
-    }
+    const old = { token: "old-token", userId: id, expiresAt: 0, createdAt: 0 };
+    await expect(
+      t.run(async (ctx) => {
+        // @ts-expect-error The shape login wrote before tokenHash.
+        await ctx.db.insert("adminSessions", old);
+      }),
+    ).rejects.toThrow(/tokenHash/);
   });
 });
 

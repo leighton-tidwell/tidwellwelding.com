@@ -95,15 +95,6 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: npx convex run people:assignMissingRoles
 
-      # Sign-ins from before tokens were stored as a hash still hold the token.
-      # This hashes the live ones, so nobody is signed out, and deletes the
-      # expired ones. It is a no-op once none are left, and prints counts only.
-      # Once it has printed `left: 0` in production, it can be removed.
-      - name: Hash the tokens of older sign-ins
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: npx convex run auth:hashOldSessions
-
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.
       - name: Deploy production Worker
