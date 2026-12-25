@@ -105,12 +105,22 @@ const ACCEPTED = {
     drafts: { count: 0, cents: 0 },
   },
 };
-/** One that can't be sent as it is, though it was. */
-const UNSENDABLE = {
+/** Two that can't be saved or sent as they are, though they were. */
+const UNNAMED_MILESTONE = {
   ...PROPOSAL,
   status: "sent",
   standing: "sent",
-  proposal: { ...PROPOSAL.proposal, milestones: [] },
+  proposal: {
+    ...PROPOSAL.proposal,
+    milestones: [{ ...milestone, name: "" }],
+  },
+};
+const UNNAMED_LINE = {
+  ...DOC,
+  lineItems: [
+    ...DOC.lineItems,
+    { ...DOC.lineItems[0], id: "l2", description: "" },
+  ],
 };
 
 const nothing = () => {};
@@ -165,7 +175,12 @@ describe.each([
   { what: "an invoice", kind: "invoice", doc: DOC },
   { what: "a proposal", kind: "proposal", doc: PROPOSAL },
   { what: "an accepted proposal", kind: "proposal", doc: ACCEPTED },
-  { what: "a proposal missing a part", kind: "proposal", doc: UNSENDABLE },
+  {
+    what: "a proposal with an unnamed milestone",
+    kind: "proposal",
+    doc: UNNAMED_MILESTONE,
+  },
+  { what: "a quote with an unnamed line", kind: "quote", doc: UNNAMED_LINE },
 ])("$what, for someone who can't change it", ({ kind, doc }) => {
   test("can be read and printed, and offers nothing else", async () => {
     const { unmount } = render(page(kind, doc));
@@ -246,6 +261,21 @@ describe.each(["quote", "invoice", "proposal"])(
     });
   },
 );
+
+test.each([
+  ["milestone", "Deposit"],
+  ["terms", "Billed in steps."],
+])("losing the right puts a proposal's typed %s out of sight", (_, saved) => {
+  const { rerender } = render(page("proposal", PROPOSAL));
+  const box = screen.getByDisplayValue(saved);
+  fireEvent.change(box, { target: { value: "Typed, not saved" } });
+  expect(box).toHaveValue("Typed, not saved");
+
+  rerender(page("proposal", { ...PROPOSAL, canEdit: false }));
+  expect(document.body).toHaveTextContent(saved);
+  expect(document.body).not.toHaveTextContent("Typed, not saved");
+  expect(screen.queryByDisplayValue("Typed, not saved")).toBeNull();
+});
 
 test("losing the right while asked why closes the question and sends nothing", async () => {
   const paid = { ...DOC, status: "paid", standing: "paid" };
