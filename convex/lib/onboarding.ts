@@ -68,8 +68,10 @@ function requirePossibleDay(
 /** Refuse a refusal nobody could stand behind: given on a day that has not
  * come or before the version was made, or witnessed by the person who recorded
  * it or the one it is about. Returns it as it is stored. For the caller to
- * check: whether the task may have one, and whether a witness's account exists.
- * A typed name can match one of those two people, since families share names. */
+ * check: who may record one (this takes one recorded by the person it is
+ * about), whether the task may have one, and whether a witness's account
+ * exists. A typed name can match one of those two people, since families share
+ * names. */
 export function requireRefusal(
   refusal: Refusal,
   assignment: Pick<Assignment, "userId" | "versionId">,
