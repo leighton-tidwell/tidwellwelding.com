@@ -2418,4 +2418,45 @@ test.describe("signing out", () => {
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(heading).toHaveText("Jobs");
   });
+
+  test("a failed request after it does not bring the search back", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const heading = page.locator("h1.admin-title");
+    await page.getByRole("link", { name: "Customers" }).click();
+    await page.getByLabel("Search customers").fill("Acuff");
+    await expect(page).toHaveURL(/q=Acuff/);
+    await page.getByRole("link", { name: "Time", exact: true }).click();
+    await page.reload();
+    await expect(heading).toHaveText("Time clock");
+    // Next.js asks for the page anew on Back, and opens its address when that
+    // fails.
+    let fail = () => {};
+    const signedOut = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await page.route(/\/admin/, async (route) => {
+      if (route.request().headers().rsc === undefined) return route.continue();
+      await signedOut;
+      return route.abort();
+    });
+    const asked = page.waitForRequest(
+      (request) => request.headers().rsc !== undefined,
+    );
+    await page.goBack();
+    await asked;
+    await expect(heading).toHaveText("Customers");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    cachedSessionToken = null;
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page).not.toHaveURL(/q=/);
+
+    const opened = page.waitForEvent("load");
+    fail();
+    await opened;
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page).toHaveURL(/screen=customers/);
+    await expect(page).not.toHaveURL(/q=/);
+  });
 });

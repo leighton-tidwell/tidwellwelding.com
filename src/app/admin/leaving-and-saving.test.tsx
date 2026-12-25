@@ -442,7 +442,11 @@ test("the router hears of Back once the screen has changed, and not while it ask
   act(() => opened.result.current.go({ name: "quotes" }));
   const back = () => {
     const state = { adminViewer: "owner", adminAt: 0 };
-    window.history.replaceState(state, "", "/admin?screen=jobs");
+    window.history.replaceState(
+      state,
+      "",
+      "/admin?screen=customers&q=555-0120",
+    );
     window.dispatchEvent(new PopStateEvent("popstate", { state }));
   };
 
@@ -455,7 +459,7 @@ test("the router hears of Back once the screen has changed, and not while it ask
   form.unmount();
   // Not in `act`, which would hold the screen until it ends.
   back();
-  expect(heard).toEqual(["jobs"]);
+  expect(heard).toEqual(["customers"]);
   window.removeEventListener("popstate", router);
 });
 

@@ -12,6 +12,7 @@ import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@/instrumentation-client";
+import { listenFirst } from "@/lib/first-popstate";
 import { PERMISSIONS } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
 import { startSession, trackPunch } from "./unsaved-changes";
@@ -709,9 +710,16 @@ describe("signing out", () => {
       await back(1);
       const { address, lists } = shown();
       expect(address).toBe("?screen=customers&q=555-0120&page=1");
-      nextRewrites(address);
-      expect(shown()).toEqual({ address, lists });
+      const trees = [1, 2].map(() => {
+        nextRewrites(address);
+        expect(shown()).toEqual({ address, lists });
+        return window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+      });
       expect(lists).toBeTruthy();
+      expect(trees[0]).not.toBe(trees[1]);
+      nextRewrites("/contact");
+      expect(window.location.pathname).toBe("/contact");
+      expect(window.history.state.adminViewer).toBeUndefined();
     });
 
     test("takes it off an entry that Next.js rewrote, but not off a link", () => {
@@ -722,7 +730,7 @@ describe("signing out", () => {
       expect(shown().address).toBe("?screen=customers&page=1");
       cleanup();
 
-      window.history.pushState(null, "", "/admin");
+      window.history.pushState({}, "", "/admin");
       nextRewrites("/admin?screen=customers&q=555-0120");
       render(<AdminConsole />);
       expect(shown().address).toBe("?screen=customers&q=555-0120");
@@ -740,6 +748,25 @@ describe("signing out", () => {
           lists: undefined,
         });
       }
+    });
+
+    test("Next.js hears of Back without it, so a failed request can't bring it back", async () => {
+      const link = "?q=steel";
+      window.history.pushState({ page: 0 }, "", `/search${link}`);
+      for (const page of [1, 2]) searched(page);
+      const heard: string[] = [];
+      const next = () => heard.push(window.location.search);
+      window.addEventListener("popstate", next);
+      const first = vi.fn();
+      const stop = listenFirst(first);
+      await back(1);
+      expect(heard).toEqual(["?screen=customers&page=1"]);
+      expect(first).toHaveBeenCalledOnce();
+      expect(shown().address).toBe("?screen=customers&q=555-0120&page=1");
+      await back(0);
+      expect(heard[1]).toBe(link);
+      stop();
+      window.removeEventListener("popstate", next);
     });
   });
 

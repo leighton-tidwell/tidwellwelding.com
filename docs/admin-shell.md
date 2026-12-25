@@ -176,7 +176,8 @@ The structure:
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
   the page while a question is open, and reads out the new name. Each entry says
   whose it is, by account id, and `src/lib/keep-entry.ts` keeps that when the
-  router writes to it. An open
+  router writes to it. The router hears of Back without what was searched for,
+  because it opens that address anew when its request fails. An open
   person, and the week and person on Time, are entries of their own, so Back
   from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
