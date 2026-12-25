@@ -132,7 +132,8 @@ The structure:
   be sent, going to Draft, Declined or Expired; and a void invoice with typing
   kept out of sight. Void always saves first. Paid on an invoice, and Accepted on
   a quote or proposal, are refused when the saved total is not the one on the
-  page. "Make invoice" also sets a quote to Accepted, and does not check this.
+  page. "Make invoice" on a quote saves what is typed first, sets the quote to
+  Accepted, and is refused the same way.
   A line with anything
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
@@ -254,10 +255,13 @@ The structure:
   packing slip ask for a reason in the same kind of question (a customer or a
   job asks on its archive screen instead, with the same boxes). Archiving picks from a list, with a note that only Other needs;
   the rest is a line of text. The question stays until the server has taken the
-  answer, so a refusal shows beside the reason and nothing typed is lost. It
-  goes away when its screen is left, or when somebody else changes the status,
-  archives or restores the record first. The page then says what changed,
-  and if anything was typed, that the reason was not saved. After a status
+  answer, so a refusal shows beside the reason and nothing typed is lost. When a
+  status is refused because the total or status has changed, the message says to
+  press Cancel, check it, then set the status again; Cancel clears the reason, so
+  it has to be typed again. The question goes away when its screen is left, or
+  when somebody else changes the status, archives or restores the record first.
+  The page then says what changed, and if anything was typed, that the reason
+  was not saved. After a status
   change the pick and the reason are kept, unless the status picked is the one
   they set, and Update status asks again if it needs to. The rules
   are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
