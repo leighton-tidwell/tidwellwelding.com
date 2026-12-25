@@ -104,10 +104,10 @@ export function phoneLine(
   if (!us && (!FOREIGN.test(rest) || EXTENSION.test(rest))) return null;
   const whole = us ?? rest;
   const number = phoneDigits(phone);
-  // Any mark may stand between the digits, but a word, "#" or ";" there starts
-  // an extension of a number cut short: "817-555 ext 1234".
+  // Any mark may stand between the digits, but a word, "#", "," or ";" there can
+  // start an extension of a number cut short: "817-555 ext 1234".
   const between = whole.replace(/^[^\d+]*/, "").replace(/(\d)x(?=\d)/gi, "$1");
-  if (number.length < 10 || /[\p{L}#;]/u.test(between)) return null;
+  if (number.length < 10 || /[\p{L}#,;]/u.test(between)) return null;
   const after = typed.slice(whole.length).match(/\d+/g) ?? [];
   return { number, extension: after.join(" ") };
 }

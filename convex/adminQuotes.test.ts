@@ -539,6 +539,7 @@ describe("adminQuotes — turning a quote into a customer", () => {
       ["817-555-1234", "817-555 ext 1234"],
       ["817-555-1234", "817-555 #1234"],
       ["817-555-1234", "817-555;1234"],
+      ["817-555-1234", "817-555, 1234"],
       ["+49 5551 12345", "+49 5551 ext 12345"],
       ["+49 5551 12345", "+49 5551 x-12345"],
       ["+49 5551 12345", "+49 5551x12345"],
@@ -557,8 +558,16 @@ describe("adminQuotes — turning a quote into a customer", () => {
       [[desk, `${desk} x12`], `${desk} ext 12`, 1],
       [[`${desk} x12`, desk], `+1 ${desk}`, 1],
       [[`${desk} x12`, desk], `${desk} x13`, 1],
-      // Digits typed apart are not one extension.
-      [[desk, `${desk} x12`], `${desk} x1 after 2`, 0],
+      // Digits typed apart could be anyone's extension, unless nobody has one.
+      [[desk], `${desk} x12 after 5`, 0],
+      [[desk, `${desk} x12`], `${desk} x1 after 2`, "new"],
+      [[desk, `${desk} x12`], `${desk} x12 after 5`, "new"],
+      [[desk, `${desk} x12`], `${desk} after 5 ext 12`, "new"],
+      [[desk, `${desk} x12`], `${desk} ext 12, 2nd floor`, "new"],
+      [[desk, `${desk} x12`], `${desk} x12 or 817-555-0142`, "new"],
+      [[desk, `${desk} x12 (after 5)`], `${desk} x12`, "new"],
+      [[desk, `${desk} x1234`], `${desk} x12-34`, "new"],
+      [[`${desk} x5`, `${desk} x12`], `${desk} after 5 ext 12`, "new"],
       // Either could have written in, so neither is picked.
       [[`${desk} x12`, `${desk} x13`], `+1 ${desk}`, "new"],
       [[desk, desk], desk, "new"],

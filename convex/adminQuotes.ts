@@ -256,10 +256,14 @@ function personByPhone(
       : [];
   });
   const same = onNumber.filter((p) => p.extension === line.extension);
-  const fits = same.length
-    ? same
-    : onNumber.filter((p) => !p.extension || !line.extension);
-  return fits.length === 1 ? fits[0]?.person : undefined;
+  if (same.length) return same.length === 1 ? same[0]?.person : undefined;
+  // "x12 after 5" may be extension 12, so it is neither that nor the front desk.
+  const unclear = onNumber.some(
+    (p) =>
+      p.extension && line.extension && /\s/.test(p.extension + line.extension),
+  );
+  const open = onNumber.filter((p) => !p.extension || !line.extension);
+  return open.length === 1 && !unclear ? open[0]?.person : undefined;
 }
 
 /** The person who sent a request, at the company it was linked to: the contact
