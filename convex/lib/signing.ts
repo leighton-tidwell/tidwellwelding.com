@@ -96,8 +96,8 @@ export async function signerEvidence(
   };
 }
 
-/** Case and spacing don't count. NFKC on both names, so that an accent typed as
- * its own character doesn't either: an account made from the command line keeps
- * its name as it was given. */
+/** Case, spacing and curly or straight apostrophes don't count. NFKC on both
+ * names, so that an accent typed as its own character doesn't either: an account
+ * made from the command line keeps its name as it was given. */
 const plain = (name: string) =>
-  name.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+  name.normalize("NFKC").toLowerCase().replace(/\s/g, "").replace(/[‘’]/g, "'");

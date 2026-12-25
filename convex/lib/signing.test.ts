@@ -174,6 +174,19 @@ describe("signerEvidence: names", () => {
       expect((await evidence(typed)).nameDiffers, typed).toBe(true);
     }
   });
+
+  test("a curly or straight apostrophe is the same, no apostrophe is not", async () => {
+    const { t, id, evidence } = await start();
+    const spellings = ["Wanda O'Example", "Wanda O’Example", "Wanda O‘Example"];
+    for (const name of spellings) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      for (const typed of spellings) {
+        const { nameDiffers } = await evidence(typed);
+        expect(nameDiffers, `${typed} for ${name}`).toBe(false);
+      }
+      expect((await evidence("Wanda OExample")).nameDiffers, name).toBe(true);
+    }
+  });
 });
 
 describe("signerEvidence: the password and its link", () => {
