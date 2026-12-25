@@ -199,3 +199,28 @@ export function sameSchedule(a: Schedule, b: Schedule): boolean {
     })
   );
 }
+
+/** The names of the milestones that were added, changed or removed. None when
+ * only their order or how the price is split changed. */
+export function milestonesChanged(was: Schedule, now: Schedule): string[] {
+  const nameOf = ({ name }: Milestone, i: number) =>
+    name.trim() || `Milestone ${i + 1}`;
+  const sameSplit = was.splitBy === now.splitBy;
+  const same = (a: Milestone, b: Milestone) =>
+    a.name === b.name &&
+    a.due === b.due &&
+    a.daysToPay === b.daysToPay &&
+    // A percent and an amount can't be compared.
+    (!sameSplit || a.share === b.share);
+  const findIn = (all: Milestone[], one: Milestone) =>
+    all.find(({ id }) => id === one.id);
+  return [
+    ...now.milestones.flatMap((one, i) => {
+      const before = findIn(was.milestones, one);
+      return before && same(before, one) ? [] : [nameOf(one, i)];
+    }),
+    ...was.milestones.flatMap((one, i) =>
+      findIn(now.milestones, one) ? [] : [nameOf(one, i)],
+    ),
+  ];
+}

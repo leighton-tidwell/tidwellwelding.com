@@ -234,7 +234,10 @@ export default defineSchema({
 
   // Every change to a person, role, override or supervisor, every record
   // archived or restored, every change of a quote's or invoice's status or of
-  // what was paid, and every resource added, changed or deleted. Append-only.
+  // what was paid, every invoice made, every change to the price, milestones or
+  // terms of a quote or proposal that has been sent, every change of what new
+  // proposals start with, and every resource added, changed or deleted.
+  // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
   auditLog: defineTable({

@@ -1578,6 +1578,15 @@ test.describe("jobs", () => {
     await expect(lines.first()).toContainText(
       "Reason: They have not signed yet",
     );
+    // So does a new price for something the customer already has.
+    await page
+      .getByRole("group", { name: "Line item 1" })
+      .getByLabel("Rate")
+      .fill("500.00");
+    await saveChanges(page);
+    await expect(lines.first()).toContainText(
+      /^Total \$974\.25.*to \$1,082\.50/,
+    );
 
     await page.getByRole("link", { name: "Dock rail" }).click();
     await expect(page.getByText("Won", { exact: true })).toBeVisible();

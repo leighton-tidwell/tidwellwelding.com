@@ -64,6 +64,46 @@ test("each line says what changed, why, when and who", () => {
   expect(lines()[2]).not.toMatch(/Reason/);
 });
 
+test("a sent price or its terms, and what an invoice was made from, in words", () => {
+  const changes: object[] = [
+    { kind: "price", fromCents: 100000, toCents: 95050 },
+    { kind: "lines" },
+    { kind: "discountTax" },
+    { kind: "milestones", which: [] },
+    { kind: "milestones", which: ["Deposit", "Final"] },
+    { kind: "milestones", which: ["A", "B", "C", "D", "E"] },
+    { kind: "terms", which: ["Acceptance"] },
+    { kind: "created" },
+    { kind: "created", from: "quote" },
+    { kind: "created", from: "milestone" },
+    { kind: "created", from: "slip" },
+  ];
+  show(
+    changes.map((change, i) => ({
+      _id: `h${i}`,
+      at,
+      by: "Rae Holt",
+      change,
+      reason: null,
+    })),
+  );
+  expect(lines()).toEqual(
+    [
+      /^Total \$1,000\.00.*to \$950\.50/,
+      /^Lines changedJan/,
+      /^Discount or tax changedJan/,
+      /^Milestones changedJan/,
+      /^Milestones changed: Deposit and FinalJan/,
+      /^Milestones changed: A, B, C, and 2 moreJan/,
+      /^Terms changed: AcceptanceJan/,
+      /^CreatedJan/,
+      /^Created from a quoteJan/,
+      /^Created from a proposal milestoneJan/,
+      /^Created from a packing slipJan/,
+    ].map((words) => expect.stringMatching(words)),
+  );
+});
+
 test("there is no card before anything changed", () => {
   show([]);
   expect(screen.queryByRole("region")).toBeNull();
