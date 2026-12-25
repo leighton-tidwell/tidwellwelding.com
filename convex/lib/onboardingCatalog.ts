@@ -118,8 +118,8 @@ async function requireFiles(
  * `resources.manage` too for a video.
  *
  * Never for a new edition of a document there is a task for: that is always
- * `addVersion` on the same task, brought back first if it is retired. A refusal counts for the task it was given
- * on, so a second task would lose it.
+ * `addVersion` on the same task, brought back first if it is retired. A refusal
+ * counts for the task it was given on, so a second task would lose it.
  */
 export async function makeTask(
   ctx: MutationCtx,

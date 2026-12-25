@@ -274,6 +274,16 @@ describe("files that can't belong to the kind", () => {
       () => ({ ...document(), file: { ...pin("x"), sha256: "abc" } }),
     ],
     [
+      "a hash in capitals",
+      "sign",
+      () => ({ ...document(), file: { ...pin("x"), sha256: "A".repeat(64) } }),
+    ],
+    [
+      "a size below zero",
+      "sign",
+      () => ({ ...document(), file: { ...pin("x"), bytes: -1 } }),
+    ],
+    [
       "captions with no size",
       "video",
       () => ({ ...video(), captions: { ...pin("x"), bytes: 0 } }),
@@ -344,9 +354,15 @@ test.each(["link", "pdf"] as const)(
   },
 );
 
-test("a file that is waiting to be deleted is refused", async () => {
+test.each([
+  ["overdue", () => 1],
+  ["due tomorrow", () => Date.now() + 86_400_000],
+])("a file waiting to be deleted is refused: %s", async (_, deleteAt) => {
   await t.run((ctx) =>
-    ctx.db.insert("looseFiles", { key: "secret/video-cover", deleteAt: 1 }),
+    ctx.db.insert("looseFiles", {
+      key: "secret/video-cover",
+      deleteAt: deleteAt(),
+    }),
   );
   await expect(make("video")).rejects.toThrow("own copy");
   expect((await stored()).versions).toEqual([]);
@@ -614,6 +630,17 @@ test("no audit row says where a file is kept, or its hash", async () => {
   expect(JSON.stringify(audit)).not.toMatch(/secret|a{64}|b{64}|c{64}/);
 });
 
+test.each([
+  ["renaming", true, (id: Id<"onboardingTasks">) => rename(id, "New")],
+  ["retiring", true, retire],
+  ["bringing back", false, unretire],
+] as const)("%s notes when the task changed", async (_, active, change) => {
+  const taskId = await make("video", "Old");
+  await t.run((ctx) => ctx.db.patch(taskId, { active, updatedAt: 1 }));
+  await change(taskId);
+  expect((await stored()).tasks[0]?.updatedAt).toBeGreaterThan(1);
+});
+
 test("no public function takes or returns a file's key, size or hash", () => {
   type Registered = {
     isPublic?: boolean;
@@ -623,6 +650,8 @@ test("no public function takes or returns a file's key, size or hash", () => {
   const functions = Object.values(onboarding) as unknown as Registered[];
   expect(functions.length).toBeGreaterThan(0);
   for (const fn of functions.filter((f) => f.isPublic)) {
+    // "null" is what a function with no `returns` gives: it could return a key.
+    expect(fn.exportReturns(), "says what it returns").not.toBe("null");
     expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover)"/,
     );

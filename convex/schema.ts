@@ -324,7 +324,8 @@ export default defineSchema({
     /** Never changes after the task is made. */
     kind: taskKindValidator,
     title: v.string(),
-    /** False: can't be assigned or be a default any more. */
+    /** False: retired. Can't be assigned or given out from a usual list until
+     * brought back. */
     active: v.boolean(),
     /** Set in the same mutation that makes the task. */
     currentVersion: v.optional(v.id("onboardingVersions")),
