@@ -568,6 +568,37 @@ describe("billing a milestone", () => {
     }
   });
 
+  test.each([
+    ["the job is not theirs", "manager", { read: "grant", write: "grant" }],
+    ["they may not see money", "developer", { read: "deny", write: "grant" }],
+  ] as const)("not by someone given billing when %s", async (_, role, may) => {
+    const { t, id } = await accepted();
+    const { id: userId, token } = await person(t, role);
+    await t.run(async (ctx) => {
+      for (const part of ["read", "write"] as const) {
+        await ctx.db.insert("permissionOverrides", {
+          userId,
+          permission: `financials.${part}`,
+          effect: may[part],
+          reason: "test",
+          grantedBy: userId,
+          createdAt: 1,
+        });
+      }
+    });
+    await expect(
+      t.mutation(api.invoices.createFromMilestone, {
+        token,
+        id,
+        milestoneId: "a",
+        cents: 200_000,
+      }),
+    ).rejects.toThrow("do not have access");
+    expect(await t.run((ctx) => ctx.db.query("invoices").collect())).toEqual(
+      [],
+    );
+  });
+
   test("shows what is billed, paid and left", async () => {
     const { t, token, bill, setInvoice, get } = await accepted();
     const paid = await bill("a");
