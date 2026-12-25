@@ -22,6 +22,10 @@ export type SignerEvidence = {
   passwordSetAt: number;
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
+  /** The audit log has an earlier password of theirs, which passwordSetFrom may
+   * not show: a reset account switched off and on gets an invite. False means
+   * none on record, not never: older passwords may have left no row. */
+  earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */
   linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
   /** The typed name is not the account's, or the account has none. */
@@ -63,6 +67,9 @@ export async function signerEvidence(
   const set = changes.find(
     (c) => c.action === "user.password.set" && c.at >= passwordSetAt,
   );
+  const earlierPasswordOnRecord = changes.some(
+    (c) => c.action === "user.password.set" && c.at < passwordSetAt,
+  );
   // A new link stops the older ones working, so the newest is the one used.
   const link = changes.findLast(
     (c) => LINK_SENT.includes(c.action) && c.at <= passwordSetAt,
@@ -75,6 +82,7 @@ export async function signerEvidence(
     sessionStartedAt: session.createdAt,
     passwordSetAt,
     passwordSetFrom: set?.after?.purpose ?? null,
+    earlierPasswordOnRecord,
     linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
     nameDiffers: !name || plain(typedName) !== plain(name),
     nameChanged: rename !== undefined,
@@ -82,7 +90,8 @@ export async function signerEvidence(
   };
 }
 
-/** Case and spacing don't count. NFKC, as account names are stored, so that an
- * accent typed as its own character doesn't either. */
+/** Case and spacing don't count. NFKC on both names, so that an accent typed as
+ * its own character doesn't either: an account made from the command line keeps
+ * its name as it was given. */
 const plain = (name: string) =>
   name.normalize("NFKC").toLowerCase().replace(/\s/g, "");

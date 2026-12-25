@@ -18,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Moves the clock on, so that no two steps happen at once. */
+/** Moves the clock on, so that no two steps happen at once */
 function later(): number {
   vi.setSystemTime(Date.now() + MINUTE);
   return Date.now();
@@ -54,9 +54,12 @@ async function start() {
       return { user, session };
     });
   /** What the rows say now. */
-  async function evidence(typed = NAME, sessionOf = id, taskOf = id) {
+  async function evidence(
+    typed = NAME,
+    sessionOf = id,
+    task = { userId: id, assignedAt },
+  ) {
     const { user, session } = await rows(sessionOf);
-    const task = { userId: taskOf, assignedAt };
     return await t.run((ctx) =>
       signerEvidence(ctx, user, session, task, typed),
     );
@@ -126,6 +129,14 @@ describe("signerEvidence: names", () => {
     expect(found).not.toHaveProperty("earlierName");
   });
 
+  test("a rename at the very moment of the task counts", async () => {
+    const { id, rename, evidence } = await start();
+    await rename(NEW_NAME);
+    const task = { userId: id, assignedAt: Date.now() };
+    const renamed = { nameChanged: true, earlierName: NAME };
+    expect(await evidence(NAME, id, task)).toMatchObject(renamed);
+  });
+
   test("an account with no name differs from any, and naming it is a change", async () => {
     const { t, id, rename, evidence } = await start();
     await t.run((ctx) => ctx.db.patch(id, { name: undefined }));
@@ -169,20 +180,57 @@ describe("signerEvidence: the password and its link", () => {
     });
   });
 
-  test("links from the command line", async () => {
+  test("a link from the very moment the password was set counts", async () => {
+    const { t, id, owner, invitedAt, evidence } = await start();
+    await t.run((ctx) => ctx.db.patch(id, { passwordSetAt: invitedAt }));
+    const linkSent = { by: owner.id, at: invitedAt };
+    expect(await evidence()).toMatchObject({ linkSent });
+  });
+
+  test("links from the command line, and an earlier password only if it left a row", async () => {
     const { t, id, join, evidence } = await start();
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("auditLog").collect();
+      const hers = rows.filter((row) => row.targetId === id);
+      const set = hers.find((row) => row.action === "user.password.set");
+      if (!set) throw new Error("the row is missing");
+      await ctx.db.delete(set._id);
+    });
     const by = "command line";
     let at = later();
     const reset = { userId: id };
     await join(await t.mutation(internal.auth.issuePasswordReset, reset));
     const fromReset = { passwordSetFrom: "reset", linkSent: { by, at } };
-    expect(await evidence()).toMatchObject(fromReset);
+    expect(await evidence()).toMatchObject({
+      ...fromReset,
+      earlierPasswordOnRecord: false,
+    });
     // Back to an account that was never set up, for the other command.
     await t.mutation(internal.auth.issuePasswordReset, reset);
     at = later();
     await join(await t.mutation(internal.auth.issueSetupToken, reset));
     const fromInvite = { passwordSetFrom: "invite", linkSent: { by, at } };
-    expect(await evidence()).toMatchObject(fromInvite);
+    expect(await evidence()).toMatchObject({
+      ...fromInvite,
+      earlierPasswordOnRecord: true,
+    });
+  });
+
+  test("an invite after a reset, once switched off and on, shows the earlier password", async () => {
+    const { t, id, join, evidence } = await start();
+    const hr = await person(t, "hr");
+    const args = { token: hr.token, userId: id };
+    await t.mutation(internal.people.prepareLink, args);
+    await t.mutation(api.people.setActive, { ...args, active: false });
+    await t.mutation(api.people.setActive, { ...args, active: true });
+    const at = later();
+    const { link } = await t.mutation(internal.people.prepareLink, args);
+    await join(tokenIn(link));
+    expect(await evidence()).toMatchObject({
+      passwordSetFrom: "invite",
+      earlierPasswordOnRecord: true,
+      linkSent: { by: hr.id, at },
+    });
   });
 
   test("not known when only an older password left a row", async () => {
@@ -208,7 +256,8 @@ describe("signerEvidence: whose it is", () => {
     const { t, id, owner, evidence } = await start();
     const refusal = "You can only sign for yourself.";
     await expect(evidence(NAME, owner.id)).rejects.toThrow(refusal);
-    await expect(evidence(NAME, id, owner.id)).rejects.toThrow(refusal);
+    const theirs = { userId: owner.id, assignedAt: Date.now() };
+    await expect(evidence(NAME, id, theirs)).rejects.toThrow(refusal);
     await t.run((ctx) => ctx.db.patch(id, { passwordSetAt: undefined }));
     await expect(evidence()).rejects.toThrow("Not signed in.");
   });
@@ -222,6 +271,7 @@ describe("signerEvidence: whose it is", () => {
       sessionStartedAt: known.sessionStartedAt,
       passwordSetAt: known.passwordSetAt,
       passwordSetFrom: "invite",
+      earlierPasswordOnRecord: false,
       linkSent: { by: owner.id, at: known.invitedAt },
       nameDiffers: false,
       nameChanged: false,
