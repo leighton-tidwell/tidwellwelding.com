@@ -420,6 +420,18 @@ describe("who may", () => {
     expect(await stored()).toEqual(before);
   });
 
+  test("without onboarding.manage, a task that isn't there gets the same answer", async () => {
+    const gone = await make("sign");
+    await t.run((ctx) => ctx.db.delete(gone));
+    await expect(publish(gone, "New", document())).rejects.toThrow(
+      "That task doesn't exist.",
+    );
+    await deny("onboarding.manage");
+    await expect(publish(gone, "New", document())).rejects.toThrow(NO_ACCESS);
+    await expect(rename(gone, "New")).rejects.toThrow(NO_ACCESS);
+    await expect(retire(gone)).rejects.toThrow(NO_ACCESS);
+  });
+
   test("without resources.manage, documents work and new videos don't", async () => {
     const film = await make("video");
     await deny("resources.manage");
