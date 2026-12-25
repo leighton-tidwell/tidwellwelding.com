@@ -133,7 +133,11 @@ export function JobList({
   onOpen: (id: Id<"jobs">) => void;
 }) {
   const jobs = useQuery(api.jobs.list, { token });
-  const canCreate = permissions.includes("jobs.write");
+  // The form picks from the customers, which the server refuses, and the screen
+  // with them, to someone without `businesses.read`.
+  const canCreate =
+    permissions.includes("jobs.write") &&
+    permissions.includes("businesses.read");
   // Read once per mount: due dates only have to be right to the day.
   const [now] = useState(() => Date.now());
   const rows = useMemo(

@@ -133,6 +133,7 @@ test("starting a slip with no customer says what is missing, on the box", () => 
   render(
     <PackingSlipList
       token="t"
+      readsCustomers
       filters={{}}
       onFilters={() => {}}
       config={configOf("slips")}
