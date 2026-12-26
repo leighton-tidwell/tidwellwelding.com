@@ -57,12 +57,24 @@ async function changed(change: (whole: string) => string) {
   return new Uint8Array(Buffer.from(fixed, "latin1"));
 }
 
-/** The numbers of the objects in the file's last index, each one really found
+/** Puts one page in a list of its own that says it holds `count` pages. The count
+ * of the whole list stays right. */
+const partCounts = (count: number) => (whole: string) =>
+  whole
+    .replace(/(?<=\/Kids \[ )\d+/, "90")
+    .replace(
+      "\nxref",
+      `\n90 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count ${count} >>\nendobj\nxref`,
+    );
+
+const lastIndex = (text: string) =>
+  Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
+
+/** The numbers of the objects in an index of the file, each one really found
  * where that says. pdf-lib reads a file without its index, other readers don't. */
-function indexed(bytes: Uint8Array) {
+function indexed(bytes: Uint8Array, start = lastIndex(latin1(bytes))) {
   const text = latin1(bytes);
-  const start = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
-  const index = text.slice(start);
+  const [index = ""] = text.slice(start).split(/\nendobj|startxref/);
   let rows = Array.from(
     index.matchAll(/^(\d+) 1\n(\d{10}) 00000 n $/gm),
     ([, n, at]) => [Number(n), Number(at)],
@@ -81,7 +93,95 @@ function indexed(bytes: Uint8Array) {
   for (const [n, at] of rows) {
     expect(text.slice(at)).toMatch(new RegExp(`^${n} 0 obj\n`));
   }
-  return { numbers: rows.map(([n = 0]) => n), index };
+  return { numbers: rows.map(([n = 0]) => n), index, rows };
+}
+
+type Index = "table" | "stream" | "both";
+
+/** A PDF written by hand, without pdf-lib: saved once for each index named, the
+ * older saves left in it. Each later save turns the two pages around and writes
+ * page 2 anew. With "both", only the stream knows where page 2's text is. */
+function byHand(saves: Index[], extra: (save: number) => string = () => "") {
+  let text = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  let previous = "";
+  const look = "/MediaBox [0 0 300 400] /Resources << /Font << /F 7 0 R >> >>";
+  saves.forEach((kind, save) => {
+    const places: [n: number, at: number][] = [];
+    const add = (n: number, body: string) => {
+      places.push([n, text.length]);
+      text += `${n} 0 obj\n${body}\nendobj\n`;
+    };
+    const show = (n: number, words: string) => {
+      const code = `BT /F 12 Tf 50 200 Td (${words}) Tj ET`;
+      add(n, `<< /Length ${code.length} >>\nstream\n${code}\nendstream`);
+    };
+    if (save === 0) {
+      add(1, "<< /Type /Catalog /Pages 2 0 R >>");
+      add(3, `<< /Type /Page /Parent 2 0 R ${look} /Contents 5 0 R >>`);
+      add(4, `<< /Type /Page /Parent 2 0 R ${look} /Contents 6 0 R >>`);
+      show(5, "Invented page 1");
+      add(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    }
+    const kids = save % 2 ? "4 0 R 3 0 R" : "3 0 R 4 0 R";
+    add(2, `<< /Type /Pages /Count 2 /Kids [${kids}] >>`);
+    show(6, `Invented page 2, save ${save + 1}`);
+
+    const keys = `/Size 20 /Root 1 0 R ${previous}${extra(save)}`;
+    const stream = (rows: typeof places) => {
+      const at = text.length;
+      const own: typeof places = [...rows, [10 + save, at]];
+      const data = Buffer.alloc(own.length * 7);
+      own.forEach(([, place], i) => {
+        data.writeUInt8(1, i * 7);
+        data.writeUInt32BE(place, i * 7 + 1);
+      });
+      add(
+        10 + save,
+        `<< /Type /XRef /W [ 1 4 2 ]\n/Index [ ${own.map(([n]) => `${n} 1`).join(" ")} ] /Length ${data.length} ${keys} >>\nstream\n${data.toString("latin1")}\nendstream`,
+      );
+      return at;
+    };
+    let start = 0;
+    if (kind === "stream") start = stream([...places]);
+    else {
+      const hidden = kind === "both" ? stream(places.splice(-1)) : undefined;
+      start = text.length;
+      const rows = places
+        .filter(([n]) => n < 10)
+        .map(([n, at]) => `${n} 1\n${String(at).padStart(10, "0")} 00000 n \n`);
+      const also = hidden ? ` /XRefStm ${hidden}` : "";
+      text += `xref\n0 1\n0000000000 65535 f \n${rows.join("")}trailer\n<< ${keys}${also} >>\n`;
+    }
+    text += `startxref\n${start}\n%%EOF\n`;
+    previous = `/Prev ${start} `;
+  });
+  return new Uint8Array(Buffer.from(text, "latin1"));
+}
+
+/** What each page shows, found without pdf-lib: by the file's own indexes only,
+ * from the newest back to the first. */
+function pagesByIndex(bytes: Uint8Array) {
+  const text = latin1(bytes);
+  const objects = new Map<string, string>();
+  const read = (start: number) => {
+    const { index, rows } = indexed(bytes, start);
+    for (const [n, at] of rows) {
+      const object = text.slice(at, text.indexOf("\nendobj", at));
+      if (!objects.has(String(n))) objects.set(String(n), object);
+    }
+    for (const [, older] of [
+      ...index.matchAll(/\/XRefStm (\d+)/g),
+      ...index.matchAll(/\/Prev (\d+)/g),
+    ]) {
+      read(Number(older));
+    }
+  };
+  read(lastIndex(text));
+  const kids = /\/Kids \[(.*?)\]/.exec(objects.get("2") ?? "")?.[1] ?? "";
+  return Array.from(kids.matchAll(/(\d+) 0 R/g), ([, n = ""]) => {
+    const shown = /\/Contents (\d+)/.exec(objects.get(n) ?? "")?.[1] ?? "";
+    return /\((.*)\) Tj/.exec(objects.get(shown) ?? "")?.[1];
+  });
 }
 const row = async (bytes: Uint8Array, label: string) =>
   (await readRows(bytes, 2)).find(([l]) => l === label)?.slice(1);
@@ -133,6 +233,44 @@ describe("finishSignedPdf", () => {
         width: 612,
         height: 792,
       });
+    },
+  );
+
+  it.each<[string, Index[]]>([
+    ["a table", ["table"]],
+    ["a stream", ["stream"]],
+    ["a table and a stream in one save", ["both"]],
+    ["three saves with tables", ["table", "table", "table"]],
+    ["three saves with streams", ["stream", "stream", "stream"]],
+    ["a save with both, then one with a table", ["both", "table"]],
+    ["a save with a table, then one with a stream", ["table", "stream"]],
+    ["a save with a stream, then one with a table", ["stream", "table"]],
+  ])(
+    "keeps every byte and page of a PDF written by hand with %s",
+    async (_, saves) => {
+      const original = byHand(saves);
+      const second = `Invented page 2, save ${saves.length}`;
+      const pages = ["Invented page 1", second];
+      if (saves.length === 2) pages.reverse();
+      expect(pagesByIndex(original)).toEqual(pages);
+
+      const finished = await finish({}, original);
+      const start = Buffer.from(finished.subarray(0, original.length));
+      expect(start.equals(original)).toBe(true);
+      expect(finished.length).toBeGreaterThan(original.length);
+      expect(pagesByIndex(finished)).toEqual([...pages, undefined]);
+      expect((await readRows(finished, 2))[0]?.[1]).toBe(FACTS.document);
+    },
+  );
+
+  it.each<[string, Index[]]>([
+    ["table", ["table", "table"]],
+    ["stream", ["stream", "stream"]],
+  ])(
+    "refuses an original that only its older index, a %s, calls encrypted",
+    async (_, saves) => {
+      const older = byHand(saves, (save) => (save ? "" : "/Encrypt 9 0 R "));
+      await expect(finish({}, older)).rejects.toThrow(/encrypted/);
     },
   );
 
@@ -251,17 +389,8 @@ describe("finishSignedPdf", () => {
     ["not a PDF", () => "Invented text", /damaged/],
     ["cut short", (s) => s.slice(0, s.lastIndexOf("startxref")), /damaged/],
     ["missing a page", (s) => s.replace("/Count 2", "/Count 3"), /damaged/],
-    [
-      "wrong about the pages in a part of it",
-      (s) =>
-        s
-          .replace(/(?<=\/Kids \[ )\d+/, "90")
-          .replace(
-            "\nxref",
-            "\n90 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 2 >>\nendobj\nxref",
-          ),
-      /damaged/,
-    ],
+    ["counting too many pages in a part of it", partCounts(2), /damaged/],
+    ["counting too few pages in a part of it", partCounts(0), /damaged/],
     [
       "itself only a part of a list of pages",
       (s) => s.replace("/Count 2", "/Count 2 /Parent 1 0 R"),
@@ -270,6 +399,11 @@ describe("finishSignedPdf", () => {
     [
       "using a number too high for some readers",
       (s) => s.replace(/\/Size \d+/, "/Size 9000000"),
+      /damaged/,
+    ],
+    [
+      "holding an object with such a number",
+      (s) => s.replace("\nxref", "\n8388607 0 obj\nnull\nendobj\nxref"),
       /damaged/,
     ],
     [
