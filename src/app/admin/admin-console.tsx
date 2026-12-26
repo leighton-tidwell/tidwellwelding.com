@@ -36,6 +36,7 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
 import {
   EditResource,
@@ -44,7 +45,13 @@ import {
   ResourcePage,
 } from "./resources";
 import ShopSettings from "./settings";
-import { AdminShell, type Back, EmptyState, monogram } from "./shell";
+import {
+  AdminShell,
+  type Back,
+  EmptyState,
+  monogram,
+  PageHeader,
+} from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
@@ -244,6 +251,8 @@ function mayOpen(
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
+  // Anyone signed in: it reads and changes only their own details.
+  if (view.name === "profile") return true;
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }
 
@@ -398,9 +407,12 @@ function Screens({
       }
     >
       {view === null && (
-        <EmptyState title="No sections are open to this account yet">
-          An owner or HR can change what this account sees under People.
-        </EmptyState>
+        <>
+          <PageHeader title="Admin" />
+          <EmptyState title="No sections are open to this account yet">
+            An owner or HR can change what this account sees under People.
+          </EmptyState>
+        </>
       )}
       {view?.name === "overview" && (
         <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />
@@ -596,6 +608,7 @@ function Screens({
         />
       )}
       {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (
         <ResourceList

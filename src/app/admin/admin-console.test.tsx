@@ -415,6 +415,55 @@ describe("opening a link", () => {
     await waitFor(() => expect(address()).toEqual({ screen: "quotes" }));
   });
 
+  test.each([
+    ["no section", []],
+    ["sections of their own", ["users.read", "time.own"]],
+  ])(
+    "to the profile opens it for someone with %s, outside the menu",
+    (_, permissions) => {
+      server.me = { id: "me", role: "employee", permissions };
+      server.answers = {
+        "people:myProfile": {
+          name: "Sam Ortega",
+          phone: null,
+          email: "sam@example.test",
+          role: "employee",
+          title: null,
+          supervisorName: null,
+          hiredAt: null,
+        },
+      };
+      window.history.replaceState(null, "", "/admin?screen=profile");
+      render(<AdminConsole />);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Profile" }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText(/^Full name/)).toHaveValue("Sam Ortega");
+      expect(
+        screen.getByRole("region", { name: "Work details" }),
+      ).toHaveTextContent("Employee");
+      expect(address()).toEqual({ screen: "profile" });
+      expect(document.querySelector('nav [aria-current="page"]')).toBeNull();
+      expect(screen.queryByText(/^Your account can't open that page/)).toBe(
+        null,
+      );
+    },
+  );
+
+  test("Back from the profile puts the focus on the heading, also with no section", async () => {
+    server.me = { id: "me", role: "employee", permissions: [] };
+    server.answers = { "people:myProfile": null };
+    window.history.replaceState(null, "", "/admin");
+    render(<AdminConsole />);
+    const heading = (name: string) =>
+      screen.findByRole("heading", { level: 1, name });
+    fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
+    fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+    expect(await heading("Profile")).toHaveFocus();
+    act(() => window.history.back());
+    expect(await heading("Admin")).toHaveFocus();
+  });
+
   test("to a screen this account may not see opens its own first screen", () => {
     server.me = {
       id: "me",
