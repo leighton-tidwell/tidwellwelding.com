@@ -7,7 +7,7 @@ const DRAFT = {
   data: "The wording to agree to before signing is still a draft. Ask the office for paper.",
 };
 
-test("version 1 is the agreed wording, character for character", async () => {
+test("version 1 is exactly the expected wording, character for character", async () => {
   // From `shasum -a 256`, not from our own code.
   const sha256 =
     "e762af3a17164efe8ae7e0a872a5e837e09ec6fbc106c230f1938ed8936cf969";
@@ -16,8 +16,8 @@ test("version 1 is the agreed wording, character for character", async () => {
 
 test("the real wording is a draft, whatever is passed in", async () => {
   await expect(checkedWording()).rejects.toMatchObject(DRAFT);
-  const { sha256 } = await currentWording();
-  const mark = { ...MARK, version: "1", sha256 };
+  // Fits as the wording and as its mark, in either place.
+  const mark = { ...MARK, ...(await currentWording()) };
   // @ts-expect-error It takes no arguments.
   await expect(checkedWording(mark, mark)).rejects.toMatchObject(DRAFT);
 });
@@ -46,6 +46,11 @@ describe("refuseDraft", () => {
     ["no mark", TEXT, null],
     ["one character more, with the old mark", changed, MARK],
     ["another version, with the old mark", { ...TEXT, version: "2" }, MARK],
+    ...["", " "].map((version): [string, typeof TEXT, object] => [
+      `version "${version}", in the mark too`,
+      { ...TEXT, version },
+      { ...MARK, version },
+    ]),
     ...Object.keys(MARK).flatMap((part): [string, typeof TEXT, object][] => [
       [`a mark with ${part} empty`, TEXT, { ...MARK, [part]: "" }],
       [`a mark with ${part} blank`, TEXT, { ...MARK, [part]: " " }],
@@ -59,7 +64,8 @@ describe("refuseDraft", () => {
   test("only consent.ts and this test use it", () => {
     const sources = import.meta.glob<string>(
       [
-        "../../{convex,src,local,scripts,tests}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../{convex,src,local,scripts,tax,tests}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
       ],
       { query: "?raw", import: "default", eager: true },
     );
@@ -70,7 +76,7 @@ describe("refuseDraft", () => {
     // The glob leaves out this file itself.
     expect(naming(/refuseDraft/)).toEqual(["./consent.ts"]);
     // Nor can another file reach it without its name, through the whole module.
-    expect(naming(/(lib|["'`]\.)\/consent(\.js|\.ts)?["'`]/)).toEqual([
+    expect(naming(/(lib|["'`]\.{1,2})\/consent(\.js|\.ts)?["'`]/)).toEqual([
       "../_generated/api.d.ts",
       "../signing.ts",
     ]);

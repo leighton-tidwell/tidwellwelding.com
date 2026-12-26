@@ -56,7 +56,8 @@ export async function refuseDraft(
 ): Promise<Wording> {
   const current = await withSha256(text);
   if (
-    !mark?.date?.trim() ||
+    !mark?.version?.trim() ||
+    !mark.date?.trim() ||
     !mark.checkedBy?.trim() ||
     mark.version !== current.version ||
     mark.sha256 !== current.sha256
