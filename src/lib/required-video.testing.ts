@@ -1,0 +1,95 @@
+import { type Command, type Event, open, step, view } from "./required-video";
+
+/** A command that waits for an answer of the server. */
+export type Call = Extract<Command, { call: number }>;
+
+/** About how often a browser says where a video is. */
+export const TICK_MS = 250;
+
+/**
+ * A made-up page with a video element: it passes in what happens and carries
+ * out what comes back, as the real page has to. Nothing waits for real time,
+ * and nothing answers a call by itself.
+ */
+export function fakePage(
+  got: Parameters<typeof open>[0],
+  /** How long the file really is. */
+  fileMs = got.lengthMs ?? 60_000,
+  /** How far from the place it is sent to the video lands. */
+  landsOffMs = 0,
+) {
+  // Not a whole number, like performance.now().
+  let now = 1000.5;
+  let state = open(got, now);
+  const video = { atMs: 0, paused: true, rate: 1 };
+  /** The furthest place the video got to by playing on from there. */
+  let playedMs = got.furthestMs;
+  /** Every start and report, in the order they were sent. */
+  const calls: Call[] = [];
+
+  function emit(event: Event) {
+    const next = step(state, event, now);
+    state = next.state;
+    for (const command of next.commands) {
+      if (command.do === "seek") moveTo(command.toMs + landsOffMs);
+      else if (command.do === "pause") pause();
+      else if (command.do === "normalSpeed") speed(1);
+      else calls.push(command);
+    }
+  }
+  const tell = (seeking = false) =>
+    emit({
+      type: "video",
+      ...video,
+      seeking,
+      ended: video.atMs >= fileMs,
+    });
+  /** From any source: a button, a key or the phone's own controls. */
+  function moveTo(toMs: number) {
+    video.atMs = Math.min(Math.max(toMs, 0), fileMs);
+    tell(true);
+    tell();
+  }
+  function pause() {
+    if (video.paused) return;
+    video.paused = true;
+    tell();
+  }
+  function speed(rate: number) {
+    video.rate = rate;
+    tell();
+  }
+  function play() {
+    // As a browser does.
+    if (video.atMs >= fileMs) moveTo(0);
+    video.paused = false;
+    tell();
+  }
+  function tick(ms = TICK_MS) {
+    now += ms;
+    if (!video.paused) {
+      const from = video.atMs;
+      video.atMs = Math.min(from + ms * video.rate, fileMs);
+      if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
+      if (video.atMs === fileMs) video.paused = true;
+      tell();
+    }
+    emit({ type: "tick" });
+  }
+
+  emit({ type: "loaded" });
+  return {
+    video,
+    calls,
+    emit,
+    tell,
+    play,
+    pause,
+    speed,
+    moveTo,
+    tick,
+    played: () => playedMs,
+    shown: () => view(state, now),
+    reports: () => calls.filter((call) => call.do === "report"),
+  };
+}
