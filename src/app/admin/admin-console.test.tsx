@@ -665,7 +665,7 @@ test.each([
   fireEvent.change(screen.getByLabelText(/^Name/), {
     target: { value: "Eli Park" },
   });
-  const menu = screen.getByRole("button", { name });
+  const menu = screen.getByRole("button", { name: new RegExp(`^${name}`) });
   fireEvent.click(menu);
   // The browser's Back asks without closing anything.
   window.history.back();
@@ -681,10 +681,16 @@ test.each([
   expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+/** It is in the account menu, which closes before anything is asked. */
+const signOut = () => {
+  fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+};
+
 describe("signing out", () => {
   test("ends the session on the server, not only in this tab", async () => {
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toEqual([
       { name: "auth:logout", args: { token: "the-token" } },
@@ -702,7 +708,7 @@ describe("signing out", () => {
       "",
       "/admin?key=abc&screen=customers&q=555-0120&sort=highest",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
     expect(window.location.search).toBe(
       "?key=abc&screen=customers&sort=highest",
     );
@@ -762,7 +768,7 @@ describe("signing out", () => {
   test("still leaves the console when the server cannot be reached", async () => {
     server.failure = new Error("offline");
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
@@ -772,7 +778,7 @@ describe("signing out", () => {
   test("does not wait for a server that never answers", async () => {
     server.never = true;
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
@@ -850,7 +856,7 @@ describe("signing out", () => {
     const question = () => screen.queryByRole("alertdialog");
     /** Leaves with the punch or location still on its way. */
     const leaveAnyway = () => {
-      press("Sign out");
+      signOut();
       press("Sign out anyway");
       expect(question()).toBeNull();
     };
@@ -915,7 +921,7 @@ describe("signing out", () => {
       press("Time");
       expect(waits(clockOutButton())).toBe(false);
       expect(closingTheTabAsks()).toBe(false);
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
 
@@ -925,7 +931,7 @@ describe("signing out", () => {
       press("Clock out");
       await waitFor(() => expect(waits(clockOutButton())).toBe(false));
       expect(closingTheTabAsks()).toBe(false);
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/^Your time is saved/);
       press("Stay signed in");
       expect(called()).not.toContain("auth:logout");
@@ -936,7 +942,7 @@ describe("signing out", () => {
       );
       // Lets the finished call be counted off.
       await new Promise((resolve) => setTimeout(resolve));
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
       expect(called()).toContain("auth:logout");
     });
@@ -952,7 +958,7 @@ describe("signing out", () => {
       press("Jobs");
       expect(question()).toBeNull();
       expect(closingTheTabAsks()).toBe(true);
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       press("Stay signed in");
       expect(called()).toEqual(["timeClock:clockOut"]);
@@ -1018,7 +1024,7 @@ describe("signing out", () => {
       press("Time");
       press("Clock out");
       press("Jobs");
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       punch.fail(new Error("offline"));
       await settled();
@@ -1037,7 +1043,7 @@ describe("signing out", () => {
       const punch = holdChanges();
       press("Time");
       press("Clock out");
-      press("Sign out");
+      signOut();
       punch.fail(new Error("offline"));
       await settled();
       expect(question()).toHaveAccessibleName(
@@ -1051,7 +1057,7 @@ describe("signing out", () => {
       holdChanges();
       press("Time");
       press("Clock out");
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       server.me = null;
       rerender(<AdminConsole />);
@@ -1200,7 +1206,7 @@ describe("signing out", () => {
 
       first.ok();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
     });
 
@@ -1230,7 +1236,7 @@ describe("signing out", () => {
       // Its location is still on its way when the next one leaves.
       first.ok();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
 
@@ -1270,12 +1276,12 @@ describe("signing out", () => {
       // The last one's ending must not count the next one's off either.
       lastOnes();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/^Your time is saved/);
       press("Stay signed in");
       locationFails();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
   });

@@ -638,24 +638,6 @@
   background: var(--adm-accent);
 }
 
-.adm-signout {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: var(--adm-space-3);
-  min-width: var(--adm-target);
-  min-height: var(--adm-target);
-  padding: 0 var(--adm-space-2);
-  background: none;
-  border: 0;
-  border-radius: var(--adm-radius-control);
-  font: inherit;
-  font-size: var(--adm-text-small);
-  color: var(--adm-ink-2);
-  cursor: pointer;
-}
-
 /* A person's initials, or a plain figure for someone with no name yet. */
 .adm-face {
   display: inline-grid;
@@ -671,33 +653,36 @@
 }
 
 .adm-account-area {
-  display: none;
+  flex: none;
 }
 
-/* On a phone, at the end of the top bar. Its menu has the Settings and the Sign
- * out that the sidebar has on a computer. */
+.adm-account {
+  position: relative;
+  min-height: var(--adm-target);
+  background: none;
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  font: inherit;
+  color: var(--adm-ink-2);
+  cursor: pointer;
+}
+
+.adm-account[aria-expanded="true"] {
+  background: var(--adm-hover);
+}
+
+/* On a phone, the initials alone at the end of the top bar. */
 @media (max-width: 899.98px) {
-  .adm-nav__group--admin,
-  .adm-side > .adm-signout {
-    display: none;
-  }
-
-  .adm-account-area {
-    display: block;
-    flex: none;
-  }
-
   .adm-account {
-    position: relative;
     display: grid;
     place-items: center;
     width: var(--adm-target);
-    height: var(--adm-target);
     padding: 0;
-    background: none;
-    border: 0;
-    border-radius: var(--adm-radius-control);
-    cursor: pointer;
+  }
+
+  .adm-account__text,
+  .adm-account__gear {
+    display: none;
   }
 
   .adm-account .adm-face {
@@ -706,7 +691,7 @@
   }
 
   /* On the bar's bottom edge, for a page that the menu leads to. */
-  .adm-account.is-here::after {
+  .adm-account.is-here:not([aria-expanded="true"])::after {
     content: "";
     position: absolute;
     left: 6px;
@@ -726,8 +711,97 @@
   }
 }
 
-.adm-account[aria-expanded="true"] {
-  background: var(--adm-hover);
+/* On a computer, the whole foot of the sidebar, with the menu over it. */
+@media (min-width: 900px) {
+  .adm-account-area {
+    position: relative;
+    margin: 0 calc(-1 * var(--adm-space-4));
+    padding: var(--adm-space-2) var(--adm-space-4);
+    border-top: var(--adm-hairline) solid var(--adm-rule);
+  }
+
+  .adm-account {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--adm-space-2);
+    width: 100%;
+    padding: 4px var(--adm-space-3) 4px var(--adm-space-2);
+    /* The page keeps 24px under what has the focus. The button is 8px from the
+       window's foot, so without this the page moves when it gets the focus. */
+    scroll-margin-bottom: -16px;
+    text-align: left;
+    transition:
+      background-color var(--adm-dur-in) var(--adm-ease),
+      color var(--adm-dur-in) var(--adm-ease);
+  }
+
+  /* Level with the first line of a long name, as the gear is. */
+  .adm-account .adm-face {
+    margin-top: 4px;
+  }
+
+  .adm-account__gear {
+    display: grid;
+    flex: none;
+    margin-top: 8px;
+  }
+
+  .adm-account__text {
+    display: grid;
+    flex: 1;
+    align-content: center;
+    min-width: 0;
+    min-height: 36px;
+    line-height: var(--adm-leading-tight);
+  }
+
+  /* Three lines and then dots. The menu has the whole name. */
+  .adm-account__name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: var(--adm-text-body);
+    font-weight: var(--adm-weight-medium);
+    color: var(--adm-ink);
+  }
+
+  .adm-account__role {
+    font-size: var(--adm-text-label);
+    color: var(--adm-ink-2);
+  }
+
+  .adm-account:is(.is-here, [aria-expanded="true"]) {
+    background: var(--adm-hover);
+    color: var(--adm-ink);
+  }
+
+  /* The mark that a section has, for a page that the menu leads to. */
+  .adm-account.is-here::after {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--adm-space-4));
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    background: var(--adm-accent);
+  }
+
+  .adm-menu {
+    position: absolute;
+    z-index: 1;
+    left: var(--adm-space-2);
+    right: var(--adm-space-2);
+    bottom: calc(100% + var(--adm-space-2) + var(--adm-hairline));
+    max-height: calc(
+      100dvh -
+      100% -
+      2 *
+      var(--adm-space-2) -
+      var(--adm-hairline)
+    );
+  }
 }
 
 /* The account menu's card: who this is, then what they can open. */
@@ -792,7 +866,6 @@
     color: var(--adm-ink);
   }
 
-  .adm-signout:hover,
   .adm-account:hover,
   .adm-menu-btn:hover {
     color: var(--adm-ink);
@@ -809,7 +882,7 @@
 }
 
 /* Desktop: the top bar becomes a full-height sidebar, the drawer is always
- * open inside it, and sign-out sits at its foot. */
+ * open inside it, and the account button sits at its foot. */
 @media (min-width: 900px) {
   .adm-app {
     display: grid;
@@ -830,9 +903,12 @@
     align-items: stretch;
     gap: 0;
     height: 100dvh;
-    /* In a short window it scrolls by itself, or Sign out is out of reach. */
+    /* Only with no room for two sections, as when zoomed in far. Before that
+       the sections scroll, and the account button stays in reach. */
     overflow-y: auto;
-    padding: var(--adm-space-5) var(--adm-space-4);
+    /* Makes up for the account button's scroll margin. */
+    scroll-padding-bottom: 16px;
+    padding: var(--adm-space-5) var(--adm-space-4) 0;
     background: var(--adm-rail);
     border-bottom: 0;
     border-right: var(--adm-hairline) solid var(--adm-rule);
@@ -843,9 +919,16 @@
     display: none;
   }
 
+  /* Not seen, but it takes the clicks on all of the page. */
+  .adm-scrim--account {
+    display: block;
+    inset: 0;
+    background: none;
+  }
+
   .adm-ws {
     flex: none;
-    padding: 0 var(--adm-space-2) var(--adm-space-6);
+    padding: 0 var(--adm-space-2) var(--adm-space-5);
   }
 
   .adm-ws__mark {
@@ -864,9 +947,15 @@
   .adm-nav,
   .adm-app--menu .adm-nav {
     position: static;
+    /* A flex item is stacked by the drawer's too, over the account menu. */
+    z-index: auto;
+    flex: 1 1 auto;
     width: auto;
-    padding: 0;
-    overflow: visible;
+    min-height: 96px;
+    /* Out to the sidebar's edges, for the mark by the current section. */
+    margin: 0 calc(-1 * var(--adm-space-4));
+    padding: 4px var(--adm-space-4) var(--adm-space-2);
+    scroll-padding: 4px 0;
     background: none;
     border: 0;
     visibility: visible;
@@ -874,15 +963,8 @@
     transition: none;
   }
 
-  .adm-nav__item {
+  .adm-nav .adm-nav__item {
     height: 40px;
-  }
-
-  .adm-signout {
-    margin-top: auto;
-    justify-content: flex-start;
-    padding: 0 var(--adm-space-3);
-    font-size: var(--adm-text-body);
   }
 
   .adm-main {
