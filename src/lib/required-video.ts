@@ -72,15 +72,11 @@ export type Command =
       "play" | "report" | "positionMs"
     >);
 
-/** A place to report, and where a jump forward just before it went, or 0. Once
- * the server has that point too, all that came after it was played. */
-type Place = { atMs: number; jumpedToMs: number };
-
 type Call = {
   id: number;
-  /** Null for a start. */
-  place: Place | null;
-  /** Whether it is a place that a jump left. */
+  /** The place it reports. Null for a start. */
+  placeMs: number | null;
+  /** Whether a jump left that place. */
   leave: boolean;
   noLength: boolean;
   waitedMs: number;
@@ -110,10 +106,10 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   calls: 0,
   reports: 0,
   reportedAt: now,
-  /** Still to report: the place a jump left, then where it is now. */
-  leave: null as Place | null,
+  /** Still to report: the place a jump left (then `due` too), then where it is
+   * now. */
+  leaveMs: null as number | null,
   due: false,
-  jumpedToMs: 0,
   /** After "ahead": the furthest place to send, at once. */
   capMs: null as number | null,
   restarted: false,
@@ -124,8 +120,9 @@ export type WatchState = ReturnType<typeof open>;
 const atEnd = ({ lengthMs, atMs, ended }: WatchState) =>
   lengthMs !== null && atMs >= lengthMs - (ended ? JITTER_MS : 0);
 
+/** The place to report: never one that was not reached by playing. */
 const placeOf = (s: WatchState) =>
-  s.lengthMs !== null && atEnd(s) ? s.lengthMs : Math.min(s.atMs, s.reachedMs);
+  Math.min(s.reachedMs, atEnd(s) ? Infinity : s.atMs);
 
 /** What to show. With no `lengthMs` the video can be watched, and not finished.
  * - "ending": at the end, waiting for the server. `replay` comes after 10
@@ -184,6 +181,8 @@ export function step(
 function handle(s: WatchState, event: Event, now: number, out: Command[]) {
   switch (event.type) {
     case "loaded":
+      // It may have played on from somewhere else before.
+      s.due = true;
       return seek(s, s.reachedMs, out);
     case "video":
       move(s, event, now, out);
@@ -211,9 +210,8 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
         out.push({ do: "pause" });
       }
       // There may be no time for the answer that is on its way.
-      if (s.call?.place && (s.due || s.leave)) {
-        if (s.call.leave) leaving(s, s.call.place);
-        else s.jumpedToMs ||= s.call.place.jumpedToMs;
+      if (s.call?.placeMs != null && s.due) {
+        if (s.call.leave) leaving(s, s.call.placeMs);
         s.call = null;
       }
       return;
@@ -239,7 +237,7 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
       if (adopt(s, event.answer)) toSaved(s, out);
       return;
     case "reported":
-      if (event.call === s.call?.id) answered(s, event.answer, now, out);
+      if (event.call === s.call?.id) answered(s, event.answer, out);
       return;
     case "failed": {
       const { call } = s;
@@ -247,7 +245,7 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
       if (event.call !== (call?.id ?? null)) return;
       if (!event.refused) {
         if (call) stop(s, "lost", out);
-      } else if (call?.place && call.noLength && !s.restarted) {
+      } else if (call?.placeMs != null && call.noLength && !s.restarted) {
         // The length may be known by now, and the place past it.
         s.restarted = true;
         restart(s, out);
@@ -262,7 +260,9 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
  * furthest point move, so nothing else can be reported as watched. */
 function move(s: WatchState, video: Video, now: number, out: Command[]) {
   const at = video.atMs;
-  const gone = s.paused ? 0 : now - s.seenAt;
+  // On a busy page, the news that it plays comes late. The last tick was before.
+  const since = s.paused ? Math.max(s.seenAt, s.tickedAt) : s.seenAt;
+  const gone = s.paused && video.paused ? 0 : now - since;
   const from = placeOf(s);
   const landing = s.sent ? LANDING_MS : 0;
   const slack = video.seeking ? landing : JITTER_MS;
@@ -273,21 +273,22 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
   const ahead = at > s.reachedMs + slack;
   s.sent &&= video.seeking;
   if (ahead) {
-    s.blockedAt = now;
+    // Closer than that, it can be the very place where they were before. And
+    // without a jump, its own clock ran on, a little at every pause.
+    if (jumped && at > s.reachedMs + JITTER_MS) s.blockedAt = now;
     seek(s, s.reachedMs, out);
   } else {
     s.atMs = at;
   }
   s.ended = video.ended && !video.seeking && !ahead;
   if (!jumped || s.atMs === from) return;
-  leaving(s, { atMs: from, jumpedToMs: s.jumpedToMs });
-  s.jumpedToMs = s.atMs > from ? s.atMs : 0;
+  leaving(s, from);
   s.due = true;
 }
 
 /** Of several places left before one could be sent, the furthest matters. */
-function leaving(s: WatchState, place: Place) {
-  if (!s.leave || place.atMs > s.leave.atMs) s.leave = place;
+function leaving(s: WatchState, placeMs: number) {
+  s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
 /** Sends the next report, if there is one to send. One at a time: a new place
@@ -296,55 +297,40 @@ function report(s: WatchState, now: number, out: Command[]) {
   if (s.phase !== "on" || s.play === null || s.call) return;
   const every = atEnd(s) ? END_REPORT_EVERY_MS : REPORT_EVERY_MS;
   const inTime = (atEnd(s) || !s.paused) && now - s.reportedAt >= every;
-  if (!s.leave && !s.due && s.capMs === null && !inTime) return;
-  const place = s.leave ?? { atMs: placeOf(s), jumpedToMs: s.jumpedToMs };
-  const call = calling(s, place);
-  if (s.leave) {
-    s.leave = null;
-  } else {
-    s.due = false;
-    s.jumpedToMs = 0;
-  }
+  if (!s.due && s.capMs === null && !inTime) return;
+  const placeMs = s.leaveMs ?? placeOf(s);
+  const call = calling(s, placeMs);
+  if (s.leaveMs === null) s.due = false;
+  s.leaveMs = null;
   const most = Math.min(s.capMs ?? Infinity, s.lengthMs ?? Infinity);
   out.push({
     do: "report",
     call,
     play: s.play,
     report: ++s.reports,
-    positionMs: Math.floor(Math.min(place.atMs, most)),
+    positionMs: Math.floor(Math.min(placeMs, most)),
   });
   s.capMs = null;
   s.reportedAt = now;
 }
 
-function calling(s: WatchState, place: Place | null) {
-  const leave = s.leave !== null;
+function calling(s: WatchState, placeMs: number | null) {
+  const leave = s.leaveMs !== null;
   const noLength = s.lengthMs === null;
-  s.call = { id: ++s.calls, place, leave, noLength, waitedMs: 0 };
+  s.call = { id: ++s.calls, placeMs, leave, noLength, waitedMs: 0 };
   return s.calls;
 }
 
-function answered(s: WatchState, to: Reported, now: number, out: Command[]) {
+function answered(s: WatchState, to: Reported, out: Command[]) {
   const { call } = s;
   s.call = null;
   adopt(s, to);
   if (to.state === "elsewhere") return stop(s, "elsewhere", out);
-  if (to.state !== "ahead" || !call?.place) return;
-  if (call.place.jumpedToMs <= s.savedMs + JITTER_MS) {
-    // It played its way there, so the server is behind. Not its limit itself:
-    // that would lose the time of this trip.
-    s.capMs = to.limitMs + AHEAD_ALLOWANCE_MS;
-    if (call.leave) leaving(s, call.place);
-    return;
-  }
-  s.leave = null;
-  s.jumpedToMs = 0;
-  s.due = true;
-  s.reachedMs = s.savedMs;
-  if (s.atMs > s.savedMs) {
-    s.blockedAt = now;
-    seek(s, s.savedMs, out);
-  }
+  if (to.state !== "ahead" || call?.placeMs == null) return;
+  // Every place that is sent was played, so the server is behind. Not its limit
+  // itself: that would lose the time of this trip.
+  s.capMs = to.limitMs + AHEAD_ALLOWANCE_MS;
+  if (call.leave) leaving(s, call.placeMs);
 }
 
 /** Takes over what the server knows. Says whether its furthest point moved. */
@@ -365,17 +351,15 @@ function seek(s: WatchState, toMs: number, out: Command[]) {
 /** Goes on from the server's point, and forgets what it doesn't have. */
 function toSaved(s: WatchState, out: Command[]) {
   s.reachedMs = s.savedMs;
-  s.leave = null;
-  s.jumpedToMs = 0;
+  s.leaveMs = null;
   seek(s, s.savedMs, out);
 }
 
 function start(s: WatchState, out: Command[]) {
   s.phase = "on";
   s.play = null;
-  s.leave = null;
+  s.leaveMs = null;
   s.due = false;
-  s.jumpedToMs = 0;
   s.capMs = null;
   out.push({ do: "start", call: calling(s, null) });
 }

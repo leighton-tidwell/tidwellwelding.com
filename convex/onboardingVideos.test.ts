@@ -992,6 +992,87 @@ describe("with the player's own rules (src/lib/required-video.ts)", () => {
     },
   );
 
+  test.each([
+    [6, 16, 1],
+    [8, 20, 3],
+    [12, 12, 3],
+  ])(
+    "the first report %i s late, after %i s back for %i s and forward: no way back",
+    async (lateS, playedS, backS) => {
+      const { t, mine } = await open();
+      const delay = late(lateS * SECOND, 2);
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(playedS * SECOND, page);
+      page.moveTo(2 * SECOND);
+      await pass(backS * SECOND, page);
+      page.moveTo(playedS * SECOND);
+      for (let gone = TICK_MS; gone <= 15 * SECOND; gone += TICK_MS) {
+        await pass(TICK_MS, page);
+        expect(page.shown().blocked).toBe(false);
+        expect(page.video.atMs).toBe(playedS * SECOND + gone);
+      }
+      expect(page.states).toContain("ahead");
+      await finish(page, 2 * MINUTE);
+    },
+  );
+
+  test('"ahead" for the place a jump left and for the new one: both settled', async () => {
+    const { t, mine } = await open();
+    const delay = late(12 * SECOND, 2);
+    const page = await openPage(t, mine, { delay });
+    page.play();
+    await pass(20 * SECOND, page);
+    page.moveTo(2 * SECOND);
+    await pass(SECOND, page);
+    page.moveTo(20 * SECOND);
+    await pass(5 * SECOND, page);
+    const { states } = page;
+    expect(states).toEqual(["saved", "ahead", "saved", "ahead", "saved"]);
+    const [, left = 0, , next = 0] = page.reports().map((r) => r.positionMs);
+    expect(left).toBe(20 * SECOND);
+    expect(next).toBeGreaterThan(20 * SECOND);
+    await pass(5 * SECOND, page);
+    expect(states).toHaveLength(5);
+    await finish(page, 2 * MINUTE);
+  });
+
+  // The rules send nobody back after "ahead", so this must never get there.
+  test.each([
+    ["paused", true, true],
+    ["paused, and the browser doesn't say it is a jump", true, false],
+    ["playing", false, true],
+  ])(
+    "jumping past the furthest point and sitting there, %s: earns nothing",
+    async (_, paused, says) => {
+      const { t, mine } = await open();
+      const delay = (call: number) => ({ there: (call % 4) * 3 * SECOND });
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(12 * SECOND, page);
+      let playedMs = 12 * SECOND;
+      for (const byMs of [3, 6, 20, 34, 40].map((s) => s * SECOND)) {
+        if (paused) page.pause();
+        if (says) page.moveTo(page.shown().furthestMs + byMs);
+        else {
+          page.video.atMs = page.shown().furthestMs + byMs;
+          page.tell();
+        }
+        expect(page.shown().blocked).toBe(true);
+        await pass((paused ? 35 : 5) * SECOND, page);
+        if (!paused) playedMs += 5 * SECOND;
+        page.play();
+        await pass(SECOND, page);
+        playedMs += SECOND;
+        for (const { positionMs } of page.reports()) {
+          expect(positionMs).toBeLessThanOrEqual(playedMs);
+        }
+        const [watch] = (await stored(t)).watches;
+        expect(watch?.furthestMs).toBeLessThanOrEqual(playedMs);
+      }
+    },
+  );
+
   test("a lost connection claims nothing and goes on from what is saved", async () => {
     const { t, mine } = await open();
     const page = await openPage(t, mine, { delay: late(50 * SECOND, 4) });

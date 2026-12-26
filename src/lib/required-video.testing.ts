@@ -65,12 +65,17 @@ export function fakePage(
     video.paused = false;
     tell();
   }
-  function tick(ms = TICK_MS) {
+  /** Time goes by, and the page hears nothing of it. */
+  function unheard(ms: number) {
     now += ms;
+    if (video.paused) return;
+    const from = video.atMs;
+    video.atMs = Math.min(from + ms * video.rate, fileMs);
+    if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
+  }
+  function tick(ms = TICK_MS) {
+    unheard(ms);
     if (!video.paused) {
-      const from = video.atMs;
-      video.atMs = Math.min(from + ms * video.rate, fileMs);
-      if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
       if (video.atMs === fileMs) video.paused = true;
       tell();
     }
@@ -88,6 +93,7 @@ export function fakePage(
     speed,
     moveTo,
     tick,
+    unheard,
     played: () => playedMs,
     shown: () => view(state, now),
     reports: () => calls.filter((call) => call.do === "report"),
