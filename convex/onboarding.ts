@@ -13,8 +13,8 @@ import { requireTask, requireTitle } from "./lib/onboardingCatalog";
 /**
  * Required onboarding: the list of tasks, and what a manager may do to it.
  * Nothing here takes or returns where a file is kept, its size or its
- * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, by
- * server code only.
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, for a
+ * video through onboardingCopies.ts.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource

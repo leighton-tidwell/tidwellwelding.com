@@ -119,18 +119,29 @@ const override = (
 
 const deny = (permission: Permission) => override(hr.id, permission, "deny");
 
-/** The backend's own code, by file. */
+/** The backend's own code, by file: every kind of file Convex deploys. */
 const sources = import.meta.glob<string>(
-  ["./**/*.{ts,tsx}", "!./**/*.test.ts", "!./_generated/**"],
+  [
+    "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+    "!./**/*.test.ts",
+    "!./_generated/**",
+  ],
   { query: "?raw", import: "default", eager: true },
 );
+
+/** What the parser has to read a file as. */
+function langOf(file: string) {
+  if (/\.[cm]?js$/.test(file)) return "js";
+  if (file.endsWith(".jsx")) return "jsx";
+  return file.endsWith(".tsx") ? "tsx" : "ts";
+}
 
 /** Each place in the code that puts `audience` or `replacedBy` in an object, or
  * sets it on one, by that name: the usual ways to write one. Not found, so for
  * the reviewer to see: a name worked out while running, another task's row
  * spread into a patch, an argument saved as it came, and an assignment through a
  * cast or a pattern. */
-function written(source: string, lang: "ts" | "tsx" = "ts"): string[] {
+function written(source: string, file = "code.ts"): string[] {
   type Node = Record<string, unknown> & { start: number; end: number };
   const isEither = (key: unknown) => {
     const { name, value, quasis } = key as Node;
@@ -153,7 +164,7 @@ function written(source: string, lang: "ts" | "tsx" = "ts"): string[] {
     }
     Object.values(node).forEach(walk);
   };
-  walk(parseAst(source, { lang }));
+  walk(parseAst(source, { lang: langOf(file) }));
   return found.map(({ start, end }) => source.slice(start, end));
 }
 
@@ -455,28 +466,32 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // The slice that publishes documents adds its mutation here, and no other.
-  test("no other code links two documents or makes a task yet", () => {
-    for (const name of [
-      /\bmarkReplaced\b/g,
-      /\bmakeTask\(/g,
-      /\binsert\(\s*"onboardingTasks"/g,
-    ]) {
+  // Finishing a copy is here for videos. For documents, only the slice that
+  // publishes them adds its mutation.
+  test("no other code links two documents or makes a task or version yet", () => {
+    const catalog = "./lib/onboardingCatalog.ts";
+    for (const [name, files] of [
+      [/\bmarkReplaced\b/g, [catalog]],
+      [/\bmakeTask\(/g, [catalog, "./onboardingCopies.ts"]],
+      [/\baddVersion\(/g, [catalog, "./onboardingCopies.ts"]],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
+      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
+    ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // Once: where it is made, or where the one row is saved.
-      expect(found, String(name)).toEqual(["./lib/onboardingCatalog.ts"]);
+      // One entry for each time: where it is made, where a finished copy calls
+      // it, or where a row is saved (a version by both makeTask and addVersion).
+      expect(found, String(name)).toEqual(files);
     }
 
     // Nor does any write who a document is for or what took its place without
-    // them. No file is left out, because a function in any of them can be
-    // public. An answer or a table that names one of the two looks the same as a
-    // row being written, so it is listed here. Reading `task.audience` isn't.
+    // them. Every kind of file Convex deploys is read, because a function in any
+    // of them can be public. An answer or a table that names one of the two looks
+    // the same as a row being written, so it is listed here. Reading
+    // `task.audience` isn't.
     const writes = Object.entries(sources).flatMap(([file, source]) =>
-      written(source, file.endsWith(".tsx") ? "tsx" : "ts").map(
-        (code) => `${file} ${code}`,
-      ),
+      written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
       // `makeTask` and `markReplaced`: the row, then the audit log.
@@ -487,6 +502,8 @@ describe("a document that took another's place", () => {
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      // A video from a copy is for everybody.
+      "./onboardingCopies.ts audience: undefined",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
     ]);
@@ -512,6 +529,17 @@ describe("a document that took another's place", () => {
       ["type Task = { audience: string } // { audience: who }"],
     ]) {
       expect(written(code as string), code).toEqual(found ? [found] : []);
+    }
+    // Each kind of file is read as what it is: only some can hold types or tags.
+    const write = "db.patch(id, { replacedBy: other })";
+    for (const [files, code] of [
+      [["a.ts", "a.mts", "a.cts", "a.tsx"], `const id: string = "x"; ${write}`],
+      [["a.jsx", "a.tsx"], `const tag = <p>x</p>; ${write}`],
+      [["a.js", "a.mjs", "a.cjs"], write],
+    ] as const) {
+      for (const file of files) {
+        expect(written(code, file), file).toEqual(["replacedBy: other"]);
+      }
     }
   });
 });
