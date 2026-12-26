@@ -3,6 +3,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -13,7 +14,13 @@ import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PERMISSIONS } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
-import { startSession, trackPunch } from "./unsaved-changes";
+import {
+  startSession,
+  trackPunch,
+  trackUpload,
+  useUnsavedChanges,
+} from "./unsaved-changes";
+import { useWork } from "./use-work";
 
 /** What the server answers, and what it was asked to change. */
 const server = vi.hoisted(() => ({
@@ -48,6 +55,12 @@ vi.mock("convex/react", () => ({
   },
   useConvexConnectionState: () => ({ inflightMutations: server.sending }),
 }));
+
+/** The dialog's own word that it closed, however that was done. */
+const closed = () => {
+  screen.getByRole<HTMLDialogElement>("alertdialog").removeAttribute("open");
+  return new Event("close");
+};
 
 const signedInAs = (token: string) =>
   window.sessionStorage.setItem("tsws_admin_session", token);
@@ -994,6 +1007,165 @@ describe("signing out", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  describe.each([
+    ["a form", (save: () => Promise<boolean>) => save()],
+    ["an upload", (save: () => Promise<boolean>) => trackUpload(save)],
+  ])("while %s is being saved", (_, send) => {
+    const saveUnderSignOut = () => {
+      render(<AdminConsole />);
+      const form = renderHook(() => useUnsavedChanges());
+      let end = (_: boolean) => {};
+      act(() => form.result.current.markEdited());
+      act(() => {
+        void form.result.current.sendEdits(() =>
+          send(
+            () =>
+              new Promise<boolean>((resolve) => {
+                end = resolve;
+              }),
+          ),
+        );
+      });
+      signOut();
+      expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/still/);
+      return (saved: boolean) => act(async () => end(saved));
+    };
+    const loggedOut = [{ name: "auth:logout", args: { token: "the-token" } }];
+
+    test("signs out by itself once it is saved", async () => {
+      const end = saveUnderSignOut();
+      expect(server.calls).toEqual([]);
+      await end(true);
+      expect(server.calls).toEqual(loggedOut);
+      expect(window.sessionStorage.length).toBe(0);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Shop admin" })).toHaveFocus();
+    });
+
+    test("stays signed in and says so when it is not saved", async () => {
+      const end = saveUnderSignOut();
+      await end(false);
+      expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+        "Your changes were not saved. Sign out anyway?",
+      );
+      expect(server.calls).toEqual([]);
+      expect(window.sessionStorage.length).toBe(1);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+      expect(server.calls).toEqual(loggedOut);
+    });
+  });
+
+  describe("while one press saves a form and then does a second step", () => {
+    const press = () => {
+      const form = renderHook(() => useUnsavedChanges());
+      const button = renderHook(() => useWork());
+      const ends: ((err?: Error) => void)[] = [];
+      const step = vi.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            ends.push((err) => (err ? reject(err) : resolve()));
+          }),
+      );
+      act(() => form.result.current.markEdited());
+      act(
+        () =>
+          void button.result.current.run(async () => {
+            await form.result.current.sendEdits(step);
+            await step();
+          }, "Not done."),
+      );
+      return {
+        step,
+        end: (at: number, err?: Error) => act(async () => ends[at]?.(err)),
+      };
+    };
+    const question = () => screen.queryByRole("alertdialog");
+    const loggedOut = [{ name: "auth:logout", args: { token: "the-token" } }];
+
+    test("signs out after the last step, not between them", async () => {
+      render(<AdminConsole />);
+      const { end } = press();
+      signOut();
+      await end(0);
+      expect(question()).toHaveAccessibleName(/still being sent/);
+      expect(server.calls).toEqual([]);
+      await end(1);
+      expect(server.calls).toEqual(loggedOut);
+      expect(window.sessionStorage.length).toBe(0);
+    });
+
+    test("waits for the second step when that already runs", async () => {
+      render(<AdminConsole />);
+      const { end } = press();
+      await end(0);
+      signOut();
+      expect(question()).toHaveAccessibleName(/still being sent/);
+      await end(1);
+      expect(server.calls).toEqual(loggedOut);
+    });
+
+    test("stays signed in when the second step fails", async () => {
+      render(<AdminConsole />);
+      const { end } = press();
+      signOut();
+      await end(0);
+      await end(1, new Error("offline"));
+      expect(question()).toHaveAccessibleName(
+        "Your changes are saved, but the next step didn't finish. Sign out anyway?",
+      );
+      expect(
+        screen.getByRole("button", { name: "Stay signed in" }),
+      ).toHaveFocus();
+      expect(server.calls).toEqual([]);
+      expect(window.sessionStorage.length).toBe(1);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+      expect(server.calls).toEqual(loggedOut);
+    });
+
+    test("never sends the second step when the first one fails", async () => {
+      render(<AdminConsole />);
+      const { step, end } = press();
+      signOut();
+      await end(0, new Error("offline"));
+      expect(question()).toHaveAccessibleName(
+        "Your changes were not saved. Sign out anyway?",
+      );
+      expect(step).toHaveBeenCalledTimes(1);
+      expect(server.calls).toEqual([]);
+    });
+
+    const stay = () =>
+      fireEvent.click(screen.getByRole("button", { name: /^Stay/ }));
+    const pressEscape = () =>
+      fireEvent(
+        screen.getByRole("alertdialog"),
+        new Event("cancel", { cancelable: true }),
+      );
+    test.each([
+      ["Staying", "first", stay],
+      ["Escape", "first", pressEscape],
+      ["Staying", "second", stay],
+      ["Escape", "second", pressEscape],
+    ])("%s during the %s step cancels that Sign out", async (_, at, no) => {
+      render(<AdminConsole />);
+      const { end } = press();
+      signOut();
+      if (at === "first") no();
+      await end(0);
+      if (at === "second") no();
+      await end(1);
+      expect(question()).toBeNull();
+      expect(server.calls).toEqual([]);
+
+      // The next one is a new wait.
+      const again = press();
+      signOut();
+      await again.end(0);
+      await again.end(1);
+      expect(server.calls).toEqual(loggedOut);
+    });
+  });
+
   describe("with a clock out on its way", () => {
     let locationFails = () => {};
     beforeEach(() => {
@@ -1238,16 +1410,19 @@ describe("signing out", () => {
       punch.fail(new Error("offline"));
       await settled();
       expect(question()).toHaveAccessibleName(
-        "Your time clock change was not saved. Open Time and try again.",
+        "Your time clock change was not saved. Sign out anyway?",
       );
-      expect(screen.queryByRole("button", { name: /Sign out anyway/ })).toBe(
-        null,
-      );
-      press("OK");
+      // The new words are a new dialog, so a screen reader reads them.
+      expect(
+        screen.getByRole("button", { name: "Stay signed in" }),
+      ).toHaveFocus();
       expect(called()).not.toContain("auth:logout");
+      press("Sign out anyway");
+      expect(question()).toBeNull();
+      expect(logouts()).toEqual(["the-token"]);
     });
 
-    test("a punch that fails with Sign out asked about on Time says to try again", async () => {
+    test("a punch that fails with Sign out asked about on Time says so once", async () => {
       render(<AdminConsole />);
       const punch = holdChanges();
       press("Time");
@@ -1256,9 +1431,168 @@ describe("signing out", () => {
       punch.fail(new Error("offline"));
       await settled();
       expect(question()).toHaveAccessibleName(
-        "Your time clock change was not saved. Try again.",
+        "Your time clock change was not saved. Sign out anyway?",
       );
-      press("OK");
+      press("Stay signed in");
+      // No notice on top: the card says it.
+      expect(question()).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent(/offline|again/i);
+      expect(called()).not.toContain("auth:logout");
+    });
+
+    /** The tokens that were signed out on the server. */
+    const logouts = () =>
+      server.calls
+        .filter((call) => call.name === "auth:logout")
+        .map((call) => (call.args as { token: string }).token);
+    /** Presses Clock out and then Sign out, while the punch is held back. */
+    const signOutDuringPunch = () => {
+      const punch = holdChanges();
+      press("Time");
+      press("Clock out");
+      signOut();
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      return punch;
+    };
+
+    test("Sign out finishes by itself once the time and the location are saved", async () => {
+      render(<AdminConsole />);
+      const punch = signOutDuringPunch();
+      // No answer yet, so nothing happens.
+      await settled();
+      expect(question()).toHaveAccessibleName(/still being saved/);
+
+      punch.ok();
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        /^Your time is saved. Your location is still being added/,
+      );
+      expect(
+        screen.getByRole("button", { name: "Stay signed in" }),
+      ).toHaveFocus();
+      expect(logouts()).toEqual([]);
+
+      locationFails();
+      await settled();
+      expect(called()).toEqual([
+        "timeClock:clockOut",
+        "timeClock:addPunchLocation",
+        "auth:logout",
+      ]);
+      expect(logouts()).toEqual(["the-token"]);
+      expect(window.sessionStorage.length).toBe(0);
+      expect(question()).toBeNull();
+    });
+
+    test("a location that gets no answer or is not stored keeps Sign out asking", async () => {
+      render(<AdminConsole />);
+      const punch = signOutDuringPunch();
+      punch.ok();
+      await settled();
+      const location = holdChanges();
+      locationFails();
+      await settled();
+      expect(question()).toHaveAccessibleName(/^Your time is saved. Your/);
+
+      location.fail(new Error("offline"));
+      await settled();
+      expect(question()).toHaveAccessibleName(
+        "Your time is saved, but your location was not added. Sign out anyway?",
+      );
+      expect(logouts()).toEqual([]);
+      server.wait = null;
+      press("Sign out anyway");
+      expect(logouts()).toEqual(["the-token"]);
+    });
+
+    test.each([
+      ["Stay signed in", () => press("Stay signed in")],
+      [
+        "Escape",
+        // The browser sends this first, and says a moment later that it closed.
+        () =>
+          fireEvent(
+            screen.getByRole("alertdialog"),
+            new Event("cancel", { cancelable: true }),
+          ),
+      ],
+      [
+        "closing it",
+        () => fireEvent(screen.getByRole("alertdialog"), closed()),
+      ],
+    ])("%s cancels that Sign out, and only that one", async (_, stay) => {
+      render(<AdminConsole />);
+      const punch = signOutDuringPunch();
+      stay();
+      punch.ok();
+      await settled();
+      locationFails();
+      await settled();
+      expect(question()).toBeNull();
+      expect(logouts()).toEqual([]);
+
+      signOutDuringPunch().ok();
+      await settled();
+      locationFails();
+      await settled();
+      expect(logouts()).toEqual(["the-token"]);
+    });
+
+    test("Sign out anyway as the save ends signs out once", async () => {
+      render(<AdminConsole />);
+      const first = signOutDuringPunch();
+      first.ok();
+      press("Sign out anyway");
+      await settled();
+      expect(logouts()).toEqual(["the-token"]);
+
+      server.wait = null;
+      await nextSignsIn();
+      signOutDuringPunch().ok();
+      await settled();
+      const anyway = screen.getByRole("button", { name: "Sign out anyway" });
+      locationFails();
+      await settled();
+      fireEvent.click(anyway);
+      expect(logouts()).toEqual(["the-token", "next-token"]);
+    });
+
+    test("the last one's Sign out does not reach the next one", async () => {
+      const { rerender } = render(<AdminConsole />);
+      const form = renderHook(() => useUnsavedChanges());
+      act(() => form.result.current.markEdited());
+      let failForm = (_: Error) => {};
+      const formSave = form.result.current
+        .sendEdits(
+          () =>
+            new Promise((_, reject) => {
+              failForm = reject;
+            }),
+        )
+        .catch(() => {});
+      const first = signOutDuringPunch();
+      const { me } = server;
+      server.me = null;
+      rerender(<AdminConsole />);
+      await screen.findByRole("heading", { name: "Shop admin" });
+      form.unmount();
+      server.me = me;
+      server.wait = null;
+      await nextSignsIn();
+
+      const second = signOutDuringPunch();
+      first.ok();
+      failForm(new Error("offline"));
+      await formSave;
+      await settled();
+      expect(question()).toHaveAccessibleName(/still being saved/);
+      expect(logouts()).toEqual([]);
+
+      second.ok();
+      await settled();
+      locationFails();
+      await settled();
+      expect(logouts()).toEqual(["next-token"]);
     });
 
     test("a session that ends by itself drops the question it left open", async () => {
