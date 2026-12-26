@@ -39,8 +39,7 @@ const MovedContext = createContext(false);
  * same sidebar slides in as a drawer from a menu button in the top bar, so
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
- * suite. Settings and Sign out are the exceptions: the phone has them in the
- * account menu, and the styles show one of each at any width.
+ * suite. Settings and Sign out are in the account menu, at any width.
  */
 export function AdminShell({
   workspace,
@@ -85,6 +84,10 @@ export function AdminShell({
   const accountButton = useRef<HTMLButtonElement>(null);
   const nav = useRef<HTMLElement>(null);
 
+  // The account menu has Settings. It is still a section: some people have no
+  // other, and their console opens on it.
+  const listed = sections.filter(({ id }) => id !== "settings");
+
   useDoubleClickGuard();
 
   // Back can change the screen under the account menu. Closed in that same
@@ -111,18 +114,15 @@ export function AdminShell({
   };
 
   // While the drawer or the account menu is open, Escape closes it. The page
-  // behind is inert (below), so Tab stays inside. The menu takes the focus by
-  // itself; in the drawer it starts on the current section.
+  // behind is inert (below), so Tab skips it; on a computer it can still reach
+  // a section, which closes the menu. The menu takes the focus by itself; in
+  // the drawer it starts on the current section.
   useEffect(() => {
     if (!panel) return;
     if (panel === "sections") {
-      // The styles hide this group in the drawer, so it can't take the focus.
-      const shown = ".adm-nav__group:not(.adm-nav__group--admin)";
       const target =
-        nav.current?.querySelector<HTMLElement>(
-          `${shown} [aria-current="page"]`,
-        ) ??
-        nav.current?.querySelector<HTMLElement>(`${shown} a`) ??
+        nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
+        nav.current?.querySelector<HTMLElement>("a") ??
         menuButton.current;
       target?.focus();
     }
@@ -131,14 +131,25 @@ export function AdminShell({
       if (event.key !== "Escape" || isAsking()) return;
       closePanel();
     };
-    document.addEventListener("keydown", onKey);
-    // The account menu is only on a phone, and the page must not stay inert.
     const wide = window.matchMedia("(min-width: 900px)");
-    const onWide = () => setPanel((open) => (open === "account" ? null : open));
-    wide.addEventListener("change", onWide);
+    // The scrim is behind the sidebar, so it misses a click on an empty part.
+    // A section's link closes the menu by itself.
+    const onClick = ({ target }: MouseEvent) => {
+      if (panel !== "account" || !wide.matches) return;
+      if (!(target instanceof Element) || !target.closest(".adm-side")) return;
+      if (!target.closest(".adm-account-area, a")) closePanel();
+    };
+    // Either way, or the account menu would jump to its place in the other
+    // layout.
+    const onResize = () =>
+      setPanel((open) => (open === "account" ? null : open));
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("click", onClick);
+    wide.addEventListener("change", onResize);
     return () => {
       document.removeEventListener("keydown", onKey);
-      wide.removeEventListener("change", onWide);
+      document.removeEventListener("click", onClick);
+      wide.removeEventListener("change", onResize);
     };
   }, [panel, closePanel]);
 
@@ -165,12 +176,17 @@ export function AdminShell({
             <span className="adm-ws__sub">Shop admin</span>
           </span>
         </div>
-        <nav className="adm-nav" id="adm-nav" aria-label="Sections" ref={nav}>
-          {groupSections(sections).map((group) => (
-            <div
-              className={`adm-nav__group adm-nav__group--${group.id}`}
-              key={group.id}
-            >
+        <nav
+          className="adm-nav"
+          id="adm-nav"
+          aria-label="Sections"
+          ref={nav}
+          // A section reached with Tab, from either end. The account menu can
+          // cover it.
+          onFocus={() => setPanel((open) => (open === "account" ? null : open))}
+        >
+          {groupSections(listed).map((group) => (
+            <div className="adm-nav__group" key={group.id}>
               {group.label && (
                 <p className="adm-nav__heading" aria-hidden="true">
                   {group.label}
@@ -188,6 +204,14 @@ export function AdminShell({
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
                         onOpen={() => {
+                          // After a question about unsaved changes the focus
+                          // comes back to this link, or to the menu's button
+                          // if the click did not focus the link, as in Safari.
+                          if (panel === "account") {
+                            if (nav.current?.contains(document.activeElement))
+                              setPanel(null);
+                            else closePanel();
+                          }
                           onNavigate(home);
                           if (menuOpen) closePanel();
                         }}
@@ -206,15 +230,6 @@ export function AdminShell({
             </div>
           ))}
         </nav>
-        <button
-          type="button"
-          className="adm-signout"
-          onClick={onSignOut}
-          aria-label="Sign out"
-        >
-          <Icon name="log-out" size={18} strokeWidth={1.75} />
-          <span>Sign out</span>
-        </button>
         <AccountMenu
           person={person}
           settings={
@@ -235,7 +250,7 @@ export function AdminShell({
       {panel ? (
         <button
           type="button"
-          className="adm-scrim"
+          className={menuOpen ? "adm-scrim" : "adm-scrim adm-scrim--account"}
           aria-label="Close menu"
           tabIndex={-1}
           onClick={closePanel}

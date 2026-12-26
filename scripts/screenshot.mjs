@@ -78,13 +78,9 @@ try {
   if (process.env.ADMIN) {
     // Login is rate limited per email, so a batch of shots replays one session
     // token instead of signing in for every picture.
-    // The shell's sign-out button, or on a phone the account button, shows for
-    // every role; a landing heading would not, since each role opens on its own
-    // section.
-    const shell = () =>
-      page
-        .getByRole("button", { name: phone ? "Account" : "Sign out" })
-        .first();
+    // The shell's account button shows for every role; a landing heading would
+    // not, since each role opens on its own section.
+    const shell = () => page.getByRole("button", { name: /^Account/ });
     const signedIn = () =>
       shell()
         .waitFor({ timeout: 15_000 })
@@ -125,8 +121,7 @@ try {
   }
   await page.goto(`${base}${route}`, { waitUntil: "networkidle" });
   for (const step of clicks) {
-    // On a phone the sidebar has a hidden copy of what is in the account menu.
-    await target(page, step).filter({ visible: true }).first().click();
+    await target(page, step).first().click();
     // Convex data arrives over a websocket, which networkidle can't see; the
     // admin screens say "Loading…" until it lands.
     await page.getByText("Loading…").first().waitFor({ state: "hidden" });
