@@ -22,6 +22,9 @@ test.each([
   "6304000000000000000",
   "4111 1111 1111 1111 123",
   "2026 4111 1111 1111 1111",
+  "2026-12-24 4111 1111 1111 1111",
+  "4111-1111-1111-1111 12-24-26",
+  "2026-12-24 123-45-6789",
 ])("refuses %s, alone and inside a sentence", (number) => {
   for (const text of [number, `Theirs is ${number}, on file`, `(${number})`]) {
     expect(hasPrivateNumber(text), text).toBe(true);
@@ -52,6 +55,8 @@ test.each([
   "2026-12-24 2026-12-22",
   "2023 2024 2025 2026",
   "555-010-1234 555-010-1235",
+  "Shift 2 2026-12-06 2026-02-26",
+  "PO 716757046 2026-10-17",
   "12345-6789 12345-6789",
 ])("lets through %s", (text) => {
   expect(hasPrivateNumber(text)).toBe(false);

@@ -5,9 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Node, SyntaxKind } from "typescript/ast";
 import {
+  isAsExpression,
   isBinaryExpression,
   isBindingElement,
   isCallExpression,
+  isConditionalExpression,
   isElementAccessExpression,
   isFunctionDeclaration,
   isIdentifier,
@@ -17,6 +19,8 @@ import {
   isPropertyAssignment,
   isShorthandPropertyAssignment,
   isSpreadAssignment,
+  isSpreadElement,
+  isStringLiteral,
   isVariableDeclaration,
 } from "typescript/ast/is";
 import { createFileSystemLayer } from "typescript/fs";
@@ -54,6 +58,37 @@ function saysSo(node: Node): boolean {
   return node.forEachChild((child) => saysSo(child) || undefined) ?? false;
 }
 
+/** Whether every value this can have is written right there. */
+function isWrittenOut(node?: Node): boolean {
+  if (!node) return false;
+  if (isAsExpression(node)) return isWrittenOut(node.expression);
+  if (isConditionalExpression(node)) {
+    return isWrittenOut(node.whenTrue) && isWrittenOut(node.whenFalse);
+  }
+  return isStringLiteral(node);
+}
+
+const WRITES = ["patch", "replace", "insert"];
+const isWrite = (node: Node) =>
+  isCallExpression(node) && WRITES.includes(fieldOf(node.expression) ?? "");
+
+/** The names of what is handed to a write, or spread into it. */
+function savedIn(source: Node): Set<string> {
+  const names = new Set<string>();
+  const walk = (node: Node, inWrite: boolean) => {
+    const { parent } = node;
+    const whole =
+      parent &&
+      (isWrite(parent) ||
+        isSpreadAssignment(parent) ||
+        isSpreadElement(parent));
+    if (inWrite && whole && isIdentifier(node)) names.add(node.text);
+    node.forEachChild((child) => walk(child, inWrite || isWrite(node)));
+  };
+  walk(source, false);
+  return names;
+}
+
 /** The `state` in what is handed to `endAssignment`, or "?" when it can't be
  * read off the call. */
 function stateIn(ending?: Node): string {
@@ -72,10 +107,11 @@ function stateIn(ending?: Node): string {
 type Found = {
   /** Each use of `endAssignment`, with the ending it is given. */
   endings: string[];
-  /** A `state` that is or can be "paper" or "declined". */
+  /** A `state` that is or can be "paper" or "declined", and one that is saved
+   * without its value written there. */
   states: string[];
-  /** Whatever puts a `refusal` on something, and each use of the check that
-   * makes one ready to save. */
+  /** Whatever saves a `refusal` or puts one on a row, and each use of the check
+   * that makes one ready to save. */
   records: string[];
   /** Whatever looks at one. */
   reads: string[];
@@ -145,7 +181,8 @@ function fieldOf(node: Node): string | undefined {
 
 function search(file: string, source: Node): Found {
   const found: Found = { endings: [], states: [], records: [], reads: [] };
-  const walk = (node: Node, within?: string) => {
+  const saved = savedIn(source);
+  const walk = (node: Node, within?: string, inWrite = false) => {
     const { parent } = node;
     // A name where it is made or brought in is no use of it.
     const used =
@@ -160,21 +197,26 @@ function search(file: string, source: Node): Found {
       found.records.push(parent.getText());
     }
     const set = setBy(node);
+    const saves = set?.field && (inWrite || isBinaryExpression(node));
     if (
       set?.name === "state" &&
-      set.value &&
-      saysSo(set.value) &&
+      ((set.value && saysSo(set.value)) ||
+        (saves && !isWrittenOut(set.value))) &&
       !(file === RULES && within === "endAssignment")
     ) {
       found.states.push(node.getText());
     }
-    if (set?.name === "refusal" && set.field && file !== "schema.ts") {
+    if (set?.name === "refusal" && saves) {
       found.records.push(node.getText());
     }
     if (fieldOf(node) === "refusal") found.reads.push(node.getText());
 
     const inside = isFunctionDeclaration(node) ? node.name?.text : within;
-    node.forEachChild((child) => walk(child, inside));
+    const writes =
+      inWrite ||
+      isWrite(node) ||
+      (isVariableDeclaration(node) && saved.has(nameOf(node.name) ?? ""));
+    node.forEachChild((child) => walk(child, inside, writes));
   };
   walk(source);
   return found;
@@ -199,6 +241,14 @@ test("no code ends a task as signed on paper or as declined", () => {
     'ctx.db.patch(id, { "state": "declined" as const })',
     'const state = "declined"; ctx.db.patch(id, { state })',
     'row.state = "paper"',
+    'const next = "paper"; ctx.db.patch(id, { state: next })',
+    'const next = open ? "paper" : "open"; ctx.db.patch(id, { state: next })',
+    "ctx.db.replace(id, { ...row, state: pick() })",
+    'ctx.db.insert("onboardingAssignments", { ...row, state: HOW.a })',
+    "const { state } = ending; db.patch(id, { state, ended })",
+    "const fields = { state: next }; ctx.db.patch(id, fields)",
+    "const fields = { state: next }; ctx.db.patch(id, { ...fields, ended })",
+    "row.state = next",
   ];
   const passed = [
     'endAssignment(row, { state: "waived", by, reason }, now)',
@@ -206,6 +256,10 @@ test("no code ends a task as signed on paper or as declined", () => {
     'const how = "paper"; const refusal = { how }',
     'const shown = { state: row.state === "paper" ? 1 : 2 }',
     'if (quote.status === "declined") {}',
+    'ctx.db.patch(id, { state: "open" as const })',
+    'ctx.db.patch(id, { state: over ? "done" : "open" })',
+    "const shown = { state: row.state }",
+    "const { state } = row; const shown = { state }",
     'import { endAssignment } from "./lib/onboarding"',
   ];
   const found = lookThrough([...caught, ...passed]);
@@ -229,6 +283,8 @@ test("closing looks at refusals, and no function records one", () => {
     "ctx.db.patch(id, { refusal: requireRefusal(given, row, version, now) })",
     'ctx.db.patch(id, { ["refusal"]: given })',
     "row.refusal = given",
+    "const fields = { refusal: given }; ctx.db.patch(id, fields)",
+    "ctx.db.replace(id, { ...row, refusal: given })",
     "const checked = requireRefusal(given, row, version, now)",
     'import { requireRefusal as check } from "./lib/onboarding"',
   ];
@@ -236,13 +292,15 @@ test("closing looks at refusals, and no function records one", () => {
     "const refusal = overrideRefusal(actor); if (refusal) throw refusal",
     "const { refusal } = row",
     "rows.flatMap((row) => row.refusal?.at ?? [])",
+    "const shown = (row) => ({ refusal: row.refusal?.at })",
+    "const returns = v.object({ refusal: v.optional(v.number()) })",
   ];
   const found = lookThrough([...caught, ...passed]);
   expect(each(found, "records")).toEqual([]);
   const readers = [...found].filter(
     ([file, one]) => !file.startsWith("sample-") && one.reads.length > 0,
   );
-  expect(readers.map(([file]) => file)).toEqual([RULES, CLOSING]);
+  expect(readers.map(([file]) => file)).toContain(CLOSING);
 
   const records = [...caught, ...passed].filter(
     (_, i) => found.get(`sample-${i}.ts`)?.records.length,

@@ -13,13 +13,16 @@ const SOCIAL = /(?<!\d)\d{3}[ -]\d{2}[ -]\d{4}(?!\d)/;
 /** 2-7 digits. */
 const TAX = /(?<!\d)\d{2}-\d{7}(?!\d)/;
 
-const DATE = String.raw`\d{4}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-\d{4}|(?:19|20)\d{2}`;
+const YEAR = String.raw`(?:19|20)\d{2}`;
+const DATE = String.raw`${YEAR}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-(?:${YEAR}|\d{2})`;
 const PHONE = String.raw`(?:1[ -]?)?\d{3}[ -]?\d{3}[ -]?\d{4}`;
 const ZIP = String.raw`\d{5}-\d{4}`;
-const ONE_EVERYDAY = new RegExp(`^(?:${DATE}|${PHONE}|${ZIP})$`);
+const ONE_EVERYDAY = new RegExp(`^(?:${DATE}|${YEAR}|${PHONE}|${ZIP})$`);
+/** A date that stands by itself, also next to other numbers. */
+const LONE_DATE = new RegExp(String.raw`(?<![\d-])(?:${DATE})(?![\d-])`, "g");
 
 /** Whether a run is nothing but dates, years, phone numbers and
- * ZIP codes. Two or more after each other can have a card's length. Not one
+ * ZIP+4 codes. Two or more after each other can have a card's length. Not one
  * regular expression for the whole run: it can be split in very many ways. */
 function isEveryday(run: string): boolean {
   const parts = run.split(/([ -])/);
@@ -62,7 +65,7 @@ function hasCard(run: string): boolean {
   const groups = run.split(/[ -]/);
   return groups.some((_, from) => {
     let digits = "";
-    for (const group of groups.slice(from)) {
+    for (const group of groups.slice(from, from + 19)) {
       digits += group;
       if (digits.length > 19) return false;
       if (digits.length >= 13 && passesCardCheck(digits)) return true;
@@ -74,7 +77,8 @@ function hasCard(run: string): boolean {
 export function hasPrivateNumber(text: string): boolean {
   const line = plain(text);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
-  return (line.match(/\d(?:[ -]?\d)*/g) ?? []).some(hasCard);
+  const rest = line.replace(LONE_DATE, "x");
+  return (rest.match(/\d(?:[ -]?\d)*/g) ?? []).some(hasCard);
 }
 
 /** For text that is about to be saved. */
