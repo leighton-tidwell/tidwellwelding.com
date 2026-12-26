@@ -255,8 +255,14 @@ export async function drawTaxNumber(
   }
 }
 
-/** The finished file. The same answers give the same bytes. */
+/**
+ * The finished file. The same answers give the same bytes. A saved form can't
+ * take a number any more: fill in a new one for a copy that has it.
+ */
 export async function saveW9(pdf: PDFDocument): Promise<Uint8Array> {
+  // pdf-lib keeps a page as it was at its first save: a number drawn after
+  // that would be missing without an error.
+  withoutNumber.delete(pdf);
   const bytes = await pdf.save();
   if (bytes.length > MAX_W9_BYTES) {
     throw new W9Error("The finished form is too large.");

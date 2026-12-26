@@ -422,6 +422,14 @@ describe("the tax number", () => {
       "Part I: this form can't take a number",
     );
   });
+
+  it("is refused on a form that was saved, where it would not show", async () => {
+    const pdf = await fillW9(blank, person);
+    await saveW9(pdf);
+    await expect(drawTaxNumber(pdf, SSN)).rejects.toThrow(
+      "Part I: this form can't take a number",
+    );
+  });
 });
 
 describe("the form", () => {
