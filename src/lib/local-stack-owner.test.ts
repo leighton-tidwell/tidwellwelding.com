@@ -359,6 +359,10 @@ describe("make claim", () => {
     "claim STACK=tsws-7",
     "claim STACK=95",
     "claim STACK=tsws-*",
+    "claim STACK=tsws-9",
+    "claim STACK=tsws-950",
+    "claim STACK='tsws-$(SLOT)'",
+    "claim STACK='$(COMPOSE_PROJECT_NAME)'",
   ])(
     "make %s is refused: only the full name of this folder's setup counts",
     (args) => {
@@ -376,6 +380,26 @@ describe("make claim", () => {
       expect(run.error).toContain("No name was given");
     },
   );
+
+  test("it says whether there is saved data, and that nobody knows whose", () => {
+    const saved = (setup: Setup) =>
+      make(setup, "claim STACK=tsws-95").output.match(/Saved data: (.+)/)?.[1];
+    expect(saved({})).toBe("none");
+    expect(saved({ record: other, volumes: [DATA] })).toBe(DATA.name);
+    expect(saved({ volumes: [DATA] })).toBe(
+      `${DATA.name} (nobody knows whose: it could be another folder's)`,
+    );
+  });
+
+  test("it says who the owner was before it changes the record", () => {
+    // A folder in the record's place: writing the record fails.
+    const run = shell(
+      { containers: [theirs()] },
+      `mkdir -p "${record}/x"; make claim STACK=tsws-95 SLOT=95; rm -r "${record}"; false`,
+    );
+    expect(run.error).toContain("can't be written");
+    expect(run.output).toContain(`containers from: "${other}"`);
+  });
 
   test("it stops when Docker does not answer", () => {
     const run = make({ record: other, silent: true }, "claim STACK=tsws-95");

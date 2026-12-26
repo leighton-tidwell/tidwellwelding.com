@@ -57,8 +57,9 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	$(MAKE) up seed
 
 claim: ## Take over a local setup whose data is really yours: make claim STACK=tsws-47
-	@# The name must be typed after `make`: one left over in the shell doesn't count.
-	@$(if $(filter command,$(origin STACK)),,env -u STACK) node scripts/check-stack-owner.mjs --claim
+	@# Only a name typed in full after `make` counts: not one left over in the
+	@# shell, and not one that make would fill in, like tsws-$$(SLOT).
+	@STACK='$(if $(filter command,$(origin STACK)),$(value STACK))' node scripts/check-stack-owner.mjs --claim
 
 seed: ## Load the owner account and demo data covering every admin state
 	node scripts/check-stack-owner.mjs --port && node local/seed.mjs

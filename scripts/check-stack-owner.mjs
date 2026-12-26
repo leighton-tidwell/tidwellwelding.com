@@ -174,14 +174,20 @@ if (process.argv.includes("--claim")) {
   }
   const containers = setupContainers();
   const folders = [...new Set(containers.map((c) => `"${c.folder}"`))];
-  writeRecord(notes(containers, dataVolumes()), renameSync);
+  const volumes = dataVolumes();
+  const names = volumes.map((line) => line.split(" ")[1]).join(", ");
+  const unknown = before === "nobody" && containers.length === 0;
+  // Before the change: afterwards nothing else knows who the owner was.
   console.log(`Local setup "${project}"
   Owner on record before: ${before}
   Folders Docker has containers from: ${folders.join(", ") || "none"}
-  Owner on record now: "${readRecord()?.folder}"
+  Saved data: ${names || "none"}${names && unknown ? " (nobody knows whose: it could be another folder's)" : ""}`);
+  writeRecord(notes(containers, volumes), renameSync);
+  console.log(`  Owner on record now: "${readRecord()?.folder}"
 Only the record was changed. From now on make works on this setup here, and
-make reset wipes its data, also data without containers. In any other folder
-make refuses it. Not yours? Run the same claim in the folder named above.`);
+make reset wipes its data. In any other folder make refuses it, but a make dev
+that is already running there goes on: stop that one first.
+Not yours? Run the same claim in the folder named above.`);
   process.exit();
 }
 
