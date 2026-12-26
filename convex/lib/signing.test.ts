@@ -358,6 +358,16 @@ describe("saveConsent", () => {
       saveConsent(ctx, "test-1", WORDING, "0".repeat(64)),
     );
     expect(await rows(t)).toEqual([first]);
+
+    // Exactly as given: spaces at the edges, how an accent is stored, and a
+    // version that differs only by a space.
+    const wording = ` ${WORDING.normalize("NFD")}\n`;
+    await t.run((ctx) => saveConsent(ctx, "test-1 ", wording));
+    // Also from `shasum -a 256`.
+    const sha256 =
+      "c106c444abed2fe1cd5b5a5599cdcd2792bddf4c83905b2f7986bda2156d2df5";
+    const other = { ...first, version: "test-1 ", wording, sha256 };
+    expect(await rows(t)).toEqual([first, other]);
   });
 
   test("the same version and wording again gives the first row and adds none", async () => {

@@ -630,7 +630,7 @@ test("a person, email or session sent by the browser is refused", async () => {
   expect(await checks()).toEqual([]);
 });
 
-test.each<[string, (s: Start) => unknown]>([
+const notSignedIn: [string, (s: Start) => unknown][] = [
   ["signed out", (s) => s.t.mutation(api.auth.logout, { token: s.token })],
   ["session ran out", (s) => vi.setSystemTime(s.session.expiresAt)],
   [
@@ -642,26 +642,60 @@ test.each<[string, (s: Start) => unknown]>([
     ({ t, id: userId }) =>
       t.mutation(internal.auth.issuePasswordReset, { userId }),
   ],
-])("%s: refused, and nothing is saved or counted", async (_, before) => {
-  const s = await start();
-  const user = await s.t.run((ctx) => ctx.db.get(s.id));
-  if (!user) throw new Error("no account");
-  await before(s);
-  for (const password of [PASSWORD, WRONG]) {
-    await expect(s.confirm(password)).rejects.toThrow("Not signed in.");
-    const forDocument = s.confirmDocument(password);
-    await expect(forDocument).rejects.toThrow("Not signed in.");
-  }
-  expect(await s.checks()).toEqual([]);
-  // Let back in, they have all their tries.
-  const tokenHash = await sha256Hex("back in");
-  await s.t.run(async (ctx) => {
-    await ctx.db.replace(s.id, user);
-    const [createdAt, expiresAt] = [Date.now(), Date.now() + MINUTE];
-    const row = { tokenHash, userId: s.id, createdAt, expiresAt };
-    await ctx.db.insert("adminSessions", row);
+];
+
+test.each(notSignedIn)(
+  "%s: refused, and nothing is saved or counted",
+  async (_, before) => {
+    const s = await start();
+    const user = await s.t.run((ctx) => ctx.db.get(s.id));
+    if (!user) throw new Error("no account");
+    await before(s);
+    for (const password of [PASSWORD, WRONG]) {
+      await expect(s.confirm(password)).rejects.toThrow("Not signed in.");
+      const forDocument = s.confirmDocument(password);
+      await expect(forDocument).rejects.toThrow("Not signed in.");
+    }
+    expect(await s.checks()).toEqual([]);
+    // Let back in, they have all their tries.
+    const tokenHash = await sha256Hex("back in");
+    await s.t.run(async (ctx) => {
+      await ctx.db.replace(s.id, user);
+      const [createdAt, expiresAt] = [Date.now(), Date.now() + MINUTE];
+      const row = { tokenHash, userId: s.id, createdAt, expiresAt };
+      await ctx.db.insert("adminSessions", row);
+    });
+    await useUpBoth(s, "back in");
+  },
+);
+
+// "Locked" is the mock at the top: main has no real lock yet. The person does
+// have a real open task to sign.
+test("the consent wording, also while locked and with signing off: three fields, no more", async () => {
+  const { t, token } = await start();
+  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
+  expect(await t.query(api.signing.currentConsent, { token })).toEqual({
+    version: "1",
+    wording: expect.stringMatching(/^I agree to receive .* the company\.$/),
+    sha256: "e762af3a17164efe8ae7e0a872a5e837e09ec6fbc106c230f1938ed8936cf969",
   });
-  await useUpBoth(s, "back in");
+});
+
+test.each(notSignedIn)("%s: no consent wording", async (_, before) => {
+  const s = await start();
+  await before(s);
+  const asked = s.t.query(api.signing.currentConsent, { token: s.token });
+  await expect(asked).rejects.toThrow("Not signed in.");
+});
+
+test("the consent wording takes nothing but the session", async () => {
+  const { t, id, token } = await start();
+  const extras = { version: "1", checked: true, sha256: "a", userId: id };
+  for (const [name, value] of Object.entries(extras)) {
+    const args = { token, [name]: value };
+    const asked = t.query(api.signing.currentConsent, args);
+    await expect(asked, name).rejects.toThrow(ARGS_REFUSED);
+  }
 });
 
 test("no code changes or removes a check", () => {
