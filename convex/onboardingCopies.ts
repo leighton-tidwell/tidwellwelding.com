@@ -152,9 +152,7 @@ export const finish = mutation({
     // This copy can be of an older file than the version made since. A video
     // replaced in Resources with no newer version is fine: it can be updated.
     if (current.createdAt >= copy.askedAt) {
-      throw new ConvexError(
-        "Somebody else has just updated this video. Start again.",
-      );
+      throw new ConvexError("This video was just updated. Start again.");
     }
     const versionId = await addVersion(ctx, access, taskId, {
       title: task.title,

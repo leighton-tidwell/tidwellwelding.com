@@ -278,7 +278,7 @@ describe("finishing a copy", () => {
     ]);
   });
 
-  const NEWER = "Somebody else has just updated this video. Start again.";
+  const NEWER = "This video was just updated. Start again.";
   /** Refused as too old, with nothing written. */
   const refusedAsOlder = async (args: Parameters<typeof finish>[0]) => {
     const before = await stored();

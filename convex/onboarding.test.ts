@@ -475,11 +475,13 @@ describe("a document that took another's place", () => {
       [/\bmakeTask\(/g, [catalog, "./onboardingCopies.ts"]],
       [/\baddVersion\(/g, [catalog, "./onboardingCopies.ts"]],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
+      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // Once: where it is made, or where the one row is saved.
+      // One entry for each time: where it is made, where a finished copy calls
+      // it, or where a row is saved (a version by both makeTask and addVersion).
       expect(found, String(name)).toEqual(files);
     }
 
