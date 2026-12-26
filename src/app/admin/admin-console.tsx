@@ -516,7 +516,6 @@ function Screens({
           token={token}
           onOpenRoot={openRoot}
           id={view.id}
-          canArchive={can("financials.write")}
           back={back}
           onOpenInvoice={openInvoice}
           onOpenRequest={openRequest}
@@ -528,7 +527,7 @@ function Screens({
         <InvoiceList
           token={token}
           onOpen={openInvoice}
-          readsCustomers={can("businesses.read")}
+          canCreate={can("financials.write") && can("businesses.read")}
           {...filtered("invoices")}
         />
       )}
@@ -537,7 +536,6 @@ function Screens({
           token={token}
           onOpenRoot={openRoot}
           id={view.id}
-          canArchive={can("financials.write")}
           canMakeSlip={can("jobs.write") && can("jobs.read.all")}
           back={back("invoices")}
           onOpenQuote={openQuote}

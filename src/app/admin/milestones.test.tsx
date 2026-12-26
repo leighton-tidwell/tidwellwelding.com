@@ -52,6 +52,7 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   _id: "p1",
   _creationTime: DAY,
   number: "TSWS-P-010827",
+  canEdit: true,
   status: "draft",
   customerId: "c1",
   issuedAt: DAY,
@@ -110,7 +111,6 @@ const editor = () => (
     kind="quote"
     token="t"
     id={"p1" as Id<"shopQuotes">}
-    canArchive
     onOpenRoot={nothing}
     back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={opened}
@@ -747,6 +747,8 @@ test("a draft locks the price and is a note under the money, not part of it", ()
 test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
   const { rerender } = open(HALVES, accepted());
   type(screen.getByLabelText("Rate"), "2000");
+  // Not a number, and still in the lines when they lock.
+  type(screen.getByLabelText("Qty"), "2 ft");
   type(row(1).getByLabelText("Name"), "Mine");
   type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
   h.quote = proposal(HALVES, accepted({ b: { status: "draft" } }));
@@ -829,4 +831,19 @@ test("Accepted is only for the proposal's total on the page", async () => {
       ["shopQuotes:setStatus", { status: "accepted", totalCents: 100_000 }],
     ]),
   );
+});
+
+test("a price typed at Sent is still sent as Sent after the right to change it was lost and came back", async () => {
+  const { rerender } = open(HALVES, { status: "sent" });
+  type(screen.getByLabelText(/^Rate/), "1500.00");
+  const show = (over: object) => {
+    h.quote = proposal(HALVES, over);
+    rerender(editor());
+  };
+  show({ status: "sent", canEdit: false });
+  show({ ...accepted(), canEdit: false });
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  show(accepted());
+  press("Save changes");
+  await waitFor(() => expect(updates()).toMatchObject([{ was: "sent" }]));
 });
