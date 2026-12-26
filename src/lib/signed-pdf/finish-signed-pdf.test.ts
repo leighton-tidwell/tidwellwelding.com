@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PDFDocument, PDFName, PDFPageTree, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFName, type PDFRef, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
 import { drawnText, readPdf, readRows } from "./read-back";
@@ -31,6 +31,7 @@ async function makeOriginal(useObjectStreams = true) {
   for (const n of [1, 2]) {
     pdf.addPage([300, 400]).drawText(`Invented page ${n}`, { font });
   }
+  pdf.setTitle("Invented title");
   const tree = pdf.catalog.Pages();
   tree.set(PDFName.of("Rotate"), pdf.context.obj(90));
   tree.set(PDFName.of("CropBox"), pdf.context.obj([10, 10, 60, 60]));
@@ -44,31 +45,105 @@ async function finish(
   const bytes = original ?? (await makeOriginal());
   return finishSignedPdf(bytes, sha256(bytes), { ...FACTS, ...facts });
 }
+const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
+
+/** The original with a change in its text, its index still found where it says. */
+async function changed(change: (whole: string) => string) {
+  const whole = latin1(await makeOriginal(false));
+  const text = change(whole);
+  expect(text).not.toBe(whole);
+  const at = text.lastIndexOf("\nxref") + 1;
+  const fixed = text.replace(/(?<=startxref\n)\d+/, String(at));
+  return new Uint8Array(Buffer.from(fixed, "latin1"));
+}
+
+/** The numbers of the objects in the file's last index, each one really found
+ * where that says. pdf-lib reads a file without its index, other readers don't. */
+function indexed(bytes: Uint8Array) {
+  const text = latin1(bytes);
+  const start = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
+  const index = text.slice(start);
+  let rows = Array.from(
+    index.matchAll(/^(\d+) 1\n(\d{10}) 00000 n $/gm),
+    ([, n, at]) => [Number(n), Number(at)],
+  );
+  if (!index.startsWith("xref\n")) {
+    const numbers =
+      /\/W \[ 1 4 2 \]\n\/Index \[ (.*?) \]/.exec(index)?.[1]?.split(" ") ?? [];
+    const data = start + index.indexOf("stream\n") + 7;
+    rows = numbers
+      .filter((_, i) => i % 2 === 0)
+      .map((n, i) => [
+        Number(n),
+        Buffer.from(bytes).readUInt32BE(data + i * 7 + 1),
+      ]);
+  }
+  for (const [n, at] of rows) {
+    expect(text.slice(at)).toMatch(new RegExp(`^${n} 0 obj\n`));
+  }
+  return { numbers: rows.map(([n = 0]) => n), index };
+}
 const row = async (bytes: Uint8Array, label: string) =>
   (await readRows(bytes, 2)).find(([l]) => l === label)?.slice(1);
 
 afterEach(() => vi.useRealTimers());
 
 describe("finishSignedPdf", () => {
-  it("keeps every original page as it was and adds an upright one", async () => {
-    const original = await makeOriginal();
-    const before = await readPdf(original);
-    const after = await readPdf(await finish({}, original));
+  it.each([
+    ["table", false],
+    ["stream", true],
+  ])(
+    "keeps the original byte for byte, its index a %s, and adds an upright page",
+    async (_, useObjectStreams) => {
+      const original = await makeOriginal(useObjectStreams);
+      const finished = await finish({}, original);
+      expect(latin1(finished).startsWith(latin1(original))).toBe(true);
 
-    expect(after.getPageCount()).toBe(3);
-    expect(
-      after
-        .getPages()
-        .slice(0, 2)
-        .map((p) => p.ref),
-    ).toEqual(before.getPages().map((p) => p.ref));
-    for (const [ref, object] of before.context.enumerateIndirectObjects()) {
-      if (object instanceof PDFPageTree) continue;
-      expect(String(after.context.lookup(ref))).toBe(String(object));
-    }
-    const added = after.getPage(2);
-    expect(added.getRotation().angle).toBe(0);
-    expect(added.getCropBox()).toEqual({ x: 0, y: 0, width: 612, height: 792 });
+      // Of the original's objects, only the list of pages has a newer version.
+      const before = await readPdf(original);
+      const { numbers, index } = indexed(finished);
+      const last = before.context.largestObjectNumber;
+      const tree = before.catalog.get(PDFName.of("Pages")) as PDFRef;
+      expect(numbers.filter((n) => n <= last)).toEqual([tree.objectNumber]);
+      expect(index.startsWith("xref\n")).toBe(!useObjectStreams);
+      const { Root, Info } = before.context.trailerInfo;
+      const size = Math.max(...numbers) + 1;
+      expect(index).toContain(`/Size ${size}\n/Root ${Root}\n/Info ${Info}\n`);
+      const previous = /(?<=\/Prev )\d+/.exec(index)?.[0];
+      expect(latin1(original)).toContain(`startxref\n${previous}\n`);
+      const after = await readPdf(finished);
+      for (const [
+        { objectNumber: n },
+      ] of after.context.enumerateIndirectObjects()) {
+        if (n > last) expect(numbers).toContain(n);
+      }
+
+      expect(after.getPageCount()).toBe(3);
+      expect(
+        after
+          .getPages()
+          .slice(0, 2)
+          .map((p) => p.ref),
+      ).toEqual(before.getPages().map((p) => p.ref));
+      const added = after.getPage(2);
+      expect(added.getRotation().angle).toBe(0);
+      expect(added.getCropBox()).toEqual({
+        x: 0,
+        y: 0,
+        width: 612,
+        height: 792,
+      });
+    },
+  );
+
+  it("never uses a number again that the original has given up", async () => {
+    const original = await changed((s) =>
+      s
+        .replace("\nxref", "\n% Invented note\nxref")
+        .replace(/\/Size \d+/, "/Size 50"),
+    );
+    const { numbers } = indexed(await finish({}, original));
+    expect(numbers.filter((n) => n < 50)).toHaveLength(1);
   });
 
   it("stops when the file is not the expected one", async () => {
@@ -155,8 +230,6 @@ describe("finishSignedPdf", () => {
     const second = await finish({}, original);
 
     expect(Buffer.from(second).equals(first)).toBe(true);
-    const pdf = await readPdf(second);
-    expect(pdf.getModificationDate()?.getTime()).toBe(FACTS.signedAt);
   });
 
   it.each<[string, (whole: string) => string, RegExp]>([
@@ -169,9 +242,41 @@ describe("finishSignedPdf", () => {
         ),
       /encrypted/,
     ],
+    [
+      "encrypted, but not by its last index",
+      (s) =>
+        s.replace("trailer\n", "trailer\n<< /Encr#79pt 9 0 R >>\ntrailer\n"),
+      /encrypted/,
+    ],
     ["not a PDF", () => "Invented text", /damaged/],
     ["cut short", (s) => s.slice(0, s.lastIndexOf("startxref")), /damaged/],
     ["missing a page", (s) => s.replace("/Count 2", "/Count 3"), /damaged/],
+    [
+      "wrong about the pages in a part of it",
+      (s) =>
+        s
+          .replace(/(?<=\/Kids \[ )\d+/, "90")
+          .replace(
+            "\nxref",
+            "\n90 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 2 >>\nendobj\nxref",
+          ),
+      /damaged/,
+    ],
+    [
+      "itself only a part of a list of pages",
+      (s) => s.replace("/Count 2", "/Count 2 /Parent 1 0 R"),
+      /damaged/,
+    ],
+    [
+      "using a number too high for some readers",
+      (s) => s.replace(/\/Size \d+/, "/Size 9000000"),
+      /damaged/,
+    ],
+    [
+      "spelling a name in its list of pages with a small letter in a code",
+      (s) => s.replace("/Rotate 90", "/Rotate 90 /Sample#2b 1"),
+      /damaged/,
+    ],
     [
       "without pages",
       (s) => s.replace(/\/Kids \[.*?\]\n\/Count 2/, "/Kids [] /Count 0"),
@@ -183,16 +288,17 @@ describe("finishSignedPdf", () => {
       /damaged/,
     ],
     [
+      "missing all that a page shows",
+      (s) => s.replace(/\/Contents \[ \d+ 0 R \]/, "/Contents 1 0 R"),
+      /damaged/,
+    ],
+    [
       "holding an object that can't be read",
       (s) => s.replace("/Type /Font\n", "/Type (Font\n"),
       /damaged/,
     ],
   ])("refuses an original that is %s", async (_, damage, message) => {
-    const whole = Buffer.from(await makeOriginal(false)).toString("latin1");
-    const damaged = damage(whole);
-    expect(damaged).not.toBe(whole);
-    await expect(
-      finish({}, new Uint8Array(Buffer.from(damaged, "latin1"))),
-    ).rejects.toThrow(message);
+    const original = await changed(damage);
+    await expect(finish({}, original)).rejects.toThrow(message);
   });
 });
