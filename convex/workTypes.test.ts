@@ -73,7 +73,6 @@ describe("the one-time update of missing work types", () => {
     const toFill = skipped ? 0 : 4;
     expect(await count(t)).toEqual({
       toFill,
-      alreadySet: 2,
       ownersAndDevelopersLeftAlone: skipped ? 4 : 0,
     });
     expect(await fill(t, toFill)).toEqual({ filled: toFill });
@@ -87,20 +86,27 @@ describe("the one-time update of missing work types", () => {
   test("the counts before and after, and a second run that writes nothing", async () => {
     const t = setup();
     await shop(t);
-    // toEqual on the whole answer: numbers, and nothing else.
     expect(await count(t)).toEqual({
       toFill: 3,
-      alreadySet: 2,
       ownersAndDevelopersLeftAlone: 2,
     });
     expect(await fill(t, 3)).toEqual({ filled: 3 });
-    const done = { toFill: 0, alreadySet: 5, ownersAndDevelopersLeftAlone: 2 };
+    const done = { toFill: 0, ownersAndDevelopersLeftAlone: 2 };
     expect(await count(t)).toEqual(done);
 
     const before = await everything(t);
     expect(await fill(t, 0)).toEqual({ filled: 0 });
     expect(await everything(t)).toEqual(before);
     expect(await count(t)).toEqual(done);
+  });
+
+  test("count answers with these two numbers and nothing else", async () => {
+    const t = setup();
+    await shop(t);
+    expect(Object.keys(await count(t)).sort()).toEqual([
+      "ownersAndDevelopersLeftAlone",
+      "toFill",
+    ]);
   });
 
   test.each([0, 2, 4, -3, 3.5, Number.NaN])(

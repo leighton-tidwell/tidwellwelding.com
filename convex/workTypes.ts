@@ -18,20 +18,19 @@ import { writeAudit } from "./lib/audit";
 const REASON =
   "One-time update: this account had no work type, so it was set to contractor.";
 
-/** Every account, sorted by what the update does with it. An open invite is an
- * account too. Owners and developers without a type are left for someone to set
- * on purpose. */
+/** Every account without a type, sorted by what the update does with it. An
+ * open invite is an account too. Owners and developers are left for someone to
+ * set on purpose. */
 async function sortAccounts(ctx: QueryCtx) {
   const toFill: Doc<"adminUsers">[] = [];
-  let alreadySet = 0;
   let ownersAndDevelopersLeftAlone = 0;
   for (const user of await ctx.db.query("adminUsers").collect()) {
-    if (user.workType) alreadySet++;
-    else if (user.role === "owner" || user.role === "developer")
+    if (user.workType) continue;
+    if (user.role === "owner" || user.role === "developer")
       ownersAndDevelopersLeftAlone++;
     else toFill.push(user);
   }
-  return { toFill, alreadySet, ownersAndDevelopersLeftAlone };
+  return { toFill, ownersAndDevelopersLeftAlone };
 }
 
 /** What `fill` would do now. Only reads. */
@@ -39,7 +38,6 @@ export const count = internalQuery({
   args: {},
   returns: v.object({
     toFill: v.number(),
-    alreadySet: v.number(),
     ownersAndDevelopersLeftAlone: v.number(),
   }),
   handler: async (ctx) => {
