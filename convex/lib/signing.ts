@@ -1,13 +1,14 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { sha256Hex } from "../auth";
+import { findSession, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
-import { HIDDEN } from "./onboarding";
+import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
 
 /**
- * Signing a document: the switch, the password check, the consent wording, the
- * typed name, and the evidence of who signed. No public function uses this yet.
+ * Signing a document: the switch, the password check, the consent wording, what
+ * must be true before a signature, and the evidence of who signed. No public
+ * function uses this yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -90,6 +91,122 @@ export function requireTypedName(typed: string): void {
   }
   // An accent typed as its own character doesn't count as one more.
   if (typed.normalize("NFC").length > MAX_NAME) throw new ConvexError(tooLong);
+}
+
+/** What the browser sent. Each part is checked, and none is taken as true. */
+export type FromBrowser = {
+  token: string;
+  assignmentId: Id<"onboardingAssignments">;
+  typedName: string;
+  /** Of the file the person was shown. */
+  shownSha256: string;
+  /** Of the wording they agreed to. */
+  consentVersion: string;
+};
+
+/** What our own server code found. Never pass on anything a browser sent. */
+export type FromServer = {
+  /** Worked out from the file in storage, just now. */
+  storedSha256: string;
+  /** The wording that is current now. */
+  currentConsentId: Id<"signConsents">;
+};
+
+export type ReadyToSign = {
+  /** With the password's hash, and the session with its token's: for the
+   * server only, never an answer to a browser. */
+  person: Doc<"adminUsers">;
+  session: Doc<"adminSessions">;
+  assignment: Doc<"onboardingAssignments">;
+  version: Doc<"onboardingVersions">;
+  signVersion: Doc<"signVersions">;
+  consent: Doc<"signConsents">;
+  passwordCheckedAt: number;
+  /** The newest release of this file to this session. */
+  release: Doc<"signOpens">;
+  /** Exactly as typed. */
+  typedName: string;
+};
+
+/**
+ * Everything that must be true at the moment somebody signs, or an error. Gives
+ * back the rows it read and saves nothing, so call it in the mutation that saves
+ * the signature. Works while locked: signing may be the way out. It doesn't look
+ * for an earlier signature. Nothing calls it yet.
+ */
+export async function requireReadyToSign(
+  ctx: Ctx,
+  browser: FromBrowser,
+  server: FromServer,
+): Promise<ReadyToSign> {
+  const { token, assignmentId, typedName } = browser;
+  const { access, assignment, version } = await ownOpenAssignment(
+    ctx,
+    token,
+    assignmentId,
+    "sign",
+  );
+  const person = access.user;
+  const session = await findSession(ctx, token);
+  if (!session) throw new Error("The session was there a moment ago");
+  if (!(await signingIsOn(ctx))) {
+    throw new ConvexError("Signing here is off. Ask the office for paper.");
+  }
+
+  const fit = await documentFits(ctx, version._id, person.workType);
+  if (!fit.fits) {
+    throw new ConvexError(
+      fit.cause === "workTypeNotSet"
+        ? "Your work type isn't set yet. A developer can set it."
+        : "This document isn't meant for your work type. HR or the owner can close this task.",
+    );
+  }
+  const signVersion = await ctx.db
+    .query("signVersions")
+    .withIndex("by_version", (q) => q.eq("versionId", version._id))
+    .unique();
+  if (!signVersion) {
+    throw new ConvexError("This document can't be signed here.");
+  }
+  const { sha256 } = version.file;
+  if (server.storedSha256 !== sha256) {
+    throw new ConvexError("The document's file has changed. Tell the office.");
+  }
+  if (browser.shownSha256 !== sha256) {
+    throw new ConvexError("That isn't the document you have to sign.");
+  }
+  const release = await ctx.db
+    .query("signOpens")
+    .withIndex("by_release", (q) =>
+      q
+        .eq("sessionId", session._id)
+        .eq("userId", person._id)
+        .eq("assignmentId", assignment._id)
+        .eq("versionId", version._id),
+    )
+    .order("desc")
+    .first();
+  if (!release) throw new ConvexError("Open the document first.");
+
+  const checkedAt = await passwordCheckedAt(ctx, person, session);
+  if (checkedAt === null) throw new ConvexError("Give your password again.");
+  const consent = await ctx.db.get(server.currentConsentId);
+  if (!consent) throw new Error("The current consent has no row");
+  if (browser.consentVersion !== consent.version) {
+    throw new ConvexError("The consent wording has changed. Read it again.");
+  }
+  requireTypedName(typedName);
+  return {
+    person,
+    session,
+    assignment,
+    version,
+    signVersion,
+    consent,
+    passwordCheckedAt: checkedAt,
+    release,
+    typedName,
+  };
 }
 
 export type SignerEvidence = {
