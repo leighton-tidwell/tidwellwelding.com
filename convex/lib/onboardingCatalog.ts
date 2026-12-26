@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
@@ -43,7 +43,7 @@ export function requireTitle(typed: string): string {
 }
 
 export async function requireTask(
-  ctx: Pick<MutationCtx, "db">,
+  ctx: Pick<QueryCtx, "db">,
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await ctx.db.get(taskId);
