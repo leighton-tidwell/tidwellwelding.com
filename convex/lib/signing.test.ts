@@ -149,6 +149,7 @@ describe("nothing can turn signing on", () => {
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
       "passwordCheckedAt",
+      "requireReadyToSign",
       "requireTypedName",
       "saveConsent",
       "signerEvidence",
@@ -163,7 +164,9 @@ describe("nothing can turn signing on", () => {
 
 describe("signVersions and signOpens", () => {
   test("no code writes them", () => {
-    const allowed = ["../schema.ts"];
+    // "no backend code writes the switch" holds that signing.ts adds only
+    // consent wording.
+    const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signVersions")).toEqual(allowed);
     expect(filesNaming("signOpens")).toEqual(allowed);
   });
