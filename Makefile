@@ -54,7 +54,7 @@ down: ## Stop the local stack; data is kept
 
 reset: ## Wipe local data, then start and seed a fresh stack
 	node scripts/check-stack-owner.mjs --start && docker compose down -v
-	$(MAKE) up seed
+	$(MAKE) up && $(MAKE) seed
 
 claim: ## Take over a local setup whose data is really yours: make claim STACK=tsws-47
 	@# Only a name typed in full after `make` counts: not one left over in the
