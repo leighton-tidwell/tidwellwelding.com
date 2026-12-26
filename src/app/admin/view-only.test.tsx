@@ -18,13 +18,16 @@ const h = vi.hoisted(() => ({
   doc: {} as object,
   /** Every change sent and PDF made, by function name. */
   sent: [] as string[],
+  args: [] as object[],
 }));
 
 vi.mock("convex/react", () => {
-  const send = (fn: Parameters<typeof getFunctionName>[0]) => async () => {
-    h.sent.push(getFunctionName(fn));
-    return new ArrayBuffer(0);
-  };
+  const send =
+    (fn: Parameters<typeof getFunctionName>[0]) => async (args: object) => {
+      h.sent.push(getFunctionName(fn));
+      h.args.push(args);
+      return new ArrayBuffer(0);
+    };
   return {
     useQuery: (fn: Parameters<typeof getFunctionName>[0]) =>
       ["shopQuotes:get", "invoices:get"].includes(getFunctionName(fn))
@@ -164,6 +167,7 @@ const download = () =>
 
 beforeEach(() => {
   h.sent = [];
+  h.args = [];
   opened.mockClear();
   URL.createObjectURL = () => "blob:x";
   URL.revokeObjectURL = nothing;
@@ -215,16 +219,8 @@ test.each([
   "a saved line that breaks a later rule counts on a %s nobody can change (%o), as in its PDF",
   (kind, over) => {
     const [line] = DOC.lineItems;
-    // Its prices are locked, which is not the same as nobody can change it.
-    const invoice = { _id: "i1", number: "TSWS-010927", status: "draft" };
-    const billing = {
-      ...ACCEPTED.billing,
-      milestones: [{ id: "a", cents: 100_000, invoice }],
-      drafts: { count: 1, cents: 100_000 },
-    };
-    const billed = { ...ACCEPTED, billing };
     const doc = {
-      ...(kind === "proposal" ? billed : DOC),
+      ...(kind === "proposal" ? ACCEPTED : DOC),
       lineItems: [{ ...line, qty: 2_000_000, rateCents: 1 }],
       totals: { totalCents: 2_000_000 },
     };
@@ -242,6 +238,119 @@ test.each([
     expect(shown()).toBeGreaterThanOrEqual(3);
   },
 );
+
+/** Two that a later rule refuses: too many, and with no description. */
+const OLD_LINES = [
+  { ...DOC.lineItems[0], qty: 2_000_000, rateCents: 1 },
+  { ...DOC.lineItems[0], id: "l2", description: "" },
+];
+const OLD = { lineItems: OLD_LINES, totals: { totalCents: 2_100_000 } };
+const HALF = 1_050_000;
+const halfBilled = (invoice: object | null) => ({
+  ...PROPOSAL,
+  ...OLD,
+  status: "accepted",
+  standing: "accepted",
+  proposal: {
+    ...PROPOSAL.proposal,
+    splitBy: "amount",
+    milestones: [
+      { ...milestone, share: HALF },
+      { ...milestone, id: "b", name: "Finish", share: HALF },
+    ],
+  },
+  billing: {
+    ...ACCEPTED.billing,
+    milestones: [
+      { id: "a", cents: HALF, invoice },
+      { id: "b", cents: HALF, invoice: null },
+    ],
+  },
+});
+const BILLED = halfBilled({ _id: "i1", number: "TSWS-010927", status: "sent" });
+const MILESTONE_INVOICE = {
+  ...DOC,
+  ...OLD,
+  milestone: { id: "a", taxCents: 0 },
+};
+
+const VOID = { ...DOC, ...OLD, status: "void", standing: "void" };
+
+describe.each([
+  { what: "a billed proposal", kind: "proposal", doc: BILLED },
+  { what: "a milestone's invoice", kind: "invoice", doc: MILESTONE_INVOICE },
+])("saved lines that break later rules, on $what", ({ kind, doc }) => {
+  test("are in the total, for who can't change it either", () => {
+    const { rerender } = render(page(kind, doc));
+    for (const canEdit of [true, false]) {
+      rerender(page(kind, { ...doc, canEdit }));
+      expect(screen.queryByText(/not in the total/)).toBeNull();
+      expect(
+        screen.getByRole("group", { name: "Line item 1" }),
+      ).toHaveTextContent("$20,000.00");
+      expect(document.body).toHaveTextContent("$21,000.00");
+      expect(document.body).not.toHaveTextContent(/incomplete/);
+    }
+  });
+
+  test("don't stop its notes, and are not sent with them", async () => {
+    render(page(kind, doc));
+    fireEvent.change(screen.getByDisplayValue("Primed"), {
+      target: { value: "Two coats" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatch(/:update$/);
+    expect(h.args[0]).toMatchObject({ notes: "Two coats" });
+    expect(h.args[0]).not.toHaveProperty("lineItems");
+    expect(h.args[0]).not.toHaveProperty("proposal");
+  });
+});
+
+test.each([
+  ["billed proposal", "proposal", BILLED],
+  ["milestone's invoice", "invoice", MILESTONE_INVOICE],
+  ["void invoice", "invoice", VOID],
+])(
+  "saved lines that break later rules don't stop the PDF of a %s, and are not saved again by it",
+  async (_, kind, doc) => {
+    render(page(kind, doc));
+    download();
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatch(/pdf/i);
+  },
+);
+
+test("saved lines that break later rules don't stop the next milestone's invoice while the price is locked, and do while they can be corrected", async () => {
+  const { rerender } = render(page("proposal", BILLED));
+  const bill = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Invoice this: Finish" }),
+    );
+  bill();
+  await waitFor(() => expect(opened).toHaveBeenCalled());
+  expect(h.sent).toEqual(["invoices:createFromMilestone"]);
+  expect(h.args[0]).toMatchObject({ milestoneId: "b", cents: HALF });
+
+  // Its invoice was voided, so the lines can be corrected.
+  rerender(page("proposal", halfBilled(null)));
+  expect(screen.getByText(/^Line 1 is not in the total/)).toBeVisible();
+  fireEvent.change(screen.getByDisplayValue("Primed"), {
+    target: { value: "Two coats" },
+  });
+  h.sent = [];
+  for (const press of [
+    bill,
+    download,
+    () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })),
+  ]) {
+    press();
+    await act(async () => {});
+    expect(h.sent).toEqual([]);
+    expect(screen.getAllByLabelText("Qty")[0]).toBeInvalid();
+    expect(screen.getAllByLabelText(/^Description/)[1]).toBeInvalid();
+  }
+});
 
 test("an accepted quote's invoice opens, and can't be made, for someone who can't change the quote", async () => {
   const quote = { ...DOC, status: "accepted", canEdit: false };

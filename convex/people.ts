@@ -186,6 +186,22 @@ function requirePhone(
   return phone;
 }
 
+/** Runs the checks for one box of someone's own profile. A refusal then says
+ * which box it is about, so the page can show it there. */
+async function checkBox<T>(
+  field: "name" | "phone",
+  check: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await check();
+  } catch (err) {
+    if (err instanceof ConvexError && typeof err.data === "string") {
+      throw new ConvexError({ field, message: err.data });
+    }
+    throw err;
+  }
+}
+
 async function audit(
   ctx: MutationCtx,
   actor: Access | null,
@@ -549,18 +565,20 @@ export const updateMyProfile = mutation({
   handler: async (ctx, args) => {
     const actor = await requireSession(ctx, args.token);
     const { user } = actor;
-    // Both are checked before either is saved. The stored name always passes,
-    // because older ones may fail today's rule.
-    const name =
-      args.name === undefined || args.name === user.name
-        ? user.name
-        : requireName(args.name, "Enter your name.");
-    const phone =
+    // Both are checked before either is saved, the name first. The stored name
+    // always passes, because older ones may fail today's rule.
+    const name = await checkBox("name", async () => {
+      if (args.name === undefined || args.name === user.name) return user.name;
+      const typed = requireName(args.name, "Enter your name.");
+      if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
+      return typed;
+    });
+    const phone = await checkBox("phone", () =>
       args.phone === undefined
         ? user.phone
-        : requirePhone(args.phone, user.phone);
-    if (name !== undefined && name !== user.name) {
-      await requireOwnName(ctx, user._id, name);
+        : requirePhone(args.phone, user.phone),
+    );
+    if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
     }

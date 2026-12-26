@@ -400,6 +400,11 @@ export default function DocumentEditor({
   // nobody saved as the real one would be worse than not seeing the typing.
   const closed = frozen || isVoid;
   const edits = closed ? NO_EDITS : typed;
+  const locked = priceLocked !== undefined;
+  // The lines shown are the saved ones, and nobody can correct them here, so
+  // one that breaks a later rule counts, as in the PDF, and stops nothing. When
+  // a price locks, what was typed is here for one more draw, and is not that.
+  const linesAsSaved = closed || (locked && edits.lines === undefined);
   const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = edits.day ?? savedDay;
@@ -439,13 +444,12 @@ export default function DocumentEditor({
   useClearedOnceSaved(saved && !statusRefused, setError);
 
   // From the lines on screen, by the server's own arithmetic, so the figures
-  // follow the typing and match what a save will store. While it can't be
-  // changed, from the saved ones: one that breaks a later rule is in the PDF.
+  // follow the typing and match what a save will store.
   const paid = status.value === "paid";
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
-        lines: closed ? doc.lineItems : toSavedLines(editorLines),
+        lines: linesAsSaved ? doc.lineItems : toSavedLines(editorLines),
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
@@ -453,7 +457,7 @@ export default function DocumentEditor({
         fixedTaxCents: doc.milestone?.taxCents,
       }),
     [
-      closed,
+      linesAsSaved,
       doc.lineItems,
       editorLines,
       doc.discountCents,
@@ -471,7 +475,7 @@ export default function DocumentEditor({
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
   const uncounted = editorLines.flatMap((line, i) =>
-    !closed && isUncounted(line) ? [i + 1] : [],
+    !linesAsSaved && isUncounted(line) ? [i + 1] : [],
   );
   const uncountedText =
     uncounted.length === 0
@@ -501,7 +505,6 @@ export default function DocumentEditor({
 
   // A price typed before somebody else billed it can't be saved any more, and
   // it would keep the rest of the form from being saved.
-  const locked = priceLocked !== undefined;
   const [priceLost, setPriceLost] = useState(false);
   if (!locked && priceLost) setPriceLost(false);
   const priceTyped =
@@ -555,7 +558,9 @@ export default function DocumentEditor({
     (!canEdit ||
       passes(as, [
         { id: date.id, problem },
-        ...editorLines.flatMap((line) => lineProblem(line) ?? []),
+        ...(linesAsSaved
+          ? []
+          : editorLines.flatMap((line) => lineProblem(line) ?? [])),
         ...extras.flatMap((extra) => extra.problems),
       ]));
 
@@ -928,7 +933,7 @@ export default function DocumentEditor({
                     lines={editorLines}
                     stored={storedLines}
                     edited={edits.lines}
-                    asSaved={closed}
+                    asSaved={linesAsSaved}
                     laborRate={laborRate ?? null}
                     onChange={(change) => {
                       setTyped((now) => ({
