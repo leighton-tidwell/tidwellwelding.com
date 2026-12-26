@@ -84,11 +84,14 @@ export function fakePage(
     const from = video.atMs;
     video.atMs = Math.min(from + ms * video.rate, fileMs);
     if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
-    // Parts that touch are one.
-    const joins = parts.filter(([a, b]) => a <= video.atMs && b >= from);
+    record(from, video.atMs);
+  }
+  /** The browser has this as played. Parts that touch are one. */
+  function record(from: number, to: number) {
+    const joins = parts.filter(([a, b]) => a <= to && b >= from);
     const part: [number, number] = [
       Math.min(from, ...joins.map(([a]) => a)),
-      Math.max(video.atMs, ...joins.map(([, b]) => b)),
+      Math.max(to, ...joins.map(([, b]) => b)),
     ];
     parts = [...parts.filter((other) => !joins.includes(other)), part];
     parts.sort(([a], [b]) => a - b);
@@ -118,6 +121,7 @@ export function fakePage(
     moveTo,
     tick,
     unheard,
+    record,
     played: () => playedMs,
     shown: () => view(state, now),
     reports: () => calls.filter((call) => call.do === "report"),
