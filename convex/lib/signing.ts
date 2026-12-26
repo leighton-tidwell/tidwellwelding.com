@@ -1,10 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
+import { MAX_NAME } from "../people";
+import { HIDDEN } from "./onboarding";
 
 /**
- * Signing a document: the switch, the password check, and the evidence of who
- * signed. No public function uses this yet.
+ * Signing a document: the switch, the password check, the consent wording, the
+ * typed name, and the evidence of who signed. No public function uses this yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -39,6 +42,55 @@ export async function passwordCheckedAt(
   const counts =
     checkedAt > passwordSetAt && Date.now() - checkedAt <= CHECK_LASTS_MS;
   return counts ? checkedAt : null;
+}
+
+/**
+ * Saves the consent wording people see, once for each version, and gives the ID
+ * of that version's row. A version never gets other wording, not even with one
+ * character changed: new wording needs a new version.
+ */
+export async function saveConsent(
+  ctx: Pick<MutationCtx, "db">,
+  version: string,
+  wording: string,
+): Promise<Id<"signConsents">> {
+  // A row can't be corrected later, so a blank one must not get in.
+  if (!version.trim() || !wording.trim()) {
+    throw new Error("A consent needs its version and its wording");
+  }
+  const saved = await ctx.db
+    .query("signConsents")
+    .withIndex("by_version", (q) => q.eq("version", version))
+    .unique();
+  if (saved && saved.wording !== wording) {
+    throw new Error(`Consent version ${version} already has other wording`);
+  }
+  if (saved) return saved._id;
+  const sha256 = await sha256Hex(wording);
+  return await ctx.db.insert("signConsents", { version, wording, sha256 });
+}
+
+/** Blanks that `HIDDEN` lets through, because Unicode counts them as visible: a
+ * note head, two hieroglyph blanks, the Khitan filler and the stand-in for an
+ * object. */
+const BLANK = /[\u{1D159}\u{13441}\u{13442}\u{16FE4}\uFFFC]/u;
+
+/** Refuses a name nobody could read back, or one over `MAX_NAME` characters, and
+ * changes nothing in it. */
+export function requireTypedName(typed: string): void {
+  const tooLong = `Keep the name to ${MAX_NAME} characters or fewer.`;
+  // Before normalizing, which takes seconds on a very long run of accents. At
+  // most four typed units become one.
+  if (typed.length > MAX_NAME * 4) throw new ConvexError(tooLong);
+  // Without a letter, it could still be all marks or blanks.
+  if (!/\p{L}/u.test(typed)) throw new ConvexError("Type your name.");
+  if (HIDDEN.test(typed) || BLANK.test(typed)) {
+    throw new ConvexError(
+      "The name has a hidden character in it. Type it instead of pasting it.",
+    );
+  }
+  // An accent typed as its own character doesn't count as one more.
+  if (typed.normalize("NFC").length > MAX_NAME) throw new ConvexError(tooLong);
 }
 
 export type SignerEvidence = {

@@ -6,7 +6,6 @@ import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   audienceValidator,
-  copiedFile,
   taskKindValidator,
   workTypeValidator,
 } from "./lib/onboarding";
@@ -317,9 +316,10 @@ export default defineSchema({
 
   // --- Required onboarding -------------------------------------------------
   // No screen uses these yet. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, for a video through convex/onboardingCopies.ts,
-  // and convex/onboardingVideos.ts checks that a video was watched. No row here
-  // is ever deleted.
+  // lib/onboardingCatalog.ts, which no public function does yet, and
+  // convex/onboardingVideos.ts checks that a video was watched. No row here is
+  // ever deleted. A database can still hold rows of a table that was here,
+  // `onboardingCopies`. Nothing reads them, so don't use that name again.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
@@ -469,24 +469,48 @@ export default defineSchema({
     checkedAt: v.number(),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
-  // A resource's video being copied for a version. Only
-  // convex/onboardingCopies.ts reads or writes it, and only whoever started the
-  // copy is told the keys.
-  onboardingCopies: defineTable({
-    resourceId: v.id("resources"),
-    askedBy: v.id("adminUsers"),
-    /** It can be finished for 24 hours from here. */
-    askedAt: v.number(),
-    // As the resource was when the copy was started. No upload ever has a `to`.
-    file: copiedFile,
-    captions: v.optional(copiedFile),
-    cover: v.optional(copiedFile),
-    /** What a browser said, not proof of how long it is. */
-    seconds: v.optional(v.number()),
-    /** The version made from it. Once set, the row is used and never changes. A
-     * repeated finish finds its task through it. */
-    versionId: v.optional(v.id("onboardingVersions")),
+  // What signing one version of a document means, at most one row for each. Rows
+  // are only ever added, and nothing adds one yet. The index doesn't stop a
+  // second row, so whoever adds one has to check. The file is pinned on the
+  // onboardingVersions row only.
+  signVersions: defineTable({
+    versionId: v.id("onboardingVersions"),
+    /** Whether the signer says they received it, or that they agree to it. */
+    act: v.union(v.literal("received"), v.literal("agreed")),
+    /** The exact words they sign under. */
+    statement: v.string(),
+    /** As printed on the document, such as "1.0". Not our version number. */
+    editionLabel: v.string(),
+    /** The date printed on it, in milliseconds. Not when we added it. */
+    editionDate: v.number(),
+    /** How many pages the file has. */
+    pages: v.number(),
   }).index("by_version", ["versionId"]),
+
+  // The server released a document's file to one session. Rows are only ever
+  // added, and nothing adds one yet. It doesn't say that anybody read it.
+  signOpens: defineTable({
+    userId: v.id("adminUsers"),
+    assignmentId: v.id("onboardingAssignments"),
+    versionId: v.id("onboardingVersions"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    releasedAt: v.number(),
+  }).index("by_release", [
+    "sessionId",
+    "userId",
+    "assignmentId",
+    "versionId",
+    "releasedAt",
+  ]),
+
+  // The exact wording people agree to before they sign on a screen. One row for
+  // each version, only ever added, in convex/lib/signing.ts.
+  signConsents: defineTable({
+    version: v.string(),
+    wording: v.string(),
+    sha256: v.string(),
+  }).index("by_version", ["version"]),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
@@ -505,6 +529,8 @@ export default defineSchema({
         arrived: v.optional(v.boolean()),
       }),
     ),
+    /** The file's one upload in the bucket. Set once. */
+    uploadId: v.optional(v.string()),
     deleteAt: v.number(),
   }).index("by_deleteAt", ["deleteAt"]),
 
