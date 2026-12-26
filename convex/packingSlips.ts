@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import {
-  internalQuery,
-  type MutationCtx,
-  mutation,
-  query,
-} from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
   assertActiveCustomer,
@@ -24,6 +18,7 @@ import { type LineItem, slipLineValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { putAway } from "./lib/putAway";
 import { assertCanCopy, assertQuantity } from "./lib/quantity";
+import { internalQuery, type MutationCtx, mutation, query } from "./lib/server";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 /** Writing slips takes seeing them all, as reading one does. */
