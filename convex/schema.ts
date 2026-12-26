@@ -5,6 +5,7 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
+  assignmentStateValidator,
   audienceValidator,
   copiedFile,
   taskKindValidator,
@@ -257,7 +258,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version or finished.
+  // version, given to a person or finished.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -383,13 +384,7 @@ export default defineSchema({
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
-    state: v.union(
-      v.literal("open"),
-      v.literal("done"),
-      v.literal("paper"),
-      v.literal("declined"),
-      v.literal("waived"),
-    ),
+    state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
     /** They would not sign. Recorded while still open, and does not end it. */
