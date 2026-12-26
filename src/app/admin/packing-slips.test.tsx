@@ -11,9 +11,10 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
-import { hasUnsaved } from "./unsaved-changes";
+import { hasUnsaved, signOutSafely, startSession } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   slip: {} as object | undefined,
@@ -424,6 +425,107 @@ test("a slip sends a line as it was, once, though Download PDF is pressed too", 
     }),
   );
   await act(async () => through());
+});
+
+describe("Sign out while a button saves the slip and then does more", () => {
+  afterEach(startSession);
+  /** Types something, presses the button and then Sign out. */
+  const signOutAfter = async (button: RegExp) => {
+    let saved = (_?: Error) => {};
+    h.update.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          saved = (err) => (err ? reject(err) : resolve());
+        }),
+    );
+    render(<Questions />);
+    open(null, { mayRead: true, mayMake: true });
+    fireEvent.change(screen.getByLabelText(/^Tracking/), {
+      target: { value: "T-1" },
+    });
+    await press(button);
+    const leave = vi.fn();
+    act(() => signOutSafely(leave));
+    return { leave, end: (err?: Error) => act(async () => saved(err)) };
+  };
+  const lost = new Error("Connection lost while action was in flight");
+  const refused = new ConvexError("The slip has no lines.");
+  const asks = (text: string) =>
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      `${text} Sign out anyway?`,
+    );
+
+  test.each([
+    ["Make invoice", /Make invoice/, h.bill],
+    ["Download PDF", /^Download PDF/, h.pdf],
+  ])(
+    "%s ends first, and is not started after a failed save",
+    async (_, button, next) => {
+      const { leave, end } = await signOutAfter(button);
+      expect(next).not.toHaveBeenCalled();
+      let done = () => {};
+      next.mockImplementationOnce(
+        () =>
+          new Promise<never>((resolve) => {
+            done = () => resolve("i2" as never);
+          }),
+      );
+      await end();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(leave).not.toHaveBeenCalled();
+      await act(async () => done());
+      expect(leave).toHaveBeenCalledTimes(1);
+
+      cleanup();
+      next.mockClear();
+      const failing = await signOutAfter(button);
+      await failing.end(new Error("offline"));
+      asks("Your changes were not saved.");
+      expect(next).not.toHaveBeenCalled();
+      expect(failing.leave).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ["an invoice", /Make invoice/, h.bill, refused],
+    ["a PDF", /^Download PDF/, h.pdf, refused],
+  ])(
+    "%s that is refused is a next step that didn't finish",
+    async (_, button, next, err) => {
+      const { leave, end } = await signOutAfter(button);
+      next.mockRejectedValueOnce(err);
+      await end();
+      asks("Your changes are saved, but the next step didn't finish.");
+      expect(leave).not.toHaveBeenCalled();
+    },
+  );
+
+  test("text typed during the save is not called saved when the invoice is refused", async () => {
+    const { leave, end } = await signOutAfter(/Make invoice/);
+    fireEvent.change(screen.getByLabelText(/^Tracking/), {
+      target: { value: "T-1 and more" },
+    });
+    h.bill.mockRejectedValueOnce(refused);
+    await end();
+    asks("Some of your changes were not saved.");
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  test("a PDF whose answer is lost makes no claim about what was saved", async () => {
+    const { leave, end } = await signOutAfter(/^Download PDF/);
+    fireEvent.change(screen.getByLabelText(/^Tracking/), {
+      target: { value: "T-1 and more" },
+    });
+    h.pdf.mockRejectedValueOnce(lost);
+    await end();
+    asks("We can't tell if everything was saved.");
+    expect(
+      screen.getByRole("button", { name: "Stay signed in" }),
+    ).toHaveFocus();
+    expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a saved slip line over the quantity limit", () => {

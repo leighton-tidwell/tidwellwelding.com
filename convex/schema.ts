@@ -5,8 +5,8 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
+  assignmentStateValidator,
   audienceValidator,
-  copiedFile,
   taskKindValidator,
   workTypeValidator,
 } from "./lib/onboarding";
@@ -16,6 +16,9 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
+
+/** Whether a signer says they received a document, or that they agree to it. */
+const signAct = v.union(v.literal("received"), v.literal("agreed"));
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
 const pinnedFile = v.object({
@@ -257,7 +260,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version or finished.
+  // version, given to a person or finished.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -317,9 +320,11 @@ export default defineSchema({
 
   // --- Required onboarding -------------------------------------------------
   // No screen uses these yet. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, for a video through convex/onboardingCopies.ts,
-  // and convex/onboardingVideos.ts checks that a video was watched. No row here
-  // is ever deleted.
+  // lib/onboardingCatalog.ts, which no public function does yet.
+  // lib/onboardingAssign.ts gives tasks to people, and
+  // convex/onboardingVideos.ts checks that a video was watched. No row here is
+  // ever deleted. A database can still hold rows of a table that was here,
+  // `onboardingCopies`. Nothing reads them, so don't use that name again.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
@@ -383,13 +388,7 @@ export default defineSchema({
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
-    state: v.union(
-      v.literal("open"),
-      v.literal("done"),
-      v.literal("paper"),
-      v.literal("declined"),
-      v.literal("waived"),
-    ),
+    state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
     /** They would not sign. Recorded while still open, and does not end it. */
@@ -475,8 +474,7 @@ export default defineSchema({
   // onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
-    /** Whether the signer says they received it, or that they agree to it. */
-    act: v.union(v.literal("received"), v.literal("agreed")),
+    act: signAct,
     /** The exact words they sign under. */
     statement: v.string(),
     /** As printed on the document, such as "1.0". Not our version number. */
@@ -504,24 +502,66 @@ export default defineSchema({
     "releasedAt",
   ]),
 
-  // A resource's video being copied for a version. Only
-  // convex/onboardingCopies.ts reads or writes it, and only whoever started the
-  // copy is told the keys.
-  onboardingCopies: defineTable({
-    resourceId: v.id("resources"),
+  // One signature, with copies of what it was made under, so that it says the
+  // same whatever happens to those rows. At most one for each assignment. Rows
+  // are only ever added, by `saveSignature` (convex/lib/signing.ts), and nothing
+  // calls that yet.
+  signRecords: defineTable({
+    userId: v.id("adminUsers"),
+    assignmentId: v.id("onboardingAssignments"),
+    versionId: v.id("onboardingVersions"),
+    /** When they signed, server time. */
+    signedAt: v.number(),
+    /** Which fields a row has. Goes up when they change. */
+    schemaVersion: v.literal(1),
+    /** The account's as it was then. No name: it had none. */
+    accountEmail: v.string(),
+    accountName: v.optional(v.string()),
+    /** Exactly as typed. */
+    typedName: v.string(),
+    /** Of the document's file. */
+    sha256: v.string(),
+    act: signAct,
+    statement: v.string(),
+    consentVersion: v.string(),
+    consentWording: v.string(),
+    /** When the file was last released to this session. */
+    releasedAt: v.number(),
+    passwordCheckedAt: v.number(),
+    // What `SignerEvidence` says each of these means.
+    sessionId: v.id("adminSessions"),
+    sessionStartedAt: v.number(),
+    passwordSetAt: v.number(),
+    passwordSetFrom: v.union(v.literal("invite"), v.literal("reset"), v.null()),
+    earlierPasswordOnRecord: v.boolean(),
+    linkSent: v.union(
+      v.object({
+        by: v.union(v.id("adminUsers"), v.literal("command line")),
+        at: v.number(),
+      }),
+      v.null(),
+    ),
+    nameDiffers: v.boolean(),
+    nameChanged: v.boolean(),
+    earlierName: v.optional(v.union(v.string(), v.null())),
+    /** The older record this one takes the place of, and why. Both or neither,
+     * copied from signCorrections. */
+    replaces: v.optional(v.id("signRecords")),
+    reason: v.optional(v.string()),
+  }).index("by_user_assignment", ["userId", "assignmentId"]),
+
+  // Somebody was asked to sign a document again, at most one row for each new
+  // assignment. Rows are only ever added, and nothing adds one yet.
+  signCorrections: defineTable({
+    /** The new one. */
+    assignmentId: v.id("onboardingAssignments"),
+    /** The signature it will take the place of. */
+    oldRecordId: v.id("signRecords"),
+    reason: v.string(),
     askedBy: v.id("adminUsers"),
-    /** It can be finished for 24 hours from here. */
     askedAt: v.number(),
-    // As the resource was when the copy was started. No upload ever has a `to`.
-    file: copiedFile,
-    captions: v.optional(copiedFile),
-    cover: v.optional(copiedFile),
-    /** What a browser said, not proof of how long it is. */
-    seconds: v.optional(v.number()),
-    /** The version made from it. Once set, the row is used and never changes. A
-     * repeated finish finds its task through it. */
-    versionId: v.optional(v.id("onboardingVersions")),
-  }).index("by_version", ["versionId"]),
+  }).index("by_assignment", ["assignmentId"]),
+
   // The exact wording people agree to before they sign on a screen. One row for
   // each version, only ever added, in convex/lib/signing.ts.
   signConsents: defineTable({
@@ -547,6 +587,8 @@ export default defineSchema({
         arrived: v.optional(v.boolean()),
       }),
     ),
+    /** The file's one upload in the bucket. Set once. */
+    uploadId: v.optional(v.string()),
     deleteAt: v.number(),
   }).index("by_deleteAt", ["deleteAt"]),
 
