@@ -1,0 +1,166 @@
+import fontkit from "@pdf-lib/fontkit";
+import {
+  decodeFromBase64,
+  degrees,
+  PageSizes,
+  type PDFDocument,
+  type PDFFont,
+  rgb,
+} from "pdf-lib";
+import { SHOP_TIME_ZONE } from "../../../convex/lib/timesheet";
+import { NOTO_SANS_BASE64 } from "./noto-sans";
+
+/** One labelled fact. Labels are ours, so an error may repeat them. */
+export type SignatureLine = { label: string; text: string };
+
+/** The message never holds what a person typed. */
+export class SignedPdfError extends Error {
+  override name = "SignedPdfError";
+}
+
+const [PAGE_WIDTH, PAGE_HEIGHT] = PageSizes.Letter;
+const MARGIN = 50;
+const LABEL_WIDTH = 125;
+const TEXT_X = MARGIN + LABEL_WIDTH + 10;
+const TEXT_WIDTH = PAGE_WIDTH - MARGIN - TEXT_X;
+const SIZE = 9.5;
+const LEADING = 14;
+const ID_SIZE = 7;
+const ID_LEADING = 10;
+const ROW_GAP = 7;
+const TITLE_Y = PAGE_HEIGHT - MARGIN - 10;
+
+let letters: Set<number> | undefined;
+/** A letter and its accent typed as two characters become the one the font has.
+ * Unicode defines the two as the same text. */
+const compose = (text: string) =>
+  text.replaceAll("\r\n", "\n").normalize("NFC");
+
+/**
+ * Why a signature page can't print this text, or undefined when it can. The
+ * answer never holds the text. Ask before a signature is saved: one that can't
+ * be printed could never get its PDF.
+ */
+export function whyNotPrintable(text: string): string | undefined {
+  if (!letters) {
+    letters = new Set(
+      fontkit.create(decodeFromBase64(NOTO_SANS_BASE64)).characterSet,
+    );
+    letters.delete(0xffff); // Ends the font's own list. It isn't a letter.
+    letters.add(0x0a); // A line break.
+  }
+  const composed = compose(text);
+  if (!composed.trim()) return "empty";
+  for (const char of composed) {
+    if (!letters.has(char.codePointAt(0) as number)) {
+      return "has a character that can't be printed";
+    }
+  }
+}
+
+function clock(at: Date, timeZone: string): string {
+  // By parts: the text Intl puts between them has changed between versions.
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    dateStyle: "long",
+    timeStyle: "long",
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value;
+  return `${part("month")} ${part("day")}, ${part("year")}, ${part("hour")}:${part("minute")}:${part("second")} ${part("dayPeriod")} ${part("timeZoneName")}`;
+}
+
+/** An instant in milliseconds, in UTC and in shop time, one under the other. */
+export function timeLine(label: string, ms: number): SignatureLine {
+  const at = new Date(ms);
+  if (Number.isNaN(at.getTime())) {
+    throw new SignedPdfError(`${label}: not a valid time`);
+  }
+  const central = clock(at, SHOP_TIME_ZONE);
+  return { label, text: `${clock(at, "UTC")}\n${central} (Central)` };
+}
+
+/** Every character ends up on exactly one line, spaces included. */
+function wrap(text: string, font: PDFFont, width: number, size = SIZE) {
+  const fits = (s: string) => font.widthOfTextAtSize(s, size) <= width;
+  return text.split("\n").flatMap((paragraph) => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of paragraph.match(/[^ ]+ *| +/g) ?? []) {
+      if (fits(line + word)) {
+        line += word;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = "";
+      for (const char of word) {
+        if (!fits(line + char)) {
+          lines.push(line);
+          line = "";
+        }
+        line += char;
+      }
+    }
+    return [...lines, line];
+  });
+}
+
+/**
+ * Add signature pages with these lines to the end of `pdf`, each page with the
+ * record's ID in small type. They hold nothing else, and nothing else about the
+ * document changes: leaving out the fingerprint is leaving out its line.
+ */
+export async function addSignaturePages(
+  pdf: PDFDocument,
+  recordId: string,
+  lines: SignatureLine[],
+): Promise<void> {
+  const id = { label: "Record ID", text: recordId };
+  for (const { label, text } of [id, ...lines]) {
+    const why = whyNotPrintable(text);
+    if (why) throw new SignedPdfError(`${label}: ${why}`);
+  }
+  pdf.registerFontkit(fontkit);
+  const font = await pdf.embedFont(NOTO_SANS_BASE64, { subset: true });
+
+  const idText = `Record ID: ${compose(recordId)}`;
+  const idLines = wrap(idText, font, PAGE_WIDTH - 2 * MARGIN, ID_SIZE);
+  // It is on every page, so it has to leave room for the lines.
+  if (idLines.length > 10) throw new SignedPdfError("Record ID: too long");
+  const firstLineY = TITLE_Y - 20 - idLines.length * ID_LEADING;
+
+  const pages: { label?: string; text?: string; y: number }[][] = [[]];
+  let y = firstLineY;
+  for (const { label, text } of lines) {
+    const labels = wrap(label, font, LABEL_WIDTH);
+    const texts = wrap(compose(text), font, TEXT_WIDTH);
+    for (let i = 0; i < Math.max(labels.length, texts.length); i++) {
+      if (y < MARGIN) {
+        pages.push([]);
+        y = firstLineY;
+      }
+      pages.at(-1)?.push({ label: labels[i], text: texts[i], y });
+      y -= LEADING;
+    }
+    y -= ROW_GAP;
+  }
+
+  const color = rgb(0.35, 0.35, 0.35);
+  for (const [i, rows] of pages.entries()) {
+    const page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    // Otherwise inherited from the original, which may be cropped or turned.
+    page.setRotation(degrees(0));
+    page.setCropBox(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    page.setFont(font);
+    const title = `Signature page ${i + 1} of ${pages.length}`;
+    page.drawText(title, { x: MARGIN, y: TITLE_Y, size: 16 });
+    for (const [n, line] of idLines.entries()) {
+      const idY = TITLE_Y - 14 - n * ID_LEADING;
+      page.drawText(line, { x: MARGIN, y: idY, size: ID_SIZE, color });
+    }
+    for (const { label, text, y } of rows) {
+      if (label) page.drawText(label, { x: MARGIN, y, size: SIZE, color });
+      if (text) page.drawText(text, { x: TEXT_X, y, size: SIZE });
+    }
+  }
+}
