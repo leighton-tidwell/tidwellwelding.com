@@ -1926,6 +1926,49 @@
   box-shadow: inset 0 0 0 6px var(--adm-accent);
 }
 
+/* A few choices, each a card of its own (work-type.tsx). */
+.admin-grid-2 + .adm-choice {
+  margin-top: var(--adm-space-4);
+}
+
+.adm-choice > legend {
+  padding: 0;
+}
+
+/* The other ring would run through the legend. */
+.adm .adm-choice:focus-visible {
+  box-shadow: none;
+}
+
+.adm-choice__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--adm-space-3);
+  margin-block: var(--adm-space-3);
+}
+
+.adm-choice__card {
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+}
+
+.adm-choice__card:has(:checked) {
+  border-color: var(--adm-ink);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink);
+}
+
+.adm-choice__about {
+  display: block;
+}
+
+.adm .adm-choice + .tsws-btn--quiet {
+  min-height: var(--adm-target);
+}
+
+/* Scrolled to, it stops short of the edge. */
+.adm-said {
+  scroll-margin-block: var(--adm-space-4);
+}
+
 .adm-options__sub {
   margin: 0 0 var(--adm-space-2) 22px;
   padding-left: var(--adm-space-2);
