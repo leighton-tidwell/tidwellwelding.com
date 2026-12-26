@@ -635,7 +635,7 @@ function MilestoneRows({
           </div>
         );
       })}
-      {note}
+      {closed ? null : note}
       <p className="admin-sr-only" role="status">
         {moved}
       </p>
