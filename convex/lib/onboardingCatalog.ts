@@ -14,11 +14,10 @@ import type { Permission } from "./permissions";
 type Version = Doc<"onboardingVersions">;
 
 /** What a version pins. Only server code may make one: a public function never
- * passes on a key, size or fingerprint it was sent. The one exception is the
- * size and fingerprint of a video's files, in `finish` in onboardingCopies.ts,
- * because only the site's server reads those files. They are for finding a
- * damaged file, not proof. Every file has a new key of its own, one that no
- * other file ever had; that is up to whoever stores it. */
+ * passes on a key, size or fingerprint it was sent. Every file has a new key of
+ * its own, one that no other file ever had; that is up to whoever stores it. So
+ * are the limit on a file's size, and not letting an older video, or one from
+ * another resource, take a newer one's place: nothing here checks those. */
 export type TaskFiles = Pick<
   Version,
   "bucket" | "file" | "captions" | "cover" | "seconds" | "resourceId"
@@ -65,8 +64,7 @@ function requireMayPublish(access: Access, kind: TaskKind) {
 }
 
 /** The files as they are stored, or an error when they can't belong to this
- * kind. Not worded for people: only server code can get these wrong, or somebody
- * who calls `finish` in onboardingCopies.ts by hand. */
+ * kind. Not worded for people: only server code can get these wrong. */
 async function requireFiles(
   ctx: MutationCtx,
   kind: TaskKind,

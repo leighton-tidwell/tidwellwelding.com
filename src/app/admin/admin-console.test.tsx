@@ -33,9 +33,10 @@ const server = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   // Null is an answer: a record that is not there.
-  useQuery: (fn: FunctionReference<"query">) => {
+  useQuery: (fn: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(fn);
-    return name in server.answers ? server.answers[name] : server.me;
+    const answer = name in server.answers ? server.answers[name] : server.me;
+    return typeof answer === "function" ? answer(args) : answer;
   },
   useAction: () => async () => null,
   useMutation: (fn: FunctionReference<"mutation">) => async (args: unknown) => {
@@ -615,6 +616,214 @@ describe("opening a link", () => {
   });
 });
 
+describe("the week on Time", () => {
+  // Monday 14 December 2026, 00:00 in the shop, which is on CST.
+  const MONDAY = Date.parse("2026-12-14T06:00:00Z");
+  const DAY = 86_400_000;
+  const HOURS: Record<number, number> = {
+    [MONDAY - 7 * DAY]: 60,
+    [MONDAY]: 120,
+    [MONDAY + 7 * DAY]: 180,
+  };
+  const totals = (minutes = 0) => ({
+    workedMinutes: minutes,
+    regularMinutes: minutes,
+    breakMinutes: 0,
+    overtimeMinutes: 0,
+  });
+  type Asked = { weekStart: number };
+
+  const address = () =>
+    Object.fromEntries(new URLSearchParams(location.search));
+  const heading = () =>
+    screen.getByRole("heading", { name: /^Week of/ }).textContent;
+  const menu = (name: string) =>
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Sections" })).getByRole(
+        "link",
+        { name },
+      ),
+    );
+  const step = (way: "back" | "forward") =>
+    act(async () => {
+      const moved = new Promise((done) =>
+        window.addEventListener("popstate", done, { once: true }),
+      );
+      window.history[way]();
+      await moved;
+    });
+  /** The clock moves on from Sunday to the Monday after it. */
+  const newWeek = () => act(() => void vi.advanceTimersByTime(60_000));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    // Sunday, half a minute before the next week. In UTC it is Monday already.
+    vi.setSystemTime(MONDAY + 7 * DAY - 30_000);
+    server.me = {
+      id: "me",
+      role: "hr",
+      permissions: ["time.own", "time.read.all", "wages.read", "users.read"],
+    };
+    server.answers = {
+      "people:list": [],
+      "timeClock:myJobs": [],
+      "timeClock:myDay": {
+        entries: [],
+        open: null,
+        workedMinutes: 0,
+        breakMinutes: 0,
+        weekWorkedMinutes: 45,
+      },
+      "timeClock:team": ({ weekStart }: Asked) => [
+        {
+          userId: "eli",
+          name: "Eli Park",
+          now: "out",
+          longOpenShift: false,
+          approval: null,
+          days: [HOURS[weekStart] ?? 0, 0, 0, 0, 0, 0, 0],
+          totals: totals(HOURS[weekStart]),
+        },
+      ],
+      "timeClock:week": {
+        shifts: [],
+        entries: [],
+        edits: [],
+        approvalHistory: [],
+        totals: totals(),
+        approval: null,
+      },
+      "timeClock:jobsOf": [],
+      "timeClock:payRates": [],
+      "timeClock:payrollCsv": ({ weekStart }: Asked) => `week ${weekStart}`,
+    };
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  test("a page left open into a new week stays on its week, and can then go on", async () => {
+    const files: { name: string; blob: Blob }[] = [];
+    let blob = new Blob();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL: (made: Blob) => {
+          blob = made;
+          return "blob:csv";
+        },
+        revokeObjectURL: () => {},
+      }),
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      files.push({ name: this.download, blob });
+    });
+    window.history.replaceState(null, "", "/admin?screen=time");
+    const steps = window.history.length;
+    render(<AdminConsole />);
+    const week = heading();
+    const punchCard = screen.getByText("This week").parentElement?.textContent;
+    const next = screen.getByRole("button", { name: "Next week" });
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    expect(next).toHaveAttribute("aria-disabled", "true");
+
+    newWeek();
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    expect(heading()).toBe(week);
+    expect(screen.getByRole("button", { name: /^Eli Park/ })).toHaveTextContent(
+      "2h 00m worked",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Payroll CSV/ }));
+    expect(files[0]?.name).toBe("payroll-2026-12-14.csv");
+    expect(await files[0]?.blob.text()).toBe(`week ${MONDAY}`);
+    expect(window.history.length).toBe(steps);
+
+    expect(next).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(next);
+    expect(address()).toEqual({ screen: "time", week: "2026-12-21" });
+    expect(heading()).not.toBe(week);
+    // The punch card is about today, whichever week is below it.
+    expect(screen.getByText("This week").parentElement?.textContent).toBe(
+      punchCard,
+    );
+  });
+
+  test("a copied link opens the week its sender saw, also after signing in first", async () => {
+    window.history.replaceState(null, "", "/admin?screen=time");
+    const sender = render(<AdminConsole />);
+    const week = heading();
+    const links = [window.location.href];
+    fireEvent.click(screen.getByRole("button", { name: /^Eli Park/ }));
+    links.push(window.location.href);
+    sender.unmount();
+    vi.setSystemTime(MONDAY + 9 * DAY);
+
+    for (const [i, link] of links.entries()) {
+      window.sessionStorage.clear();
+      window.history.replaceState(null, "", link);
+      server.result = { ok: true, token: "the-token" };
+      const reader = render(<AdminConsole />);
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "ana@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "a long password" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      });
+      expect(heading()).toBe(week);
+      expect(window.location.href).toBe(link);
+      expect(screen.getByRole("button", { name: /^Eli Park/ })).toHaveAttribute(
+        "aria-expanded",
+        String(i === 1),
+      );
+      reader.unmount();
+    }
+  });
+
+  test("Time in the menu opens the current week, one step for Back, and none when it is open", async () => {
+    window.history.replaceState(null, "", "/admin?screen=people");
+    render(<AdminConsole />);
+    const steps = window.history.length;
+    menu("Time");
+    const week = heading();
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    menu("Time");
+    expect(window.history.length).toBe(steps + 1);
+
+    await step("back");
+    expect(address()).toEqual({ screen: "people" });
+    newWeek();
+    await step("forward");
+    expect(heading()).toBe(week);
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+
+    menu("Time");
+    expect(address()).toEqual({ screen: "time", week: "2026-12-21" });
+    expect(heading()).not.toBe(week);
+    await step("back");
+    expect(heading()).toBe(week);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("only an account that sees timesheets gets the week in its address", () => {
+    const opened = (permissions: string[]) => {
+      server.me = { id: "me", role: "employee", permissions };
+      window.history.replaceState(null, "", "/admin?screen=time");
+      const { unmount } = render(<AdminConsole />);
+      menu("Time");
+      const left = address();
+      unmount();
+      return left;
+    };
+    const dated = { screen: "time", week: "2026-12-14" };
+    expect(opened(["time.own"])).toEqual({ screen: "time" });
+    expect(opened(["time.own", "time.read.team"])).toEqual(dated);
+    expect(opened(["time.read.all"])).toEqual(dated);
+  });
+});
+
 test("a change still on its way after two seconds says so on any screen", async () => {
   server.sending = 1;
   render(<AdminConsole />);
@@ -645,29 +854,52 @@ test("says so once nothing waits any more, and stops at the next change", async 
   expect(screen.queryByText(/^Nothing is waiting/)).toBeNull();
 });
 
-test("Escape on a question over the phone menu leaves the menu open", async () => {
-  // Never saves, so Sign out has something to ask about.
-  server.never = true;
+test.each([
+  ["the phone menu leaves the menu", "Menu"],
+  ["the account menu leaves it", "Account"],
+])("Escape on a question over %s open", async (_, name) => {
+  server.me = {
+    id: "me",
+    role: "owner",
+    permissions: ["settings.shop", "users.read", "users.invite"],
+  };
+  server.answers = {
+    "people:list": [],
+    "settings:getProposalDefaults": undefined,
+    "settings:proposalDefaultsHistory": undefined,
+  };
+  window.history.replaceState(null, "", "/admin?screen=settings");
   render(<AdminConsole />);
-  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(screen.getByRole("link", { name: "People" }));
+  fireEvent.change(screen.getByLabelText(/^Name/), {
+    target: { value: "Eli Park" },
+  });
+  const menu = screen.getByRole("button", { name: new RegExp(`^${name}`) });
   fireEvent.click(menu);
-  void trackPunch(() => new Promise(() => {}));
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  // The browser's Back asks without closing anything.
+  window.history.back();
   const question = await screen.findByRole<HTMLDialogElement>("alertdialog");
 
   // A browser sends the page the key, then closes the dialog.
   fireEvent.keyDown(question, { key: "Escape" });
   act(() => question.close());
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(location.search).toBe("?screen=people"));
   expect(menu).toHaveAttribute("aria-expanded", "true");
   await userEvent.keyboard("{Escape}");
   expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+/** It is in the account menu, which closes before anything is asked. */
+const signOut = () => {
+  fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+};
+
 describe("signing out", () => {
   test("ends the session on the server, not only in this tab", async () => {
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toEqual([
       { name: "auth:logout", args: { token: "the-token" } },
@@ -685,7 +917,7 @@ describe("signing out", () => {
       "",
       "/admin?key=abc&screen=customers&q=555-0120&sort=highest",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
     expect(window.location.search).toBe(
       "?key=abc&screen=customers&sort=highest",
     );
@@ -745,7 +977,7 @@ describe("signing out", () => {
   test("still leaves the console when the server cannot be reached", async () => {
     server.failure = new Error("offline");
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
@@ -755,7 +987,7 @@ describe("signing out", () => {
   test("does not wait for a server that never answers", async () => {
     server.never = true;
     render(<AdminConsole />);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    signOut();
 
     expect(server.calls).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Shop admin" })).toBeTruthy();
@@ -833,7 +1065,7 @@ describe("signing out", () => {
     const question = () => screen.queryByRole("alertdialog");
     /** Leaves with the punch or location still on its way. */
     const leaveAnyway = () => {
-      press("Sign out");
+      signOut();
       press("Sign out anyway");
       expect(question()).toBeNull();
     };
@@ -898,7 +1130,7 @@ describe("signing out", () => {
       press("Time");
       expect(waits(clockOutButton())).toBe(false);
       expect(closingTheTabAsks()).toBe(false);
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
 
@@ -908,7 +1140,7 @@ describe("signing out", () => {
       press("Clock out");
       await waitFor(() => expect(waits(clockOutButton())).toBe(false));
       expect(closingTheTabAsks()).toBe(false);
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/^Your time is saved/);
       press("Stay signed in");
       expect(called()).not.toContain("auth:logout");
@@ -919,7 +1151,7 @@ describe("signing out", () => {
       );
       // Lets the finished call be counted off.
       await new Promise((resolve) => setTimeout(resolve));
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
       expect(called()).toContain("auth:logout");
     });
@@ -935,7 +1167,7 @@ describe("signing out", () => {
       press("Jobs");
       expect(question()).toBeNull();
       expect(closingTheTabAsks()).toBe(true);
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       press("Stay signed in");
       expect(called()).toEqual(["timeClock:clockOut"]);
@@ -1001,7 +1233,7 @@ describe("signing out", () => {
       press("Time");
       press("Clock out");
       press("Jobs");
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       punch.fail(new Error("offline"));
       await settled();
@@ -1020,7 +1252,7 @@ describe("signing out", () => {
       const punch = holdChanges();
       press("Time");
       press("Clock out");
-      press("Sign out");
+      signOut();
       punch.fail(new Error("offline"));
       await settled();
       expect(question()).toHaveAccessibleName(
@@ -1034,7 +1266,7 @@ describe("signing out", () => {
       holdChanges();
       press("Time");
       press("Clock out");
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
       server.me = null;
       rerender(<AdminConsole />);
@@ -1183,7 +1415,7 @@ describe("signing out", () => {
 
       first.ok();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/still being saved/);
     });
 
@@ -1213,7 +1445,7 @@ describe("signing out", () => {
       // Its location is still on its way when the next one leaves.
       first.ok();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
 
@@ -1253,12 +1485,12 @@ describe("signing out", () => {
       // The last one's ending must not count the next one's off either.
       lastOnes();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toHaveAccessibleName(/^Your time is saved/);
       press("Stay signed in");
       locationFails();
       await settled();
-      press("Sign out");
+      signOut();
       expect(question()).toBeNull();
     });
   });

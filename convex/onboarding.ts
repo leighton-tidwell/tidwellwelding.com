@@ -20,7 +20,7 @@ import { openShiftOf } from "./timeClock";
  * Required onboarding: the list of tasks and what a manager may do to it, giving
  * tasks to a person, and the caller's own tasks. Nothing here takes or returns
  * where a file is kept, its size or its fingerprint. Tasks and versions are made
- * in lib/onboardingCatalog.ts, for a video through onboardingCopies.ts.
+ * in lib/onboardingCatalog.ts, and no public function makes one yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
