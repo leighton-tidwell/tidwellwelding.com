@@ -1,0 +1,441 @@
+/**
+ * The rules of the player for a required video: what it does, and what it
+ * tells the server (convex/onboardingVideos.ts). No screen and no timers.
+ *
+ * The page keeps the state, calls `step` with everything that happens and
+ * carries out the commands that come back, at once and in order. `view` is what
+ * to show. All places are milliseconds. `now` is a clock that never goes back,
+ * such as `performance.now()`.
+ *
+ * These rules help an honest viewer. The server decides what counts.
+ */
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { api } from "../../convex/_generated/api";
+
+type Server = typeof api.onboardingVideos;
+type Got = FunctionReturnType<Server["get"]>;
+type Started = FunctionReturnType<Server["start"]>;
+type Reported = FunctionReturnType<Server["report"]>;
+
+/** While playing, and while waiting at the end. */
+const REPORT_EVERY_MS = 10_000;
+const END_REPORT_EVERY_MS = 1_000;
+/** How far past its limit the server still takes a place, as the limit. */
+const AHEAD_ALLOWANCE_MS = 5_000;
+/** The end of a file is not exactly the measured one. */
+const NEAR_END_MS = 1_000;
+/** Closer than this past the furthest point goes back without a word. */
+const QUIET_MS = 1_000;
+/** Only for rounding. With more, small jumps would add up. */
+const ROUND_MS = 1;
+/** How much more than there was time for the browser can have as played at any
+ * moment: its clock isn't ours. It gets `CLOCK_RATE` of the time back. */
+const SPARE_MS = 1_000;
+const CLOCK_RATE = 1.05;
+/** These rules send the video this far before the furthest point. So what it
+ * plays next joins what it played before, also when it lands a little off. */
+const LEAD_MS = 250;
+const NO_ANSWER_MS = 30_000;
+/** Ticks further apart than this mean the page was asleep. */
+const ASLEEP_MS = 2_000;
+const REPLAY_AFTER_MS = 10_000;
+const BLOCKED_FOR_MS = 5_000;
+
+/** The video element, everything read together. */
+type Video = {
+  atMs: number;
+  /** `video.played`, read after the place: from and to of each part. */
+  played: readonly (readonly [number, number])[];
+  paused: boolean;
+  seeking: boolean;
+  ended: boolean;
+  rate: number;
+};
+
+export type Event =
+  /** `loadedmetadata`: each time the file loads. Not `canplay`, which also comes
+   * after a seek. */
+  | { type: "loaded" }
+  /** After every event of the video element. In a task of its own right after it
+   * (`setTimeout`): during the event, Safari's `played` can still be behind.
+   * Several events may share one. */
+  | ({ type: "video" } & Video)
+  /** About four times a second, also while paused. */
+  | ({ type: "tick" } & Video)
+  /** The page is being left, hidden or locked, or the video starts to play while
+   * it is. */
+  | { type: "hidden" }
+  /** The person asked: "Try again" or "Watch it here". */
+  | { type: "again" }
+  /** Every new answer of `get`. */
+  | { type: "got"; answer: Got }
+  | { type: "started"; call: number; answer: Started }
+  | { type: "reported"; call: number; answer: Reported }
+  /** A call threw, or `get` did (`call: null`). `refused` when the server said
+   * no (a ConvexError), and not when it could not be reached. */
+  | { type: "failed"; call: number | null; refused: boolean };
+
+export type Command =
+  | { do: "seek"; toMs: number }
+  /** `video.load()`: the file again, with nothing played. Then "loaded". */
+  | { do: "load" }
+  | { do: "pause" }
+  | { do: "normalSpeed" }
+  | { do: "start"; call: number }
+  | ({ do: "report"; call: number } & Pick<
+      FunctionArgs<Server["report"]>,
+      "play" | "report" | "positionMs"
+    >);
+
+type Call = {
+  id: number;
+  /** The place it reports. Null for a start. */
+  placeMs: number | null;
+  /** Whether a jump left that place. */
+  leave: boolean;
+  noLength: boolean;
+  waitedMs: number;
+};
+
+type Stop = "elsewhere" | "lost" | "closed";
+
+/** Begins with the first answer of `get`. */
+export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
+  phase: "ready" as "ready" | "on" | "finished" | Stop,
+  play: null as number | null,
+  lengthMs,
+  /** The furthest point: as the server has it, and as played here. */
+  savedMs: furthestMs,
+  reachedMs: furthestMs,
+  atMs: furthestMs,
+  /** Since the last report or jump: where it began, when, and how far it got. */
+  fromMs: furthestMs,
+  fromAt: now,
+  farMs: furthestMs,
+  paused: true,
+  ended: false,
+  tickedAt: now,
+  /** The browser's record at the last look: when, how much in all, and how much
+   * more than the time since it may still have. */
+  readAt: now,
+  recordMs: 0,
+  spareMs: SPARE_MS,
+  endSince: null as number | null,
+  blockedAt: null as number | null,
+  /** The one call whose answer counts. */
+  call: null as Call | null,
+  calls: 0,
+  reports: 0,
+  reportedAt: now,
+  /** Still to report: the place a jump left (then `due` too), then where it is
+   * now. */
+  leaveMs: null as number | null,
+  due: false,
+  /** After "ahead": the furthest place to send, at once. */
+  capMs: null as number | null,
+  restarted: false,
+});
+
+export type WatchState = ReturnType<typeof open>;
+
+const atEnd = ({ lengthMs, atMs, ended }: WatchState) =>
+  lengthMs !== null && atMs >= lengthMs - (ended ? NEAR_END_MS : 0);
+
+/** The place to report: never one that was not reached by playing. */
+const placeOf = (s: WatchState) =>
+  Math.min(s.reachedMs, atEnd(s) ? Infinity : s.atMs);
+
+/** What to show. With no `lengthMs` the video can be watched, and not finished.
+ * - "ending": at the end, waiting for the server. `replay` comes after 10
+ *   seconds: how much is not counted, and where to play again from.
+ * - "elsewhere": another tab, device or required video counts now.
+ * - "lost": a call failed. `savedMs` is what is kept.
+ * - "closed": the task is not open: finished before, or ended by somebody. */
+export function view(s: WatchState, now: number) {
+  const { phase, savedMs, lengthMs } = s;
+  const waitedMs = s.endSince === null ? 0 : now - s.endSince;
+  const on: "ending" | "paused" | "playing" = atEnd(s)
+    ? "ending"
+    : s.paused
+      ? "paused"
+      : "playing";
+  return {
+    phase: phase === "on" ? on : phase,
+    /** "You can't jump ahead the first time." */
+    blocked: s.blockedAt !== null && now - s.blockedAt < BLOCKED_FOR_MS,
+    /** How far somebody can move around. */
+    furthestMs: Math.min(s.reachedMs, lengthMs ?? Infinity),
+    savedMs,
+    lengthMs,
+    replay:
+      lengthMs !== null && waitedMs >= REPLAY_AFTER_MS
+        ? { uncountedMs: lengthMs - savedMs, fromMs: savedMs }
+        : null,
+  };
+}
+
+export function step(
+  before: WatchState,
+  event: Event,
+  now: number,
+): { state: WatchState; commands: Command[] } {
+  const s = { ...before };
+  const commands: Command[] = [];
+  // Whatever happened since: only this says finished.
+  if (
+    event.type === "reported" &&
+    event.answer.state === "saved" &&
+    event.answer.finished
+  ) {
+    adopt(s, event.answer);
+    s.phase = "finished";
+    s.call = null;
+  }
+  if (s.phase !== "finished" && s.phase !== "closed") {
+    handle(s, event, now, commands);
+    report(s, now, commands);
+  }
+  s.endSince = s.phase === "on" && atEnd(s) ? (s.endSince ?? now) : null;
+  return { state: s, commands };
+}
+
+function handle(s: WatchState, event: Event, now: number, out: Command[]) {
+  switch (event.type) {
+    case "loaded":
+      // It may have played on from somewhere else before.
+      s.due = true;
+      return seek(s, now, out);
+    case "video":
+      return see(s, event, now, out);
+    case "tick":
+      if (!eventToCome(s, event)) see(s, event, now, out);
+      if (s.call) {
+        const gone = Math.min(now - s.tickedAt, ASLEEP_MS);
+        s.call = { ...s.call, waitedMs: s.call.waitedMs + gone };
+        if (s.call.waitedMs >= NO_ANSWER_MS) stop(s, "lost", out);
+      }
+      s.tickedAt = now;
+      return;
+    case "hidden": {
+      // Also when it is paused here: it may play, and nobody heard yet.
+      out.push({ do: "pause" });
+      // The server had less time than it needed. By now it may take the rest.
+      const behind = !s.call && s.reachedMs > s.savedMs + ROUND_MS;
+      if (behind && placeOf(s) < s.reachedMs) leaving(s, s.reachedMs);
+      // Not `paused` yet: the pause itself still tells how far it got.
+      if (behind || !s.paused) s.due = true;
+      // There may be no time for the answer that is on its way.
+      if (s.call?.placeMs != null && s.due) {
+        if (s.call.leave) leaving(s, s.call.placeMs);
+        s.call = null;
+      }
+      return;
+    }
+    case "again":
+      if (s.phase === "elsewhere" || s.phase === "lost") restart(s, now, out);
+      return;
+    case "got": {
+      const { play } = event.answer;
+      if (s.play !== null && (play === 0 || play > s.play)) {
+        stop(s, "elsewhere", out);
+      }
+      adopt(s, event.answer);
+      if (s.phase === "ready" || s.phase === "on") toSaved(s, now, out);
+      return;
+    }
+    case "started":
+      if (event.call !== s.call?.id) return;
+      s.call = null;
+      s.play = event.answer.play;
+      s.reports = 0;
+      s.reportedAt = now;
+      adopt(s, event.answer);
+      toSaved(s, now, out);
+      return;
+    case "reported":
+      if (event.call === s.call?.id) answered(s, event.answer, out);
+      return;
+    case "failed": {
+      const { call } = s;
+      // While a call is on its way, that one tells.
+      if (event.call !== (call?.id ?? null)) return;
+      if (!event.refused) {
+        if (call) stop(s, "lost", out);
+      } else if (call?.placeMs != null && call.noLength && !s.restarted) {
+        // The length may be known by now, and the place past it.
+        s.restarted = true;
+        restart(s, now, out);
+      } else {
+        stop(s, "closed", out);
+      }
+    }
+  }
+}
+
+/** Whether the video did something that its events still have to tell. Until
+ * then Safari's `played` can be behind, and that looks like a jump. */
+function eventToCome(s: WatchState, { atMs, played, seeking }: Video) {
+  if (atMs === s.atMs) return false;
+  const playedOn = played.some(
+    ([from, to]) => from <= s.atMs + ROUND_MS && atMs <= to + ROUND_MS,
+  );
+  return seeking || atMs < s.atMs || !playedOn;
+}
+
+function see(s: WatchState, video: Video, now: number, out: Command[]) {
+  move(s, video, now, out);
+  if (video.rate !== 1) out.push({ do: "normalSpeed" });
+  // On a pause, and before playing on.
+  if (video.paused !== s.paused) s.due = true;
+  s.paused = video.paused;
+  if (video.paused || s.phase === "on") return;
+  if (s.phase === "ready") return start(s, out);
+  out.push({ do: "pause" });
+}
+
+/** Where the video is now. Only what the browser itself has as played makes the
+ * furthest point move, and only without a gap, so nothing else can be reported
+ * as watched. Safari's record can be wrong after quick seeks: one with more than
+ * there was time for counts for nothing, and the file loads again. */
+function move(s: WatchState, video: Video, now: number, out: Command[]) {
+  const at = video.atMs;
+  const before = s.reachedMs;
+  const recordMs = video.played.reduce((sum, [from, to]) => sum + to - from, 0);
+  const paidMs = (now - s.readAt) * CLOCK_RATE;
+  s.spareMs = Math.min(SPARE_MS, s.spareMs + paidMs - recordMs + s.recordMs);
+  s.readAt = now;
+  s.recordMs = recordMs;
+  const wrong = s.spareMs < 0;
+  for (const [from, to] of wrong ? [] : video.played) {
+    if (from <= s.reachedMs + ROUND_MS) s.reachedMs = Math.max(s.reachedMs, to);
+  }
+  // It may have played on before it jumped.
+  const { fromMs, fromAt } = s;
+  const farMs = s.reachedMs > before ? s.reachedMs : s.farMs;
+  s.ended = video.ended;
+  if (at > s.reachedMs + ROUND_MS) {
+    if (at > s.reachedMs + QUIET_MS) s.blockedAt = now;
+    seek(s, now, out);
+  } else {
+    s.atMs = at;
+  }
+  // Small steps add up, so a slider that is dragged slowly is a jump too.
+  // Forward is further than playing on could have brought it.
+  const forward = at > fromMs + (now - fromAt) + LEAD_MS;
+  if (wrong || forward || at < farMs - LEAD_MS) {
+    leaving(s, Math.min(farMs, s.reachedMs));
+    s.due = true;
+    mark(s, now);
+  } else {
+    s.farMs = Math.max(farMs, s.atMs);
+  }
+  if (wrong) load(s, now, out);
+}
+
+/** From here on, a jump is measured from this place. */
+function mark(s: WatchState, now: number) {
+  s.fromMs = s.atMs;
+  s.fromAt = now;
+  s.farMs = s.atMs;
+}
+
+/** Of several places left before one could be sent, the furthest matters. */
+function leaving(s: WatchState, placeMs: number) {
+  s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
+}
+
+/** Sends the next report, if there is one to send. One at a time: a new place
+ * only goes once the place it left is saved. */
+function report(s: WatchState, now: number, out: Command[]) {
+  if (s.phase !== "on" || s.play === null || s.call) return;
+  const every = atEnd(s) ? END_REPORT_EVERY_MS : REPORT_EVERY_MS;
+  const inTime = (atEnd(s) || !s.paused) && now - s.reportedAt >= every;
+  if (!s.due && s.capMs === null && !inTime) return;
+  const placeMs = s.leaveMs ?? placeOf(s);
+  const call = calling(s, placeMs);
+  mark(s, now);
+  if (s.leaveMs === null) s.due = false;
+  s.leaveMs = null;
+  const most = Math.min(s.capMs ?? Infinity, s.lengthMs ?? Infinity);
+  out.push({
+    do: "report",
+    call,
+    play: s.play,
+    report: ++s.reports,
+    positionMs: Math.floor(Math.min(placeMs, most)),
+  });
+  s.capMs = null;
+  s.reportedAt = now;
+}
+
+function calling(s: WatchState, placeMs: number | null) {
+  const leave = s.leaveMs !== null;
+  const noLength = s.lengthMs === null;
+  s.call = { id: ++s.calls, placeMs, leave, noLength, waitedMs: 0 };
+  return s.calls;
+}
+
+function answered(s: WatchState, to: Reported, out: Command[]) {
+  const { call } = s;
+  s.call = null;
+  adopt(s, to);
+  if (to.state === "elsewhere") return stop(s, "elsewhere", out);
+  if (to.state !== "ahead" || call?.placeMs == null) return;
+  // Every place that is sent was played, so the server is behind. Not its limit
+  // itself: that would lose the time of this trip.
+  s.capMs = to.limitMs + AHEAD_ALLOWANCE_MS;
+  if (call.leave) leaving(s, call.placeMs);
+}
+
+/** Takes over what the server knows. */
+function adopt(s: WatchState, to: Pick<Got, "furthestMs" | "lengthMs">) {
+  s.lengthMs = to.lengthMs ?? s.lengthMs;
+  const furthestMs = Math.max(s.savedMs, to.furthestMs);
+  s.savedMs = Math.min(furthestMs, s.lengthMs ?? Infinity);
+}
+
+/** To the furthest point. */
+function seek(s: WatchState, now: number, out: Command[]) {
+  s.atMs = Math.max(0, s.reachedMs - LEAD_MS);
+  mark(s, now);
+  out.push({ do: "seek", toMs: s.atMs });
+}
+
+/** To where another player got. What was played here since stays. */
+function toSaved(s: WatchState, now: number, out: Command[]) {
+  if (s.savedMs <= s.reachedMs) return;
+  s.reachedMs = s.savedMs;
+  seek(s, now, out);
+}
+
+function start(s: WatchState, out: Command[]) {
+  s.phase = "on";
+  s.play = null;
+  s.leaveMs = null;
+  s.due = false;
+  out.push({ do: "start", call: calling(s, null) });
+}
+
+/** Goes on from the server's point, and forgets what it doesn't have. */
+function restart(s: WatchState, now: number, out: Command[]) {
+  s.reachedMs = s.savedMs;
+  // What it played would count again.
+  load(s, now, out);
+  start(s, out);
+}
+
+/** A file that loads again has nothing played, and begins at 0. */
+function load(s: WatchState, now: number, out: Command[]) {
+  s.atMs = 0;
+  mark(s, now);
+  s.recordMs = 0;
+  s.spareMs = Math.max(0, s.spareMs);
+  out.push({ do: "load" });
+}
+
+function stop(s: WatchState, phase: Stop, out: Command[]) {
+  s.phase = phase;
+  s.play = null;
+  s.call = null;
+  if (!s.paused) out.push({ do: "pause" });
+}

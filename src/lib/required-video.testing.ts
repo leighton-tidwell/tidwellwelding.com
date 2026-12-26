@@ -1,0 +1,143 @@
+import { type Command, type Event, open, step, view } from "./required-video";
+
+/** A command that waits for an answer of the server. */
+export type Call = Extract<Command, { call: number }>;
+
+/** About how often a browser says where a video is. */
+export const TICK_MS = 250;
+
+/**
+ * A made-up page with a video element: it passes in what happens and carries
+ * out what comes back, as the real page has to. Nothing waits for real time,
+ * and nothing answers a call by itself.
+ */
+export function fakePage(
+  got: Parameters<typeof open>[0],
+  /** How long the file really is. */
+  fileMs = got.lengthMs ?? 60_000,
+  /** How far from the place it is sent to the video lands. */
+  landsOffMs = 0,
+) {
+  // Not a whole number, like performance.now().
+  let now = 1000.5;
+  let state = open(got, now);
+  const video = { atMs: 0, paused: true, rate: 1 };
+  let stalled = false;
+  let behindMs = 0;
+  /** Like `video.played`: the parts it played since the file loaded. */
+  let parts: [number, number][] = [];
+  let loading = false;
+  /** The furthest place the video got to by playing on from there. */
+  let playedMs = got.furthestMs;
+  /** Every start and report, in the order they were sent. */
+  const calls: Call[] = [];
+
+  function emit(event: Event) {
+    const next = step(state, event, now);
+    state = next.state;
+    for (const command of next.commands) {
+      if (command.do === "seek") moveTo(command.toMs + landsOffMs);
+      else if (command.do === "load") load();
+      else if (command.do === "pause") pause();
+      else if (command.do === "normalSpeed") speed(1);
+      else calls.push(command);
+    }
+  }
+  const tell = (seeking = false, type: "video" | "tick" = "video") =>
+    emit({
+      type,
+      ...video,
+      played: parts.map(([from, to], i) => [
+        from,
+        i === parts.length - 1 ? to - behindMs : to,
+      ]),
+      seeking,
+      ended: video.atMs >= fileMs,
+    });
+  /** The file starts to load, and is ready at the next tick. */
+  function load() {
+    Object.assign(video, { atMs: 0, paused: true });
+    parts = [];
+    loading = true;
+    tell();
+  }
+  /** From any source: a button, a key or the phone's own controls. */
+  function moveTo(toMs: number) {
+    video.atMs = Math.min(Math.max(toMs, 0), fileMs);
+    tell(true);
+    tell();
+  }
+  function pause() {
+    if (video.paused) return;
+    video.paused = true;
+    tell();
+  }
+  function speed(rate: number) {
+    video.rate = rate;
+    tell();
+  }
+  function play() {
+    // As a browser does.
+    if (video.atMs >= fileMs) moveTo(0);
+    video.paused = false;
+    tell();
+  }
+  /** Time goes by, and the page hears nothing of it. */
+  function unheard(ms: number) {
+    now += ms;
+    if (video.paused || stalled) return;
+    const from = video.atMs;
+    video.atMs = Math.min(from + ms * video.rate, fileMs);
+    if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
+    record(from, video.atMs);
+  }
+  /** The browser has this as played. Parts that touch are one. */
+  function record(from: number, to: number) {
+    const joins = parts.filter(([a, b]) => a <= to && b >= from);
+    const part: [number, number] = [
+      Math.min(from, ...joins.map(([a]) => a)),
+      Math.max(to, ...joins.map(([, b]) => b)),
+    ];
+    parts = [...parts.filter((other) => !joins.includes(other)), part];
+    parts.sort(([a], [b]) => a - b);
+  }
+  function tick(ms = TICK_MS) {
+    unheard(ms);
+    const moved = !video.paused && !stalled;
+    if (video.atMs === fileMs) video.paused = true;
+    if (moved) tell();
+    tell(false, "tick");
+    if (!loading) return;
+    loading = false;
+    emit({ type: "loaded" });
+  }
+
+  emit({ type: "loaded" });
+  return {
+    video,
+    calls,
+    emit,
+    tell,
+    load,
+    play,
+    pause,
+    speed,
+    moveTo,
+    tick,
+    /** A tick that comes before the events of the video. */
+    early: (seeking = false) => tell(seeking, "tick"),
+    unheard,
+    record,
+    /** Safari: `played` lacks the last part until the video's events came. */
+    behind(ms: number) {
+      behindMs = ms;
+    },
+    /** Whether it waits for the network: not paused, and it doesn't move. */
+    stall(on: boolean) {
+      stalled = on;
+    },
+    played: () => playedMs,
+    shown: () => view(state, now),
+    reports: () => calls.filter((call) => call.do === "report"),
+  };
+}

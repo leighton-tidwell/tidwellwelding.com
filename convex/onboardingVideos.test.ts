@@ -1,4 +1,11 @@
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Event } from "../src/lib/required-video";
+import {
+  type Call,
+  fakePage,
+  TICK_MS,
+} from "../src/lib/required-video.testing";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Role } from "./lib/permissions";
@@ -776,5 +783,478 @@ describe("only the person themselves", () => {
     await tryAll(t, me.token, task.id, "waived", NOT_OPEN);
     await t.run((ctx) => ctx.db.delete(sign.id));
     await tryAll(t, me.token, sign.id, "missing", NOT_OPEN);
+  });
+});
+
+describe("with the player's own rules (src/lib/required-video.ts)", () => {
+  type Mine = { token: string; assignmentId: Id<"onboardingAssignments"> };
+  type Delay = { there?: number; back?: number };
+
+  /** A page on these functions. `delay` is how long a call takes to get here
+   * and its answer to get back, by the number of the call. */
+  async function openPage(
+    t: T,
+    mine: Mine,
+    {
+      delay = () => ({}),
+      follows = true,
+      fileMs,
+    }: {
+      delay?: (call: number) => Delay;
+      /** Whether it hears of changes by itself, through `get`. */
+      follows?: boolean;
+      fileMs?: number;
+    } = {},
+  ) {
+    const videoApi = api.onboardingVideos;
+    const got = await t.query(videoApi.get, mine);
+    const page = fakePage(got, fileMs);
+    const states: string[] = [];
+    let heard = JSON.stringify(got);
+    let taken = 0;
+    let lastArrival = 0;
+    const onTheirWay: { sent: Call; at: number }[] = [];
+    const answers: { event: Event; at: number }[] = [];
+
+    async function call(sent: Call): Promise<Event> {
+      const id = sent.call;
+      try {
+        if (sent.do === "start") {
+          const answer = await t.mutation(videoApi.start, mine);
+          return { type: "started", call: id, answer };
+        }
+        const { play, report, positionMs } = sent;
+        const args = { ...mine, play, report, positionMs };
+        const answer = await t.mutation(videoApi.report, args);
+        states.push(answer.state);
+        return { type: "reported", call: id, answer };
+      } catch (error) {
+        states.push("refused");
+        const refused = error instanceof ConvexError;
+        return { type: "failed", call: id, refused };
+      }
+    }
+    return {
+      ...page,
+      states,
+      async hear() {
+        if (!follows) return;
+        const event: Event = await t.query(videoApi.get, mine).then(
+          (answer) => ({ type: "got", answer }),
+          (error) => ({
+            type: "failed",
+            call: null,
+            refused: error instanceof ConvexError,
+          }),
+        );
+        if (JSON.stringify(event) === heard) return;
+        heard = JSON.stringify(event);
+        page.emit(event);
+      },
+      /** Moves the calls on. Says whether one reached the server. */
+      async deliver() {
+        for (; taken < page.calls.length; taken++) {
+          const sent = page.calls[taken] as Call;
+          // In the order they were sent, as Convex does.
+          lastArrival = Math.max(
+            lastArrival,
+            Date.now() + (delay(sent.call).there ?? 0),
+          );
+          onTheirWay.push({ sent, at: lastArrival });
+        }
+        let arrived = false;
+        while (onTheirWay[0] && onTheirWay[0].at <= Date.now()) {
+          const { sent } = onTheirWay.shift() as { sent: Call };
+          const at = Date.now() + (delay(sent.call).back ?? 0);
+          answers.push({ event: await call(sent), at });
+          arrived = true;
+        }
+        return arrived;
+      },
+      answer() {
+        while (answers[0] && answers[0].at <= Date.now()) {
+          page.emit((answers.shift() as { event: Event }).event);
+        }
+      },
+    };
+  }
+  type Page = Awaited<ReturnType<typeof openPage>>;
+
+  /** Time goes by for the server and every page. */
+  async function pass(ms: number, ...pages: Page[]) {
+    for (let gone = 0; gone < ms; gone += TICK_MS) {
+      vi.setSystemTime(Date.now() + TICK_MS);
+      let changed = false;
+      for (const page of pages) {
+        page.tick();
+        changed = (await page.deliver()) || changed;
+      }
+      // Convex tells a page what changed before the answer of its own call.
+      if (changed) for (const page of pages) await page.hear();
+      for (const page of pages) page.answer();
+    }
+  }
+  /** Until it is finished. Says how long that took. */
+  async function finish(page: Page, atMostMs: number) {
+    let gone = 0;
+    while (page.shown().phase !== "finished" && gone < atMostMs) {
+      await pass(TICK_MS, page);
+      gone += TICK_MS;
+    }
+    expect(page.shown().phase).toBe("finished");
+    return gone;
+  }
+
+  async function open(options?: Parameters<typeof assign>[2]) {
+    const t = setup();
+    const me = await person(t, "employee");
+    const task = await assign(t, me.id, options);
+    return { t, me, task, mine: { token: me.token, assignmentId: task.id } };
+  }
+
+  test("an honest run finishes once, in the time the video takes", async () => {
+    const { t, mine } = await open();
+    const page = await openPage(t, mine);
+    page.play();
+    const took = await finish(page, 2 * MINUTE);
+    expect(took).toBeGreaterThanOrEqual(MINUTE - SECOND);
+    expect(took).toBeLessThanOrEqual(MINUTE + 2 * SECOND);
+    expect(new Set(page.states)).toEqual(new Set(["saved"]));
+    const after = await stored(t);
+    expect(after.audit).toHaveLength(1);
+    const calls = page.calls.length;
+    await pass(MINUTE, page);
+    expect(page.calls).toHaveLength(calls);
+    expect(await stored(t)).toEqual(after);
+  });
+
+  const late = (ms: number, ...calls: number[]) => {
+    return (call: number): Delay => (calls.includes(call) ? { there: ms } : {});
+  };
+  test.each<[string, (call: number) => Delay, number, boolean]>([
+    ["every answer slow", () => ({ back: 4 * SECOND }), 4, false],
+    ["every report late", () => ({ there: 4 * SECOND }), 4, false],
+    ["one report 7 seconds late", late(7 * SECOND, 3), 7, true],
+    ["three reports late", late(7 * SECOND, 2, 4, 6), 11, true],
+    ["one report 20 seconds late", late(20 * SECOND, 3), 20, true],
+    [
+      'a slow answer to an "ahead"',
+      (call) => (call === 3 ? { there: 7000 } : { back: 3000 }),
+      16,
+      true,
+    ],
+  ])("%s: still finishes, a little later", async (_, delay, more, ahead) => {
+    const { t, mine } = await open();
+    const page = await openPage(t, mine, { delay });
+    page.play();
+    const took = await finish(page, 5 * MINUTE);
+    expect(took).toBeGreaterThanOrEqual(MINUTE - SECOND);
+    // About the longest delay, not all of them together. A slow answer to an
+    // "ahead" costs a little more each time.
+    expect(took).toBeLessThanOrEqual(MINUTE + (more + 3) * SECOND);
+    expect(page.states.includes("ahead")).toBe(ahead);
+    expect(page.states).not.toContain("refused");
+    expect(page.shown().blocked).toBe(false);
+    expect((await stored(t)).audit).toHaveLength(1);
+  });
+
+  // With 34 ms more on the page's clock than on the server's, and on both.
+  test.each<[string, number, number, number | null, number]>([
+    ["while its report is on its way", 0, 0, 11.5 * SECOND, 3],
+    [
+      "to the furthest point, which the server has a bit less of",
+      33.7,
+      0,
+      null,
+      5,
+    ],
+    ["to the furthest point, between two milliseconds", 33.7, 34, null, 5],
+  ])(
+    "back and forward again %s, and one late report: no way back",
+    async (_, pageMs, serverMs, toMs, call) => {
+      const { t, mine } = await open();
+      const page = await openPage(t, mine, { delay: late(7 * SECOND, call) });
+      page.play();
+      await pass(12 * SECOND, page);
+      vi.setSystemTime(Date.now() + serverMs);
+      page.tick(pageMs);
+      page.moveTo(2 * SECOND);
+      await pass(toMs === null ? 2 * SECOND : SECOND, page);
+      const to = toMs ?? page.shown().furthestMs;
+      page.moveTo(to);
+      for (let gone = TICK_MS; gone <= 15 * SECOND; gone += TICK_MS) {
+        await pass(TICK_MS, page);
+        expect(page.shown().blocked).toBe(false);
+        expect(page.video.atMs).toBeCloseTo(to + gone);
+      }
+      expect(page.states).toContain("ahead");
+      await finish(page, 2 * MINUTE);
+    },
+  );
+
+  test.each([
+    [6, 16, 1],
+    [8, 20, 3],
+    [12, 12, 3],
+  ])(
+    "the first report %i s late, after %i s back for %i s and forward: no way back",
+    async (lateS, playedS, backS) => {
+      const { t, mine } = await open();
+      const delay = late(lateS * SECOND, 2);
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(playedS * SECOND, page);
+      page.moveTo(2 * SECOND);
+      await pass(backS * SECOND, page);
+      page.moveTo(playedS * SECOND);
+      for (let gone = TICK_MS; gone <= 15 * SECOND; gone += TICK_MS) {
+        await pass(TICK_MS, page);
+        expect(page.shown().blocked).toBe(false);
+        expect(page.video.atMs).toBe(playedS * SECOND + gone);
+      }
+      expect(page.states).toContain("ahead");
+      await finish(page, 2 * MINUTE);
+    },
+  );
+
+  test('"ahead" for the place a jump left and for the new one: both settled', async () => {
+    const { t, mine } = await open();
+    const delay = late(12 * SECOND, 2);
+    const page = await openPage(t, mine, { delay });
+    page.play();
+    await pass(20 * SECOND, page);
+    page.moveTo(2 * SECOND);
+    await pass(SECOND, page);
+    page.moveTo(20 * SECOND);
+    await pass(5 * SECOND, page);
+    const { states } = page;
+    expect(states).toEqual(["saved", "ahead", "saved", "ahead", "saved"]);
+    const [, left = 0, , next = 0] = page.reports().map((r) => r.positionMs);
+    expect(left).toBe(20 * SECOND);
+    expect(next).toBeGreaterThan(20 * SECOND);
+    await pass(5 * SECOND, page);
+    expect(states).toHaveLength(5);
+    await finish(page, 2 * MINUTE);
+  });
+
+  // The rules send nobody back after "ahead", so this must never get there.
+  test.each([
+    ["paused", true, true],
+    ["paused, and the browser doesn't say it is a jump", true, false],
+    ["playing", false, true],
+  ])(
+    "jumping past the furthest point and sitting there, %s: earns nothing",
+    async (_, paused, says) => {
+      const { t, mine } = await open();
+      const delay = (call: number) => ({ there: (call % 4) * 3 * SECOND });
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(12 * SECOND, page);
+      let playedMs = 12 * SECOND;
+      for (const byMs of [3, 6, 20, 34, 40].map((s) => s * SECOND)) {
+        if (paused) page.pause();
+        if (says) page.moveTo(page.shown().furthestMs + byMs);
+        else {
+          page.video.atMs = page.shown().furthestMs + byMs;
+          page.tell();
+        }
+        expect(page.shown().blocked).toBe(true);
+        await pass((paused ? 35 : 5) * SECOND, page);
+        if (!paused) playedMs += 5 * SECOND;
+        page.play();
+        await pass(SECOND, page);
+        playedMs += SECOND;
+        for (const { positionMs } of page.reports()) {
+          expect(positionMs).toBeLessThanOrEqual(playedMs);
+        }
+        const [watch] = (await stored(t)).watches;
+        expect(watch?.furthestMs).toBeLessThanOrEqual(playedMs);
+      }
+    },
+  );
+
+  test("a lost connection claims nothing and goes on from what is saved", async () => {
+    const { t, mine } = await open();
+    const page = await openPage(t, mine, { delay: late(50 * SECOND, 4) });
+    page.play();
+    await pass(29 * SECOND, page);
+    expect(page.shown().phase).toBe("playing");
+    await pass(35 * SECOND, page);
+    expect(page.shown().phase).toBe("lost");
+    const { savedMs } = page.shown();
+    expect(savedMs).toBe((await stored(t)).watches[0]?.furthestMs);
+    // The old report gets there first after all, and then the new start.
+    page.emit({ type: "again" });
+    page.play();
+    await finish(page, 2 * MINUTE);
+    expect((await stored(t)).audit).toHaveLength(1);
+  });
+
+  test("pausing, going back and resuming later keeps what was watched", async () => {
+    const { t, mine } = await open();
+    const first = await openPage(t, mine);
+    first.play();
+    await pass(25 * SECOND, first);
+    first.pause();
+    await pass(5 * MINUTE, first);
+    first.moveTo(10 * SECOND);
+    first.play();
+    await pass(5 * SECOND, first);
+    first.moveTo(24 * SECOND);
+    await pass(3 * SECOND, first);
+    first.emit({ type: "hidden" });
+    await pass(SECOND, first);
+    expect(new Set(first.states)).toEqual(new Set(["saved"]));
+
+    const second = await openPage(t, mine);
+    expect(second.video.atMs / SECOND).toBeCloseTo(27, 0);
+    second.play();
+    const took = await finish(second, 2 * MINUTE);
+    expect(took).toBeGreaterThanOrEqual(31 * SECOND);
+    expect(took).toBeLessThanOrEqual(36 * SECOND);
+    expect((await stored(t)).audit).toHaveLength(1);
+  });
+
+  test.each([
+    [3, null],
+    [20, null],
+    [20, 10],
+  ])(
+    "a report %i s late, a pause, then leaving: all of it is kept (back to %s)",
+    async (lateS, backS) => {
+      const { t, mine } = await open();
+      const delay = late(lateS * SECOND, 4);
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(41 * SECOND, page);
+      page.pause();
+      if (backS !== null) page.moveTo(backS * SECOND);
+      await pass(MINUTE, page);
+      expect(page.shown().savedMs).toBeLessThan(39 * SECOND);
+      page.emit({ type: "hidden" });
+      await pass(SECOND, page);
+      // The place it is at now counts from the last save, 30 seconds at most.
+      const kept = Math.min(41, (backS ?? 41) + 30) * SECOND;
+      expect((await stored(t)).watches[0]?.furthestMs).toBe(kept);
+      expect(page.states).not.toContain("refused");
+    },
+  );
+
+  test.each([true, false])(
+    "another tab takes over, and gives back only when asked (told at once: %s)",
+    async (follows) => {
+      const { t, mine } = await open();
+      const first = await openPage(t, mine, { follows });
+      first.play();
+      await pass(15 * SECOND, first);
+      const second = await openPage(t, mine, { follows });
+      second.play();
+      await pass(12 * SECOND, first, second);
+      expect(first.shown().phase).toBe("elsewhere");
+      expect(first.video.paused).toBe(true);
+      expect(second.shown().phase).toBe("playing");
+      const calls = first.calls.length;
+      await pass(5 * SECOND, first, second);
+      expect(first.calls).toHaveLength(calls);
+
+      first.emit({ type: "again" });
+      first.play();
+      await pass(12 * SECOND, first, second);
+      expect(second.shown().phase).toBe("elsewhere");
+      await finish(first, 2 * MINUTE);
+      expect((await stored(t)).audit).toHaveLength(1);
+    },
+  );
+
+  test("another video takes over, and both can be finished in turn", async () => {
+    const { t, me, mine } = await open();
+    const other = await assign(t, me.id);
+    const first = await openPage(t, mine);
+    first.play();
+    await pass(15 * SECOND, first);
+    const second = await openPage(t, {
+      token: me.token,
+      assignmentId: other.id,
+    });
+    second.play();
+    await pass(SECOND, first, second);
+    expect(first.shown().phase).toBe("elsewhere");
+    await finish(second, 2 * MINUTE);
+    first.emit({ type: "again" });
+    expect(first.video.atMs).toBeLessThanOrEqual(15 * SECOND);
+    first.play();
+    await finish(first, 2 * MINUTE);
+    expect((await stored(t)).audit).toHaveLength(2);
+  });
+
+  test.each([true, false])(
+    "a length that becomes known on the way (told at once: %s)",
+    async (follows) => {
+      const { t, task, mine } = await open({ lengthMs: null });
+      // Longer than the length, so that its last place is refused.
+      const page = await openPage(t, mine, { follows, fileMs: 75 * SECOND });
+      page.play();
+      await pass(68 * SECOND, page);
+      expect(page.shown()).toMatchObject({ phase: "playing", lengthMs: null });
+      await t.mutation(internal.onboardingVideos.setLength, {
+        versionId: task.versionId,
+        lengthMs: MINUTE,
+      });
+      if (follows) await page.hear();
+      await pass(5 * SECOND, page);
+      expect(page.states.includes("refused")).toBe(!follows);
+      expect(page.shown().lengthMs).toBe(MINUTE);
+      page.play();
+      await finish(page, MINUTE);
+      expect((await stored(t)).audit).toHaveLength(1);
+    },
+  );
+
+  test("a video with no length is kept to its end, and not finished", async () => {
+    const { t, mine } = await open({ lengthMs: null });
+    const page = await openPage(t, mine);
+    page.play();
+    await pass(2 * MINUTE, page);
+    expect(page.shown().phase).toBe("paused");
+    expect(page.shown().savedMs).toBeGreaterThan(59 * SECOND);
+    expect((await stored(t)).assignments).toMatchObject([{ state: "open" }]);
+  });
+
+  test("somebody who keeps jumping ahead is no faster, and is never ahead", async () => {
+    const { t, mine } = await open();
+    const page = await openPage(t, mine);
+    page.play();
+    let gone = 0;
+    for (; page.shown().phase !== "finished" && gone < 90; gone++) {
+      page.moveTo([MINUTE, page.video.atMs + 900, 40 * SECOND][gone % 3] ?? 0);
+      for (let i = 0; i < 20; i++) page.moveTo(page.video.atMs + 90);
+      await pass(SECOND, page);
+      for (const { positionMs } of page.reports()) {
+        expect(positionMs).toBeLessThanOrEqual(page.played());
+      }
+    }
+    expect(page.shown().phase).toBe("finished");
+    expect(gone).toBeGreaterThanOrEqual(59);
+    expect(new Set(page.states)).toEqual(new Set(["saved"]));
+  });
+
+  test("a task that is ended meanwhile stops it, and it asks no more", async () => {
+    const { t, me, task, mine } = await open();
+    const page = await openPage(t, mine, { follows: false });
+    page.play();
+    await pass(5 * SECOND, page);
+    await t.run((ctx) =>
+      ctx.db.patch(task.id, {
+        state: "waived",
+        ended: { by: me.id, at: NOW, reason: "Example reason" },
+      }),
+    );
+    await pass(10 * SECOND, page);
+    expect(page.shown().phase).toBe("closed");
+    const calls = page.calls.length;
+    page.play();
+    page.emit({ type: "again" });
+    await pass(MINUTE, page);
+    expect(page.calls).toHaveLength(calls);
   });
 });
