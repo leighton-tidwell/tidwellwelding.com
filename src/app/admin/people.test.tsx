@@ -13,6 +13,7 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Role } from "../../../convex/lib/permissions";
 import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
@@ -391,6 +392,16 @@ test.each([
   },
 );
 
+test.each(["owner", "developer"])(
+  "a page of role %s with no work type only says Not set",
+  async (role) => {
+    await openEli({ role }, { role: "developer" });
+    expect(shown()).toHaveTextContent(/^Not set$/);
+    expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+    expect(h.sent).toEqual([]);
+  },
+);
+
 test("the work type card is only there for people below you", async () => {
   const { change } = await openEli({ status: "deactivated" });
   expect(screen.getByRole("button", { name: SAVE })).toBeInTheDocument();
@@ -409,7 +420,7 @@ test("a work type is chosen, then saved, and never guessed", async () => {
   expect(screen.queryByRole("radio", { checked: true })).toBeNull();
   await save();
   expect(group).toHaveFocus();
-  expect(group).toHaveAccessibleDescription(/^Choose On payroll or Contractor/);
+  expect(group).toHaveAccessibleDescription(/^Choose Contractor or On payroll/);
   expect(h.sent).toEqual([]);
 
   await user.click(choice(/Contractor/));
@@ -470,25 +481,80 @@ test("a refused invite brings the server's words into view and keeps the choice"
   expect(choice(/Contractor/)).toBeChecked();
 });
 
-test("an invite sends the work type only when one is chosen", async () => {
+/** Which is chosen in the invite: Contractor, On payroll. */
+const radios = () =>
+  screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).checked);
+const CONTRACTOR = [true, false];
+const PAYROLL = [false, true];
+const NEITHER = [false, false];
+const openInvite = (role: Role) => {
   const user = userEvent.setup();
-  render(<People token="t" me={ME} />);
-  const invite = async (pick?: RegExp, clear = false) => {
+  render(
+    <>
+      <People token="t" me={{ ...ME, role } as Me} />
+      <Questions />
+    </>,
+  );
+  const as = (to: Role) =>
+    user.selectOptions(screen.getByRole("combobox", { name: "Role" }), to);
+  /** What the server gets. */
+  const send = async () => {
     await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
     await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
-    if (pick) await user.click(choice(pick));
-    if (clear) {
-      await user.click(screen.getByRole("button", { name: "Clear choice" }));
-      expect(screen.getByRole("group", { name: "Work type" })).toHaveFocus();
-    }
     await user.click(screen.getByRole("button", { name: "Send invite" }));
-    expect(screen.queryByRole("radio", { checked: true })).toBeNull();
     return h.sent.at(-1)?.args;
   };
-  expect(await invite(/On payroll/)).toHaveProperty("workType", "employee");
-  expect(await invite(/Contractor/)).toHaveProperty("workType", "contractor");
-  expect(await invite()).not.toHaveProperty("workType");
-  expect(await invite(/Contractor/, true)).not.toHaveProperty("workType");
-  await user.click(choice(/Contractor/));
+  return { user, as, send };
+};
+const clearChoice = () =>
+  screen.queryByRole("button", { name: "Clear choice" });
+
+test("an invite sends Contractor unless On payroll is picked", async () => {
+  const { user, send } = openInvite("owner");
+  expect(screen.getAllByRole("radio")[0]).toBe(choice(/Contractor/));
+  expect(radios()).toEqual(CONTRACTOR);
+  expect(hasUnsaved()).toBe(false);
+  expect(await send()).toHaveProperty("workType", "contractor");
+
+  await user.click(choice(/On payroll/));
   expect(hasUnsaved()).toBe(true);
+  expect(clearChoice()).toBeNull();
+  expect(await send()).toHaveProperty("workType", "employee");
+  expect(radios()).toEqual(CONTRACTOR);
+  expect(hasUnsaved()).toBe(false);
+});
+
+test.each(["owner", "developer"] as const)(
+  "the work type in an invite for the role %s may stay empty",
+  async (role) => {
+    const { user, as, send } = openInvite("developer");
+    await as(role);
+    expect(radios()).toEqual(NEITHER);
+    expect(await send()).not.toHaveProperty("workType");
+    expect(radios()).toEqual(CONTRACTOR);
+
+    await as(role);
+    await user.click(choice(/Contractor/));
+    expect(await send()).toHaveProperty("workType", "contractor");
+
+    await as(role);
+    await user.click(choice(/On payroll/));
+    await user.click(clearChoice() as HTMLElement);
+    expect(screen.getByRole("group", { name: "Work type" })).toHaveFocus();
+    expect(await send()).not.toHaveProperty("workType");
+  },
+);
+
+test("the work type in an invite follows the role", async () => {
+  const { user, as } = openInvite("developer");
+  await user.click(choice(/On payroll/));
+  await as("manager");
+  expect(radios()).toEqual(PAYROLL);
+  await as("owner");
+  expect(radios()).toEqual(NEITHER);
+  await user.click(choice(/On payroll/));
+  await as("developer");
+  expect(radios()).toEqual(PAYROLL);
+  await as("hr");
+  expect(radios()).toEqual(CONTRACTOR);
 });

@@ -302,8 +302,12 @@ const NO_INVITE = {
   title: "",
   role: "employee",
   supervisorId: "",
-  workType: "",
+  workType: "contractor",
 };
+
+/** Everyone else always gets a work type in the invite. */
+const mayLeaveOutWorkType = (role: string) =>
+  role === "owner" || role === "developer";
 
 function InviteCard({
   token,
@@ -316,8 +320,8 @@ function InviteCard({
 }) {
   const invite = useAction(api.people.invite);
   const { run, busy, error, note, feedback, clear } = useRun();
-  // With a choice made, the panel is taller than a laptop's window, and what
-  // came of the invite is said at its end.
+  // The panel is taller than a laptop's window, and what came of the invite is
+  // said at its end.
   const said = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (note || error) said.current?.scrollIntoView({ block: "nearest" });
@@ -339,6 +343,7 @@ function InviteCard({
   const emailProblem = isEmail(form.email.trim())
     ? null
     : "Enter a valid email address.";
+  const optional = mayLeaveOutWorkType(form.role);
 
   const send = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -408,7 +413,12 @@ function InviteCard({
           label="Role"
           options={roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
           value={form.role}
-          onChange={set("role")}
+          onChange={(role) => {
+            if (mayLeaveOutWorkType(role) !== optional) {
+              set("workType")(optional ? NO_INVITE.workType : "");
+            }
+            set("role")(role);
+          }}
         />
         <Select
           label="Supervisor"
@@ -420,11 +430,15 @@ function InviteCard({
       <WorkTypeChoice
         id="invite-work-type"
         legend={<span className="tsws-field__label">Work type</span>}
-        hint="You can leave this out and set it later."
+        hint={
+          optional
+            ? "You can leave this empty for an owner or developer."
+            : "Contractor is already chosen. Change it if they are on payroll."
+        }
         value={form.workType as WorkType | ""}
         onChange={set("workType")}
       />
-      {form.workType ? (
+      {optional && form.workType ? (
         <Button
           variant="quiet"
           onClick={() => {
@@ -622,7 +636,7 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
     same: picked === null || picked === person.workType,
   });
   const next = picked ?? person.workType;
-  const problem = next ? null : "Choose On payroll or Contractor.";
+  const problem = next ? null : "Choose Contractor or On payroll.";
   return (
     <form
       className="admin-card"

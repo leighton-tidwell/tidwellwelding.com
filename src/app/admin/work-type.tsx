@@ -10,12 +10,12 @@ export const WORK_TYPE_LABELS: Record<WorkType, string> = {
 };
 
 const CHOICES: { value: WorkType; about: string }[] = [
-  { value: "employee", about: "An employee of the shop" },
   { value: "contractor", about: "Bills us for the work" },
+  { value: "employee", about: "An employee of the shop" },
 ];
 
-/** The two work types as radio cards. With "" neither is chosen: nobody has
- * said, and it is never guessed. */
+/** The two work types as radio cards. With "" neither is chosen: nothing is
+ * stored, and the choice says so instead of guessing. */
 export function WorkTypeChoice({
   id,
   legend,
