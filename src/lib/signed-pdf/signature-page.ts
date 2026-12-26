@@ -39,7 +39,8 @@ const compose = (text: string) =>
 /**
  * Why a signature page can't print this text, or undefined when it can. The
  * answer never holds the text. Ask before a signature is saved: one that can't
- * be printed could never get its PDF.
+ * be printed could never get its PDF. Line breaks pass, so a field that has one
+ * line must refuse them itself, and every field needs a limit on its length.
  */
 export function whyNotPrintable(text: string): string | undefined {
   if (!letters) {
@@ -49,6 +50,8 @@ export function whyNotPrintable(text: string): string | undefined {
     letters.delete(0xffff); // Ends the font's own list. It isn't a letter.
     letters.add(0x0a); // A line break.
   }
+  // No letter has four accents, and composing a long run of them takes minutes.
+  if (/\p{M}{4}/u.test(text)) return "has a character that can't be printed";
   const composed = compose(text);
   if (!composed.trim()) return "empty";
   for (const char of composed) {
@@ -117,6 +120,9 @@ export async function addSignaturePages(
 ): Promise<void> {
   const id = { label: "Record ID", text: recordId };
   for (const { label, text } of [id, ...lines]) {
+    if (whyNotPrintable(label)) {
+      throw new SignedPdfError("A label can't be printed");
+    }
     const why = whyNotPrintable(text);
     if (why) throw new SignedPdfError(`${label}: ${why}`);
   }
@@ -132,14 +138,16 @@ export async function addSignaturePages(
   const pages: { label?: string; text?: string; y: number }[][] = [[]];
   let y = firstLineY;
   for (const { label, text } of lines) {
-    const labels = wrap(label, font, LABEL_WIDTH);
+    let labels = wrap(label, font, LABEL_WIDTH);
     const texts = wrap(compose(text), font, TEXT_WIDTH);
-    for (let i = 0; i < Math.max(labels.length, texts.length); i++) {
+    for (let i = 0; labels.length > 0 || i < texts.length; i++) {
       if (y < MARGIN) {
         pages.push([]);
         y = firstLineY;
+        // Typed text at the top with no label could pass for the page's own.
+        if (i > 0) labels = wrap(`${label} (continued)`, font, LABEL_WIDTH);
       }
-      pages.at(-1)?.push({ label: labels[i], text: texts[i], y });
+      pages.at(-1)?.push({ label: labels.shift(), text: texts[i], y });
       y -= LEADING;
     }
     y -= ROW_GAP;

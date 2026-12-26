@@ -42,6 +42,7 @@ describe("addSignaturePages", () => {
     ["an accent the font has no letter for", "Robin q\u0301"],
     ["an invisible character", "Robin\u202E"],
     ["a code that is no character", "Robin\uFFFF"],
+    ["accents without end, at once", `a${"\u0301\u0316".repeat(100_000)}`],
   ])("refuses %s, naming the field and not the text", async (_, text) => {
     await expect(print({ label: "Name", text })).rejects.toThrow(
       /^Name: has a character that can't be printed$/,
@@ -56,26 +57,39 @@ describe("addSignaturePages", () => {
     expect(whyNotPrintable(" \n")).toBe("empty");
   });
 
+  it("refuses a label it can't print", async () => {
+    await expect(print({ label: "Name 漢", text: "Robin" })).rejects.toThrow(
+      /^A label can't be printed$/,
+    );
+  });
+
   it("runs long text on to more pages without losing any", async () => {
     const words = Array.from({ length: 1500 }, (_, i) => `word${i}`).join(" ");
-    const name = "Wolfeschlegelstein".repeat(40);
+    const name = "Samplestonebridger".repeat(40);
+    const long = "A label too long for one line of its column";
     const bytes = await print(
-      { label: "Statement", text: words },
+      { label: long, text: `${words}\r\nend` },
       { label: "Name", text: name },
     );
 
     const rows = await readRows(bytes);
     expect(rows.map(([label, ...text]) => [label, text.join("")])).toEqual([
-      ["Statement", words],
+      [long, `${words}end`],
       ["Name", name],
     ]);
     const pdf = await readPdf(bytes);
     expect(pdf.getPageCount()).toBeGreaterThan(2);
     // About as wide as Noto Sans: enough to catch a line that runs off.
     const ruler = await pdf.embedFont(StandardFonts.Helvetica);
-    for (const { x, y, text } of pdf.getPages().flatMap(drawnText)) {
-      expect(y).toBeGreaterThanOrEqual(50);
-      expect(x + ruler.widthOfTextAtSize(text, 9.5)).toBeLessThan(580);
+    for (const page of pdf.getPages()) {
+      const lines = drawnText(page).filter(({ size }) => size === 9.5);
+      // Typed text at the top with no label could pass for the page's own.
+      expect(lines[0]?.x).toBe(50);
+      for (const { x, y, text } of lines) {
+        expect(y).toBeGreaterThanOrEqual(50);
+        const end = x + ruler.widthOfTextAtSize(text, 9.5);
+        expect(end).toBeLessThan(x === 50 ? 185 : 580);
+      }
     }
   });
 
@@ -90,8 +104,10 @@ describe("addSignaturePages", () => {
     const pdf = await readPdf(bytes);
     const ruler = await pdf.embedFont(StandardFonts.Helvetica);
     expect(pdf.getPageCount() > 1).toBe(count > 1);
-    for (const page of pdf.getPages()) {
+    for (const [i, page] of pdf.getPages().entries()) {
       const [title, ...rest] = drawnText(page);
+      const total = pdf.getPageCount();
+      expect(title?.text).toBe(`Signature page ${i + 1} of ${total}`);
       const small = rest.filter(({ size }) => size === 7);
       expect(small.map(({ text }) => text).join("")).toBe(`Record ID: ${id}`);
       // Each line has its own height, above the first of the larger lines.
