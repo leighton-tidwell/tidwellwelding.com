@@ -98,6 +98,24 @@ test("the file itself is tied to its place, not only its key", async () => {
       unseal(mine.sealedFile, theirs.wrappedKey, other, [mainKey]),
     ).rejects.toThrow(REFUSED);
   }
+  // A place that is empty or not valid is refused before anything is sealed.
+  for (const change of [
+    { person: "" },
+    { record: "" },
+    { revision: "" },
+    { person: 1 as never },
+    { version: 0 },
+    { version: -1 },
+    { version: 1.5 },
+    { version: Number.NaN },
+    { version: "1" as never },
+    { kind: "" as never },
+    { kind: "other" as never },
+  ]) {
+    await expect(seal(file, { ...place, ...change }, mainKey)).rejects.toThrow(
+      "Person, record, version, revision or kind is wrong.",
+    );
+  }
 });
 
 test("one changed, missing or extra byte anywhere refuses", async () => {

@@ -107,7 +107,10 @@ const accountButton = (page: Page) =>
   page.getByRole("button", { name: /^Account/ });
 
 /** Opens the account menu and picks one of its rows. */
-async function pickFromAccount(page: Page, name: "Settings" | "Sign out") {
+async function pickFromAccount(
+  page: Page,
+  name: "Profile" | "Settings" | "Sign out",
+) {
   await accountButton(page).click();
   await page.locator("#adm-account").getByText(name, { exact: true }).click();
 }
@@ -2098,7 +2101,10 @@ test.describe("the account menu in the sidebar", () => {
 
       // Tab goes on from the button through the rows, and skips the page.
       await account.press("Enter");
+      const profile = card(page).getByRole("link", { name: "Profile" });
       const settings = card(page).getByRole("link", { name: "Settings" });
+      await expect(profile).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(settings).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(out).toBeFocused();
@@ -2165,19 +2171,22 @@ test.describe("the account menu in the sidebar", () => {
     await expect(card(page)).toHaveCount(0);
     await expect(heading(page)).toBeFocused();
 
-    // Settings is marked on the button and in the menu, and no section is.
+    // Either page is marked on the button and in the menu, and no section is.
     const mark = () =>
       account.evaluate((el) => getComputedStyle(el, "::after").width);
     expect(await mark()).toBe("auto");
-    await pickFromAccount(page, "Settings");
-    await expect(heading(page)).toHaveText("Settings");
-    await expect(heading(page)).toBeFocused();
-    expect(await mark()).toBe("2px");
-    await expect(page.locator('nav [aria-current="page"]')).toHaveCount(0);
-    await account.click();
-    const row = card(page).getByRole("link", { name: "Settings" });
-    await expect(row).toHaveAttribute("aria-current", "page");
-    await expect(row).toBeFocused();
+    for (const name of ["Profile", "Settings"] as const) {
+      await pickFromAccount(page, name);
+      await expect(heading(page)).toHaveText(name);
+      await expect(heading(page)).toBeFocused();
+      expect(await mark()).toBe("2px");
+      await expect(page.locator('nav [aria-current="page"]')).toHaveCount(0);
+      await account.click();
+      const row = card(page).getByRole("link", { name });
+      await expect(row).toHaveAttribute("aria-current", "page");
+      await expect(row).toBeFocused();
+      await page.keyboard.press("Escape");
+    }
   });
 
   test("Tab closes it on a section, from either end", async ({ page }) => {
@@ -2278,6 +2287,7 @@ test.describe("the account menu in the sidebar", () => {
     await company.fill("Half typed");
     const jobs = sections(page).getByRole("link", { name: "Jobs" });
     for (const [part, back] of [
+      [card(page).getByText("Profile"), accountButton(page)],
       [card(page).getByText("Settings"), accountButton(page)],
       [card(page).getByText("Sign out"), accountButton(page)],
       [jobs, jobs],
@@ -2338,10 +2348,9 @@ test.describe("the account menu in the sidebar", () => {
     expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(
       0,
     );
-    await expect(card(page).getByRole("link")).toHaveCount(0);
-    await expect(
-      card(page).getByRole("button", { name: "Sign out" }),
-    ).toBeFocused();
+    const rows = card(page).getByRole("link");
+    await expect(rows).toHaveText(["Profile"]);
+    await expect(rows).toBeFocused();
   });
 });
 
@@ -2389,6 +2398,7 @@ test.describe("on a phone", () => {
     const menu = page.getByRole("button", { name: "Menu", exact: true });
     const card = page.locator("#adm-account");
     const out = page.getByRole("button", { name: "Sign out" });
+    const profile = page.getByRole("link", { name: "Profile", exact: true });
     const settings = page.getByRole("link", { name: "Settings", exact: true });
     const heading = page.locator("h1.admin-title");
 
@@ -2412,6 +2422,8 @@ test.describe("on a phone", () => {
       // One closes the other. In the menu, Tab goes through what it shows.
       await account.click();
       await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await expect(profile).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(settings).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(out).toBeFocused();
@@ -2498,9 +2510,9 @@ test.describe("on a phone", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
-    // The settings are not theirs to change, so the menu has only the way out.
-    await expect(card.getByRole("link")).toHaveCount(0);
-    await expect(card.getByRole("button")).toBeFocused();
+    // The settings are not theirs to change.
+    await expect(card.getByRole("link")).toHaveText(["Profile"]);
+    await expect(card.getByRole("link")).toBeFocused();
     // Only someone with a name has initials to check.
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 640 });
@@ -2523,6 +2535,65 @@ test.describe("on a phone", () => {
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
+  });
+
+  test("someone without a name gives one on Profile, and the menu shows it", async ({
+    page,
+    context,
+  }) => {
+    const { email, password } = await addStaff(context, "manager");
+    await page.goto(ADMIN_URL, { timeout: 60_000 });
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const card = page.locator("#adm-account");
+    await accountButton(page).click({ timeout: 20_000 });
+    await expect(card).toContainText("No name yet");
+    await card.getByRole("link", { name: "Profile" }).click();
+    await expect(page.locator("h1.admin-title")).toBeFocused();
+    const name = page.getByLabel("Full name");
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect(name).toHaveAccessibleDescription(/^No name yet\./);
+
+    await page.getByLabel("Phone").fill("316-555-0143");
+    await save.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Enter your name\./);
+
+    // The server's reasons are long, and all of each one can be read.
+    const why = page.locator("#profile-name-error");
+    for (const [typed, reason] of [
+      ["Нелл", /Use letters from A to Z.* accounts to set it\./],
+      ["Admin", /That name is taken.* accounts to set it\./],
+    ] as const) {
+      await name.fill(typed);
+      await save.click();
+      await expect(name).toHaveAccessibleDescription(reason);
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(why).toBeInViewport({ ratio: 1 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, typed).toEqual([]);
+    }
+
+    const mine = `Nell Example ${Date.now()}`;
+    await name.fill(mine);
+    await save.click();
+    await expect(page.getByText("Details saved.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Account NE", exact: true }),
+    ).toBeVisible();
+    await accountButton(page).click();
+    await expect(card).toContainText(mine);
+    await page.reload();
+    await expect(name).toHaveValue(mine, { timeout: 20_000 });
+    await expect(page.getByLabel("Phone")).toHaveValue("(316) 555-0143");
   });
 
   test("the editor is usable and the balance stays visible", async ({
