@@ -801,6 +801,50 @@ describe("work type", () => {
     expect(unsaid.log[0]?.after).not.toHaveProperty("workType");
   });
 
+  test("inviting goes with users.invite: seeing people is not enough", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const hr = await person(t, "hr");
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: hr.id,
+      permission: "users.invite",
+      effect: "deny",
+      reason: "Example",
+    });
+    await refused(
+      t.action(api.people.invite, {
+        token: hr.token,
+        email: "new@example.com",
+        name: "Sam Doe",
+        role: "employee",
+        workType: "contractor",
+      }),
+    );
+    // They still see everyone, and nobody was added or emailed.
+    expect(await t.query(api.people.list, { token: hr.token })).toHaveLength(2);
+    expect(sdkSendMock).not.toHaveBeenCalled();
+  });
+
+  test.each<WorkType>(["contractor", "employee"])(
+    "the invite email never says they are: %s",
+    async (workType) => {
+      const t = setup();
+      const hr = await person(t, "hr");
+      await t.action(api.people.invite, {
+        token: hr.token,
+        email: "new@example.com",
+        name: "Sam Doe",
+        role: "manager",
+        workType,
+      });
+      expect(sdkSendMock).toHaveBeenCalledTimes(1);
+      const email = JSON.stringify(sdkSendMock.mock.calls[0]);
+      expect(email).toContain("Sam Doe");
+      expect(email).not.toMatch(/contractor|employee|work ?type/i);
+    },
+  );
+
   test("setting it changes that one field and adds one audit row, nothing else in the database", async () => {
     const t = setup();
     const hr = await person(t, "hr");
