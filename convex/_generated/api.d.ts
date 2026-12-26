@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as actionLimits from "../actionLimits.js";
 import type * as adminQuotes from "../adminQuotes.js";
 import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
@@ -92,6 +93,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  actionLimits: typeof actionLimits;
   adminQuotes: typeof adminQuotes;
   archive: typeof archive;
   auth: typeof auth;

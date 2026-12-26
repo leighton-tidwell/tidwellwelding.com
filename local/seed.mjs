@@ -19,6 +19,7 @@ import {
   shopWallTime,
   shopWeekStart,
 } from "../convex/lib/timesheet.ts";
+import { measure } from "./measure-action-limits.mjs";
 import { OWNER, STAFF } from "./owner.mjs";
 import {
   CUSTOMERS,
@@ -77,6 +78,7 @@ if (previewName) {
     return out.trim() ? JSON.parse(out) : null;
   };
   query = mutation; // `convex run` runs either kind
+  await measure(previewName);
 } else {
   const url = process.env.CONVEX_SELF_HOSTED_URL ?? "";
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
