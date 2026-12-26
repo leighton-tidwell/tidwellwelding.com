@@ -204,9 +204,14 @@ export function AdminShell({
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
                         onOpen={() => {
-                          // Not closePanel: after a question about unsaved
-                          // changes the focus comes back to this link.
-                          if (panel === "account") setPanel(null);
+                          // After a question about unsaved changes the focus
+                          // comes back to this link, or to the menu's button
+                          // if the click did not focus the link, as in Safari.
+                          if (panel === "account") {
+                            if (nav.current?.contains(document.activeElement))
+                              setPanel(null);
+                            else closePanel();
+                          }
                           onNavigate(home);
                           if (menuOpen) closePanel();
                         }}
