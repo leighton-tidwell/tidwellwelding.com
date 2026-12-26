@@ -8,12 +8,14 @@
 //
 //   --start  (up, reset) also put a new setup on record, before it exists
 //   --port   (seed) also check the backend that `make seed` writes to
+//   --claim  (claim) make this folder the owner of $STACK; changes only the record
 import { execFileSync } from "node:child_process";
 import {
   linkSync,
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -24,12 +26,20 @@ const project = process.env.COMPOSE_PROJECT_NAME ?? "";
 const here = realpathSync.native(".");
 const records = path.join(homedir(), ".tsws-local-stacks");
 const record = path.join(records, project);
+// Only what was typed after `make` reaches this script as SLOT.
+const slot = process.env.SLOT ? ` SLOT=${process.env.SLOT}` : "";
+const MORE = `More: docs/local-stack.md, "Shared numbers".`;
 const ANOTHER_NUMBER = `Run it again with another number from 90 up, for example: make dev SLOT=95
-Then add the same SLOT to every later make command in this folder.
-More: docs/local-stack.md, "Shared numbers".`;
+Then add the same SLOT to every later make command in this folder.`;
+const NUMBER_OR_CLAIM = `${ANOTHER_NUMBER}
 
-function stop(problem, whatToDo = ANOTHER_NUMBER) {
-  console.error(`\nStopped, nothing was changed. ${problem}\n\n${whatToDo}\n`);
+Or, only if its data is really yours, take it over: make claim STACK=${project}${slot}
+Agents: never without the owner's yes.`;
+
+function stop(problem, whatToDo = NUMBER_OR_CLAIM) {
+  console.error(
+    `\nStopped, nothing was changed. ${problem}\n\n${whatToDo}\n${MORE}\n`,
+  );
   process.exit(1);
 }
 
@@ -64,15 +74,15 @@ function readRecord() {
   }
 }
 
-/** Puts this folder on record, unless another one got there first. */
-function writeRecord() {
+/** Puts this folder on record: with linkSync unless there is a record already. */
+function writeRecord(put = linkSync) {
   const draft = `${record}.${process.pid}`;
   try {
     mkdirSync(records, { recursive: true, mode: 0o700 });
     try {
       writeFileSync(draft, `${here}\n`);
       // Unlike a plain write, a link never replaces a record or shows half of one.
-      linkSync(draft, record);
+      put(draft, record);
     } finally {
       rmSync(draft, { force: true });
     }
@@ -103,16 +113,44 @@ const label = (name) => `{{json (.Label "com.docker.compose.${name}")}}`;
 
 // Compose would fall back to the folder's name when this is empty.
 if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) {
-  stop(`"${project}" is not a usable COMPOSE_PROJECT_NAME.`);
+  stop(`"${project}" is not a usable COMPOSE_PROJECT_NAME.`, ANOTHER_NUMBER);
+}
+
+const containers = `[${label("project")},${label("project.working_dir")}]`;
+/** The folder of each container Docker has for this setup, stopped ones too. */
+const containerFolders = () =>
+  docker("ps", "-a", "--format", containers)
+    .filter(([name]) => name === project)
+    .map(([, folder]) => folder);
+
+if (process.argv.includes("--claim")) {
+  const { STACK } = process.env;
+  if (STACK !== project) {
+    stop(
+      `${STACK ? `"${STACK}" is not this folder's local setup` : "No name was given"}. This folder's is "${project}".`,
+      "Type the full name of the setup, with the same SLOT if you use one: make claim STACK=<name>",
+    );
+  }
+  let before = "nobody";
+  try {
+    before = JSON.stringify(readFileSync(record, "utf8").trim());
+  } catch (error) {
+    if (error.code !== "ENOENT") before = error.message;
+  }
+  const folders = [...new Set(containerFolders())].map((f) => `"${f}"`);
+  writeRecord(renameSync);
+  console.log(`Local setup "${project}"
+  Owner on record before: ${before}
+  Folders Docker has containers from: ${folders.join(", ") || "none"}
+  Owner on record now: "${readRecord()}"
+Only the record was changed. Any other folder is stopped from now on.`);
+  process.exit();
 }
 
 let owner = readRecord();
 if (owner === null) {
   // Not on record yet: started before there were records, or new.
-  const containers = `[${label("project")},${label("project.working_dir")}]`;
-  const folders = docker("ps", "-a", "--format", containers)
-    .filter(([name]) => name === project)
-    .map(([, folder]) => folder);
+  const folders = containerFolders();
   const others = folders.filter((folder) => !isHere(folder));
   if (others.length > 0) stopForeign(others);
   const volumes = `[{{json .Name}},${label("project")}]`;
@@ -150,6 +188,7 @@ if (process.argv.includes("--port")) {
   if (other !== undefined) {
     stop(
       `The backend at ${url} belongs to the local setup "${other}", not to this folder's, "${project}".`,
+      ANOTHER_NUMBER,
     );
   }
 }

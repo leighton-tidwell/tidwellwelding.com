@@ -55,6 +55,9 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	node scripts/check-stack-owner.mjs --start && docker compose down -v
 	$(MAKE) up seed
 
+claim: ## Take over a local setup whose data is really yours: make claim STACK=tsws-47
+	@node scripts/check-stack-owner.mjs --claim
+
 seed: ## Load the owner account and demo data covering every admin state
 	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
 
@@ -97,4 +100,4 @@ fail-first: ## Fail if a new unit test also passes against main's code
 
 ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci
+.PHONY: help install up dev down reset claim seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci

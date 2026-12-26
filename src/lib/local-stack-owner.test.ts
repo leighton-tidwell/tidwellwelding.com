@@ -122,6 +122,7 @@ function shell(setup: Setup | null, line: string) {
   return {
     ok: run.status === 0,
     error: run.stderr,
+    output: run.stdout,
     calls: calls.filter((call) => call && call !== "pnpm"),
     pushed: calls.includes("pnpm"),
     record: existsSync(record) ? readFileSync(record, "utf8") : undefined,
@@ -190,6 +191,16 @@ describe("a local setup that isn't this folder's", () => {
     expect(error).toContain('"tsws-95" belongs to another folder');
     expect(error).toContain(other);
     expect(error).toContain("make dev SLOT=95");
+  });
+
+  test("the error names the exact claim command, and that command works", () => {
+    const { error } = make({ record: other, volumes: [DATA] }, "reset");
+    const [command] = error.match(/make claim .+/) ?? [""];
+    expect(command).toBe("make claim STACK=tsws-95 SLOT=95");
+    expect(shell(null, command)).toMatchObject({
+      ok: true,
+      record: `${repo}\n`,
+    });
   });
 
   test("make -i, which ignores errors, still wipes nothing", () => {
@@ -265,5 +276,48 @@ describe("this folder's own local setup", () => {
   test("nothing is pushed when another setup holds the port", () => {
     const run = make({ portTaken: true }, "up");
     expect(run).toMatchObject({ ok: false, calls: [UP], pushed: false });
+  });
+});
+
+describe("make claim", () => {
+  test.each<[string, () => Setup, string]>([
+    ["another folder's record", () => ({ record: other }), "other folder"],
+    ["a record that can't be read", () => ({ record: "" }), '""'],
+    ["no record", () => ({}), "nobody"],
+  ])(
+    "replaces %s, says what was there and changes nothing else",
+    (_, setup, before) => {
+      const docker = { containers: [theirs()], volumes: [DATA] };
+      const run = make({ ...docker, ...setup() }, "claim STACK=tsws-95");
+      expect(run).toMatchObject({ ok: true, calls: [], pushed: false });
+      expect(run.record).toBe(`${repo}\n`);
+      expect(run.output.match(/on record before: (.+)/)?.[1]).toContain(before);
+      expect(run.output).toContain(`containers from: "${other}"`);
+      // From now on it is this folder's, and no longer the other one's.
+      expect(make(null, "seed").calls).toEqual(["seed"]);
+      const back = shell(null, `make -C "${other}" reset SLOT=95`);
+      expect(back).toMatchObject({ ok: false, calls: [] });
+    },
+  );
+
+  test.each([
+    "claim",
+    "claim STACK=",
+    "claim STACK=tsws-7",
+    "claim STACK=95",
+    "claim STACK=tsws-*",
+  ])(
+    "make %s is refused: only the full name of this folder's setup counts",
+    (args) => {
+      const run = make({ record: other }, args);
+      expect(run).toMatchObject({ ok: false, calls: [], record: other });
+      expect(run.error).toContain('This folder\'s is "tsws-95"');
+    },
+  );
+
+  test("it stops when Docker does not answer", () => {
+    const run = make({ record: other, silent: true }, "claim STACK=tsws-95");
+    expect(run).toMatchObject({ ok: false, calls: [], record: other });
+    expect(run.error).toContain("Cannot connect to the Docker daemon");
   });
 });
