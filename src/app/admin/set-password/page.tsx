@@ -31,7 +31,7 @@ export const dynamic = "force-dynamic";
  * real outage: a Worker built against the wrong Convex deployment made a valid
  * token look spent, with no exception to find in `wrangler tail`. So each
  * reason now gets its own screen, and a backend we cannot reach says exactly
- * that — and names the kind of error — instead of blaming the link.
+ * that — and names the step and the kind of error — instead of blaming the link.
  */
 
 function Gate({
@@ -97,16 +97,17 @@ export default async function SetPasswordPage({
   if (typeof token !== "string") return <UnknownLink />;
 
   let result: FunctionReturnType<typeof api.auth.checkSetupToken>;
+  const address = process.env.NEXT_PUBLIC_CONVEX_URL;
+  let failed = address ? "address invalid" : "address missing";
   try {
-    const convex = new ConvexHttpClient(
-      process.env.NEXT_PUBLIC_CONVEX_URL as string,
-    );
+    const convex = new ConvexHttpClient(address as string);
+    failed = "query failed";
     result = await convex.query(api.auth.checkSetupToken, { token });
   } catch (error) {
     // The one case that is not about the link. Log it loudly: this is the only
     // trace of a misconfigured deployment that will reach `wrangler tail`.
     const kind = error instanceof Error ? error.name : typeof error;
-    console.error("[set-password] checkSetupToken failed", kind);
+    console.error("[set-password] checkSetupToken failed", failed, kind);
     return (
       <Gate
         title="We can't reach the backend right now"

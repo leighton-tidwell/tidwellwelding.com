@@ -25,7 +25,8 @@ type Definition = {
   handler: (ctx: Ctx, args: unknown) => unknown;
 };
 
-/** `validate` lets an object with a prototype of its own through. */
+/** `validate` lets an object with a prototype of its own through. A `__proto__`
+ * field that holds a text or a number never gets here: Convex drops it. */
 function isPlainObject(value: unknown): value is object {
   return (
     typeof value === "object" &&
@@ -41,14 +42,26 @@ function isPlain(value: unknown): boolean {
   return Object.values(value).every(isPlain);
 }
 
+/** Convex's IDs are at most 37 characters long. */
+const LONGEST_ID = 64;
+
+type Lookup = { normalizeId: (table: never, id: string) => unknown };
+/** The same reader, but a text too long to be an ID isn't looked up. */
+function shortOnly<Reader extends Lookup>(reader: Reader): Reader {
+  const normalizeId = (table: never, id: string) =>
+    id.length > LONGEST_ID ? null : reader.normalizeId(table, id);
+  return { ...reader, normalizeId };
+}
+
 function fits(args: GenericValidator, given: unknown[], { db }: Ctx): boolean {
   try {
+    const ids = db && { ...shortOnly(db), system: shortOnly(db.system) };
     // An action has no database, so there an ID is only checked to be text.
     return (
       given.length === 1 &&
       isPlainObject(given[0]) &&
       isPlain(given[0]) &&
-      validate(args, given[0], db ? { db } : {})
+      validate(args, given[0], ids ? { db: ids } : {})
     );
   } catch {
     return false;

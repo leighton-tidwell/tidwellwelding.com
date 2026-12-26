@@ -7,7 +7,8 @@ import { declaredArgs, query } from "./lib/server";
  * Every function is made by `lib/server`, which checks its arguments.
  *
  * These files still have to change over. Only ever take a file off, and lower
- * the number with it. A new file imports from `./lib/server`.
+ * the number with it. A new file imports from `./lib/server`. HTTP actions are
+ * not looked at: they take a whole request, and declare no arguments.
  */
 const STILL_TO_CHANGE = [
   "adminQuotes",

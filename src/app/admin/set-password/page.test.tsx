@@ -2,10 +2,13 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import SetPasswordPage from "./page";
 
-const h = vi.hoisted(() => ({ query: vi.fn() }));
+const h = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: class {
     query = h.query;
+    constructor(address: unknown) {
+      h.connect(address);
+    }
   },
 }));
 vi.mock("./set-password-form", () => ({
@@ -22,10 +25,13 @@ beforeEach(() => {
     });
   }
   h.query.mockReset().mockResolvedValue({ state: "valid" });
+  h.connect.mockReset();
+  vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "http://127.0.0.1:1");
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const open = async (token?: string | string[]) => {
@@ -63,7 +69,25 @@ test("a check that fails has its own screen, and names the kind of error", async
   }
   const said = "[set-password] checkSetupToken failed";
   expect(logged).toEqual([
-    [said, "TypeError"],
-    [said, "string"],
+    [said, "query failed", "TypeError"],
+    [said, "query failed", "string"],
   ]);
+});
+
+test("an address that can't be used has the same screen, and is named", async () => {
+  h.connect.mockImplementation((address) => {
+    throw new Error(`about ${address}`);
+  });
+  for (const address of [undefined, "", "first"]) {
+    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", address);
+    await open("first");
+    expect(title()).toBe("We can't reach the backend right now");
+  }
+  const said = "[set-password] checkSetupToken failed";
+  expect(logged).toEqual([
+    [said, "address missing", "Error"],
+    [said, "address missing", "Error"],
+    [said, "address invalid", "Error"],
+  ]);
+  expect(h.query).not.toHaveBeenCalled();
 });

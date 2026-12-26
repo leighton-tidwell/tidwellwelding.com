@@ -6,7 +6,14 @@ import * as auth from "../auth";
 import schema from "../schema";
 import { confirmPassword } from "../signing";
 import { person, setup, type T } from "../testing.setup";
-import { ARGS_REFUSED, internalQuery, query } from "./server";
+import {
+  ARGS_REFUSED,
+  action,
+  internalAction,
+  internalQuery,
+  mutation,
+  query,
+} from "./server";
 
 const PASSWORD = "a-long-enough-password";
 const MADE_UP = "MADE-UP-VALUE";
@@ -23,17 +30,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Invoke = (args: string) => Promise<string>;
+type Invoke = (...args: string[]) => Promise<string>;
 /** Runs a function on the text of a request. `t.query` and `t.mutation` always
  * send one object, so they can't send most of what is tried here. */
 async function send(t: T, fn: unknown, args: string): Promise<unknown> {
-  const { invokeQuery, invokeMutation } = fn as Record<string, Invoke>;
-  const invoke = invokeQuery ?? invokeMutation;
-  if (!invoke) throw new Error("not a query or a mutation");
+  const { invokeQuery, invokeMutation, invokeAction } = fn as Record<
+    string,
+    Invoke
+  >;
+  const invoke = invokeQuery ?? invokeMutation ?? invokeAction;
+  if (!invoke) throw new Error("not a function of Convex");
   let answer: Promise<string> | undefined;
   // Settled in here, so that anything it wrote before it threw would stay.
   await t.run(async () => {
-    answer = invoke(args);
+    // An action is also given the ID of the request.
+    answer = invoke === invokeAction ? invoke("1", args) : invoke(args);
     await Promise.allSettled([answer]);
   });
   return JSON.parse((await answer) ?? "");
@@ -255,6 +266,74 @@ describe("every kind of argument", () => {
     ]) {
       await expectRefused(t, echo, `[${sent}]`);
     }
+  });
+
+  test("a field that Convex drops is not seen, and is no reason to refuse", async () => {
+    const sent = `[{"number":1,"__proto__":"${MADE_UP}"}]`;
+    expect(await send(setup(), echo, sent)).toEqual({ number: 1 });
+  });
+
+  test("is checked for an action too, where an ID is any text", async () => {
+    const t = setup();
+    const handler = (_: unknown, given: unknown) => given;
+    for (const build of [action, internalAction]) {
+      const fn = build({ args, handler });
+      for (const sent of [{ id: "any text" }, { list: [{ n: 1 }] }]) {
+        expect(await send(t, fn, encode(sent as never))).toEqual(sent);
+      }
+      for (const sent of [
+        `[{"id":7}]`,
+        `[{"extra":"${MADE_UP}"}]`,
+        `[{"number":"${MADE_UP}"}]`,
+        `[{},"${MADE_UP}"]`,
+      ]) {
+        await expectRefused(t, fn, sent);
+      }
+    }
+  });
+});
+
+describe("an ID", () => {
+  const args = { id: v.union(v.id("adminUsers"), v.id("_storage")) };
+  /** Runs a function with a lookup of our own, which convex-test can't do. */
+  const run = (build: typeof query, normalizeId: () => unknown, id: string) => {
+    const { _handler } = build({ args, handler: () => "ran" }) as unknown as {
+      _handler: (ctx: object, args: object) => unknown;
+    };
+    return _handler({ db: { normalizeId, system: { normalizeId } } }, { id });
+  };
+
+  test.each([
+    ["query", query],
+    ["mutation", mutation as unknown as typeof query],
+  ])("is looked up by a %s only when it could be one", (_, build) => {
+    const unknown = vi.fn(() => null);
+    expect(() => run(build, unknown, "a".repeat(64))).toThrow(ARGS_REFUSED);
+    expect(unknown.mock.calls).toEqual([
+      ["adminUsers", "a".repeat(64)],
+      ["_storage", "a".repeat(64)],
+    ]);
+    const known = vi.fn(() => "found");
+    expect(run(build, known, "a".repeat(64))).toBe("ran");
+    known.mockClear();
+    expect(() => run(build, known, "a".repeat(65))).toThrow(ARGS_REFUSED);
+    expect(known).not.toHaveBeenCalled();
+  });
+
+  test("is refused in the same words when the lookup fails", () => {
+    const failing = () => {
+      throw new Error(MADE_UP);
+    };
+    let thrown: unknown;
+    try {
+      run(query, failing, "a");
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ data: ARGS_REFUSED });
+    expect(thrown).not.toHaveProperty("cause");
+    const { message, stack } = thrown as Error;
+    expect([message, stack, String(thrown)].join()).not.toContain(MADE_UP);
   });
 });
 
