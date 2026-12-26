@@ -58,6 +58,7 @@ import {
 } from "./shell";
 import {
   changedSince,
+  editsLost,
   leaveSafely,
   sameForm,
   useUnsavedChanges,
@@ -1125,6 +1126,7 @@ function ContactEditor({
   const tickLost = !contact.active && !busy && edits.billing !== undefined;
   useEffect(() => {
     if (!tickLost) return;
+    editsLost();
     set("billing", stored.billing);
     // It says why a save of that tick was refused, too.
     setError("");

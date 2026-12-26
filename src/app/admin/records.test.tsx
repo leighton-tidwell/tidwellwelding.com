@@ -18,7 +18,12 @@ import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
 import { configOf } from "./list-filters";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
-import { hasUnsaved, leaveSafely } from "./unsaved-changes";
+import {
+  hasUnsaved,
+  leaveSafely,
+  signOutSafely,
+  startSession,
+} from "./unsaved-changes";
 
 /** What each query answers, by function name; anything else stays loading. */
 const h = vi.hoisted(() => ({
@@ -45,6 +50,7 @@ vi.mock("convex/react", () => ({
 
 afterEach(() => {
   cleanup();
+  startSession();
   vi.useRealTimers();
   h.answer = async () => {};
   h.sent = [];
@@ -1889,6 +1895,31 @@ test("a contact somebody else deactivates loses the tick, and its form can close
   rerender(customerPage({}, { active: false }));
   expect(form.getByText(/^Someone else deactivated/)).toBeVisible();
   expect(hasUnsaved()).toBe(false);
+});
+
+test("Sign out does not finish over a tick that a deactivated contact lost", async () => {
+  const page = (contact?: object) => (
+    <>
+      {customerPage({}, contact)}
+      <Questions />
+    </>
+  );
+  const { rerender } = render(page());
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  type(form.getByLabelText(/^(Contact|Full) name|^Name/), "Jo Lane");
+  const end = holdSaves();
+  fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  rerender(page({ name: "Jo Lane", active: false }));
+  await end();
+  expect(hasUnsaved()).toBe(false);
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
 });
 
 test("a phone number stored by one's own refused save is not somebody else's", async () => {

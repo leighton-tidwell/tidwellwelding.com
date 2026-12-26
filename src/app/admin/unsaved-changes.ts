@@ -362,6 +362,12 @@ function notSaved(topic: Topic, text: string) {
   without.delete(topic);
 }
 
+/** For a page that itself takes away what was typed and no save has, such as a
+ * price that was billed meanwhile. A waiting Sign out must not pass over it. */
+export function editsLost() {
+  notSaved("edits", NOT_SAVED.edits);
+}
+
 /** Signs out once nothing is left to ask about, in the same step as the last
  * save ended, so that no click or timer comes between. Until then the question
  * says what is so now. */

@@ -313,6 +313,34 @@ test.each([
   expect(leave).toHaveBeenCalledTimes(1);
 });
 
+test("Sign out waits for Deactivate too, pressed while a name is saved", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Questions />
+      <People token="t" me={ME} />
+    </>,
+  );
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const ends: ((err?: Error) => void)[] = [];
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      ends.push((err) => (err ? reject(err) : resolve()));
+    });
+  await user.type(screen.getByLabelText(/^Full name/), "Eli Park");
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  await user.click(screen.getByRole("button", { name: "Deactivate" }));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => ends[0]?.());
+  expect(leave).not.toHaveBeenCalled();
+  await act(async () => ends[1]?.(new ConvexError("They run a job.")));
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
+});
+
 test("giving someone your own role says so where it can still be read", async () => {
   const manager = { ...ME, role: "manager" } as Me;
   const page = () => (

@@ -38,7 +38,12 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { sameForm, trackAction, useUnsavedChanges } from "./unsaved-changes";
+import {
+  sameForm,
+  trackAction,
+  trackSave,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -74,7 +79,7 @@ function useRun() {
     setError("");
     setNote(doing);
     try {
-      const result = await fn();
+      const result = await trackSave(fn);
       setNote(typeof done === "string" ? done : done(result));
       return true;
     } catch (err) {

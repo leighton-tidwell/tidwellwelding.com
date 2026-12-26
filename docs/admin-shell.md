@@ -277,7 +277,9 @@ The structure:
   finishes by itself any more, and the question says what: a time clock change
   not saved, a time saved without its location, changes not saved, only some of
   them saved, or all of them saved but the next step not finished. Text typed
-  while something else was being saved counts as not saved too. An invite or a
+  while something else was being saved counts as not saved too, also when the
+  page takes it away itself, such as a price that was billed meanwhile: such
+  code calls `editsLost`. An invite or a
   PDF is a Convex action, which is not sent again after a lost connection, so
   then it says that the page can't tell if everything was saved; only a refusal
   from the server is a clear no. With no form or button still saving when they
