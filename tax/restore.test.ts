@@ -8,10 +8,11 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { restore } from "./restore.mjs";
 import { importMainKey, type Place, seal } from "./seal.mjs";
 
@@ -112,6 +113,26 @@ test("--write saves the opened file for this user only, never over another", asy
   expect(readFileSync(target, "utf8")).toBe("mine");
 });
 
+test("a save that fails halfway leaves no part of the form behind", async () => {
+  const handle = await open(path.join(dir, "original"));
+  const fileHandle = Object.getPrototypeOf(handle);
+  await handle.close();
+  const target = path.join(dir, "opened");
+  const full = vi
+    .spyOn(fileHandle, "writeFile")
+    .mockImplementationOnce(async function (this: typeof handle) {
+      await this.write(SECRET.slice(0, 20));
+      expect(existsSync(target)).toBe(true);
+      throw new Error("No space left.");
+    });
+  const { code, shown } = await run([...args, "--write", target], `${hex}\n`);
+  expect(full).toHaveBeenCalledTimes(1);
+  full.mockRestore();
+  expect(code).toBe(1);
+  expect(shown).toContain("The file opened, but was not saved.");
+  expect(existsSync(target)).toBe(false);
+});
+
 test("a wrong key or wrong detail fails, and writes nothing", async () => {
   const target = path.join(dir, "opened");
   const write = [...args, "--write", target];
@@ -159,8 +180,14 @@ test("a key in the command or through a pipe is refused, and not repeated", asyn
 
 test("missing options and files that can't be used stop before the question", async () => {
   const wrapped = path.join(dir, "wrapped");
+  writeFileSync(path.join(dir, "blank"), new Uint8Array(64));
+  writeFileSync(path.join(dir, "main-key"), hex);
   for (const argv of [
     args.slice(2),
+    [...args, "--original", ""],
+    [...args, "--write", ""],
+    [...args, "--wrapped-key", path.join(dir, "blank")],
+    [...args, "--wrapped-key", path.join(dir, "main-key")],
     [...args, "--sealed", path.join(dir, "none")],
     [...args, "--wrapped-key", path.join(dir, "original")],
   ]) {

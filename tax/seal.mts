@@ -23,6 +23,9 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 const AES = { name: "AES-GCM", length: 256 };
 const WRAPPED_KEY_LENGTH = 64;
+// Far below any four letters or digits, so a text file of 64 characters, such
+// as a saved main key, never counts as a wrapped key and shows as its number.
+const MAX_KEY_NUMBER = 65_535;
 // A new format needs new names, so that old and new can't be mixed up.
 const FILE_PURPOSE = "tidwellwelding.com/w9/file/v1";
 const KEY_PURPOSE = "tidwellwelding.com/w9/file-key/v1";
@@ -32,8 +35,8 @@ export async function importMainKey(
   number: number,
   hex: string,
 ): Promise<MainKey> {
-  if (!Number.isInteger(number) || number < 1 || number > 0xffffffff) {
-    throw new Error("The number of a main key must be 1 or higher.");
+  if (!isKeyNumber(number)) {
+    throw new Error("The number of a main key must be from 1 to 65535.");
   }
   if (!/^[0-9a-f]{64}$/i.test(hex)) {
     throw new Error(
@@ -52,10 +55,12 @@ export async function importMainKey(
 
 /** Which main key a wrapped key needs. Not proven until the file opens. */
 export function mainKeyNumber(wrappedKey: Bytes): number {
-  if (wrappedKey.length !== WRAPPED_KEY_LENGTH) {
-    throw new Error("This is not a wrapped key.");
+  if (wrappedKey.length === WRAPPED_KEY_LENGTH) {
+    const { buffer, byteOffset } = wrappedKey;
+    const number = new DataView(buffer, byteOffset).getUint32(0);
+    if (isKeyNumber(number)) return number;
   }
-  return new DataView(wrappedKey.buffer, wrappedKey.byteOffset).getUint32(0);
+  throw new Error("This is not a wrapped key.");
 }
 
 export async function seal(
@@ -177,6 +182,9 @@ function bind(purpose: string, place: Place, ...keyNumber: number[]): Bytes {
   const fields = [purpose, person, record, version, revision, kind];
   return new TextEncoder().encode(JSON.stringify([...fields, ...keyNumber]));
 }
+
+const isKeyNumber = (number: number) =>
+  Number.isInteger(number) && number >= 1 && number <= MAX_KEY_NUMBER;
 
 const newNonce = () => crypto.getRandomValues(new Uint8Array(12));
 

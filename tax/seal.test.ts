@@ -251,11 +251,46 @@ test("a main key of the wrong length or shape is refused without showing it", as
         "The main key must be exactly 64 characters, only 0 to 9 and a to f.",
     });
   }
-  for (const number of [0, -1, 1.5, 2 ** 32, Number.NaN]) {
+  for (const number of [0, -1, 1.5, 65_536, Number.NaN]) {
     await expect(importMainKey(number, hex)).rejects.toThrow(
-      "The number of a main key must be 1 or higher.",
+      "The number of a main key must be from 1 to 65535.",
     );
   }
+});
+
+test("a file with an impossible key number is not a wrapped key", () => {
+  // Such as a main key that was saved as text: its start must not be shown.
+  for (const bytes of [
+    new Uint8Array(64),
+    new Uint8Array(64).fill(1),
+    new TextEncoder().encode("0".repeat(64)),
+    new TextEncoder().encode(newHex()),
+  ]) {
+    expect(() => mainKeyNumber(bytes)).toThrow("This is not a wrapped key.");
+  }
+});
+
+test("a file and a key are each tied to a purpose of their own", async () => {
+  const encrypt = vi.spyOn(crypto.subtle, "encrypt");
+  const wrapKey = vi.spyOn(crypto.subtle, "wrapKey");
+  await seal(file, place, await newMainKey(5));
+  const bound = [encrypt.mock.calls[0]?.[0], wrapKey.mock.calls[0]?.[3]].map(
+    (gcm) =>
+      JSON.parse(
+        Buffer.from(
+          (gcm as AesGcmParams).additionalData as Uint8Array,
+        ).toString(),
+      ),
+  );
+  const details = ["person-ab", "c-record", 1, "2024-03", "full"];
+  expect(bound).toEqual([
+    ["tidwellwelding.com/w9/file/v1", ...details],
+    ["tidwellwelding.com/w9/file-key/v1", ...details, 5],
+  ]);
+});
+
+test("a main key can't be read back out", async () => {
+  expect((await newMainKey(1)).key.extractable).toBe(false);
 });
 
 test("a refusal carries nothing but its one sentence", async () => {

@@ -5,7 +5,7 @@
 // It prints fixed sentences only: never the key, a file name, an argument or
 // anything from a file. The key is typed at a hidden prompt; there is no other
 // way to give it, because an option or a pipe would end up in shell history.
-import { readFile, writeFile } from "node:fs/promises";
+import { open, readFile, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
@@ -56,7 +56,9 @@ async function check(args, input, output) {
       args,
       options: Object.fromEntries(names.map((n) => [n, { type: "string" }])),
     });
-    if (REQUIRED.split(" ").some((name) => !values[name])) throw new Error();
+    // An empty name counts as missing, or "--original ''" would compare nothing.
+    const missing = REQUIRED.split(" ").some((name) => !values[name]);
+    if (missing || Object.values(values).includes("")) throw new Error();
     return values;
   });
   if (!input.isTTY) {
@@ -102,11 +104,10 @@ async function check(args, input, output) {
       );
     }
     if (options.write) {
-      // Only this user may read it, and an existing file is never replaced.
       await attempt(
         1,
-        "The file opened, but was not saved. Choose a new file name.",
-        () => writeFile(options.write, file, { flag: "wx", mode: 0o600 }),
+        "The file opened, but was not saved. Check the new file name and the free space.",
+        () => writeNew(options.write, file),
       );
     }
     return original
@@ -114,6 +115,19 @@ async function check(args, input, output) {
       : "OK: the file opened and is exactly what was sealed.";
   } finally {
     prompt.close();
+  }
+}
+
+/** Only this user may read it. An existing file is never replaced or removed. */
+async function writeNew(name, file) {
+  const handle = await open(name, "wx", 0o600);
+  try {
+    await handle.writeFile(file);
+    await handle.close();
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await rm(name, { force: true }); // No part of the form stays behind.
+    throw error;
   }
 }
 
