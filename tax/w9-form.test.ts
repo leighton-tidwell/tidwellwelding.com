@@ -26,6 +26,7 @@ import {
   W9_REVISION,
   W9_SHA256,
   type W9Answers,
+  W9Error,
 } from "./w9-form";
 
 vi.mock("../src/lib/signed-pdf/signature-page", { spy: true });
@@ -417,9 +418,51 @@ describe("the tax number", () => {
   it("goes on a form once, with or without its hyphens", async () => {
     const pdf = await fillW9(blank, person);
     await drawTaxNumber(pdf, SSN.replaceAll("-", ""));
-    expect(await saveW9(pdf)).toEqual(await print({}, SSN));
+    // Before any save, because a save refuses a number too.
     await expect(drawTaxNumber(pdf, SSN)).rejects.toThrow(
       "Part I: this form can't take a number",
+    );
+    expect(await saveW9(pdf)).toEqual(await print({}, SSN));
+  });
+
+  it("goes on a form once when two are drawn at the same time", async () => {
+    const pdf = await fillW9(blank, person);
+    const [first, second] = await Promise.allSettled([
+      drawTaxNumber(pdf, SSN),
+      drawTaxNumber(pdf, SSN),
+    ]);
+    expect(first.status).toBe("fulfilled");
+    expect(second).toMatchObject({
+      status: "rejected",
+      reason: new W9Error("Part I: this form can't take a number"),
+    });
+    expect(await saveW9(pdf)).toEqual(await print({}, SSN));
+  });
+
+  it("is on the form before the form can be saved", async () => {
+    const pdf = await fillW9(blank, person);
+    const [drawn, saved] = await Promise.allSettled([
+      drawTaxNumber(pdf, SSN),
+      saveW9(pdf),
+    ]);
+    expect(drawn.status).toBe("fulfilled");
+    expect(saved).toMatchObject({
+      status: "rejected",
+      reason: new W9Error("Part I: the number isn't on the form yet"),
+    });
+    expect(await saveW9(pdf)).toEqual(await print({}, SSN));
+  });
+
+  it("keeps a form from being saved when it is only half drawn", async () => {
+    const pdf = await fillW9(blank, person);
+    const drawText = vi.spyOn(pdf.getPage(0), "drawText");
+    drawText.mockImplementationOnce(() => {});
+    drawText.mockImplementationOnce(() => {
+      throw new Error("drawing failed");
+    });
+    await expect(drawTaxNumber(pdf, SSN)).rejects.toThrow("drawing failed");
+    await expect(saveW9(pdf)).rejects.toThrow(
+      "Part I: the number isn't on the form yet",
     );
   });
 

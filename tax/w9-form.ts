@@ -161,6 +161,9 @@ function check(page: PDFPage, [x, y]: readonly [number, number]) {
 /** The filled forms that don't have their number yet, and its kind. */
 const withoutNumber = new WeakMap<PDFDocument, W9Answers["numberKind"]>();
 
+/** Forms whose number is being drawn, or was only half drawn. */
+const drawing = new WeakSet<PDFDocument>();
+
 /**
  * The form with every answer but the tax number, on the same 6 pages. `blank`
  * is the content of `fw9.pdf`; any other file is refused. The answers are part
@@ -238,6 +241,7 @@ export async function drawTaxNumber(
       : /^(?!000|666)(\d{3})-?(?!00)(\d{2})-?(?!0000)(\d{4})$/.exec(number);
   if (!groups) throw new W9Error("Part I: not a valid number");
   withoutNumber.delete(pdf);
+  drawing.add(pdf);
 
   const font = await embedFont(pdf);
   const page = pdf.getPage(0);
@@ -253,6 +257,7 @@ export async function drawTaxNumber(
       });
     }
   }
+  drawing.delete(pdf);
 }
 
 /**
@@ -260,6 +265,9 @@ export async function drawTaxNumber(
  * take a number any more: fill in a new one for a copy that has it.
  */
 export async function saveW9(pdf: PDFDocument): Promise<Uint8Array> {
+  if (drawing.has(pdf)) {
+    throw new W9Error("Part I: the number isn't on the form yet");
+  }
   // pdf-lib keeps a page as it was at its first save: a number drawn after
   // that would be missing without an error.
   withoutNumber.delete(pdf);
