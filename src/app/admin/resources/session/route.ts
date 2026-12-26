@@ -41,17 +41,33 @@ export function DELETE(request: Request) {
 const looseFiles = (token: string, gone: Id<"looseFiles">[]) =>
   fetchMutation(api.resources.looseFiles, { token, gone });
 
+type Loose = Awaited<ReturnType<typeof looseFiles>>[number];
+
 /** Deletes files that no resource has. Here, because the database can't reach
  * the bucket. It gets none to delete for someone who only watches. */
-async function deleteLooseFiles(
-  token: string,
-  first: Awaited<ReturnType<typeof looseFiles>>,
-) {
+async function deleteLooseFiles(token: string, first: Loose[]) {
   for (let due = first; due.length > 0; ) {
-    await bucket().delete(due.map(({ key }) => key));
+    const stopped = await Promise.all(due.map(stopUpload));
+    const gone = due.filter((_, index) => stopped[index]);
+    // The others are given again each time, so this would never end.
+    if (gone.length === 0) return;
+    await bucket().delete(gone.map(({ key }) => key));
     due = await looseFiles(
       token,
-      due.map(({ id }) => id),
+      gone.map(({ id }) => id),
     );
   }
 }
+
+/** Ends the upload of a file. False when the bucket can't say that it is over:
+ * then the file and its row wait for the next time. */
+const stopUpload = async ({ key, uploadId }: Loose) =>
+  !uploadId ||
+  bucket()
+    .resumeMultipartUpload(key, uploadId)
+    .abort()
+    .then(
+      () => true,
+      // NoSuchUpload: finished or given up. R2 has no other place for its code.
+      (error) => /\(10024\)$/.test(error?.message),
+    );

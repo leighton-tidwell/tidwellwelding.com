@@ -505,6 +505,8 @@ export default defineSchema({
         arrived: v.optional(v.boolean()),
       }),
     ),
+    /** The file's one upload in the bucket. Set once. */
+    uploadId: v.optional(v.string()),
     deleteAt: v.number(),
   }).index("by_deleteAt", ["deleteAt"]),
 
