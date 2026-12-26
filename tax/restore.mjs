@@ -8,9 +8,19 @@
 import { open, readFile, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { parseArgs } from "node:util";
-import { importMainKey, mainKeyNumber, unseal } from "./seal.mts";
 
+// Checked before the two imports below, which an old Node can't load.
+const OLDEST_NODE = 26;
+if (Number.parseInt(process.versions.node, 10) < OLDEST_NODE) {
+  console.error(
+    `Not checked. This needs Node ${OLDEST_NODE} or newer. "node --version" shows yours.`,
+  );
+  process.exit(2);
+}
+const { parseArgs } = await import("node:util");
+const { importMainKey, mainKeyNumber, unseal } = await import("./seal.mts");
+
+const KEY_LENGTH = 64;
 const REQUIRED = "sealed wrapped-key person record version revision kind";
 const OPTIONAL = "original write";
 
@@ -39,17 +49,24 @@ async function attempt(exitCode, message, work) {
 
 /** Returns the exit code: 0 opened and matches, 1 it doesn't, 2 not tried. */
 export async function restore(args, input, output) {
+  let prompt;
+  const ask = (question) => {
+    prompt = askHidden(input, output, question);
+    return prompt.answer;
+  };
+  let exitCode = 0;
   try {
-    output.write(`${await check(args, input, output)}\n`);
-    return 0;
+    output.write(`${await check(args, input.isTTY, ask)}\n`);
   } catch (error) {
     const stop = error instanceof Stop ? error : new Stop(2, "Not checked.");
     output.write(`${stop.message}\n`);
-    return stop.exitCode;
+    exitCode = stop.exitCode;
   }
+  await prompt?.left();
+  return exitCode;
 }
 
-async function check(args, input, output) {
+async function check(args, isTerminal, ask) {
   const options = await attempt(2, USAGE, () => {
     const names = `${REQUIRED} ${OPTIONAL}`.split(" ");
     const { values } = parseArgs({
@@ -61,7 +78,7 @@ async function check(args, input, output) {
     if (missing || Object.values(values).includes("")) throw new Error();
     return values;
   });
-  if (!input.isTTY) {
+  if (!isTerminal) {
     throw new Stop(2, "Run this in a terminal and type the key when asked.");
   }
 
@@ -78,44 +95,35 @@ async function check(args, input, output) {
     () => mainKeyNumber(wrappedKey),
   );
 
-  const prompt = askHidden(input, output, `Main key number ${number}: `);
-  try {
-    const typed = (await prompt.answer).replace(/\s/g, "");
-    output.write("\n");
-    const mainKey = await attempt(
-      2,
-      "The main key must be exactly 64 characters, only 0 to 9 and a to f.",
-      () => importMainKey(number, typed),
-    );
-    const file = await attempt(
-      1,
-      "FAILED: the file did not open. The key, a file or a detail is wrong.",
-      () => {
-        const { person, record, revision, kind } = options;
-        const version = Number(options.version);
-        const place = { person, record, version, revision, kind };
-        return unseal(sealedFile, wrappedKey, place, [mainKey]);
-      },
-    );
-    if (original && !original.equals(file)) {
-      throw new Stop(
-        1,
-        "FAILED: the file opened, but differs from --original.",
-      );
-    }
-    if (options.write) {
-      await attempt(
-        1,
-        "The file opened, but was not saved. Check the new file name and the free space.",
-        () => writeNew(options.write, file),
-      );
-    }
-    return original
-      ? "OK: the file opened and is the same as the original."
-      : "OK: the file opened and is exactly what was sealed.";
-  } finally {
-    prompt.close();
+  const typed = await ask(`Main key number ${number}: `);
+  const mainKey = await attempt(
+    2,
+    "The main key must be exactly 64 characters, only 0 to 9 and a to f.",
+    () => importMainKey(number, typed),
+  );
+  const file = await attempt(
+    1,
+    "FAILED: the file did not open. The key, a file or a detail is wrong.",
+    () => {
+      const { person, record, revision, kind } = options;
+      const version = Number(options.version);
+      const place = { person, record, version, revision, kind };
+      return unseal(sealedFile, wrappedKey, place, [mainKey]);
+    },
+  );
+  if (original && !original.equals(file)) {
+    throw new Stop(1, "FAILED: the file opened, but differs from --original.");
   }
+  if (options.write) {
+    await attempt(
+      1,
+      "The file opened, but was not saved. Check the new file name and the free space.",
+      () => writeNew(options.write, file),
+    );
+  }
+  return original
+    ? "OK: the file opened and is the same as the original."
+    : "OK: the file opened and is exactly what was sealed.";
 }
 
 /** Only this user may read it. An existing file is never replaced or removed. */
@@ -132,8 +140,8 @@ async function writeNew(name, file) {
 }
 
 /**
- * Reads one line without showing it. Keep it open until the work is done: the
- * rest of a key pasted over two lines would otherwise land in the shell.
+ * Reads the key without showing it, over as many lines as it takes. Everything
+ * typed stays hidden until the user leaves with Ctrl+C, also after the answer.
  */
 function askHidden(input, output, question) {
   const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
@@ -143,12 +151,48 @@ function askHidden(input, output, question) {
     terminal: true,
     historySize: 0,
   });
+  lines.on("SIGTSTP", () => {}); // Ctrl+Z does nothing here.
+  // Nor does Ctrl+D: readline gets the same `key` next, now without a name.
+  input.prependListener("keypress", (_text, key) => {
+    if (key.ctrl && key.name === "d") key.name = "";
+  });
+  // Paused from outside and back (`fg`): the shell has reset the terminal. Off
+  // first, because Node skips a mode that it thinks is already on.
+  const hideAgain = () => {
+    input.setRawMode(false);
+    input.setRawMode(true);
+  };
+  process.on("SIGCONT", hideAgain);
+  let open = true;
+  const closed = new Promise((resolve) => {
+    lines.once("close", () => {
+      open = false;
+      process.off("SIGCONT", hideAgain);
+      resolve();
+    });
+  });
   const answer = new Promise((resolve) => {
-    lines.once("line", resolve);
-    lines.once("close", () => resolve("")); // Ctrl+C or Ctrl+D
+    let typed = "";
+    lines.on("line", (line) => {
+      if (typed.length >= KEY_LENGTH) return;
+      typed += line.replace(/\s/g, "");
+      output.write("\n");
+      if (typed.length >= KEY_LENGTH) resolve(typed);
+      else {
+        output.write("Not 64 characters yet. Go on, or press Ctrl+C to stop: ");
+      }
+    });
+    closed.then(() => {
+      if (typed.length < KEY_LENGTH) output.write("\n");
+      resolve("");
+    });
   });
   output.write(question);
-  return { answer, close: () => lines.close() };
+  const left = () => {
+    if (open) output.write("Press Ctrl+C to leave.\n");
+    return closed;
+  };
+  return { answer, left };
 }
 
 if (import.meta.main) {
