@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -25,9 +25,13 @@ let t: T;
 let hr: { id: Id<"adminUsers">; token: string };
 let resourceId: Id<"resources">;
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   t = setup();
   hr = await person(t, "hr");
   resourceId = await resource();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const resource = (extra: Partial<Doc<"resources">> = {}) =>
@@ -48,8 +52,11 @@ const resource = (extra: Partial<Doc<"resources">> = {}) =>
     }),
   );
 
-const start = (id = resourceId, token = hr.token) =>
-  t.mutation(api.onboardingCopies.start, { token, resourceId: id });
+/** Later than everything before it. */
+const start = (id = resourceId, token = hr.token) => {
+  vi.setSystemTime(Date.now() + 1);
+  return t.mutation(api.onboardingCopies.start, { token, resourceId: id });
+};
 
 type Finish = typeof api.onboardingCopies.finish._args;
 const finish = (args: Pick<Finish, "copyId"> & Partial<Finish>) =>
@@ -230,6 +237,20 @@ describe("finishing a copy", () => {
     expect(before.versions).toHaveLength(1);
   });
 
+  test.each(["onboarding.manage", "resources.manage"] as const)(
+    "without %s nothing is said about a copy, used or somebody else's",
+    async (permission) => {
+      const used = await start();
+      await finish({ copyId: used.copyId });
+      const { token } = await person(t, "owner");
+      const theirs = await start(resourceId, token);
+      await deny(permission);
+      for (const { copyId } of [used, theirs]) {
+        await expect(finish({ copyId })).rejects.toThrow(NO_ACCESS);
+      }
+    },
+  );
+
   test("a video replaced or deleted halfway: the version is the one that was copied", async () => {
     const { copyId, ...files } = await start();
     await t.run((ctx) =>
@@ -255,6 +276,67 @@ describe("finishing a copy", () => {
         seconds: 90,
       },
     ]);
+  });
+
+  const NEWER = "Somebody else has just updated this video. Start again.";
+  /** Refused as too old, with nothing written. */
+  const refusedAsOlder = async (args: Parameters<typeof finish>[0]) => {
+    const before = await stored();
+    await expect(finish(args)).rejects.toThrow(NEWER);
+    expect(await stored()).toEqual(before);
+    const copy = before.copies.find((row) => row._id === args.copyId);
+    expect(copy).not.toHaveProperty("versionId");
+  };
+
+  test("an older copy never replaces a newer video somebody else put in", async () => {
+    const target = { taskId: await made() };
+    const older = await start();
+    await t.run((ctx) => ctx.db.patch(resourceId, { file: "new-video" }));
+    const { token } = await person(t, "owner");
+    const newer = await start(resourceId, token);
+    vi.setSystemTime(Date.now() + 60_000);
+    await finish({ copyId: newer.copyId, target, token });
+
+    await refusedAsOlder({ copyId: older.copyId, target });
+    const { tasks, versions } = await stored();
+    expect(versions).toHaveLength(2);
+    expect(versions[1]).toMatchObject({
+      _id: tasks[0]?.currentVersion,
+      file: { key: newer.file.to },
+    });
+    // It can still be a task of its own.
+    await finish({ copyId: older.copyId });
+  });
+
+  test("of two copies started one after the other, the first to finish wins", async () => {
+    const target = { taskId: await made() };
+    const first = await start();
+    const second = await start();
+    await finish({ copyId: first.copyId, target });
+    await refusedAsOlder({ copyId: second.copyId, target });
+  });
+
+  test("a version made in the same millisecond as the start counts as newer", async () => {
+    const { copyId } = await start();
+    const target = { taskId: await made() };
+    const [version] = (await stored()).versions;
+    // `made` started a copy of its own, so put the clocks level.
+    await t.run((ctx) => ctx.db.patch(copyId, { askedAt: version?.createdAt }));
+    await refusedAsOlder({ copyId, target });
+    // One millisecond later is enough.
+    await finish({ copyId: (await start()).copyId, target });
+  });
+
+  test("a video replaced halfway, with no newer version, can still be finished", async () => {
+    const target = { taskId: await made() };
+    const { copyId, file } = await start();
+    await t.run((ctx) => ctx.db.patch(resourceId, { file: "new-video" }));
+    await finish({ copyId, target });
+    const { tasks, versions } = await stored();
+    expect(versions[1]).toMatchObject({
+      _id: tasks[0]?.currentVersion,
+      file: { key: file.to },
+    });
   });
 
   /** Each changes one thing about a call that would work. */
@@ -328,7 +410,7 @@ describe("finishing a copy", () => {
           token: hr.token,
           taskId,
         });
-        return { target: { taskId } };
+        return { copyId: (await start()).copyId, target: { taskId } };
       },
     ],
     [
@@ -389,6 +471,8 @@ test("no audit row, error or list says where a copy is kept", async () => {
     await t.query(api.resources.get, { token, id: resourceId }),
   ]);
   expect(errors.join()).toMatch(/can't be used.*Report.*SHA-256.*Too big/);
+  // The resource's own keys are in its own audit rows, but in no error.
+  expect(errors.join()).not.toMatch(/old-(video|captions|cover)/);
   const keys = [file, captions, cover, next.file, next.captions, next.cover];
   for (const key of keys) expect(said).not.toContain(key?.to);
 });

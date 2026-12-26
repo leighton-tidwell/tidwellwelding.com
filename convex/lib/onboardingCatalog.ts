@@ -65,7 +65,8 @@ function requireMayPublish(access: Access, kind: TaskKind) {
 }
 
 /** The files as they are stored, or an error when they can't belong to this
- * kind. Not worded for people: only server code can get these wrong. */
+ * kind. Not worded for people: only server code can get these wrong, or somebody
+ * who calls `finish` in onboardingCopies.ts by hand. */
 async function requireFiles(
   ctx: MutationCtx,
   kind: TaskKind,

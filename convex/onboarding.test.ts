@@ -466,13 +466,14 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // The slice that publishes documents adds its mutation here, and no other.
-  test("no other code links two documents or makes a task yet", () => {
+  // Finishing a copy is here for videos. For documents, only the slice that
+  // publishes them adds its mutation.
+  test("no other code links two documents or makes a task or version yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
-      // Finishing a copy makes a video task, never a document.
       [/\bmakeTask\(/g, [catalog, "./onboardingCopies.ts"]],
+      [/\baddVersion\(/g, [catalog, "./onboardingCopies.ts"]],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
