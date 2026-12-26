@@ -315,6 +315,15 @@ describe("make claim", () => {
     },
   );
 
+  test.each(["STACK=tsws-95 make", "export STACK=tsws-95; make -e"])(
+    "%s claim is refused: the name must be typed after make",
+    (command) => {
+      const run = shell({ record: other }, `${command} claim SLOT=95`);
+      expect(run).toMatchObject({ ok: false, calls: [], record: other });
+      expect(run.error).toContain("No name was given");
+    },
+  );
+
   test("it stops when Docker does not answer", () => {
     const run = make({ record: other, silent: true }, "claim STACK=tsws-95");
     expect(run).toMatchObject({ ok: false, calls: [], record: other });

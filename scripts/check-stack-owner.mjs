@@ -26,7 +26,8 @@ const project = process.env.COMPOSE_PROJECT_NAME ?? "";
 const here = realpathSync.native(".");
 const records = path.join(homedir(), ".tsws-local-stacks");
 const record = path.join(records, project);
-// Only what was typed after `make` reaches this script as SLOT.
+// Set when SLOT was typed after `make`. If it was only in the environment, make
+// passes on the number it worked out itself, which fits the name too.
 const slot = process.env.SLOT ? ` SLOT=${process.env.SLOT}` : "";
 const MORE = `More: docs/local-stack.md, "Shared numbers".`;
 const ANOTHER_NUMBER = `Run it again with another number from 90 up, for example: make dev SLOT=95
@@ -34,7 +35,7 @@ Then add the same SLOT to every later make command in this folder.`;
 const NUMBER_OR_CLAIM = `${ANOTHER_NUMBER}
 
 Or, only if its data is really yours, take it over: make claim STACK=${project}${slot}
-Agents: never without the owner's yes.`;
+Agents: only a setup you created, or with a yes from the person whose data it is.`;
 
 function stop(problem, whatToDo = NUMBER_OR_CLAIM) {
   console.error(
@@ -74,14 +75,15 @@ function readRecord() {
   }
 }
 
-/** Puts this folder on record: with linkSync unless there is a record already. */
+/** Puts this folder on record. linkSync keeps a record that is already there;
+ * a claim passes renameSync, which replaces it. */
 function writeRecord(put = linkSync) {
   const draft = `${record}.${process.pid}`;
   try {
     mkdirSync(records, { recursive: true, mode: 0o700 });
     try {
       writeFileSync(draft, `${here}\n`);
-      // Unlike a plain write, a link never replaces a record or shows half of one.
+      // Unlike a plain write, neither shows half a record.
       put(draft, record);
     } finally {
       rmSync(draft, { force: true });
@@ -143,7 +145,9 @@ if (process.argv.includes("--claim")) {
   Owner on record before: ${before}
   Folders Docker has containers from: ${folders.join(", ") || "none"}
   Owner on record now: "${readRecord()}"
-Only the record was changed. Any other folder is stopped from now on.`);
+Only the record was changed. From now on make works on this setup here, and
+make reset wipes its data, also data without containers. In any other folder
+make refuses it. Not yours? Run the same claim in the folder named above.`);
   process.exit();
 }
 
