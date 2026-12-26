@@ -449,6 +449,14 @@ export default defineSchema({
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
 
+  // Whether people may sign documents here. One row at most. No row, or anything
+  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  signSettings: defineTable({
+    signingOn: v.boolean(),
+    updatedBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
+
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
   looseFiles: defineTable({
