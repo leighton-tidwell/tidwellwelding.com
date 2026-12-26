@@ -196,8 +196,9 @@ if (process.argv.includes("--claim")) {
 Only the record was changed. From now on make works on this setup here, and
 make reset wipes its data. In any other folder make refuses it, but a make dev
 that is already running there goes on: stop that one first.
-Not yours? Run the same claim in the folder that was on record before. If that
-was nobody, delete the record instead: ${record}`);
+Not yours? If this folder ever started it, run make down here first.
+Then delete the record: ${record}
+After that make refuses the data here. Its owner may have to claim it.`);
   process.exit();
 }
 

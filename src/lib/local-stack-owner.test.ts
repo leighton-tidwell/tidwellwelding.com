@@ -432,13 +432,41 @@ describe("make claim", () => {
     expect(saved({ record: `${record}7`, volumes: [DATA] })).toBe(unknown);
   });
 
-  test("deleting the record it names undoes a claim when nobody was on record", () => {
-    const { output } = make({ volumes: [DATA] }, "claim STACK=tsws-95");
-    expect(output).toContain(`delete the record instead: ${record}\n`);
+  // The last one is a branch without the check that started on another's data.
+  test.each<[string, () => Setup, string[]]>([
+    ["nobody was on record", () => ({}), []],
+    ["it was started here since", () => ({}), ["up", "down"]],
+    [
+      "this folder was on record with other data",
+      () => ({ record: `${repo}\nvolume ${DATA.name} 7` }),
+      ["up", "down"],
+    ],
+    [
+      "another folder was on record with other data",
+      () => ({ record: `${other}\nvolume ${DATA.name} 7` }),
+      ["up", "down"],
+    ],
+    [
+      "it was started here before",
+      () => ({ record: other, containers: [mine()] }),
+      ["down"],
+    ],
+  ])("undone as it says, reset is refused again: %s", (_, setup, since) => {
+    const docker = { volumes: [DATA], ...setup() };
+    const { output } = make(docker, "claim STACK=tsws-95");
+    expect(output).toContain("ever started it, run make down here first.\n");
+    expect(output).toContain(`Then delete the record: ${record}\n`);
+    for (const args of since) expect(make(null, args).ok, args).toBe(true);
     rmSync(record);
-    const run = make(null, "reset");
-    expect(run).toMatchObject({ ok: false, calls: [] });
-    expect(run.error).toContain("nobody is on record");
+    const inOther = (args: string) =>
+      shell(null, `make -C "${other}" ${args} SLOT=95`);
+    for (const run of [make(null, "reset"), inOther("reset")]) {
+      expect(run).toMatchObject({ ok: false, calls: [] });
+      expect(run.error).toContain("nobody is on record");
+    }
+    // The owner can still take it back.
+    expect(inOther("claim STACK=tsws-95").ok).toBe(true);
+    expect(inOther("up").ok).toBe(true);
   });
 
   test("it says who the owner was before it changes the record", () => {
