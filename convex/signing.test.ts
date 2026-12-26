@@ -54,6 +54,8 @@ async function start() {
 
 test("the right password adds one row, with no secret in it, and changes nothing else", async () => {
   const { t, id, session, checks, confirm } = await start();
+  const methods = ["debug", "error", "info", "log", "trace", "warn"] as const;
+  const logs = methods.map((name) => vi.spyOn(console, name));
   const audit = () => t.run((ctx) => ctx.db.query("auditLog").collect());
   const settings = () => t.run((ctx) => ctx.db.query("signSettings").collect());
   const before = await audit();
@@ -75,6 +77,12 @@ test("the right password adds one row, with no secret in it, and changes nothing
   await t.run((ctx) => ctx.db.insert("signSettings", off));
   expect(await confirm()).toEqual({ ok: true });
   expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
+  // Nor is a wrong password logged or audited, also with no tries left.
+  for (const answer of [incorrect, incorrect, incorrect, tooMany]) {
+    expect(await confirm(WRONG)).toEqual(answer);
+  }
+  expect(await audit()).toEqual(before);
+  for (const log of logs) expect(log).not.toHaveBeenCalled();
 });
 
 test("a check counts for that session only", async () => {
@@ -251,13 +259,13 @@ test.each<[string, (s: Start) => unknown]>([
 
 test("no code changes or removes a check", () => {
   const sources = import.meta.glob<string>(
-    ["./**/*.{ts,tsx,js}", "!./**/*.test.{ts,tsx}"],
+    ["./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!./**/*.test.{ts,tsx}"],
     { query: "?raw", import: "default", eager: true },
   );
   const naming = Object.keys(sources).filter((file) =>
     sources[file]?.includes("signChecks"),
   );
-  // lib/signing.test.ts holds that lib/signing.ts writes nothing at all.
+  // lib/signing.test.ts holds that lib/signing.ts only adds consent wording.
   const allowed = ["./lib/signing.ts", "./schema.ts", "./signing.ts"];
   expect(naming.sort()).toEqual(allowed);
   expect(sources["./signing.ts"]).not.toMatch(/\b(patch|replace|delete)\b/);
