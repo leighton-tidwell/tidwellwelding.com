@@ -31,13 +31,17 @@ const record = path.join(records, project);
 // Set when SLOT was typed after `make`. If it was only in the environment, make
 // passes on the number it worked out itself, which fits the name too.
 const slot = process.env.SLOT ? ` SLOT=${process.env.SLOT}` : "";
+// Make lists what was typed after it in MAKEFLAGS. An exported name needs no repeating.
+const typedName = / COMPOSE_PROJECT_NAME=/.test(` ${process.env.MAKEFLAGS}`)
+  ? ` COMPOSE_PROJECT_NAME=${project}`
+  : "";
 const ANOTHER_NUMBER = `To start your own, use a number from 90 up that no other folder uses, for example: make dev SLOT=95
 If that one is refused too, try the next. Then add the same SLOT to every later make command in this folder.
 If you exported COMPOSE_PROJECT_NAME or a port yourself, unset it first: it wins over SLOT.
 More: docs/local-stack.md, "Shared numbers".`;
 const NUMBER_OR_CLAIM = `${ANOTHER_NUMBER}
 
-Or, only if its data is really yours, take it over: make claim STACK=${project}${slot}
+Or, only if its data is really yours, take it over: make claim STACK=${project}${slot}${typedName}
 Agents: only a setup you created, or with a yes from the person whose data it is.`;
 
 function stop(problem, whatToDo = NUMBER_OR_CLAIM) {
@@ -168,8 +172,11 @@ if (process.argv.includes("--claim")) {
     );
   }
   let before = "nobody";
+  let known = [];
   try {
-    before = JSON.stringify(readFileSync(record, "utf8").split("\n")[0]);
+    const [folder, ...lines] = readFileSync(record, "utf8").split("\n");
+    before = JSON.stringify(folder);
+    known = lines;
   } catch (error) {
     if (error.code !== "ENOENT") before = error.message;
   }
@@ -177,12 +184,13 @@ if (process.argv.includes("--claim")) {
   const folders = [...new Set(containers.map((c) => `"${c.folder}"`))];
   const volumes = dataVolumes();
   const names = volumes.map((line) => line.split(" ")[1]).join(", ");
-  const unknown = before === "nobody" && containers.length === 0;
+  const unknown =
+    containers.length === 0 && volumes.some((line) => !known.includes(line));
   // Before the change: afterwards nothing else knows who the owner was.
   console.log(`Local setup "${project}"
   Owner on record before: ${before}
   Folders Docker has containers from: ${folders.join(", ") || "none"}
-  Saved data: ${names || "none"}${names && unknown ? " (nobody knows whose: it could be another folder's)" : ""}`);
+  Saved data: ${names || "none"}${unknown ? " (no record says whose: it could be another folder's)" : ""}`);
   writeRecord(notes(containers, volumes), renameSync);
   console.log(`  Owner on record now: "${readRecord()?.folder}"
 Only the record was changed. From now on make works on this setup here, and

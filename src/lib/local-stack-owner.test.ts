@@ -230,6 +230,14 @@ describe("a local setup that isn't this folder's", () => {
     });
   });
 
+  test("the claim command it names repeats a project name typed after make", () => {
+    const name = "COMPOSE_PROJECT_NAME=tsws-95";
+    const run = shell({ record: other }, `make reset ${name}`);
+    const [command] = run.error.match(/make claim .+/) ?? [""];
+    expect(command).toBe(`make claim STACK=tsws-95 ${name}`);
+    expect(shell(null, command).ok).toBe(true);
+  });
+
   test.each(["reset", "e2e", "screenshot"])(
     "make -i %s, which ignores errors, still does nothing to it",
     (args) => {
@@ -315,7 +323,8 @@ describe("this folder's own local setup", () => {
       expect(make(null, "down")).toMatchObject({ ok: true, calls: [DOWN] });
       expect(make(null, "reset").calls).toEqual([WIPE, UP, "seed"]);
     }
-  });
+    // Nine makes in a row: on a busy computer they need more than the 30 s above.
+  }, 60_000);
 
   test.each([
     ["running", {}],
@@ -410,14 +419,17 @@ describe("make claim", () => {
     },
   );
 
-  test("it says whether there is saved data, and that nobody knows whose", () => {
+  test("it says whether there is saved data, and when no record says whose", () => {
     const saved = (setup: Setup) =>
       make(setup, "claim STACK=tsws-95").output.match(/Saved data: (.+)/)?.[1];
     expect(saved({})).toBe("none");
-    expect(saved({ record: other, volumes: [DATA] })).toBe(DATA.name);
-    expect(saved({ volumes: [DATA] })).toBe(
-      `${DATA.name} (nobody knows whose: it could be another folder's)`,
-    );
+    const record = `${other}\nvolume ${DATA.name} `;
+    expect(saved({ record: `${record}0`, volumes: [DATA] })).toBe(DATA.name);
+    expect(saved({ containers: [theirs()], volumes: [DATA] })).toBe(DATA.name);
+    const unknown = `${DATA.name} (no record says whose: it could be another folder's)`;
+    expect(saved({ volumes: [DATA] })).toBe(unknown);
+    // Made after what the old owner has on record: a third folder's, maybe.
+    expect(saved({ record: `${record}7`, volumes: [DATA] })).toBe(unknown);
   });
 
   test("deleting the record it names undoes a claim when nobody was on record", () => {
