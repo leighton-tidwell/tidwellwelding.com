@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
+import { ARGS_REFUSED } from "./lib/server";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
 import { person, setup } from "./testing.setup";
 
@@ -222,7 +223,7 @@ test("a person, email or session sent by the browser is refused", async () => {
   for (const [name, value] of Object.entries(extras)) {
     const args = { token, password: PASSWORD, [name]: value };
     const sent = t.mutation(api.signing.confirmPassword, args);
-    await expect(sent, name).rejects.toThrow(`Unexpected field \`${name}\``);
+    await expect(sent, name).rejects.toThrow(ARGS_REFUSED);
   }
   expect(await checks()).toEqual([]);
 });
