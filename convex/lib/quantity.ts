@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+
 /** The quantity of a line on a quote, invoice or packing slip: what the box may
  * hold, and what the server takes. */
 
@@ -37,6 +39,25 @@ export function assertQuantity(qty: number): void {
   if (!inRange(qty)) {
     throw new Error(
       `Line quantity must be zero, or from ${MIN_PART} to ${MAX_QUANTITY}, got ${qty}`,
+    );
+  }
+}
+
+/** Refuse to copy lines into a new record while one was saved before quantities
+ * had a limit. Give it every line, since the page numbers them all, and say
+ * which are copied when some stay behind. */
+export function assertCanCopy<Line extends { qty: number }>(
+  lines: readonly Line[],
+  {
+    making,
+    from,
+    copied = () => true,
+  }: { making: string; from: string; copied?: (line: Line) => boolean },
+): void {
+  const wrong = lines.findIndex((line) => copied(line) && !inRange(line.qty));
+  if (wrong !== -1) {
+    throw new ConvexError(
+      `${making} not made. The quantity on line ${wrong + 1} can't be used. It must be 0, or ${QUANTITY_LIMITS}. Someone who can edit this ${from} has to correct it first.`,
     );
   }
 }

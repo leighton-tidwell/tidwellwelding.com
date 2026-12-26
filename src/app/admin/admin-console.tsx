@@ -11,7 +11,9 @@ import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
   type Permission,
+  ROLE_LABELS,
 } from "../../../convex/lib/permissions";
+import { shopWeekStart } from "../../../convex/lib/timesheet";
 import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
@@ -34,7 +36,9 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
+import { RequiredTasks, RequiredTasksCard } from "./required-tasks";
 import {
   EditResource,
   NewResource,
@@ -42,7 +46,13 @@ import {
   ResourcePage,
 } from "./resources";
 import ShopSettings from "./settings";
-import { AdminShell, type Back, EmptyState, monogram } from "./shell";
+import {
+  AdminShell,
+  type Back,
+  EmptyState,
+  monogram,
+  PageHeader,
+} from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
@@ -242,21 +252,27 @@ function mayOpen(
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
-  return sections.some((s) => s.id === SECTION_OF[view.name]);
+  // Anyone signed in: it reads and changes only their own details.
+  if (view.name === "profile") return true;
+  const section = SECTION_OF[view.name];
+  return section === null || sections.some((s) => s.id === section);
 }
 
-/** The view without what this account can't open inside it: archived records
- * for someone who may not archive them, or balances for someone who sees no
- * money. Only someone who reads other people's hours can open a person on the
- * Time screen. */
-function trimmed(view: View, can: (permission: Permission) => boolean): View {
+/** The view as this account sees it, without what it can't open inside it:
+ * archived records for someone who may not archive them, or balances for
+ * someone who sees no money. Only someone who reads other people's hours can
+ * open a person on the Time screen. For them that screen always names its week,
+ * so a page left open or a link still means that week once a new one starts. */
+function asSeen(view: View, can: (permission: Permission) => boolean): View {
   if (isList(view)) {
     const { name } = view;
     return { name, ...tidy(configOf(name, can), view) };
   }
-  if (view.name !== "time" || view.id === undefined) return view;
-  if (can("time.read.team") || can("time.read.all")) return view;
-  return { name: "time", week: view.week };
+  if (view.name !== "time") return view;
+  if (can("time.read.team") || can("time.read.all")) {
+    return { ...view, week: view.week ?? shopWeekStart(Date.now()) };
+  }
+  return view.id === undefined ? view : { name: "time", week: view.week };
 }
 
 type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
@@ -290,7 +306,7 @@ function Screens({
   me: Me;
   onSignOut: () => void;
 }) {
-  const { view: picked, moved, go, settle } = useScreens(me.id);
+  const { view: picked, moved, visit, go, settle } = useScreens(me.id);
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
@@ -302,10 +318,12 @@ function Screens({
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
   const refused = picked !== null && !mayOpen(picked, sections, can);
-  const view =
-    picked && !refused
-      ? trimmed(picked, can)
-      : ((opening && HOME_OF[opening]) ?? null);
+  const first = opening && HOME_OF[opening];
+  const asked = picked && !refused ? picked : first;
+  const view = asked ? asSeen(asked, can) : null;
+  // One person opens inside People and Time, and isn't the first screen.
+  const onFirst =
+    view?.name === first?.name && !(view && "id" in view && view.id);
 
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
@@ -364,11 +382,13 @@ function Screens({
     <AdminShell
       workspace={NAME}
       sections={sections}
-      current={view ? SECTION_OF[view.name] : undefined}
+      current={(view && SECTION_OF[view.name]) ?? undefined}
       homes={HOME_OF}
-      onNavigate={go}
+      person={{ name: me.name, role: ROLE_LABELS[me.role] }}
+      onNavigate={(to) => go(asSeen(to, can))}
       onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
+      visit={visit}
       screenKey={
         view === null
           ? "none"
@@ -392,10 +412,22 @@ function Screens({
         </p>
       }
     >
+      {onFirst && (
+        <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
+      )}
+      {view?.name === "tasks" && (
+        <RequiredTasks
+          token={token}
+          closesTasks={me.role === "owner" || me.role === "developer"}
+        />
+      )}
       {view === null && (
-        <EmptyState title="No sections are open to this account yet">
-          An owner or HR can change what this account sees under People.
-        </EmptyState>
+        <>
+          <PageHeader title="Admin" />
+          <EmptyState title="No sections are open to this account yet">
+            An owner or HR can change what this account sees under People.
+          </EmptyState>
+        </>
       )}
       {view?.name === "overview" && (
         <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />
@@ -591,6 +623,7 @@ function Screens({
         />
       )}
       {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (
         <ResourceList

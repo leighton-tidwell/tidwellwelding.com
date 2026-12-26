@@ -426,11 +426,14 @@ describe("who may give them", () => {
   test("a developer may give them to anybody, another developer too", async () => {
     const taskId = await make("Film");
     const me = await person(t, "developer");
+    await setAccount(me.id, { name: "Dana Example" });
     for (const role of ["owner", "developer"] as const) {
       const userId = await account({ role });
       expect(await assign([taskId], userId, me.token)).toEqual({ given: 1 });
       expect((await given()).at(-1)).toEqual([userId, taskId]);
-      expect((await forPerson(userId, me.token)).tasks).toHaveLength(1);
+      expect((await forPerson(userId, me.token)).tasks).toMatchObject([
+        { givenBy: "Dana Example" },
+      ]);
     }
   });
 
@@ -605,6 +608,7 @@ describe("the caller's own tasks", () => {
     });
     await end(done, { state: "done", finishedAt: 88 });
     await refuse(refusedOne);
+    await t.run((ctx) => ctx.db.patch(waived, { assignedAt: 44 }));
     const tables = [
       "onboardingAssignments",
       "onboardingWatches",
@@ -626,6 +630,7 @@ describe("the caller's own tasks", () => {
           kind: "sign",
           title: "Old",
           state: "waived",
+          givenAt: 44,
           closedAt: 77,
           closedBy: "Olive Owner",
         },
@@ -656,6 +661,25 @@ describe("the caller's own tasks", () => {
       /private reason|Wanda|refus|secret|a{64}|4321|@/i,
     );
     expect(await everything()).toEqual(before);
+
+    for (const role of ["owner", "developer"] as const) {
+      const viewer = await person(t, role);
+      const { _id: id } = await direct(film, viewer.id, viewer.token);
+      const ended = { by: worker, at: 99, reason: "A private reason" };
+      await end(id, { state: "waived", ended });
+      expect((await mine(viewer.token)).tasks, role).toEqual([
+        {
+          ...OPEN,
+          assignmentId: id,
+          kind: "video",
+          title: "Film",
+          state: "waived",
+          closedAt: 99,
+          closedBy: "Pat Example",
+          seconds: 90,
+        },
+      ]);
+    }
   });
 
   test("a refusal changes nothing in the answer", async () => {
@@ -674,6 +698,9 @@ describe("the caller's own tasks", () => {
     expect((await mine(employee.token)).tasks.map((x) => x.title)).toEqual([
       "A",
     ]);
+    expect((await mine()).tasks.map((x) => x.title)).toEqual(["B"]);
+    const other = { token: employee.token, userId: hr.id };
+    await expect(t.query(api.onboarding.mine, other)).rejects.toThrow("userId");
     await expect(mine("nobody")).rejects.toMatchObject({
       data: "Not signed in.",
     });
