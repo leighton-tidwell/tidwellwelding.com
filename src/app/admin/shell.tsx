@@ -114,8 +114,9 @@ export function AdminShell({
   };
 
   // While the drawer or the account menu is open, Escape closes it. The page
-  // behind is inert (below), so Tab stays inside. The menu takes the focus by
-  // itself; in the drawer it starts on the current section.
+  // behind is inert (below), so Tab skips it; on a computer it can still reach
+  // a section, which closes the menu. The menu takes the focus by itself; in
+  // the drawer it starts on the current section.
   useEffect(() => {
     if (!panel) return;
     if (panel === "sections") {
