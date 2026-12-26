@@ -39,8 +39,7 @@ const CLOCK_RATE = 1.05;
 /** These rules send the video this far before the furthest point. So what it
  * plays next joins what it played before, also when it lands a little off. */
 const LEAD_MS = 250;
-/** So many ticks in a row can wait for an event of the video. With the second
- * look at a place that isn't played, at most one more. */
+/** So many ticks in a row can wait for an event of the video. */
 const MOST_SKIPPED = 3;
 const NO_ANSWER_MS = 30_000;
 /** Ticks further apart than this mean the page was asleep. */
@@ -129,10 +128,8 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   readAt: now,
   recordMs: 0,
   spareMs: SPARE_MS,
-  /** Ticks since then that waited for an event, and whether a place past the
-   * furthest point waits for its second look. */
+  /** Ticks since then that waited for an event. */
   skipped: 0,
-  doubt: false,
   endSince: null as number | null,
   blockedAt: null as number | null,
   /** The one call whose answer counts. */
@@ -209,7 +206,7 @@ export function step(
     if (!early) handle(s, event, now, commands);
     if (event.type === "tick") waited(s, now, commands);
     // After a look that was left out, the place it has now may be an old one.
-    if (s.skipped === 0 && !s.doubt) report(s, now, commands);
+    if (s.skipped === 0) report(s, now, commands);
   }
   s.endSince = s.phase === "on" && atEnd(s) ? (s.endSince ?? now) : null;
   return { state: s, commands };
@@ -296,20 +293,10 @@ function waited(s: WatchState, now: number, out: Command[]) {
  * can be behind the place for a moment, and that looks like a jump. It can't
  * tell the two apart every time: what counts is up to the server. */
 function tooEarly(s: WatchState, video: Extract<Event, Video>) {
-  const second = s.doubt;
   const canWait = video.type === "tick" && s.skipped < MOST_SKIPPED;
-  if (!second && canWait && eventToCome(s, video)) {
-    s.skipped += 1;
-    return true;
-  }
-  s.skipped = 0;
-  s.doubt =
-    !second &&
-    s.phase === "on" &&
-    !video.seeking &&
-    video.atMs > s.reachedMs + ROUND_MS &&
-    !playedOn(video, s.reachedMs);
-  return s.doubt;
+  const early = canWait && eventToCome(s, video);
+  s.skipped = early ? s.skipped + 1 : 0;
+  return early;
 }
 
 /** Whether the video did something that its events still have to tell. */

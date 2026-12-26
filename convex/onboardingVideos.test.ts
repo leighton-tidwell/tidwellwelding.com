@@ -1057,7 +1057,6 @@ describe("with the player's own rules (src/lib/required-video.ts)", () => {
         else {
           page.video.atMs = page.shown().furthestMs + byMs;
           page.tell();
-          page.early();
         }
         expect(page.shown().blocked).toBe(true);
         await pass((paused ? 35 : 5) * SECOND, page);
