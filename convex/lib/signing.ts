@@ -1,0 +1,111 @@
+import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+
+/**
+ * Signing a document: the switch, and the evidence of who signed. No public
+ * function uses this yet.
+ */
+
+type Ctx = Pick<QueryCtx, "db">;
+
+/** Off unless the one row says true. */
+export async function signingIsOn(ctx: Ctx): Promise<boolean> {
+  const settings = await ctx.db.query("signSettings").unique();
+  return settings?.signingOn === true;
+}
+
+export type SignerEvidence = {
+  /** The session's row, never its token or the token's hash. */
+  sessionId: Id<"adminSessions">;
+  sessionStartedAt: number;
+  passwordSetAt: number;
+  /** The kind of link it was set from. Null: not known. */
+  passwordSetFrom: "invite" | "reset" | null;
+  /** The audit log shows they had a password before this one, which
+   * passwordSetFrom may not: a reset account switched off and on gets an
+   * invite. False means none found, never that there was none: an account older
+   * than the audit log may have no row. */
+  earlierPasswordOnRecord: boolean;
+  /** Who sent that link, and when. Null: not known. */
+  linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
+  /** The typed name is not the account's, or the account has none. */
+  nameDiffers: boolean;
+  /** Renamed since the task was assigned, even if renamed back. */
+  nameChanged: boolean;
+  /** The name before the first of those renames, null if there was none. Only
+   * with nameChanged. */
+  earlierName?: string | null;
+};
+
+const LINK_SENT = ["user.invite", "user.invite.send", "user.reset.send"];
+
+/**
+ * Who is signing, worked out from our own rows. The caller finds the three rows
+ * and checks that the session is live and the task open. The typed name is the
+ * only part that comes from the browser.
+ */
+export async function signerEvidence(
+  ctx: Ctx,
+  signer: Pick<Doc<"adminUsers">, "_id" | "name" | "passwordSetAt">,
+  session: Pick<Doc<"adminSessions">, "_id" | "userId" | "createdAt">,
+  assignment: Pick<Doc<"onboardingAssignments">, "userId" | "assignedAt">,
+  typedName: string,
+): Promise<SignerEvidence> {
+  const { _id: userId, name = "", passwordSetAt } = signer;
+  if (session.userId !== userId || assignment.userId !== userId) {
+    throw new ConvexError("You can only sign for yourself.");
+  }
+  // Nobody can be signed in without one.
+  if (passwordSetAt === undefined) throw new ConvexError("Not signed in.");
+
+  // Oldest first.
+  const changes = await ctx.db
+    .query("auditLog")
+    .withIndex("by_target", (q) => q.eq("targetId", userId))
+    .collect();
+  // Not an older password's row: that one is from before passwordSetAt.
+  const set = changes.find(
+    (c) => c.action === "user.password.set" && c.at >= passwordSetAt,
+  );
+  // People can send a reset only to an account that has had a password. The
+  // command line, which leaves no actor, can send one to any account.
+  const earlierPasswordOnRecord = changes.some(
+    (c) =>
+      c.at < passwordSetAt &&
+      (c.action === "user.password.set" ||
+        (c.action === "user.reset.send" && c.actorId !== undefined)),
+  );
+  // A new link stops the older ones working, so the newest is the one used.
+  const link = changes.findLast(
+    (c) => LINK_SENT.includes(c.action) && c.at <= passwordSetAt,
+  );
+  const rename = changes.find(
+    (c) => c.action === "user.name" && c.at >= assignment.assignedAt,
+  );
+  return {
+    sessionId: session._id,
+    sessionStartedAt: session.createdAt,
+    passwordSetAt,
+    passwordSetFrom: set?.after?.purpose ?? null,
+    earlierPasswordOnRecord,
+    linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
+    nameDiffers: !plain(name) || plain(typedName) !== plain(name),
+    nameChanged: rename !== undefined,
+    ...(rename && {
+      earlierName: rename.before?.trim() ? rename.before : null,
+    }),
+  };
+}
+
+/** Case, spacing and curly or straight apostrophes don't count, so neither does
+ * a sigma's form at the end of a word. Nor does an accent typed as its own
+ * character. NFC comes after the lower case, which can split a letter from its
+ * accent, and isn't NFKC, which makes "…" the same as "...". */
+const plain = (name: string) =>
+  name
+    .replace(/\s/g, "")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/ς/g, "σ")
+    .replace(/[‘’]/g, "'");
