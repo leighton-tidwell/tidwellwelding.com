@@ -1271,6 +1271,136 @@ describe("the watched line and going back", () => {
     expect(seeks()).toHaveLength(1);
   });
 
+  test.each(["End", "ArrowUp", "PageUp"])(
+    "%s on the slider at the watched point says why not, and further back the browser moves it",
+    async (name) => {
+      await playAndLook(12_000);
+      const place = atMs();
+      expect(fireEvent.keyDown(slider(), { key: name })).toBe(false);
+      expect(note()).toHaveTextContent(YET);
+      await wait(1000);
+      expect(seeks()).toEqual([]);
+      expect(atMs()).toBe(place + 1000);
+      expect(key(name), "not on the slider").toBe(true);
+      await wait(5000);
+      slideTo("16");
+      await wait(100);
+      expect(fireEvent.keyDown(slider(), { key: name })).toBe(true);
+      expect(note()).toBeEmptyDOMElement();
+    },
+  );
+
+  test("half a second before the watched point is still at it", async () => {
+    await playAndLook(13_000);
+    press("Pause");
+    await wait(100);
+    for (const [place, prevented] of [
+      ["12.45", false],
+      ["12.55", true],
+    ] as const) {
+      slideTo(place);
+      await wait(100);
+      const went = fireEvent.keyDown(slider(), { key: "End" });
+      expect(!went, place).toBe(prevented);
+    }
+  });
+
+  test("a press on the slider says nothing", async () => {
+    await playAndLook(6000);
+    fireEvent.click(slider());
+    expect(note()).toBeEmptyDOMElement();
+  });
+
+  test("the slider goes there once when the finger is up before it says so", async () => {
+    await playAndLook(12_000);
+    fireEvent.input(slider(), { target: { value: "4" } });
+    fireEvent.pointerUp(slider());
+    fireEvent.change(slider());
+    await wait(1000);
+    expect(seeks()).toEqual(["seek 4"]);
+    expect(atMs()).toBe(5000);
+  });
+
+  test("the slider pulled past the watched point says why not, and the video plays on", async () => {
+    await playAndLook(12_000);
+    // In here everything is at 0, so 1 is past its right side.
+    fireEvent.input(slider(), { target: { value: "12" } });
+    await wait(1000);
+    expect(note()).toBeEmptyDOMElement();
+    fireEvent.pointerUp(slider(), { clientX: 1 });
+    fireEvent.change(slider());
+    expect(note()).toHaveTextContent(YET);
+    await wait(1000);
+    expect(seeks()).toEqual([]);
+    expect(time()).toHaveTextContent("0:14 of 0:20");
+    // The next one counts again.
+    slideTo("3");
+    await wait(100);
+    expect(seeks()).toEqual(["seek 3"]);
+    // From further back it goes as far as somebody can.
+    fireEvent.input(slider(), { target: { value: "99" } });
+    fireEvent.pointerUp(slider(), { clientX: 1 });
+    fireEvent.change(slider());
+    await wait(100);
+    expect(seeks()).toHaveLength(2);
+    expect(time()).toHaveTextContent("0:14 of 0:20");
+    expect(note()).toHaveTextContent(YET);
+  });
+
+  test("a finger that scrolls the page from the slider moves nothing", async () => {
+    await playAndLook(12_000);
+    fireEvent.input(slider(), { target: { value: "2" } });
+    fireEvent.pointerCancel(slider());
+    // The browser says this only when the finger is up.
+    await wait(400);
+    fireEvent.change(slider());
+    await wait(1000);
+    expect(seeks()).toEqual([]);
+    expect(note()).toBeEmptyDOMElement();
+    expect(time()).toHaveTextContent("0:13 of 0:20");
+  });
+
+  test("another sign-in lets go of the slider", async () => {
+    const { rerender } = await openPage();
+    press("Start video");
+    await wait(6000);
+    fireEvent.input(slider(), { target: { value: "2" } });
+    expect(time()).toHaveTextContent("0:02 of 0:20");
+    // Until the answer nothing was watched, so the slider goes.
+    server.reached = false;
+    rerender(one(FIRST, "t2"));
+    expect(screen.queryByRole("slider")).toBeNull();
+    server.reached = true;
+    server.changed();
+    await wait(300);
+    expect(time()).toHaveTextContent("0:06 of 0:20");
+  });
+
+  test("Enter held down on a button presses it once", async () => {
+    await startAndPlay(1000);
+    const down = (more = {}) =>
+      fireEvent.keyDown(button("Pause"), { key: "Enter", ...more });
+    expect(down()).toBe(true);
+    expect(down({ repeat: true })).toBe(false);
+    expect(key("Tab", { repeat: true })).toBe(true);
+  });
+
+  test("it promises no end for a video without a length, or for a task that was closed", async () => {
+    const END = "It marks itself done at the end.";
+    await startAndPlay(6000);
+    expect(document.body).toHaveTextContent(END);
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await wait(100);
+    expect(document.body).not.toHaveTextContent(END);
+    expect(document.body).not.toHaveTextContent("sec left");
+    cleanup();
+    server.taskOf(FIRST).open = true;
+    Object.assign(server, { lengthMs: null });
+    await startAndPlay(1000);
+    expect(document.body).not.toHaveTextContent(END);
+  });
+
   test("a press inside the player leaves the arrow keys working", async () => {
     await startAndPlay(1000);
     // Safari focuses no button on a press, but what is around it.

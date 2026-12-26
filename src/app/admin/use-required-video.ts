@@ -264,14 +264,17 @@ function drive(
     show();
   }
 
+  /** From here on nothing was watched. */
+  const atFurthest = () =>
+    video.currentTime * 1000 >= current().furthestMs - 2 * LEAD_MS;
+
   return {
     moveTo,
     notYet,
+    atFurthest,
     moveBy(byMs: number) {
-      const atMs = video.currentTime * 1000;
-      const { furthestMs } = current();
-      if (byMs > 0 && atMs >= furthestMs - 2 * LEAD_MS) notYet();
-      else moveTo(atMs + byMs);
+      if (byMs > 0 && atFurthest()) notYet();
+      else moveTo(video.currentTime * 1000 + byMs);
     },
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {

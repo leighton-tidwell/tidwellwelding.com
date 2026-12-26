@@ -4829,6 +4829,8 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   color: #fff;
   background: #12110f;
   border-radius: var(--adm-radius-card);
+  /* A contrast theme would take the line and its dot away. */
+  forced-color-adjust: none;
 }
 
 .ob-player__picture {
@@ -4849,7 +4851,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   gap: var(--adm-space-1);
   min-width: var(--adm-target);
   min-height: var(--adm-target);
-  padding: 0;
+  padding: 0 var(--adm-space-2);
   font: inherit;
   color: inherit;
   background: none;
@@ -4926,13 +4928,9 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: var(--adm-space-1);
+  column-gap: var(--adm-space-2);
   font-size: var(--adm-text-small);
   font-variant-numeric: tabular-nums;
-}
-
-.ob-player__time {
-  padding: 0 var(--adm-space-2);
 }
 
 .ob-player__under,

@@ -47,6 +47,8 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
   const [held, setHeld] = useState<number | null>(null);
   const { phase, paused, broken, blocked, furthestMs, lengthMs } = shown;
   const toStart = phase === null || phase === "ready";
+  const showsLeft =
+    shown.measured && !toStart && phase !== "finished" && phase !== "closed";
   const unready = !phase || broken || shown.renewing || !files.video;
 
   const length = Math.round(lengthMs / 1000);
@@ -60,13 +62,31 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
 
   const slider = useCallback(
     (input: HTMLInputElement) => {
+      /** Whether the video goes there when it is let go. */
+      let goes = false;
+      input.oninput = () => {
+        goes = true;
+      };
       // Once, when it is let go. React's onChange also comes while it is held.
-      const onRelease = () => {
-        player.current?.moveTo(Number(input.value) * 1000);
+      input.onchange = () => {
+        if (goes) player.current?.moveTo(Number(input.value) * 1000);
         setHeld(null);
       };
-      input.addEventListener("change", onRelease);
-      return () => input.removeEventListener("change", onRelease);
+      // Before `change`, which doesn't come when it is let go where it was.
+      input.onpointerup = ({ clientX }) => {
+        if (clientX > input.getBoundingClientRect().right) {
+          player.current?.notYet();
+          if (player.current?.atFurthest()) goes = false;
+        }
+        setTimeout(() => setHeld(null));
+      };
+      // The finger scrolls the page.
+      input.onpointercancel = () => {
+        goes = false;
+        setHeld(null);
+      };
+      // It can go while it is held.
+      return () => setHeld(null);
     },
     [player],
   );
@@ -83,11 +103,22 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
     void player.current?.loadAgain(renew);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    const { key, target } = event;
+    // Enter held down would start and pause in turn.
+    if (key === "Enter" && event.repeat) event.preventDefault();
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (
+      target instanceof HTMLInputElement &&
+      ["End", "ArrowUp", "PageUp"].includes(key) &&
+      player.current?.atFurthest()
+    ) {
+      event.preventDefault();
+      player.current.notYet();
+    }
+    if (key !== "ArrowLeft" && key !== "ArrowRight") return;
     // The slider would take its own step too.
     event.preventDefault();
-    player.current?.moveBy(event.key === "ArrowLeft" ? -BACK_MS : BACK_MS);
+    player.current?.moveBy(key === "ArrowLeft" ? -BACK_MS : BACK_MS);
   };
 
   return (
@@ -161,10 +192,6 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
                   step="any"
                   value={place}
                   onChange={(event) => setHeld(Number(event.target.value))}
-                  // After `change`, which doesn't come when it is let go where
-                  // it was.
-                  onPointerUp={() => setTimeout(() => setHeld(null))}
-                  onPointerCancel={() => setTimeout(() => setHeld(null))}
                 />
               )}
             </div>
@@ -241,7 +268,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
               </Button>
             </>
           )}
-          {!toStart && shown.measured && phase !== "finished" && (
+          {showsLeft && (
             <div>
               <strong>{timeLeft(length - watched)}</strong>
               <p className="admin-note">It marks itself done at the end.</p>
