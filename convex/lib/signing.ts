@@ -1,10 +1,11 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
 
 /**
- * Signing a document: the switch, the password check, and the evidence of who
- * signed. No public function uses this yet.
+ * Signing a document: the switch, the password check, the consent wording, and
+ * the evidence of who signed. No public function uses this yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -39,6 +40,28 @@ export async function passwordCheckedAt(
   const counts =
     checkedAt > passwordSetAt && Date.now() - checkedAt <= CHECK_LASTS_MS;
   return counts ? checkedAt : null;
+}
+
+/**
+ * Saves the consent wording people see, once for each version, and gives the ID
+ * of that version's row. A version never gets other wording, not even with one
+ * character changed: new wording needs a new version.
+ */
+export async function saveConsent(
+  ctx: Pick<MutationCtx, "db">,
+  version: string,
+  wording: string,
+): Promise<Id<"signConsents">> {
+  const saved = await ctx.db
+    .query("signConsents")
+    .withIndex("by_version", (q) => q.eq("version", version))
+    .unique();
+  if (saved && saved.wording !== wording) {
+    throw new Error(`Consent version ${version} already has other wording`);
+  }
+  if (saved) return saved._id;
+  const sha256 = await sha256Hex(wording);
+  return await ctx.db.insert("signConsents", { version, wording, sha256 });
 }
 
 export type SignerEvidence = {

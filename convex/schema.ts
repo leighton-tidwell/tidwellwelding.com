@@ -467,6 +467,14 @@ export default defineSchema({
     checkedAt: v.number(),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
+  // The exact wording people agree to before they sign on a screen. One row for
+  // each version, only ever added, by saveConsent in convex/lib/signing.ts.
+  signConsents: defineTable({
+    version: v.string(),
+    wording: v.string(),
+    sha256: v.string(),
+  }).index("by_version", ["version"]),
+
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
   looseFiles: defineTable({
