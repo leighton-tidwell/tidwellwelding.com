@@ -22,6 +22,8 @@ export function fakePage(
   let now = 1000.5;
   let state = open(got, now);
   const video = { atMs: 0, paused: true, rate: 1 };
+  let stalled = false;
+  let behindMs = 0;
   /** Like `video.played`: the parts it played since the file loaded. */
   let parts: [number, number][] = [];
   let loading = false;
@@ -41,11 +43,14 @@ export function fakePage(
       else calls.push(command);
     }
   }
-  const tell = (seeking = false) =>
+  const tell = (seeking = false, type: "video" | "tick" = "video") =>
     emit({
-      type: "video",
+      type,
       ...video,
-      played: parts,
+      played: parts.map(([from, to], i) => [
+        from,
+        i === parts.length - 1 ? to - behindMs : to,
+      ]),
       seeking,
       ended: video.atMs >= fileMs,
     });
@@ -80,7 +85,7 @@ export function fakePage(
   /** Time goes by, and the page hears nothing of it. */
   function unheard(ms: number) {
     now += ms;
-    if (video.paused) return;
+    if (video.paused || stalled) return;
     const from = video.atMs;
     video.atMs = Math.min(from + ms * video.rate, fileMs);
     if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
@@ -98,11 +103,10 @@ export function fakePage(
   }
   function tick(ms = TICK_MS) {
     unheard(ms);
-    if (!video.paused) {
-      if (video.atMs === fileMs) video.paused = true;
-      tell();
-    }
-    emit({ type: "tick" });
+    const moved = !video.paused && !stalled;
+    if (video.atMs === fileMs) video.paused = true;
+    if (moved) tell();
+    tell(false, "tick");
     if (!loading) return;
     loading = false;
     emit({ type: "loaded" });
@@ -120,8 +124,18 @@ export function fakePage(
     speed,
     moveTo,
     tick,
+    /** A tick that comes before the events of the video. */
+    early: (seeking = false) => tell(seeking, "tick"),
     unheard,
     record,
+    /** Safari: `played` lacks the last part until the video's events came. */
+    behind(ms: number) {
+      behindMs = ms;
+    },
+    /** Whether it waits for the network: not paused, and it doesn't move. */
+    stall(on: boolean) {
+      stalled = on;
+    },
     played: () => playedMs,
     shown: () => view(state, now),
     reports: () => calls.filter((call) => call.do === "report"),

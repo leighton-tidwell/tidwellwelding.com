@@ -28,8 +28,8 @@ const NEAR_END_MS = 1_000;
 const QUIET_MS = 1_000;
 /** Only for rounding. With more, small jumps would add up. */
 const ROUND_MS = 1;
-/** How much more than there was time for the browser can have as played, all in
- * all: its clock isn't ours. It gets `CLOCK_RATE` of the time back. */
+/** How much more than there was time for the browser can have as played at any
+ * moment: its clock isn't ours. It gets `CLOCK_RATE` of the time back. */
 const SPARE_MS = 1_000;
 const CLOCK_RATE = 1.05;
 /** These rules send the video this far before the furthest point. So what it
@@ -41,25 +41,27 @@ const ASLEEP_MS = 2_000;
 const REPLAY_AFTER_MS = 10_000;
 const BLOCKED_FOR_MS = 5_000;
 
+/** The video element, everything read together. */
+type Video = {
+  atMs: number;
+  /** `video.played`, read after the place: from and to of each part. */
+  played: readonly (readonly [number, number])[];
+  paused: boolean;
+  seeking: boolean;
+  ended: boolean;
+  rate: number;
+};
+
 export type Event =
   /** `loadedmetadata`: each time the file loads. Not `canplay`, which also comes
    * after a seek. */
   | { type: "loaded" }
-  /** After every event of the video element. Everything is read together, in a
-   * task of its own right after it (`setTimeout`): during the event, Safari's
-   * `played` can still be behind. Several events may share one. */
-  | {
-      type: "video";
-      atMs: number;
-      /** `video.played`, read after the place: from and to of each part. */
-      played: readonly (readonly [number, number])[];
-      paused: boolean;
-      seeking: boolean;
-      ended: boolean;
-      rate: number;
-    }
+  /** After every event of the video element. In a task of its own right after it
+   * (`setTimeout`): during the event, Safari's `played` can still be behind.
+   * Several events may share one. */
+  | ({ type: "video" } & Video)
   /** About four times a second, also while paused. */
-  | { type: "tick" }
+  | ({ type: "tick" } & Video)
   /** The page is being left, hidden or locked, or the video starts to play while
    * it is. */
   | { type: "hidden" }
@@ -72,8 +74,6 @@ export type Event =
   /** A call threw, or `get` did (`call: null`). `refused` when the server said
    * no (a ConvexError), and not when it could not be reached. */
   | { type: "failed"; call: number | null; refused: boolean };
-
-type Video = Extract<Event, { type: "video" }>;
 
 export type Command =
   | { do: "seek"; toMs: number }
@@ -206,36 +206,31 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
       s.due = true;
       return seek(s, now, out);
     case "video":
-      move(s, event, now, out);
-      if (event.rate !== 1) out.push({ do: "normalSpeed" });
-      // On a pause, and before playing on.
-      if (event.paused !== s.paused) s.due = true;
-      s.paused = event.paused;
-      if (event.paused || s.phase === "on") return;
-      if (s.phase === "ready") return start(s, out);
-      out.push({ do: "pause" });
-      return;
+      return see(s, event, now, out);
     case "tick":
+      if (!eventToCome(s, event)) see(s, event, now, out);
       if (s.call) {
         const gone = Math.min(now - s.tickedAt, ASLEEP_MS);
         s.call = { ...s.call, waitedMs: s.call.waitedMs + gone };
         if (s.call.waitedMs >= NO_ANSWER_MS) stop(s, "lost", out);
       }
-      // Up to the tick before this one: it may play since, and nobody heard yet.
-      if (s.paused) look(s, s.tickedAt);
       s.tickedAt = now;
       return;
-    case "hidden":
+    case "hidden": {
       // Also when it is paused here: it may play, and nobody heard yet.
       out.push({ do: "pause" });
+      // The server had less time than it needed. By now it may take the rest.
+      const behind = !s.call && s.reachedMs > s.savedMs + ROUND_MS;
+      if (behind && placeOf(s) < s.reachedMs) leaving(s, s.reachedMs);
       // Not `paused` yet: the pause itself still tells how far it got.
-      if (!s.paused) s.due = true;
+      if (behind || !s.paused) s.due = true;
       // There may be no time for the answer that is on its way.
       if (s.call?.placeMs != null && s.due) {
         if (s.call.leave) leaving(s, s.call.placeMs);
         s.call = null;
       }
       return;
+    }
     case "again":
       if (s.phase === "elsewhere" || s.phase === "lost") restart(s, now, out);
       return;
@@ -277,11 +272,25 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
   }
 }
 
-/** The time since the last look, and what the record grew by in it. */
-function look(s: WatchState, now: number, grownMs = 0) {
-  const paidMs = (now - s.readAt) * CLOCK_RATE;
-  s.readAt = now;
-  s.spareMs = Math.min(SPARE_MS, s.spareMs + paidMs - grownMs);
+/** Whether the video did something that its events still have to tell. Until
+ * then Safari's `played` can be behind, and that looks like a jump. */
+function eventToCome(s: WatchState, { atMs, played, seeking }: Video) {
+  if (atMs === s.atMs) return false;
+  const playedOn = played.some(
+    ([from, to]) => from <= s.atMs + ROUND_MS && atMs <= to + ROUND_MS,
+  );
+  return seeking || atMs < s.atMs || !playedOn;
+}
+
+function see(s: WatchState, video: Video, now: number, out: Command[]) {
+  move(s, video, now, out);
+  if (video.rate !== 1) out.push({ do: "normalSpeed" });
+  // On a pause, and before playing on.
+  if (video.paused !== s.paused) s.due = true;
+  s.paused = video.paused;
+  if (video.paused || s.phase === "on") return;
+  if (s.phase === "ready") return start(s, out);
+  out.push({ do: "pause" });
 }
 
 /** Where the video is now. Only what the browser itself has as played makes the
@@ -292,7 +301,9 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
   const at = video.atMs;
   const before = s.reachedMs;
   const recordMs = video.played.reduce((sum, [from, to]) => sum + to - from, 0);
-  look(s, now, recordMs - s.recordMs);
+  const paidMs = (now - s.readAt) * CLOCK_RATE;
+  s.spareMs = Math.min(SPARE_MS, s.spareMs + paidMs - recordMs + s.recordMs);
+  s.readAt = now;
   s.recordMs = recordMs;
   const wrong = s.spareMs < 0;
   for (const [from, to] of wrong ? [] : video.played) {

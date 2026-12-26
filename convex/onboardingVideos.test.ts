@@ -1115,6 +1115,31 @@ describe("with the player's own rules (src/lib/required-video.ts)", () => {
     expect((await stored(t)).audit).toHaveLength(1);
   });
 
+  test.each([
+    [3, null],
+    [20, null],
+    [20, 10],
+  ])(
+    "a report %i s late, a pause, then leaving: all of it is kept (back to %s)",
+    async (lateS, backS) => {
+      const { t, mine } = await open();
+      const delay = late(lateS * SECOND, 4);
+      const page = await openPage(t, mine, { delay });
+      page.play();
+      await pass(41 * SECOND, page);
+      page.pause();
+      if (backS !== null) page.moveTo(backS * SECOND);
+      await pass(MINUTE, page);
+      expect(page.shown().savedMs).toBeLessThan(39 * SECOND);
+      page.emit({ type: "hidden" });
+      await pass(SECOND, page);
+      // The place it is at now counts from the last save, 30 seconds at most.
+      const kept = Math.min(41, (backS ?? 41) + 30) * SECOND;
+      expect((await stored(t)).watches[0]?.furthestMs).toBe(kept);
+      expect(page.states).not.toContain("refused");
+    },
+  );
+
   test.each([true, false])(
     "another tab takes over, and gives back only when asked (told at once: %s)",
     async (follows) => {
