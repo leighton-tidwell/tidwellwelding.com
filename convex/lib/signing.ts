@@ -132,13 +132,15 @@ export type ReadyToSign = {
  * Everything that must be true at the moment somebody signs, or an error. Gives
  * back the rows it read and saves nothing, so call it in the mutation that saves
  * the signature. Works while locked: signing may be the way out. It doesn't look
- * for an earlier signature. Nothing calls it yet.
+ * for an earlier signature, and refuses a finished task, so look for one first.
+ * Nothing calls it yet.
  *
  * The answer holds the hashes of the password and the session's token, so it
  * must never leave the server.
  *
  * It goes by the work type saved on the account. With none saved, only a document
- * for both passes. `workTypeOf` must replace that before anything calls this.
+ * for both passes. Before anything calls this, it has to ask `workTypeOf`
+ * instead, which isn't built yet.
  */
 export async function requireReadyToSign(
   ctx: Ctx,
