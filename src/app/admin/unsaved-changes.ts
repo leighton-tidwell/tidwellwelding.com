@@ -284,7 +284,10 @@ export async function trackSave<T>(save: () => Promise<T>): Promise<T> {
   } finally {
     if (mine === session) {
       saves.delete(me);
-      if (whole && (went || me.stepSaved)) whole.stepSaved = true;
+      if (went || me.stepSaved) {
+        if (whole) whole.stepSaved = true;
+        if (signingOut) signingOut.saved = true;
+      }
       if (!went) {
         notSaved("edits", me.stepSaved ? NOT_SAVED.next : NOT_SAVED.edits);
       }
@@ -318,6 +321,7 @@ const NOT_SAVED = {
   location:
     "Your time is saved, but your location was not added. Sign out anyway?",
   edits: "Your changes were not saved. Sign out anyway?",
+  some: "Some of your changes were not saved. Sign out anyway?",
   next: "Your changes are saved, but the next step didn't finish. Sign out anyway?",
   unclear: "We can't tell if everything was saved. Sign out anyway?",
 };
@@ -336,6 +340,8 @@ const isLeft: Record<Topic, () => boolean> = {
  * is open, and goes with the person who pressed. */
 let signingOut: {
   leave: () => void;
+  /** Whether a save or a step of one succeeded. */
+  saved: boolean;
   /** What went wrong since, and the words for it. */
   failed: Map<Topic, string>;
   /** What they said to sign out without. */
@@ -371,8 +377,18 @@ function goOnSigningOut() {
     now.leave();
     return;
   }
-  const words = failed
-    ? { text: now.failed.get(failed) ?? "", ...SIGN_OUT }
+  let said = failed && now.failed.get(failed);
+  // Some is saved, and some is not, such as what was typed meanwhile.
+  if (
+    topic === "edits" &&
+    now.saved &&
+    (said ? said !== NOT_SAVED.unclear : saves.size === 0) &&
+    (said === NOT_SAVED.edits || isLeft.edits())
+  ) {
+    said = NOT_SAVED.some;
+  }
+  const words = said
+    ? { text: said, ...SIGN_OUT }
     : topic === "edits"
       ? leaveWords(onTheirWay())
       : { text: STILL_SAVING[topic], ...SIGN_OUT };
@@ -407,14 +423,13 @@ const STILL_SAVING = {
  * it runs by itself once everything is, unless they answer first. */
 export function signOutSafely(leave: () => void) {
   // Between two steps of one press, no form holds edits any more.
-  const saving =
-    saves.size > 0 &&
-    (hasUnsaved() || [...saves].some(({ stepSaved }) => stepSaved));
+  const saved = [...saves].some(({ stepSaved }) => stepSaved);
+  const saving = saves.size > 0 && (hasUnsaved() || saved);
   if (!punchPending() && !locationPending() && !saving) {
     leaveSafely(leave);
     return;
   }
-  signingOut = { leave, failed: new Map(), without: new Set() };
+  signingOut = { leave, saved, failed: new Map(), without: new Set() };
   goOnSigningOut();
 }
 

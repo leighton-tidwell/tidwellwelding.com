@@ -262,7 +262,7 @@ function PunchCard({ token }: { token: string }) {
         try {
           await fn();
         } catch (err) {
-          // Before the question that waits for this punch is dropped.
+          // Before the recheck that follows can drop a question.
           covered = isAsking();
           throw err;
         }

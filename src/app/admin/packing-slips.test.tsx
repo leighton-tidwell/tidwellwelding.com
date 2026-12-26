@@ -500,8 +500,22 @@ describe("Sign out while a button saves the slip and then does more", () => {
     },
   );
 
+  test("text typed during the save is not called saved when the invoice is refused", async () => {
+    const { leave, end } = await signOutAfter(/Make invoice/);
+    fireEvent.change(screen.getByLabelText(/^Tracking/), {
+      target: { value: "T-1 and more" },
+    });
+    h.bill.mockRejectedValueOnce(refused);
+    await end();
+    asks("Some of your changes were not saved.");
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   test("a PDF whose answer is lost makes no claim about what was saved", async () => {
     const { leave, end } = await signOutAfter(/^Download PDF/);
+    fireEvent.change(screen.getByLabelText(/^Tracking/), {
+      target: { value: "T-1 and more" },
+    });
     h.pdf.mockRejectedValueOnce(lost);
     await end();
     asks("We can't tell if everything was saved.");

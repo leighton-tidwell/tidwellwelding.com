@@ -43,7 +43,12 @@ function pendingSave() {
 }
 
 const answer = (
-  name: "Keep editing" | "Leave without saving" | "Leave anyway" | "Stay here",
+  name:
+    | "Keep editing"
+    | "Leave without saving"
+    | "Leave anyway"
+    | "Stay here"
+    | "Sign out anyway",
 ) => fireEvent.click(screen.getByRole("button", { name }));
 
 test("a double click does the work once, and a failed try can be repeated", async () => {
@@ -407,6 +412,9 @@ test("Sign out waits for every save, and one that failed stops it for good", asy
   act(() => signOutSafely(leave));
   await one.end(true);
   expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Your changes are still being sent/,
+  );
   await two.end(true);
   expect(leave).toHaveBeenCalledTimes(1);
 
@@ -418,7 +426,7 @@ test("Sign out waits for every save, and one that failed stops it for good", asy
   await act(() => bad.result.current.sendEdits(async () => {}));
   expect(hasUnsaved()).toBe(false);
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-    "Your changes were not saved. Sign out anyway?",
+    "Some of your changes were not saved. Sign out anyway?",
   );
   expect(leave).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
@@ -459,8 +467,11 @@ test("Sign out asks about text that the save did not have", async () => {
   act(() => form.result.current.markEdited());
   await form.end(true);
   expect(leave).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
-  answer("Leave without saving");
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
+  expect(screen.getByRole("button", { name: "Stay signed in" })).toHaveFocus();
+  answer("Sign out anyway");
   expect(leave).toHaveBeenCalledTimes(1);
 });
 
@@ -475,7 +486,7 @@ test("Sign out does not finish over text that went with its form", async () => {
   await saving.end(true);
   expect(leave).not.toHaveBeenCalled();
   expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-    /^Your changes were not saved/,
+    /^Some of your changes were not saved/,
   );
   fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
 });
@@ -512,7 +523,7 @@ test("a step that has to ask first does not run while Sign out waits", async () 
   act(() => leaveSafely(openInvoice, { stay }));
   expect(stay).toHaveBeenCalledTimes(1);
   await form.end(true);
-  answer("Leave without saving");
+  answer("Sign out anyway");
   expect(signOut).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(openInvoice).not.toHaveBeenCalled();
@@ -541,15 +552,15 @@ test("Sign out names the worst of several failures, and asks once", async () => 
   );
   const leave = vi.fn();
   act(() => signOutSafely(leave));
+  // Its save goes on, and can still fail.
+  form.unmount();
   await first.end(true);
-  await second.end(false);
-  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-    /^Your changes are saved, but the next step didn't finish/,
-  );
-  await form.end(false);
-  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-    /^Your changes were not saved/,
-  );
+  for (const { end } of [second, form]) {
+    await end(false);
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      /^Some of your changes were not saved/,
+    );
+  }
   fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
   expect(leave).toHaveBeenCalledTimes(1);
 });

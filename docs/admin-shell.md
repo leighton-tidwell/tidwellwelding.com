@@ -269,18 +269,22 @@ The structure:
 - **Signing out while something is being saved** (`signOutSafely` in
   `unsaved-changes.ts`). Sign out asks, and finishes by itself once everything
   is saved: a punch with its location, forms, uploads, and every step of a
-  button that saves the form first, such as Make invoice or Download PDF.
-  "Sign out anyway" goes at once; staying, Escape or closing the question
+  button that saves the form first, such as Make invoice or Download PDF. A
+  button pressed with nothing unsaved does not make it ask. "Sign out anyway"
+  ("Leave anyway" for a form or an upload) does not wait, but asks again if
+  something else would be lost too. Staying, Escape or closing the question
   cancels it. Nothing else starts meanwhile. If something fails, nothing
   finishes by itself any more, and the question says what: a time clock change
-  or changes not saved, a time saved without its location, or changes saved but
-  the next step not finished. An invite or a PDF is a Convex action, which is
-  not sent again after a lost connection, so then it says that the page can't
-  tell if everything was saved; only a refusal from the server is a clear no.
-  Text that no save had is asked about as usual. A new action whose failure
-  Sign out should tell goes through `trackAction`, and a button that does more
-  after a save through `useWork` or `trackSave`. The wait is forgotten when that
-  person is signed out.
+  not saved, a time saved without its location, changes not saved, only some of
+  them saved, or all of them saved but the next step not finished. Text typed
+  while something else was being saved counts as not saved too. An invite or a
+  PDF is a Convex action, which is not sent again after a lost connection, so
+  then it says that the page can't tell if everything was saved; only a refusal
+  from the server is a clear no. With no form or button still saving when they
+  press Sign out, unsaved text is asked about as usual. A new action whose
+  failure Sign out should tell goes through `trackAction`, and a button that
+  does more after a save through `useWork` or `trackSave`. The wait is
+  forgotten when that person is signed out.
 - **Questions and notices are in the page** (`ask.tsx`), not the browser's own
   prompts, which a person can mute. An answer gives the focus back to the
   button that asked. A question goes away once its reason has, such as a save
