@@ -848,8 +848,7 @@
   left: calc(-1 * var(--adm-space-2));
 }
 
-/* The line above belongs to the list; without one, the name has its own. */
-.adm-menu__list + .adm-menu__out {
+.adm-menu__out {
   margin-top: var(--adm-space-2);
   padding-top: var(--adm-space-2);
   border-top: var(--adm-hairline) solid var(--adm-rule);
@@ -1627,6 +1626,7 @@
   }
 }
 
+.adm-profile > .admin-card,
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
@@ -4851,4 +4851,27 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   font-weight: 500;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* The profile page: a form, and what the shop keeps about the person. */
+.adm-profile {
+  display: grid;
+  gap: var(--adm-space-6);
+}
+
+.adm-profile .adm-tb {
+  margin-bottom: 0;
+}
+
+.adm-profile__sec {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.adm-profile__sec .admin-note {
+  margin-top: -4px;
+}
+
+.adm-missing {
+  color: var(--adm-ink-2);
 }
