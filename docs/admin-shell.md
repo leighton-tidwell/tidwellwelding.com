@@ -170,7 +170,9 @@ The structure:
   or phone, so the server's logs leave out what follows the `?`
   (`wrangler.jsonc`), the browser leaves it out of the `Referer` header those
   logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
-  account can't open shows its opening screen instead, and says so. Parts its
+  account can't open shows its opening screen instead, and says so. The profile
+  is in no section (`null` in `SECTION_OF`): `mayOpen` lets everyone signed in
+  open it, and it lights nothing in the nav. Parts its
   screen does not use, such as a filter it does not have, go from the address.
   A quote request's status is free text, so that list waits for its requests and
   then drops a status that no request has, except "new"; a customer with no
@@ -204,7 +206,7 @@ The structure:
   a photo was taken. A captions file has to start with `WEBVTT`; only the
   browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer, contact and settings forms, a status picked but not updated, the time
+  customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
   for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
@@ -290,7 +292,7 @@ The structure:
   before that, no copy of the token is left on the device, and the session runs
   out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, resources, timesheet changes (approve, reopen, close shift, add, fix and
+  packing slips, resources, the profile, timesheet changes (approve, reopen, close shift, add, fix and
   remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
   a double click does the work once, and a failure shows as text beside the
   button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps
@@ -412,6 +414,14 @@ The structure:
   in milestones added from now on, on any proposal; milestones already there
   keep theirs. A History card under them lists the newest changes: who, when,
   which terms boxes changed, and the days to pay from and to.
+- **Profile** (`profile.tsx`), for everyone signed in, also with no section to
+  open, in the account menu and not among the sections. People change their own
+  name and phone there, and read their email, role, job title, supervisor and
+  hire date, or "Not set". It asks the server only for
+  `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
+  says whose details it wants. A save sends only the boxes that changed; the
+  same phone number with other punctuation is no change. A refusal names its box
+  (`field`), and shows under it with what was typed still there.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
@@ -467,10 +477,11 @@ onto the marketing pages.
   two sections, all of the sidebar scrolls.
 - **Account menu:** the initials on a phone, and the whole foot of the sidebar on
   a desktop, are one button (`account-menu.tsx`). It opens a card with the
-  person's name and role, Settings for those who hold `settings.shop`, and Sign
-  out. This is the only way to Settings and to Sign out, so the button is there
-  for everyone signed in. Someone with no name on file is "No name yet", with a
-  figure in place of the initials. On Settings the button has the accent bar.
+  person's name and role, Profile, Settings for those who hold `settings.shop`,
+  and Sign out. This is the only way to all three, so the button is there
+  for everyone signed in. The focus starts on the page they are on, or else on
+  Profile. Someone with no name on file is "No name yet", with a figure in place
+  of the initials. On Profile and Settings the button has the accent bar.
 - **One at a time:** on a phone, opening the drawer closes the account menu and the
   other way around. Escape, a press beside it, the same button or picking
   something closes either, and the page behind is inert while one is open. On a
@@ -543,5 +554,6 @@ never says "you".
 `make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
 (links or buttons to press, in order, by accessible name; `/.../` is a regex).
 A console view can also be opened by its own address:
-`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `make screenshot` reuses
-one signed-in session, so a batch of shots does not trip the login rate limit.
+`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `CLICK="/^Account/"` opens
+the account menu. `make screenshot` reuses one signed-in session, so a batch of
+shots does not trip the login rate limit.

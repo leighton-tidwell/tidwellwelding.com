@@ -39,7 +39,7 @@ const MovedContext = createContext(false);
  * same sidebar slides in as a drawer from a menu button in the top bar, so
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
- * suite. Settings and Sign out are in the account menu, at any width.
+ * suite. Profile, Settings and Sign out are in the account menu, at any width.
  */
 export function AdminShell({
   workspace,
@@ -59,8 +59,9 @@ export function AdminShell({
   sections: readonly Section[];
   /** Where each section's item lands. */
   homes: Partial<Record<SectionId, View>>;
-  /** The lit section; none when no section is open to the viewer. */
-  current: SectionId | undefined;
+  /** The lit section, or the profile, which lights none; undefined when no
+   * section is open to the viewer. */
+  current: SectionId | "profile" | undefined;
   /** Who is signed in. */
   person: Person;
   onNavigate: (to: View) => void;
@@ -231,7 +232,11 @@ export function AdminShell({
               ? homes.settings
               : undefined
           }
-          current={current === "settings" ? current : undefined}
+          current={
+            current === "profile" || current === "settings"
+              ? current
+              : undefined
+          }
           open={panel === "account"}
           button={accountButton}
           onToggle={() =>

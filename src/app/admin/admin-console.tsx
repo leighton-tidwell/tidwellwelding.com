@@ -35,6 +35,7 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
 import {
   EditResource,
@@ -243,6 +244,8 @@ function mayOpen(
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
+  // Anyone signed in: it reads and changes only their own details.
+  if (view.name === "profile") return true;
   return sections.some((s) => s.id === SECTION_OF[view.name]);
 }
 
@@ -594,6 +597,7 @@ function Screens({
         />
       )}
       {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (
         <ResourceList

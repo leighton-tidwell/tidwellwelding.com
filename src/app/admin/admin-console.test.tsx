@@ -414,6 +414,38 @@ describe("opening a link", () => {
     await waitFor(() => expect(address()).toEqual({ screen: "quotes" }));
   });
 
+  test.each([
+    ["no section", []],
+    ["sections of their own", ["users.read", "time.own"]],
+  ])(
+    "to the profile opens it for someone with %s, outside the menu",
+    (_, permissions) => {
+      server.me = { id: "me", role: "helper", permissions };
+      server.answers = {
+        "people:myProfile": {
+          name: "Sam Ortega",
+          phone: null,
+          email: "sam@example.test",
+          role: "helper",
+          title: null,
+          supervisorName: null,
+          hiredAt: null,
+        },
+      };
+      window.history.replaceState(null, "", "/admin?screen=profile");
+      render(<AdminConsole />);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Profile" }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText(/^Full name/)).toHaveValue("Sam Ortega");
+      expect(address()).toEqual({ screen: "profile" });
+      expect(document.querySelector('nav [aria-current="page"]')).toBeNull();
+      expect(screen.queryByText(/^Your account can't open that page/)).toBe(
+        null,
+      );
+    },
+  );
+
   test("to a screen this account may not see opens its own first screen", () => {
     server.me = {
       id: "me",

@@ -1,0 +1,267 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import Profile from "./profile";
+import { hasUnsaved } from "./unsaved-changes";
+
+const h = vi.hoisted(() => ({
+  /** What the server keeps about the person. */
+  details: undefined as unknown,
+  sent: [] as Record<string, unknown>[],
+  failure: null as Error | null,
+  /** Holds a save back until it settles. */
+  wait: null as Promise<void> | null,
+}));
+
+// Any other query or change throws: the page is open to everyone, so it may
+// ask only for what belongs to the person who looks.
+vi.mock("convex/react", () => {
+  const only = (fn: Parameters<typeof getFunctionName>[0], name: string) => {
+    if (getFunctionName(fn) !== name) throw new Error(getFunctionName(fn));
+  };
+  return {
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+      only(fn, "people:myProfile");
+      return h.details;
+    },
+    useMutation: (fn: Parameters<typeof getFunctionName>[0]) => {
+      only(fn, "people:updateMyProfile");
+      return async (args: Record<string, unknown>) => {
+        h.sent.push(args);
+        await h.wait;
+        if (h.failure) throw h.failure;
+      };
+    },
+  };
+});
+
+const ELI = {
+  name: "Eli Park",
+  phone: "(316) 555-0142",
+  email: "eli@example.test",
+  role: "employee",
+  title: "Welder",
+  supervisorName: "Mark Lowry",
+  hiredAt: Date.UTC(2025, 2, 3, 18),
+};
+
+/** The server's own words, from convex/people.ts. */
+const TAKEN =
+  "That name is taken or too close to another one. Ask someone who manages accounts to set it.";
+const LETTERS =
+  "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.";
+
+const box = (name: "Full name" | "Phone") =>
+  screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(name) });
+const type = (name: "Full name" | "Phone", value: string) =>
+  fireEvent.change(box(name), { target: { value } });
+const save = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+const show = (over: object = {}) => {
+  h.details = { ...ELI, ...over };
+  return render(<Profile token="t" />);
+};
+
+beforeEach(() => {
+  h.sent = [];
+  h.failure = null;
+  h.wait = null;
+});
+afterEach(cleanup);
+
+describe("a save of your own details", () => {
+  test("sends only the box that changed, and nothing about who you are", async () => {
+    show();
+    type("Phone", "316-555-0199");
+    save();
+    expect(await screen.findByText("Details saved.")).toBeInTheDocument();
+    expect(h.sent).toEqual([{ token: "t", phone: "316-555-0199" }]);
+  });
+
+  test("the same number typed another way is not a change", async () => {
+    show();
+    type("Phone", "3165550142");
+    expect(hasUnsaved()).toBe(true);
+    fireEvent.blur(box("Phone"));
+    expect(hasUnsaved()).toBe(false);
+    type("Phone", "3165550142");
+    save();
+    expect(await screen.findByText("Details saved.")).toBeInTheDocument();
+    expect(h.sent).toEqual([]);
+  });
+
+  test("an old phone that fails today's rule does not hold up a new name", async () => {
+    show({ phone: "ask at the desk" });
+    type("Full name", "Eli J. Park");
+    save();
+    await waitFor(() =>
+      expect(h.sent).toEqual([{ token: "t", name: "Eli J. Park" }]),
+    );
+  });
+
+  test("an emptied phone is sent, to clear it", async () => {
+    show();
+    type("Phone", "");
+    save();
+    await waitFor(() => expect(h.sent).toEqual([{ token: "t", phone: "" }]));
+  });
+
+  test.each([
+    ["Full name", "  ", "Enter your name."],
+    ["Full name", "a".repeat(101), "Keep the name under 101 characters."],
+    ["Phone", "555-0100", "Enter a 10-digit number."],
+    ["Phone", "3".repeat(101), "Keep the phone number under 101 characters."],
+  ] as const)(
+    "%s with %j goes to the box, not to the server",
+    async (name, value, message) => {
+      show();
+      type(name, value);
+      expect(box(name)).not.toHaveAccessibleDescription(
+        expect.stringContaining(message),
+      );
+      save();
+      await waitFor(() => expect(box(name)).toHaveFocus());
+      expect(box(name)).toHaveAccessibleDescription(
+        expect.stringContaining(message),
+      );
+      expect(h.sent).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["Mark Lowry", TAKEN],
+    ["Eli Парк", LETTERS],
+  ])(
+    "a refusal of %s goes under its own box and keeps what was typed",
+    async (name, refusal) => {
+      h.failure = new ConvexError({ field: "name", message: refusal });
+      show();
+      type("Full name", name);
+      type("Phone", "316-555-0199");
+      save();
+      await waitFor(() => expect(box("Full name")).toHaveFocus());
+      expect(box("Full name")).toHaveAccessibleDescription(
+        expect.stringContaining(refusal),
+      );
+      expect(box("Phone")).not.toHaveAccessibleDescription(
+        expect.stringContaining(refusal),
+      );
+      expect(box("Full name")).toHaveValue(name);
+      expect(box("Phone")).toHaveValue("316-555-0199");
+      expect(hasUnsaved()).toBe(true);
+      type("Full name", "Eli J. Park");
+      expect(screen.queryByText(refusal)).toBeNull();
+    },
+  );
+
+  test("any other failure is said once above the button", async () => {
+    h.failure = new Error("[CONVEX M(people:updateMyProfile)] Server Error");
+    show();
+    type("Full name", "Eli J. Park");
+    save();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your details were not saved. Try again.",
+    );
+    expect(box("Full name")).toHaveValue("Eli J. Park");
+    expect(hasUnsaved()).toBe(true);
+  });
+
+  /** Holds the next save back until the returned function is called. */
+  const slow = () => {
+    let arrive = () => {};
+    h.wait = new Promise((resolve) => {
+      arrive = resolve;
+    });
+    return () => arrive();
+  };
+
+  test("going through the phone box during a slow save changes nothing", async () => {
+    const arrive = slow();
+    show();
+    type("Full name", "Eli J. Park");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    fireEvent.blur(box("Phone"));
+    arrive();
+    expect(await screen.findByText("Details saved.")).toBeInTheDocument();
+  });
+
+  test("a late refusal is not put on text typed since", async () => {
+    h.failure = new ConvexError({ field: "name", message: TAKEN });
+    const arrive = slow();
+    show();
+    type("Full name", "Mark Lowry");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    type("Full name", "Eli J. Park");
+    box("Phone").focus();
+    arrive();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your details were not saved. Try again.",
+    );
+    expect(screen.queryByText(TAKEN)).toBeNull();
+    expect(box("Phone")).toHaveFocus();
+    expect(box("Full name")).toHaveValue("Eli J. Park");
+  });
+
+  test("after a save, a problem waits for the next one again", async () => {
+    show();
+    type("Phone", "555-0100");
+    save();
+    type("Phone", "316-555-0199");
+    save();
+    await screen.findByText("Details saved.");
+    type("Phone", "316");
+    expect(screen.queryByText("Enter a 10-digit number.")).toBeNull();
+  });
+
+  test("what is typed during a slow save stays, and is not called saved", async () => {
+    const arrive = slow();
+    show();
+    type("Full name", "Eli J. Park");
+    save();
+    expect(
+      await screen.findByRole("button", { name: "Saving…" }),
+    ).toBeInTheDocument();
+    type("Phone", "316-555-0199");
+    arrive();
+    expect(
+      await screen.findByRole("button", { name: "Save changes" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Details saved.")).toBeNull();
+    expect(box("Phone")).toHaveValue("316-555-0199");
+    expect(hasUnsaved()).toBe(true);
+  });
+});
+
+describe("what the shop keeps about you", () => {
+  const fact = (name: string) =>
+    within(screen.getByRole("region", { name: "Work details" })).getByText(name)
+      .parentElement;
+
+  test("is there to read, and says what is not set", () => {
+    show({ title: null, hiredAt: null });
+    expect(fact("Email")).toHaveTextContent("eli@example.test");
+    expect(fact("Role")).toHaveTextContent("Employee");
+    expect(fact("Supervisor")).toHaveTextContent("Mark Lowry");
+    expect(fact("Job title")).toHaveTextContent("Not set");
+    expect(fact("Hired")).toHaveTextContent("Not set");
+    // Only the name and the phone can be typed in.
+    expect(screen.getAllByRole("textbox")).toHaveLength(2);
+  });
+
+  test("a person without a name reads what others see instead", () => {
+    show({ name: null });
+    expect(box("Full name")).toHaveAccessibleDescription(
+      "No name yet. Others see “Unnamed employee” until you add one.",
+    );
+  });
+});

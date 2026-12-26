@@ -37,6 +37,17 @@ const MABEL = {
   permissions: ["settings.shop", "users.read", "users.invite"],
 };
 
+/** What the server keeps about her, for her Profile page. */
+const DETAILS = {
+  name: MABEL.name,
+  phone: null,
+  email: MABEL.email,
+  role: MABEL.role,
+  title: null,
+  supervisorName: null,
+  hiredAt: null,
+};
+
 /** The browser's word on whether the window is wide enough for the sidebar. */
 const windowIs = (matches: boolean) =>
   Object.assign(new EventTarget(), { matches });
@@ -44,7 +55,7 @@ let wide = windowIs(true);
 
 beforeEach(() => {
   server.me = MABEL;
-  server.answers = { "people:list": [] };
+  server.answers = { "people:list": [], "people:myProfile": DETAILS };
   wide = windowIs(true);
   vi.stubGlobal("matchMedia", () => wide);
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
@@ -64,7 +75,7 @@ const show = (search = "") => {
 const account = () => screen.getByRole("button", { name: /^Account/ });
 const drawer = () => screen.getByRole("button", { name: "Menu" });
 const card = () => screen.queryByRole("group", { name: /Testerman|No name/ });
-const row = (name: "Settings" | "Sign out") =>
+const row = (name: "Profile" | "Settings" | "Sign out") =>
   within(card()!).getByRole(name === "Sign out" ? "button" : "link", { name });
 const title = (name: string) => screen.getByRole("heading", { level: 1, name });
 const press = async (it: HTMLElement) => {
@@ -83,13 +94,15 @@ describe("what is in it", () => {
     expect(screen.queryByText(MABEL.email)).toBeNull();
   });
 
-  test("the settings and the way out, and no link to a page that is not there", async () => {
+  test("their profile, the settings and the way out, from the first", async () => {
     show();
     await open();
-    expect(row("Settings")).toHaveFocus();
+    expect(row("Profile")).toHaveFocus();
     expect(row("Sign out")).toBeTruthy();
-    expect(within(card()!).getAllByRole("link")).toEqual([row("Settings")]);
-    expect(within(card()!).queryByText("Profile")).toBeNull();
+    expect(within(card()!).getAllByRole("link")).toEqual([
+      row("Profile"),
+      row("Settings"),
+    ]);
   });
 
   test("a person without a name gets no made-up initials", async () => {
@@ -105,25 +118,30 @@ describe("what is in it", () => {
   test.each([
     ["no section", []],
     ["everything but the settings", ["users.read", "users.write"]],
-  ])("someone with %s has only the way out", async (_, permissions) => {
-    server.me = { ...MABEL, permissions };
-    show();
-    await open();
-    expect(row("Sign out")).toHaveFocus();
-    expect(within(card()!).queryByRole("link")).toBeNull();
-    expect(within(card()!).queryByRole("list")).toBeNull();
-  });
+  ])(
+    "someone with %s has their profile and the way out",
+    async (_, permissions) => {
+      server.me = { ...MABEL, permissions };
+      show();
+      await open();
+      expect(row("Profile")).toHaveFocus();
+      expect(within(card()!).getAllByRole("link")).toEqual([row("Profile")]);
+      expect(row("Sign out")).toBeTruthy();
+      await press(row("Profile"));
+      expect(title("Profile")).toHaveFocus();
+    },
+  );
 });
 
-test("the way out and the settings are only in the menu", async () => {
+test("the way out, the profile and the settings are only in the menu", async () => {
   show();
   const all = () => [
     ...screen.queryAllByRole("button", { name: "Sign out" }),
-    ...screen.queryAllByRole("link", { name: "Settings" }),
+    ...screen.queryAllByRole("link", { name: /^(Profile|Settings)$/ }),
   ];
   expect(all()).toEqual([]);
   await open();
-  expect(all()).toEqual([row("Sign out"), row("Settings")]);
+  expect(all()).toEqual([row("Sign out"), row("Profile"), row("Settings")]);
   expect(screen.queryByText("Admin")).toBeNull();
 });
 
@@ -149,13 +167,25 @@ describe("closing it", () => {
     expect(screen.getByRole("main")).not.toHaveAttribute("inert");
   });
 
-  test("Settings opens with the focus on its title", async () => {
-    show();
-    await open();
-    await press(row("Settings"));
-    expect(card()).toBeNull();
-    expect(title("Settings")).toHaveFocus();
-  });
+  test.each(["Profile", "Settings"] as const)(
+    "%s opens with the focus on its title, and the mark is on it alone",
+    async (name) => {
+      show();
+      expect(account()).not.toHaveClass("is-here");
+      await open();
+      await press(row(name));
+      expect(card()).toBeNull();
+      expect(title(name)).toHaveFocus();
+      expect(account()).toHaveClass("is-here");
+      const marked = () => [
+        ...document.querySelectorAll('[aria-current="page"]'),
+      ];
+      expect(marked()).toEqual([]);
+      await open();
+      expect(marked()).toEqual([row(name)]);
+      expect(row(name)).toHaveFocus();
+    },
+  );
 
   test("the drawer and the menu are never both open", async () => {
     wide.matches = false;
@@ -163,7 +193,7 @@ describe("closing it", () => {
     await press(drawer());
     await open();
     expect(drawer()).toHaveAttribute("aria-expanded", "false");
-    expect(row("Settings")).toHaveFocus();
+    expect(row("Profile")).toHaveFocus();
 
     await press(drawer());
     expect(card()).toBeNull();
@@ -214,6 +244,8 @@ describe("closing it", () => {
     show();
     await open();
     await userEvent.tab();
+    expect(row("Settings")).toHaveFocus();
+    await userEvent.tab();
     expect(row("Sign out")).toHaveFocus();
     // Out of the page, and in again at a button that only a phone draws.
     await userEvent.tab();
@@ -236,7 +268,7 @@ describe("with something not saved", () => {
     });
   const question = () => screen.findByRole<HTMLDialogElement>("alertdialog");
 
-  test.each(["Settings", "Sign out"] as const)(
+  test.each(["Profile", "Settings", "Sign out"] as const)(
     "%s closes the menu, asks, and staying keeps the text",
     async (name) => {
       show("?screen=people");
