@@ -215,8 +215,9 @@ export default defineSchema({
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
-    // Set the first time a password is chosen. Its presence permanently blocks
-    // the public set-password route, even if a token were somehow replayed.
+    // When the current password was chosen. While it is set, the public
+    // set-password route refuses, even if a token were somehow replayed. A
+    // reset clears it.
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
   })
@@ -450,6 +451,23 @@ export default defineSchema({
     lengthMs: v.number(),
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
+
+  // Whether people may sign documents here. One row at most. No row, or anything
+  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  signSettings: defineTable({
+    signingOn: v.boolean(),
+    updatedBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
+
+  // Someone gave their right password again, in this session. Rows are only ever
+  // added. convex/lib/signing.ts says when one still counts.
+  signChecks: defineTable({
+    userId: v.id("adminUsers"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    checkedAt: v.number(),
+  }).index("by_session", ["sessionId", "checkedAt"]),
 
   // A resource's video being copied for a version. Only
   // convex/onboardingCopies.ts reads or writes it, and only whoever started the
