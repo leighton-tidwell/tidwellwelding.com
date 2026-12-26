@@ -374,12 +374,6 @@ describe("billing a packing slip with a quantity from before the limits", () => 
     },
   );
 
-  test("the first line to correct is named, not every one", async () => {
-    const { owner, store, refusal } = await shop();
-    await store({ lineItems: lines(1, 2_000_000, -1) });
-    expect(await refusal(owner.token)).toBe(REFUSED);
-  });
-
   test.each(["owner", "manager"] as const)(
     "a %s bills it once corrected, up to the very limits, and again after a void one",
     async (who) => {
@@ -387,7 +381,8 @@ describe("billing a packing slip with a quantity from before the limits", () => 
         await shop();
       const { token } = people[who];
       await override("jobs.read.all", "grant");
-      await store({ lineItems: lines(1, 2_000_000) });
+      // Two wrong lines: the first is named.
+      await store({ lineItems: lines(1, 2_000_000, -1) });
       expect(await refusal(token)).toBe(REFUSED);
 
       await store({ lineItems: lines(0, 0.0001, 1_000_000) });
