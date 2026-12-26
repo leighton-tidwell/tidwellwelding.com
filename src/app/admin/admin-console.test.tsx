@@ -854,20 +854,37 @@ test("says so once nothing waits any more, and stops at the next change", async 
   expect(screen.queryByText(/^Nothing is waiting/)).toBeNull();
 });
 
-test("Escape on a question over the phone menu leaves the menu open", async () => {
-  // Never saves, so Sign out has something to ask about.
-  server.never = true;
+test.each([
+  ["the phone menu leaves the menu", "Menu"],
+  ["the account menu leaves it", "Account"],
+])("Escape on a question over %s open", async (_, name) => {
+  server.me = {
+    id: "me",
+    role: "owner",
+    permissions: ["settings.shop", "users.read", "users.invite"],
+  };
+  server.answers = {
+    "people:list": [],
+    "settings:getProposalDefaults": undefined,
+    "settings:proposalDefaultsHistory": undefined,
+  };
+  window.history.replaceState(null, "", "/admin?screen=settings");
   render(<AdminConsole />);
-  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(screen.getByRole("link", { name: "People" }));
+  fireEvent.change(screen.getByLabelText(/^Name/), {
+    target: { value: "Eli Park" },
+  });
+  const menu = screen.getByRole("button", { name });
   fireEvent.click(menu);
-  void trackPunch(() => new Promise(() => {}));
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  // The browser's Back asks without closing anything.
+  window.history.back();
   const question = await screen.findByRole<HTMLDialogElement>("alertdialog");
 
   // A browser sends the page the key, then closes the dialog.
   fireEvent.keyDown(question, { key: "Escape" });
   act(() => question.close());
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(location.search).toBe("?screen=people"));
   expect(menu).toHaveAttribute("aria-expanded", "true");
   await userEvent.keyboard("{Escape}");
   expect(menu).toHaveAttribute("aria-expanded", "false");
