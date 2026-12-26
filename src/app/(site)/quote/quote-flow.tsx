@@ -261,8 +261,8 @@ const SUBMIT_FAILED =
 /**
  * The customer-ready message a ConvexError carries, or null for anything
  * else (a network failure, a thrown Error). Convex puts an application
- * error's payload on `data`; every ConvexError the backend throws carries a
- * plain string written to be shown to the visitor.
+ * error's payload on `data`; every ConvexError the quote functions throw
+ * carries a plain string written to be shown to the visitor.
  */
 function convexErrorMessage(err: unknown): string | null {
   const data = (err as { data?: unknown } | null | undefined)?.data;

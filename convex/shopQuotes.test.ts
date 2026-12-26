@@ -1,8 +1,10 @@
 import type { FunctionArgs } from "convex/server";
+import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { type QuoteStatus, quoteStanding } from "./lib/documentStatus";
+import type { Permission } from "./lib/permissions";
 import { person, setup, type T } from "./testing.setup";
 
 const LINES = [
@@ -683,5 +685,153 @@ describe("billing a quote", () => {
     const slip = await t.query(api.packingSlips.get, { token, id: slipId });
     expect(slip?.jobId).toBeUndefined();
     expect(slip?.shipToAddress).not.toBe("77 Stranger Lane");
+  });
+});
+
+describe("billing a quote with a quantity from before the limits", () => {
+  const REFUSED =
+    "Invoice not made. The quantity on line 2 can't be used. It must be 0, or from 0.0001 to 1,000,000. Someone who can edit this quote has to correct it first.";
+  const lines = (...quantities: number[]) =>
+    quantities.map((qty) => ({ ...LINES[0]!, qty }));
+
+  async function shop() {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const { id, jobId, customerId } = await quoted(t, owner.token);
+    /** As it was stored then: not checked. */
+    const store = (over: Partial<Doc<"shopQuotes">>) =>
+      t.run((ctx) => ctx.db.patch(id, over));
+    const bill = (totalCents?: number, token = owner.token) =>
+      t.mutation(api.invoices.createFromQuote, {
+        token,
+        quoteId: id,
+        totalCents,
+      });
+    /** What it said to the person at the screen, or null when it went through. */
+    const refusal = (...args: Parameters<typeof bill>) =>
+      bill(...args).then(
+        () => null,
+        (err: unknown) =>
+          err instanceof ConvexError ? err.data : `Not for people: ${err}`,
+      );
+    return { t, owner, id, jobId, customerId, store, bill, refusal };
+  }
+
+  test.each([2_000_000, 1_000_000.5, 0.00001, -1])(
+    "%d is refused in words, and nothing is written",
+    async (qty) => {
+      const { t, owner, id, store, refusal } = await shop();
+      await store({ status: "sent", lineItems: lines(1, qty) });
+      const written = () =>
+        t.run(async (ctx) => [
+          await ctx.db.query("invoices").collect(),
+          await ctx.db.query("shopQuotes").collect(),
+          await ctx.db.query("jobs").collect(),
+          await ctx.db.query("auditLog").collect(),
+        ]);
+      const before = await written();
+      expect(await refusal()).toBe(REFUSED);
+      // With a line below 0 there is no total, so no page shows one to send.
+      if (qty > 0) {
+        const shown = (await get(t, owner.token, id))?.totals.totalCents;
+        expect(await refusal(shown)).toBe(REFUSED);
+      }
+      expect(await written()).toEqual(before);
+      expect(before).toMatchObject([
+        [],
+        [{ status: "sent" }],
+        [{ status: "quoted" }],
+        {},
+      ]);
+    },
+  );
+
+  test("is billed once corrected, up to the very limits, under the first number of the day", async () => {
+    const { t, owner, id, jobId, store, bill, refusal } = await shop();
+    // Two wrong lines: the first is named. An hour line is billed too.
+    await store({
+      lineItems: lines(1, 2_000_000, -1).map((line, i) =>
+        i === 1 ? { ...line, unit: "hr" as const } : line,
+      ),
+    });
+    expect(await refusal()).toBe(REFUSED);
+
+    await store({ lineItems: lines(0, 0.0001, 1_000_000) });
+    const invoiceId = await bill();
+    const made = await t.query(api.invoices.get, {
+      token: owner.token,
+      id: invoiceId,
+    });
+    expect(made?.lineItems.map(({ qty }) => qty)).toEqual([
+      0, 0.0001, 1_000_000,
+    ]);
+    expect(made?.number).toMatch(/-\d{6}$/);
+    expect((await get(t, owner.token, id))?.status).toBe("accepted");
+    expect(await jobStatus(t, jobId)).toBe("won");
+  });
+
+  test("says nothing of its lines before every other reason to refuse, and opens the invoice there is", async () => {
+    const { t, owner, jobId, customerId, store, bill, refusal } = await shop();
+    const manager = await person(t, "manager");
+    const grant = (permission: Permission) =>
+      t.run((ctx) =>
+        ctx.db.insert("permissionOverrides", {
+          userId: manager.id,
+          permission,
+          effect: "grant",
+          reason: "test",
+          grantedBy: owner.id,
+          createdAt: 1,
+        }),
+      );
+    const said = (totalCents?: number) => refusal(totalCents, manager.token);
+    const live = await bill();
+    const slip = await t.mutation(api.packingSlips.create, {
+      token: owner.token,
+      for: { customerId },
+    });
+    const invoice = (over: Partial<Doc<"invoices">>) =>
+      t.run((ctx) => ctx.db.patch(live, over));
+
+    // Everything is wrong at once, then put right in the order it is told.
+    await store({
+      lineItems: lines(1, 2_000_000),
+      status: "declined",
+      archivedAt: 1,
+      proposal: { splitBy: "percent", milestones: [] },
+    });
+    await invoice({ fromPackingSlipId: slip });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(jobId, { archivedAt: 1 });
+      await ctx.db.delete(customerId);
+    });
+
+    expect(await said(1)).toMatch(/access/);
+    await grant("financials.write");
+    expect(await said(1)).toMatch(/access/);
+    await grant("jobs.read.all");
+    expect(await said(1)).toMatch(/That proposal is archived/);
+    await store({ archivedAt: undefined });
+    expect(await said(1)).toMatch(/This is a proposal/);
+    await store({ proposal: undefined });
+    expect(await said(1)).toMatch(/bills what shipped/);
+    await invoice({ fromPackingSlipId: undefined });
+    expect(await bill(1, manager.token)).toBe(live);
+    await invoice({ status: "void" });
+    expect(await said(1)).toMatch(/That job is archived/);
+    await t.run((ctx) => ctx.db.patch(jobId, { archivedAt: undefined }));
+    expect(await said(1)).toMatch(/declined this quote/);
+    await store({ status: "sent" });
+    expect(await said(1)).toMatch(/access/);
+    await grant("financials.read");
+    expect(await said(1)).toMatch(/The saved total is/);
+    expect(await said()).toMatch(/That customer no longer exists/);
+    await store({
+      customerId: await t.mutation(api.customers.create, {
+        token: owner.token,
+        customer: { kind: "company", name: "Hollis Farms" },
+      }),
+    });
+    expect(await said()).toBe(REFUSED);
   });
 });

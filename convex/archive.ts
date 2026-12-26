@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import {
   type ArchivableId,
@@ -41,6 +35,7 @@ import {
   requireArchiveReason,
   requireReason,
 } from "./lib/reason";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 import { moveOffJob } from "./timeClock";
 
 /** Archive a record or restore it, alone or, for a customer or a job, with

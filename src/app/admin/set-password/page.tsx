@@ -31,7 +31,7 @@ export const dynamic = "force-dynamic";
  * real outage: a Worker built against the wrong Convex deployment made a valid
  * token look spent, with no exception to find in `wrangler tail`. So each
  * reason now gets its own screen, and a backend we cannot reach says exactly
- * that — and logs the underlying error — instead of blaming the link.
+ * that — and names the step and the kind of error — instead of blaming the link.
  */
 
 function Gate({
@@ -64,10 +64,20 @@ function Gate({
 
 const SIGN_IN = { href: "/admin", label: "Go to sign in" };
 
+function UnknownLink() {
+  return (
+    <Gate title="We don't recognize that link" action={SIGN_IN}>
+      This address does not match any setup link we issued. It may have been
+      copied incompletely — check the whole link from your email, or ask for a
+      fresh one.
+    </Gate>
+  );
+}
+
 export default async function SetPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string | string[] }>;
 }) {
   const { token } = await searchParams;
 
@@ -83,16 +93,21 @@ export default async function SetPasswordPage({
     );
   }
 
+  // Our links hold exactly one token.
+  if (typeof token !== "string") return <UnknownLink />;
+
   let result: FunctionReturnType<typeof api.auth.checkSetupToken>;
+  const address = process.env.NEXT_PUBLIC_CONVEX_URL;
+  let failed = address ? "address invalid" : "address missing";
   try {
-    const convex = new ConvexHttpClient(
-      process.env.NEXT_PUBLIC_CONVEX_URL as string,
-    );
+    const convex = new ConvexHttpClient(address as string);
+    failed = "query failed";
     result = await convex.query(api.auth.checkSetupToken, { token });
   } catch (error) {
     // The one case that is not about the link. Log it loudly: this is the only
     // trace of a misconfigured deployment that will reach `wrangler tail`.
-    console.error("[set-password] checkSetupToken failed", error);
+    const kind = error instanceof Error ? error.name : typeof error;
+    console.error("[set-password] checkSetupToken failed", failed, kind);
     return (
       <Gate
         title="We can't reach the backend right now"
@@ -139,11 +154,5 @@ export default async function SetPasswordPage({
     );
   }
 
-  return (
-    <Gate title="We don't recognize that link" action={SIGN_IN}>
-      This address does not match any setup link we issued. It may have been
-      copied incompletely — check the whole link from your email, or ask for a
-      fresh one.
-    </Gate>
-  );
+  return <UnknownLink />;
 }
