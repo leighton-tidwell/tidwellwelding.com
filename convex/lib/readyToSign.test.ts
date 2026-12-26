@@ -1,6 +1,7 @@
 import type { WithoutSystemFields } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
+import { sha256Hex } from "../auth";
 import { person, setup } from "../testing.setup";
 import { requireSession } from "./access";
 import { requireReadyToSign } from "./signing";
@@ -132,6 +133,7 @@ async function start() {
     server,
     userId,
     sessionId,
+    taskId,
     versionId,
     assignmentId,
     settings,
@@ -192,6 +194,7 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
   },
   "This document isn't meant for your work type.": {
     "work type changed": (s) => s.set(s.userId, { workType: "contractor" }),
+    "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
   },
   "Your work type isn't set yet.": {
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
@@ -216,6 +219,12 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "never released": (s) => s.drop(s.release),
     "released only in another session of theirs": (s) =>
       s.set(s.release, { sessionId: s.otherSession }),
+    "opened and password checked in one session, signing from a later one":
+      async (s) => {
+        s.browser.token = "later session";
+        const tokenHash = await sha256Hex(s.browser.token);
+        await s.set(s.otherSession, { tokenHash });
+      },
     "released for another assignment": (s) =>
       s.set(s.release, { assignmentId: s.otherAssignment }),
     "released for another version": (s) =>
