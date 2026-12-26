@@ -417,6 +417,19 @@ describe("skipping", () => {
     page.video.atMs = 33 * SECOND;
     page.tell();
     expect(page.shown().furthestMs).toBe(3 * SECOND);
+    // Nor one in which a step back never landed.
+    const slept = watch();
+    slept.play();
+    slept.pass(20 * SECOND);
+    slept.pause();
+    slept.video.atMs = 15 * SECOND;
+    slept.tell(true);
+    slept.unheard(60 * MINUTE);
+    slept.early(true);
+    slept.record(0, 50 * SECOND);
+    slept.video.atMs = 50 * SECOND;
+    slept.tell();
+    expect(slept.shown().furthestMs).toBe(20 * SECOND);
   });
 
   test("small jumps that the browser has as played don't add up", () => {
@@ -480,6 +493,22 @@ describe("skipping", () => {
     page.tell();
     expect(page.shown().furthestMs).toBe(10 * SECOND);
     expect(Math.max(...page.places())).toBe(10 * SECOND);
+    // Nor does a long wait for a step back to land.
+    const hung = watch();
+    hung.play();
+    hung.pass(20 * SECOND);
+    hung.stall(true);
+    hung.video.atMs = 18 * SECOND;
+    hung.tell(true);
+    for (let i = 0; i < 100; i++) {
+      hung.unheard(TICK_MS);
+      hung.early(true);
+      hung.answer();
+    }
+    hung.record(0, 45 * SECOND);
+    hung.video.atMs = 45 * SECOND;
+    hung.tell();
+    expect(hung.shown().furthestMs).toBe(20 * SECOND);
   });
 
   test.each([
@@ -587,24 +616,37 @@ describe("skipping", () => {
     });
   });
 
-  test("a freeze that ends in a pause is not a jump, with news in pieces", () => {
-    const page = watch();
-    page.play();
-    page.pass(9 * SECOND);
-    page.unheard(3.5 * SECOND);
-    page.behind(3.5 * SECOND);
-    // Safari: first the pause, then the place, then what was played.
-    Object.assign(page.video, { paused: true, atMs: 9 * SECOND });
-    page.early();
-    page.video.atMs = 12.5 * SECOND;
-    page.tell();
-    page.behind(0);
-    page.tell();
-    expect(page.video.atMs).toBe(12.5 * SECOND);
-    expect(page.shown()).toMatchObject({
+  test("a freeze that ends in a pause is a jump only when a tick is first", () => {
+    const freeze = (first: "tick" | "event") => {
+      const page = watch();
+      page.play();
+      page.pass(9 * SECOND);
+      page.unheard(3.5 * SECOND);
+      page.behind(3.5 * SECOND);
+      // Safari: first the pause, then the place, then what was played.
+      Object.assign(page.video, { paused: true, atMs: 9 * SECOND });
+      if (first === "tick") page.early();
+      page.video.atMs = 12.5 * SECOND;
+      page.tell();
+      page.behind(0);
+      page.tell();
+      page.pass(TICK_MS);
+      return page;
+    };
+    const heard = freeze("event");
+    expect(heard.video.atMs).toBe(12.5 * SECOND);
+    expect(heard.shown()).toMatchObject({
       phase: "paused",
       blocked: false,
       furthestMs: 12.5 * SECOND,
+    });
+    // The tick already took the pause at 9 seconds for the real one.
+    const ticked = freeze("tick");
+    expect(ticked.video.atMs).toBe(9 * SECOND - LEAD);
+    expect(ticked.shown()).toMatchObject({
+      phase: "paused",
+      blocked: true,
+      furthestMs: 9 * SECOND,
     });
   });
 
@@ -1070,6 +1112,39 @@ describe("reports", () => {
     page.play();
     page.pass(SECOND);
     expect(page.places()).toEqual([4 * SECOND, 4 * SECOND]);
+    page.pause();
+    page.pass(MINUTE);
+    // Played and paused again, and only a tick that waits saw it play.
+    const sent = page.places().length;
+    page.video.paused = false;
+    page.unheard(4 * SECOND);
+    page.behind(4 * SECOND);
+    page.early();
+    page.behind(0);
+    page.pause();
+    page.pass(SECOND);
+    expect(page.since(sent)).toEqual([9 * SECOND]);
+  });
+
+  test.each<[string, (page: ReturnType<typeof watch>) => void]>([
+    ["an answer", (page) => page.answer()],
+    ["leaving the page", (page) => page.emit({ type: "hidden" })],
+  ])("%s right after a tick that waits sends no older place", (_, next) => {
+    const page = watch();
+    page.play();
+    page.pass(10 * SECOND);
+    page.tick();
+    const sent = page.places();
+    expect(sent).toEqual([10 * SECOND + TICK_MS]);
+    page.unheard(10 * SECOND);
+    page.behind(10 * SECOND);
+    page.early();
+    next(page);
+    expect(page.places()).toEqual(sent);
+    page.behind(0);
+    page.tell();
+    page.answer();
+    expect(page.places()).toEqual([...sent, 20 * SECOND + TICK_MS]);
   });
 
   test("a step while paused is told before playing on", () => {
@@ -1136,6 +1211,15 @@ describe("reports", () => {
     page.moveTo(7 * SECOND);
     page.pass(TICK_MS);
     expect(page.places().slice(2)).toEqual([3 * SECOND, 7 * SECOND + TICK_MS]);
+    // A pause meanwhile doesn't send the place it left once more.
+    const paused = watch();
+    paused.play();
+    paused.pass(8 * SECOND);
+    paused.moveTo(2 * SECOND);
+    paused.pause();
+    paused.play();
+    paused.pass(TICK_MS);
+    expect(paused.places()).toEqual([8 * SECOND, 2 * SECOND + TICK_MS]);
   });
 
   test("a jump on a busy page sends the place it leaves too", () => {

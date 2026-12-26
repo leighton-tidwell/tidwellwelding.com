@@ -208,8 +208,8 @@ export function step(
     const early = "played" in event && tooEarly(s, event);
     if (!early) handle(s, event, now, commands);
     if (event.type === "tick") waited(s, now, commands);
-    // The place it has now may be an old one.
-    if (!early) report(s, now, commands);
+    // After a look that was left out, the place it has now may be an old one.
+    if (s.skipped === 0 && !s.doubt) report(s, now, commands);
   }
   s.endSince = s.phase === "on" && atEnd(s) ? (s.endSince ?? now) : null;
   return { state: s, commands };
@@ -293,7 +293,8 @@ function waited(s: WatchState, now: number, out: Command[]) {
 }
 
 /** Whether to leave this look out, and wait for the next one. Safari's `played`
- * can be behind the place for a moment, and that looks like a jump. */
+ * can be behind the place for a moment, and that looks like a jump. It can't
+ * tell the two apart every time: what counts is up to the server. */
 function tooEarly(s: WatchState, video: Extract<Event, Video>) {
   const second = s.doubt;
   const canWait = video.type === "tick" && s.skipped < MOST_SKIPPED;
@@ -313,8 +314,7 @@ function tooEarly(s: WatchState, video: Extract<Event, Video>) {
 
 /** Whether the video did something that its events still have to tell. */
 function eventToCome(s: WatchState, video: Video) {
-  if (video.paused !== s.paused) return true;
-  if (video.atMs === s.atMs) return video.seeking;
+  if (video.atMs === s.atMs) return video.seeking && !s.paused;
   return video.seeking || video.atMs < s.atMs || !playedOn(video, s.atMs);
 }
 
@@ -325,6 +325,7 @@ const playedOn = ({ atMs, played }: Video, fromMs: number) =>
   );
 
 function see(s: WatchState, video: Video, now: number, out: Command[]) {
+  const before = s.reachedMs;
   move(s, video, now, out);
   if (video.rate !== 1) out.push({ do: "normalSpeed" });
   // On a pause, and before playing on.
@@ -332,8 +333,12 @@ function see(s: WatchState, video: Video, now: number, out: Command[]) {
     s.due = true;
     // From an earlier place: the server first gets how far it was before.
     const behind = s.reachedMs > s.savedMs + ROUND_MS;
-    if (s.paused && behind && placeOf(s) < s.reachedMs) leaving(s, s.reachedMs);
+    const told = (s.call?.placeMs ?? 0) >= s.reachedMs;
+    const back = placeOf(s) < s.reachedMs;
+    if (s.paused && behind && back && !told) leaving(s, s.reachedMs);
   }
+  // It played and paused again between two looks.
+  if (video.paused && s.reachedMs > before) s.due = true;
   s.paused = video.paused;
   if (video.paused || s.phase === "on") return;
   if (s.phase === "ready") return start(s, out);
