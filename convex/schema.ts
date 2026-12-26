@@ -4,7 +4,11 @@ import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
-import { taskKindValidator, workTypeValidator } from "./lib/onboarding";
+import {
+  audienceValidator,
+  taskKindValidator,
+  workTypeValidator,
+} from "./lib/onboarding";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
 import { termsValidator } from "./lib/proposalTerms";
@@ -250,7 +254,9 @@ export default defineSchema({
   // what was paid, every invoice made, every change to the price, milestones or
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
-  // onboarding task finished. Append-only.
+  // onboarding task made, renamed, retired, brought back, replaced, given a new
+  // version or finished.
+  // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
   auditLog: defineTable({
@@ -308,16 +314,24 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen uses these yet, and only videos have public functions
-  // (convex/onboardingVideos.ts). No row here is ever deleted.
+  // No screen uses these yet. Tasks and versions are made in
+  // lib/onboardingCatalog.ts, and convex/onboardingVideos.ts checks that a
+  // video was watched. No row here is ever deleted.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
     /** Never changes after the task is made. */
     kind: taskKindValidator,
     title: v.string(),
-    /** False: can't be assigned or be a default any more. */
+    /** Who a document is for. Never changes after the task is made. Only a
+     * video has none; `documentFits` refuses a document without it. */
+    audience: v.optional(audienceValidator),
+    /** False: retired. Can't be assigned or given out from a usual list until
+     * brought back. */
     active: v.boolean(),
+    /** The document that took this one's place, because this one was published
+     * for the wrong people. Set once, never changed or cleared. */
+    replacedBy: v.optional(v.id("onboardingTasks")),
     /** Set in the same mutation that makes the task. */
     currentVersion: v.optional(v.id("onboardingVersions")),
     createdBy: v.id("adminUsers"),
@@ -434,6 +448,14 @@ export default defineSchema({
     lengthMs: v.number(),
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
+
+  // Whether people may sign documents here. One row at most. No row, or anything
+  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  signSettings: defineTable({
+    signingOn: v.boolean(),
+    updatedBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.

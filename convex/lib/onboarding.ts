@@ -7,9 +7,15 @@ import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
 
 /**
- * Required onboarding: the rules for how one person's task ends. Only an open
- * one can, once.
+ * Required onboarding: the rules for who a document is for, and for how one
+ * person's task ends. Only an open one can, once. The list of tasks is in
+ * onboardingCatalog.ts.
  */
+
+/** Characters that draw nothing, the blank braille cell, and line breaks. Not
+ * the other wide or no-break spaces. */
+export const HIDDEN =
+  /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 export const taskKindValidator = v.union(
   v.literal("video"),
@@ -22,6 +28,10 @@ export const workTypeValidator = v.union(
   v.literal("employee"),
   v.literal("contractor"),
 );
+export type WorkType = typeof workTypeValidator.type;
+
+export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
+export type Audience = typeof audienceValidator.type;
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
@@ -90,10 +100,7 @@ export function requireRefusal(
   }
   const name = witness.name.trim();
   // Hidden characters can leave a blank where the name should be.
-  if (
-    !/\p{L}/u.test(name) ||
-    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name)
-  ) {
+  if (!/\p{L}/u.test(name) || HIDDEN.test(name)) {
     throw new ConvexError("Type the witness's name.");
   }
   if (name.length > MAX_WITNESS_NAME) {
@@ -166,6 +173,32 @@ export function endAssignment(
   return { state, ended: { by, at: now, reason } };
 }
 
+/** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
+ * for. */
+export type Misfit = "wrongWorkType" | "workTypeNotSet" | "notMarked";
+
+/**
+ * Whether a version is for somebody of this work type. The only check on who a
+ * document is for, so ask it each time one is given, opened or signed, with the
+ * work type the person has at that moment. While that isn't set, only a
+ * document for both fits. A video always does.
+ */
+export async function documentFits(
+  ctx: Pick<QueryCtx, "db">,
+  versionId: Id<"onboardingVersions">,
+  workType: WorkType | undefined,
+): Promise<{ fits: true } | { fits: false; cause: Misfit }> {
+  const version = await ctx.db.get(versionId);
+  const task = version && (await ctx.db.get(version.taskId));
+  if (!task) throw new Error(`No task for version ${versionId}`);
+  const { kind, audience } = task;
+  if (kind === "video" || audience === "both") return { fits: true };
+  if (!audience) return { fits: false, cause: "notMarked" };
+  if (!workType) return { fits: false, cause: "workTypeNotSet" };
+  if (audience !== workType) return { fits: false, cause: "wrongWorkType" };
+  return { fits: true };
+}
+
 async function requireOwnOpen(
   ctx: Pick<QueryCtx, "db">,
   access: Access,
@@ -186,7 +219,7 @@ async function requireOwnOpen(
 
 /** The caller's own open assignment of this kind, or an error. The same error
  * for one that is someone else's, finished, or never there. Works while
- * locked. */
+ * locked. For a document, call `documentFits` too: this doesn't. */
 export async function ownOpenAssignment(
   ctx: Pick<QueryCtx, "db">,
   token: string,
