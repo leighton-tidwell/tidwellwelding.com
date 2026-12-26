@@ -176,8 +176,9 @@ const STAND_INS = new Set(
   ].map(readsAs),
 );
 
-/** The one comma a person's name may have: "Sam Doe, Jr." */
-const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?= \(|$)/iu;
+/** The one comma a person's name may have: "Sam Doe, Jr." or "Sam Doe, Jr (Bo)",
+ * with nothing after it. */
+const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?=( \([^()]*\))?$)/iu;
 
 /** A suffix with no name before it. In a list, it reads as part of the name
  * before it. */

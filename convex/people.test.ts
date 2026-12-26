@@ -1124,6 +1124,9 @@ describe("your own profile", () => {
         ...["Sam Doe, Pat Roe", "Sam Doe & Pat Roe", "Sam Doe/Pat Roe"],
         ...["Doe, Sam", "Sam Doe,", ", Jr", "Sam Doe, Jr, Pat Roe"],
         ...["Sam Doe, Jr Roe", "Sam Doe, Jr. & Pat Roe", "Sam Doe, Srinivas"],
+        // Only one part in brackets may follow the suffix.
+        ...["Sam Doe, Jr (Bo) Lee Poe", "Sam Doe, Jr () Kim Coe"],
+        "Sam Doe, II (x) and Kim Coe",
         // Full-width, and what draws like one of the three.
         ...["Sam Doe\uff0c Pat Roe", "Sam Doe \uff06 Pat", "Sam\uff0fPat"],
         ...["Sam Doe\u00b8 Pat Roe", "Sam Doe\u02cc Pat Roe"],
@@ -1212,6 +1215,7 @@ describe("your own profile", () => {
       // One comma before a suffix, and names that only start like a stand-in.
       ...["Sam Doe, Jr", "Sam Doe, Jr.", "Sam Doe,Sr.", "Sam Doe, SR"],
       ...["Sam Doe, II", "Sam Doe, iii", "Sam Doe, IV.", "Sam Doe Jr."],
+      ...["Sam Doe, Jr (Bo)", "Sam Doe, Jr. (2)"],
       ...["Someone Smith", "Pat Owner", "Imported Roe", "Fran\u00e7ois Roe"],
       "\u0218tefan Roe",
       // Close to a suffix, but not one.
