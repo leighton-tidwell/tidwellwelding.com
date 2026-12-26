@@ -1301,12 +1301,19 @@ describe("deactivate and role changes", () => {
     const t = setup();
     const hr = await person(t, "hr");
     const employee = await person(t, "employee");
+    await login(t, "employee@example.com");
     await t.mutation(api.people.setActive, {
       token: hr.token,
       userId: employee.id,
       active: false,
     });
     expect(await t.query(api.people.me, { token: employee.token })).toBeNull();
+    // The status alone makes `me` null, so look at the rows too: both of the
+    // employee's are gone and HR's is still there.
+    const sessions = await t.run(async (ctx) =>
+      ctx.db.query("adminSessions").collect(),
+    );
+    expect(sessions.map((s) => s.userId)).toEqual([hr.id]);
     const res = await t.mutation(api.auth.login, {
       email: "employee@example.com",
       password: PASSWORD,
