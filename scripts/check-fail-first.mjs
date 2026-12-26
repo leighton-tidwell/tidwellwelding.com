@@ -90,7 +90,10 @@ try {
     [...vitest(baseDir, [...onMainFiles], "main-before").keys()].map(testName),
   );
 
-  for (const f of changed) cpSync(path.join(root, f), path.join(baseDir, f));
+  // With this branch's Vitest config: main's doesn't run tests in a folder that
+  // is new here, and a test that never ran would count as one that passed.
+  for (const f of [...changed, "vitest.config.mts"])
+    cpSync(path.join(root, f), path.join(baseDir, f));
   const onMain = vitest(baseDir, changed, "main-after");
   const onBranch = vitest(root, changed, "branch");
 
