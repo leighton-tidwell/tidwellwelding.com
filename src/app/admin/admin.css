@@ -3110,6 +3110,10 @@
 
 /* ================================================ required tasks ======= */
 
+.ob-card {
+  margin-bottom: var(--adm-space-5);
+}
+
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);

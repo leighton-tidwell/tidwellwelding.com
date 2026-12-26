@@ -38,7 +38,7 @@ import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
-import { RequiredTasks } from "./required-tasks";
+import { RequiredTasks, RequiredTasksCard } from "./required-tasks";
 import {
   EditResource,
   NewResource,
@@ -318,8 +318,12 @@ function Screens({
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
   const refused = picked !== null && !mayOpen(picked, sections, can);
-  const asked = picked && !refused ? picked : opening && HOME_OF[opening];
+  const first = opening && HOME_OF[opening];
+  const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
+  // One person opens inside People and Time, and isn't the first screen.
+  const onFirst =
+    view?.name === first?.name && !(view && "id" in view && view.id);
 
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
@@ -408,6 +412,9 @@ function Screens({
         </p>
       }
     >
+      {onFirst && (
+        <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
+      )}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
