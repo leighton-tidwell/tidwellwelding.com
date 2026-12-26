@@ -20,10 +20,10 @@ import { addressee, customerName, jobOf, loadCustomer } from "./lib/customers";
 import { requireDate, sameDay } from "./lib/dates";
 import { nextNumber } from "./lib/documentNumbers";
 import { loadVisibleJob } from "./lib/jobs";
-import { slipLineValidator } from "./lib/lineItems";
+import { type LineItem, slipLineValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { putAway } from "./lib/putAway";
-import { assertQuantity } from "./lib/quantity";
+import { assertCanCopy, assertQuantity } from "./lib/quantity";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 /** Writing slips takes seeing them all, as reading one does. */
@@ -78,8 +78,10 @@ export const create = mutation({
   },
 });
 
-/** Copies the customer, PO and lines from an invoice. Hourly lines are labour,
- * not something in the box, so they stay behind. */
+/** Hourly lines are labour, not something in the box. */
+const isGoods = (line: LineItem) => line.unit !== "hr";
+
+/** Copies the customer, PO and goods from an invoice. */
 export const createFromInvoice = mutation({
   args: { token: v.string(), invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
@@ -98,6 +100,11 @@ export const createFromInvoice = mutation({
     const customer = await loadCustomer(ctx, invoice.customerId);
     const job = await jobOf(ctx, invoice);
     if (job) assertNotArchived(job, "job");
+    assertCanCopy(invoice.lineItems, {
+      making: "Packing slip",
+      from: "invoice",
+      copied: isGoods,
+    });
     const slipId = await insertSlip(ctx, customer, {
       invoiceId: invoice._id,
       jobId: job?._id,
@@ -105,14 +112,12 @@ export const createFromInvoice = mutation({
       // The goods go to the work, which may not be where the bill goes.
       ...(job?.siteAddress ? { shipToAddress: job.siteAddress } : {}),
       customerPo: invoice.customerPo,
-      lineItems: invoice.lineItems
-        .filter((line) => line.unit !== "hr")
-        .map((line) => ({
-          partNumber: "",
-          description: line.description,
-          qty: line.qty,
-          unit: line.unit,
-        })),
+      lineItems: invoice.lineItems.filter(isGoods).map((line) => ({
+        partNumber: "",
+        description: line.description,
+        qty: line.qty,
+        unit: line.unit,
+      })),
     });
     // The invoice now bills this slip's goods.
     await ctx.db.patch(invoice._id, {

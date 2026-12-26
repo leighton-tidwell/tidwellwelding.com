@@ -8,7 +8,8 @@ import {
 } from "@testing-library/react";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { configOf } from "./list-filters";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
@@ -17,6 +18,8 @@ import { hasUnsaved } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   slip: {} as object | undefined,
   update: vi.fn(async (_: object) => {}),
+  pdf: vi.fn(async (_: object) => new ArrayBuffer(0)),
+  bill: vi.fn(async (_: object) => "i1"),
 }));
 
 vi.mock("convex/react", () => ({
@@ -27,10 +30,20 @@ vi.mock("convex/react", () => ({
         getFunctionName(fn) === "archive:parent"
         ? null
         : h.slip,
-  useMutation: () => h.update,
-  useAction: () => vi.fn(),
+  useMutation: (fn: FunctionReference<"mutation">) =>
+    getFunctionName(fn) === "invoices:createFromPackingSlip"
+      ? h.bill
+      : h.update,
+  useAction: () => h.pdf,
 }));
 
+beforeEach(() => {
+  h.update.mockClear();
+  h.pdf.mockClear();
+  h.bill.mockClear();
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = () => {};
+});
 afterEach(cleanup);
 
 const SLIP = {
@@ -40,6 +53,14 @@ const SLIP = {
   shipToName: "Example Mill",
   shippedAt: Date.UTC(2027, 0, 1, 18),
   lineItems: [],
+};
+/** Saved before quantities had a limit. */
+const OLD_LINE = {
+  id: "a",
+  partNumber: "",
+  description: "Washer",
+  qty: 2_000_000,
+  unit: "ea",
 };
 
 function open(
@@ -72,6 +93,12 @@ function editor({ mayRead = false, mayMake = false, mayEdit = true }) {
   );
 }
 
+const press = (name: RegExp) =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+const qty = () => screen.getByLabelText(/^Qty/);
+
 test("the invoice behind a slip is a link only for someone who may read it", () => {
   const invoice = { _id: "i1", number: "TSWS-010127" };
   open(invoice, { mayRead: true });
@@ -98,10 +125,21 @@ test("someone who may only read a slip gets its text and no buttons to change it
   expect(screen.queryByRole("button", { name: /^(Save|Archive)/ })).toBeNull();
   for (const box of screen.queryAllByRole("textbox"))
     expect(box).toHaveAttribute("readonly");
+  // Nothing was lost, so there is nothing to say about it.
+  expect(document.body).not.toHaveTextContent(/any more|not saved/);
+  expect(document.querySelector(".adm-archived")).toBeNull();
 });
 
 test("an archived slip offers only Restore", () => {
-  open(null, { mayRead: true, mayMake: true, archived: true });
+  const { rerender } = open(null, {
+    mayRead: true,
+    mayMake: true,
+    archived: true,
+  });
+  // Also with a line that a slip in use would be stopped by.
+  h.slip = { ...h.slip, lineItems: [OLD_LINE] };
+  rerender(editor({ mayRead: true, mayMake: true }));
+  expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled();
   expect(
     screen.queryByRole("button", { name: /^(Add line|Save|Make invoice)/ }),
   ).toBeNull();
@@ -386,4 +424,209 @@ test("a slip sends a line as it was, once, though Download PDF is pressed too", 
     }),
   );
   await act(async () => through());
+});
+
+describe("a saved slip line over the quantity limit", () => {
+  const slip = (may: Parameters<typeof editor>[0], over: object = {}) => {
+    h.slip = { ...SLIP, invoice: null, lineItems: [OLD_LINE], ...over };
+    return editor(may);
+  };
+  /** Opened by someone who can't change it, who gets the PDF. */
+  const readOnly = async (may: Parameters<typeof editor>[0] = {}) => {
+    const { rerender } = render(slip({ ...may, mayEdit: false }));
+    await press(/^Download PDF/);
+    expect(h.pdf).toHaveBeenCalledExactlyOnceWith({ token: "t", id: "s1" });
+    h.pdf.mockClear();
+    return rerender;
+  };
+
+  // Whatever is pressed, by anyone.
+  afterEach(() => expect(h.update).not.toHaveBeenCalled());
+
+  test("stops the PDF and the save only for someone who can correct it", async () => {
+    await readOnly();
+    for (const button of [/^Download PDF/, /^Save/]) {
+      cleanup();
+      render(slip({ mayEdit: true }));
+      // Something to save, so only the line can be what stops it.
+      fireEvent.change(screen.getByLabelText(/^Tracking/), {
+        target: { value: "T-1" },
+      });
+      await press(button);
+      expect(h.pdf).not.toHaveBeenCalled();
+      expect(qty()).toHaveFocus();
+      expect(qty()).toHaveAccessibleDescription(/^Enter 0, or a number/);
+    }
+  });
+
+  test("stops an invoice on the page only for someone who can correct it", async () => {
+    render(slip({ mayRead: true, mayMake: true }));
+    await press(/Make invoice/);
+    expect(h.bill).not.toHaveBeenCalled();
+    expect(qty()).toHaveFocus();
+    expect(qty()).toHaveAccessibleDescription(/^Enter 0, or a number/);
+    cleanup();
+
+    // Nobody else has a box to put right, so the server's reason is shown.
+    const reason = "Invoice not made. The quantity on line 1 can't be used.";
+    h.bill.mockRejectedValueOnce(new ConvexError(reason));
+    await readOnly({ mayRead: true, mayMake: true });
+    await press(/Make invoice/);
+    expect(h.bill).toHaveBeenCalledExactlyOnceWith({
+      token: "t",
+      packingSlipId: "s1",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+  });
+});
+
+describe("losing the right to change an open slip", () => {
+  const LINE = {
+    id: "a",
+    partNumber: "",
+    description: "Post",
+    qty: 4,
+    unit: "ea",
+  };
+  const store = (over: object = {}) => {
+    h.slip = { ...SLIP, invoice: null, lineItems: [LINE], ...over };
+  };
+  beforeEach(() => store());
+  const slip = (mayEdit: boolean) =>
+    editor({ mayRead: true, mayMake: true, mayEdit });
+  const type = (label: RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const LOST = /^You can't change this packing slip any more\./;
+  const BACK = "You can change this packing slip now.";
+
+  test.each([
+    ["quantity that could be saved", /^Qty/, "9", "4"],
+    ["quantity that can't be used", /^Qty/, "9x", "4"],
+    ["customer PO that could be saved", /^Customer PO/, "PO-2", "None"],
+    ["description that was emptied", /^Description/, "", "Post"],
+    ["ship date that was emptied", /^Ship date/, "", "Jan 1, 2027"],
+    ["ship date out of range", /^Ship date/, "0002-01-01", "Jan 1, 2027"],
+  ])(
+    "hides a typed %s, which stops nothing and is not sent",
+    async (_, label, typed, saved) => {
+      const { rerender } = render(slip(true));
+      const field = () =>
+        screen.getAllByText(label)[0]?.parentElement as HTMLElement;
+      screen.getByLabelText(label).focus();
+      type(label, typed);
+
+      rerender(slip(false));
+      expect(screen.getByText(LOST)).toHaveTextContent(/not saved/);
+      expect(screen.getByText(LOST)).toHaveFocus();
+      expect(field()).toHaveTextContent(saved);
+      await press(/^Download PDF/);
+      expect(h.pdf).toHaveBeenCalledExactlyOnceWith({ token: "t", id: "s1" });
+      const reason = "Invoice not made. The quantity on line 1 can't be used.";
+      h.bill.mockRejectedValueOnce(new ConvexError(reason));
+      await press(/Make invoice/);
+      expect(h.bill).toHaveBeenCalledExactlyOnceWith({
+        token: "t",
+        packingSlipId: "s1",
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(reason);
+      expect(h.update).not.toHaveBeenCalled();
+      expect(hasUnsaved()).toBe(true);
+
+      rerender(slip(true));
+      expect(screen.getByText(BACK)).toBeVisible();
+      expect(screen.getByLabelText(label)).toHaveValue(typed);
+    },
+  );
+
+  test("the typing can be saved once the right is back", async () => {
+    const { rerender } = render(slip(true));
+    type(/^Qty/, "9");
+    rerender(slip(false));
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    rerender(slip(true));
+    expect(screen.getByText(BACK)).toBeVisible();
+    await press(/^Save/);
+    expect(h.update).toHaveBeenCalledExactlyOnceWith({
+      token: "t",
+      id: "s1",
+      lineItems: [{ ...LINE, qty: 9 }],
+      linesWere: [LINE],
+      were: {},
+    });
+  });
+
+  test("a slip archived meanwhile says only that, and the news is old after", () => {
+    const { rerender } = render(slip(false));
+    rerender(slip(true));
+    expect(screen.getByText(BACK)).toBeVisible();
+    store({ archivedAt: SLIP.shippedAt });
+    for (const mayEdit of [true, false, true]) {
+      rerender(slip(mayEdit));
+      expect(screen.queryByText(BACK)).toBeNull();
+      expect(screen.queryByText(LOST)).toBeNull();
+    }
+    store();
+    rerender(slip(true));
+    expect(screen.queryByText(BACK)).toBeNull();
+  });
+
+  test("notes about the typing go with it, and come back with it", () => {
+    const other = { ...LINE, id: "b", description: "Rail" };
+    store({ lineItems: [LINE, other] });
+    const { rerender } = render(slip(true));
+    fireEvent.click(screen.getByRole("button", { name: "Remove line 2" }));
+    type(/^Customer PO/, "PO-2");
+    type(/^Qty/, "9");
+    store({ customerPo: "PO-9", lineItems: [{ ...LINE, qty: 5 }, other] });
+    const notes = [/Customer PO # to “PO-9”/, /changed Qty to 5/, /^Removed/];
+    const shown = () => notes.map((note) => !!screen.queryByText(note));
+    rerender(slip(true));
+    expect(shown()).toEqual([true, true, true]);
+    rerender(slip(false));
+    expect(shown()).toEqual([false, false, false]);
+    rerender(slip(true));
+    expect(shown()).toEqual([true, true, true]);
+  });
+
+  test.each([[/^Save/], [/^Download PDF/]])(
+    "why the save of %s was refused before is old news",
+    async (button) => {
+      const { rerender } = render(slip(true));
+      type(/^Qty/, "9");
+      h.update.mockRejectedValueOnce(new ConvexError("Not saved. Try again."));
+      await press(button);
+      const refusal = () => screen.queryByText("Not saved. Try again.");
+      expect(refusal()).toBeVisible();
+      rerender(slip(false));
+      expect(refusal()).toBeNull();
+    },
+  );
+
+  test("a save that is running is waited for, and is not sent again if refused", async () => {
+    const { rerender } = render(slip(true));
+    type(/^Qty/, "9");
+    let refuse = (_: Error) => {};
+    h.update.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    await press(/^Save/);
+    rerender(slip(false));
+    await press(/^Download PDF/);
+    await press(/Make invoice/);
+    expect(h.pdf).not.toHaveBeenCalled();
+    expect(h.bill).not.toHaveBeenCalled();
+
+    const reason = "You can't change packing slips.";
+    await act(async () => refuse(new ConvexError(reason)));
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByText(LOST)).toHaveTextContent(/not saved/);
+    await press(/^Download PDF/);
+    await press(/Make invoice/);
+    expect(h.pdf).toHaveBeenCalledOnce();
+    expect(h.bill).toHaveBeenCalledOnce();
+    expect(h.update).toHaveBeenCalledOnce();
+  });
 });
