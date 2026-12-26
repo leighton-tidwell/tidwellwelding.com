@@ -422,9 +422,8 @@ describe("make claim", () => {
 
   test("deleting the record it names undoes a claim when nobody was on record", () => {
     const { output } = make({ volumes: [DATA] }, "claim STACK=tsws-95");
-    const [, file] = output.match(/delete the record instead: (.+)/) ?? [];
-    expect(file).toBe(record);
-    rmSync(file);
+    expect(output).toContain(`delete the record instead: ${record}\n`);
+    rmSync(record);
     const run = make(null, "reset");
     expect(run).toMatchObject({ ok: false, calls: [] });
     expect(run.error).toContain("nobody is on record");
