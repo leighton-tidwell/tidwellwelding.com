@@ -10,6 +10,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { isEmail } from "../../../convex/emailTemplates";
 import { dayOf, dayProblem, dayTimeToInstant } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
+import type { WorkType } from "../../../convex/lib/onboarding";
 import {
   assignableRoles,
   NO_ROLE_LABEL,
@@ -39,6 +40,7 @@ import {
   TitleBlock,
 } from "./shell";
 import { sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { WORK_TYPE_LABELS, WorkTypeChoice } from "./work-type";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -300,6 +302,7 @@ const NO_INVITE = {
   title: "",
   role: "employee",
   supervisorId: "",
+  workType: "",
 };
 
 function InviteCard({
@@ -339,7 +342,7 @@ function InviteCard({
       { id: "invite-email", problem: emailProblem },
     ]);
     if (!ready) return;
-    const { supervisorId, title, ...who } = form;
+    const { supervisorId, title, workType, ...who } = form;
     const sent = await sendEdits(() =>
       run(
         () =>
@@ -351,6 +354,7 @@ function InviteCard({
             supervisorId: (supervisorId || undefined) as
               | Id<"adminUsers">
               | undefined,
+            ...(workType ? { workType: workType as WorkType } : {}),
           }),
         (r) => emailed(r, "Invite"),
         "Sending…",
@@ -407,6 +411,25 @@ function InviteCard({
           onChange={set("supervisorId")}
         />
       </div>
+      <WorkTypeChoice
+        id="invite-work-type"
+        legend={<span className="tsws-field__label">Work type</span>}
+        hint="You can leave this out and set it later."
+        value={form.workType as WorkType | ""}
+        onChange={set("workType")}
+      />
+      {form.workType ? (
+        <Button
+          variant="quiet"
+          onClick={() => {
+            set("workType")("");
+            // This button goes away with the choice.
+            document.getElementById("invite-work-type")?.focus();
+          }}
+        >
+          Clear choice
+        </Button>
+      ) : null}
       <div className="admin-actions">
         <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Send invite
@@ -579,6 +602,67 @@ function PickAndSave({
   );
 }
 
+/** Never on your own page: the server refuses that too. */
+function WorkTypeCard({ token, person }: { token: string; person: Person }) {
+  const setWorkType = useMutation(api.people.setWorkType);
+  const { run, busy, feedback, clear } = useRun();
+  const gate = useDateGate();
+  // Null follows what is stored, so somebody else's change shows here too,
+  // and a choice not saved yet outlasts it.
+  const [picked, setPicked] = useState<WorkType | null>(null);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: picked === null || picked === person.workType,
+  });
+  const next = picked ?? person.workType;
+  const problem = next ? null : "Choose On payroll or Contractor.";
+  return (
+    <form
+      className="admin-card"
+      aria-labelledby="person-work-type"
+      noValidate
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy || !gate.ready([{ id: "work-type", problem }]) || !next) {
+          return;
+        }
+        const saved = await sendEdits(() =>
+          run(
+            () => setWorkType({ token, userId: person.id, workType: next }),
+            "Saved. Nothing else changed.",
+            undefined,
+            "The work type was not changed. Try again.",
+          ),
+        );
+        // Unless the other one was picked meanwhile.
+        if (saved) setPicked((now) => (now === next ? null : now));
+      }}
+    >
+      <WorkTypeChoice
+        id="work-type"
+        legend={
+          <h2 className="admin-card__title" id="person-work-type">
+            Work type
+          </h2>
+        }
+        hint={`This records how they work for the shop. It doesn't change their role, access, pay or tasks.${person.workType ? "" : " It isn't set yet."}`}
+        error={boxError(gate, problem)}
+        value={next ?? ""}
+        onChange={(to) => {
+          if (!busy) clear();
+          markEdited();
+          setPicked(to);
+        }}
+      />
+      <div className="admin-actions">
+        <Button type="submit" variant="secondary" ariaBusy={busy}>
+          Save work type
+        </Button>
+      </div>
+      {feedback}
+    </form>
+  );
+}
+
 const ROLE_CHANGED = "Role changed. They have been signed out.";
 
 function PersonDetail({
@@ -617,6 +701,7 @@ function PersonDetail({
     person.status !== "deactivated" &&
     can(person.status === "invited" ? "users.invite" : "users.manage");
   const canDeactivate = below && can("users.manage");
+  const canSetWorkType = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
 
   // Given your own rank, they are no longer below you, so the choice that said
@@ -646,6 +731,7 @@ function PersonDetail({
 
       <TitleBlock
         label="Account particulars"
+        className="adm-tb--thirds"
         cells={[
           {
             label: "Email",
@@ -654,6 +740,12 @@ function PersonDetail({
           },
           { label: "Role", value: <RoleTag role={person.role} /> },
           { label: "Status", value: <StatusMark status={person.status} /> },
+          {
+            label: "Work type",
+            value: person.workType
+              ? WORK_TYPE_LABELS[person.workType]
+              : "Not set",
+          },
           {
             label: "Supervisor",
             value: supervisor
@@ -711,6 +803,10 @@ function PersonDetail({
                 ) : null}
               </div>
             </section>
+          ) : null}
+
+          {canSetWorkType ? (
+            <WorkTypeCard token={token} person={person} />
           ) : null}
 
           <section className="admin-card" aria-labelledby="person-overrides">

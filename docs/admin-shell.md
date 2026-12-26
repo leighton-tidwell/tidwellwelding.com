@@ -204,8 +204,8 @@ The structure:
   customer, contact and settings forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
-  override forms ask before the nav, Back, Sign out or closing
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor,
+  work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   If somebody else approves the week first, an open correction closes and the page
