@@ -1210,6 +1210,9 @@ describe("your own profile", () => {
     });
     await store(t, other.id, { name: "Sam Doe" });
     await save("Sam Doe", PHONE);
+    // Extra spaces don't make it a new name.
+    await save("Sam Doe ", PHONE);
+    await save("Sam  Doe ", PHONE);
     expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
   });
 
@@ -1319,6 +1322,7 @@ describe("your own profile", () => {
     const { id, token } = await person(t, "employee");
     const save = (fields: { name?: string; phone?: string }) =>
       t.mutation(api.people.updateMyProfile, { token, ...fields });
+    await store(t, id, { workType: "contractor" });
     const [otherBefore, before] = [await row(t, other.id), await row(t, id)];
 
     await save({ name: "Sam Doe" });
@@ -1327,7 +1331,11 @@ describe("your own profile", () => {
     const both = { ...before, name: "Sam Doe", phone: PHONE };
     expect(await row(t, id)).toStrictEqual(both);
     await save({ name: "Sam Roe" });
-    expect(await row(t, id)).toStrictEqual({ ...both, name: "Sam Roe" });
+    expect(await row(t, id)).toStrictEqual({
+      ...both,
+      name: "Sam Roe",
+      workType: "contractor",
+    });
     expect(await row(t, other.id)).toStrictEqual(otherBefore);
   });
 
