@@ -214,8 +214,9 @@ export default defineSchema({
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
-    // Set the first time a password is chosen. Its presence permanently blocks
-    // the public set-password route, even if a token were somehow replayed.
+    // When the current password was chosen. While it is set, the public
+    // set-password route refuses, even if a token were somehow replayed. A
+    // reset clears it.
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
   })
