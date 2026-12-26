@@ -1,0 +1,72 @@
+name: Fill in missing work types
+
+# A one-time update of live data (convex/workTypes.ts), started only by hand:
+#   count  only reads, and prints how many accounts would be filled in;
+#   fill   sets those to contractor, if there are exactly `expected` of them.
+# The log is public, so both print numbers only. Each fill needs its own go
+# (Accounts in docs/admin-rbac-jobs.md). Delete this file when it is done.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "count only reads. fill changes live data."
+        type: choice
+        options: [count, fill]
+        default: count
+      expected:
+        description: "For fill: the toFill number that count printed"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    # The branch picker offers every branch; only main's code may run.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Shares the production deploy's group, so it never runs during a deploy.
+    # `queue: max` waits behind a deploy that is itself waiting; the default
+    # would cancel that deploy and take its place.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      # First, so a wrong input stops here, before anything is installed.
+      - name: Check the inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          if [ "$ACTION" = "count" ]; then exit 0; fi
+          if [ "$ACTION" = "fill" ] && [[ "$EXPECTED" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then exit 0; fi
+          echo "::error::Choose count, or fill with expected as a whole number, such as 12."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      # No cache: the job holds the live key, so it installs fresh.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+
+      - run: pnpm install --frozen-lockfile
+
+      # Calls the functions that are live now; it pushes no code.
+      - name: Count or fill
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          ACTION: ${{ inputs.action }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          if [ "$ACTION" = "fill" ]; then
+            npx convex run workTypes:fill "{\"expected\": $EXPECTED}"
+          else
+            npx convex run workTypes:count
+          fi
