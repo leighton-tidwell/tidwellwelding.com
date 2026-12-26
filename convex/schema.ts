@@ -317,7 +317,8 @@ export default defineSchema({
 
   // --- Required onboarding -------------------------------------------------
   // No screen uses these yet. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, which no public function does yet, and
+  // lib/onboardingCatalog.ts, which no public function does yet.
+  // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
   // `onboardingCopies`. Nothing reads them, so don't use that name again.

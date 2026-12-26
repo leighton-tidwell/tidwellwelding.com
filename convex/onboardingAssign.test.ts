@@ -578,6 +578,7 @@ describe("the caller's own tasks", () => {
     });
     await end(done, { state: "done", finishedAt: 88 });
     await refuse(refusedOne);
+    await t.run((ctx) => ctx.db.patch(waived, { assignedAt: 44 }));
     const tables = [
       "onboardingAssignments",
       "onboardingWatches",
@@ -599,6 +600,7 @@ describe("the caller's own tasks", () => {
           kind: "sign",
           title: "Old",
           state: "waived",
+          givenAt: 44,
           closedAt: 77,
           closedBy: "Olive Owner",
         },
