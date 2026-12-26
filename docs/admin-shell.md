@@ -152,12 +152,12 @@ The structure:
   none of these. "Make invoice" on a packing slip or a quote, and "Make packing
   slip" on an invoice, need every quantity they copy to be one that can be used,
   and the server refuses them otherwise. Someone who can edit the record is
-  stopped at the box first, also by an invoice's hour line, though a packing slip
-  leaves those out. Anyone else reads the server's reason, which names the first
-  line to correct, and a bad hour line doesn't stop them. The server takes no tax
-  rate over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and
-  no shop labor rate over $10,000 an hour. Pay and labor rates are in whole
-  cents.
+  stopped at the box first. Anyone else reads the server's reason, which names
+  the first line to correct. A packing slip leaves an invoice's hour lines out,
+  so a bad quantity on one stops "Make packing slip" only for someone who can
+  edit the invoice. The server takes no tax rate over 100%, no lines over $1
+  billion, no pay rate over $1,000 an hour, and no shop labor rate over $10,000
+  an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `week` is the Monday of a week on Time, and the rest is what a list
