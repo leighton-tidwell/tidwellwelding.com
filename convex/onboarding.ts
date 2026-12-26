@@ -9,6 +9,7 @@ import {
   taskKindValidator,
 } from "./lib/onboarding";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
 
 /**
  * Required onboarding: the list of tasks, and what a manager may do to it.
@@ -79,6 +80,14 @@ export const tasks = query({
       }),
     );
   },
+});
+
+/** The usual lists the caller may change, and never a word about the others. */
+export const usualLists = query({
+  args: { token: v.string() },
+  returns: v.array(usualListValidator),
+  handler: async (ctx, { token }) =>
+    readUsualLists(ctx, await requireAccess(ctx, token, "onboarding.manage")),
 });
 
 /** Only the name on the managers' list: versions and assignments stay as they
