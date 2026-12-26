@@ -9,13 +9,14 @@ import { writeAudit } from "./lib/audit";
 
 /**
  * The one-time update that gives every account without a work type the type
- * "contractor", as an admin of the shop decided on 25 December 2026. It is run
- * by hand from .github/workflows/fill-work-types.yml, whose log is public, so
- * nothing here may answer, throw or log anything but numbers.
+ * "contractor", except owners and developers, as an admin of the shop decided
+ * on 25 December 2026. It is run by hand from
+ * .github/workflows/fill-work-types.yml, whose log is public, so nothing here
+ * may answer, throw or log a name, address or id: only numbers and fixed text.
  */
 
 const REASON =
-  "One-time update: every account without a work type was set to contractor.";
+  "One-time update: this account had no work type, so it was set to contractor.";
 
 /** Every account, sorted by what the update does with it. An open invite is an
  * account too. Owners and developers without a type are left for someone to set
@@ -56,7 +57,7 @@ export const fill = internalMutation({
     const { toFill } = await sortAccounts(ctx);
     if (toFill.length !== expected) {
       throw new ConvexError(
-        `Nothing was changed: ${toFill.length} accounts have no work type, not ${expected}. Run count again.`,
+        `Nothing was changed: the number to fill is ${toFill.length}, not ${expected}. Run count again.`,
       );
     }
     for (const user of toFill) {

@@ -3,8 +3,9 @@ name: Fill in missing work types
 # A one-time update of live data (convex/workTypes.ts), started only by hand:
 #   count  only reads, and prints how many accounts would be filled in;
 #   fill   sets those to contractor, if there are exactly `expected` of them.
-# The log is public, so both print numbers only. Each fill needs its own go
-# (Accounts in docs/admin-rbac-jobs.md). Delete this file when it is done.
+# The log is public, so both print numbers only. Each fill needs its own
+# approval, and this file stays until invites require a work type and a new
+# count after that gives 0 (Accounts in docs/admin-rbac-jobs.md).
 on:
   workflow_dispatch:
     inputs:

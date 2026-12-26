@@ -112,7 +112,7 @@ describe("the one-time update of missing work types", () => {
       const error = await fill(t, expected).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ConvexError);
       expect((error as ConvexError<string>).data).toBe(
-        `Nothing was changed: 3 accounts have no work type, not ${expected}. Run count again.`,
+        `Nothing was changed: the number to fill is 3, not ${expected}. Run count again.`,
       );
       expect(await everything(t)).toEqual(before);
     },
@@ -162,7 +162,7 @@ describe("the one-time update of missing work types", () => {
         before: null,
         after: "contractor",
         reason:
-          "One-time update: every account without a work type was set to contractor.",
+          "One-time update: this account had no work type, so it was set to contractor.",
         at: expect.any(Number),
       })),
     );
