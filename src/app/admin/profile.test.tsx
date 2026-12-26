@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -194,6 +195,55 @@ describe("a save of your own details", () => {
     expect(await screen.findByText("Details saved.")).toBeInTheDocument();
   });
 
+  test("nor does it with the same number typed another way before the save", async () => {
+    const arrive = slow();
+    show();
+    type("Full name", "Eli J. Park");
+    type("Phone", "3165550142");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    fireEvent.blur(box("Phone"));
+    arrive();
+    expect(await screen.findByText("Details saved.")).toBeInTheDocument();
+    expect(h.sent).toEqual([{ token: "t", name: "Eli J. Park" }]);
+  });
+
+  test("spaces typed twice in a name are not taken for someone else's change", async () => {
+    const arrive = slow();
+    const page = show();
+    type("Full name", "Eli  J. Park ");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    type("Full name", "Eli J. Parker");
+    expect(h.sent).toEqual([{ token: "t", name: "Eli J. Park" }]);
+    h.details = { ...ELI, name: "Eli J. Park" };
+    page.rerender(<Profile token="t" />);
+    arrive();
+    await screen.findByRole("button", { name: "Save changes" });
+    expect(screen.queryByText(/Someone else/)).toBeNull();
+    expect(box("Full name")).toHaveValue("Eli J. Parker");
+  });
+
+  test("a name that someone else changes meanwhile is told", () => {
+    const page = show();
+    type("Full name", "Eli J. Park");
+    h.details = { ...ELI, name: "Eli Parks" };
+    page.rerender(<Profile token="t" />);
+    expect(
+      screen.getByText(/Someone else changed Full name to “Eli Parks”/),
+    ).toBeInTheDocument();
+    expect(box("Full name")).toHaveValue("Eli J. Park");
+  });
+
+  test('typing again takes "Details saved." away', async () => {
+    show();
+    type("Full name", "Eli J. Park");
+    save();
+    await screen.findByText("Details saved.");
+    type("Full name", "Eli J. Parker");
+    expect(screen.queryByText("Details saved.")).toBeNull();
+  });
+
   test("a late refusal is not put on text typed since", async () => {
     h.failure = new ConvexError({ field: "name", message: TAKEN });
     const arrive = slow();
@@ -210,6 +260,20 @@ describe("a save of your own details", () => {
     expect(screen.queryByText(TAKEN)).toBeNull();
     expect(box("Phone")).toHaveFocus();
     expect(box("Full name")).toHaveValue("Eli J. Park");
+  });
+
+  test("a refusal after leaving the page stays out of the page opened again", async () => {
+    h.failure = new ConvexError({ field: "name", message: TAKEN });
+    const arrive = slow();
+    const left = show();
+    type("Full name", "Mark Lowry");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    left.unmount();
+    show();
+    box("Phone").focus();
+    await act(async () => arrive());
+    expect(box("Phone")).toHaveFocus();
   });
 
   test("a late refusal leaves someone typing in the other box there", async () => {
@@ -288,6 +352,11 @@ describe("what the shop keeps about you", () => {
     expect(fact("Hired")).toHaveTextContent("Not set");
     // Only the name and the phone can be typed in.
     expect(screen.getAllByRole("textbox")).toHaveLength(2);
+  });
+
+  test("says the day of the hire, not its number", () => {
+    show();
+    expect(fact("Hired")).toHaveTextContent("Mar 3, 2025");
   });
 
   test("a person without a name reads what others see instead", () => {

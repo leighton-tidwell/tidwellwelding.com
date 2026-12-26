@@ -173,8 +173,9 @@ The structure:
   logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
   account can't open shows its opening screen instead, and says so. The profile
   is in no section (`SECTION_OF` has it as "profile", which is not a section):
-  `mayOpen` lets everyone signed in open it, and it lights nothing in the nav. Parts its
-  screen does not use, such as a filter it does not have, go from the address.
+  `mayOpen` lets everyone signed in open it, and it lights nothing in the nav. Parts of a
+  link that its screen does not use, such as a filter it does not have, go from
+  the address.
   A quote request's status is free text, so that list waits for its requests and
   then drops a status that no request has, except "new"; a customer with no
   record in the list goes the same way. The

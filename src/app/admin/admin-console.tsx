@@ -45,7 +45,13 @@ import {
   ResourcePage,
 } from "./resources";
 import ShopSettings from "./settings";
-import { AdminShell, type Back, EmptyState, monogram } from "./shell";
+import {
+  AdminShell,
+  type Back,
+  EmptyState,
+  monogram,
+  PageHeader,
+} from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
@@ -401,9 +407,12 @@ function Screens({
       }
     >
       {view === null && (
-        <EmptyState title="No sections are open to this account yet">
-          An owner or HR can change what this account sees under People.
-        </EmptyState>
+        <>
+          <PageHeader title="Admin" />
+          <EmptyState title="No sections are open to this account yet">
+            An owner or HR can change what this account sees under People.
+          </EmptyState>
+        </>
       )}
       {view?.name === "overview" && (
         <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />

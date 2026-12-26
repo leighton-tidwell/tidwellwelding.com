@@ -77,8 +77,11 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
   const [said, setSaid] = useState("");
   /** The boxes typed in since the last save began. */
   const typed = useRef(new Set<Box>());
+  const formRef = useRef<HTMLFormElement>(null);
 
-  const [name, phone] = [form.name.trim(), form.phone.trim()];
+  // One space between words, as the server stores it.
+  const name = form.name.replace(/\p{Zs}+/gu, " ").trim();
+  const phone = form.phone.trim();
   const same = (box: Box, value = form[box]) =>
     sameBox(box, value, stored[box]);
   // What is stored may be older than these rules, so only a change is checked.
@@ -122,6 +125,8 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
     }
     setSaid("");
     setRefused(null);
+    // Else the name it stores reads as somebody else's change.
+    if (!same("name")) set("name", name);
     typed.current.clear();
     await run(async () => {
       try {
@@ -144,8 +149,9 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
         if (typed.current.has(box)) throw new Error("Refused", { cause: err });
         const why = failureText(err);
         setRefused({ box, why });
-        // Someone typing in the other box by now goes on there.
-        if (typed.current.size === 0) {
+        // Someone typing in the other box by now goes on there, as does someone
+        // who has left this form: the page may be open again, with its boxes.
+        if (typed.current.size === 0 && formRef.current) {
           gate.ready([{ id: BOX_ID[box], problem: why }]);
         }
       }
@@ -154,6 +160,7 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
 
   return (
     <form
+      ref={formRef}
       className="admin-card"
       aria-labelledby="your-details"
       noValidate

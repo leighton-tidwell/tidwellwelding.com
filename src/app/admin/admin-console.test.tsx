@@ -450,6 +450,20 @@ describe("opening a link", () => {
     },
   );
 
+  test("Back from the profile puts the focus on the heading, also with no section", async () => {
+    server.me = { id: "me", role: "employee", permissions: [] };
+    server.answers = { "people:myProfile": null };
+    window.history.replaceState(null, "", "/admin");
+    render(<AdminConsole />);
+    const heading = (name: string) =>
+      screen.findByRole("heading", { level: 1, name });
+    fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
+    fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+    expect(await heading("Profile")).toHaveFocus();
+    act(() => window.history.back());
+    expect(await heading("Admin")).toHaveFocus();
+  });
+
   test("to a screen this account may not see opens its own first screen", () => {
     server.me = {
       id: "me",

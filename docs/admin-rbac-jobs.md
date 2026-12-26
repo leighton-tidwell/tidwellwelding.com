@@ -37,7 +37,7 @@ Yes, this is still proper RBAC: roles carry the defaults and a small, audited se
 - Deny beats grant; the effective set is `role ∪ grants − denies`.
 - You can only grant a permission you hold yourself, and only to someone below you.
 - `system.developer` and `roles.assign` above HR are never grantable by override. Neither is `time.edit.all` for a worker or an account with no role: workers never change recorded time. A grant saved earlier has no effect and can be removed, and a role change into or out of such a role removes it, so it never starts to work later.
-- Overrides show on the person's profile, so nobody has hidden powers.
+- Overrides show on the person's page under People, so nobody has hidden powers.
 
 ### Scope
 
