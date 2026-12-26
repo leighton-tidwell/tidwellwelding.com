@@ -115,8 +115,9 @@ export function AdminShell({
   };
 
   // While the drawer or the account menu is open, Escape closes it. The page
-  // behind is inert (below), so Tab stays inside. The menu takes the focus by
-  // itself; in the drawer it starts on the current section.
+  // behind is inert (below), so Tab skips it; on a computer it can still reach
+  // a section, which closes the menu. The menu takes the focus by itself; in
+  // the drawer it starts on the current section.
   useEffect(() => {
     if (!panel) return;
     if (panel === "sections") {
@@ -204,9 +205,14 @@ export function AdminShell({
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
                         onOpen={() => {
-                          // Not closePanel: after a question about unsaved
-                          // changes the focus comes back to this link.
-                          if (panel === "account") setPanel(null);
+                          // After a question about unsaved changes the focus
+                          // comes back to this link, or to the menu's button
+                          // if the click did not focus the link, as in Safari.
+                          if (panel === "account") {
+                            if (nav.current?.contains(document.activeElement))
+                              setPanel(null);
+                            else closePanel();
+                          }
                           onNavigate(home);
                           if (menuOpen) closePanel();
                         }}

@@ -301,6 +301,22 @@ describe("with something not saved", () => {
     expect(title("People")).toBeTruthy();
   });
 
+  test("a section clicked without getting the focus, as in Safari, gives it to the button", async () => {
+    server.me = {
+      ...MABEL,
+      permissions: [...MABEL.permissions, "businesses.read"],
+    };
+    show("?screen=people");
+    edit();
+    await open();
+    await press(screen.getByRole("link", { name: "Customers" }));
+    await question();
+    expect(card()).toBeNull();
+    await press(screen.getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(account()).toHaveFocus());
+    expect(title("People")).toBeTruthy();
+  });
+
   test("Sign out asks about the time clock and then the text", async () => {
     show("?screen=people");
     edit();

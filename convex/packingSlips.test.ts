@@ -381,7 +381,8 @@ describe("billing a packing slip with a quantity from before the limits", () => 
         await shop();
       const { token } = people[who];
       await override("jobs.read.all", "grant");
-      await store({ lineItems: lines(1, 2_000_000) });
+      // Two wrong lines: the first is named.
+      await store({ lineItems: lines(1, 2_000_000, -1) });
       expect(await refusal(token)).toBe(REFUSED);
 
       await store({ lineItems: lines(0, 0.0001, 1_000_000) });
