@@ -502,6 +502,7 @@ describe("losing the right to change an open slip", () => {
   test.each([
     ["quantity that could be saved", /^Qty/, "9", "4"],
     ["quantity that can't be used", /^Qty/, "9x", "4"],
+    ["customer PO that could be saved", /^Customer PO/, "PO-2", "None"],
     ["description that was emptied", /^Description/, "", "Post"],
     ["ship date that was emptied", /^Ship date/, "", "Jan 1, 2027"],
     ["ship date out of range", /^Ship date/, "0002-01-01", "Jan 1, 2027"],
