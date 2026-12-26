@@ -79,6 +79,7 @@ function fakeServer() {
   };
   const answer = ({ name, args }: Call) => {
     const task = taskOf(args.assignmentId);
+    if (!task.open) throw new ConvexError("That task is not open.");
     if (name === "start") {
       task.play += 1;
       task.report = 0;
@@ -137,6 +138,9 @@ const player = {
   /** Everything that was done to a video, or read from it, in order. */
   log: [] as string[],
   reachable: true,
+  loadMs: 100,
+  /** Where the file ends, whatever length was measured. */
+  endMs: LENGTH_MS,
 };
 type Film = {
   at: number;
@@ -190,7 +194,7 @@ function loadFile(video: HTMLMediaElement) {
     }
     filmOf(video).error = {};
     say(video, "error");
-  }, 100);
+  }, player.loadMs);
 }
 
 const on = <T,>(read: (film: Film) => T, set?: (film: Film, to: T) => void) =>
@@ -207,7 +211,7 @@ const on = <T,>(read: (film: Film) => T, set?: (film: Film, to: T) => void) =>
 const FAKES: Record<string, PropertyDescriptor> = {
   paused: on((film) => film.paused),
   seeking: on((film) => film.seeking),
-  ended: on((film) => film.at >= LENGTH_MS),
+  ended: on((film) => film.at >= player.endMs),
   readyState: on((film) => film.ready),
   error: on((film) => film.error),
   playbackRate: on(
@@ -233,7 +237,7 @@ const FAKES: Record<string, PropertyDescriptor> = {
     set(this: HTMLMediaElement, to: number) {
       player.log.push(`seek ${to}`);
       const film = filmOf(this);
-      film.at = Math.min(Math.max(to * 1000, 0), LENGTH_MS);
+      film.at = Math.min(Math.max(to * 1000, 0), player.endMs);
       film.seeking = true;
       say(this, "seeking", "seeked", "timeupdate");
     },
@@ -272,11 +276,11 @@ function playOn(ms: number) {
     const film = filmOf(video);
     if (film.paused || !film.ready) continue;
     const from = film.at;
-    film.at = Math.min(from + ms * film.rate, LENGTH_MS);
+    film.at = Math.min(from + ms * film.rate, player.endMs);
     const part = film.parts.find(([a, b]) => a <= from && from <= b);
     if (part) part[1] = Math.max(part[1], film.at);
     else film.parts.push([from, film.at]);
-    if (film.at < LENGTH_MS) continue;
+    if (film.at < player.endMs) continue;
     film.paused = true;
     say(video, "timeupdate", "pause", "ended");
   }
@@ -313,7 +317,7 @@ beforeEach(() => {
   hidden = false;
   player.playing.clear();
   player.log = [];
-  player.reachable = true;
+  Object.assign(player, { reachable: true, loadMs: 100, endMs: LENGTH_MS });
   server = fakeServer();
 });
 afterEach(() => {
@@ -393,6 +397,18 @@ describe("from start to done", () => {
     const asked = server.reports().length;
     await wait(3000);
     expect(server.reports().length).toBeGreaterThanOrEqual(asked + 2);
+    server.finishes = true;
+    await wait(1500);
+    expect(screen.getByRole("status")).toHaveTextContent("Done.");
+  });
+
+  test("a file that ends a little before its measured length is Done too", async () => {
+    player.endMs = LENGTH_MS - 200;
+    server.finishes = false;
+    await startAndPlay(LENGTH_MS + 100);
+    await wait(1500);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    // It keeps asking, although it doesn't play.
     server.finishes = true;
     await wait(1500);
     expect(screen.getByRole("status")).toHaveTextContent("Done.");
@@ -580,6 +596,17 @@ describe("the rules for the page", () => {
     expect(button("Start video")).toBeEnabled();
   });
 
+  test("5: a play while hidden doesn't stop the ones after it", async () => {
+    await startAndPlay(1000);
+    hidePage(true);
+    act(() => void theVideo().play());
+    await wait(100);
+    hidePage(false);
+    press("Play");
+    await wait(1000);
+    expect(button("Pause")).toBeVisible();
+  });
+
   test("6: only a press plays it", async () => {
     server.taskOf(FIRST).furthestMs = 5000;
     await openPage();
@@ -701,6 +728,71 @@ describe("the rules for the page", () => {
     press("Start video");
     await wait(1000);
     expect(button("Pause")).toBeVisible();
+  });
+
+  test("7: a new address that still loads after the wait isn't an error", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    Object.assign(player, { reachable: true, loadMs: 3000, log: [] });
+    renew.mockImplementationOnce(async () => loadFile(theVideo()));
+    press("Try again");
+    for (let gone = 0; gone < 3500; gone += 500) {
+      await wait(500);
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+    expect(count("load")).toBe(0);
+    press("Start video");
+    await wait(1000);
+    expect(button("Pause")).toBeVisible();
+  });
+
+  test("7: while a new address still loads, the button does what it says", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    Object.assign(player, { reachable: true, loadMs: 3000 });
+    renew.mockImplementationOnce(async () => loadFile(theVideo()));
+    press("Try again");
+    await wait(500);
+    expect(button("Start video")).not.toHaveAttribute("aria-disabled", "true");
+    press("Start video");
+    await wait(500);
+    expect(button("Pause")).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await wait(3500);
+    expect(atMs()).toBeGreaterThan(500);
+  });
+
+  test("7: a new address that fails after the wait brings the message back", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    player.loadMs = 3000;
+    renew.mockImplementationOnce(async () => loadFile(theVideo()));
+    press("Try again");
+    await wait(2500);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await wait(1000);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This video didn't load.",
+    );
+    expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("7: the message goes when a file loads without a press", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.getByRole("alert")).toBeVisible();
+    player.reachable = true;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("7: the keyboard keeps its place, also before the server answered", async () => {

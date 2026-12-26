@@ -238,12 +238,11 @@ function drive(
       clearTimeout(waiting);
       if (signal.aborted) return;
       renewing = false;
-      // A new address may have loaded by now. Without one it loads too: the old
-      // one may still work, and if not, the error brings the message back.
-      if (video.error) {
-        broken = false;
-        video.load();
-      }
+      // The browser may be loading a new address by now. Without one it loads
+      // too: the old one may still work, and if not, the error brings the
+      // message back.
+      broken = false;
+      if (video.error) video.load();
       show();
     },
     stop() {
