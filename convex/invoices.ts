@@ -58,6 +58,7 @@ import { linesToStore } from "./lib/mergeLines";
 import { assertMilestoneStillFits, milestoneBill } from "./lib/milestones";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
+import { inRange, QUANTITY_LIMITS } from "./lib/quantity";
 import {
   refuseUnusedReason,
   requireReason,
@@ -346,6 +347,14 @@ export const createFromPackingSlip = mutation({
       ],
     };
     await assertNotBilledTwice(ctx, bill);
+    // One saved before quantities had a limit. The page numbers its lines the
+    // same way.
+    const wrong = slip.lineItems.findIndex(({ qty }) => !inRange(qty));
+    if (wrong !== -1) {
+      throw new ConvexError(
+        `Invoice not made. The quantity on line ${wrong + 1} can't be used. It must be 0, or ${QUANTITY_LIMITS}. Someone who can edit this packing slip has to correct it first.`,
+      );
+    }
     if (billed) {
       await ctx.db.patch(billed._id, {
         fromPackingSlipId: source ?? undefined,
