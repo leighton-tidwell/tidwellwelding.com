@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 type Setup = {
   record?: string;
   containers?: ReturnType<typeof mine>[];
-  volumes?: { name: string; project: string }[];
+  volumes?: (typeof DATA)[];
   silent?: boolean;
   portTaken?: boolean;
   /** Answer about volumes only once this many commands have asked. */
@@ -39,26 +39,33 @@ if (args[0] === "ps") {
   const publish = args.find((a) => a.startsWith("publish="))?.slice(8);
   print(state.containers
     .filter((c) => (args.includes("-a") || c.running) && (!publish || c.port === publish))
-    .map((c) => (publish ? c.project : [c.project, c.dir])));
+    .map((c) => (publish ? c.project : [c.project, c.dir, c.id])));
 } else if (args[0] === "volume" && args[1] === "ls") {
   fs.appendFileSync(FAKE + "/asked", ".");
   for (let i = 0; i < 500 && fs.statSync(FAKE + "/asked").size < state.together; i++)
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   print(state.volumes.map((v) => [v.name, v.project]));
+} else if (args[0] === "volume") {
+  print(state.volumes.filter((v) => args.includes(v.name)).map((v) => [v.name, v.made]));
 } else {
   const onRecord = fs.existsSync(HOME + "/.tsws-local-stacks/" + project);
   fs.appendFileSync(FAKE + "/calls", [...args, project, port, onRecord ? "on record" : "NOT on record"].join(" ") + "\\n");
   if (state.portTaken) process.exit(1);
-  state.containers = state.containers.filter(notThis);
+  const made = String((state.clock = (state.clock ?? 0) + 1));
+  if (args[1] === "down") state.containers = state.containers.filter(notThis);
   if (args.includes("-v")) state.volumes = state.volumes.filter(notThis);
   if (args[1] === "up") {
-    state.containers.push({ project, dir: process.cwd(), running: true, port });
-    state.volumes.push({ name: project + "_convex-data", project });
+    // Like Compose: what is there already stays, with its old folder.
+    if (state.containers.every(notThis))
+      state.containers.push({ id: "c" + made, project, dir: process.cwd(), port });
+    for (const c of state.containers) if (!notThis(c)) c.running = true;
+    if (state.volumes.every(notThis))
+      state.volumes.push({ name: project + "_convex-data", project, made });
   }
   fs.writeFileSync(FAKE + "/docker.json", JSON.stringify(state));
 }
 `;
-const DATA = { name: "tsws-95_convex-data", project: "tsws-95" };
+const DATA = { name: "tsws-95_convex-data", project: "tsws-95", made: "0" };
 const UP = "compose up -d --wait tsws-95 20951 on record";
 const DOWN = "compose down tsws-95 20951 on record";
 const WIPE = "compose down -v tsws-95 20951 on record";
@@ -130,7 +137,14 @@ function shell(setup: Setup | null, line: string) {
 }
 const make = (setup: Setup | null, args: string) =>
   shell(setup, `make ${args} SLOT=95`);
+/** Runs a shell line in the other folder, as a branch without the check would. */
+const oldBranch = (line: string) =>
+  shell(
+    null,
+    `cd "${other}" && export COMPOSE_PROJECT_NAME=tsws-95 CONVEX_PORT=20951; ${line}`,
+  );
 const mine = (more = {}) => ({
+  id: "old",
   project: "tsws-95",
   dir: repo,
   running: true,
@@ -138,6 +152,8 @@ const mine = (more = {}) => ({
   ...more,
 });
 const theirs = (more = {}) => mine({ dir: other, ...more });
+/** The record after a claim: this folder, and exactly what was there. */
+const CLAIMED = () => `${repo}\nvolume ${DATA.name} 0\ncontainer old\n`;
 
 describe("a local setup that isn't this folder's", () => {
   // Not `dev`: without the check, its `kill 0` would end this test run too.
@@ -166,6 +182,11 @@ describe("a local setup that isn't this folder's", () => {
       "data without an owner",
       () => ({ volumes: [DATA] }),
       "nobody is on record as its owner",
+    ],
+    [
+      "data that isn't the data on record",
+      () => ({ record: `${repo}\nvolume ${DATA.name} 1`, volumes: [DATA] }),
+      "isn't the data this folder has on record",
     ],
     [
       "a record that can't be read",
@@ -199,12 +220,40 @@ describe("a local setup that isn't this folder's", () => {
     expect(command).toBe("make claim STACK=tsws-95 SLOT=95");
     expect(shell(null, command)).toMatchObject({
       ok: true,
-      record: `${repo}\n`,
+      record: `${repo}\nvolume ${DATA.name} 0\n`,
     });
   });
 
-  test("make -i, which ignores errors, still wipes nothing", () => {
-    expect(make({ record: other }, "-i reset").calls).toEqual([]);
+  test("make -i, which ignores errors, still wipes and pushes nothing", () => {
+    const setup = { record: other, containers: [theirs()] };
+    expect(make(setup, "-i reset")).toMatchObject({ calls: [], pushed: false });
+  });
+
+  test("a setup that a branch without the records took over is left alone", () => {
+    const refused = () => {
+      for (const args of ["up", "down", "seed", "reset"])
+        expect(make(null, args), args).toMatchObject({ ok: false, calls: [] });
+    };
+    make({}, "up");
+    make(null, "down");
+    oldBranch("docker compose down -v; docker compose up");
+    refused();
+    oldBranch("docker compose down");
+    refused();
+  });
+
+  test("make up pushes nothing to a backend that is not this folder's", () => {
+    const setup = {
+      containers: [theirs({ project: "tsws-7", port: "20071" })],
+    };
+    const address = "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:20071";
+    const run = make(setup, `up ${address}`);
+    expect(run).toMatchObject({ ok: false, calls: [UP], pushed: false });
+  });
+
+  test("make down leaves Docker alone when there is nothing to stop", () => {
+    const run = make({}, "down");
+    expect(run).toMatchObject({ ok: true, calls: [], record: undefined });
   });
 
   test("an empty project name is refused: Compose would use the folder's", () => {
@@ -240,19 +289,23 @@ describe("a local setup that isn't this folder's", () => {
 });
 
 describe("this folder's own local setup", () => {
-  test("a new one goes on record and starts; its data outlives make down", () => {
+  test("a new one goes on record; down, up and reset keep working on it", () => {
     // Neighbours whose names only look alike.
     const docker = {
-      containers: [theirs({ project: "tsws-9" })],
-      volumes: [{ name: "tsws-950_convex-data", project: "tsws-950" }],
+      containers: [theirs({ project: "tsws-9", port: "20091" })],
+      volumes: [{ ...DATA, name: "tsws-950_convex-data", project: "tsws-950" }],
     };
     const started = { ok: true, calls: [UP], pushed: true };
     expect(make(docker, "up")).toMatchObject({
       ...started,
-      record: `${repo}\n`,
+      record: `${repo}\nvolume ${DATA.name} 1\n`,
     });
-    expect(make(null, "down")).toMatchObject({ ok: true, calls: [DOWN] });
-    expect(make(null, "up")).toMatchObject(started);
+    for (let round = 0; round < 2; round++) {
+      expect(make(null, "down")).toMatchObject({ ok: true, calls: [DOWN] });
+      expect(make(null, "up")).toMatchObject(started);
+      expect(make(null, "down")).toMatchObject({ ok: true, calls: [DOWN] });
+      expect(make(null, "reset").calls).toEqual([WIPE, UP, "seed"]);
+    }
   });
 
   test.each([
@@ -290,7 +343,7 @@ describe("make claim", () => {
       const docker = { containers: [theirs()], volumes: [DATA] };
       const run = make({ ...docker, ...setup() }, "claim STACK=tsws-95");
       expect(run).toMatchObject({ ok: true, calls: [], pushed: false });
-      expect(run.record).toBe(`${repo}\n`);
+      expect(run.record).toBe(CLAIMED());
       expect(run.output.match(/on record before: (.+)/)?.[1]).toContain(before);
       expect(run.output).toContain(`containers from: "${other}"`);
       // From now on it is this folder's, and no longer the other one's.
@@ -328,5 +381,38 @@ describe("make claim", () => {
     const run = make({ record: other, silent: true }, "claim STACK=tsws-95");
     expect(run).toMatchObject({ ok: false, calls: [], record: other });
     expect(run.error).toContain("Cannot connect to the Docker daemon");
+  });
+
+  test.each(["down", "up", "reset"])(
+    "make %s works on the containers and data that were there",
+    (args) => {
+      const docker = { containers: [theirs()], volumes: [DATA] };
+      make({ ...docker, record: other }, "claim STACK=tsws-95");
+      // The second round has a record that a command wrote, not the claim.
+      for (let round = 0; round < 2; round++) {
+        expect(make(null, "up")).toMatchObject({ ok: true, record: CLAIMED() });
+      }
+      expect(make(null, args).ok).toBe(true);
+      expect(make(null, "down").calls).toEqual([DOWN]);
+      expect(make(null, "reset").calls).toEqual([WIPE, UP, "seed"]);
+    },
+  );
+
+  test.each([
+    ["new containers", "docker compose down; docker compose up"],
+    ["new data", "docker compose down -v; docker compose up"],
+    [
+      "new data, without containers",
+      `docker compose down -v; docker compose up; docker compose down`,
+    ],
+  ])("it doesn't cover %s from another folder", (_, line) => {
+    const docker = { containers: [theirs()], volumes: [DATA] };
+    make({ ...docker, record: other }, "claim STACK=tsws-95");
+    oldBranch(line);
+    for (const args of ["up", "down", "seed", "reset"]) {
+      const run = make(null, args);
+      expect(run, args).toMatchObject({ ok: false, calls: [] });
+      expect(run.record, args).toBe(CLAIMED());
+    }
   });
 });

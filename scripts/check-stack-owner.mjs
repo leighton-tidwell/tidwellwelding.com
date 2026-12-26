@@ -4,10 +4,11 @@
 // Compose project, and with it the same database. The owner is on record in
 // ~/.tsws-local-stacks/<project>: outside the repo, because separate clones
 // share numbers too, and outside Docker, because `make down` removes the
-// containers and a volume doesn't say whose it is.
+// containers and a volume doesn't say whose it is. The record also notes when
+// Docker made the volume, to tell this folder's data from a later replacement.
 //
 //   --start  (up, reset) also put a new setup on record, before it exists
-//   --port   (seed) also check the backend that `make seed` writes to
+//   --port   (seed, and the pushes in up and dev) also check the backend they write to
 //   --claim  (claim) make this folder the owner of $STACK; changes only the record
 import { execFileSync } from "node:child_process";
 import {
@@ -29,9 +30,10 @@ const record = path.join(records, project);
 // Set when SLOT was typed after `make`. If it was only in the environment, make
 // passes on the number it worked out itself, which fits the name too.
 const slot = process.env.SLOT ? ` SLOT=${process.env.SLOT}` : "";
-const MORE = `More: docs/local-stack.md, "Shared numbers".`;
-const ANOTHER_NUMBER = `Run it again with another number from 90 up, for example: make dev SLOT=95
-Then add the same SLOT to every later make command in this folder.`;
+const ANOTHER_NUMBER = `To start your own, use a number from 90 up that no other folder uses, for example: make dev SLOT=95
+If that one is refused too, try the next. Then add the same SLOT to every later make command in this folder.
+If you exported COMPOSE_PROJECT_NAME or a port yourself, unset it first: it wins over SLOT.
+More: docs/local-stack.md, "Shared numbers".`;
 const NUMBER_OR_CLAIM = `${ANOTHER_NUMBER}
 
 Or, only if its data is really yours, take it over: make claim STACK=${project}${slot}
@@ -39,7 +41,7 @@ Agents: only a setup you created, or with a yes from the person whose data it is
 
 function stop(problem, whatToDo = NUMBER_OR_CLAIM) {
   console.error(
-    `\nStopped, nothing was changed. ${problem}\n\n${whatToDo}\n${MORE}\n`,
+    `\nStopped before touching any setup in this step. ${problem}\n\n${whatToDo}\n`,
   );
   process.exit(1);
 }
@@ -61,11 +63,11 @@ function isHere(folder) {
   }
 }
 
-/** The folder on record, or null when there is no record. */
+/** The folder on record and the lines after it, or null when there is no record. */
 function readRecord() {
   try {
-    const folder = readFileSync(record, "utf8").replace(/\n$/, "");
-    if (path.isAbsolute(folder)) return folder;
+    const [folder, ...lines] = readFileSync(record, "utf8").split("\n");
+    if (path.isAbsolute(folder)) return { folder, lines };
     throw new Error("There is no folder in it.");
   } catch (error) {
     if (error.code === "ENOENT") return null;
@@ -75,14 +77,21 @@ function readRecord() {
   }
 }
 
-/** Puts this folder on record. linkSync keeps a record that is already there;
- * a claim passes renameSync, which replaces it. */
-function writeRecord(put = linkSync) {
+/** The same, but stops if another folder is on record. */
+function ownRecord() {
+  const found = readRecord();
+  if (found && !isHere(found.folder)) stopForeign([found.folder]);
+  return found;
+}
+
+/** Puts this folder on record. linkSync keeps a record that is already there,
+ * renameSync replaces it. */
+function writeRecord(lines, put) {
   const draft = `${record}.${process.pid}`;
   try {
     mkdirSync(records, { recursive: true, mode: 0o700 });
     try {
-      writeFileSync(draft, `${here}\n`);
+      writeFileSync(draft, `${[here, ...lines].join("\n")}\n`);
       // Unlike a plain write, neither shows half a record.
       put(draft, record);
     } finally {
@@ -118,12 +127,36 @@ if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) {
   stop(`"${project}" is not a usable COMPOSE_PROJECT_NAME.`, ANOTHER_NUMBER);
 }
 
-const containers = `[${label("project")},${label("project.working_dir")}]`;
-/** The folder of each container Docker has for this setup, stopped ones too. */
-const containerFolders = () =>
-  docker("ps", "-a", "--format", containers)
+/** One line for each data volume of this setup: its name and when Docker made it.
+ * A volume that was wiped and made again has the same name, but a new time. */
+function dataVolumes() {
+  const all = `[{{json .Name}},${label("project")}]`;
+  const names = docker("volume", "ls", "--format", all)
+    .filter(([name, of]) => of === project || name.startsWith(`${project}_`))
+    .map(([name]) => name);
+  if (names.length === 0) return [];
+  const made = "[{{json .Name}},{{json .CreatedAt}}]";
+  return docker("volume", "inspect", "--format", made, ...names).map(
+    ([name, time]) =>
+      `volume ${name} ${time || stop(`Docker doesn't say when "${name}" was made.`)}`,
+  );
+}
+
+/** Every container Docker has for this setup, stopped ones too. */
+function setupContainers() {
+  const row = `[${label("project")},${label("project.working_dir")},{{json .ID}}]`;
+  return docker("ps", "-a", "--no-trunc", "--format", row)
     .filter(([name]) => name === project)
-    .map(([, folder]) => folder);
+    .map(([, folder, id]) => ({ folder, line: `container ${id}` }));
+}
+
+/** What the record notes after the folder: the data, and each container that
+ * another folder started. Only a claim adds those; Compose keeps them, with
+ * their old folder, until `make down`. */
+const notes = (containers, volumes) => [
+  ...volumes,
+  ...containers.filter((c) => !isHere(c.folder)).map((c) => c.line),
+];
 
 if (process.argv.includes("--claim")) {
   const { STACK } = process.env;
@@ -135,45 +168,50 @@ if (process.argv.includes("--claim")) {
   }
   let before = "nobody";
   try {
-    before = JSON.stringify(readFileSync(record, "utf8").trim());
+    before = JSON.stringify(readFileSync(record, "utf8").split("\n")[0]);
   } catch (error) {
     if (error.code !== "ENOENT") before = error.message;
   }
-  const folders = [...new Set(containerFolders())].map((f) => `"${f}"`);
-  writeRecord(renameSync);
+  const containers = setupContainers();
+  const folders = [...new Set(containers.map((c) => `"${c.folder}"`))];
+  writeRecord(notes(containers, dataVolumes()), renameSync);
   console.log(`Local setup "${project}"
   Owner on record before: ${before}
   Folders Docker has containers from: ${folders.join(", ") || "none"}
-  Owner on record now: "${readRecord()}"
+  Owner on record now: "${readRecord()?.folder}"
 Only the record was changed. From now on make works on this setup here, and
 make reset wipes its data, also data without containers. In any other folder
 make refuses it. Not yours? Run the same claim in the folder named above.`);
   process.exit();
 }
 
-let owner = readRecord();
-if (owner === null) {
-  // Not on record yet: started before there were records, or new.
-  const folders = containerFolders();
-  const others = folders.filter((folder) => !isHere(folder));
-  if (others.length > 0) stopForeign(others);
-  const volumes = `[{{json .Name}},${label("project")}]`;
-  if (
-    folders.length === 0 &&
-    docker("volume", "ls", "--format", volumes).some(
-      ([name, of]) => of === project || name.startsWith(`${project}_`),
-    )
-  ) {
-    stop(
-      `The local setup "${project}" has saved data, but nobody is on record as its owner.\nIt could be another folder's data.`,
-    );
-  }
-  if (folders.length > 0 || process.argv.includes("--start")) {
-    writeRecord();
-    owner = readRecord() ?? "";
-  }
+let owner = ownRecord();
+// Ask Docker even when this folder is on record: branches from before the
+// records can wipe a setup and start their own under the same name.
+const containers = setupContainers();
+const others = containers.filter(
+  (c) => !isHere(c.folder) && !owner?.lines.includes(c.line),
+);
+if (others.length > 0) stopForeign(others.map((c) => c.folder));
+const volumes = dataVolumes();
+// Without containers to tell whose data this is, it must be the data on record.
+if (
+  containers.length === 0 &&
+  volumes.some((volume) => !owner?.lines.includes(volume))
+) {
+  stop(
+    `The local setup "${project}" has saved data, but ${owner ? "it isn't the data this folder has on record" : "nobody is on record as its owner"}.\nIt could be another folder's data.`,
+  );
 }
-if (owner !== null && !isHere(owner)) stopForeign([owner]);
+if (
+  containers.length > 0 ||
+  (owner === null && process.argv.includes("--start"))
+) {
+  // Read it again: another folder may have come first while Docker answered.
+  owner = ownRecord();
+  writeRecord(notes(containers, volumes), owner ? renameSync : linkSync);
+  if (ownRecord() === null) stopForeign([""]);
+}
 
 if (process.argv.includes("--port")) {
   // The address seed.mjs writes to, whichever variable it was changed through.
