@@ -2,6 +2,8 @@ import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { writeAudit } from "./lib/audit";
+import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 import {
   internalMutation,
   internalQuery,
@@ -9,9 +11,7 @@ import {
   mutation,
   type QueryCtx,
   query,
-} from "./_generated/server";
-import { writeAudit } from "./lib/audit";
-import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
+} from "./lib/server";
 
 const passwordLimiter = new RateLimiter(components.rateLimiter, {
   // 10 attempts per 15 minutes per email address.
