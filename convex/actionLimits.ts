@@ -30,12 +30,21 @@ const SMALL_MACHINE_MB = 1024;
 /** How far the last child got, for the next call if this one dies with it. */
 const PROGRESS = join(tmpdir(), "action-limits-progress.txt");
 /**
- * The log is public, so of a child's error only its kind goes out, such as
- * `RangeError` or `ERR_MODULE_NOT_FOUND`. It has to start a line: Node prints
- * a piece of the code first, and that names errors too.
+ * The log is public, so of a child's error only its kind goes out, and only
+ * one of these. It has to start a line: Node prints a piece of the code first,
+ * and that names errors too.
  */
 const ERROR_KIND =
-  /^(?:Uncaught )?[A-Za-z]*Error(?= \[|:)|(?<=^ {2}code: ')ERR_[A-Z_]+|^FATAL ERROR(?=:)/gm;
+  /^(?:Range|Type|Syntax|Reference)?Error(?= \[|:)|(?<=^ {2}code: ')ERR_(?:MODULE_NOT_FOUND|MEMORY_ALLOCATION_FAILED|WORKER_OUT_OF_MEMORY|ACCESS_DENIED)(?=')|^FATAL ERROR(?=:)/gm;
+/** The same for a child that doesn't start. */
+const START_ERRORS = [
+  "EACCES",
+  "EAGAIN",
+  "ENOENT",
+  "ENOMEM",
+  "ENOSYS",
+  "EPERM",
+];
 
 const mode = v.union(
   v.literal("info"),
@@ -82,18 +91,20 @@ function takeProgress(): number | null {
 /**
  * Runs beside the child's own code, in a thread, so it needs neither the
  * caller nor a child that still listens. It ends the child when its time is up
- * or when caller and child together use too much memory.
+ * or when caller and child together use too much memory. A child that fills
+ * memory also ends when that can't be read, so when the caller is gone too. The
+ * child's own code starts after the first check.
  */
 const GUARD = `
   const { readFileSync, writeSync } = require("node:fs");
-  const { workerData } = require("node:worker_threads");
+  const { parentPort, workerData } = require("node:worker_threads");
   const caller = process.ppid;
   const usedMb = (pid) => {
     try {
       const status = readFileSync("/proc/" + pid + "/status", "utf8");
       return Number(/^VmRSS:\\s+(\\d+)/m.exec(status)[1]) / 1024;
     } catch {
-      return 0; // the process is gone, or this isn't Linux
+      return NaN; // the process is gone, or this isn't Linux
     }
   };
   const end = (why) => {
@@ -103,19 +114,28 @@ const GUARD = `
       process.kill(process.pid, "SIGKILL"); // also when nobody reads any more
     }
   };
-  setInterval(() => {
+  const check = () => {
+    const togetherMb = usedMb(process.pid) + usedMb(caller);
     if (Date.now() > workerData.until) end("guardTime");
-    if (usedMb(process.pid) + usedMb(caller) > workerData.mostMb) end("guardMemory");
-  }, 10);
+    if (togetherMb > workerData.mostMb) end("guardMemory");
+    if (workerData.fills && Number.isNaN(togetherMb)) end("guardUnread");
+  };
+  check();
+  setInterval(check, 10);
+  parentPort.postMessage("checked");
 `;
 
 /** The child: first the guard, then this same file, which has the library. */
 const START_CHILD = `
   import { Worker } from "node:worker_threads";
   const [, file, what, code, until, mostMb, progress] = process.argv;
-  const workerData = { until: Number(until), mostMb: Number(mostMb) };
+  const workerData = {
+    until: Number(until),
+    mostMb: Number(mostMb),
+    fills: what === "memory",
+  };
   const guard = new Worker(code, { eval: true, execArgv: [], workerData });
-  await new Promise((resolve) => guard.once("online", resolve));
+  await new Promise((resolve) => guard.once("message", resolve));
   guard.unref();
   const { childMain } = await import(file);
   await childMain(what, file, progress);
@@ -161,7 +181,7 @@ export async function childMain(
 /** The numbers in what the child said. Nothing else it prints is passed on. */
 function numbersIn(text: string) {
   const known =
-    /^(pages|foundByName|looping|filledMb|finished|guardTime|guardMemory)=(\d+)$/gm;
+    /^(pages|foundByName|looping|filledMb|finished|guardTime|guardMemory|guardUnread)=(\d+)$/gm;
   return Object.fromEntries(
     [...text.matchAll(known)].map(([, name, value]) => [name, Number(value)]),
   );
@@ -249,7 +269,7 @@ async function runChild(what: ChildMode, input: Uint8Array) {
 
 function couldNotStart(error: unknown) {
   const code = String((error as NodeJS.ErrnoException).code);
-  return { couldNotStart: /^E[A-Z0-9]+$/.test(code) ? code : "other" };
+  return { couldNotStart: START_ERRORS.includes(code) ? code : "other" };
 }
 
 export const run = internalAction({

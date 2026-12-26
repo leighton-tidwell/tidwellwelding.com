@@ -11,8 +11,24 @@ const SMALL_MACHINE_MB = 1024;
 const AFTER_FAILURE_MS = 30_000;
 
 /** Of a failed call's error, only which of these are in it is printed. */
-const ERROR_WORDS =
-  /only on a preview|Uncaught Error|InternalServerError|couldn't be completed|try again later|transient error|out of memory|memory|timed out|SIGKILL|signal: killed|Runtime\.[A-Za-z]+|exited|could not find function/gi;
+const ERROR_WORDS = [
+  "only on a preview",
+  "Uncaught Error",
+  "InternalServerError",
+  "couldn't be completed",
+  "try again later",
+  "transient error",
+  "out of memory",
+  "memory",
+  "timed out",
+  "SIGKILL",
+  "signal: killed",
+  "Runtime.ExitError",
+  "Runtime.OutOfMemory",
+  "Runtime.",
+  "exited",
+  "could not find function",
+];
 
 /** Runs `convex run` in a process group of its own, so all of it can be ended. */
 function convexRun(previewName, args) {
@@ -65,6 +81,7 @@ const short = (_key, value) =>
     ? value
     : "[left out]";
 
+/** `stop` says why no further call may follow. */
 async function call(previewName, mode) {
   const startedAt = Date.now();
   const ran = await convexRun(previewName, { mode });
@@ -73,23 +90,26 @@ async function call(previewName, mode) {
     try {
       const answer = JSON.parse(JSON.parse(ran.stdout));
       console.log(took, JSON.stringify(answer, short));
+      if (answer.stillThere) return { stop: "a child may still be there" };
       return { answer };
     } catch {
-      console.log(took, "answered, but not with our JSON");
-      return {};
+      return { stop: "a call answered, but not with our JSON" };
     }
   }
   const { exitCode, timedOut, stderr } = ran;
   const failed = {
     exitCode,
     timedOut,
-    errorWords: [...new Set(stderr.match(ERROR_WORDS))],
+    errorWords: ERROR_WORDS.filter((word) =>
+      stderr.toLowerCase().includes(word.toLowerCase()),
+    ),
     errorLength: stderr.length,
     filledMb: Number([...stderr.matchAll(/filledMb=(\d+)/g)].at(-1)?.[1] ?? 0),
   };
   console.log(took, "the call failed", JSON.stringify(failed));
+  if (timedOut) return { stop: "a call never ended" };
   await sleep(AFTER_FAILURE_MS);
-  return { timedOut };
+  return {};
 }
 
 /** Never throws: a failed call is an answer too, and seeding goes on. */
@@ -97,8 +117,8 @@ export async function measure(previewName) {
   const startedAt = Date.now();
   let machineMb = null;
   while (true) {
-    const { answer, timedOut } = await call(previewName, "info");
-    if (timedOut) return console.log("measure: stopped, a call never ended");
+    const { answer, stop } = await call(previewName, "info");
+    if (stop) return console.log(`measure: stopped, ${stop}`);
     machineMb = answer?.machineMb ?? machineMb;
     if (machineMb !== null && machineMb <= SMALL_MACHINE_MB) break;
     if (Date.now() - startedAt > WAIT_MS) break;
@@ -116,7 +136,6 @@ export async function measure(previewName) {
       await sleep(15_000);
       ran = await call(previewName, mode);
     }
-    if (ran.timedOut)
-      return console.log("measure: stopped, a call never ended");
+    if (ran.stop) return console.log(`measure: stopped, ${ran.stop}`);
   }
 }
