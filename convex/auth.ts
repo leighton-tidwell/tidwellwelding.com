@@ -30,7 +30,8 @@ export async function countPasswordTry(ctx: MutationCtx, email: string) {
 /** Counts one try by a signed-in person who gives their password again. Call it
  * before looking at the password, with the account their session belongs to,
  * never anything the browser sent. Every call that asks for the password again
- * shares this limit, so that no second one gives extra guesses. */
+ * shares this limit, so that no second one gives extra guesses. The caller must
+ * return its failures: throwing undoes the count, which makes guesses free. */
 export async function countPasswordRecheck(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,

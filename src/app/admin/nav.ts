@@ -38,6 +38,8 @@ export const GROUPS = [
   { id: "billing", label: "Billing" },
   { id: "contacts", label: "Contacts" },
   { id: "team", label: "Team" },
+  // Never seen as a group: Settings, all there is in it, is in the account menu
+  // (shell.tsx).
   { id: "admin", label: "Admin" },
   { id: "help", label: "Help" },
 ] as const;

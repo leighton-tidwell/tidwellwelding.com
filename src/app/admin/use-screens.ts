@@ -96,9 +96,9 @@ export const withList = (lists: Lists, view: View | null): Lists =>
  * entry carries the `viewer` who made it, so the next person to sign in on this
  * tab never lands on, or goes Back to, someone else's screen. An entry nobody
  * made is a link that was opened. `moved` is true once the person has gone
- * from one screen to another. `go` belongs to the screen it was given to: once
- * they have left that one, it does nothing, so a save that ends late can't pull
- * them away from what they do now.
+ * from one screen to another, and `visit` counts those moves. `go` belongs to
+ * the screen it was given to: once they have left that one, it does nothing, so
+ * a save that ends late can't pull them away from what they do now.
  *
  * An address can name anything, so the caller checks `view` before it shows
  * it. nuqs reads and writes the address, but not through its hooks: they write
@@ -265,5 +265,5 @@ export function useScreens(viewer: string) {
     return listenFirst(onPop);
   }, [show, asked, viewer]);
 
-  return { view, moved, go, settle };
+  return { view, moved, visit, go, settle };
 }
