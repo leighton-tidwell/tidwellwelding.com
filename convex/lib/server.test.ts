@@ -295,8 +295,9 @@ describe("every kind of argument", () => {
 
 describe("an ID", () => {
   const args = { id: v.union(v.id("adminUsers"), v.id("_storage")) };
+  type Lookup = (table: string, id: string) => unknown;
   /** Runs a function with a lookup of our own, which convex-test can't do. */
-  const run = (build: typeof query, normalizeId: () => unknown, id: string) => {
+  const run = (build: typeof query, normalizeId: Lookup, id: string) => {
     const { _handler } = build({ args, handler: () => "ran" }) as unknown as {
       _handler: (ctx: object, args: object) => unknown;
     };
@@ -313,11 +314,21 @@ describe("an ID", () => {
       ["adminUsers", "a".repeat(64)],
       ["_storage", "a".repeat(64)],
     ]);
-    const known = vi.fn(() => "found");
+    const known = vi.fn((_table: string, id: string) => id);
     expect(run(build, known, "a".repeat(64))).toBe("ran");
     known.mockClear();
     expect(() => run(build, known, "a".repeat(65))).toThrow(ARGS_REFUSED);
     expect(known).not.toHaveBeenCalled();
+  });
+
+  test("is refused when the lookup gives back another text", () => {
+    for (const build of [query, mutation as unknown as typeof query]) {
+      for (const table of ["adminUsers", "_storage"]) {
+        const lookup = vi.fn((asked: string) => (asked === table ? "b" : null));
+        expect(() => run(build, lookup, "a")).toThrow(ARGS_REFUSED);
+        expect(lookup).toHaveBeenCalledWith(table, "a");
+      }
+    }
   });
 
   test("is refused in the same words when the lookup fails", () => {

@@ -46,10 +46,11 @@ function isPlain(value: unknown): boolean {
 const LONGEST_ID = 64;
 
 type Lookup = { normalizeId: (table: never, id: string) => unknown };
-/** The same reader, but a text too long to be an ID isn't looked up. */
+/** The same reader, but an ID counts only if the lookup gives back the exact
+ * text that was sent. A text too long to be an ID isn't looked up. */
 function shortOnly<Reader extends Lookup>(reader: Reader): Reader {
   const normalizeId = (table: never, id: string) =>
-    id.length > LONGEST_ID ? null : reader.normalizeId(table, id);
+    id.length <= LONGEST_ID && reader.normalizeId(table, id) === id ? id : null;
   return { ...reader, normalizeId };
 }
 
