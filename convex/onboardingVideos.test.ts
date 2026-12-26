@@ -958,6 +958,40 @@ describe("with the player's own rules (src/lib/required-video.ts)", () => {
     expect((await stored(t)).audit).toHaveLength(1);
   });
 
+  // With 34 ms more on the page's clock than on the server's, and on both.
+  test.each<[string, number, number, number | null, number]>([
+    ["while its report is on its way", 0, 0, 11.5 * SECOND, 3],
+    [
+      "to the furthest point, which the server has a bit less of",
+      33.7,
+      0,
+      null,
+      5,
+    ],
+    ["to the furthest point, between two milliseconds", 33.7, 34, null, 5],
+  ])(
+    "back and forward again %s, and one late report: no way back",
+    async (_, pageMs, serverMs, toMs, call) => {
+      const { t, mine } = await open();
+      const page = await openPage(t, mine, { delay: late(7 * SECOND, call) });
+      page.play();
+      await pass(12 * SECOND, page);
+      vi.setSystemTime(Date.now() + serverMs);
+      page.tick(pageMs);
+      page.moveTo(2 * SECOND);
+      await pass(toMs === null ? 2 * SECOND : SECOND, page);
+      const to = toMs ?? page.shown().furthestMs;
+      page.moveTo(to);
+      for (let gone = TICK_MS; gone <= 15 * SECOND; gone += TICK_MS) {
+        await pass(TICK_MS, page);
+        expect(page.shown().blocked).toBe(false);
+        expect(page.video.atMs).toBeCloseTo(to + gone);
+      }
+      expect(page.states).toContain("ahead");
+      await finish(page, 2 * MINUTE);
+    },
+  );
+
   test("a lost connection claims nothing and goes on from what is saved", async () => {
     const { t, mine } = await open();
     const page = await openPage(t, mine, { delay: late(50 * SECOND, 4) });

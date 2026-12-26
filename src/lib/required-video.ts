@@ -72,9 +72,9 @@ export type Command =
       "play" | "report" | "positionMs"
     >);
 
-/** A place to report. `jumped` when it was got to by a jump forward that the
- * server has not agreed to yet. */
-type Place = { atMs: number; jumped: boolean };
+/** A place to report, and where a jump forward just before it went, or 0. Once
+ * the server has that point too, all that came after it was played. */
+type Place = { atMs: number; jumpedToMs: number };
 
 type Call = {
   id: number;
@@ -113,7 +113,7 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   /** Still to report: the place a jump left, then where it is now. */
   leave: null as Place | null,
   due: false,
-  jumped: false,
+  jumpedToMs: 0,
   /** After "ahead": the furthest place to send, at once. */
   capMs: null as number | null,
   restarted: false,
@@ -213,7 +213,7 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
       // There may be no time for the answer that is on its way.
       if (s.call?.place && (s.due || s.leave)) {
         if (s.call.leave) leaving(s, s.call.place);
-        else s.jumped ||= s.call.place.jumped;
+        else s.jumpedToMs ||= s.call.place.jumpedToMs;
         s.call = null;
       }
       return;
@@ -280,8 +280,8 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
   }
   s.ended = video.ended && !video.seeking && !ahead;
   if (!jumped || s.atMs === from) return;
-  leaving(s, { atMs: from, jumped: s.jumped });
-  s.jumped = s.atMs > s.savedMs && (s.jumped || s.atMs > from);
+  leaving(s, { atMs: from, jumpedToMs: s.jumpedToMs });
+  s.jumpedToMs = s.atMs > from ? s.atMs : 0;
   s.due = true;
 }
 
@@ -297,13 +297,13 @@ function report(s: WatchState, now: number, out: Command[]) {
   const every = atEnd(s) ? END_REPORT_EVERY_MS : REPORT_EVERY_MS;
   const inTime = (atEnd(s) || !s.paused) && now - s.reportedAt >= every;
   if (!s.leave && !s.due && s.capMs === null && !inTime) return;
-  const place = s.leave ?? { atMs: placeOf(s), jumped: s.jumped };
+  const place = s.leave ?? { atMs: placeOf(s), jumpedToMs: s.jumpedToMs };
   const call = calling(s, place);
   if (s.leave) {
     s.leave = null;
   } else {
     s.due = false;
-    s.jumped = false;
+    s.jumpedToMs = 0;
   }
   const most = Math.min(s.capMs ?? Infinity, s.lengthMs ?? Infinity);
   out.push({
@@ -330,7 +330,7 @@ function answered(s: WatchState, to: Reported, now: number, out: Command[]) {
   adopt(s, to);
   if (to.state === "elsewhere") return stop(s, "elsewhere", out);
   if (to.state !== "ahead" || !call?.place) return;
-  if (!call.place.jumped) {
+  if (call.place.jumpedToMs <= s.savedMs + JITTER_MS) {
     // It played its way there, so the server is behind. Not its limit itself:
     // that would lose the time of this trip.
     s.capMs = to.limitMs + AHEAD_ALLOWANCE_MS;
@@ -338,7 +338,7 @@ function answered(s: WatchState, to: Reported, now: number, out: Command[]) {
     return;
   }
   s.leave = null;
-  s.jumped = false;
+  s.jumpedToMs = 0;
   s.due = true;
   s.reachedMs = s.savedMs;
   if (s.atMs > s.savedMs) {
@@ -366,7 +366,7 @@ function seek(s: WatchState, toMs: number, out: Command[]) {
 function toSaved(s: WatchState, out: Command[]) {
   s.reachedMs = s.savedMs;
   s.leave = null;
-  s.jumped = false;
+  s.jumpedToMs = 0;
   seek(s, s.savedMs, out);
 }
 
@@ -375,7 +375,7 @@ function start(s: WatchState, out: Command[]) {
   s.play = null;
   s.leave = null;
   s.due = false;
-  s.jumped = false;
+  s.jumpedToMs = 0;
   s.capMs = null;
   out.push({ do: "start", call: calling(s, null) });
 }
