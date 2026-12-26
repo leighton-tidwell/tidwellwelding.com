@@ -33,9 +33,6 @@ export type WorkType = typeof workTypeValidator.type;
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 
-/** Where one file of a resource is kept, and the new key its copy goes under. */
-export const copiedFile = v.object({ from: v.string(), to: v.string() });
-
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
 /** The assignment's own version: nothing was given or signed before it was
