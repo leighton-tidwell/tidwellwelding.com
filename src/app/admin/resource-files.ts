@@ -173,12 +173,11 @@ export async function sendFile(
 ) {
   const address = `/admin/resources/upload/${id}`;
   const quiet = { token, signal, onSent: () => {} };
-  const { uploadId } = await ask("POST", address, null, quiet);
-  const query = new URLSearchParams({ uploadId: String(uploadId) });
+  await ask("POST", address, null, quiet);
   const etags: unknown[] = [];
-  // Else the parts that did arrive stay in the bucket for a week.
+  // Else the parts that did arrive stay in the bucket until the row runs out.
   const giveUp = () =>
-    void fetch(`${address}?${query}`, {
+    void fetch(address, {
       method: "DELETE",
       headers: asSignedIn(token),
       keepalive: true,
@@ -190,13 +189,13 @@ export async function sendFile(
       const part = file.slice(from, from + PART_BYTES);
       const { etag } = await ask(
         "PUT",
-        `${address}?${query}&part=${etags.length + 1}`,
+        `${address}?part=${etags.length + 1}`,
         part,
         { token, signal, onSent: (bytes) => onSent(from + bytes) },
       );
       etags.push(etag);
     }
-    await ask("PATCH", address, JSON.stringify({ uploadId, etags }), quiet);
+    await ask("PATCH", address, JSON.stringify({ etags }), quiet);
   } catch (error) {
     giveUp();
     throw error;

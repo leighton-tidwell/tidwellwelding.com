@@ -56,6 +56,11 @@ reset: ## Wipe local data, then start and seed a fresh stack
 	node scripts/check-stack-owner.mjs --start && docker compose down -v
 	$(MAKE) up && $(MAKE) seed
 
+claim: ## Take over a local setup whose data is really yours: make claim STACK=tsws-47
+	@# Only a name typed in full after `make` counts: not one left over in the
+	@# shell, and not one that make would fill in, like tsws-$$(SLOT).
+	@STACK='$(if $(filter command,$(origin STACK)),$(value STACK))' node scripts/check-stack-owner.mjs --claim
+
 seed: ## Load the owner account and demo data covering every admin state
 	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
 
@@ -82,7 +87,7 @@ test: ## Unit and integration tests (Vitest)
 	pnpm exec vitest run
 
 e2e: up ## End-to-end tests (Playwright) against the local stack
-	pnpm exec playwright test
+	node scripts/check-stack-owner.mjs --port && pnpm exec playwright test
 
 e2e-remote: ## E2E against a deployed site, minus @live specs: make e2e-remote URL=https://...
 	$(REMOTE) pnpm exec playwright test --grep-invert @live
@@ -91,11 +96,11 @@ smoke: ## Read-only page checks against a deployed site, one at a time: make smo
 	$(REMOTE) pnpm exec playwright test --no-deps --workers=1 tests/e2e/smoke.spec.ts tests/e2e/seo.spec.ts
 
 screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1] [AS=employee] [SCHEME=dark] [CLICK="A|B"]
-	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
+	node scripts/check-stack-owner.mjs --port && URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
 
 fail-first: ## Fail if a new unit test also passes against main's code
 	node scripts/check-fail-first.mjs
 
 ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci
+.PHONY: help install up dev down reset claim seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci
