@@ -43,6 +43,13 @@ export default defineConfig({
           css: false,
         },
       },
+      {
+        test: {
+          name: "tax",
+          environment: "node",
+          include: ["tax/**/*.test.ts"],
+        },
+      },
     ],
   },
 });

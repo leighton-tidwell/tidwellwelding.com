@@ -64,7 +64,7 @@ function refuse(message = REFUSED): never {
   throw new ConvexError(message);
 }
 
-async function openShiftOf(ctx: Ctx, userId: Id<"adminUsers">) {
+export async function openShiftOf(ctx: Ctx, userId: Id<"adminUsers">) {
   return await ctx.db
     .query("shifts")
     .withIndex("by_user_open", (q) =>

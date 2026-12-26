@@ -5,6 +5,7 @@ import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
+  assignmentStateValidator,
   audienceValidator,
   taskKindValidator,
   workTypeValidator,
@@ -256,7 +257,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version or finished.
+  // version, given to a person or finished.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -316,7 +317,8 @@ export default defineSchema({
 
   // --- Required onboarding -------------------------------------------------
   // No screen uses these yet. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, which no public function does yet, and
+  // lib/onboardingCatalog.ts, which no public function does yet.
+  // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
   // `onboardingCopies`. Nothing reads them, so don't use that name again.
@@ -383,13 +385,7 @@ export default defineSchema({
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
-    state: v.union(
-      v.literal("open"),
-      v.literal("done"),
-      v.literal("paper"),
-      v.literal("declined"),
-      v.literal("waived"),
-    ),
+    state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
     /** They would not sign. Recorded while still open, and does not end it. */
