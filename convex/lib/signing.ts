@@ -113,9 +113,9 @@ export type FromServer = {
 };
 
 export type ReadyToSign = {
-  /** With the password's hash, and the session with its token's: for the
-   * server only, never an answer to a browser. */
+  /** With the password's hash. */
   person: Doc<"adminUsers">;
+  /** With the token's hash. */
   session: Doc<"adminSessions">;
   assignment: Doc<"onboardingAssignments">;
   version: Doc<"onboardingVersions">;
@@ -133,6 +133,12 @@ export type ReadyToSign = {
  * back the rows it read and saves nothing, so call it in the mutation that saves
  * the signature. Works while locked: signing may be the way out. It doesn't look
  * for an earlier signature. Nothing calls it yet.
+ *
+ * The answer holds the hashes of the password and the session's token, so it
+ * must never leave the server.
+ *
+ * It goes by the work type saved on the account. With none saved, only a document
+ * for both passes. `workTypeOf` must replace that before anything calls this.
  */
 export async function requireReadyToSign(
   ctx: Ctx,
