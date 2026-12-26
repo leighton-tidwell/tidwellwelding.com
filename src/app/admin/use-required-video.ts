@@ -20,6 +20,9 @@ type Report = FunctionArgs<typeof api.onboardingVideos.report>;
 const TICK_MS = 250;
 /** How long "Try again" waits for new access to the files. */
 const RENEW_WAIT_MS = 10_000;
+const BLOCKED_FOR_MS = 5_000;
+/** The rules go on this far before the furthest point too. */
+export const LEAD_MS = 250;
 
 const MEDIA_EVENTS =
   "abort canplay canplaythrough durationchange emptied ended error loadeddata loadedmetadata loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate volumechange waiting".split(
@@ -34,9 +37,22 @@ const NOTHING = {
   broken: false,
   /** After "Try again", until it loads again. */
   renewing: false,
+  /** "You can't jump ahead the first time." */
+  blocked: false,
+  atMs: 0,
+  /** How far somebody can move around. */
+  furthestMs: 0,
+  /** 0 while it isn't known. */
+  lengthMs: 0,
+  /** Whether the server knows the length. Without it, it can't be finished. */
+  measured: false,
 };
 
 type Shown = typeof NOTHING;
+
+/** The rules leave these alone, so somebody can move around freely. */
+const isFree = (phase: Shown["phase"]) =>
+  phase === "finished" || phase === "closed";
 
 /** The page is going, and its open connection goes with it, together with what
  * is on the way. The browser still finishes this request after the page. */
@@ -71,6 +87,8 @@ function drive(
   let away = document.hidden;
   /** It began to play while away. */
   let unseen = false;
+  /** Asked to go on past the furthest point. */
+  let askedAt = -Infinity;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
@@ -90,16 +108,27 @@ function drive(
     rate: video.playbackRate,
   });
 
-  function show() {
-    const unopened = closed ? "closed" : null;
-    const phase = state ? view(state, performance.now()).phase : unopened;
-    tell({
+  function current(): Shown {
+    const now = performance.now();
+    const rules = state && view(state, now);
+    const phase = rules?.phase ?? (closed ? "closed" : null);
+    const free = isFree(phase);
+    const { duration } = video;
+    const fileMs = Number.isFinite(duration) ? duration * 1000 : 0;
+    const lengthMs = rules?.lengthMs ?? fileMs;
+    return {
       phase,
       paused: video.paused,
       broken: broken && !renewing,
       renewing,
-    });
+      blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
+      atMs: state && !free ? state.atMs : video.currentTime * 1000,
+      furthestMs: free ? lengthMs : (rules?.furthestMs ?? 0),
+      lengthMs,
+      measured: !!rules?.lengthMs,
+    };
   }
+  const show = () => tell(current());
 
   function send(event: Event) {
     if (signal.aborted) return;
@@ -219,7 +248,31 @@ function drive(
   show();
   hear();
 
+  /** Only to what was watched, so the rules never have to bring it back. */
+  function moveTo(toMs: number) {
+    if (tooEarly() || !video.readyState) return;
+    const { phase, furthestMs } = current();
+    const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
+    const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
+    video.currentTime = atMs / 1000;
+    // The rules hear of it in a moment.
+    tell({ ...current(), atMs });
+  }
+  /** The video plays on where it is. */
+  function notYet() {
+    askedAt = performance.now();
+    show();
+  }
+
   return {
+    moveTo,
+    notYet,
+    moveBy(byMs: number) {
+      const atMs = video.currentTime * 1000;
+      const { furthestMs } = current();
+      if (byMs > 0 && atMs >= furthestMs - 2 * LEAD_MS) notYet();
+      else moveTo(atMs + byMs);
+    },
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {
       // Without a file it would say that it plays.
@@ -257,10 +310,7 @@ function drive(
 }
 
 const same = (a: Shown, b: Shown) =>
-  a.phase === b.phase &&
-  a.paused === b.paused &&
-  a.broken === b.broken &&
-  a.renewing === b.renewing;
+  (Object.keys(a) as (keyof Shown)[]).every((key) => a[key] === b[key]);
 
 /** What to show for a required video, and what somebody can do with it. */
 export function useRequiredVideo(

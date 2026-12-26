@@ -58,6 +58,7 @@ function fakeServer() {
     reached: true,
     /** `get` itself goes wrong. */
     faulty: false,
+    lengthMs: LENGTH_MS,
     /** Whether calls arrive and are answered. */
     answers: true,
     /** The others arrive after all. */
@@ -75,7 +76,7 @@ function fakeServer() {
     if (!server.reached) return undefined;
     const { open, play, furthestMs } = taskOf(id);
     if (!open) throw new ConvexError("That task is not open.");
-    return { play, furthestMs, lengthMs: LENGTH_MS };
+    return { play, furthestMs, lengthMs: server.lengthMs };
   };
   const answer = ({ name, args }: Call) => {
     const task = taskOf(args.assignmentId);
@@ -87,14 +88,14 @@ function fakeServer() {
     }
     if (args.report <= task.report) {
       const { furthestMs } = task;
-      return { state: "repeat", furthestMs, lengthMs: LENGTH_MS };
+      return { state: "repeat", furthestMs, lengthMs: server.lengthMs };
     }
     task.report = args.report;
     task.furthestMs = Math.max(task.furthestMs, args.positionMs);
     const { furthestMs } = task;
-    const finished = server.finishes && furthestMs >= LENGTH_MS - 1000;
+    const finished = server.finishes && furthestMs >= server.lengthMs - 1000;
     if (finished) task.open = false;
-    return { state: "saved", finished, furthestMs, lengthMs: LENGTH_MS };
+    return { state: "saved", finished, furthestMs, lengthMs: server.lengthMs };
   };
   /** What the browser still sends after the page is gone. */
   vi.stubGlobal(
@@ -213,6 +214,7 @@ const FAKES: Record<string, PropertyDescriptor> = {
   seeking: on((film) => film.seeking),
   ended: on((film) => film.at >= player.endMs),
   readyState: on((film) => film.ready),
+  duration: on((film) => (film.ready ? player.endMs / 1000 : Number.NaN)),
   error: on((film) => film.error),
   playbackRate: on(
     (film) => film.rate,
@@ -333,7 +335,20 @@ afterEach(() => {
 const renew = vi.fn(async () => {});
 const theVideo = (within = document.body) =>
   within.querySelector("video") as HTMLVideoElement;
-const button = (name: string) => screen.getByRole("button", { name });
+/** One on the picture and one below the player, always in the same state. */
+function startButtons() {
+  const both = screen.getAllByRole("button", { name: "Start video" });
+  const [onPicture, below] = both as [HTMLElement, HTMLElement];
+  expect(both).toHaveLength(2);
+  expect(theVideo().parentElement).toContainElement(onPicture);
+  expect(theVideo().closest(".ob-player")).not.toContainElement(below);
+  expect(below.ariaDisabled === "true").toBe(onPicture.ariaDisabled === "true");
+  return { onPicture, below };
+}
+const button = (name: string) =>
+  name === "Start video"
+    ? startButtons().below
+    : screen.getByRole("button", { name });
 const press = (name: string) => fireEvent.click(button(name));
 const atMs = () => filmOf(theVideo()).at;
 
@@ -801,7 +816,7 @@ describe("the rules for the page", () => {
     await openPage();
     button("Try again").focus();
     press("Try again");
-    expect(button("Start video")).toHaveFocus();
+    expect(startButtons().onPicture).toHaveFocus();
   });
 
   test("7: a late answer to an earlier try doesn't disturb a later one", async () => {
@@ -1012,6 +1027,396 @@ describe("the page goes while it plays", () => {
   });
 });
 
+describe("the watched line and going back", () => {
+  const line = () => screen.getByRole("progressbar", { name: "Watched" });
+  const slider = () =>
+    screen.getByRole<HTMLInputElement>("slider", {
+      name: "Place in the video",
+    });
+  const note = () => screen.getByRole("status");
+  const time = () => document.querySelector(".ob-player__time");
+  const key = (name: string, more = {}) =>
+    fireEvent.keyDown(screen.getByRole("group"), { key: name, ...more });
+  const seeks = () => player.log.filter((entry) => entry.startsWith("seek"));
+  /** As the browser says it: while it moves, and when it is let go. */
+  const slideTo = (value: string) => {
+    fireEvent.input(slider(), { target: { value } });
+    fireEvent.change(slider());
+  };
+  /** What the server has. */
+  const kept = () => server.taskOf(FIRST).furthestMs;
+  const YET =
+    "You can't jump ahead the first time.Once you've watched it all, you can move around freely.";
+  async function playAndLook(ms: number) {
+    await startAndPlay(ms);
+    player.log = [];
+  }
+
+  test.each(["onPicture", "below"] as const)(
+    "the start button %s starts it once, and the focus stays in the player",
+    async (which) => {
+      server.reached = false;
+      await openPage();
+      expect(startButtons()[which]).toHaveAttribute("aria-disabled", "true");
+      startButtons()[which].focus();
+      fireEvent.click(startButtons()[which]);
+      await wait(100);
+      expect(count("play")).toBe(0);
+      expect(startButtons()[which]).toHaveFocus();
+      server.reached = true;
+      server.changed();
+      expect(startButtons()[which]).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      const pressed = startButtons()[which];
+      pressed.focus();
+      fireEvent.click(pressed);
+      await wait(300);
+      expect(count("play")).toBe(1);
+      expect(server.starts()).toHaveLength(1);
+      expect(button("Pause")).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "Start video" })).toBeNull();
+    },
+  );
+
+  test("both start buttons wait while a file that didn't load loads again", async () => {
+    player.reachable = false;
+    await openPage();
+    expect(startButtons().below).toHaveAttribute("aria-disabled", "true");
+    let answered = () => {};
+    renew.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          answered = done;
+        }),
+    );
+    player.reachable = true;
+    press("Try again");
+    await wait(100);
+    expect(startButtons().below).toHaveAttribute("aria-disabled", "true");
+    answered();
+    await wait(300);
+    expect(startButtons().below).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("says before it starts what somebody can and can't do", async () => {
+    await openPage();
+    const points = () => screen.queryAllByRole("listitem");
+    expect(points().map((point) => point.textContent)).toEqual([
+      "Pause or go back any time.",
+      "You can't jump ahead the first time.",
+      "If you leave, your place is kept.",
+    ]);
+    // The message comes in their place.
+    fireEvent.click(line());
+    expect(note()).toHaveTextContent(YET);
+    expect(points()).toEqual([]);
+    press("Start video");
+    await wait(300);
+    expect(points()).toEqual([]);
+  });
+
+  test("a press ahead on the line says why not, and the video plays on where it was", async () => {
+    await playAndLook(6000);
+    expect(note()).toBeEmptyDOMElement();
+    const place = atMs();
+    fireEvent.click(line());
+    expect(note()).toHaveTextContent(YET);
+    await wait(1000);
+    expect(seeks()).toEqual([]);
+    expect(atMs()).toBe(place + 1000);
+    await wait(3500);
+    expect(note()).toHaveTextContent(YET);
+    await wait(1000);
+    expect(note()).toBeEmptyDOMElement();
+    expect(count("pause")).toBe(0);
+  });
+
+  test("Right at the watched point does the same", async () => {
+    await playAndLook(6000);
+    const place = atMs();
+    key("ArrowRight");
+    expect(note()).toHaveTextContent(YET);
+    await wait(1000);
+    expect(seeks()).toEqual([]);
+    expect(atMs()).toBe(place + 1000);
+  });
+
+  test("the room for the note is there before it comes", async () => {
+    await startAndPlay(1000);
+    const room = note().previousElementSibling;
+    expect(room).toHaveAttribute("aria-hidden", "true");
+    expect(room).toHaveTextContent(YET);
+  });
+
+  test("Left goes back 10 seconds, and Right the same only up to the watched point", async () => {
+    await playAndLook(13_000);
+    press("Pause");
+    await wait(100);
+    player.log = [];
+    key("ArrowLeft");
+    await wait(100);
+    expect(atMs()).toBe(3000);
+    key("ArrowRight");
+    await wait(100);
+    // As far as the rules let it, so that they don't bring it back.
+    expect(atMs()).toBe(12_750);
+    expect(seeks()).toEqual(["seek 3", "seek 12.75"]);
+    expect(note()).toBeEmptyDOMElement();
+    key("ArrowRight");
+    await wait(100);
+    expect(seeks()).toHaveLength(2);
+    expect(note()).toHaveTextContent(YET);
+  });
+
+  test("Back 10 seconds goes back with one seek, not under the start, and plays on", async () => {
+    await playAndLook(12_000);
+    press("Back 10 seconds");
+    // At once, before the rules hear of it.
+    expect(time()).toHaveTextContent("0:02 of 0:20");
+    await wait(1000);
+    expect(seeks()).toEqual(["seek 2"]);
+    expect(atMs()).toBe(3000);
+    press("Back 10 seconds");
+    await wait(1000);
+    expect(seeks()).toEqual(["seek 2", "seek 0"]);
+    expect(theVideo().paused).toBe(false);
+    expect(server.starts()).toHaveLength(1);
+  });
+
+  test("watching a part again adds nothing, and the furthest point stays", async () => {
+    await startAndPlay(12_000);
+    press("Back 10 seconds");
+    await wait(8000);
+    expect(atMs()).toBe(10_000);
+    expect(kept()).toBe(12_000);
+    expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:12 of 0:20");
+    expect(time()).toHaveTextContent("0:10 of 0:20");
+    expect(document.body).toHaveTextContent("8 sec left");
+    hidePage(true);
+    expect(kept()).toBe(12_000);
+    expect(
+      server.reports().every(({ args }) => args.positionMs <= 12_000),
+    ).toBe(true);
+  });
+
+  test("the slider goes there once, when it is let go", async () => {
+    await playAndLook(12_000);
+    expect(line()).not.toHaveAttribute("tabindex");
+    expect(Number(slider().max)).toBeCloseTo(12, 0);
+    expect(Number(slider().max)).toBeLessThanOrEqual(12);
+    for (const value of ["9", "7", "4.5678"]) {
+      fireEvent.input(slider(), { target: { value } });
+      await wait(100);
+    }
+    expect(seeks()).toEqual([]);
+    // It follows the finger, not the video.
+    expect(slider()).toHaveValue("4.5678");
+    expect(time()).toHaveTextContent("0:04 of 0:20");
+    fireEvent.change(slider());
+    await wait(1000);
+    expect(seeks()).toEqual(["seek 4.567"]);
+    expect(atMs()).toBe(5567);
+    // It follows the video again.
+    expect(Number(slider().value)).toBeCloseTo(5.5, 0);
+    // It played on while the slider was held.
+    expect(kept()).toBe(12_300);
+  });
+
+  test("the slider let go at its end stays inside the watched part", async () => {
+    await playAndLook(12_000);
+    fireEvent.input(slider(), { target: { value: "3" } });
+    slideTo("99");
+    await wait(100);
+    expect(seeks()).toHaveLength(1);
+    expect(atMs()).toBeLessThanOrEqual(12_000);
+    expect(note()).toBeEmptyDOMElement();
+  });
+
+  test.each(["pointerUp", "pointerCancel"] as const)(
+    "the slider let go where it was follows the video again: %s",
+    async (letGo) => {
+      await playAndLook(6000);
+      fireEvent.input(slider(), { target: { value: "2" } });
+      fireEvent[letGo](slider());
+      await wait(1000);
+      expect(seeks()).toEqual([]);
+      expect(time()).toHaveTextContent("0:07 of 0:20");
+    },
+  );
+
+  test("a jump some other way goes back, and says why", async () => {
+    await playAndLook(6000);
+    act(() => {
+      theVideo().currentTime = 15;
+    });
+    await wait(100);
+    expect(note()).toHaveTextContent(YET);
+    expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:06 of 0:20");
+    expect(kept()).toBeLessThan(7000);
+  });
+
+  test("the slider takes the arrow keys as the player does, and other keys as they are", async () => {
+    await playAndLook(12_000);
+    expect(fireEvent.keyDown(slider(), { key: "ArrowLeft" })).toBe(false);
+    await wait(50);
+    expect(seeks()).toEqual(["seek 2"]);
+    for (const name of ["Home", "ArrowUp", "Tab", " "]) {
+      expect(fireEvent.keyDown(slider(), { key: name }), name).toBe(true);
+    }
+    for (const held of ["altKey", "ctrlKey", "metaKey"]) {
+      expect(key("ArrowLeft", { [held]: true }), held).toBe(true);
+    }
+    expect(seeks()).toHaveLength(1);
+  });
+
+  test("a press inside the player leaves the arrow keys working", async () => {
+    await startAndPlay(1000);
+    // Safari focuses no button on a press, but what is around it.
+    const box = screen.getByRole("group");
+    box.focus();
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("tabindex", "-1");
+  });
+
+  test("nothing moves before the server answered, or without a file", async () => {
+    server.reached = false;
+    await openPage();
+    const box = screen.getByRole("group");
+    const all = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Back 10 seconds" }));
+      fireEvent.keyDown(box, { key: "ArrowLeft" });
+    };
+    player.log = [];
+    all();
+    server.reached = true;
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    all();
+    server.changed();
+    await wait(300);
+    all();
+    expect(seeks()).toEqual([]);
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  test("a kept place shows before it starts, and somebody can go back from it", async () => {
+    server.taskOf(FIRST).furthestMs = 8000;
+    await openPage();
+    expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:08 of 0:20");
+    expect(line()).toHaveAttribute("aria-valuenow", "8");
+    expect(line()).toHaveAttribute("aria-valuemax", "20");
+    slideTo("3");
+    await wait(100);
+    expect(atMs()).toBe(3000);
+    expect(theVideo().paused).toBe(true);
+  });
+
+  test("a finished one can be moved around freely, and reports nothing", async () => {
+    await startAndPlay(LENGTH_MS + 100);
+    const reports = server.reports().length;
+    expect(document.body).not.toHaveTextContent("It marks itself done");
+    slideTo("4");
+    await wait(100);
+    expect(atMs()).toBe(4000);
+    fireEvent.keyDown(slider(), { key: "ArrowRight" });
+    await wait(100);
+    expect(atMs()).toBe(14_000);
+    expect(time()).toHaveTextContent("0:14 of 0:20");
+    expect(note()).toHaveTextContent("Done.");
+    key("ArrowRight");
+    await wait(100);
+    key("ArrowRight");
+    expect(time()).toHaveTextContent("0:20 of 0:20");
+    expect(note()).not.toHaveTextContent("jump ahead");
+    expect(server.reports()).toHaveLength(reports);
+  });
+
+  test("one that was finished before can be moved around freely too", async () => {
+    server.taskOf(FIRST).open = false;
+    await openPage();
+    slideTo("15");
+    await wait(300);
+    expect(atMs()).toBe(15_000);
+    expect(slider().max).toBe("20");
+  });
+
+  test("a length between two seconds ends at the same second it names", async () => {
+    server.lengthMs = 20_600;
+    player.endMs = 20_600;
+    await startAndPlay(20_700);
+    expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:21 of 0:21");
+    expect(time()).toHaveTextContent("0:21 of 0:21");
+  });
+
+  test("Play under the video starts nothing before the server answered, without an address, or while it waits for a new one", async () => {
+    server.reached = false;
+    const { rerender } = await openPage();
+    press("Play");
+    server.reached = true;
+    server.changed();
+    const files = { video: undefined };
+    rerender(cloneElement(one(), { files }));
+    press("Play");
+    rerender(one());
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(300);
+    renew.mockImplementationOnce(() => new Promise(() => {}));
+    press("Try again");
+    filmOf(theVideo()).error = null;
+    press("Play");
+    await wait(100);
+    expect(count("play")).toBe(0);
+  });
+
+  test.each([
+    [57_000, 20_000, "Watched 0:20 of 0:57", "37 sec left"],
+    [97_000, 20_000, "Watched 0:20 of 1:37", "1 min 17 sec left"],
+    [80_000, 20_000, "Watched 0:20 of 1:20", "1 min 0 sec left"],
+    [840_000, 605_000, "Watched 10:05 of 14:00", "3 min 55 sec left"],
+  ])(
+    "of %i ms with %i watched it says how much is left",
+    async (lengthMs, furthestMs, watched, left) => {
+      Object.assign(server, { lengthMs });
+      player.endMs = lengthMs;
+      server.taskOf(FIRST).furthestMs = furthestMs;
+      await openPage();
+      press("Start video");
+      await wait(100);
+      expect(line()).toHaveAttribute("aria-valuetext", watched);
+      expect(screen.getByText(left)).toBeVisible();
+      expect(
+        screen.getByText("It marks itself done at the end."),
+      ).toBeVisible();
+    },
+  );
+
+  test.each([
+    ["at once", 0],
+    ["a little later", 1000],
+  ])(
+    "leaving %s after going back keeps the furthest point, and sends it first",
+    async (_, later) => {
+      await startAndPlay(6000);
+      server.answers = false;
+      await wait(6000);
+      press("Back 10 seconds");
+      await wait(later);
+      act(() => void window.dispatchEvent(new Event("pagehide")));
+      expect(kept()).toBe(12_000);
+      // The earlier ones arrive after it.
+      act(() => server.held.forEach((arrive) => void arrive()));
+      expect(kept()).toBe(12_000);
+      server.answers = true;
+      cleanup();
+      await openPage();
+      expect(atMs()).toBe(11_750);
+    },
+  );
+});
+
 describe("around it", () => {
   test("it starts once under React's double mount, and leaves nothing behind", async () => {
     const { unmount } = await openPage(<StrictMode>{one()}</StrictMode>);
@@ -1184,7 +1589,7 @@ describe("around it", () => {
   test("has a name, and none of the browser's own controls", async () => {
     await openPage();
     const box = screen.getByRole("group", { name: "Ladder safety, video" });
-    expect(within(box).getAllByRole("button")).toHaveLength(1);
+    expect(within(box).getAllByRole("button")).toHaveLength(4);
     const video = theVideo(box);
     expect(video).not.toHaveAttribute("controls");
     for (const name of [
