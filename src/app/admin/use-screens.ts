@@ -47,10 +47,12 @@ export const listsBefore = (viewer: string): Lists => {
 };
 
 /** Whether someone else made this entry: anyone at all, while nobody is signed
- * in. Nobody made a link that was opened. */
+ * in. Nobody made a link that was opened. A link never has a search that waits,
+ * so an entry with one but without an owner is not a link. */
 const isOthers = (viewer?: string) => {
   const state: Entry | null = window.history.state;
-  return state?.adminViewer !== undefined && state.adminViewer !== viewer;
+  if (state?.adminViewer === undefined) return state?.adminSearch !== undefined;
+  return state.adminViewer !== viewer;
 };
 
 /** What the address of this entry asks for, with its owner's search in it. */

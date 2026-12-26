@@ -41,12 +41,13 @@ if (typeof window !== "undefined") {
   window.addEventListener("popstate", (event) => {
     if (telling) return;
     beforeNext();
-    const described = describeAsShown();
     try {
       listener?.(event);
     } finally {
-      // Also when Safari refused what the listener wrote. `cancelBubble` is true
-      // once the listener has stopped the event.
+      // Also when Safari refused what the listener wrote. After the listener, so
+      // that the last write Safari allows takes a search out. `cancelBubble` is
+      // true once the listener has stopped the event.
+      const described = describeAsShown();
       if (described && !event.cancelBubble) {
         // The browser's own event still has the old description.
         event.stopImmediatePropagation();

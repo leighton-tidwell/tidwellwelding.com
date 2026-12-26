@@ -181,8 +181,10 @@ The structure:
   the entry the router's description of the page on show, so the router fetches
   nothing. On Back to a searched list from another page, or before the console
   knows who is signed in, the search is taken out of the address, so the router
-  can't ask for it and the next person can't read it there. It waits in the entry
-  until its owner's console opens there. When anybody else's console or the
+  can't ask for it and the next person can't read it there. A full page load is
+  the exception: the search is in that page's request, and can be read in the
+  address until the account has loaded. A search that was taken out waits in the
+  entry until its owner's console opens there. When anybody else's console or the
   sign-in form opens there instead, the searches are taken out of the address and
   out of what the console keeps in the entry. The router's own copy of the
   address, also in the entry, can still hold one. An open

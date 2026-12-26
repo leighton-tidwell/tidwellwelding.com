@@ -33,6 +33,19 @@ const server = vi.hoisted(() => ({
   sending: 0,
 }));
 
+/** How many more writes the browser takes. Safari refuses many in a row. */
+const writes = vi.hoisted(() => {
+  const writes = { left: Number.POSITIVE_INFINITY };
+  // Before `keep-entry.ts` loads, which takes this for the browser's own.
+  const write = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (...entry) => {
+    if (writes.left === 0) throw new DOMException("too many", "SecurityError");
+    writes.left--;
+    write(...entry);
+  };
+  return writes;
+});
+
 vi.mock("convex/react", () => ({
   // Null is an answer: a record that is not there.
   useQuery: (fn: FunctionReference<"query">) => {
@@ -57,6 +70,7 @@ const signedInAs = (token: string) =>
 const nextStarted = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: {} };
 
 beforeEach(() => {
+  writes.left = Number.POSITIVE_INFINITY;
   window.history.replaceState(nextStarted, "", "/admin");
   window.history.replaceState(null, "");
   // No permissions, so no section opens and only the shell is on screen.
@@ -755,6 +769,87 @@ describe("signing out", () => {
       nextRewrites("/admin?screen=customers&q=555-0120");
       render(<AdminConsole />);
       expect(shown().address).toBe("?screen=customers&q=555-0120");
+    });
+
+    test.each([
+      ["someone else", { id: "ana", role: "employee", permissions: [] }],
+      ["nobody", null],
+      ["an account that still loads", undefined],
+    ])("the last write that Safari allows takes it out: %s", async (_, me) => {
+      const failed = (event: ErrorEvent) => event.preventDefault();
+      window.addEventListener("error", failed);
+      for (const left of [2, 1, 0]) {
+        signedInAs("the-token");
+        server.me = me;
+        // Page 1 is from before a reload, so Next.js would fetch it.
+        for (const page of [1, 2]) searched(page);
+        nextRewrites(shown().address, window.history.state);
+        const tree = window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+        render(<AdminConsole />);
+        const next = vi.fn();
+        window.addEventListener("popstate", next);
+        writes.left = left;
+        await back(1);
+        writes.left = Number.POSITIVE_INFINITY;
+        window.removeEventListener("popstate", next);
+
+        // With no write left nothing can take it out.
+        const { address } = shown();
+        expect(address.includes("555-0120")).toBe(left === 0);
+        if (left > 0 && me !== undefined) expect(shown()).toEqual(clean(1));
+        // Next.js still has nothing to fetch.
+        expect(next).toHaveBeenCalledOnce();
+        expect(
+          next.mock.calls[0]?.[0].state.__PRIVATE_NEXTJS_INTERNALS_TREE,
+        ).toEqual(tree);
+        cleanup();
+      }
+      window.removeEventListener("error", failed);
+    });
+
+    describe("a waiting search in an entry without an owner", () => {
+      const orphan = () =>
+        window.history.pushState(
+          { adminSearch: "555-0120", page: 1 },
+          "",
+          "/admin?screen=customers",
+        );
+
+      test("goes when the sign-in form opens", () => {
+        orphan();
+        server.me = null;
+        render(<AdminConsole />);
+        expect(window.history.state).toEqual({ page: 1 });
+      });
+
+      test("is nobody's search, and a link keeps its own", async () => {
+        orphan();
+        window.history.pushState({ page: 2 }, "", "/admin?screen=customers");
+        server.me = {
+          id: "ana",
+          role: "manager",
+          permissions: ["businesses.read"],
+        };
+        server.answers = {
+          "customers:list": [{ _id: "c1", name: "A", status: "active" }],
+        };
+        const { unmount } = render(<AdminConsole />);
+        const box = () =>
+          screen.getByLabelText<HTMLInputElement>("Search customers").value;
+        await back(1);
+        expect(box()).toBe("");
+        expect(JSON.stringify(window.history.state)).not.toContain("555-0120");
+        unmount();
+        orphan();
+        render(<AdminConsole />);
+        expect(box()).toBe("");
+        expect(JSON.stringify(window.history.state)).not.toContain("555-0120");
+        cleanup();
+        window.history.pushState({}, "", "/admin?screen=customers&q=steel");
+        render(<AdminConsole />);
+        expect(box()).toBe("steel");
+        expect(shown().address).toContain("q=steel");
+      });
     });
 
     test("a late answer to Next.js does not bring it back", () => {
