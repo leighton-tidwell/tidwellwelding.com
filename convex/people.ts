@@ -122,7 +122,7 @@ const LOOK_ALIKES = new Map(
     a: "\u0430\u03b1\u0251",
     b: "\u0432\u03b2",
     c: "\u0441",
-    d: "\u0501",
+    d: "\u0501\u0111\u00f0\u0256",
     e: "\u0435\u03b5",
     h: "\u043d\u03b7\u04bb",
     i: "l1\u0131\u0456\u03b9\u04cf",
@@ -144,7 +144,8 @@ const LOOK_ALIKES = new Map(
 
 /** A name as the eye takes it, only to compare it with another: case, spaces,
  * punctuation, accents and look-alike letters don't count. Nor do letters that
- * draw as an apostrophe or a blank, which someone who manages accounts can set. */
+ * draw as an apostrophe or a blank, which someone who manages accounts can set.
+ * Letters such as ø and ł aren't accented ones: they stay their own. */
 const readsAs = (name: string) =>
   [
     ...name
@@ -159,8 +160,9 @@ const readsAs = (name: string) =>
  * and for a deleted account. */
 const PLACEHOLDER = /^(unnamed|unknown|removed)/;
 
-/** What screens show in place of a person's name when there is none to show,
- * and the roles, which a resource's list of people shows as "Owners". */
+/** Words that mean nobody, such as those screens show when there is no name to
+ * show, "Admin", and the roles, which a resource's list of people shows as
+ * "Owners". */
 const STAND_INS = new Set(
   [
     "Admin",

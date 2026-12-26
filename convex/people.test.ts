@@ -1062,7 +1062,11 @@ describe("your own profile", () => {
     ["1 for small L", "Al Roe", "A1 Roe"],
     ["0 for o", "Pat Obrien", "Pat 0brien"],
     ["an accent", "Pat Roe", "Pat Ro\u1eb9"],
+    ["a D that draws the same", "\u0110an Roe", "\u00d0an Roe"],
+    ["that D the other way round", "\u00d0an Roe", "\u0110an Roe"],
+    ["a plain D for one with a bar", "\u0110an Roe", "Dan Roe"],
     // Names that only someone who manages accounts can have given.
+    ["a third D that draws the same", "\u0189an Roe", "\u0110an Roe"],
     ["a letter that draws as an apostrophe", "Pat O\u02bcRoe", "Pat O'Roe"],
     ["another letter like that", "Pat O\ua78cRoe", "Pat O'Roe"],
     ["blank hieroglyphs", "Pat\u{13442} Roe \u{13441}", "Pat Roe"],
@@ -1112,8 +1116,10 @@ describe("your own profile", () => {
           "\u5c71\u7530",
           "\u0418\u0432\u0430\u043d",
         ],
-        // Latin letters that draw like an I, a j or a mark, and a loose accent.
-        ...["\u0196an Poe", "\u0237oe", "Sam\u01c3", "O\u02bcDoe", "J\u0301im"],
+        // Latin letters that draw like an I, a D, a j, a k or a mark, and a
+        // loose accent.
+        ...["\u0196an Poe", "\u0189an Poe", "\u0237oe", "\u0138im"],
+        ...["Sam\u01c3", "O\u02bcDoe", "J\u0301im"],
       ],
     ],
   ])("your own name can't be %s", async (_, message, names) => {
@@ -1163,6 +1169,9 @@ describe("your own profile", () => {
         "S\u00f8ren \u0141uk",
       ],
       "Nguy\u1ec5n V\u0103n \u0110\u1ee9c",
+      // One or more from each other range of allowed letters.
+      ...["\u00c9lodie \u00dcnal", "\u01a0n \u01afng", "\u0174yn \u1e80yn"],
+      ...["\u01cen \u01e7an \u01f9a \u0201n", "Gro\u1e9e", "O\u2018Doe"],
       // Close to a stand-in or a suffix, but not one.
       ...["Someone Smith", "Pat Owner", "Li", "Lil", "Ivy", "Jr Doe"],
     ]) {
