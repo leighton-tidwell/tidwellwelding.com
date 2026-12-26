@@ -204,7 +204,9 @@ test("what is stored holds nothing readable", async () => {
     await newMainKey(1),
   );
   const stored = Buffer.concat([sealedFile, wrappedKey]).toString("latin1");
-  for (const part of ["987", "Test Person", place.person, place.record]) {
+  // Long enough never to turn up by chance in a million random bytes.
+  const parts = ["987-65-4321", "00-1234567", "Test Person"];
+  for (const part of [...parts, place.person, place.record]) {
     expect(stored).not.toContain(part);
   }
 });
@@ -407,6 +409,21 @@ test("rewrapping refuses the old main key under a new number", async () => {
   const to = await newMainKey(2);
   const rewrapped = await rewrap(wrappedKey, place, from, to);
   expect(await unseal(sealedFile, rewrapped, place, [to])).toEqual(file);
+});
+
+test("rewrapping refuses when the two main keys can't be compared", async () => {
+  const from = await newMainKey(1);
+  const to = await newMainKey(2);
+  const { wrappedKey } = await seal(file, place, from);
+  const real = crypto.subtle.wrapKey.bind(crypto.subtle);
+  const wrapKey = vi
+    .spyOn(crypto.subtle, "wrapKey")
+    .mockImplementationOnce(real)
+    .mockRejectedValueOnce(new Error("No answer."));
+  await expect(rewrap(wrappedKey, place, from, to)).rejects.toThrow(
+    "The key can't be wrapped again.",
+  );
+  expect(wrapKey).toHaveBeenCalledTimes(2);
 });
 
 test("a rewrapped key that fails its check is not given back", async () => {

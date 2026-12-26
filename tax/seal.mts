@@ -134,12 +134,12 @@ export async function rewrap(
     if (!new Uint8Array(raw).every((byte, i) => byte === check[i])) {
       throw new Error("Not the same key.");
     }
-    // Main keys can't be read, so try it: only the old one opens the old wrapping.
+    // Main keys can't be read, so compare what they make: with the old number and
+    // nonce, only the old main key makes the old wrapped key again.
     const renumbered = { number: from.number, key: to.key };
-    const isOldKey = await unwrap(wrappedKey, place, [renumbered], false).then(
-      () => true,
-      () => false,
-    );
+    const nonce = wrappedKey.slice(4, 16);
+    const repeated = await wrap(before, place, renumbered, nonce);
+    const isOldKey = repeated.every((byte, i) => byte === wrappedKey[i]);
     if (isOldKey) throw new Error("Not a new main key.");
     return rewrapped;
   } catch {
@@ -172,10 +172,10 @@ async function wrap(
   fileKey: CryptoKey,
   place: Place,
   mainKey: MainKey,
+  nonce = newNonce(),
 ): Promise<Bytes> {
   const number = new Uint8Array(4);
   new DataView(number.buffer).setUint32(0, mainKey.number);
-  const nonce = newNonce();
   const wrapped = await crypto.subtle.wrapKey(
     "raw",
     fileKey,
