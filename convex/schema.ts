@@ -458,6 +458,15 @@ export default defineSchema({
     updatedAt: v.number(),
   }),
 
+  // Someone gave their right password again, in this session. Rows are only ever
+  // added. convex/lib/signing.ts says when one still counts.
+  signChecks: defineTable({
+    userId: v.id("adminUsers"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    checkedAt: v.number(),
+  }).index("by_session", ["sessionId", "checkedAt"]),
+
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
   looseFiles: defineTable({

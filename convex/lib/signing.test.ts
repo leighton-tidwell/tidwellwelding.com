@@ -130,14 +130,18 @@ describe("nothing can turn signing on", () => {
       .map(([file]) => file);
     expect(naming.sort()).toEqual(["../schema.ts", "./signing.ts"]);
     // A replace with a pattern is one on text.
-    const write = /\.(insert|patch|delete)\(|\.replace\((?!\/)/;
+    const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
+    for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
+      expect(form).toMatch(write);
+    }
     expect(sources["./signing.ts"]).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
-    // Only these two: one that gave out the switch's row would let other code
+    // Only these: one that gave out the switch's row would let other code
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
+      "passwordCheckedAt",
       "signerEvidence",
       "signingIsOn",
     ]);
@@ -290,18 +294,18 @@ describe("signerEvidence: names", () => {
 
   test("a German name in capitals is the same, ß or ss, and is kept as it is", async () => {
     const { t, id, rename, evidence } = await start();
-    const spellings = ["Wanda Weiß", "WANDA WEISS", "WANDA WEIẞ"];
+    const spellings = ["Weiß Groß", "WEISS GROSS", "WEIẞ GROẞ"];
     for (const name of spellings) {
       await t.run((ctx) => ctx.db.patch(id, { name }));
       for (const typed of spellings) {
         const { nameDiffers } = await evidence(typed);
         expect(nameDiffers, `${typed} for ${name}`).toBe(false);
       }
-      expect((await evidence("Wanda Weis")).nameDiffers, name).toBe(true);
+      expect((await evidence("Weiß Gros")).nameDiffers, name).toBe(true);
     }
-    await t.run((ctx) => ctx.db.patch(id, { name: "Wanda Weiß" }));
+    await t.run((ctx) => ctx.db.patch(id, { name: "Weiß Groß" }));
     await rename(NEW_NAME);
-    expect((await evidence()).earlierName).toBe("Wanda Weiß");
+    expect((await evidence()).earlierName).toBe("Weiß Groß");
   });
 });
 

@@ -18,6 +18,13 @@ const loginLimiter = new RateLimiter(components.rateLimiter, {
   adminLogin: { kind: "fixed window", rate: 10, period: 15 * MINUTE },
 });
 
+/** Counts one try at an account's password. Call it before looking at the
+ * password. Every place that takes one shares this limit, so that no second
+ * place gives extra guesses. */
+export async function countPasswordTry(ctx: MutationCtx, email: string) {
+  return await loginLimiter.limit(ctx, "adminLogin", { key: email });
+}
+
 export const SETUP_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 function toHex(bytes: Uint8Array): string {
@@ -345,6 +352,20 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** Whether this is the account's password now. It counts nothing: call
+ * countPasswordTry first. */
+export async function isCurrentPassword(
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<boolean> {
+  // passwordSetAt is the "this account has a live password" marker. Checking
+  // it here is defense in depth alongside issuePasswordReset wiping the hash:
+  // a credential left behind by any path must not authenticate.
+  const { passwordHash: hash, passwordSalt: salt, passwordSetAt } = user;
+  if (!hash || !salt || passwordSetAt === undefined) return false;
+  return constantTimeEquals(await derivePasswordHash(password, salt), hash);
+}
+
 /**
  * Password login. Failure is a RETURNED value, not a thrown error: a Convex
  * mutation that throws rolls back every write it made, including the rate
@@ -366,7 +387,7 @@ export const login = mutation({
   handler: async (ctx, { email, password }) => {
     // Throttle before touching credentials, so brute force is capped no matter
     // how cheap the guess is.
-    const limit = await loginLimiter.limit(ctx, "adminLogin", { key: email });
+    const limit = await countPasswordTry(ctx, email);
     if (!limit.ok) {
       return {
         ok: false,
@@ -380,20 +401,8 @@ export const login = mutation({
       .query("adminUsers")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
-    // passwordSetAt is the "this account has a live password" marker. Checking
-    // it here is defense in depth alongside issuePasswordReset wiping the hash:
-    // a credential left behind by any path must not authenticate.
-    if (
-      !user?.passwordHash ||
-      !user.passwordSalt ||
-      user.passwordSetAt === undefined ||
-      user.status === "deactivated"
-    ) {
-      return deny;
-    }
-
-    const attempt = await derivePasswordHash(password, user.passwordSalt);
-    if (!constantTimeEquals(attempt, user.passwordHash)) return deny;
+    if (!user || user.status === "deactivated") return deny;
+    if (!(await isCurrentPassword(user, password))) return deny;
     // Checked only after the password, so it reveals nothing to a guesser.
     if (!user.role) return { ok: false, error: NO_ROLE_MESSAGE };
 
