@@ -257,7 +257,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person or finished.
+  // version, given to a person, finished or closed.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -374,8 +374,9 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
-  // One person has to do one version of one task. Only an open one can change,
-  // once, through endAssignment (lib/onboarding.ts).
+  // One person has to do one version of one task. Only an open one can change. A
+  // refusal can be recorded while it is open, so the row can change more than
+  // once. It ends once, through endAssignment (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),

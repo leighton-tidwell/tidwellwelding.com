@@ -1,0 +1,649 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { requireSession } from "./lib/access";
+import { finishAssignment, type TaskKind } from "./lib/onboarding";
+import { assignVersion } from "./lib/onboardingAssign";
+import { addVersion, makeTask, type TaskFiles } from "./lib/onboardingCatalog";
+import {
+  type MayClose,
+  mayClose,
+  mayDecideRefusal,
+  requireMayEndFor,
+} from "./lib/onboardingClose";
+import { ROLES } from "./lib/permissions";
+import { person, setup, type T } from "./testing.setup";
+
+const NO_ACCESS = "You do not have access to that.";
+const OWN = "You can't close your own task.";
+const OWNER_DECIDES =
+  "Only the owner can close this one, because it was refused before.";
+const ENDED = "That task has already ended.";
+const SAY_WHY = "Say why this task is waived (a reason is required).";
+const TOO_LONG = "Keep the reason to 500 characters or fewer.";
+const NUMBER =
+  "This looks like a Social Security, tax or card number. Take it out, then send again.";
+const REASON = "Did this at the other shop";
+const KINDS = ["video", "acknowledge", "sign"] as const;
+const MANAGERS = ["hr", "owner", "developer"] as const;
+
+type UserId = Id<"adminUsers">;
+type TaskId = Id<"onboardingTasks">;
+type AssignmentId = Id<"onboardingAssignments">;
+type Signed = { id: UserId; token: string };
+
+const filesFor = (kind: TaskKind): TaskFiles => {
+  const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 1 });
+  return kind === "video"
+    ? {
+        bucket: "resources",
+        file: pin("video"),
+        captions: pin("captions"),
+        cover: pin("cover"),
+        seconds: 60,
+      }
+    : { bucket: "signing", file: pin("page") };
+};
+
+let t: T;
+let by: Record<(typeof MANAGERS)[number], Signed>;
+let worker: Signed;
+beforeEach(async () => {
+  t = setup();
+  by = {
+    hr: await person(t, "hr"),
+    owner: await person(t, "owner"),
+    developer: await person(t, "developer"),
+  };
+  worker = await person(t, "employee");
+});
+
+const account = (fields: Partial<Doc<"adminUsers">>) =>
+  t.run((ctx) =>
+    ctx.db.insert("adminUsers", {
+      email: `someone-${Math.random()}@example.com`,
+      status: "active",
+      createdAt: 1,
+      ...fields,
+    }),
+  );
+
+const make = (kind: TaskKind = "sign"): Promise<TaskId> =>
+  t.run(async (ctx) =>
+    makeTask(ctx, await requireSession(ctx, by.developer.token), {
+      kind,
+      title: `Example ${kind}`,
+      audience: kind === "video" ? undefined : "both",
+      files: filesFor(kind),
+    }),
+  );
+const publish = (taskId: TaskId) =>
+  t.run(async (ctx) =>
+    addVersion(ctx, await requireSession(ctx, by.developer.token), taskId, {
+      title: "Example, next one",
+      files: filesFor("sign"),
+    }),
+  );
+/** A new open assignment of a document's current version. */
+const give = async (taskId: TaskId, userId = worker.id) =>
+  (
+    await t.run(async (ctx) =>
+      assignVersion(
+        ctx,
+        await requireSession(ctx, by.developer.token),
+        userId,
+        taskId,
+      ),
+    )
+  )._id;
+
+/** The same for a video, saved by hand. */
+const giveVideo = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
+  t.run(async (ctx) => {
+    const versionId = (await ctx.db.get(taskId))?.currentVersion;
+    if (!versionId) throw new Error("No version");
+    return await ctx.db.insert("onboardingAssignments", {
+      userId,
+      taskId,
+      versionId,
+      kind: "video",
+      order: 1,
+      assignedBy: by.developer.id,
+      assignedAt: 1,
+      state: "open",
+    });
+  });
+
+const close = (token: string, assignmentId: AssignmentId, reason = REASON) =>
+  t.mutation(api.onboarding.closeTask, { token, assignmentId, reason });
+const patch = (
+  id: AssignmentId,
+  fields: Partial<Doc<"onboardingAssignments">>,
+) => t.run((ctx) => ctx.db.patch(id, fields));
+/** A refusal, put in by hand: no public function records one. */
+const refuse = (id: AssignmentId, at = 5) =>
+  patch(id, {
+    refusal: {
+      by: by.hr.id,
+      at,
+      givenOn: 4,
+      how: "paper",
+      witness: { name: "Sam Example" },
+    },
+  });
+const sign = (id: AssignmentId) =>
+  t.run(async (ctx) => {
+    const row = await ctx.db.get(id);
+    if (!row) throw new Error("No such assignment");
+    const access = await requireSession(ctx, worker.token);
+    await finishAssignment(ctx, access, row, row.kind);
+  });
+/** What the rule says, without closing anything. */
+const answer = (token: string, id: AssignmentId): Promise<MayClose> =>
+  t.run(async (ctx) => {
+    const row = await ctx.db.get(id);
+    if (!row) throw new Error("No such assignment");
+    return mayClose(ctx, await requireSession(ctx, token), row);
+  });
+
+/** Everything closing a task could change. */
+const stored = () =>
+  t.run(async (ctx) => ({
+    assignments: await ctx.db.query("onboardingAssignments").collect(),
+    versions: await ctx.db.query("onboardingVersions").collect(),
+    watches: await ctx.db.query("onboardingWatches").collect(),
+    audit: await ctx.db.query("auditLog").collect(),
+  }));
+const closings = async () =>
+  (await stored()).audit.filter((row) => row.action === "onboarding.waived");
+const assignment = (id: AssignmentId) => t.run((ctx) => ctx.db.get(id));
+
+/** Refused with exactly this, and nothing at all is different after it. */
+async function refused(call: () => Promise<unknown>, message: string) {
+  const before = await stored();
+  await expect(call()).rejects.toMatchObject({ data: message });
+  expect(await stored()).toEqual(before);
+}
+
+describe("who can close somebody's task", () => {
+  test.each(
+    MANAGERS.flatMap((role) => KINDS.map((kind) => [role, kind] as const)),
+  )("%s closes one of kind %s of somebody below them", async (role, kind) => {
+    const taskId = await make(kind);
+    const id = await (kind === "video" ? giveVideo : give)(taskId);
+    const open = await assignment(id);
+    const from = Date.now();
+    expect(await close(by[role].token, id, `  ${REASON} `)).toBeNull();
+
+    const closed = await assignment(id);
+    expect(closed).toEqual({
+      ...open,
+      state: "waived",
+      ended: { by: by[role].id, at: expect.any(Number), reason: REASON },
+    });
+    expect(closed?.ended?.at).toBeGreaterThanOrEqual(from);
+    // The test database can be a few milliseconds ahead of the clock.
+    expect(closed?.ended?.at).toBeLessThan(from + 60_000);
+    // Field for field: another field would show here too.
+    expect(await closings()).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        at: expect.any(Number),
+        actorId: by[role].id,
+        action: "onboarding.waived",
+        targetId: worker.id,
+        reason: REASON,
+        after: {
+          assignmentId: id,
+          taskId: open?.taskId,
+          versionId: open?.versionId,
+        },
+      },
+    ]);
+  });
+
+  test("also a retired task, a document that no longer fits, and one of an account that is off", async () => {
+    const [retired, misfit, off] = [
+      await make(),
+      await make("acknowledge"),
+      await make("video"),
+    ];
+    const gone = await account({ role: "employee" });
+    const ids = [
+      await give(retired),
+      await give(misfit),
+      await giveVideo(off, gone),
+    ];
+    await t.mutation(api.onboarding.retireTask, {
+      token: by.hr.token,
+      taskId: retired,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(misfit, { audience: "contractor" });
+      await ctx.db.patch(worker.id, { workType: "employee" });
+      await ctx.db.patch(gone, { status: "deactivated" });
+    });
+    for (const id of ids) {
+      await close(by.hr.token, id);
+      expect(await assignment(id)).toMatchObject({ state: "waived" });
+    }
+  });
+
+  test("everyone else gets one and the same refusal", async () => {
+    const manager = await person(t, "manager");
+    const taskId = await make();
+    const id = await give(taskId);
+    const theirs = await give(taskId, manager.id);
+    const otherHr = await give(taskId, await account({ role: "hr" }));
+    const owners = await give(taskId, by.owner.id);
+    const otherOwner = await give(taskId, await account({ role: "owner" }));
+    const developers = await give(taskId, by.developer.id);
+    const leaver = await account({ role: "employee" });
+    const orphan = await give(taskId, leaver);
+    const missing = await give(taskId, await account({ role: "employee" }));
+    await t.run(async (ctx) => {
+      await ctx.db.delete(leaver);
+      await ctx.db.delete(missing);
+    });
+    // Whatever else is wrong with a task, only this refusal is given.
+    for (const one of [otherHr, theirs, otherOwner, orphan]) {
+      await refuse(one);
+      await patch(one, { state: "waived" });
+    }
+    const calls: [string, AssignmentId][] = [
+      [worker.token, id],
+      [manager.token, id],
+      // No permission comes before "your own".
+      [worker.token, id],
+      [manager.token, theirs],
+      [by.hr.token, otherHr],
+      [by.hr.token, owners],
+      [by.owner.token, otherOwner],
+      [by.owner.token, developers],
+      ...MANAGERS.flatMap((role): [string, AssignmentId][] => [
+        [by[role].token, orphan],
+        [by[role].token, missing],
+      ]),
+    ];
+    for (const [token, one] of calls) {
+      for (const reason of [REASON, "", "123-45-6789"]) {
+        await refused(() => close(token, one, reason), NO_ACCESS);
+      }
+    }
+  });
+
+  test("somebody whose permission was taken away can't, and gets that refusal for their own task too", async () => {
+    const taskId = await make();
+    const [id, own] = [await give(taskId), await give(taskId, by.hr.id)];
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: by.hr.id,
+        permission: "onboarding.manage",
+        effect: "deny",
+        reason: "test",
+        grantedBy: by.owner.id,
+        createdAt: 1,
+      }),
+    );
+    await refused(() => close(by.hr.token, id), NO_ACCESS);
+    await refused(() => close(by.hr.token, own), NO_ACCESS);
+    // The helper asks for the permission itself.
+    await refused(() => mayEnd(by.hr.token, id), NO_ACCESS);
+    await close(by.owner.token, id);
+  });
+
+  test.each(MANAGERS)("%s can't close their own task", async (role) => {
+    const id = await give(await make(), by[role].id);
+    const call = () => close(by[role].token, id);
+    await refused(call, OWN);
+    await refuse(id);
+    await refused(call, OWN);
+    expect(await answer(by[role].token, id)).toEqual({
+      may: false,
+      cause: "own",
+    });
+    await patch(id, { state: "done", finishedAt: 6 });
+    await refused(call, OWN);
+  });
+});
+
+const mayEnd = (token: string, id: AssignmentId) =>
+  t.run(async (ctx) => {
+    const row = await ctx.db.get(id);
+    if (!row) throw new Error("No such assignment");
+    await requireMayEndFor(ctx, await requireSession(ctx, token), row);
+  });
+
+describe("after a refusal", () => {
+  test("only an owner decides", () => {
+    expect(ROLES.filter(mayDecideRefusal)).toEqual(["owner"]);
+  });
+
+  test("HR and a developer can't close it, and the owner can", async () => {
+    const id = await give(await make());
+    await refuse(id);
+    for (const reason of [REASON, "", "123-45-6789"]) {
+      await refused(() => close(by.hr.token, id, reason), OWNER_DECIDES);
+      await refused(() => close(by.developer.token, id, reason), OWNER_DECIDES);
+    }
+    const { refusal } = (await assignment(id)) ?? {};
+    await close(by.owner.token, id);
+    expect(await assignment(id)).toMatchObject({ state: "waived", refusal });
+    // Already ended comes after it.
+    await refused(() => close(by.hr.token, id), OWNER_DECIDES);
+    await refused(() => close(by.owner.token, id), ENDED);
+  });
+
+  test("they can still finish it themselves", async () => {
+    const id = await give(await make());
+    await refuse(id);
+    await refused(() => close(by.hr.token, id), OWNER_DECIDES);
+    await sign(id);
+    expect(await assignment(id)).toMatchObject({ state: "done" });
+  });
+
+  /** Each gives the task again after a refusal, and returns the open one. */
+  const again: Record<string, (id: TaskId) => Promise<AssignmentId>> = {
+    "the same version": async (taskId) => {
+      const first = await give(taskId);
+      await refuse(first);
+      await close(by.owner.token, first);
+      return give(taskId);
+    },
+    "a newer version": async (taskId) => {
+      const first = await give(taskId);
+      await refuse(first);
+      await close(by.owner.token, first);
+      await publish(taskId);
+      return give(taskId);
+    },
+    "two back, with a signed one in between": async (taskId) => {
+      const first = await give(taskId);
+      await refuse(first);
+      await close(by.owner.token, first);
+      await sign(await give(taskId));
+      return give(taskId);
+    },
+    "refused, then signed after all": async (taskId) => {
+      const first = await give(taskId);
+      await refuse(first);
+      await sign(first);
+      return give(taskId);
+    },
+  };
+  test.each(Object.entries(again))(
+    "it still counts when the task is given again: %s",
+    async (_, giveAgain) => {
+      const taskId = await make();
+      const id = await giveAgain(taskId);
+      expect(await assignment(id)).not.toHaveProperty("refusal");
+      await refused(() => close(by.hr.token, id), OWNER_DECIDES);
+      await refused(() => close(by.developer.token, id), OWNER_DECIDES);
+      expect(await answer(by.hr.token, id)).toEqual({
+        may: false,
+        cause: "ownerDecides",
+        why: "refusedEarlier",
+        at: 5,
+      });
+      await close(by.owner.token, id);
+      expect(await assignment(id)).toMatchObject({ state: "waived" });
+    },
+  );
+
+  test("the date is this task's own refusal, or else the newest earlier one", async () => {
+    const taskId = await make();
+    const ids: AssignmentId[] = [];
+    for (const at of [30, 70, 50]) {
+      const id = await give(taskId);
+      await refuse(id, at);
+      await sign(id);
+      ids.push(id);
+    }
+    const id = await give(taskId);
+    expect(await answer(by.hr.token, id)).toMatchObject({
+      why: "refusedEarlier",
+      at: 70,
+    });
+    await refuse(id, 60);
+    expect(await answer(by.hr.token, id)).toMatchObject({
+      why: "refused",
+      at: 60,
+    });
+  });
+
+  test("another person's refusal and one of another task change nothing", async () => {
+    const [taskId, other] = [await make(), await make()];
+    const id = await give(taskId);
+    await refuse(await give(taskId, await account({ role: "employee" })));
+    await refuse(await give(other));
+    await close(by.hr.token, id);
+    expect(await assignment(id)).toMatchObject({ state: "waived" });
+  });
+
+  test("the helper counts a refusal on a later assignment, and doesn't mind an ended one", async () => {
+    const taskId = await make();
+    const first = await give(taskId);
+    await sign(first);
+    await mayEnd(by.hr.token, first);
+    const second = await give(taskId);
+    await refuse(second);
+    await refused(() => mayEnd(by.hr.token, first), OWNER_DECIDES);
+    await mayEnd(by.owner.token, first);
+  });
+});
+
+test("the rule's answer is what closing then really does", async () => {
+  const no = (cause: "own" | "rank"): MayClose => ({ may: false, cause });
+  const yes: MayClose = { may: true };
+  const ask = (why: "refused" | "refusedEarlier"): MayClose => ({
+    may: false,
+    cause: "ownerDecides",
+    why,
+    at: 5,
+  });
+  const expected: Record<(typeof MANAGERS)[number], MayClose[]> = {
+    hr: [no("own"), yes, ask("refused"), ask("refusedEarlier"), no("rank")],
+    owner: [no("own"), yes, yes, yes, no("rank")],
+    developer: [no("own"), yes, ask("refused"), ask("refusedEarlier"), yes],
+  };
+  const does = (rule: MayClose) => {
+    if (rule.may) return null;
+    return { own: OWN, rank: NO_ACCESS, ownerDecides: OWNER_DECIDES }[
+      rule.cause
+    ];
+  };
+  const otherOwner = await account({ role: "owner" });
+  for (const role of MANAGERS) {
+    const { id: viewer, token } = by[role];
+    const [plain, refusedNow, earlier] = [
+      await make(),
+      await make(),
+      await make(),
+    ];
+    const first = await give(earlier);
+    await refuse(first);
+    await sign(first);
+    const now = await give(refusedNow);
+    await refuse(now);
+    const cases = [
+      await give(plain, viewer),
+      await give(plain),
+      now,
+      await give(earlier),
+      await give(plain, otherOwner),
+    ];
+    for (const [i, id] of cases.entries()) {
+      const rule = await answer(token, id);
+      expect(rule, `${role}, case ${i}`).toEqual(expected[role][i]);
+      const message = does(rule);
+      if (message) await refused(() => close(token, id), message);
+      else expect(await close(token, id)).toBeNull();
+    }
+  }
+});
+
+describe("the reason", () => {
+  test("has to say something, in at most 500 characters", async () => {
+    const id = await give(await make());
+    const { token } = by.hr;
+    const missing = { token, assignmentId: id } as unknown as Parameters<
+      typeof t.mutation<typeof api.onboarding.closeTask>
+    >[1];
+    const before = await stored();
+    await expect(t.mutation(api.onboarding.closeTask, missing)).rejects.toThrow(
+      /reason/,
+    );
+    expect(await stored()).toEqual(before);
+    for (const reason of ["", "   ", "....", "ab"]) {
+      await refused(() => close(token, id, reason), SAY_WHY);
+    }
+    await refused(() => close(token, id, "a".repeat(501)), TOO_LONG);
+    await close(token, id, "a".repeat(500));
+    expect((await closings())[0]?.reason).toBe("a".repeat(500));
+  });
+
+  test("a private number in it is refused, and is in no row, error or log", async () => {
+    const id = await give(await make());
+    const logs = (["log", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(console, level),
+    );
+    for (const number of [
+      "123-45-6789",
+      "12-3456789",
+      "4111 1111 1111 1111",
+      "4111111111111111",
+      "4000 0000 0004 2012 - 12-26",
+    ]) {
+      const call = () => close(by.hr.token, id, `Gave us ${number} today`);
+      await refused(call, NUMBER);
+      const error = await call().catch((thrown: Error) => thrown);
+      expect(`${error} ${JSON.stringify(error)}`).not.toContain(number);
+      expect(JSON.stringify(await stored())).not.toContain(number);
+      expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain(
+        number,
+      );
+    }
+    for (const log of logs) log.mockRestore();
+    await close(by.hr.token, id, "Order 123456789, call 555-010-1234");
+    expect((await closings())[0]?.reason).toBe(
+      "Order 123456789, call 555-010-1234",
+    );
+  });
+
+  test("the person sees who closed it and when, never the reason, and no history shows it", async () => {
+    const taskId = await make();
+    const id = await give(taskId);
+    await close(by.hr.token, id);
+    const shown = await t.query(api.onboarding.mine, { token: worker.token });
+    const row = await assignment(id);
+    expect(shown.tasks).toEqual([
+      {
+        assignmentId: id,
+        kind: "sign",
+        title: "Example sign",
+        state: "waived",
+        givenAt: row?.assignedAt,
+        closedAt: row?.ended?.at,
+        closedBy: "hr",
+        misfit: null,
+        seconds: null,
+        secondsLeft: null,
+        askedAgain: null,
+      },
+    ]);
+    expect(JSON.stringify(shown)).not.toContain(REASON);
+
+    const customerId = await t.run((ctx) =>
+      ctx.db.insert("customers", {
+        kind: "company",
+        name: "Example Co",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const { token } = by.developer;
+    const history = (record: { kind: "customer"; id: Id<"customers"> }) =>
+      t.query(api.history.list, { token, record });
+    expect(await history({ kind: "customer", id: customerId })).toEqual({
+      rows: [],
+      more: false,
+    });
+    // An assignment, a task or a person is no record that has a history.
+    for (const other of [id, taskId, worker.id]) {
+      const asked = other as string as Id<"customers">;
+      await expect(history({ kind: "customer", id: asked })).rejects.toThrow();
+    }
+  });
+});
+
+describe("once it has ended", () => {
+  test("it can't be closed again, or closed after they finished it", async () => {
+    const taskId = await make();
+    const closed = await give(taskId);
+    await close(by.hr.token, closed);
+    await refused(() => close(by.hr.token, closed), ENDED);
+    await refused(() => close(by.owner.token, closed), ENDED);
+    expect(await closings()).toHaveLength(1);
+
+    const done = await give(taskId);
+    await sign(done);
+    await refused(() => close(by.hr.token, done), ENDED);
+    expect(await closings()).toHaveLength(1);
+  });
+
+  test("a task that was closed can be given again", async () => {
+    const taskId = await make("acknowledge");
+    const id = await give(taskId);
+    await close(by.hr.token, id);
+    const old = await assignment(id);
+    expect(
+      await t.mutation(api.onboarding.assign, {
+        token: by.hr.token,
+        userId: worker.id,
+        taskIds: [taskId],
+      }),
+    ).toEqual({ given: 1 });
+    const { assignments } = await stored();
+    expect(assignments).toHaveLength(2);
+    expect(assignments[0]).toEqual(old);
+    expect(assignments[1]).toMatchObject({ taskId, state: "open" });
+  });
+
+  test("a closed video takes no more progress", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const taskId = await make("video");
+      const id = await giveVideo(taskId);
+      const versionId = (await assignment(id))?.versionId;
+      if (!versionId) throw new Error("No version");
+      await t.mutation(internal.onboardingVideos.setLength, {
+        versionId,
+        lengthMs: 60_000,
+      });
+      const own = { token: worker.token, assignmentId: id };
+      const { play } = await t.mutation(api.onboardingVideos.start, own);
+      const report = (n: number, positionMs: number) =>
+        t.mutation(api.onboardingVideos.report, {
+          ...own,
+          play,
+          report: n,
+          positionMs,
+        });
+      vi.setSystemTime(Date.now() + 30_000);
+      expect(await report(1, 30_000)).toMatchObject({ state: "saved" });
+      await close(by.hr.token, id);
+
+      const NOT_OPEN = "That task is not open for you.";
+      vi.setSystemTime(Date.now() + 60_000);
+      await refused(() => report(2, 60_000), NOT_OPEN);
+      await refused(
+        () => t.mutation(api.onboardingVideos.start, own),
+        NOT_OPEN,
+      );
+      await refused(() => sign(id), NOT_OPEN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
