@@ -37,6 +37,7 @@ import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import { RequestInbox, RequestList } from "./quote-requests";
+import { RequiredTasks } from "./required-tasks";
 import {
   EditResource,
   NewResource,
@@ -244,7 +245,8 @@ function mayOpen(
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
-  return sections.some((s) => s.id === SECTION_OF[view.name]);
+  const section = SECTION_OF[view.name];
+  return section === null || sections.some((s) => s.id === section);
 }
 
 /** The view as this account sees it, without what it can't open inside it:
@@ -367,7 +369,7 @@ function Screens({
     <AdminShell
       workspace={NAME}
       sections={sections}
-      current={view ? SECTION_OF[view.name] : undefined}
+      current={(view && SECTION_OF[view.name]) ?? undefined}
       homes={HOME_OF}
       person={{ name: me.name, role: ROLE_LABELS[me.role] }}
       onNavigate={(to) => go(asSeen(to, can))}
@@ -397,6 +399,12 @@ function Screens({
         </p>
       }
     >
+      {view?.name === "tasks" && (
+        <RequiredTasks
+          token={token}
+          closesTasks={me.role === "owner" || me.role === "developer"}
+        />
+      )}
       {view === null && (
         <EmptyState title="No sections are open to this account yet">
           An owner or HR can change what this account sees under People.
