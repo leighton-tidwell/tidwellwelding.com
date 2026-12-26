@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { Event } from "./required-video";
+import { type Event, open, step } from "./required-video";
 import { type Call, fakePage, TICK_MS } from "./required-video.testing";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+/** Sent to the furthest point, the video starts this far before it. */
+const LEAD = 250;
 
 type Answer = Extract<Event, { type: "reported" }>["answer"];
 /** What the server says to a report, or null for no answer. */
@@ -76,8 +78,12 @@ describe("skipping", () => {
     page.play();
     page.pass(5 * SECOND);
     page.moveTo(40 * SECOND);
-    expect(page.video.atMs).toBeCloseTo(5 * SECOND);
-    expect(page.shown()).toMatchObject({ phase: "playing", blocked: true });
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
+    expect(page.shown()).toMatchObject({
+      phase: "playing",
+      blocked: true,
+      furthestMs: 5 * SECOND,
+    });
     page.pass(5 * SECOND);
     expect(page.shown().blocked).toBe(false);
   });
@@ -86,7 +92,7 @@ describe("skipping", () => {
     const page = watch({ furthestMs: 30 * SECOND });
     page.play();
     page.pass(SECOND);
-    for (const to of [3 * SECOND, 20 * SECOND, 31 * SECOND]) {
+    for (const to of [3 * SECOND, 20 * SECOND, 30.7 * SECOND]) {
       page.moveTo(to);
       page.pass(SECOND);
       expect(page.video.atMs).toBeCloseTo(to + SECOND);
@@ -94,19 +100,21 @@ describe("skipping", () => {
     }
   });
 
-  test("a browser that lands a little off is not a jump ahead", () => {
-    const page = watch({ furthestMs: 30 * SECOND, landsOffMs: 40 });
-    expect(page.video.atMs).toBe(30 * SECOND + 40);
-    expect(page.shown().blocked).toBe(false);
-    page.play();
-    page.pause();
-    expect(page.calls.map((call) => call.do)).toEqual(["start"]);
-    page.answer();
-    expect(page.places()).toEqual([30 * SECOND]);
-  });
+  test.each([-200, 40, 240])(
+    "a browser that lands %i ms off goes on from the furthest point",
+    (landsOffMs) => {
+      const page = watch({ furthestMs: 30 * SECOND, landsOffMs });
+      const landed = 30 * SECOND - LEAD + landsOffMs;
+      expect(page.video.atMs).toBe(landed);
+      expect(page.shown().blocked).toBe(false);
+      page.play();
+      page.pass(2 * SECOND);
+      expect(page.shown().furthestMs).toBe(landed + 2 * SECOND);
+    },
+  );
 
   test.each([
-    ["1 ms", 1, false],
+    ["2 ms", 2, false],
     ["300 ms", 300, false],
     ["1.5 seconds", 1500, true],
   ])(
@@ -116,12 +124,10 @@ describe("skipping", () => {
       page.play();
       page.pass(9 * SECOND);
       page.pause();
-      // The video's own clock can be a bit further than the time that passed.
-      const place = page.video.atMs + pastMs;
       page.moveTo(2 * SECOND);
       page.pass(SECOND);
-      page.moveTo(place);
-      expect(page.video.atMs).toBe(9 * SECOND);
+      page.moveTo(9 * SECOND + pastMs);
+      expect(page.video.atMs).toBe(9 * SECOND - LEAD);
       expect(page.shown()).toMatchObject({ blocked, furthestMs: 9 * SECOND });
     },
   );
@@ -155,12 +161,12 @@ describe("skipping", () => {
     for (let i = 0; i < 20; i++) {
       page.play();
       page.pass(SECOND);
-      page.video.atMs += 200;
+      page.unheard(200);
       page.emit({ type: "hidden" });
       page.pass(SECOND);
     }
-    expect(page.shown()).toMatchObject({ phase: "paused" });
-    expect(page.video.atMs).toBeGreaterThan(19 * SECOND);
+    expect(page.shown()).toMatchObject({ phase: "paused", blocked: false });
+    expect(page.video.atMs).toBe(24 * SECOND);
   });
 
   test("many pauses, each noticed a little late, are not a jump ahead", () => {
@@ -168,12 +174,11 @@ describe("skipping", () => {
     for (let i = 0; i < 100; i++) {
       page.play();
       page.pass(2 * TICK_MS);
+      page.unheard(13);
       page.pause();
-      page.video.atMs += 13;
-      page.tell();
       expect(page.shown().blocked).toBe(false);
     }
-    expect(page.video.atMs).toBeGreaterThanOrEqual(50 * SECOND);
+    expect(page.video.atMs).toBeCloseTo(51.3 * SECOND);
   });
 
   test("a page that was busy while it began to play keeps that time", () => {
@@ -181,7 +186,7 @@ describe("skipping", () => {
     page.pass(20 * SECOND);
     page.video.paused = false;
     page.unheard(1.6 * SECOND);
-    page.tell();
+    page.pause();
     expect(page.video.atMs).toBe(1.6 * SECOND);
     expect(page.shown()).toMatchObject({
       blocked: false,
@@ -189,7 +194,86 @@ describe("skipping", () => {
     });
   });
 
-  test("all the time between two events of the video counts, once", () => {
+  test.each(
+    [0.1, 0.3, 0.5].flatMap((backS) =>
+      [1.5, 2.5].map((busyS) => [backS, busyS] as const),
+    ),
+  )(
+    "a page that was busy after going back %f s keeps the %f s it played",
+    (backS, busyS) => {
+      const page = watch();
+      page.play();
+      page.pass(3 * SECOND);
+      page.video.atMs -= backS * SECOND;
+      page.unheard(busyS * SECOND);
+      // Both events come late.
+      page.tell(true);
+      page.tell();
+      const at = (3 - backS + busyS) * SECOND;
+      expect(page.video.atMs).toBe(at);
+      expect(page.shown()).toMatchObject({ blocked: false, furthestMs: at });
+    },
+  );
+
+  test("what it played on a busy page before a jump is reported first", () => {
+    const page = watch();
+    page.play();
+    page.pass(3 * SECOND);
+    page.unheard(2 * SECOND);
+    page.moveTo(SECOND);
+    page.pass(TICK_MS);
+    expect(page.places()).toEqual([5 * SECOND, SECOND + TICK_MS]);
+  });
+
+  test("playing further on does not count until the part before is played", () => {
+    const page = watch();
+    page.play();
+    page.pass(3 * SECOND);
+    page.video.atMs = 8 * SECOND;
+    page.unheard(2 * SECOND);
+    page.tell();
+    expect(page.video.atMs).toBe(3 * SECOND - LEAD);
+    expect(page.shown()).toMatchObject({
+      blocked: true,
+      furthestMs: 3 * SECOND,
+    });
+    page.pass(5 * SECOND);
+    expect(page.shown().furthestMs).toBe(8 * SECOND - LEAD);
+    page.pass(SECOND);
+    expect(page.shown().furthestMs).toBe(10 * SECOND);
+  });
+
+  test.each([
+    ["paused", 95, 200],
+    ["paused", 500, 200],
+    ["playing", 50, 10],
+    ["playing", 95, 40],
+    ["playing", 240, 0],
+  ])(
+    "small jumps ahead, over and over, earn nothing: %s, %i ms",
+    (how, byMs, waitMs) => {
+      const page = watch();
+      page.play();
+      page.pass(SECOND);
+      for (let i = 0; i < 100; i++) {
+        if (how === "paused") page.pause();
+        page.moveTo(page.shown().furthestMs + byMs / 2);
+        page.unheard(waitMs);
+        page.moveTo(page.shown().furthestMs + byMs);
+        page.emit({ type: "tick" });
+        page.unheard(waitMs);
+        page.play();
+        page.unheard(10);
+        // No event says that this is a jump.
+        page.video.atMs += byMs;
+        page.tell();
+        expect(page.shown().furthestMs).toBeLessThanOrEqual(page.played());
+      }
+      expect(page.played()).toBeLessThan((how === "paused" ? 2 : 10) * SECOND);
+    },
+  );
+
+  test("a jump that no event tells about is stopped, playing or paused", () => {
     const page = watch();
     page.play();
     page.unheard(200);
@@ -198,10 +282,21 @@ describe("skipping", () => {
     page.pause();
     expect(page.shown().furthestMs).toBe(400);
     page.unheard(50);
-    // Further than it played, and no event says that this is a jump.
     page.video.atMs = 900;
     page.play();
-    expect(page.shown().furthestMs).toBe(450);
+    expect(page.shown().furthestMs).toBe(400);
+    expect(page.video.atMs).toBe(400 - LEAD);
+  });
+
+  test("a place rounded to just past what was played is not a jump", () => {
+    const page = watch({ furthestMs: 5 * SECOND });
+    const video = { type: "video", paused: true, seeking: false } as const;
+    const rest = { ...video, ended: false, rate: 1 };
+    page.video.atMs = 5000.6;
+    page.emit({ ...rest, atMs: 5000.6, played: [] });
+    expect(page.video.atMs).toBe(5000.6);
+    page.emit({ ...rest, atMs: 6000, played: [[5000.6, 6000]] });
+    expect(page.shown().furthestMs).toBe(6000);
   });
 
   test("moving on bit by bit while paused earns nothing", () => {
@@ -226,7 +321,7 @@ describe("skipping", () => {
     page.pass(20 * SECOND);
     page.video.atMs = 12 * SECOND;
     page.play();
-    expect(page.video.atMs).toBe(5 * SECOND);
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
     expect(page.shown()).toMatchObject({
       blocked: true,
       furthestMs: 5 * SECOND,
@@ -354,25 +449,24 @@ describe("skipping", () => {
 });
 
 describe("speed and starting", () => {
-  test("any other speed goes back to 1 and earns nothing extra", () => {
+  test("any other speed goes back to 1", () => {
     const page = watch();
     page.play();
     page.speed(2);
     expect(page.video.rate).toBe(1);
     page.speed(0.5);
     expect(page.video.rate).toBe(1);
-    // A browser that plays on at twice the speed for a moment.
+    // Changed, and no event says so.
     page.pass(2 * SECOND);
     page.video.rate = 2;
     page.tick();
-    page.pause();
-    page.pass(SECOND);
-    expect(page.places().at(-1)).toBeLessThanOrEqual(2 * SECOND + TICK_MS);
+    expect(page.video.rate).toBe(1);
   });
 
   test("opens at the furthest point, and only a person starts it", () => {
     const page = watch({ furthestMs: 20 * SECOND });
-    expect(page.video.atMs).toBe(20 * SECOND);
+    expect(page.video.atMs).toBe(20 * SECOND - LEAD);
+    expect(page.shown().furthestMs).toBe(20 * SECOND);
     page.pass(MINUTE);
     expect(page.calls).toEqual([]);
     expect(page.video.paused).toBe(true);
@@ -380,6 +474,12 @@ describe("speed and starting", () => {
     page.play();
     expect(page.calls).toEqual([{ do: "start", call: 1 }]);
     expect(page.shown().phase).toBe("playing");
+  });
+
+  test("a video that nobody watched yet opens at 0", () => {
+    const state = open({ play: 0, furthestMs: 0, lengthMs: MINUTE }, 0);
+    const { commands } = step(state, { type: "loaded" }, 0);
+    expect(commands).toEqual([{ do: "seek", toMs: 0 }]);
   });
 
   const further = { furthestMs: 35 * SECOND, lengthMs: MINUTE };
@@ -406,7 +506,7 @@ describe("speed and starting", () => {
   ])("goes to where another device got: %s", (_, hear) => {
     const page = watch({ furthestMs: 20 * SECOND });
     hear(page);
-    expect(page.video.atMs).toBe(35 * SECOND);
+    expect(page.video.atMs).toBe(35 * SECOND - LEAD);
     expect(page.shown()).toMatchObject({ ...further, blocked: false });
   });
 
@@ -430,9 +530,46 @@ describe("speed and starting", () => {
     page.tell();
     page.pass(3 * SECOND);
     page.emit({ type: "loaded" });
-    expect(page.video.atMs).toBe(20 * SECOND);
+    expect(page.video.atMs).toBe(20 * SECOND - LEAD);
     page.pass(SECOND);
-    expect(page.places().at(-1)).toBeGreaterThanOrEqual(20 * SECOND);
+    expect(page.places().at(-1)).toBe(20 * SECOND - LEAD);
+  });
+
+  test("a file that loads again goes on from the place played here", () => {
+    const page = watch();
+    page.play();
+    page.pass(5 * SECOND);
+    expect(page.shown().savedMs).toBe(0);
+    page.load();
+    page.pass(TICK_MS);
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
+    expect(page.shown()).toMatchObject({
+      blocked: false,
+      furthestMs: 5 * SECOND,
+    });
+    page.play();
+    page.pass(3 * SECOND);
+    expect(page.shown().furthestMs).toBe(8 * SECOND - LEAD);
+  });
+
+  test("a start answered late keeps what was played here meanwhile", () => {
+    const page = watch();
+    page.play();
+    for (let i = 0; i < 40; i++) page.tick();
+    page.moveTo(2 * SECOND);
+    const answer = { play: 1, furthestMs: 4 * SECOND, lengthMs: MINUTE };
+    page.emit({ type: "started", call: 1, answer });
+    expect(page.video.atMs).toBe(2 * SECOND);
+    expect(page.places()).toEqual([10 * SECOND]);
+  });
+
+  test("late news of an earlier player does not stop this one", () => {
+    const page = watch();
+    page.play();
+    const answer = { furthestMs: 0, lengthMs: MINUTE };
+    page.emit({ type: "started", call: 1, answer: { play: 3, ...answer } });
+    page.emit({ type: "got", answer: { play: 2, ...answer } });
+    expect(page.shown().phase).toBe("playing");
   });
 
   test("a late answer to a start that was given up does nothing", () => {
@@ -504,6 +641,32 @@ describe("reports", () => {
     page.moveTo(7 * SECOND);
     page.pass(TICK_MS);
     expect(page.places().slice(2)).toEqual([3 * SECOND, 7 * SECOND + TICK_MS]);
+  });
+
+  test("a step of less than 250 ms is not a jump", () => {
+    const page = watch();
+    page.play();
+    page.pass(9 * SECOND);
+    page.moveTo(8.8 * SECOND);
+    page.pass(TICK_MS);
+    page.moveTo(8.85 * SECOND);
+    page.moveTo(9 * SECOND);
+    page.pass(TICK_MS);
+    expect(page.places()).toEqual([]);
+  });
+
+  test("playing a part again on a busy page is not a jump", () => {
+    const page = watch({ furthestMs: 30 * SECOND });
+    page.play();
+    page.moveTo(5 * SECOND);
+    page.pass(SECOND);
+    const sent = page.places().length;
+    for (let i = 0; i < 8; i++) {
+      page.unheard(SECOND);
+      page.tell();
+      page.answer();
+    }
+    expect(page.since(sent)).toEqual([]);
   });
 
   test('settles an "ahead" for the place it left before the new place', () => {
@@ -633,6 +796,17 @@ describe("answers", () => {
     expect(page.shown()).toMatchObject({ phase: "playing", blocked: false });
   });
 
+  test("older news takes nothing back, and nothing is past the length", () => {
+    const page = watch({ lengthMs: null });
+    const got = (furthestMs: number, lengthMs: number | null) =>
+      page.emit({ type: "got", answer: { play: 0, furthestMs, lengthMs } });
+    got(65 * SECOND, MINUTE);
+    const kept = { savedMs: MINUTE, lengthMs: MINUTE };
+    expect(page.shown()).toMatchObject(kept);
+    got(20 * SECOND, null);
+    expect(page.shown()).toMatchObject(kept);
+  });
+
   test('"elsewhere" stops, and only the person starts it again', () => {
     const page = watch();
     page.play();
@@ -646,6 +820,11 @@ describe("answers", () => {
     expect(page.video.paused).toBe(true);
     page.pass(MINUTE);
     expect(page.calls).toHaveLength(sent);
+    // How far it gets there doesn't move the picture here.
+    const { atMs } = page.video;
+    const answer = { play: 2, furthestMs: 30 * SECOND, lengthMs: MINUTE };
+    page.emit({ type: "got", answer });
+    expect(page.video.atMs).toBe(atMs);
     page.server = page.saves;
     page.emit({ type: "again" });
     expect(page.calls.at(-1)?.do).toBe("start");
@@ -672,7 +851,7 @@ describe("the end", () => {
     const { server } = page;
     page.server = page.says("repeat");
     page.play();
-    page.pass(10 * SECOND);
+    page.pass(10 * SECOND + LEAD);
     const before = page.places().length;
     expect(page.shown()).toMatchObject({ phase: "ending", replay: null });
     page.pass(9 * SECOND);
@@ -706,6 +885,13 @@ describe("the end", () => {
     // Its real place: the server takes the last second as the end.
     expect(page.places().at(-1)).toBe(MINUTE - 700);
     expect(page.shown().phase).toBe("finished");
+  });
+
+  test("a file that stops well before its length is not at the end", () => {
+    const page = watch({ furthestMs: 50 * SECOND, fileMs: MINUTE - 1500 });
+    page.play();
+    page.pass(12 * SECOND);
+    expect(page.shown().phase).toBe("paused");
   });
 
   test("playing the uncounted part again ends the wait", () => {
@@ -767,6 +953,7 @@ describe("failures", () => {
     page.pass(11 * SECOND);
     page.server = () => null;
     page.pass(10 * SECOND);
+    page.moveTo(SECOND);
     const { savedMs } = page.shown();
     page.emit({
       type: "failed",
@@ -778,9 +965,33 @@ describe("failures", () => {
     const calls = page.calls.length;
     page.pass(MINUTE);
     expect(page.calls).toHaveLength(calls);
+    const sent = page.places().length;
     page.emit({ type: "again" });
     expect(page.calls).toHaveLength(calls + 1);
-    expect(page.video.atMs).toBe(savedMs);
+    expect(page.shown().furthestMs).toBe(savedMs);
+    page.pass(SECOND);
+    expect(page.video.atMs).toBe(savedMs - LEAD);
+    // Nor is a place it left before sent.
+    expect(page.since(sent)).toEqual([savedMs - LEAD]);
+    // What it played before doesn't count again.
+    page.play();
+    page.pass(SECOND);
+    expect(page.shown().furthestMs).toBe(savedMs - LEAD + SECOND);
+  });
+
+  test("playing before the file is there again counts from the start", () => {
+    const page = watch();
+    page.play();
+    page.pass(11 * SECOND);
+    page.server = page.says("elsewhere");
+    page.pass(10 * SECOND);
+    page.server = page.saves;
+    const { savedMs } = page.shown();
+    page.emit({ type: "again" });
+    page.play();
+    expect(page.shown()).toMatchObject({ phase: "playing", blocked: false });
+    page.pass(TICK_MS);
+    expect(page.video.atMs).toBe(savedMs - LEAD);
     expect(page.shown().furthestMs).toBe(savedMs);
   });
 
@@ -793,6 +1004,10 @@ describe("failures", () => {
     expect(page.shown().phase).toBe("playing");
     page.pass(2 * SECOND);
     expect(page.shown()).toMatchObject({ phase: "lost", savedMs: 0 });
+    // Too late to matter.
+    const { call } = page.calls.at(-1) as Call;
+    page.emit({ type: "failed", call, refused: true });
+    expect(page.shown().phase).toBe("lost");
   });
 
   test("a phone that slept did not wait for an answer", () => {
@@ -840,7 +1055,7 @@ describe("failures", () => {
     const page = watch({ furthestMs: 50 * SECOND });
     page.server = () => null;
     page.play();
-    page.pass(10 * SECOND);
+    page.pass(10 * SECOND + LEAD);
     // The task closed on the server before the answer got here.
     page.emit({ type: "failed", call: null, refused: true });
     expect(page.shown().phase).toBe("ending");
@@ -875,6 +1090,32 @@ describe("leaving the page", () => {
     expect(page.places()).toHaveLength(1);
     page.emit({ type: "hidden" });
     expect(page.places()[1]).toBe(13 * SECOND);
+  });
+
+  test("a late answer to a report it did not wait for is not the next one's", () => {
+    const page = watch();
+    page.play();
+    page.pass(9 * SECOND);
+    page.server = () => null;
+    page.pass(4 * SECOND);
+    page.emit({ type: "hidden" });
+    const [first] = page.reports();
+    const answer = page.says("repeat")(first as never) as Answer;
+    page.emit({ type: "reported", call: first?.call as number, answer });
+    page.play();
+    // Still waiting for the answer to the second one.
+    expect(page.places()).toHaveLength(2);
+  });
+
+  test("a start that is on its way still counts", () => {
+    const page = watch();
+    page.play();
+    page.emit({ type: "hidden" });
+    page.answer();
+    page.play();
+    page.pass(11 * SECOND);
+    expect(page.places().length).toBeGreaterThan(0);
+    expect(page.shown().phase).toBe("playing");
   });
 
   test("sends the place a jump left again, before anything else", () => {

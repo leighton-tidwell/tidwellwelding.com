@@ -22,6 +22,9 @@ export function fakePage(
   let now = 1000.5;
   let state = open(got, now);
   const video = { atMs: 0, paused: true, rate: 1 };
+  /** Like `video.played`: the parts it played since the file loaded. */
+  let parts: [number, number][] = [];
+  let loading = false;
   /** The furthest place the video got to by playing on from there. */
   let playedMs = got.furthestMs;
   /** Every start and report, in the order they were sent. */
@@ -32,6 +35,7 @@ export function fakePage(
     state = next.state;
     for (const command of next.commands) {
       if (command.do === "seek") moveTo(command.toMs + landsOffMs);
+      else if (command.do === "load") load();
       else if (command.do === "pause") pause();
       else if (command.do === "normalSpeed") speed(1);
       else calls.push(command);
@@ -41,9 +45,17 @@ export function fakePage(
     emit({
       type: "video",
       ...video,
+      played: parts,
       seeking,
       ended: video.atMs >= fileMs,
     });
+  /** The file starts to load, and is ready at the next tick. */
+  function load() {
+    Object.assign(video, { atMs: 0, paused: true });
+    parts = [];
+    loading = true;
+    tell();
+  }
   /** From any source: a button, a key or the phone's own controls. */
   function moveTo(toMs: number) {
     video.atMs = Math.min(Math.max(toMs, 0), fileMs);
@@ -72,6 +84,14 @@ export function fakePage(
     const from = video.atMs;
     video.atMs = Math.min(from + ms * video.rate, fileMs);
     if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
+    // Parts that touch are one.
+    const joins = parts.filter(([a, b]) => a <= video.atMs && b >= from);
+    const part: [number, number] = [
+      Math.min(from, ...joins.map(([a]) => a)),
+      Math.max(video.atMs, ...joins.map(([, b]) => b)),
+    ];
+    parts = [...parts.filter((other) => !joins.includes(other)), part];
+    parts.sort(([a], [b]) => a - b);
   }
   function tick(ms = TICK_MS) {
     unheard(ms);
@@ -80,6 +100,9 @@ export function fakePage(
       tell();
     }
     emit({ type: "tick" });
+    if (!loading) return;
+    loading = false;
+    emit({ type: "loaded" });
   }
 
   emit({ type: "loaded" });
@@ -88,6 +111,7 @@ export function fakePage(
     calls,
     emit,
     tell,
+    load,
     play,
     pause,
     speed,
