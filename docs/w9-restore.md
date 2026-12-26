@@ -6,7 +6,7 @@ Nothing in the live site makes sealed files or main keys yet. Until it does, the
 
 ## What you need
 
-- Your own computer with this repo and Node 26 or newer; `node --version` shows yours. With an older one the check says so and stops before it asks for the key. Nothing else to install, and the check needs no account or internet connection.
+- Your own computer with this repo and Node 26 or newer; `node --version` shows yours. With an older one the check stops before it asks for the key. Nothing else to install, and the check needs no account or internet connection.
 - The sealed made-up form and its wrapped key: two separate files, made with the main key you want to test. A form sealed with another main key proves nothing about this one.
 - The details it was sealed with: person, record, version, form revision and kind of copy (`full` or `hidden`). One wrong character and it doesn't open.
 - The made-up form as it was before sealing, if you have it. If not, leave out `--original` and its file name.
@@ -26,7 +26,7 @@ It asks for the main key by its number, for example `Main key number 1:`. **Wait
 
 Check that the number is the key you want to test. Then type or paste **that** key and press Enter. Nothing appears while you type; that is on purpose. Spaces don't matter, and you can use more than one line: press Enter after each. `Not 64 characters yet.` means it waits for the rest.
 
-After the answer it says `Press Ctrl+C to leave.` Until you do, everything you type stays hidden. **Press Ctrl+C only when you are done typing or pasting.** To stop earlier, press Ctrl+C too. Ctrl+Z does nothing while it waits.
+After the answer it says `Press Ctrl+C to leave.` Until you do, everything you type stays hidden. **Press Ctrl+C only when you are done typing or pasting.** To stop earlier, press Ctrl+C too. Ctrl+Z and Ctrl+D do nothing while it waits. To try again, leave first, then run the command again.
 
 **Never put the main key in the command itself**, in a file or in a chat. A command stays in the terminal's history. If it happened, tell the developer, but don't send the key: it has to be replaced. Keep your offline copy of the old key until the developer confirms that every form was moved to the new one. If you pasted the key, copy something else afterwards.
 

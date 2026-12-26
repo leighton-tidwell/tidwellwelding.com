@@ -8,9 +8,8 @@
 import { open, readFile, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { parseArgs } from "node:util";
 
-// Checked before seal.mts is loaded: an old Node can't read that file.
+// Checked before the two imports below, which an old Node can't load.
 const OLDEST_NODE = 26;
 if (Number.parseInt(process.versions.node, 10) < OLDEST_NODE) {
   console.error(
@@ -18,6 +17,7 @@ if (Number.parseInt(process.versions.node, 10) < OLDEST_NODE) {
   );
   process.exit(2);
 }
+const { parseArgs } = await import("node:util");
 const { importMainKey, mainKeyNumber, unseal } = await import("./seal.mts");
 
 const KEY_LENGTH = 64;
@@ -152,6 +152,10 @@ function askHidden(input, output, question) {
     historySize: 0,
   });
   lines.on("SIGTSTP", () => {}); // Ctrl+Z does nothing here.
+  // Nor does Ctrl+D: readline gets the same `key` next, now without a name.
+  input.prependListener("keypress", (_text, key) => {
+    if (key.ctrl && key.name === "d") key.name = "";
+  });
   // Paused from outside and back (`fg`): the shell has reset the terminal. Off
   // first, because Node skips a mode that it thinks is already on.
   const hideAgain = () => {

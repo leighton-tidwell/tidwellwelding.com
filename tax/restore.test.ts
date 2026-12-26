@@ -67,6 +67,7 @@ async function run(
   });
   const output = new PassThrough();
   let shown = "";
+  let hiddenAtEnd = Promise.resolve(true);
   output.on("data", (chunk) => {
     shown += chunk;
     if (String(chunk).startsWith("Main key number")) {
@@ -76,14 +77,17 @@ async function run(
     }
     if (String(chunk).startsWith("Press Ctrl+C to leave.")) {
       atEnd(input);
-      setImmediate(() => {
-        // Whatever was typed after the answer was still hidden.
-        expect(raw.at(-1)).toBe(true);
-        input.write("\x03");
+      hiddenAtEnd = new Promise((resolve) => {
+        setImmediate(() => {
+          resolve(raw.at(-1) === true);
+          input.write("\x03");
+        });
       });
     }
   });
   const code = await restore(argv, input, output);
+  // Whatever was typed after the answer was still hidden.
+  expect(await hiddenAtEnd).toBe(true);
   for (const secret of [hex, typed.trim(), "987", "Test Person"]) {
     if (secret) expect(shown).not.toContain(secret);
   }
@@ -144,6 +148,17 @@ test("Ctrl+Z at the question does nothing", async () => {
   }
 });
 
+test("Ctrl+D does nothing, between lines and after the answer", async () => {
+  const [first, second] = [hex.slice(0, 32), hex.slice(32)];
+  const between = await run(args, `\x04${first}\n\x04${second}\n`);
+  expect(between.code).toBe(0);
+  const after = await run(args, `${hex}\n`, (input) =>
+    input.write(`\x04${first}\n`),
+  );
+  expect(after.code).toBe(0);
+  expect(after.raw).toEqual([true, false]);
+});
+
 test("typing is hidden again after the tool was paused from outside", async () => {
   const { code, raw } = await run(args, `${hex}\n`, () =>
     process.emit("SIGCONT"),
@@ -156,7 +171,16 @@ test("typing is hidden again after the tool was paused from outside", async () =
 
 test("a Node version that is too old is refused before anything else", () => {
   for (const version of ["24.1.0", "9.11.2"]) {
-    const pretend = `Object.defineProperty(process, "versions", { value: { ...process.versions, node: "${version}" } })`;
+    // The oldest ones have no parseArgs in node:util either.
+    const pretend = `
+      import { registerHooks } from "node:module";
+      Object.defineProperty(process, "versions", { value: { ...process.versions, node: "${version}" } });
+      registerHooks({
+        resolve: (name, context, next) =>
+          name === "node:util"
+            ? { url: "data:text/javascript,", shortCircuit: true }
+            : next(name, context),
+      });`;
     const old = spawnSync(
       process.execPath,
       [
