@@ -121,8 +121,7 @@ try {
   }
   await page.goto(`${base}${route}`, { waitUntil: "networkidle" });
   for (const step of clicks) {
-    // On a phone the sidebar has a hidden copy of what is in the account menu.
-    await target(page, step).filter({ visible: true }).first().click();
+    await target(page, step).first().click();
     // Convex data arrives over a websocket, which networkidle can't see; the
     // admin screens say "Loading…" until it lands.
     await page.getByText("Loading…").first().waitFor({ state: "hidden" });
