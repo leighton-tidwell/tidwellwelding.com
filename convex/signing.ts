@@ -5,14 +5,15 @@ import { mutation } from "./lib/server";
 import { requireOpened } from "./lib/signing";
 
 /**
- * The caller gives their own password again, which signing will ask for. It is
- * remembered for this session only, and lets nobody sign by itself.
- * `passwordCheckedAt` (lib/signing.ts) says how long it counts. With an
- * assignment, the row also holds that and its newest release to this session.
+ * The caller gives their own password again, which signing will ask for. With an
+ * assignment, it is remembered for that document, as last opened in this session.
+ * `passwordCheckedAt` (lib/signing.ts) says how long it counts. Without one, it
+ * counts for no document. It lets nobody sign by itself.
  *
  * It has to keep working for a locked person, who may have to sign to get out.
- * As in auth.login, a failure is returned: throwing would undo the count. Only
- * what is wrong with the assignment throws, before anything is counted.
+ * As in auth.login, a failure is returned: throwing would undo the count.
+ * A session that isn't live, or an assignment that is refused, throws instead,
+ * before anything is counted.
  */
 export const confirmPassword = mutation({
   args: {

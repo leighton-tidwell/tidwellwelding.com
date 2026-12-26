@@ -25,33 +25,46 @@ export async function signingIsOn(ctx: Ctx): Promise<boolean> {
 const CHECK_LASTS_MS = 10 * 60 * 1000;
 
 /**
- * When this session last gave the right password (convex/signing.ts), or null
- * if that no longer counts: it was over 10 minutes ago, or not after the current
- * password was set. Exactly 10 minutes still counts. A check dated later than now
- * is skipped. The caller finds both rows and checks that the session is live.
+ * When the right password was given for this release of a document
+ * (convex/signing.ts), or null if that doesn't count. Only the session's newest
+ * check for any document can count, so an older one never does, even if it would
+ * match. It has to be for this very release, later than when the current password
+ * was set, and at most 10 minutes old: exactly 10 still counts. A check for no
+ * document, or dated later than now, is skipped. The caller finds the signer and
+ * their newest release, and checks that the session is live.
  */
 export async function passwordCheckedAt(
   ctx: Ctx,
   signer: Pick<Doc<"adminUsers">, "_id" | "passwordSetAt">,
-  session: Pick<Doc<"adminSessions">, "_id">,
+  release: Doc<"signOpens">,
 ): Promise<number | null> {
   const { passwordSetAt } = signer;
   const now = Date.now();
+  // Of two in the same millisecond, the one added last comes first.
   const check = await ctx.db
     .query("signChecks")
     .withIndex("by_session", (q) =>
-      q.eq("sessionId", session._id).lte("checkedAt", now),
+      q
+        .eq("sessionId", release.sessionId)
+        .gte("checkedAt", now - CHECK_LASTS_MS)
+        .lte("checkedAt", now),
     )
     .order("desc")
+    .filter((q) => q.neq(q.field("assignmentId"), undefined))
     .first();
-  if (check?.userId !== signer._id || passwordSetAt === undefined) return null;
+  if (!check || passwordSetAt === undefined) return null;
   const { checkedAt } = check;
-  const counts = checkedAt > passwordSetAt && now - checkedAt <= CHECK_LASTS_MS;
+  const counts =
+    check.userId === signer._id &&
+    check.assignmentId === release.assignmentId &&
+    check.releaseId === release._id &&
+    checkedAt >= release.releasedAt &&
+    checkedAt > passwordSetAt;
   return counts ? checkedAt : null;
 }
 
 /** Refuses a document that isn't for this person's work type, as saved on the
- * account. */
+ * account. With none saved, only a document for both passes. */
 async function requireFits(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -249,7 +262,7 @@ export async function requireReadyToSign(
     throw new ConvexError("That isn't the document you have to sign.");
   }
   const release = await newestRelease(ctx, session, assignment);
-  const checkedAt = await passwordCheckedAt(ctx, person, session);
+  const checkedAt = await passwordCheckedAt(ctx, person, release);
   if (checkedAt === null) throw new ConvexError("Give your password again.");
   const consent = await ctx.db.get(server.currentConsentId);
   if (!consent) throw new Error("The current consent has no row");
