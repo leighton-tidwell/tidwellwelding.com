@@ -77,8 +77,7 @@ const open = () => press(account());
 describe("what is in it", () => {
   test("who is signed in, by name and role and not by email", async () => {
     show();
-    expect(account()).toHaveAccessibleName("Account Mabel Testerman Owner");
-    expect(account()).toHaveTextContent("MT");
+    expect(account()).toHaveAccessibleName("Account MT Mabel Testerman Owner");
     await open();
     expect(card()).toHaveAccessibleName("Mabel Testerman Owner");
     expect(screen.queryByText(MABEL.email)).toBeNull();

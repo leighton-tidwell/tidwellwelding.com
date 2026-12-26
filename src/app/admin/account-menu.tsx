@@ -38,6 +38,7 @@ export function AccountMenu({
   onToggle: () => void;
 }) {
   const { name, role } = card.person;
+  const face = initials(name ?? "");
   return (
     <div className="adm-account-area">
       <button
@@ -48,13 +49,11 @@ export function AccountMenu({
         aria-controls={open ? "adm-account" : undefined}
         onClick={onToggle}
       >
-        {/* Words and not an aria-label, which would hide the name beside it. */}
+        {/* Words and not an aria-label, so that all that shows is in its name. */}
         <span className="admin-sr-only">Account</span>{" "}
-        <span className="adm-face" aria-hidden="true">
-          {initials(name ?? "") || (
-            <Icon name="user" size={18} strokeWidth={1.75} />
-          )}
-        </span>
+        <span className="adm-face">
+          {face || <Icon name="user" size={18} strokeWidth={1.75} />}
+        </span>{" "}
         <span className="adm-account__text">
           <span className="adm-account__name">{name ?? "No name yet"}</span>{" "}
           <span className="adm-account__role">{role}</span>
