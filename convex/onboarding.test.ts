@@ -14,6 +14,7 @@ import {
   addVersion,
   makeTask,
   markReplaced,
+  saveResourceTask,
   type TaskFiles,
 } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
@@ -137,13 +138,39 @@ function langOf(file: string) {
   return file.endsWith(".tsx") ? "tsx" : "ts";
 }
 
+type Node = Record<string, unknown> & { start: number; end: number };
+
+/** Shows `visit` each part of the code, from the outside in. */
+function eachNode(source: string, file: string, visit: (node: Node) => void) {
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    visit(value as Node);
+    Object.values(value).forEach(walk);
+  };
+  walk(parseAst(source, { lang: langOf(file) }));
+}
+
+/** Each `.insert(` in the code that doesn't name its table right there, as a
+ * plain string. */
+function unnamedInserts(source: string, file = "code.ts"): string[] {
+  const found: Node[] = [];
+  eachNode(source, file, (node) => {
+    if (node.type !== "CallExpression") return;
+    const { name, value } = ((node.callee as Node).property ?? {}) as Node;
+    const [table] = node.arguments as Node[];
+    if ((name ?? value) === "insert" && typeof table?.value !== "string") {
+      found.push(node);
+    }
+  });
+  return found.map(({ start, end }) => source.slice(start, end));
+}
+
 /** Each place in the code that puts `audience` or `replacedBy` in an object, or
  * sets it on one, by that name: the usual ways to write one. Not found, so for
  * the reviewer to see: a name worked out while running, another task's row
  * spread into a patch, an argument saved as it came, and an assignment through a
  * cast or a pattern. */
 function written(source: string, file = "code.ts"): string[] {
-  type Node = Record<string, unknown> & { start: number; end: number };
   const isEither = (key: unknown) => {
     const { name, value, quasis } = key as Node;
     const [text] = (quasis as { value: { cooked: string } }[]) ?? [];
@@ -152,9 +179,7 @@ function written(source: string, file = "code.ts"): string[] {
     );
   };
   const found: Node[] = [];
-  const walk = (value: unknown) => {
-    if (!value || typeof value !== "object") return;
-    const node = value as Node;
+  eachNode(source, file, (node) => {
     if (node.type === "ObjectExpression") {
       const properties = node.properties as Node[];
       found.push(...properties.filter((p) => p.key && isEither(p.key)));
@@ -163,9 +188,7 @@ function written(source: string, file = "code.ts"): string[] {
       const { property } = node.left as Node;
       if (property && isEither(property)) found.push(node);
     }
-    Object.values(node).forEach(walk);
-  };
-  walk(parseAst(source, { lang: langOf(file) }));
+  });
   return found.map(({ start, end }) => source.slice(start, end));
 }
 
@@ -467,23 +490,46 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Only the slice that publishes a document or gives out a video adds its
-  // mutation.
-  test("no other code links two documents or makes a task or version yet", () => {
+  // Only the slice that publishes a document adds its mutation.
+  test("only saving a resource makes a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
+    const resources = "./resources.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
-      [/\bmakeTask\(/g, [catalog]],
-      [/\baddVersion\(/g, [catalog]],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
-      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
+      [/\bmakeTask\b(?!`)/g, [catalog]],
+      [/\baddVersion\b(?!`)/g, [catalog]],
+      // Its import in resources.ts, then `create` and `update`.
+      [
+        /\bsaveResourceTask\b(?!`)/g,
+        [catalog, resources, resources, resources],
+      ],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog]],
+      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog, catalog]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // One entry for each time: where it is made, or where a row is saved (a
-      // version by both makeTask and addVersion).
+      // One entry for each time: where it is made or used, or where a row is
+      // saved (a task by makeTask and saveResourceTask, a version by addVersion
+      // too).
       expect(found, String(name)).toEqual(files);
+    }
+
+    // A table named any other way would not be found above.
+    const unnamed = Object.entries(sources).flatMap(([file, source]) =>
+      unnamedInserts(source, file).map((code) => `${file} ${code}`),
+    );
+    expect(unnamed).toEqual([]);
+    for (const [code, isFound] of [
+      ['ctx.db.insert("onboardingTasks", row)', false],
+      ["ctx.db.insert(table, row)", true],
+      ["ctx.db.insert(`onboardingTasks`, row)", true],
+      ['ctx.db.insert("onboardingTasks" as Table, row)', true],
+      ['ctx.db["insert"](table, row)', true],
+      ["ctx.db?.insert(table, row)", true],
+      ["insert(table, row)", false],
+    ] as const) {
+      expect(unnamedInserts(code), code).toEqual(isFound ? [code] : []);
     }
 
     // Nor does any write who a document is for or what took its place without
@@ -1223,7 +1269,7 @@ test("no public function takes or returns a file's key, size or hash", () => {
     expect(fn.exportArgs()).not.toMatch(/"audience"/);
   }
   // The helpers that do take them can't be called from outside.
-  for (const helper of [makeTask, addVersion, markReplaced]) {
+  for (const helper of [makeTask, addVersion, markReplaced, saveResourceTask]) {
     expect(helper).not.toHaveProperty("isPublic");
   }
 });

@@ -13,14 +13,19 @@ import {
   ownTasks,
   ownTaskValidator,
 } from "./lib/onboardingAssign";
-import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import {
+  requireNotFromResource,
+  requireTask,
+  requireTitle,
+} from "./lib/onboardingCatalog";
 import { openShiftOf } from "./timeClock";
 
 /**
  * Required onboarding: the list of tasks and what a manager may do to it, giving
  * tasks to a person, and the caller's own tasks. Nothing here takes or returns
  * where a file is kept, its size or its fingerprint. Tasks and versions are made
- * in lib/onboardingCatalog.ts, and no public function makes one yet.
+ * in lib/onboardingCatalog.ts: a video's when it is saved in Resources, and no
+ * public function makes one for a document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -89,7 +94,7 @@ export const tasks = query({
 
 /** Only the name on the managers' list: versions and assignments stay as they
  * are. A document is signed under its title, so that one changes only with a
- * new version. */
+ * new version. A video in Resources is renamed there. */
 export const renameTask = mutation({
   args: {
     token: v.string(),
@@ -105,6 +110,7 @@ export const renameTask = mutation({
         "A document's title changes only when a new version is published.",
       );
     }
+    requireNotFromResource(task);
     const after = requireTitle(title);
     if (after === task.title) return null;
     await ctx.db.patch(taskId, { title: after, updatedAt: Date.now() });
