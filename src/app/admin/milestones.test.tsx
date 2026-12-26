@@ -15,7 +15,7 @@ import { acceptedMeanwhile } from "../../../convex/lib/documentStatus";
 import type { Milestone, Schedule } from "../../../convex/proposalMath";
 import { Questions } from "./ask";
 import { QuoteEditor } from "./shop-quotes";
-import { hasUnsaved } from "./unsaved-changes";
+import { hasUnsaved, signOutSafely, startSession } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   quote: {} as Record<string, unknown>,
@@ -140,7 +140,10 @@ beforeEach(() => {
   h.answer = async () => {};
   opened.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  startSession();
+});
 
 test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
@@ -821,6 +824,78 @@ test("terms typed while somebody else bills it go, and do not come back", () => 
   rerender(editor());
   expect(late()).toHaveValue(saved);
 });
+
+/** Holds one save, with Sign out pressed while it runs, and then ends it as the
+ * page is drawn again with what is stored by now. */
+const signOutMeanwhile = async (
+  before: object,
+  save: () => void,
+  typing: () => void,
+  after: object,
+) => {
+  let end = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      end = () => resolve(undefined);
+    });
+  const page = (over: object) => {
+    h.quote = proposal(HALVES, over);
+    return (
+      <>
+        {editor()}
+        <Questions />
+      </>
+    );
+  };
+  const { rerender } = render(page(before));
+  save();
+  typing();
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => {
+    end();
+    rerender(page(after));
+  });
+  return leave;
+};
+const pick = (value: string) => type(screen.getByLabelText("Status"), value);
+
+test.each<[string, object, () => void, () => void, object]>([
+  [
+    "a price that their own invoice locks",
+    accepted(),
+    () => press("Invoice this: Deposit"),
+    () => type(screen.getByLabelText("Rate"), "2000"),
+    accepted({ a: { status: "draft" } }),
+  ],
+  [
+    "a status that their own invoice takes off the list",
+    accepted(),
+    () => press("Invoice this: Deposit"),
+    () => pick("declined"),
+    accepted({ a: { status: "draft" } }),
+  ],
+  [
+    "a status on a proposal that is archived meanwhile",
+    { status: "sent" },
+    () => {
+      type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
+      press("Save changes");
+    },
+    () => pick("declined"),
+    { status: "sent", notes: "Call first", archivedAt: DAY },
+  ],
+])(
+  "Sign out does not finish over %s",
+  async (_, before, save, typing, after) => {
+    const leave = await signOutMeanwhile(before, save, typing, after);
+    expect(hasUnsaved()).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "Some of your changes were not saved. Sign out anyway?",
+    );
+  },
+);
 
 test("Accepted is only for the proposal's total on the page", async () => {
   open(HALVES, { status: "sent" });

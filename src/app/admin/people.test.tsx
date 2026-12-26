@@ -9,19 +9,25 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
-import { hasUnsaved, leaveSafely } from "./unsaved-changes";
+import {
+  hasUnsaved,
+  leaveSafely,
+  signOutSafely,
+  startSession,
+} from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
   /** How long the server takes over a change. */
-  answer: async () => {},
+  answer: async (): Promise<void> => {},
 }));
 /** The screen, with whose page is open kept the way the console keeps it. */
 function People({ token, me }: { token: string; me: Me }) {
@@ -87,7 +93,10 @@ beforeEach(() => {
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
   ];
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  startSession();
+});
 
 test("you can fill in the name missing on your own account", async () => {
   const user = userEvent.setup();
@@ -260,6 +269,76 @@ test("two quick presses on Send invite send one", async () => {
     send.click();
   });
   expect(h.sent).toHaveLength(1);
+});
+
+test.each([
+  [
+    "whose answer is lost makes no claim about it",
+    new Error("Connection lost while action was in flight"),
+    "We can't tell if everything was saved.",
+  ],
+  [
+    "that is refused was not saved",
+    new ConvexError("They already have an account."),
+    "Your changes were not saved.",
+  ],
+])("with Sign out waiting, an invite %s", async (_, err, says) => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Questions />
+      <People token="t" me={ME} />
+    </>,
+  );
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  let fail = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(err);
+    });
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Your changes are still being sent/,
+  );
+  await act(async () => fail());
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    `${says} Sign out anyway?`,
+  );
+  expect(leave).not.toHaveBeenCalled();
+  // One yes is enough, though the form still holds what was typed.
+  await user.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("Sign out waits for Deactivate too, pressed while a name is saved", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Questions />
+      <People token="t" me={ME} />
+    </>,
+  );
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const ends: ((err?: Error) => void)[] = [];
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      ends.push((err) => (err ? reject(err) : resolve()));
+    });
+  await user.type(screen.getByLabelText(/^Full name/), "Eli Park");
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  await user.click(screen.getByRole("button", { name: "Deactivate" }));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => ends[0]?.());
+  expect(leave).not.toHaveBeenCalled();
+  await act(async () => ends[1]?.(new ConvexError("They run a job.")));
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
 });
 
 test("giving someone your own role says so where it can still be read", async () => {

@@ -77,6 +77,7 @@ import { JobHours } from "./time-clock";
 import {
   leaveSafely,
   sameForm,
+  trackSave,
   useHasUnsaved,
   useUnsavedChanges,
 } from "./unsaved-changes";
@@ -311,19 +312,16 @@ function NewJob({
       let customer = customerId as Id<"customers">;
       let pointOfContact: Id<"contacts"> | undefined;
       if (customerId === NEW) {
-        customer = await createCustomer({
-          token,
-          customer: customerArgs({ ...draft, kind }),
-        });
+        customer = await trackSave(() =>
+          createCustomer({ token, customer: customerArgs({ ...draft, kind }) }),
+        );
         // Now on file. If the job itself fails, trying again reuses them.
         pickCustomer(customer);
         setDraft(EMPTY_CUSTOMER);
       } else if (contact === NEW) {
-        pointOfContact = await addContact({
-          token,
-          customerId: customer,
-          ...person,
-        });
+        pointOfContact = await trackSave(() =>
+          addContact({ token, customerId: customer, ...person }),
+        );
         setContactId(pointOfContact);
       } else if (kind === "company") {
         pointOfContact = contact as Id<"contacts">;
