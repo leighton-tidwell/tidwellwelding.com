@@ -52,6 +52,10 @@ async function setActive(
   const access = await requireAccess(ctx, token, "onboarding.manage");
   const task = await requireTask(ctx, taskId);
   if (task.active === active) return null;
+  if (active && task.replacedBy) {
+    const { title } = await requireTask(ctx, task.replacedBy);
+    throw new ConvexError(`${task.title} was replaced by ${title}.`);
+  }
   await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
   await writeAudit(ctx, {
     actorId: access.user._id,
@@ -71,7 +75,8 @@ export const retireTask = mutation({
 });
 
 /** Brings a retired task back. Without this, the next edition of a retired
- * document would need a new task, and an earlier refusal would be lost. */
+ * document would need a new task, and an earlier refusal would be lost. One
+ * that was replaced stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

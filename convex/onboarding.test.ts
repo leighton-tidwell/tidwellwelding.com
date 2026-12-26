@@ -2,14 +2,26 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
-import type { TaskKind } from "./lib/onboarding";
-import { addVersion, makeTask, type TaskFiles } from "./lib/onboardingCatalog";
+import {
+  type Audience,
+  documentFits,
+  type TaskKind,
+  type WorkType,
+} from "./lib/onboarding";
+import {
+  addVersion,
+  makeTask,
+  markReplaced,
+  type TaskFiles,
+} from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
 import * as onboarding from "./onboarding";
 import { person, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
+const DOCUMENTS = ["acknowledge", "sign"] as const;
+const AUDIENCES: Audience[] = ["employee", "contractor", "both"];
 
 const pin = (key: string, digit = "a") => ({
   key,
@@ -37,10 +49,22 @@ beforeEach(async () => {
   hr = await person(t, "hr");
 });
 
-const make = (kind: TaskKind, title = "Welcome", files = filesFor(kind)) =>
+const makeFor = (
+  audience: Audience | undefined,
+  kind: TaskKind,
+  title = "Welcome",
+  files = filesFor(kind),
+) =>
   t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, hr.token), { kind, title, files }),
+    makeTask(ctx, await requireSession(ctx, hr.token), {
+      kind,
+      title,
+      audience,
+      files,
+    }),
   );
+const make = (kind: TaskKind, title?: string, files?: TaskFiles) =>
+  makeFor(kind === "video" ? undefined : "both", kind, title, files);
 const publish = (
   taskId: Id<"onboardingTasks">,
   title: string,
@@ -58,6 +82,23 @@ const retire = (taskId: Id<"onboardingTasks">) =>
   t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
 const unretire = (taskId: Id<"onboardingTasks">) =>
   t.mutation(api.onboarding.unretireTask, { token: hr.token, taskId });
+
+const replace = (
+  oldId: Id<"onboardingTasks">,
+  newId: Id<"onboardingTasks">,
+  token = hr.token,
+) =>
+  t.run(async (ctx) =>
+    markReplaced(ctx, await requireSession(ctx, token), oldId, newId),
+  );
+/** A retired document and the one that took its place. */
+async function replaced(from = "Old", to = "New") {
+  const oldId = await makeFor("contractor", "sign", from);
+  await retire(oldId);
+  const newId = await makeFor("employee", "sign", to);
+  await replace(oldId, newId);
+  return { oldId, newId };
+}
 
 const deny = (permission: Permission) =>
   t.run((ctx) =>
@@ -144,6 +185,7 @@ describe("making a task", () => {
 
   test("a video needs no captions, cover or length, and may name its resource", async () => {
     await make("video", "Bare", { bucket: "resources", file: pin("copy") });
+    expect(JSON.stringify(await stored())).not.toContain("audience");
     const resourceId = await resource();
     await make("video", "From a resource", { ...video(), resourceId });
     const { versions } = await stored();
@@ -152,15 +194,249 @@ describe("making a task", () => {
   });
 });
 
-const resource = () =>
+describe("who a document is for", () => {
+  test.each(
+    DOCUMENTS.flatMap((kind) => AUDIENCES.map((who) => [kind, who] as const)),
+  )(
+    "a document to %s for %s says so on the task and in the audit row, and always will",
+    async (kind, audience) => {
+      const taskId = await makeFor(audience, kind);
+      const made = await stored();
+      expect(made.tasks).toMatchObject([{ audience }]);
+      expect(made.audit).toMatchObject([
+        { action: "onboarding.task.created", after: { audience } },
+      ]);
+
+      await publish(taskId, "Second", document("two"));
+      await expect(rename(taskId, "Third")).rejects.toThrow("new version");
+      await retire(taskId);
+      await unretire(taskId);
+      expect((await stored()).tasks).toMatchObject([
+        { title: "Second", active: true, audience },
+      ]);
+    },
+  );
+
+  test.each(DOCUMENTS)(
+    "a document to %s that doesn't say is refused and writes nothing",
+    async (kind) => {
+      const before = await stored();
+      await expect(makeFor(undefined, kind)).rejects.toThrow(
+        "Choose who the document is for.",
+      );
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  test.each(AUDIENCES)(
+    "a video for %s is refused and writes nothing",
+    async (audience) => {
+      const before = await stored();
+      await expect(makeFor(audience, "video")).rejects.toThrow(
+        "A video is for everybody",
+      );
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  const wrong = { fits: false, cause: "wrongWorkType" };
+  const notSet = { fits: false, cause: "workTypeNotSet" };
+  const notMarked = { fits: false, cause: "notMarked" };
+  const yes = { fits: true };
+  test.each<[Audience | "nobody said" | "a video", object, object, object]>([
+    // For an employee, a contractor and somebody whose work type isn't set.
+    ["employee", yes, wrong, notSet],
+    ["contractor", wrong, yes, notSet],
+    ["both", yes, yes, yes],
+    ["nobody said", notMarked, notMarked, notMarked],
+    ["a video", yes, yes, yes],
+  ])("who it fits: %s", async (who, employee, contractor, unknown) => {
+    // One of the other sort, so that the check has to find the right task.
+    await makeFor(who === "employee" ? "contractor" : "employee", "sign");
+    const taskId =
+      who === "a video"
+        ? await make("video")
+        : await makeFor(who === "nobody said" ? "both" : who, "sign");
+    if (who === "nobody said") {
+      await t.run((ctx) => ctx.db.patch(taskId, { audience: undefined }));
+    }
+    const first = (await stored()).versions[1]?._id as Id<"onboardingVersions">;
+    const second = await publish(
+      taskId,
+      "Second",
+      filesFor(who === "a video" ? "video" : "sign", "two"),
+    );
+    const fits = (versionId: Id<"onboardingVersions">, workType?: WorkType) =>
+      t.run((ctx) => documentFits(ctx, versionId, workType));
+    for (const versionId of [first, second]) {
+      expect(await fits(versionId, "employee")).toEqual(employee);
+      expect(await fits(versionId, "contractor")).toEqual(contractor);
+      expect(await fits(versionId)).toEqual(unknown);
+    }
+  });
+});
+
+describe("a document that took another's place", () => {
+  test.each(DOCUMENTS)(
+    "a retired document to %s is linked to it, and nothing else changes",
+    async (kind) => {
+      const oldId = await makeFor("contractor", kind, "Old");
+      await assignTwice(oldId);
+      await retire(oldId);
+      // "Received" or "agreed" can be the mistake too, so the kinds may differ.
+      const newId = await makeFor("employee", "sign", "New");
+      await t.run((ctx) => ctx.db.patch(oldId, { updatedAt: 1 }));
+      const before = await stored();
+
+      await replace(oldId, newId);
+      const after = await stored();
+      expect(after.tasks).toEqual([
+        {
+          ...before.tasks[0],
+          replacedBy: newId,
+          updatedAt: after.tasks[0]?.updatedAt,
+        },
+        before.tasks[1],
+      ]);
+      expect(after.tasks[0]?.updatedAt).toBeGreaterThan(1);
+      expect(after.versions).toEqual(before.versions);
+      expect(after.assignments).toEqual(before.assignments);
+      expect(after.audit.slice(0, -1)).toEqual(before.audit);
+      expect(after.audit.at(-1)).toMatchObject({
+        actorId: hr.id,
+        action: "onboarding.task.updated",
+        recordId: oldId,
+        after: { replacedBy: newId },
+      });
+    },
+  );
+
+  type Pair = [Id<"onboardingTasks">, Id<"onboardingTasks">];
+  const retired = async (kind: TaskKind) => {
+    const taskId = await make(kind);
+    await retire(taskId);
+    return taskId;
+  };
+  test.each<[string, string, () => Promise<Pair>]>([
+    [
+      "an old one still in use",
+      "Retire the old document",
+      async () => [await make("sign"), await make("sign")],
+    ],
+    [
+      "one already replaced",
+      "already replaced",
+      async () => [(await replaced()).oldId, await make("sign")],
+    ],
+    [
+      "a video as the old one",
+      "Only a document",
+      async () => [await retired("video"), await make("sign")],
+    ],
+    [
+      "a video as the new one",
+      "Only a document",
+      async () => [await retired("sign"), await make("video")],
+    ],
+    [
+      "itself",
+      "can't replace itself",
+      async () => {
+        const taskId = await retired("sign");
+        return [taskId, taskId];
+      },
+    ],
+    [
+      "a new one that is retired",
+      "new document is retired",
+      async () => [await retired("sign"), await retired("sign")],
+    ],
+    [
+      "the one it replaced itself",
+      "new document is retired",
+      async () => {
+        const { oldId, newId } = await replaced();
+        await retire(newId);
+        return [newId, oldId];
+      },
+    ],
+  ])("%s is refused and writes nothing", async (_, message, tasks) => {
+    const [oldId, newId] = await tasks();
+    const before = await stored();
+    await expect(replace(oldId, newId)).rejects.toThrow(message);
+    expect(await stored()).toEqual(before);
+  });
+
+  test("the old one can't come back, for HR or an owner, and the link stays", async () => {
+    const { oldId } = await replaced("Safety rules", "Shop rules");
+    const owner = await person(t, "owner");
+    const before = await stored();
+    for (const { token } of [hr, owner]) {
+      const error = await t
+        .mutation(api.onboarding.unretireTask, { token, taskId: oldId })
+        .catch((e) => e);
+      expect(error.data).toBe("Safety rules was replaced by Shop rules.");
+    }
+    await retire(oldId);
+    await expect(rename(oldId, "Other")).rejects.toThrow("new version");
+    await expect(publish(oldId, "Other", document("two"))).rejects.toThrow(
+      "That task is retired",
+    );
+    expect(await stored()).toEqual(before);
+  });
+
+  test("the new one can still be retired and brought back", async () => {
+    const { oldId, newId } = await replaced();
+    await retire(newId);
+    await unretire(newId);
+    expect((await stored()).tasks).toMatchObject([
+      { _id: oldId, active: false, replacedBy: newId },
+      { _id: newId, active: true },
+    ]);
+  });
+
+  test("without onboarding.manage it is refused, also for one that isn't there", async () => {
+    const oldId = await retired("sign");
+    const newId = await make("sign");
+    const gone = await make("sign");
+    await t.run((ctx) => ctx.db.delete(gone));
+    await deny("onboarding.manage");
+    const before = await stored();
+    await expect(replace(oldId, newId)).rejects.toThrow(NO_ACCESS);
+    await expect(replace(gone, newId)).rejects.toThrow(NO_ACCESS);
+    await expect(replace(oldId, gone)).rejects.toThrow(NO_ACCESS);
+    expect(await stored()).toEqual(before);
+  });
+
+  // The slice that publishes documents adds its mutation here, and no other.
+  test("no other code links two documents or makes a task yet", () => {
+    const sources = import.meta.glob<string>(
+      ["./**/*.ts", "!./**/*.test.ts", "!./_generated/**"],
+      { query: "?raw", import: "default", eager: true },
+    );
+    for (const name of [/\bmarkReplaced\b/g, /\bmakeTask\(/g]) {
+      const found = Object.entries(sources).flatMap(([file, source]) =>
+        Array.from(source.matchAll(name), () => file),
+      );
+      // Once: where it is made.
+      expect(found, String(name)).toEqual(["./lib/onboardingCatalog.ts"]);
+    }
+  });
+});
+
+const resource = (kind: "video" | "pdf" = "video") =>
   t.run((ctx) =>
     ctx.db.insert("resources", {
-      kind: "video",
+      kind,
       name: "How to clock in",
       topic: "Time clock",
-      file: "resource-file",
-      captions: "resource-captions",
-      cover: "resource-cover",
+      ...(kind === "pdf"
+        ? { file: "pdf-file" }
+        : {
+            file: "resource-file",
+            captions: "resource-captions",
+            cover: "resource-cover",
+          }),
       roles: [],
       people: [],
       createdBy: hr.id,
@@ -226,11 +502,16 @@ describe("the next version", () => {
     const one = await make("sign", "One");
     await publish(one, "One", document("one-2"));
     const two = await make("sign", "Two");
+    // One more than the first task has, so that its count shows in the next.
     await publish(two, "Two", document("two-2"));
+    await publish(two, "Two", document("two-3"));
+    await publish(one, "One", document("one-3"));
     const { versions } = await stored();
-    expect(
-      versions.filter((v) => v.taskId === two).map((v) => v.number),
-    ).toEqual([1, 2]);
+    for (const taskId of [one, two]) {
+      expect(
+        versions.filter((v) => v.taskId === taskId).map((v) => v.number),
+      ).toEqual([1, 2, 3]);
+    }
   });
 
   test("a retired task takes none", async () => {
@@ -331,8 +612,10 @@ describe("files that can't belong to the kind", () => {
     "a resource's own %s is refused, whether or not the resource is named",
     async (part) => {
       const resourceId = await resource();
+      await resource("pdf");
       const files = { ...video(), [part]: pin(`resource-${part}`) };
-      for (const from of [files, { ...files, resourceId }]) {
+      const pdf = { ...video(), [part]: pin("pdf-file") };
+      for (const from of [files, { ...files, resourceId }, pdf]) {
         await expect(make("video", "New", from)).rejects.toThrow("own copy");
       }
       expect((await stored()).versions).toEqual([]);
@@ -651,13 +934,14 @@ test("no public function takes or returns a file's key, size or hash", () => {
   expect(functions.length).toBeGreaterThan(0);
   for (const fn of functions.filter((f) => f.isPublic)) {
     // "null" is what a function with no `returns` gives: it could return a key.
+    // Who a document is for and what took its place aren't for them either.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
     expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
-      /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover)"/,
+      /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|audience|replacedBy)"/,
     );
   }
-  // The two that do take them can't be called from outside.
-  for (const helper of [makeTask, addVersion]) {
+  // The helpers that do take them can't be called from outside.
+  for (const helper of [makeTask, addVersion, markReplaced]) {
     expect(helper).not.toHaveProperty("isPublic");
   }
 });
