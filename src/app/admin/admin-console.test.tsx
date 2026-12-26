@@ -174,11 +174,38 @@ describe("the invoice list", () => {
     expect(box()).toBeVisible();
   });
 
+  test("has no box for someone who may read the money and the customers but not change money", () => {
+    open(["financials.read", "businesses.read"]);
+    expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
+    expect(box()).toBeNull();
+  });
+
+  test("says how to make one when it is empty only to someone who can", () => {
+    const text = (permissions: string[]) => {
+      allow(permissions);
+      server.answers = { ...server.answers, "invoices:list": [] };
+      window.history.replaceState(null, "", "/admin?screen=invoices");
+      const { unmount } = render(<AdminConsole />);
+      const words = screen.getByText(
+        /^Make one from an accepted quote|^Invoices show up here/,
+      ).textContent;
+      unmount();
+      return words;
+    };
+    const reads = ["financials.read", "businesses.read"];
+    expect(text(reads)).toBe("Invoices show up here once one is made.");
+    expect(text([...reads, "financials.write"])).toMatch(/start a blank one/);
+  });
+
   test("stays, without the box, when the customers are denied to someone who has it open", () => {
-    const { rerender } = open(["financials.read", "businesses.read"]);
+    const { rerender } = open([
+      "financials.read",
+      "financials.write",
+      "businesses.read",
+    ]);
     expect(box()).toBeVisible();
 
-    allow(["financials.read"]);
+    allow(["financials.read", "financials.write"]);
     rerender(<AdminConsole />);
     expect(screen.getByRole("link", { name: /TSWS-1/ })).toBeVisible();
     expect(box()).toBeNull();
@@ -200,7 +227,7 @@ describe.each([
     query: "jobs:list",
     record: { title: "Rail", status: "lead", dueAt: null, crew: [] },
     box: ["form", "Start a job"],
-    empty: "Jobs this account is put on show up here.",
+    empty: "Jobs show up here once one is started.",
   },
 ] as const)("the $list list", ({ at, query, record, box, empty }) => {
   const without = ["jobs.read.all", "jobs.write"];
@@ -266,6 +293,28 @@ describe.each([
     open(without, []);
     expect(screen.getByText(empty)).toBeVisible();
   });
+});
+
+test("someone who can't start a job gets no form for it, and an empty list fits the jobs they see", () => {
+  server.answers = {
+    "jobs:list": [],
+    "customers:list": [{ _id: "c1", name: "Example Mill", status: "active" }],
+  };
+  for (const [reads, empty] of [
+    ["jobs.read.all", "Jobs show up here once one is started."],
+    ["jobs.read.assigned", "Jobs this account is put on show up here."],
+  ] as const) {
+    server.me = {
+      id: "me",
+      role: "employee",
+      permissions: [reads, "businesses.read"],
+    };
+    window.history.replaceState(null, "", "/admin?screen=jobs");
+    const { unmount } = render(<AdminConsole />);
+    expect(screen.getByText(empty)).toBeVisible();
+    expect(screen.queryByRole("form", { name: "Start a job" })).toBeNull();
+    unmount();
+  }
 });
 
 test("Back from a person returns to the list of people", async () => {

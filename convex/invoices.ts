@@ -41,7 +41,12 @@ import {
   statusNeedsReason,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
+import {
+  advanceJob,
+  canEditMoney,
+  loadVisibleJob,
+  requireJobScope,
+} from "./lib/jobs";
 import {
   assertPricing,
   DEFAULT_TAX_BASIS_POINTS,
@@ -553,7 +558,7 @@ export const setStatus = mutation({
 export const get = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.read");
+    const access = await requireAccess(ctx, args.token, "financials.read");
     const id = ctx.db.normalizeId("invoices", args.id);
     const invoice = id && (await ctx.db.get(id));
     if (!invoice) return null;
@@ -565,6 +570,7 @@ export const get = query({
       : null;
     return {
       ...invoice,
+      canEdit: await canEditMoney(ctx, access, invoice),
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "invoice"),
       quote: quote ? { _id: quote._id, number: quote.number } : null,

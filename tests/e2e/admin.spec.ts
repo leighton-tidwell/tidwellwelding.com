@@ -155,7 +155,7 @@ async function markAs(page: Page, status: "Sent" | "Paid") {
 }
 
 /** Wait until the list is in: the search box, or word that there are no jobs.
- * What loads above the form pushes it down, and a click on its way misses. */
+ * The form to start a job shows only then. */
 async function jobsLoaded(page: Page) {
   await page
     .getByLabel("Search jobs")
@@ -1427,6 +1427,50 @@ test.describe("jobs", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(row.getByLabel("Qty")).toBeFocused();
     await expect(row.getByLabel("Qty")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  test("a form to start with never moves once it shows", async ({ page }) => {
+    // Holds back what the server says, so a list can be caught loading.
+    let held: (() => void)[] | null = null;
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        if (held) held.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    });
+    await signIn(page);
+    const form = page.locator(".adm-split__side");
+    // Customers first: the forms after it load that list too.
+    for (const list of [
+      "Customers",
+      "Jobs",
+      "Invoices",
+      "Packing slips",
+      "People",
+    ]) {
+      held = [];
+      await page.getByRole("link", { name: list, exact: true }).click();
+      await expect(page.locator("h1.admin-title")).toHaveText(list);
+      await expect(page.getByText("Loading…")).toBeAttached();
+      await expect(form).toHaveCount(0);
+
+      // Where it is on every frame, from the first one it is on.
+      const tops = page.evaluate(async () => {
+        const seen = new Set<number>();
+        for (let frames = 0; frames < 60; ) {
+          await new Promise(requestAnimationFrame);
+          const form = document.querySelector(".adm-split__side");
+          if (!form) continue;
+          seen.add(Math.round(form.getBoundingClientRect().top));
+          frames++;
+        }
+        return [...seen];
+      });
+      const late: (() => void)[] = held;
+      held = null;
+      for (const send of late) send();
+      expect(await tops, list).toHaveLength(1);
+    }
   });
 
   test("a half-typed date is refused in the app's own words", async ({
