@@ -401,16 +401,19 @@ export function PackingSlipEditor({
       ? dayProblem(form.shipDate, { required: true })
       : null;
   // The lines shown are the saved ones, and this person can't correct them, so
-  // one that breaks a later rule doesn't stop the PDF, which is made from them.
+  // one that breaks a later rule isn't checked here. The PDF is made from them
+  // as they are, and for an invoice the server says which line is wrong.
   const linesAsSaved = !canEdit && typed.lines === undefined;
   /** False, with the reason shown on the box, while something is wrong. Not
    * while a save runs, either: a second one, sent before the first has shown
    * here, would pass for somebody else's change and be refused. */
-  const ready = (lines = form?.lines ?? []) =>
+  const ready = () =>
     !sending &&
     dates.ready([
       { id: "slip-ship-date", problem: shipDateProblem },
-      ...lines.flatMap((line) => lineProblem(line, stored?.lines ?? []) ?? []),
+      ...(linesAsSaved ? [] : (form?.lines ?? [])).flatMap(
+        (line) => lineProblem(line, stored?.lines ?? []) ?? [],
+      ),
     ]);
 
   const { lines: typedLines, ...typedBoxes } = typed;
@@ -750,7 +753,7 @@ export function PackingSlipEditor({
                   busy={working}
                   before={() => {
                     setError("");
-                    return linesAsSaved ? ready([]) : ready();
+                    return ready();
                   }}
                   saved={saved}
                   generate={download}
