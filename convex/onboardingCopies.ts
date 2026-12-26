@@ -1,4 +1,5 @@
 import { ConvexError, type Infer, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type QueryCtx } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { copiedFile } from "./lib/onboarding";
@@ -25,6 +26,13 @@ async function requireMayCopy(ctx: QueryCtx, token: string) {
   await requireAccess(ctx, token, "resources.manage");
   return await requireAccess(ctx, token, "onboarding.manage");
 }
+
+const COPY_LASTS_MS = 24 * 60 * 60 * 1000;
+
+/** The one rule for how long a copy can be finished: up to and including 24
+ * hours after it was started. */
+const tooOld = ({ askedAt }: Doc<"onboardingCopies">) =>
+  Date.now() - askedAt > COPY_LASTS_MS;
 
 const newCopy = (from: string) => ({ from, to: crypto.randomUUID() });
 
@@ -74,10 +82,38 @@ function pinned(
   return { key, sha256, bytes };
 }
 
+/** A new task with this title, or the next version of this one. */
+const copyTarget = v.union(
+  v.object({ title: v.string() }),
+  v.object({ taskId: v.id("onboardingTasks") }),
+);
+
+/** The task a used copy went into, or null when this isn't the target it was
+ * used for. Told from the version, which never changes: the task can have been
+ * renamed or updated since. */
+async function taskMadeFor(
+  ctx: QueryCtx,
+  versionId: Id<"onboardingVersions">,
+  target: Infer<typeof copyTarget>,
+) {
+  const version = await ctx.db.get(versionId);
+  if (!version) return null;
+  const same =
+    "title" in target
+      ? version.number === 1 && version.title === target.title.trim()
+      : version.number > 1 && version.taskId === target.taskId;
+  return same ? version.taskId : null;
+}
+
 /**
  * Makes a new video task from a finished copy, or the next version of the task
- * the same resource's video is already in. All or nothing, and once for each
- * copy.
+ * the same resource's video is already in. All or nothing, once for each copy,
+ * and within 24 hours of its start.
+ *
+ * The answer can get lost on its way. Asking again for the same target gives
+ * the same task and writes nothing. It means "you made this", not "this is in
+ * use now": the task can be retired since, or the resource deleted. The size
+ * and fingerprint sent the first time stand, and those in a repeat are ignored.
  *
  * The size and fingerprint are the caller's word. The site's server sends them
  * with the manager's own session, so a manager could make them up, or finish a
@@ -92,23 +128,25 @@ export const finish = mutation({
     file: report,
     captions: v.optional(report),
     cover: v.optional(report),
-    /** A new task with this title, or the next version of this one. */
-    target: v.union(
-      v.object({ title: v.string() }),
-      v.object({ taskId: v.id("onboardingTasks") }),
-    ),
+    target: copyTarget,
   },
   returns: v.id("onboardingTasks"),
   handler: async (ctx, { token, copyId, resourceId, target, ...found }) => {
     const access = await requireMayCopy(ctx, token);
     const copy = await ctx.db.get(copyId);
-    // One answer for all three, so nobody learns of somebody else's copy.
+    // One answer for all of these, so nobody learns of somebody else's copy.
+    const unusable = "That copy can't be used. Start again.";
     if (
       copy?.askedBy !== access.user._id ||
       copy.resourceId !== resourceId ||
-      copy.versionId
+      tooOld(copy)
     ) {
-      throw new ConvexError("That copy can't be used. Start again.");
+      throw new ConvexError(unusable);
+    }
+    if (copy.versionId) {
+      const made = await taskMadeFor(ctx, copy.versionId, target);
+      if (!made) throw new ConvexError(unusable);
+      return made;
     }
     const { captions, cover } = copy;
     if (!captions !== !found.captions || !cover !== !found.cover) {
