@@ -265,7 +265,8 @@ test("no code changes or removes a check", () => {
   const naming = Object.keys(sources).filter((file) =>
     sources[file]?.includes("signChecks"),
   );
-  // lib/signing.test.ts holds that lib/signing.ts only adds consent wording.
+  // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
+  // signatures.
   const allowed = ["./lib/signing.ts", "./schema.ts", "./signing.ts"];
   expect(naming.sort()).toEqual(allowed);
   expect(sources["./signing.ts"]).not.toMatch(/\b(patch|replace|delete)\b/);

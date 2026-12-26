@@ -139,9 +139,11 @@ describe("nothing can turn signing on", () => {
     for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
       expect(form).toMatch(write);
     }
-    // The one write there, only once, adds a consent wording.
-    const add = 'ctx.db.insert("signConsents", ';
-    expect(sources["./signing.ts"]?.replace(add, "")).not.toMatch(write);
+    // The two writes there, once each, add a consent wording and a signature.
+    const rest = sources["./signing.ts"]
+      ?.replace('ctx.db.insert("signConsents", ', "")
+      .replace('ctx.db.insert("signRecords", ', "");
+    expect(rest).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
@@ -152,6 +154,7 @@ describe("nothing can turn signing on", () => {
       "requireReadyToSign",
       "requireTypedName",
       "saveConsent",
+      "saveSignature",
       "signerEvidence",
       "signingIsOn",
     ]);
@@ -165,7 +168,7 @@ describe("nothing can turn signing on", () => {
 describe("signVersions and signOpens", () => {
   test("no code writes them", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
-    // consent wording.
+    // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signVersions")).toEqual(allowed);
     expect(filesNaming("signOpens")).toEqual(allowed);
@@ -191,6 +194,84 @@ describe("signVersions and signOpens", () => {
     expect(signOpens.validator.fields.sessionId.tableName).toBe(
       "adminSessions",
     );
+  });
+});
+
+describe("signRecords and signCorrections", () => {
+  // An ID is all it takes to change a row, so naming the table isn't the only
+  // way in. An ID of a signature comes from one of these tables, the field that
+  // points at one, or `saveSignature`. Only signing.ts may name any of them, and
+  // "no backend code writes the switch" holds that it only adds. Whatever calls
+  // saveSignature has to be added here, and must not change a row either.
+  test("no code can get a row's ID to change or remove it", () => {
+    const allowed = ["../schema.ts", "./signing.ts"];
+    for (const name of ["signRecords", "signCorrections", "oldRecordId"]) {
+      expect(filesNaming(name), name).toEqual(allowed);
+    }
+    // schema.ts only says who adds the rows.
+    expect(filesNaming("saveSignature")).toEqual(allowed);
+    expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+  });
+
+  // Until the check asks for the work type as `workTypeOf` gives it.
+  test("no Convex function can sign", () => {
+    expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
+    expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
+    expect(filesNaming("saveSignature(")).toEqual(["./signing.ts"]);
+  });
+
+  test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
+    const { signRecords, signCorrections } = schema.tables;
+    expect(Object.keys(signRecords.validator.fields).sort()).toEqual([
+      "accountEmail",
+      "accountName",
+      "act",
+      "assignmentId",
+      "consentVersion",
+      "consentWording",
+      "earlierName",
+      "earlierPasswordOnRecord",
+      "linkSent",
+      "nameChanged",
+      "nameDiffers",
+      "passwordCheckedAt",
+      "passwordSetAt",
+      "passwordSetFrom",
+      "reason",
+      "releasedAt",
+      "replaces",
+      "schemaVersion",
+      "sessionId",
+      "sessionStartedAt",
+      "sha256",
+      "signedAt",
+      "statement",
+      "typedName",
+      "userId",
+      "versionId",
+    ]);
+    expect(signRecords.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+    expect(Object.keys(signCorrections.validator.fields).sort()).toEqual([
+      "askedAt",
+      "askedBy",
+      "assignmentId",
+      "oldRecordId",
+      "reason",
+    ]);
+  });
+
+  test("a version and a signature say received or agreed, and nothing else", () => {
+    const { signVersions, signRecords } = schema.tables;
+    for (const { validator } of [signVersions, signRecords]) {
+      const { act } = validator.fields;
+      expect(act.kind).toBe("union");
+      expect(act.members.map((member) => member.value)).toEqual([
+        "received",
+        "agreed",
+      ]);
+    }
   });
 });
 
