@@ -331,7 +331,7 @@ export default defineSchema({
      * brought back. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
-     * for the wrong people. Set once, never changed or cleared. */
+     * with the wrong mark. Set once, never changed or cleared. */
     replacedBy: v.optional(v.id("onboardingTasks")),
     /** Set in the same mutation that makes the task. */
     currentVersion: v.optional(v.id("onboardingVersions")),
@@ -457,6 +457,15 @@ export default defineSchema({
     updatedBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),
+
+  // Someone gave their right password again, in this session. Rows are only ever
+  // added. convex/lib/signing.ts says when one still counts.
+  signChecks: defineTable({
+    userId: v.id("adminUsers"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    checkedAt: v.number(),
+  }).index("by_session", ["sessionId", "checkedAt"]),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.
