@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
 
@@ -148,6 +149,7 @@ describe("nothing can turn signing on", () => {
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
       "passwordCheckedAt",
+      "requireTypedName",
       "saveConsent",
       "signerEvidence",
       "signingIsOn",
@@ -156,6 +158,97 @@ describe("nothing can turn signing on", () => {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }
+  });
+});
+
+describe("signVersions and signOpens", () => {
+  test("no code writes them", () => {
+    const allowed = ["../schema.ts"];
+    expect(filesNaming("signVersions")).toEqual(allowed);
+    expect(filesNaming("signOpens")).toEqual(allowed);
+  });
+
+  test("they hold these fields only: no token, its hash, key or fingerprint", () => {
+    const { signVersions, signOpens } = schema.tables;
+    expect(Object.keys(signVersions.validator.fields).sort()).toEqual([
+      "act",
+      "editionDate",
+      "editionLabel",
+      "pages",
+      "statement",
+      "versionId",
+    ]);
+    expect(Object.keys(signOpens.validator.fields).sort()).toEqual([
+      "assignmentId",
+      "releasedAt",
+      "sessionId",
+      "userId",
+      "versionId",
+    ]);
+    expect(signOpens.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+  });
+});
+
+describe("requireTypedName", () => {
+  const refusal = (name: string) => {
+    try {
+      signing.requireTypedName(name);
+    } catch (error) {
+      return String(error);
+    }
+  };
+  test.each([
+    ["nothing or only spaces", "Type your name.", ["", " \u00a0\u3000 "]],
+    ["no letter", "Type your name.", ["\u0301.", "..."]],
+    [
+      "a control or format character, or a line break",
+      "hidden character",
+      ["Wanda\tE", "Wanda\nE", "W\u2028E", "W\u2029E", "Wanda\u202eE"],
+    ],
+    [
+      "a character that shows as nothing",
+      "hidden character",
+      [
+        "Wanda\u200bE",
+        "Wanda\ufe0f",
+        "Wanda\u3164",
+        "Wanda\uffa0",
+        "Wanda\u115f",
+        "Wanda\u2800",
+        "Wanda\u{1d159}",
+        "Wanda\u{13441}",
+        "Wanda\u{13442}",
+        "Wanda\u{16fe4}",
+        "Wanda\ufffc",
+      ],
+    ],
+    ["over 100 characters", "Keep the name to 100", ["é".repeat(101)]],
+  ])("%s: refused", (_, message, names) => {
+    for (const name of names) {
+      expect(refusal(name), JSON.stringify(name)).toContain(message);
+    }
+  });
+
+  test("a very long name is refused before the slow work", () => {
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const long = `Wanda${"\u0301\u0316".repeat(40_000)}`;
+      expect(refusal(long)).toContain("Keep the name to 100");
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
+  test("real names pass, also with accents typed as their own character", () => {
+    const names = ["Łukasz", "Nguyễn", "O’Neil", "Anne-Marie", " Wanda  E "];
+    names.push("Nguyễn".normalize("NFD"), "e\u0301".repeat(100));
+    names.push("α\u0313\u0300\u0345".repeat(100));
+    // A script without capitals.
+    names.push("王小明");
+    for (const name of names) expect(refusal(name), name).toBeUndefined();
   });
 });
 

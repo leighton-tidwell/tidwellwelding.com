@@ -149,12 +149,15 @@ The structure:
   the box says so when Save, Download or Update status is pressed, or at once for a saved line
   whose quantity or price can't be used. A saved line that nobody can correct
   there, because the document can't be changed or its price is locked, stops
-  none of these. "Make invoice" on a packing slip needs every quantity to be
-  one that can be used, and the server refuses it otherwise. Someone who can
-  edit the slip is stopped at the box first. Anyone else reads the server's
-  reason, which names the first line to correct. The server takes no tax rate
-  over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
-  shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
+  none of these. "Make invoice" on a packing slip or a quote, and "Make packing
+  slip" on an invoice, need every quantity they copy to be one that can be used,
+  and the server refuses them otherwise. Someone who can edit the record is
+  stopped at the box first. Anyone else reads the server's reason, which names
+  the first line to correct. A packing slip leaves an invoice's hour lines out,
+  so a bad quantity on one stops "Make packing slip" only for someone who can
+  edit the invoice. The server takes no tax rate over 100%, no lines over $1
+  billion, no pay rate over $1,000 an hour, and no shop labor rate over $10,000
+  an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
   record or person, `week` is the Monday of a week on Time, and the rest is what a list
