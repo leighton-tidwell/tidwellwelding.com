@@ -100,12 +100,17 @@ export async function signerEvidence(
 
 /** Case, spacing and curly or straight apostrophes don't count, so neither does
  * a sigma's form at the end of a word. Nor does an accent typed as its own
- * character. NFC comes after the lower case, which can split a letter from its
- * accent, and isn't NFKC, which makes "…" the same as "...". */
+ * character. "ß" counts as "ss", because that is how it is often written in
+ * capitals. For comparing only: names are kept as typed.
+ *
+ * NFC comes after the lower case, because some capitals, such as that of "ΐ",
+ * only exist as a letter and separate accents. It isn't NFKC, which makes "…"
+ * the same as "...". */
 const plain = (name: string) =>
   name
     .replace(/\s/g, "")
     .toLowerCase()
+    .replace(/ß/g, "ss")
     .normalize("NFC")
     .replace(/ς/g, "σ")
     .replace(/[‘’]/g, "'");
