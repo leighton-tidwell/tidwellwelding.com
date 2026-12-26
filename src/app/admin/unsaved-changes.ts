@@ -326,8 +326,8 @@ const NOT_SAVED = {
   unclear: "We can't tell if everything was saved. Sign out anyway?",
 };
 
-/** When several went wrong, the first of these is said. The first one makes no
- * claim, so it is never wrong about the others. */
+/** When several went wrong, the first of these counts. The first one makes no
+ * claim, and `some` replaces the others if only a part is saved. */
 const WORST_FIRST = [NOT_SAVED.unclear, NOT_SAVED.edits, NOT_SAVED.next];
 
 const isLeft: Record<Topic, () => boolean> = {
@@ -422,7 +422,7 @@ const STILL_SAVING = {
 /** Runs `leave`, after asking about what it would lose. If that is being saved,
  * it runs by itself once everything is, unless they answer first. */
 export function signOutSafely(leave: () => void) {
-  // Between two steps of one press, no form holds edits any more.
+  // Between two steps of one press, the form may hold no edits any more.
   const saved = [...saves].some(({ stepSaved }) => stepSaved);
   const saving = saves.size > 0 && (hasUnsaved() || saved);
   if (!punchPending() && !locationPending() && !saving) {
