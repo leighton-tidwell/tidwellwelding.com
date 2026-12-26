@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { findSession } from "./auth";
 import { person, setup, type T } from "./testing.setup";
 
 const CARVELL = {
@@ -362,10 +363,7 @@ describe("who may see a customer", () => {
     const { id } = await carvell(t, owner.token);
     const ended = await person(t, "manager");
     await t.run(async (ctx) => {
-      const session = await ctx.db
-        .query("adminSessions")
-        .withIndex("by_token", (q) => q.eq("token", ended.token))
-        .unique();
+      const session = await findSession(ctx, ended.token);
       if (!session) throw new Error("no session row");
       await ctx.db.patch(session._id, { expiresAt: Date.now() - 1000 });
     });

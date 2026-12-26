@@ -53,9 +53,9 @@ describe("visibleSections", () => {
       "Jobs",
       "Quote requests",
       "Quotes",
-      "Proposals",
       "Invoices",
       "Packing slips",
+      "Proposals",
       "Customers",
       "People",
       "Time",
@@ -119,6 +119,13 @@ describe("the Time section", () => {
 });
 
 describe("groupSections", () => {
+  it("ends Billing with Proposals, and the nav with Help", () => {
+    const groups = groupSections(visibleSections(() => true));
+    const billing = groups.find((g) => g.id === "billing");
+    expect(billing?.sections.at(-1)?.id).toBe("proposals");
+    expect(groups.at(-1)?.id).toBe("help");
+  });
+
   it("drops a heading when none of its sections are visible", () => {
     const sections: Section[] = [
       {

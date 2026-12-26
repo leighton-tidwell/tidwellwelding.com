@@ -282,7 +282,10 @@ describe("requireRefusal", () => {
     ["blank", "   "],
     ["drawn as a blank", "\u3164\u3164"],
     ["turned around by a hidden character", "Pat \u202eelpmaxE"],
-    ["split over two lines", "Pat\u2028Example"],
+    ["split over two lines", "Pat\nExample"],
+    ["split by a tab", "Pat\tExample"],
+    ["split by a line separator", "Pat\u2028Example"],
+    ["split by a paragraph separator", "Pat\u2029Example"],
     ["spaced with a character that only looks blank", "Pat\u2800Example"],
   ])("a witness's name can't be %s", (_, name) => {
     expect(() => check({ witness: { name } })).toThrow(
@@ -413,7 +416,9 @@ describe("finishAssignment", () => {
   test("marks it done at server time, with one audit row and no file keys", async () => {
     const t = setup();
     const me = await person(t, "employee");
-    const id = await assign(t, me.id, "sign");
+    // Somebody else gave it, so the row can't name them by mistake.
+    const giver = await person(t, "hr");
+    const id = await assign(t, me.id, "sign", { assignedBy: giver.id });
     // The test database nudges the clock on by a millisecond for each row.
     const later = NOW + HOUR;
     vi.setSystemTime(later);
