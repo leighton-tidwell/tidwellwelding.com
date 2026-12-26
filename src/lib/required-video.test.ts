@@ -193,6 +193,24 @@ describe("skipping", () => {
       blocked: false,
       furthestMs: 1.6 * SECOND,
     });
+    // Also after a slow seek, however many ticks that took.
+    for (let ticks = 0; ticks < 8; ticks++) {
+      const slow = watch({ furthestMs: 20 * SECOND });
+      slow.play();
+      slow.answer();
+      slow.stall(true);
+      for (let i = 0; i < ticks; i++) {
+        slow.unheard(TICK_MS);
+        slow.early(true);
+      }
+      slow.stall(false);
+      slow.unheard(SECOND);
+      slow.behind(SECOND);
+      slow.early();
+      slow.behind(0);
+      slow.tell();
+      expect(slow.video.atMs).toBe(21 * SECOND - LEAD);
+    }
   });
 
   test("all it played while no event came counts", () => {
@@ -415,19 +433,27 @@ describe("skipping", () => {
     page.video.atMs = 33 * SECOND;
     page.tell();
     expect(page.shown().furthestMs).toBe(3 * SECOND);
-    // Nor one in which a step back never landed.
-    const slept = watch();
-    slept.play();
-    slept.pass(20 * SECOND);
-    slept.pause();
-    slept.video.atMs = 15 * SECOND;
-    slept.tell(true);
-    slept.unheard(60 * MINUTE);
-    slept.early(true);
-    slept.record(0, 50 * SECOND);
-    slept.video.atMs = 50 * SECOND;
-    slept.tell();
-    expect(slept.shown().furthestMs).toBe(20 * SECOND);
+    // Nor a wait in which a step back never landed.
+    for (const [paused, ms] of [
+      [true, 4 * SECOND],
+      [false, 6 * SECOND],
+      [true, 60 * MINUTE],
+      [false, 60 * MINUTE],
+    ] as const) {
+      const slept = watch();
+      slept.play();
+      slept.pass(20 * SECOND);
+      if (paused) slept.pause();
+      slept.stall(true);
+      slept.video.atMs = 19 * SECOND;
+      slept.tell(true);
+      slept.unheard(ms);
+      slept.early(true);
+      slept.record(0, 23 * SECOND);
+      slept.video.atMs = 23 * SECOND;
+      slept.tell();
+      expect(slept.shown().furthestMs).toBe(20 * SECOND);
+    }
   });
 
   test("small jumps that the browser has as played don't add up", () => {
@@ -1624,6 +1650,28 @@ describe("leaving the page", () => {
     page.emit({ type: "hidden" });
     expect(page.video.paused).toBe(true);
     expect(page.places()).toEqual([4 * SECOND]);
+    // Also right after a tick that waits, when no event comes any more.
+    const gone = watch();
+    gone.play();
+    gone.pass(9 * SECOND);
+    gone.unheard(TICK_MS);
+    gone.behind(TICK_MS);
+    gone.early();
+    gone.video.paused = true;
+    gone.emit({ type: "hidden" });
+    expect(gone.places()).toEqual([9 * SECOND]);
+    // And not again what the server has already.
+    const saved = watch();
+    saved.play();
+    saved.pass(10 * SECOND);
+    saved.tick();
+    saved.answer();
+    saved.unheard(TICK_MS);
+    saved.behind(TICK_MS);
+    saved.early();
+    saved.video.paused = true;
+    saved.emit({ type: "hidden" });
+    expect(saved.places()).toEqual([10 * SECOND + TICK_MS]);
   });
 
   test("does not wait for a report that is on its way", () => {

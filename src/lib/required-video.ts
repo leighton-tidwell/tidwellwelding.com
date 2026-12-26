@@ -41,6 +41,8 @@ const CLOCK_RATE = 1.05;
 const LEAD_MS = 250;
 /** So many ticks in a row can wait for an event of the video. */
 const MOST_SKIPPED = 3;
+/** After this long, a tick at the same place no longer waits. */
+const LONGEST_WAIT_MS = 5_000;
 const NO_ANSWER_MS = 30_000;
 /** Ticks further apart than this mean the page was asleep. */
 const ASLEEP_MS = 2_000;
@@ -202,11 +204,14 @@ export function step(
     s.call = null;
   }
   if (s.phase !== "finished" && s.phase !== "closed") {
-    const early = "played" in event && tooEarly(s, event);
+    const sentMs = Math.max(s.savedMs, s.call?.placeMs ?? 0);
+    const early = "played" in event && tooEarly(s, event, now);
     if (!early) handle(s, event, now, commands);
     if (event.type === "tick") waited(s, now, commands);
     // After a look that was left out, the place it has now may be an old one.
-    if (s.skipped === 0) report(s, now, commands);
+    // On leaving that is better than nothing: no event may come any more.
+    const last = event.type === "hidden" && s.reachedMs > sentMs + ROUND_MS;
+    if (s.skipped === 0 || last) report(s, now, commands);
   }
   s.endSince = s.phase === "on" && atEnd(s) ? (s.endSince ?? now) : null;
   return { state: s, commands };
@@ -292,8 +297,12 @@ function waited(s: WatchState, now: number, out: Command[]) {
 /** Whether to leave this look out, and wait for the next one. Safari's `played`
  * can be behind the place for a moment, and that looks like a jump. It can't
  * tell the two apart every time: what counts is up to the server. */
-function tooEarly(s: WatchState, video: Extract<Event, Video>) {
-  const canWait = video.type === "tick" && s.skipped < MOST_SKIPPED;
+function tooEarly(s: WatchState, video: Extract<Event, Video>, now: number) {
+  // At the same place one less, so that one is left for when it moves.
+  const same = video.atMs === s.atMs;
+  const most = same ? MOST_SKIPPED - 1 : MOST_SKIPPED;
+  const long = same && now - s.readAt >= LONGEST_WAIT_MS;
+  const canWait = video.type === "tick" && s.skipped < most && !long;
   const early = canWait && eventToCome(s, video);
   s.skipped = early ? s.skipped + 1 : 0;
   return early;
