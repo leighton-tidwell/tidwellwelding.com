@@ -168,7 +168,7 @@ describe("closing it", () => {
   });
 
   test.each(["Profile", "Settings"] as const)(
-    "%s opens with the focus on its title, and the mark is on it alone",
+    "%s opens with the focus on its title",
     async (name) => {
       show();
       expect(account()).not.toHaveClass("is-here");
