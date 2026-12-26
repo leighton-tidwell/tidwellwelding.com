@@ -454,7 +454,9 @@ describe("make claim", () => {
   ])("undone as it says, reset is refused again: %s", (_, setup, since) => {
     const docker = { volumes: [DATA], ...setup() };
     const { output } = make(docker, "claim STACK=tsws-95");
-    expect(output).toContain("ever started it, run make down here first.\n");
+    expect(output).toContain(
+      "ever started it, first run here: make down SLOT=95\n",
+    );
     expect(output).toContain(`Then delete the record: ${record}\n`);
     for (const args of since) expect(make(null, args).ok, args).toBe(true);
     rmSync(record);
