@@ -21,9 +21,11 @@ type Card = {
   onSignOut: () => void;
 };
 
-/** The signed-in person's initials at the end of the phone's top bar, and the
- * menu they open: who this is, the settings and the way out. The shell says
- * whether it is open, because its drawer and this menu close each other. */
+/** The signed-in person's button, and the menu it opens: who this is, the
+ * settings and the way out. On a computer it is at the foot of the sidebar with
+ * their name, role and a gear; on a phone only the initials show, at the end of
+ * the top bar. The shell says whether it is open, because its drawer and this
+ * menu close each other. */
 export function AccountMenu({
   open,
   button,
@@ -35,23 +37,29 @@ export function AccountMenu({
   button: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
 }) {
-  const face = initials(card.person.name ?? "");
+  const { name, role } = card.person;
+  const face = initials(name ?? "");
   return (
     <div className="adm-account-area">
       <button
         ref={button}
         type="button"
-        className={
-          card.current && !open ? "adm-account is-here" : "adm-account"
-        }
-        // With what it shows, for someone who asks for it by voice.
-        aria-label={face ? `Account ${face}` : "Account"}
+        className={card.current ? "adm-account is-here" : "adm-account"}
         aria-expanded={open}
         aria-controls={open ? "adm-account" : undefined}
         onClick={onToggle}
       >
-        <span className="adm-face" aria-hidden="true">
+        {/* Words and not an aria-label, so that all that shows is in its name. */}
+        <span className="admin-sr-only">Account</span>{" "}
+        <span className="adm-face">
           {face || <Icon name="user" size={18} strokeWidth={1.75} />}
+        </span>{" "}
+        <span className="adm-account__text">
+          <span className="adm-account__name">{name ?? "No name yet"}</span>{" "}
+          <span className="adm-account__role">{role}</span>
+        </span>
+        <span className="adm-account__gear" aria-hidden="true">
+          <Icon name="settings" size={20} strokeWidth={1.75} />
         </span>
       </button>
       {/* Not there while closed, so its Sign out is never a second one. */}

@@ -25,8 +25,9 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 The structure:
 
 - **Sidebar.** A workspace badge, Overview, then sections under mono headings
-  (Work, Billing, Contacts, Team, Admin, Help). The current section has a short accent bar
-  at the rail's edge.
+  (Work, Billing, Contacts, Team, Help). The current section has a short accent bar
+  at the rail's edge. At the foot, one button with the person's name, role and a
+  gear opens the account menu.
 - **List screens.** A ledger whose columns line up under a header. Resources is
   a plain list under topic headings instead. All but Customers, Packing slips
   and Resources open with a band of figures above it (on
@@ -410,7 +411,7 @@ The structure:
   show the change is refused. A change that does not say what it was typed
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
-  sidebar on a computer and in the account menu on a phone: the terms
+  account menu and not among the sections: the terms
   and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
@@ -450,8 +451,8 @@ The structure:
 | `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
 | `src/app/admin/admin.css`        | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
 | `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
-| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
-| `src/app/admin/account-menu.tsx` | The phone's account button, and the menu card it opens.                                                          |
+| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                |
+| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                  |
 | `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
 | `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
 | `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
@@ -465,22 +466,26 @@ onto the marketing pages.
 - **Phone (under 900px):** a top bar with a menu button, the business name
   and the person's initials. The menu button slides the sidebar in as a drawer,
   with the same grouped sections as on desktop, so a phone holds as many
-  sections as the desktop does. Only the Admin group is hidden there: Settings,
-  all there is in it, is in the account menu.
-- **Account menu (phone only):** the initials open a card with the person's name
-  and role, Settings for those who hold `settings.shop`, and Sign out.
-  Someone with no name on file is "No name yet", with a figure in place of the
-  initials.
-- **One at a time:** opening the drawer closes the account menu and the other
-  way around. Escape, the backdrop, the same button or picking something closes
-  either, and the page behind is inert while one is open. The account menu also
-  closes when the window grows to 900px.
-- **Desktop:** the same element is a full-height sidebar, with Settings among the
-  sections and Sign out at its foot.
+  sections as the desktop does.
+- **Desktop:** the same element is a full-height sidebar. In a short window its
+  sections scroll and the account button at its foot stays. With no room for
+  two sections, all of the sidebar scrolls.
+- **Account menu:** the initials on a phone, and the whole foot of the sidebar on
+  a desktop, are one button (`account-menu.tsx`). It opens a card with the
+  person's name and role, Settings for those who hold `settings.shop`, and Sign
+  out. This is the only way to Settings and to Sign out, so the button is there
+  for everyone signed in. Someone with no name on file is "No name yet", with a
+  figure in place of the initials. On Settings the button has the accent bar.
+- **One at a time:** on a phone, opening the drawer closes the account menu and the
+  other way around. Escape, a press beside it, the same button or picking
+  something closes either, and the page behind is inert while one is open. On a
+  desktop the sections stay in use, and the menu, which can cover them, closes
+  when one is chosen or reached with Tab. The account menu
+  also closes when the window crosses 900px, either way.
 
 There is one nav element, not two, so each section is a single link for
-screen readers and for the e2e suite. Settings and Sign out are also in the
-account menu, but the styles show only one of each at any width. The current section has
+screen readers and for the e2e suite. The account menu is only on the page while
+it is open. The current section has
 `aria-current="page"` and a short accent bar at the rail's edge.
 
 ## Adding a section
@@ -489,9 +494,7 @@ account menu, but the styles show only one of each at any width. The current sec
    needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
    section only when the viewer holds all of them. Hiding is a convenience:
    the server checks every call through `requireAccess` regardless. Add the
-   role's expected sections to `nav.test.ts`. A phone hides the `admin` group, so
-   a section there also needs a way in from the account menu
-   (`account-menu.tsx`).
+   role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
    gives them an address, and list any one-record view in `RECORDS`. Then, in
    `admin-console.tsx`, add the screen and give the section its landing view in
