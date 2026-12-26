@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { requireWidest } from "./access";
+import { type Access, requireWidest } from "./access";
 import { assertNotArchived, isArchived } from "./archive";
+import { seesJobs } from "./archiveAll";
 import { nextNumber } from "./documentNumbers";
 import type { JobStatus } from "./jobStatus";
 import { JOB_READ } from "./permissions";
@@ -46,6 +47,20 @@ export async function requireJobScope(
 ): Promise<void> {
   if (!jobId) return;
   await requireWidest(ctx, token, JOB_READ, { kind: "job", id: jobId });
+}
+
+/** Whether the caller may change this quote or invoice: what its writes check
+ * with `financials.write` and requireJobScope. For its page, which offers only
+ * what the server takes. */
+export async function canEditMoney(
+  ctx: Pick<QueryCtx, "db">,
+  access: Access,
+  { jobId }: { jobId?: Id<"jobs"> },
+): Promise<boolean> {
+  return (
+    access.permissions.has("financials.write") &&
+    (await seesJobs(ctx, access, jobId ? [jobId] : []))
+  );
 }
 
 /** A job the caller can see, for a record being started on it. */
