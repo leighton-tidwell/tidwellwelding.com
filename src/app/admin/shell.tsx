@@ -59,8 +59,8 @@ export function AdminShell({
   sections: readonly Section[];
   /** Where each section's item lands. */
   homes: Partial<Record<SectionId, View>>;
-  /** The lit section, or the profile, which lights none; undefined when no
-   * section is open to the viewer. */
+  /** The lit section, or the profile, which lights none; undefined on a screen
+   * in no section, or when no section is open to the viewer. */
   current: SectionId | "profile" | undefined;
   /** Who is signed in. */
   person: Person;
@@ -522,10 +522,10 @@ export function ErrorState({
  * A query that throws (a dropped connection, an expired session) used to take
  * the whole console down to a blank page. This keeps the nav on screen and
  * offers a retry instead. Around `what` is only a part of a screen, it keeps
- * the rest of the screen too.
+ * the rest of the screen too. A `quiet` part just goes away.
  */
 export class ScreenBoundary extends Component<
-  { what?: string; children: ReactNode },
+  { what?: string; quiet?: boolean; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -540,6 +540,7 @@ export class ScreenBoundary extends Component<
 
   render() {
     if (this.state.failed) {
+      if (this.props.quiet) return null;
       return (
         <ErrorState
           title={`${this.props.what ?? "This screen"} didn't load`}
