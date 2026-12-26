@@ -303,6 +303,14 @@ describe("this folder's own local setup", () => {
     expect(make(docker, "reset").calls).toEqual([WIPE, UP, "seed"]);
   });
 
+  // -j8 runs targets side by side, but seeding must wait for the backend.
+  test.each(["reset", "-j8 reset"])(
+    "make %s puts a new one on record before it wipes, and seeds last",
+    (args) => {
+      expect(make({}, args).calls).toEqual([WIPE, UP, "seed"]);
+    },
+  );
+
   test("it is recognised through a symlink and a trailing slash", () => {
     const link = path.join(tmp, "link");
     symlinkSync(repo, link);

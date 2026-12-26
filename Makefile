@@ -54,7 +54,7 @@ down: ## Stop the local stack; data is kept
 
 reset: ## Wipe local data, then start and seed a fresh stack
 	node scripts/check-stack-owner.mjs --start && docker compose down -v
-	$(MAKE) up seed
+	$(MAKE) up && $(MAKE) seed
 
 seed: ## Load the owner account and demo data covering every admin state
 	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
