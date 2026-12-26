@@ -10,8 +10,9 @@ import {
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Questions } from "./ask";
 import Profile from "./profile";
-import { hasUnsaved } from "./unsaved-changes";
+import { hasUnsaved, signOutSafely, startSession } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   /** What the server keeps about the person. */
@@ -59,6 +60,8 @@ const TAKEN =
   "That name is taken or too close to another one. Ask someone who manages accounts to set it.";
 const LETTERS =
   "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.";
+const HIDDEN =
+  "The phone number has a hidden character in it. Type it instead of pasting it.";
 
 const box = (name: "Full name" | "Phone") =>
   screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(name) });
@@ -158,6 +161,7 @@ describe("a save of your own details", () => {
       expect(box("Full name")).toHaveValue(name);
       expect(box("Phone")).toHaveValue("316-555-0199");
       expect(hasUnsaved()).toBe(true);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
       type("Full name", "Eli J. Park");
       expect(screen.queryByText(refusal)).toBeNull();
     },
@@ -336,6 +340,68 @@ describe("a save of your own details", () => {
     expect(box("Phone")).toHaveValue("316-555-0199");
     expect(hasUnsaved()).toBe(true);
   });
+});
+
+describe("a refused save that Sign out waits for", () => {
+  afterEach(startSession);
+
+  test.each([
+    ["name", { "Full name": "Mark Lowry" }, TAKEN],
+    ["phone", { Phone: "316-555-0199" }, HIDDEN],
+    ["name", { "Full name": "Mark Lowry", Phone: "316-555-0199" }, TAKEN],
+    ["phone", { "Full name": "Eli J. Park", Phone: "316-555-0199" }, HIDDEN],
+  ] as const)(
+    "for its %s, with %j typed, says nothing was saved and keeps it all",
+    async (field, typed, why) => {
+      let arrive = () => {};
+      h.wait = new Promise((resolve) => {
+        arrive = resolve;
+      });
+      h.failure = new ConvexError({ field, message: why });
+      h.details = ELI;
+      render(
+        <>
+          <Profile token="t" />
+          <Questions />
+        </>,
+      );
+      const boxes = Object.entries(typed) as ["Full name" | "Phone", string][];
+      for (const [name, value] of boxes) type(name, value);
+      save();
+      await waitFor(() => expect(h.sent).toHaveLength(1));
+      const leave = vi.fn();
+      act(() => signOutSafely(leave));
+      // An alert is read out even if it is gone again at once.
+      const alerts: string[] = [];
+      const watch = new MutationObserver((changes) => {
+        for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+          if (node instanceof Element && node.matches("[role=alert]")) {
+            alerts.push(node.id);
+          }
+        }
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+
+      arrive();
+      expect(
+        await screen.findByRole("alertdialog", {
+          name: "Your changes were not saved. Sign out anyway?",
+        }),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+      await screen.findByRole("button", { name: "Save changes" });
+      watch.disconnect();
+
+      expect(leave).not.toHaveBeenCalled();
+      expect(alerts).toEqual([`profile-${field}-error`]);
+      expect(screen.getAllByText(why)).toHaveLength(1);
+      expect(
+        box(field === "name" ? "Full name" : "Phone"),
+      ).toHaveAccessibleDescription(expect.stringContaining(why));
+      for (const [name, value] of boxes) expect(box(name)).toHaveValue(value);
+      expect(hasUnsaved()).toBe(true);
+    },
+  );
 });
 
 describe("what the shop keeps about you", () => {
