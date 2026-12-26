@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument } from "pdf-lib";
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  type PDFPage,
+  PDFRawStream,
+} from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PAGES_MAX, whyNotOnPages } from "./check-page-texts";
 import { NOTO_SANS_BASE64 } from "./noto-sans";
@@ -37,6 +44,21 @@ async function draw(texts: PageTexts) {
   const { recordId, lines } = pageRows(texts);
   await addSignaturePages(pdf, recordId, lines);
   return pdf.save();
+}
+
+/** The color of each drawn text, in the order they are drawn. */
+function colorsOf(page: PDFPage): string[] {
+  const { context } = page.doc;
+  const parts = page.node.lookup(PDFName.of("Contents"), PDFArray).asArray();
+  const code = parts.map((part) => {
+    const stream = context.lookup(part);
+    if (!(stream instanceof PDFRawStream)) throw new Error("not a stream");
+    return Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
+  });
+  return Array.from(
+    code.join("\n").matchAll(/^(\S+ \S+ \S+) rg$/gm),
+    ([, color = ""]) => color,
+  );
 }
 
 const ONE_LINE = [
@@ -225,7 +247,7 @@ describe("countSignaturePages", () => {
 describe("layout version 1", () => {
   // Does this test fail? Then raise LAYOUT_VERSION, and keep the old layout in
   // the code when a saved record uses it.
-  it("has these texts, this font and these positions", async () => {
+  it("has these texts, this font, these positions and these colors", async () => {
     const texts = pageTexts(facts);
     expect(texts.layoutVersion).toBe(1);
     expect(await fingerprint(texts)).toBe(
@@ -236,6 +258,14 @@ describe("layout version 1", () => {
       "3c12534c5762e58c73bdcbad3095b9e724924825f4c2d04693721413385552c5",
     );
     const pdf = await readPdf(await draw(texts));
+    const [page] = pdf.getPages();
+    if (!page) throw new Error("no page");
+    // The title and the texts are black, the rest is grey.
+    expect(colorsOf(page)).toEqual(
+      drawnText(page).map(({ size, x }) =>
+        size === 16 || x === 185 ? "0 0 0" : "0.35 0.35 0.35",
+      ),
+    );
     const drawn = pdf
       .getPages()
       .map((page) =>

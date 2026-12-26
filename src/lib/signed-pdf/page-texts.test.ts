@@ -116,6 +116,39 @@ describe("pageTexts", () => {
     );
   });
 
+  it("takes times from 2007 in Central time to 2100 in UTC", () => {
+    const first = Date.parse("2007-01-01T06:00:00.000Z");
+    const last = Date.parse("2100-12-31T23:59:59.999Z");
+    const taken = [first - 1, first, last, last + 1].map(isPageTime);
+    expect(taken).toEqual([false, true, true, false]);
+  });
+
+  it("refuses an act it has no text for", () => {
+    for (const act of ["declined", "Agreed", "", "toString"]) {
+      expect(() => pageTexts({ ...facts, act: act as "agreed" })).toThrow(
+        /^act: not a valid act$/,
+      );
+    }
+    expect(textOf("act", { act: "received" })).toBe("Received");
+    expect(textOf("act", { act: "agreed" })).toBe("Agreed");
+  });
+
+  it("refuses a SHA-256 that isn't 64 lower-case hex digits", () => {
+    const hash = facts.sha256;
+    for (const sha256 of [
+      "",
+      hash.slice(1),
+      `${hash}a`,
+      `${hash}\n`,
+      hash.toUpperCase(),
+      `g${hash.slice(1)}`,
+    ]) {
+      expect(() => pageTexts({ ...facts, sha256 })).toThrow(
+        /^sha256: not a valid hash$/,
+      );
+    }
+  });
+
   it("refuses a document's date outside its range", () => {
     for (const editionDate of [FIRST_DAY - 1, LAST_TIME + 1, Number.NaN]) {
       expect(() => pageTexts({ ...facts, editionDate })).toThrow(
@@ -271,27 +304,38 @@ describe("timeText", () => {
 });
 
 describe("page-texts.ts", () => {
-  /** Imports that load something when the file runs. */
-  const loads = (code: string) =>
-    code.match(
-      /^\s*(?:import|export)\b(?!\s+type\b)[^;"'`]*\bfrom\s*["'][^"']+|\bimport\s*["'(][^)\n]*|\brequire\s*\([^)\n]*/gm,
-    ) ?? [];
-
   it("loads nothing, so that a mutation can use it", () => {
+    // No import of any kind, not even of a type: that is the simplest to check.
+    const loads = /\bimport\b|\brequire\b|\bexport\s*(?:type\s*)?[*{]/;
     for (const code of [
-      'import { a } from "./signature-page";',
-      'import {\n  a,\n  type B,\n} from "pdf-lib";',
-      'export * from "./noto-sans";',
+      'import {\n  // It\'s "one".\n  a,\n} from "pdf-lib";',
+      'import type, { a } from "pdf-lib";',
       'import "pdf-lib";',
+      'export * from "./noto-sans";',
+      'export { a } from "./noto-sans";',
       'const a = await import("pdf-lib");',
       'const a = require("pdf-lib");',
     ]) {
-      expect(loads(code)).toHaveLength(1);
+      expect(code).toMatch(loads);
     }
-    expect(loads('import type { A } from "pdf-lib";')).toEqual([]);
-
     const code = readFileSync("src/lib/signed-pdf/page-texts.ts", "utf8");
-    expect(loads(code)).toEqual([]);
-    expect(code).not.toMatch(/Intl|toLocale|Date\.now|new Date\(\)|random/);
+    expect(code).not.toMatch(loads);
+  });
+
+  it("asks the runtime for no clock, time zone or chance", () => {
+    const asks =
+      /Intl|toLocale|Date\.now|\bDate\(\)|performance|random|\.get(?!UTC)|\.to(?:Date|Time)?String\(\)/;
+    for (const code of [
+      "Date()",
+      "new Date()",
+      "performance.now()",
+      "new Date(ms).getHours()",
+      "new Date(ms).toString()",
+      "new Date(ms).toTimeString()",
+    ]) {
+      expect(code).toMatch(asks);
+    }
+    const code = readFileSync("src/lib/signed-pdf/page-texts.ts", "utf8");
+    expect(code).not.toMatch(asks);
   });
 });

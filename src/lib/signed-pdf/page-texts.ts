@@ -7,8 +7,8 @@
 
 /**
  * Goes up with any change to the fields, their order, their labels, the font,
- * the text of a time or how the page is drawn. A layout that a saved record uses
- * stays in the code.
+ * any text this file writes or changes itself, such as a time or "no name", or
+ * how the page is drawn. A layout that a saved record uses stays in the code.
  */
 const LAYOUT_VERSION = 1;
 
@@ -91,6 +91,9 @@ function withoutEmptyEnd(text: string): string {
   return lineBreak < 0 ? text : text.slice(0, end + lineBreak);
 }
 
+const ACTS = { received: "Received", agreed: "Agreed" };
+const SHA_256 = /^[0-9a-f]{64}$/;
+
 /** What one signature is about. Times are in milliseconds. */
 export type SignatureFacts = {
   recordId: string;
@@ -98,9 +101,9 @@ export type SignatureFacts = {
   editionLabel: string;
   /** The day printed on the document, by its UTC day. */
   editionDate: number;
-  /** Of the document's file. */
+  /** Of the document's file, in lower-case hex. */
   sha256: string;
-  act: "received" | "agreed";
+  act: keyof typeof ACTS;
   statement: string;
   consentWording: string;
   consentVersion: string;
@@ -147,9 +150,9 @@ export type PageTexts = {
 };
 
 /**
- * The texts of the signature page, always in this order. A record ID or a time
- * outside its format is an error, which doesn't repeat it. Nothing is signed
- * with blanks and answers yet, so there is no field for them.
+ * The texts of the signature page, always in this order. An ID, a time, a SHA-256
+ * or an act outside its format is an error, which doesn't repeat it. Nothing is
+ * signed with blanks and answers yet, so there is no field for them.
  */
 export function pageTexts(facts: SignatureFacts): PageTexts {
   const fields: PageTexts["fields"] = [];
@@ -172,8 +175,10 @@ export function pageTexts(facts: SignatureFacts): PageTexts {
     throw new Error("editionDate: not a valid day");
   }
   add("editionDate", dayText(new Date(facts.editionDate)));
+  if (!SHA_256.test(facts.sha256)) throw new Error("sha256: not a valid hash");
   add("sha256", facts.sha256);
-  add("act", facts.act === "agreed" ? "Agreed" : "Received");
+  if (!Object.hasOwn(ACTS, facts.act)) throw new Error("act: not a valid act");
+  add("act", ACTS[facts.act]);
   add("statement", withoutEmptyEnd(facts.statement));
   add("consentWording", withoutEmptyEnd(facts.consentWording));
   add("consentVersion", facts.consentVersion);
@@ -201,8 +206,10 @@ export function pageRows({ fields }: PageTexts) {
 /**
  * The SHA-256 of the layout version and the texts, in hex. It covers all of them
  * but two, which nobody knows until the record is saved: the record's ID and the
- * time it was signed. Their names and labels still count. Facts that print the same
- * texts have the same fingerprint, such as two times in one second.
+ * time it was signed. Their names and labels still count.
+ * Facts that give the same texts have the same fingerprint, such as two times in
+ * one second. Texts that only look the same on the page don't, such as an accent
+ * typed as its own character.
  */
 export async function fingerprint(texts: PageTexts): Promise<string> {
   const fields = texts.fields.map(({ name, label, text }) =>
