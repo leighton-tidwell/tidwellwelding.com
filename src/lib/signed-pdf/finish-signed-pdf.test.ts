@@ -1,0 +1,438 @@
+import { createHash } from "node:crypto";
+import { PDFDocument, PDFName, type PDFRef, StandardFonts } from "pdf-lib";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
+import { drawnText, readPdf, readRows } from "./read-back";
+
+// Every name and document here is made up.
+const FACTS: SignatureFacts = {
+  document: "Sample Safety and Health Program",
+  revision: "Edition 1, January 2026",
+  act: "received",
+  statement: "I received this program.\nI know who to ask about it.",
+  blanks: [{ label: "Trade", answer: "Pipe welder" }],
+  consent: "I agree to sign this electronically.",
+  consentVersion: "sample-v1",
+  typedName: "Robin Sample",
+  accountName: "Robin B. Sample",
+  account: "robin@example.com",
+  releasedAt: Date.UTC(2026, 0, 5, 18, 0, 1),
+  passwordCheckedAt: Date.UTC(2026, 0, 5, 18, 3, 2),
+  signedAt: Date.UTC(2026, 0, 5, 18, 4, 3),
+  recordId: "record-2",
+};
+const sha256 = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** Two pages, cropped and turned by the page tree, as some scanners do. */
+async function makeOriginal(useObjectStreams = true) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const n of [1, 2]) {
+    pdf.addPage([300, 400]).drawText(`Invented page ${n}`, { font });
+  }
+  pdf.setTitle("Invented title");
+  const tree = pdf.catalog.Pages();
+  tree.set(PDFName.of("Rotate"), pdf.context.obj(90));
+  tree.set(PDFName.of("CropBox"), pdf.context.obj([10, 10, 60, 60]));
+  return pdf.save({ useObjectStreams });
+}
+
+async function finish(
+  facts: Partial<SignatureFacts> = {},
+  original?: Uint8Array,
+) {
+  const bytes = original ?? (await makeOriginal());
+  return finishSignedPdf(bytes, sha256(bytes), { ...FACTS, ...facts });
+}
+const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
+
+/** The original with a change in its text, its index still found where it says. */
+async function changed(change: (whole: string) => string) {
+  const whole = latin1(await makeOriginal(false));
+  const text = change(whole);
+  expect(text).not.toBe(whole);
+  const at = text.lastIndexOf("\nxref") + 1;
+  const fixed = text.replace(/(?<=startxref\n)\d+/, String(at));
+  return new Uint8Array(Buffer.from(fixed, "latin1"));
+}
+
+/** Puts one page in a list of its own that says it holds `count` pages. The count
+ * of the whole list stays right. */
+const partCounts = (count: number) => (whole: string) =>
+  whole
+    .replace(/(?<=\/Kids \[ )\d+/, "90")
+    .replace(
+      "\nxref",
+      `\n90 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count ${count} >>\nendobj\nxref`,
+    );
+
+const lastIndex = (text: string) =>
+  Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
+
+/** The numbers of the objects in an index of the file, each one really found
+ * where that says. pdf-lib reads a file without its index, other readers don't. */
+function indexed(bytes: Uint8Array, start = lastIndex(latin1(bytes))) {
+  const text = latin1(bytes);
+  const [index = ""] = text.slice(start).split(/\nendobj|startxref/);
+  let rows = Array.from(
+    index.matchAll(/^(\d+) 1\n(\d{10}) 00000 n $/gm),
+    ([, n, at]) => [Number(n), Number(at)],
+  );
+  if (!index.startsWith("xref\n")) {
+    const numbers =
+      /\/W \[ 1 4 2 \]\n\/Index \[ (.*?) \]/.exec(index)?.[1]?.split(" ") ?? [];
+    const data = start + index.indexOf("stream\n") + 7;
+    rows = numbers
+      .filter((_, i) => i % 2 === 0)
+      .map((n, i) => [
+        Number(n),
+        Buffer.from(bytes).readUInt32BE(data + i * 7 + 1),
+      ]);
+  }
+  for (const [n, at] of rows) {
+    expect(text.slice(at)).toMatch(new RegExp(`^${n} 0 obj\n`));
+  }
+  return { numbers: rows.map(([n = 0]) => n), index, rows };
+}
+
+type Index = "table" | "stream" | "both";
+
+/** A PDF written by hand, without pdf-lib: saved once for each index named, the
+ * older saves left in it. Each later save turns the two pages around and writes
+ * page 2 anew. With "both", only the stream knows where page 2's text is. */
+function byHand(saves: Index[], extra: (save: number) => string = () => "") {
+  let text = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  let previous = "";
+  const look = "/MediaBox [0 0 300 400] /Resources << /Font << /F 7 0 R >> >>";
+  saves.forEach((kind, save) => {
+    const places: [n: number, at: number][] = [];
+    const add = (n: number, body: string) => {
+      places.push([n, text.length]);
+      text += `${n} 0 obj\n${body}\nendobj\n`;
+    };
+    const show = (n: number, words: string) => {
+      const code = `BT /F 12 Tf 50 200 Td (${words}) Tj ET`;
+      add(n, `<< /Length ${code.length} >>\nstream\n${code}\nendstream`);
+    };
+    if (save === 0) {
+      add(1, "<< /Type /Catalog /Pages 2 0 R >>");
+      add(3, `<< /Type /Page /Parent 2 0 R ${look} /Contents 5 0 R >>`);
+      add(4, `<< /Type /Page /Parent 2 0 R ${look} /Contents 6 0 R >>`);
+      show(5, "Invented page 1");
+      add(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    }
+    const kids = save % 2 ? "4 0 R 3 0 R" : "3 0 R 4 0 R";
+    add(2, `<< /Type /Pages /Count 2 /Kids [${kids}] >>`);
+    show(6, `Invented page 2, save ${save + 1}`);
+
+    const keys = `/Size 20 /Root 1 0 R ${previous}${extra(save)}`;
+    const stream = (rows: typeof places) => {
+      const at = text.length;
+      const own: typeof places = [...rows, [10 + save, at]];
+      const data = Buffer.alloc(own.length * 7);
+      own.forEach(([, place], i) => {
+        data.writeUInt8(1, i * 7);
+        data.writeUInt32BE(place, i * 7 + 1);
+      });
+      add(
+        10 + save,
+        `<< /Type /XRef /W [ 1 4 2 ]\n/Index [ ${own.map(([n]) => `${n} 1`).join(" ")} ] /Length ${data.length} ${keys} >>\nstream\n${data.toString("latin1")}\nendstream`,
+      );
+      return at;
+    };
+    let start = 0;
+    if (kind === "stream") start = stream([...places]);
+    else {
+      const hidden = kind === "both" ? stream(places.splice(-1)) : undefined;
+      start = text.length;
+      const rows = places
+        .filter(([n]) => n < 10)
+        .map(([n, at]) => `${n} 1\n${String(at).padStart(10, "0")} 00000 n \n`);
+      const also = hidden ? ` /XRefStm ${hidden}` : "";
+      text += `xref\n0 1\n0000000000 65535 f \n${rows.join("")}trailer\n<< ${keys}${also} >>\n`;
+    }
+    text += `startxref\n${start}\n%%EOF\n`;
+    previous = `/Prev ${start} `;
+  });
+  return new Uint8Array(Buffer.from(text, "latin1"));
+}
+
+/** What each page shows, found without pdf-lib: by the file's own indexes only,
+ * from the newest back to the first. */
+function pagesByIndex(bytes: Uint8Array) {
+  const text = latin1(bytes);
+  const objects = new Map<string, string>();
+  const read = (start: number) => {
+    const { index, rows } = indexed(bytes, start);
+    for (const [n, at] of rows) {
+      const object = text.slice(at, text.indexOf("\nendobj", at));
+      if (!objects.has(String(n))) objects.set(String(n), object);
+    }
+    for (const [, older] of [
+      ...index.matchAll(/\/XRefStm (\d+)/g),
+      ...index.matchAll(/\/Prev (\d+)/g),
+    ]) {
+      read(Number(older));
+    }
+  };
+  read(lastIndex(text));
+  const kids = /\/Kids \[(.*?)\]/.exec(objects.get("2") ?? "")?.[1] ?? "";
+  return Array.from(kids.matchAll(/(\d+) 0 R/g), ([, n = ""]) => {
+    const shown = /\/Contents (\d+)/.exec(objects.get(n) ?? "")?.[1] ?? "";
+    return /\((.*)\) Tj/.exec(objects.get(shown) ?? "")?.[1];
+  });
+}
+const row = async (bytes: Uint8Array, label: string) =>
+  (await readRows(bytes, 2)).find(([l]) => l === label)?.slice(1);
+
+afterEach(() => vi.useRealTimers());
+
+describe("finishSignedPdf", () => {
+  it.each([
+    ["table", false],
+    ["stream", true],
+  ])(
+    "keeps the original byte for byte, its index a %s, and adds an upright page",
+    async (_, useObjectStreams) => {
+      const original = await makeOriginal(useObjectStreams);
+      const finished = await finish({}, original);
+      expect(latin1(finished).startsWith(latin1(original))).toBe(true);
+
+      // Of the original's objects, only the list of pages has a newer version.
+      const before = await readPdf(original);
+      const { numbers, index } = indexed(finished);
+      const last = before.context.largestObjectNumber;
+      const tree = before.catalog.get(PDFName.of("Pages")) as PDFRef;
+      expect(numbers.filter((n) => n <= last)).toEqual([tree.objectNumber]);
+      expect(index.startsWith("xref\n")).toBe(!useObjectStreams);
+      const { Root, Info } = before.context.trailerInfo;
+      const size = Math.max(...numbers) + 1;
+      expect(index).toContain(`/Size ${size}\n/Root ${Root}\n/Info ${Info}\n`);
+      const previous = /(?<=\/Prev )\d+/.exec(index)?.[0];
+      expect(latin1(original)).toContain(`startxref\n${previous}\n`);
+      const after = await readPdf(finished);
+      for (const [
+        { objectNumber: n },
+      ] of after.context.enumerateIndirectObjects()) {
+        if (n > last) expect(numbers).toContain(n);
+      }
+
+      expect(after.getPageCount()).toBe(3);
+      expect(
+        after
+          .getPages()
+          .slice(0, 2)
+          .map((p) => p.ref),
+      ).toEqual(before.getPages().map((p) => p.ref));
+      const added = after.getPage(2);
+      expect(added.getRotation().angle).toBe(0);
+      expect(added.getCropBox()).toEqual({
+        x: 0,
+        y: 0,
+        width: 612,
+        height: 792,
+      });
+    },
+  );
+
+  it.each<[string, Index[]]>([
+    ["a table", ["table"]],
+    ["a stream", ["stream"]],
+    ["a table and a stream in one save", ["both"]],
+    ["three saves with tables", ["table", "table", "table"]],
+    ["three saves with streams", ["stream", "stream", "stream"]],
+    ["a save with both, then one with a table", ["both", "table"]],
+    ["a save with a table, then one with a stream", ["table", "stream"]],
+    ["a save with a stream, then one with a table", ["stream", "table"]],
+  ])(
+    "keeps every byte and page of a PDF written by hand with %s",
+    async (_, saves) => {
+      const original = byHand(saves);
+      const second = `Invented page 2, save ${saves.length}`;
+      const pages = ["Invented page 1", second];
+      if (saves.length === 2) pages.reverse();
+      expect(pagesByIndex(original)).toEqual(pages);
+
+      const finished = await finish({}, original);
+      const start = Buffer.from(finished.subarray(0, original.length));
+      expect(start.equals(original)).toBe(true);
+      expect(finished.length).toBeGreaterThan(original.length);
+      expect(pagesByIndex(finished)).toEqual([...pages, undefined]);
+      expect((await readRows(finished, 2))[0]?.[1]).toBe(FACTS.document);
+    },
+  );
+
+  it.each<[string, Index[]]>([
+    ["table", ["table", "table"]],
+    ["stream", ["stream", "stream"]],
+  ])(
+    "refuses an original that only its older index, a %s, calls encrypted",
+    async (_, saves) => {
+      const older = byHand(saves, (save) => (save ? "" : "/Encrypt 9 0 R "));
+      await expect(finish({}, older)).rejects.toThrow(/encrypted/);
+    },
+  );
+
+  it("never uses a number again that the original has given up", async () => {
+    const original = await changed((s) =>
+      s
+        .replace("\nxref", "\n% Invented note\nxref")
+        .replace(/\/Size \d+/, "/Size 50"),
+    );
+    const { numbers } = indexed(await finish({}, original));
+    expect(numbers.filter((n) => n < 50)).toHaveLength(1);
+  });
+
+  it("stops when the file is not the expected one", async () => {
+    await expect(
+      finishSignedPdf(await makeOriginal(), "0".repeat(64), FACTS),
+    ).rejects.toThrow("The original PDF is not the expected file");
+  });
+
+  it("prints every fact, and never a reason for a correction", async () => {
+    const original = await makeOriginal();
+    const facts = { replacesRecordId: "record-1", reason: "Invented reason" };
+    expect(await readRows(await finish(facts, original), 2)).toEqual([
+      ["Document", "Sample Safety and Health Program"],
+      ["Revision", "Edition 1, January 2026"],
+      ["SHA-256 of the original", sha256(original)],
+      ["Received or agreed", "Received"],
+      ["Statement", "I received this program.", "I know who to ask about it."],
+      ["Blank 1", "Trade"],
+      ["Answer 1", "Pipe welder"],
+      [
+        "Consent to sign electronically",
+        "I agree to sign this electronically.",
+      ],
+      ["Consent version", "sample-v1"],
+      ["Signed electronically by (typed name)", "Robin Sample"],
+      ["Account name", "Robin B. Sample"],
+      ["Account", "robin@example.com"],
+      [
+        "File released to this session",
+        "January 5, 2026, 6:00:01 PM UTC",
+        "January 5, 2026, 12:00:01 PM CST (Central)",
+      ],
+      [
+        "Password checked",
+        "January 5, 2026, 6:03:02 PM UTC",
+        "January 5, 2026, 12:03:02 PM CST (Central)",
+      ],
+      [
+        "Signed (server time)",
+        "January 5, 2026, 6:04:03 PM UTC",
+        "January 5, 2026, 12:04:03 PM CST (Central)",
+      ],
+      ["Record ID", "record-2"],
+      ["Replaces record", "record-1"],
+    ]);
+  });
+
+  it("says agreed, and names no older record when there is none", async () => {
+    const bytes = await finish({ act: "agreed" });
+    expect(await row(bytes, "Received or agreed")).toEqual(["Agreed"]);
+    expect(await row(bytes, "Replaces record")).toBeUndefined();
+  });
+
+  it.each(["", "  "])("prints an account name of %j as no name", async (n) => {
+    const bytes = await finish({ accountName: n });
+    expect(await row(bytes, "Account name")).toEqual(["no name"]);
+  });
+
+  it.each<[string, Partial<SignatureFacts>]>([
+    ["Consent version", { consentVersion: "" }],
+    ["Account", { account: "" }],
+    ["Answer 1", { blanks: [{ label: "Trade", answer: " " }] }],
+  ])("refuses an empty %s", async (label, facts) => {
+    await expect(finish(facts)).rejects.toThrow(`${label}: empty`);
+  });
+
+  it("shows the record ID in small type on the page", async () => {
+    const page = (await readPdf(await finish())).getPage(2);
+    const small = drawnText(page).filter(({ size }) => size === 7);
+    expect(small.map(({ text }) => text)).toEqual(["Record ID: record-2"]);
+  });
+
+  it("names the field when a name can't be printed", async () => {
+    await expect(finish({ typedName: "Robin 漢" })).rejects.toThrow(
+      /^Signed electronically by \(typed name\): has a character/,
+    );
+  });
+
+  it("gives the same bytes again on another day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 1, 1) });
+    const original = await makeOriginal();
+    const first = await finish({}, original);
+    vi.setSystemTime(Date.UTC(2031, 5, 6));
+    const second = await finish({}, original);
+
+    expect(Buffer.from(second).equals(first)).toBe(true);
+  });
+
+  it.each<[string, (whole: string) => string, RegExp]>([
+    [
+      "encrypted",
+      (s) =>
+        s.replace(
+          "trailer\n<<",
+          "trailer\n<< /Encrypt << /Filter /Standard >>",
+        ),
+      /encrypted/,
+    ],
+    [
+      "encrypted, but not by its last index",
+      (s) =>
+        s.replace("trailer\n", "trailer\n<< /Encr#79pt 9 0 R >>\ntrailer\n"),
+      /encrypted/,
+    ],
+    ["not a PDF", () => "Invented text", /damaged/],
+    ["cut short", (s) => s.slice(0, s.lastIndexOf("startxref")), /damaged/],
+    ["missing a page", (s) => s.replace("/Count 2", "/Count 3"), /damaged/],
+    ["counting too many pages in a part of it", partCounts(2), /damaged/],
+    ["counting too few pages in a part of it", partCounts(0), /damaged/],
+    [
+      "itself only a part of a list of pages",
+      (s) => s.replace("/Count 2", "/Count 2 /Parent 1 0 R"),
+      /damaged/,
+    ],
+    [
+      "using a number too high for some readers",
+      (s) => s.replace(/\/Size \d+/, "/Size 9000000"),
+      /damaged/,
+    ],
+    [
+      "holding an object with such a number",
+      (s) => s.replace("\nxref", "\n8388607 0 obj\nnull\nendobj\nxref"),
+      /damaged/,
+    ],
+    [
+      "spelling a name in its list of pages with a small letter in a code",
+      (s) => s.replace("/Rotate 90", "/Rotate 90 /Sample#2b 1"),
+      /damaged/,
+    ],
+    [
+      "without pages",
+      (s) => s.replace(/\/Kids \[.*?\]\n\/Count 2/, "/Kids [] /Count 0"),
+      /damaged/,
+    ],
+    [
+      "missing what a page shows",
+      (s) => s.replace(/\/Contents \[ (\d+)/, "/Contents [ 9$1"),
+      /damaged/,
+    ],
+    [
+      "missing all that a page shows",
+      (s) => s.replace(/\/Contents \[ \d+ 0 R \]/, "/Contents 1 0 R"),
+      /damaged/,
+    ],
+    [
+      "holding an object that can't be read",
+      (s) => s.replace("/Type /Font\n", "/Type (Font\n"),
+      /damaged/,
+    ],
+  ])("refuses an original that is %s", async (_, damage, message) => {
+    const original = await changed(damage);
+    await expect(finish({}, original)).rejects.toThrow(message);
+  });
+});
