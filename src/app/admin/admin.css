@@ -4784,7 +4784,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 }
 
 /* Every control of the player is as easy to hit, on a wide screen too. */
-.adm .adm-video ~ .adm-error .tsws-btn {
+.adm .adm-required-video .tsws-btn {
   min-height: var(--adm-target);
 }
 

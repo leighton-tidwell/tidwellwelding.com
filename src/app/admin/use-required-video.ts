@@ -1,7 +1,7 @@
 "use client";
 
 import { type ConvexReactClient, useConvex } from "convex/react";
-import type { FunctionArgs } from "convex/server";
+import { type FunctionArgs, getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
@@ -15,8 +15,11 @@ import {
 import { api } from "../../../convex/_generated/api";
 
 type Task = FunctionArgs<typeof api.onboardingVideos.get>;
+type Report = FunctionArgs<typeof api.onboardingVideos.report>;
 
 const TICK_MS = 250;
+/** How long "Try again" waits for new access to the files. */
+const RENEW_WAIT_MS = 10_000;
 
 const MEDIA_EVENTS =
   "abort canplay canplaythrough durationchange emptied ended error loadeddata loadedmetadata loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate volumechange waiting".split(
@@ -29,9 +32,25 @@ const NOTHING = {
   paused: true,
   /** The file didn't load. */
   broken: false,
+  /** After "Try again", until it loads again. */
+  renewing: false,
 };
 
 type Shown = typeof NOTHING;
+
+/** The page is going, and its open connection goes with it, together with what
+ * is on the way. The browser still finishes this request after the page. */
+const sendWhileLeaving = ({ url }: ConvexReactClient, report: Report) =>
+  void fetch(`${url}/api/mutation`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      path: getFunctionName(api.onboardingVideos.report),
+      args: report,
+      format: "json",
+    }),
+    keepalive: true,
+  }).catch(() => {});
 
 /** Connects a video element to the rules (src/lib/required-video.ts) and the
  * server. The state lives here and not in React, so that nothing is judged
@@ -46,8 +65,14 @@ function drive(
   /** The first answer was a no, as it is for a task that is finished. */
   let closed = false;
   let broken = !!video.error;
+  let renewing = false;
+  /** The report that has no answer yet. */
+  let unanswered: Report | null = null;
   let away = document.hidden;
+  /** It began to play while away. */
+  let unseen = false;
   let soon: ReturnType<typeof setTimeout> | undefined;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
   const { signal } = listening;
 
@@ -68,7 +93,12 @@ function drive(
   function show() {
     const unopened = closed ? "closed" : null;
     const phase = state ? view(state, performance.now()).phase : unopened;
-    tell({ phase, paused: video.paused, broken });
+    tell({
+      phase,
+      paused: video.paused,
+      broken: broken && !renewing,
+      renewing,
+    });
   }
 
   function send(event: Event) {
@@ -92,12 +122,15 @@ function drive(
         send({ type: "started", call, answer }),
       );
     } else {
-      const { do: _, call, ...report } = command;
-      wait(
-        call,
-        convex.mutation(api.onboardingVideos.report, { ...task, ...report }),
-        (answer) => send({ type: "reported", call, answer }),
-      );
+      const { do: _, call, ...rest } = command;
+      const report = { ...task, ...rest };
+      unanswered = report;
+      const sent = convex
+        .mutation(api.onboardingVideos.report, report)
+        .finally(() => {
+          if (unanswered === report) unanswered = null;
+        });
+      wait(call, sent, (answer) => send({ type: "reported", call, answer }));
     }
   }
 
@@ -120,9 +153,11 @@ function drive(
 
   function afterEvent() {
     soon = undefined;
+    // Before the rules look.
     if (tooEarly()) video.pause();
-    if (away && !video.paused) hide();
+    if (unseen) hide();
     else send({ type: "video", ...look() });
+    unseen = false;
   }
 
   const watch = convex.watchQuery(api.onboardingVideos.get, task);
@@ -152,6 +187,12 @@ function drive(
       // It would still say that it plays.
       video.pause();
     }
+    // Nobody sees it, so it must not start here and end what plays in another
+    // tab. At once: a hidden page can wait long for its timers.
+    if (away && !video.paused) {
+      unseen = true;
+      video.pause();
+    }
     soon ??= setTimeout(afterEvent);
   }
   function onPage() {
@@ -162,6 +203,8 @@ function drive(
   function onLeave() {
     away = true;
     hide();
+    // The same one again, number and all: the server counts it once.
+    if (unanswered) sendWhileLeaving(convex, unanswered);
   }
   for (const name of MEDIA_EVENTS) {
     video.addEventListener(name, onMedia, { signal });
@@ -171,36 +214,54 @@ function drive(
   window.addEventListener("pagehide", onLeave, { signal });
   const ticking = setInterval(tick, TICK_MS);
   const unwatch = watch.onUpdate(hear);
-  // An answer that is already here is no update.
+  // Nothing is known yet, whoever watched here before. An answer that is
+  // already here is no update.
+  show();
   hear();
 
   return {
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {
       // Without a file it would say that it plays.
-      if (tooEarly() || !video.src || video.error) return;
+      if (tooEarly() || renewing || !video.src || video.error) return;
       video.play().catch(() => {});
     },
     pause: () => video.pause(),
     /** After an error. The person presses play again. */
     async loadAgain(renew: () => Promise<void>) {
-      broken = false;
+      renewing = true;
       show();
-      await renew();
-      if (!signal.aborted) video.load();
+      const longEnough = new Promise<void>((done) => {
+        waiting = setTimeout(done, RENEW_WAIT_MS);
+      });
+      await Promise.race([renew(), longEnough]).catch(() => {});
+      clearTimeout(waiting);
+      if (signal.aborted) return;
+      renewing = false;
+      // A new address may have loaded by now. Without one it loads too: the old
+      // one may still work, and if not, the error brings the message back.
+      if (video.error) {
+        broken = false;
+        video.load();
+      }
+      show();
     },
     stop() {
       hide();
       listening.abort();
       clearInterval(ticking);
       clearTimeout(soon);
+      clearTimeout(waiting);
       unwatch();
     },
   };
 }
 
 const same = (a: Shown, b: Shown) =>
-  a.phase === b.phase && a.paused === b.paused && a.broken === b.broken;
+  a.phase === b.phase &&
+  a.paused === b.paused &&
+  a.broken === b.broken &&
+  a.renewing === b.renewing;
 
 /** What to show for a required video, and what somebody can do with it. */
 export function useRequiredVideo(

@@ -38,10 +38,15 @@ function fakeServer() {
   const watchers = new Set<() => void>();
   const tasks = new Map<
     string,
-    { play: number; furthestMs: number; open: boolean }
+    { play: number; report: number; furthestMs: number; open: boolean }
   >();
   const taskOf = (id: string) => {
-    const task = tasks.get(id) ?? { play: 0, furthestMs: 0, open: true };
+    const task = tasks.get(id) ?? {
+      play: 0,
+      report: 0,
+      furthestMs: 0,
+      open: true,
+    };
     tasks.set(id, task);
     return task;
   };
@@ -51,8 +56,14 @@ function fakeServer() {
     taskOf,
     /** Whether `get` has an answer. */
     reached: true,
-    /** Whether calls are answered. */
+    /** `get` itself goes wrong. */
+    faulty: false,
+    /** Whether calls arrive and are answered. */
     answers: true,
+    /** The others arrive after all. */
+    held: [] as (() => void)[],
+    /** The answers to what was sent while leaving. */
+    copies: [] as unknown[],
     /** Whether it takes the end as reached. */
     finishes: true,
     changed: () => act(() => [...watchers].forEach((tell) => void tell())),
@@ -60,6 +71,7 @@ function fakeServer() {
     starts: () => server.calls.filter(({ name }) => name === "start"),
   };
   const get = (id: string) => {
+    if (server.faulty) throw new Error("Server Error");
     if (!server.reached) return undefined;
     const { open, play, furthestMs } = taskOf(id);
     if (!open) throw new ConvexError("That task is not open.");
@@ -69,15 +81,30 @@ function fakeServer() {
     const task = taskOf(args.assignmentId);
     if (name === "start") {
       task.play += 1;
+      task.report = 0;
       return get(args.assignmentId);
     }
+    if (args.report <= task.report) {
+      const { furthestMs } = task;
+      return { state: "repeat", furthestMs, lengthMs: LENGTH_MS };
+    }
+    task.report = args.report;
     task.furthestMs = Math.max(task.furthestMs, args.positionMs);
     const { furthestMs } = task;
     const finished = server.finishes && furthestMs >= LENGTH_MS - 1000;
     if (finished) task.open = false;
     return { state: "saved", finished, furthestMs, lengthMs: LENGTH_MS };
   };
+  /** What the browser still sends after the page is gone. */
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_address: string, { body }: { body: string }) => {
+      const { path, args } = JSON.parse(body);
+      server.copies.push(answer({ name: path.split(":")[1], args }));
+    }),
+  );
   h.client = {
+    url: "https://made-up.test",
     watchQuery: (_: unknown, { assignmentId }: Args) => ({
       onUpdate: (tell: () => void) => {
         watchers.add(tell);
@@ -89,11 +116,16 @@ function fakeServer() {
       const call = { name: getFunctionName(fn).split(":")[1] ?? "", args };
       server.calls.push(call);
       player.log.push(call.name);
-      if (!server.answers) return new Promise(() => {});
-      const result = answer(call);
-      // The query tells first, as it does in the browser.
-      for (const tell of watchers) tell();
-      return result;
+      const arrive = () => {
+        const result = answer(call);
+        // The query tells first, as it does in the browser.
+        for (const tell of watchers) tell();
+        return result;
+      };
+      if (server.answers) return arrive();
+      return new Promise((done) => {
+        server.held.push(() => done(arrive()));
+      });
     },
   };
   return server;
@@ -290,6 +322,7 @@ afterEach(() => {
     if (own) Object.defineProperty(HTMLMediaElement.prototype, name, own);
   }
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -372,6 +405,8 @@ describe("from start to done", () => {
     await wait(2000);
     expect(button("Pause")).toBeVisible();
     expect(server.calls).toEqual([]);
+    // Closed can also be ended by somebody.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
     hidePage(true);
     expect(theVideo().paused).toBe(true);
   });
@@ -392,7 +427,8 @@ describe("from start to done", () => {
   test("can't start before the server answered", async () => {
     server.reached = false;
     await openPage();
-    expect(button("Start video")).toBeDisabled();
+    expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
+    press("Start video");
     // The browser's own keys or a headset.
     void theVideo().play();
     await wait(100);
@@ -401,7 +437,7 @@ describe("from start to done", () => {
     server.taskOf(FIRST).furthestMs = 8000;
     server.changed();
     await wait(100);
-    expect(button("Start video")).toBeEnabled();
+    expect(button("Start video")).not.toHaveAttribute("aria-disabled", "true");
     expect(atMs()).toBe(7750);
     expect(server.calls).toEqual([]);
   });
@@ -507,13 +543,41 @@ describe("the rules for the page", () => {
     hidePage(true);
     await wait(100);
     void theVideo().play();
+    // Within the event: a hidden page's timers can be slow.
+    theVideo().dispatchEvent(new Event("play"));
+    expect(theVideo().paused).toBe(true);
     await wait(50);
     expect(theVideo().paused).toBe(true);
+    // The event itself came late: what did play is saved, also when an earlier
+    // report has no answer yet.
+    hidePage(false);
+    press("Play");
+    await wait(1000);
+    server.answers = false;
+    hidePage(true);
+    await wait(50);
+    server.calls = [];
+    void theVideo().play();
+    playOn(600);
+    const place = atMs();
+    theVideo().dispatchEvent(new Event("play"));
+    await wait(50);
+    expect(server.reports()[0]?.args.positionMs).toBe(place);
+    server.answers = true;
+    // It would end what plays in another tab.
+    cleanup();
+    await openPage();
+    server.calls = [];
+    hidePage(true);
+    void theVideo().play();
+    await wait(300);
+    expect(theVideo().paused).toBe(true);
+    expect(server.calls).toEqual([]);
     hidePage(false);
     await wait(1000);
     // Coming back plays nothing either.
     expect(theVideo().paused).toBe(true);
-    expect(button("Play")).toBeEnabled();
+    expect(button("Start video")).toBeEnabled();
   });
 
   test("6: only a press plays it", async () => {
@@ -582,6 +646,121 @@ describe("the rules for the page", () => {
     expect(atMs()).toBeGreaterThan(3500);
   });
 
+  test.each([
+    ["is refused", () => Promise.reject(new Error("offline")), 0],
+    ["never comes", () => new Promise<void>(() => {}), 10_000],
+  ])(
+    "7: when new access %s, the message comes back, and the next try works",
+    async (_, answer, afterMs) => {
+      await openPage();
+      player.reachable = false;
+      act(() => loadFile(theVideo()));
+      await wait(200);
+      renew.mockImplementationOnce(answer);
+      press("Try again");
+      // It can't start while it waits.
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
+      await wait(afterMs + 200);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This video didn't load.",
+      );
+      expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
+      player.reachable = true;
+      press("Try again");
+      await wait(200);
+      expect(screen.queryByRole("alert")).toBeNull();
+      press("Start video");
+      await wait(1000);
+      expect(button("Pause")).toBeVisible();
+    },
+  );
+
+  test("7: a new address that loads while it waits isn't loaded again", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    let renewed = () => {};
+    renew.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          renewed = done;
+        }),
+    );
+    press("Try again");
+    player.reachable = true;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    player.log = [];
+    press("Start video");
+    expect(count("play")).toBe(0);
+    renewed();
+    await wait(100);
+    expect(count("load")).toBe(0);
+    press("Start video");
+    await wait(1000);
+    expect(button("Pause")).toBeVisible();
+  });
+
+  test("7: the keyboard keeps its place, also before the server answered", async () => {
+    server.reached = false;
+    player.reachable = false;
+    await openPage();
+    button("Try again").focus();
+    press("Try again");
+    expect(button("Start video")).toHaveFocus();
+  });
+
+  test("7: a late answer to an earlier try doesn't disturb a later one", async () => {
+    await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    let late = () => {};
+    renew.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          late = done;
+        }),
+    );
+    press("Try again");
+    await wait(10_200);
+    player.reachable = true;
+    press("Try again");
+    await wait(200);
+    press("Start video");
+    await wait(1000);
+    player.log = [];
+    late();
+    await wait(1000);
+    expect(count("load")).toBe(0);
+    expect(button("Pause")).toBeVisible();
+  });
+
+  test("7: gone while it waits, it loads nothing any more", async () => {
+    const { unmount } = await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    let late = () => {};
+    renew.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          late = done;
+        }),
+    );
+    press("Try again");
+    await wait(100);
+    unmount();
+    await wait(100);
+    expect(vi.getTimerCount()).toBe(0);
+    player.log = [];
+    late();
+    await wait(100);
+    expect(player.log).toEqual([]);
+  });
+
   test("7: an error while playing stops it, and still shows after signing in again", async () => {
     const { rerender } = await openPage();
     press("Start video");
@@ -605,6 +784,139 @@ describe("the rules for the page", () => {
     expect(count("load")).toBe(0);
     expect(server.reports()).toHaveLength(0);
     expect(button("Pause")).toBeVisible();
+  });
+});
+
+describe("the page goes while it plays", () => {
+  const leave = () =>
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+  const comeBack = () => {
+    hidden = false;
+    act(() => void window.dispatchEvent(new Event("pageshow")));
+  };
+  const sent = () =>
+    vi.mocked(fetch).mock.calls.map(([address, init]) => ({
+      address,
+      keepalive: init?.keepalive,
+      ...JSON.parse(String(init?.body)),
+    }));
+
+  test.each([
+    ["at once", () => {}],
+    ["after it was hidden", () => hidePage(true)],
+  ])("%s: the last report is sent again, the same", async (_, first) => {
+    await startAndPlay(3000);
+    server.answers = false;
+    playOn(200);
+    const place = atMs();
+    first();
+    leave();
+    const { args } = server.reports().at(-1)!;
+    expect(args.positionMs).toBe(place);
+    // The token is in the body alone.
+    expect(sent()).toEqual([
+      {
+        address: "https://made-up.test/api/mutation",
+        keepalive: true,
+        path: "onboardingVideos:report",
+        format: "json",
+        args,
+      },
+    ]);
+  });
+
+  test("an earlier report without an answer doesn't hold back the last place", async () => {
+    await startAndPlay(3000);
+    server.answers = false;
+    await wait(8000);
+    expect(server.reports()).toHaveLength(1);
+    const place = atMs();
+    leave();
+    expect(sent().map(({ args }) => args.positionMs)).toEqual([place]);
+    expect(server.taskOf(FIRST).furthestMs).toBe(place);
+    // The earlier one arrives last.
+    for (const arrive of server.held.reverse()) arrive();
+    expect(server.taskOf(FIRST).furthestMs).toBe(place);
+  });
+
+  test("the answer to an earlier report doesn't stand for the last one", async () => {
+    await startAndPlay(3000);
+    server.answers = false;
+    await wait(8000);
+    press("Pause");
+    await wait(100);
+    const place = atMs();
+    hidePage(true);
+    expect(server.held).toHaveLength(2);
+    await act(async () => server.held[0]?.());
+    leave();
+    expect(sent().map(({ args }) => args.positionMs)).toEqual([place]);
+  });
+
+  test("nothing is sent before it started, or when all is answered", async () => {
+    await openPage();
+    leave();
+    comeBack();
+    server.answers = false;
+    press("Start video");
+    await wait(300);
+    leave();
+    comeBack();
+    act(() => server.held.forEach((arrive) => void arrive()));
+    server.answers = true;
+    await wait(300);
+    press("Play");
+    await wait(2000);
+    press("Pause");
+    await wait(300);
+    expect(server.reports().length).toBeGreaterThan(0);
+    leave();
+    expect(sent()).toEqual([]);
+  });
+
+  test.each([
+    ["first", true],
+    ["last", false],
+  ])(
+    "the open connection's copy arrives %s: it counts once, and a page that comes back plays on",
+    async (_, answers) => {
+      await startAndPlay(3000);
+      server.answers = answers;
+      const place = atMs();
+      leave();
+      comeBack();
+      act(() => server.held.forEach((arrive) => void arrive()));
+      server.answers = true;
+      await wait(300);
+      expect(server.copies).toEqual([
+        expect.objectContaining({
+          state: answers ? "repeat" : "saved",
+          furthestMs: place,
+        }),
+      ]);
+      expect(server.taskOf(FIRST).furthestMs).toBe(place);
+      expect(theVideo().paused).toBe(true);
+      press("Play");
+      await wait(LENGTH_MS);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+      expect(sent()).toHaveLength(1);
+    },
+  );
+
+  test("when that fails too, it says nothing", async () => {
+    // Not a mock: that one would catch the error itself.
+    let tries = 0;
+    vi.stubGlobal("fetch", async () => {
+      tries += 1;
+      throw new TypeError("Failed to fetch");
+    });
+    const said = vi.spyOn(console, "error");
+    await startAndPlay(3000);
+    leave();
+    await wait(100);
+    expect(tries).toBe(1);
+    expect(said).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -633,6 +945,29 @@ describe("around it", () => {
     expect(player.log).toEqual([]);
   });
 
+  test("a start that is answered too late starts nothing", async () => {
+    const { unmount } = await openPage();
+    server.answers = false;
+    press("Start video");
+    await wait(1000);
+    unmount();
+    server.held.forEach((arrive) => void arrive());
+    await wait(100);
+    expect(server.starts()).toHaveLength(1);
+    expect(server.reports()).toEqual([]);
+  });
+
+  test("a fault of the server isn't a no: it can start once there is an answer", async () => {
+    server.faulty = true;
+    await openPage();
+    expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
+    server.faulty = false;
+    server.changed();
+    press("Start video");
+    await wait(500);
+    expect(server.starts()).toHaveLength(1);
+  });
+
   test("coming back goes on from the place the server has", async () => {
     await startAndPlay(6000);
     cleanup();
@@ -645,6 +980,24 @@ describe("around it", () => {
       FIRST,
     ]);
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  test("another sign-in begins again with its own, and nothing is Done before the server answered", async () => {
+    const { rerender } = await openPage();
+    press("Start video");
+    await wait(LENGTH_MS + 100);
+    expect(screen.getByRole("status")).toHaveTextContent("Done.");
+    server.taskOf(FIRST).open = true;
+    server.taskOf(FIRST).furthestMs = 0;
+    server.reached = false;
+    rerender(one(FIRST, "t2"));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    server.reached = true;
+    server.changed();
+    await wait(300);
+    press("Start video");
+    await wait(1000);
+    expect(server.starts().at(-1)?.args).toMatchObject({ token: "t2" });
   });
 
   test("another video begins by itself, with nothing of the one before", async () => {
@@ -702,6 +1055,27 @@ describe("around it", () => {
     expect(theVideo().paused).toBe(true);
     expect(button("Play")).toBeEnabled();
     expect(said).not.toHaveBeenCalled();
+  });
+
+  test("a call the server refuses closes it, and one that got lost doesn't", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [error, starts] of [
+      [new ConvexError("That task is not open."), 1],
+      [new Error("Server Error"), 1],
+    ] as const) {
+      await openPage();
+      const call = vi
+        .spyOn(h.client as { mutation: () => Promise<unknown> }, "mutation")
+        .mockRejectedValue(error);
+      press("Start video");
+      await wait(500);
+      press("Play");
+      await wait(500);
+      expect(call).toHaveBeenCalledTimes(starts);
+      expect(theVideo().paused).toBe(!(error instanceof ConvexError));
+      call.mockRestore();
+      cleanup();
+    }
   });
 
   test("a double click starts it, and doesn't pause it again", async () => {

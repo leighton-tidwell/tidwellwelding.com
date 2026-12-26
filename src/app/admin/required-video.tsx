@@ -25,7 +25,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const { shown, player } = useRequiredVideo(video, { token, assignmentId });
-  const { phase, paused, broken } = shown;
+  const { phase, paused, broken, renewing } = shown;
   const toStart = phase === null || phase === "ready";
 
   const tryAgain = () => {
@@ -37,7 +37,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for the fields of a form
     <div
-      className="adm-stack"
+      className="adm-stack adm-required-video"
       ref={box}
       role="group"
       aria-label={`${title}, video`}
@@ -56,8 +56,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
       </div>
       <Button
         block
-        disabled={!phase}
-        ariaDisabled={broken || !files.video}
+        ariaDisabled={!phase || broken || renewing || !files.video}
         iconLeft={<Icon name={paused ? "play" : "pause"} />}
         onClick={() =>
           paused ? player.current?.play() : player.current?.pause()
