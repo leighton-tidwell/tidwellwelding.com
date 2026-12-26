@@ -198,6 +198,7 @@ describe("the list", () => {
     const old = [
       task({ state: "done", closedAt: day(2) }),
       closed({ closedAt: day(4) }),
+      task({ state: "done", closedAt: day(2) }),
     ];
     show([...old, task({ title: "New", givenAt: day(5) })]);
     expect(rows()).toEqual(["New Video To do"]);
@@ -206,8 +207,8 @@ describe("the list", () => {
 
     // Given while one of the old ones was still open.
     show([...old, task({ givenAt: day(3) })]);
-    expect(rows()).toHaveLength(3);
-    expect(screen.getByText("1 left of 3")).toBeVisible();
+    expect(rows()).toHaveLength(4);
+    expect(screen.getByText("1 left of 4")).toBeVisible();
   });
 
   test("shows the progress in words, and in blocks that aren't read out", () => {

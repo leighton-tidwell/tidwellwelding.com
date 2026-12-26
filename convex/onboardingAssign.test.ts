@@ -669,6 +669,8 @@ describe("the caller's own tasks", () => {
       "A",
     ]);
     expect((await mine()).tasks.map((x) => x.title)).toEqual(["B"]);
+    const other = { token: employee.token, userId: hr.id };
+    await expect(t.query(api.onboarding.mine, other)).rejects.toThrow("userId");
     await expect(mine("nobody")).rejects.toMatchObject({
       data: "Not signed in.",
     });
