@@ -437,6 +437,39 @@ test("a work type not saved yet outlasts a refusal, leaving and somebody else's 
   expect(hasUnsaved()).toBe(true);
 });
 
+test("a work type put back or saved leaves nothing unsaved, and follows somebody else's change", async () => {
+  const { user, save, change } = await openEli({ workType: "employee" });
+  await user.click(choice(/Contractor/));
+  await user.click(choice(/On payroll/));
+  expect(hasUnsaved()).toBe(false);
+  change({ workType: "contractor" });
+  expect(choice(/Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(false);
+
+  await user.click(choice(/On payroll/));
+  await save();
+  change({ workType: "employee" });
+  change({ workType: "contractor" });
+  expect(choice(/Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(false);
+});
+
+test("a refused invite brings the server's words into view and keeps the choice", async () => {
+  h.answer = () => Promise.reject(new ConvexError("Already has an account."));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  await user.click(choice(/Contractor/));
+  scrolled.mockClear();
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  const said = screen.getByRole("alert");
+  expect(said).toHaveTextContent("Already has an account.");
+  expect(scrolled.mock.contexts.at(-1)).toContainElement(said);
+  expect(choice(/Contractor/)).toBeChecked();
+});
+
 test("an invite sends the work type only when one is chosen", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);

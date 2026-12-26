@@ -315,7 +315,13 @@ function InviteCard({
   people: Person[];
 }) {
   const invite = useAction(api.people.invite);
-  const { run, busy, feedback, clear } = useRun();
+  const { run, busy, error, note, feedback, clear } = useRun();
+  // With a choice made, the panel is taller than a laptop's window, and what
+  // came of the invite is said at its end.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (note || error) said.current?.scrollIntoView({ block: "nearest" });
+  }, [note, error]);
   const gate = useDateGate();
   const [form, setForm] = useState(NO_INVITE);
   const { markEdited, sendEdits } = useUnsavedChanges({
@@ -435,7 +441,9 @@ function InviteCard({
           <Icon name="plus" /> Send invite
         </Button>
       </div>
-      {feedback}
+      <div ref={said} className="adm-said">
+        {feedback}
+      </div>
     </form>
   );
 }
@@ -634,7 +642,8 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
           ),
         );
         // Unless the other one was picked meanwhile.
-        if (saved) setPicked((now) => (now === next ? null : now));
+        const stored = saved ? next : person.workType;
+        setPicked((now) => (now === stored ? null : now));
       }}
     >
       <WorkTypeChoice
@@ -650,7 +659,8 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
         onChange={(to) => {
           if (!busy) clear();
           markEdited();
-          setPicked(to);
+          // Back on what is stored, there is nothing of yours to keep.
+          setPicked(to === person.workType && !busy ? null : to);
         }}
       />
       <div className="admin-actions">
