@@ -336,7 +336,9 @@ export default function DocumentEditor({
   // Somebody can lose or get the right to change it while it is open here.
   const [couldEdit, setCouldEdit] = useState(canEdit);
   if (canEdit && !couldEdit) setCouldEdit(true);
-  const [allowed] = useReopened(!canEdit);
+  const [allowed, setAllowed] = useReopened(!canEdit);
+  // Old news too once it is archived or void, also after it is put back.
+  if (allowed && (archived || isVoid)) setAllowed(false);
   // Not even its status can be changed, so a pick can't be saved or taken back.
   const frozen = archived || !canEdit;
   const [lost, setLost] = useState("");
