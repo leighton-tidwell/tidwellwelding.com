@@ -85,7 +85,8 @@ beforeEach(() => {
   h.files.set("k1", new TextEncoder().encode("the video"));
   h.answers = {
     "resources:fileFor": { key: "k1", type: "video/mp4", name: "Gate – 9 ft" },
-    "resources:uploadFor": { id: "f1", key: "k2", size: 5 },
+    "resources:uploadFor": { id: "f1", key: "k2", size: 5, uploadId: "u1" },
+    "resources:beginUpload": true,
     "resources:finishUpload": true,
     "resources:looseFiles": [],
   };
@@ -169,15 +170,15 @@ const part = (
     PUT,
     { body },
     {
-      query: `?uploadId=u1&part=${number}`,
+      query: `?part=${number}`,
       headers: says ? { ...SIGNED_IN, "Content-Length": says } : SIGNED_IN,
     },
   );
 const finish = (etags: string[]) =>
-  upload(PATCH, { body: JSON.stringify({ uploadId: "u1", etags }) });
+  upload(PATCH, { body: JSON.stringify({ etags }) });
 
 test("an upload is put together where the database said", async () => {
-  expect(await (await upload(POST)).json()).toEqual({ uploadId: "u1" });
+  expect(await (await upload(POST)).json()).toEqual({});
   expect(await (await part("hello", 1)).json()).toEqual({ etag: "e1" });
   expect((await finish(["e1"])).status).toBe(200);
   expect(new TextDecoder().decode(h.files.get("k2"))).toBe("hello");
@@ -185,10 +186,10 @@ test("an upload is put together where the database said", async () => {
   expect(h.called.at(-1)).toBe("resources:finishUpload");
 });
 
-test("an upload that is not as big as it said is thrown away", async () => {
+test("an upload that is not as big as it said is refused, and left for its row", async () => {
   await part("hello, and more", 1);
   expect((await finish(["e1"])).status).toBe(400);
-  expect([...h.files.keys()]).toEqual(["k1"]);
+  expect([...h.files.keys()]).toEqual(["k1", "k2"]);
   expect(h.called).not.toContain("resources:finishUpload");
 });
 
@@ -211,18 +212,9 @@ test("a part is refused by the size it says, before it is read", async () => {
   read.mockRestore();
 });
 
-test("an upload whose row ran out meanwhile is thrown away", async () => {
-  h.answers["resources:finishUpload"] = false;
-  await part("hello", 1);
-  expect((await finish(["e1"])).status).toBe(400);
-  expect([...h.files.keys()]).toEqual(["k1"]);
-});
-
 test("giving up an upload drops its parts, but no file that is whole", async () => {
-  const stop = (query = "?uploadId=u1") => upload(giveUp, {}, { query });
+  const stop = () => upload(giveUp);
   await part("hello", 1);
-  expect((await stop("")).status).toBe(400);
-  expect(h.parts.size).toBe(1);
   expect((await stop()).status).toBe(204);
   expect(h.parts.size).toBe(0);
 

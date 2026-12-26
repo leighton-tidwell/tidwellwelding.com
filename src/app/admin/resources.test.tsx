@@ -89,7 +89,7 @@ class FakeUpload {
     if (this.method === "POST") {
       const id = this.address.split("/").at(-1) ?? "";
       uploads.sent.push(h.started[Number(id.replace("file", "")) - 1] ?? id);
-      this.response = { uploadId: "u1" };
+      this.response = {};
     }
     if (body instanceof Blob) {
       const { address, sender } = this;
@@ -320,7 +320,7 @@ test("a big file goes in parts, in order, and is put together from them", async 
       onSent: (bytes) => told.push(bytes),
     },
   );
-  const address = "/admin/resources/upload/file1?uploadId=u1&part=";
+  const address = "/admin/resources/upload/file1?part=";
   const sender = "Bearer t";
   expect(uploads.parts).toEqual([
     { address: `${address}1`, size: 8_388_608, sender },
@@ -345,7 +345,7 @@ test("an upload that is cancelled leaves nothing in the bucket", async () => {
   expect(uploads.parts).toHaveLength(1);
   expect(renewed.mock.calls).toEqual([
     [
-      "/admin/resources/upload/file1?uploadId=u1",
+      "/admin/resources/upload/file1",
       {
         method: "DELETE",
         headers: { Authorization: "Bearer t" },
@@ -369,7 +369,7 @@ test("closing the page gives up the upload that is on its way", async () => {
   await vi.waitFor(() =>
     expect(renewed.mock.calls).toEqual([
       [
-        "/admin/resources/upload/file1?uploadId=u1",
+        "/admin/resources/upload/file1",
         {
           method: "DELETE",
           headers: { Authorization: "Bearer t" },
