@@ -52,7 +52,7 @@ import { hasResources } from "./resources";
  * this file applies them to rows.
  */
 
-const MAX_NAME = 100;
+export const MAX_NAME = 100;
 
 /** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
  * most five typed units become one, such as a two-unit alpha and three accents. */
