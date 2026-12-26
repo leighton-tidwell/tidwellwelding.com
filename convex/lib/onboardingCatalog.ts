@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
-import { HIDDEN, type TaskKind } from "./onboarding";
+import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
 import type { Permission } from "./permissions";
 
 /**
@@ -117,6 +117,9 @@ async function requireFiles(
  * A new task with its version 1. The caller needs `onboarding.manage`, and
  * `resources.manage` too for a video.
  *
+ * A document has to say who it is for, and a video can't. Nothing changes that
+ * later: a document for other people is a new document.
+ *
  * Never for a new edition of a document there is a task for: that is always
  * `addVersion` on the same task, brought back first if it is retired. A refusal
  * counts for the task it was given on, so a second task would lose it.
@@ -124,10 +127,21 @@ async function requireFiles(
 export async function makeTask(
   ctx: MutationCtx,
   access: Access,
-  task: { kind: TaskKind; title: string; files: TaskFiles },
+  task: {
+    kind: TaskKind;
+    title: string;
+    /** Not optional, so that nobody leaves it out without noticing. */
+    audience: Audience | undefined;
+    files: TaskFiles;
+  },
 ): Promise<Id<"onboardingTasks">> {
-  const { kind } = task;
+  const { kind, audience } = task;
   requireMayPublish(access, kind);
+  if (kind === "video") {
+    if (audience !== undefined) throw new Error("A video is for everybody");
+  } else if (!audience) {
+    throw new ConvexError("Choose who the document is for.");
+  }
   const title = requireTitle(task.title);
   const files = await requireFiles(ctx, kind, task.files);
   const now = Date.now();
@@ -135,6 +149,7 @@ export async function makeTask(
   const taskId = await ctx.db.insert("onboardingTasks", {
     kind,
     title,
+    audience,
     active: true,
     createdBy,
     updatedAt: now,
@@ -152,7 +167,7 @@ export async function makeTask(
     actorId: createdBy,
     action: "onboarding.task.created",
     recordId: taskId,
-    after: { kind, title, versionId, number: 1 },
+    after: { kind, title, audience, versionId, number: 1 },
   });
   return taskId;
 }
@@ -213,4 +228,47 @@ export async function addVersion(
     after: { title, versionId, number },
   });
   return versionId;
+}
+
+/**
+ * Links a retired document to the new one that took its place, for a document
+ * published with the wrong mark. Set once: nothing changes or clears it, and
+ * the old one can't be brought back. Its versions and assignments stay as they
+ * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
+ *
+ * Only for the mutation that publishes the new document, which checks the rest:
+ * that an owner does it, that the two really differ (who it is for, the kind or
+ * the notice mark), that there is a reason, and that nobody has the old one
+ * open, ever refused it or sent "I don't want to sign" for it, handled or not.
+ */
+export async function markReplaced(
+  ctx: MutationCtx,
+  access: Access,
+  oldId: Id<"onboardingTasks">,
+  newId: Id<"onboardingTasks">,
+): Promise<void> {
+  requirePermission(access, "onboarding.manage");
+  const old = await requireTask(ctx, oldId);
+  const replacement = await requireTask(ctx, newId);
+  if (oldId === newId) throw new Error("A document can't replace itself");
+  if (old.kind === "video" || replacement.kind === "video") {
+    throw new Error("Only a document can replace a document");
+  }
+  if (old.active) {
+    throw new ConvexError("Retire the old document before you replace it.");
+  }
+  if (old.replacedBy) {
+    throw new ConvexError("That document was already replaced.");
+  }
+  // A replaced one is never active, so no chain comes back to an earlier one.
+  if (!replacement.active) {
+    throw new ConvexError("The new document is retired.");
+  }
+  await ctx.db.patch(oldId, { replacedBy: newId, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: access.user._id,
+    action: "onboarding.task.updated",
+    recordId: oldId,
+    after: { replacedBy: newId },
+  });
 }

@@ -4,7 +4,11 @@ import { archiveFields } from "./lib/archive";
 import { quoteStatusValidator } from "./lib/documentStatus";
 import { jobStatusValidator } from "./lib/jobStatus";
 import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
-import { taskKindValidator, workTypeValidator } from "./lib/onboarding";
+import {
+  audienceValidator,
+  taskKindValidator,
+  workTypeValidator,
+} from "./lib/onboarding";
 import { permissionValidator, roleValidator } from "./lib/permissions";
 import { proposalValidator } from "./lib/proposals";
 import { termsValidator } from "./lib/proposalTerms";
@@ -210,8 +214,9 @@ export default defineSchema({
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
-    // Set the first time a password is chosen. Its presence permanently blocks
-    // the public set-password route, even if a token were somehow replayed.
+    // When the current password was chosen. While it is set, the public
+    // set-password route refuses, even if a token were somehow replayed. A
+    // reset clears it.
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
   })
@@ -250,7 +255,7 @@ export default defineSchema({
   // what was paid, every invoice made, every change to the price, milestones or
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
-  // onboarding task made, renamed, retired, brought back, given a new
+  // onboarding task made, renamed, retired, brought back, replaced, given a new
   // version or finished.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
@@ -319,9 +324,15 @@ export default defineSchema({
     /** Never changes after the task is made. */
     kind: taskKindValidator,
     title: v.string(),
+    /** Who a document is for. Never changes after the task is made. Only a
+     * video has none; `documentFits` refuses a document without it. */
+    audience: v.optional(audienceValidator),
     /** False: retired. Can't be assigned or given out from a usual list until
      * brought back. */
     active: v.boolean(),
+    /** The document that took this one's place, because this one was published
+     * with the wrong mark. Set once, never changed or cleared. */
+    replacedBy: v.optional(v.id("onboardingTasks")),
     /** Set in the same mutation that makes the task. */
     currentVersion: v.optional(v.id("onboardingVersions")),
     createdBy: v.id("adminUsers"),
@@ -438,6 +449,23 @@ export default defineSchema({
     lengthMs: v.number(),
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
+
+  // Whether people may sign documents here. One row at most. No row, or anything
+  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  signSettings: defineTable({
+    signingOn: v.boolean(),
+    updatedBy: v.id("adminUsers"),
+    updatedAt: v.number(),
+  }),
+
+  // Someone gave their right password again, in this session. Rows are only ever
+  // added. convex/lib/signing.ts says when one still counts.
+  signChecks: defineTable({
+    userId: v.id("adminUsers"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    checkedAt: v.number(),
+  }).index("by_session", ["sessionId", "checkedAt"]),
 
   // Files in the R2 bucket that no resource has: sent and not saved yet, or
   // replaced. Deleted there, then here, once `deleteAt` has passed.

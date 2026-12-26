@@ -101,7 +101,9 @@ The structure:
   Time shows the team's week as bars to whoever can see the team's time.
 - **Record screens.** A title block of particulars: who it is for, dates,
   PO and status. A resource's page has none. An archived quote request, job, quote, invoice or packing
-  slip, and a void invoice, can be read but not typed in (`RecordForms`). A
+  slip, and a void invoice, can be read but not typed in (`RecordForms`). So can
+  a quote, proposal or invoice this person may not change (`canEdit`,
+  docs/admin-rbac-jobs.md); its PDF still downloads, and nothing is saved first. A
   job's edit form and the reason for taking someone off are hidden instead. An
   archived customer stays editable. A job's status and its Edit job button sit beside the title.
   Phone numbers are shown the way they print, with `formatPhone`. Every record
@@ -123,7 +125,7 @@ The structure:
   quote with milestones and terms. The hint under the date box says what prints.
   The totals follow what is typed, and a new total is read out once the box is
   left. A status takes effect on "Update status" (hidden while there is no other
-  status to pick), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
+  status to pick, or for someone who may not change it), not as it is picked, and so do a person's role and supervisor on their own buttons: arrow keys step through a
   list, and each step must not be saved. A status going back, or to Void, asks
   why before anything is saved, and Cancel puts the old one back. "Update status"
   on a quote, proposal or invoice saves what is typed first, and a box that can't
@@ -145,7 +147,9 @@ The structure:
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
   the box says so when Save, Download or Update status is pressed, or at once for a saved line
-  whose quantity or price can't be used. The server takes no tax rate
+  whose quantity or price can't be used. A saved line that nobody can correct
+  there, because the document can't be changed or its price is locked, stops
+  none of these. The server takes no tax rate
   over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
@@ -232,11 +236,15 @@ The structure:
   has its own words for a punch, and says only "Adding your location." while a
   location is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
-  a void invoice say so over the page, with what to do to change it again. If
+  a void invoice say so over the page, with what to do to change it again for
+  someone who may. A quote, proposal or invoice says it too when this person
+  loses the right to change it while it is open; someone who never had it gets
+  no notice. If
   someone else closes it while you type in it, the notice takes the focus and
   the page shows what was saved. What was typed is kept out of sight until the
   record is open again, and the notice says so. A status picked but not updated
-  is dropped when the record is archived, and it says that too. On an invoice
+  is dropped when the record is archived or the right goes, and it says that
+  too. On an invoice
   voided meanwhile it stays in the Status box, and Update status still applies
   it. The notice also says when the record can be changed
   again. An archived customer has the same notice, but stays editable, with the
@@ -267,6 +275,8 @@ The structure:
   press Cancel, check it, then set the status again; Cancel clears the reason, so
   it has to be typed again. The question goes away when its screen is left, or
   when somebody else changes the status, archives or restores the record first.
+  The one about a status also goes when this person loses the right to change the
+  record.
   The page then says what changed, and if anything was typed, that the reason
   was not saved. After a status
   change the pick and the reason are kept, unless the status picked is the one
@@ -335,7 +345,10 @@ The structure:
   else adds or removes lines the page says so, and if the line with the focus
   went, the line now in its place takes it. A stored line with a quantity or
   price that can't be used is not in the total; the page says which by the
-  numbers over the lines, and reads it out when the person leaves them. A box
+  numbers over the lines, and reads it out when the person leaves them. While
+  the document can't be changed or its price is locked, the line counts as it is
+  saved, so the page shows the saved total, the same one its PDF has when one can
+  be made. A box
   put back to what is stored is no longer an edit, and neither is one that only
   reads differently, such as 10 for 10.00. A job or contact form stays open
   after a save if something was typed while it ran.
@@ -344,9 +357,10 @@ The structure:
   first, until the page is left. A line that is back already, such as when the
   edits were dropped, is not offered. A line comes back as it is stored by
   then, plus what was typed in it. One that is no longer stored comes back as it
-  was when removed. The empty line of a document with no lines is only on the
-  screen. It is stored only once it has a description, or on a packing slip a
-  part number or a description.
+  was when removed. While a quote, proposal or invoice can't be changed, the note
+  and its Undo are out of sight. The empty line of a document with no lines is
+  only on the screen. It is stored only once it has a description, or on a
+  packing slip a part number or a description.
 - **Milestones** (`milestones.tsx`). A part of a proposal's form, given to the
   editor in `extras`, so it is saved, checked and dropped with the lines. Each
   milestone has a name, a share of the total with tax, when it is due in the
@@ -371,7 +385,8 @@ The structure:
   price, under one bar (`SplitBar`) whose colours mark the rows, and drafts in a note under it, as they are not billed until sent. While a
   milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
   milestones and terms as text and says why (a share in dollars is left out, as the
-  amount under it is the same); the rest of the form still saves. Lines, milestones
+  amount under it is the same); the rest of the form still saves, and the PDF is
+  still made, also with a saved line that breaks a later rule. Lines, milestones
   or terms typed before somebody else billed one are dropped, and the page says so. An invoice for a
   milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"

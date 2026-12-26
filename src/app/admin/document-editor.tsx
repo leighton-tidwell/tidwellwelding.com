@@ -12,7 +12,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
+import {
+  Button,
+  Icon,
+  type IconName,
+  Input,
+  ReadOnlyFields,
+  Select,
+} from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
@@ -216,6 +223,7 @@ export default function DocumentEditor({
   doc,
   noun,
   record,
+  canEdit,
   canArchive,
   onOpenRoot,
   back,
@@ -238,6 +246,9 @@ export default function DocumentEditor({
   doc: PricedDocument;
   noun: keyof typeof WORDING;
   record: ComponentProps<typeof RecordHeader>["record"];
+  /** What the server says about this person and this document. Without it, they
+   * can read it, print it and follow its links. */
+  canEdit: boolean;
   canArchive: boolean;
   onOpenRoot: (root: Root) => void;
   back: Back;
@@ -322,18 +333,25 @@ export default function DocumentEditor({
   const [reopened, setReopened] = useReopened(isVoid);
   // Old news once it is archived, and "restored" is what comes after that.
   if (archived && reopened) setReopened(false);
-  // An archived one can't be changed, so a pick can't be saved or taken back.
+  // Somebody can lose or get the right to change it while it is open here.
+  const [couldEdit, setCouldEdit] = useState(canEdit);
+  if (canEdit && !couldEdit) setCouldEdit(true);
+  const [allowed, setAllowed] = useReopened(!canEdit);
+  // Old news too once it is archived or void, also after it is put back.
+  if (allowed && (archived || isVoid)) setAllowed(false);
+  // Not even its status can be changed, so a pick can't be saved or taken back.
+  const frozen = archived || !canEdit;
   const [lost, setLost] = useState("");
-  if (archived && picked !== null) {
+  if (frozen && picked !== null) {
     setPicked(null);
     if (picked !== status.value) {
       setLost(
-        `This ${noun} was archived first. The status you picked was not updated.`,
+        `${archived ? `This ${noun} was archived first. ` : ""}The status you picked was not updated.`,
       );
     }
   }
-  if (!archived && lost) setLost("");
-  if (archived && news.text) setNews(NO_NEWS);
+  if (!frozen && lost) setLost("");
+  if (frozen && news.text) setNews(NO_NEWS);
   const said = news.about === status.value ? news.text : "";
   // The one picked is what is stored: somebody else set it, or a save of
   // another one failed.
@@ -380,8 +398,13 @@ export default function DocumentEditor({
   const job = doc.job;
   // While it can't be changed, it shows what is saved: to read a total that
   // nobody saved as the real one would be worse than not seeing the typing.
-  const closed = archived || isVoid;
+  const closed = frozen || isVoid;
   const edits = closed ? NO_EDITS : typed;
+  const locked = priceLocked !== undefined;
+  // The lines shown are the saved ones, and nobody can correct them here, so
+  // one that breaks a later rule counts, as in the PDF, and stops nothing. When
+  // a price locks, what was typed is here for one more draw, and is not that.
+  const linesAsSaved = closed || (locked && edits.lines === undefined);
   const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = edits.day ?? savedDay;
@@ -426,7 +449,7 @@ export default function DocumentEditor({
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
-        lines: toSavedLines(editorLines),
+        lines: linesAsSaved ? doc.lineItems : toSavedLines(editorLines),
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
@@ -434,6 +457,8 @@ export default function DocumentEditor({
         fixedTaxCents: doc.milestone?.taxCents,
       }),
     [
+      linesAsSaved,
+      doc.lineItems,
       editorLines,
       doc.discountCents,
       doc.taxRateBasisPoints,
@@ -450,7 +475,7 @@ export default function DocumentEditor({
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
   const uncounted = editorLines.flatMap((line, i) =>
-    isUncounted(line) ? [i + 1] : [],
+    !linesAsSaved && isUncounted(line) ? [i + 1] : [],
   );
   const uncountedText =
     uncounted.length === 0
@@ -480,7 +505,6 @@ export default function DocumentEditor({
 
   // A price typed before somebody else billed it can't be saved any more, and
   // it would keep the rest of the form from being saved.
-  const locked = priceLocked !== undefined;
   const [priceLost, setPriceLost] = useState(false);
   if (!locked && priceLost) setPriceLost(false);
   const priceTyped =
@@ -527,14 +551,18 @@ export default function DocumentEditor({
     return pass;
   };
   /** Not while a save runs, either: a second one, sent before the first has
-   * shown here, would pass for somebody else's change and be refused. */
+   * shown here, would pass for somebody else's change and be refused. Who can't
+   * change it can't solve a problem in it either, so none stops them. */
   const ready = (as: DocumentStatus = status.value) =>
     !sending &&
-    passes(as, [
-      { id: date.id, problem },
-      ...editorLines.flatMap((line) => lineProblem(line) ?? []),
-      ...extras.flatMap((extra) => extra.problems),
-    ]);
+    (!canEdit ||
+      passes(as, [
+        { id: date.id, problem },
+        ...(linesAsSaved
+          ? []
+          : editorLines.flatMap((line) => lineProblem(line) ?? [])),
+        ...extras.flatMap((extra) => extra.problems),
+      ]));
 
   const stored = {
     po: doc.customerPo ?? "",
@@ -713,11 +741,11 @@ export default function DocumentEditor({
       ? `Someone else has changed this ${noun} too. Update status saves your changes in place of theirs. The note under the Save changes button says what they changed.`
       : "";
   // A question about one change must not be answered for another.
-  const stands = useRef({ status: status.value, archived });
+  const stands = useRef({ status: status.value, archived, frozen });
   useEffect(() => {
-    stands.current = { status: status.value, archived };
+    stands.current = { status: status.value, archived, frozen };
     recheckQuestions();
-  }, [status.value, archived]);
+  }, [status.value, archived, frozen]);
   const askWhyStatus = () => {
     const voiding = nextStatus === "void";
     let formFirst = formBeforeStatus;
@@ -737,7 +765,7 @@ export default function DocumentEditor({
           .join(" ") || undefined,
       yes: voiding ? `Void ${noun}` : `Set to ${labelOf(nextStatus)}`,
       holds: () =>
-        stands.current.status === status.value && !stands.current.archived,
+        stands.current.status === status.value && !stands.current.frozen,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",
@@ -772,10 +800,10 @@ export default function DocumentEditor({
         const lostToo = drafted ? " Your reason was not saved." : "";
         const clash = (text: string) =>
           setNews({ text, about: now.status, clash: true });
-        if (now.archived) {
+        if (now.frozen) {
           if (drafted) {
             setLost(
-              `This ${noun} was archived while you were typing. Your reason was not saved, and the status you picked was not updated.`,
+              `${now.archived ? `This ${noun} was archived while you were typing. ` : ""}Your reason was not saved, and the status you picked was not updated.`,
             );
           }
         } else if (now.status === nextStatus) {
@@ -819,10 +847,21 @@ export default function DocumentEditor({
       />
       <ClosedNotice closed={isVoid && !archived}>
         {isVoid && !archived
-          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}`
+          ? `This ${noun} is void. It is off the lists and totals.${canEdit ? ` To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}` : ""}`
           : reopened && !archived
             ? `This ${noun} is no longer void.`
             : null}
+      </ClosedNotice>
+      <ClosedNotice
+        closed={couldEdit && !canEdit && !archived}
+        news={archived ? "" : lost}
+      >
+        {archived
+          ? null
+          : canEdit
+            ? allowed && `You can change this ${noun} now.`
+            : couldEdit &&
+              `You can't change this ${noun} any more.${saved ? "" : HIDDEN_EDITS}`}
       </ClosedNotice>
 
       <TitleBlock
@@ -894,6 +933,7 @@ export default function DocumentEditor({
                     lines={editorLines}
                     stored={storedLines}
                     edited={edits.lines}
+                    asSaved={linesAsSaved}
                     laborRate={laborRate ?? null}
                     onChange={(change) => {
                       setTyped((now) => ({
@@ -961,33 +1001,37 @@ export default function DocumentEditor({
                 role="group"
                 aria-label="Update the status"
               >
-                <Select
-                  label="Status"
-                  options={status.options}
-                  value={nextStatus}
-                  onChange={(value) => {
-                    setNews(NO_NEWS);
-                    draft.current = NO_DRAFT;
-                    // While another one is being saved, the old one is a pick too.
-                    setPicked(
-                      value === status.value && !busy
-                        ? null
-                        : (value as DocumentStatus),
-                    );
-                    setPickedFrom(status.value);
-                    pick.markEdited();
-                    // Back to the saved one, there is nothing left to refuse.
-                    if (value === status.value && statusError) setError("");
-                  }}
-                  hint={
-                    nextStatus === status.value
-                      ? status.hint
-                      : doing === "status"
-                        ? undefined
-                        : "Not changed yet. Press Update status."
-                  }
-                />
-                {archived || onlyStatus ? null : (
+                <ReadOnlyFields value={frozen}>
+                  <Select
+                    label="Status"
+                    options={status.options}
+                    value={nextStatus}
+                    onChange={(value) => {
+                      setNews(NO_NEWS);
+                      draft.current = NO_DRAFT;
+                      // While another one is being saved, the old one is a pick too.
+                      setPicked(
+                        value === status.value && !busy
+                          ? null
+                          : (value as DocumentStatus),
+                      );
+                      setPickedFrom(status.value);
+                      pick.markEdited();
+                      // Back to the saved one, there is nothing left to refuse.
+                      if (value === status.value && statusError) setError("");
+                    }}
+                    hint={
+                      nextStatus === status.value
+                        ? canEdit
+                          ? status.hint
+                          : undefined
+                        : doing === "status"
+                          ? undefined
+                          : "Not changed yet. Press Update status."
+                    }
+                  />
+                </ReadOnlyFields>
+                {frozen || onlyStatus ? null : (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1128,7 +1172,7 @@ export default function DocumentEditor({
                   <span role="status" className="admin-sr-only">
                     {busy
                       ? "Working…"
-                      : !saved || archived || saidBySave
+                      : !saved || frozen || saidBySave
                         ? null
                         : picked === null
                           ? "All changes are saved"
