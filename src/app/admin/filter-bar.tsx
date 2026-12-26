@@ -91,7 +91,8 @@ export function FilteredList<Row>({
   aside?: ReactNode;
   /** The figures of the whole list. They stay as they are under a filter. */
   stats?: ReactNode;
-  /** The panel to start a new one with. */
+  /** The panel to start a new one with. It waits for the rows: what loads over
+   * it would push it out from under a press. */
   side?: ReactNode;
   /** In place of the list when there never was one. */
   empty: ReactNode;
@@ -184,7 +185,7 @@ export function FilteredList<Row>({
             />
           )}
         </div>
-        {side}
+        {loading ? null : side}
       </div>
     </>
   );
