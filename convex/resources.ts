@@ -285,14 +285,20 @@ export const uploadFor = query({
 });
 
 /** Keeps the id of the upload that the server began in the bucket, once. False
- * when the file has one already or is no longer waited for. */
+ * when the file has one already or is no longer waited for, or when the id is
+ * longer than 4096 characters. */
 export const beginUpload = mutation({
   args: { token: v.string(), id: v.id("looseFiles"), uploadId: v.string() },
   returns: v.boolean(),
   handler: async (ctx, { token, id, uploadId }) => {
     await requireAccess(ctx, token, "resources.manage");
     const loose = await ctx.db.get(id);
-    if (!loose?.upload || loose.uploadId || loose.deleteAt <= Date.now()) {
+    if (
+      uploadId.length > 4096 ||
+      !loose?.upload ||
+      loose.uploadId ||
+      loose.deleteAt <= Date.now()
+    ) {
       return false;
     }
     await ctx.db.patch(id, { uploadId });
@@ -304,10 +310,12 @@ export const beginUpload = mutation({
  * it, so a save can't swap a good file for one that never arrived. False when
  * the upload is no longer waited for.
  *
- * Someone who may manage resources can also call this and `looseFiles`
- * themselves, not through the server, and so say that a file arrived or was
- * deleted when it was not. That is accepted: they can delete every resource
- * anyway, and it opens no file to anyone. */
+ * Someone who may manage resources can also call this, `beginUpload` and
+ * `looseFiles` themselves, not through the server, and so say that an upload
+ * began, or that a file arrived or was deleted, when it was not. A made-up
+ * upload can hold up the clean-up until a week after its time is up, and a file
+ * they say was deleted can stay in the bucket. That is accepted: they can delete
+ * every resource anyway, and it opens no file to anyone. */
 export const finishUpload = mutation({
   args: { token: v.string(), id: v.id("looseFiles") },
   returns: v.boolean(),
@@ -321,8 +329,8 @@ export const finishUpload = mutation({
 });
 
 /** Forgets the files that are gone from the bucket and gives the next ones to
- * delete there, each with its upload. Nothing for someone who doesn't look
- * after resources. */
+ * delete there, each with its upload if that may not be over yet. Nothing for
+ * someone who doesn't look after resources. */
 export const looseFiles = mutation({
   args: { token: v.string(), gone: v.array(v.id("looseFiles")) },
   handler: async (ctx, { token, gone }) => {
@@ -337,7 +345,14 @@ export const looseFiles = mutation({
       .query("looseFiles")
       .withIndex("by_deleteAt", (q) => q.lte("deleteAt", now))
       .take(100);
-    return due.map(({ _id, key, uploadId }) => ({ id: _id, key, uploadId }));
+    // The bucket's own rule ends an unfinished upload 7 days after it began, so
+    // a week after `deleteAt` it should have ended every one of these.
+    const over = now - 7 * DAY_MS;
+    return due.map(({ _id, key, uploadId, deleteAt }) => ({
+      id: _id,
+      key,
+      uploadId: deleteAt <= over ? undefined : uploadId,
+    }));
   },
 });
 

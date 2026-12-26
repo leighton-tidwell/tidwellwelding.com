@@ -23,7 +23,13 @@ const h = vi.hoisted(() => ({
     reached: () => void;
     until: Promise<void>;
   },
-  abortFails: false,
+  /** What stopping an upload fails with, if it does. */
+  abortFails: "",
+  /** Whether a finished upload can be stopped too, without an error. */
+  abortsFinished: false,
+  /** The uploads that were asked to stop. */
+  stops: [] as string[],
+  deleteFails: false,
 }));
 
 vi.mock("convex/nextjs", () => ({
@@ -65,8 +71,9 @@ const resume = (key: string, uploadId: string) => ({
     return { size: body.join("").length };
   },
   abort: async () => {
-    if (h.abortFails) throw new Error("We encountered an error. (10001)");
-    take(uploadId);
+    h.stops.push(uploadId);
+    if (h.abortFails) throw new Error(h.abortFails);
+    if (!h.abortsFinished) take(uploadId);
     h.uploads.delete(uploadId);
   },
 });
@@ -79,6 +86,7 @@ const RESOURCES = {
   },
   resumeMultipartUpload: resume,
   delete: async (keys: string | string[]) => {
+    if (h.deleteFails) throw new Error("We encountered an error. (10001)");
     for (const key of [keys].flat()) h.files.delete(key);
   },
 };
@@ -88,8 +96,9 @@ vi.mock("@opennextjs/cloudflare", () => ({
 
 let token: string;
 beforeEach(async () => {
-  Object.assign(h, { t: setup(), ids: [], later: [], slow: null });
-  h.abortFails = false;
+  Object.assign(h, { t: setup(), ids: [], later: [], slow: null, stops: [] });
+  Object.assign(h, { abortFails: "", abortsFinished: false });
+  h.deleteFails = false;
   h.files.clear();
   h.uploads.clear();
   ({ token } = await person(h.t, "hr"));
@@ -100,9 +109,10 @@ const room = () =>
   h.t.mutation(api.resources.startUpload, { token, what: "pdf", size: 5 });
 const row = (id: File) => h.t.run((ctx) => ctx.db.get(id));
 const keyOf = async (id: File) => (await row(id))?.key ?? "";
-/** A day later, as far as this file goes. */
-const runOut = (id: File) =>
-  h.t.run((ctx) => ctx.db.patch(id, { deleteAt: Date.now() }));
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+/** A day later, as far as this file goes, or longer. */
+const runOut = (id: File, ago = 0) =>
+  h.t.run((ctx) => ctx.db.patch(id, { deleteAt: Date.now() - ago }));
 const save = (file: File) =>
   h.t.mutation(api.resources.create, {
     token,
@@ -233,21 +243,119 @@ test("a page that was open during the update can still upload a file", async () 
 });
 
 test("a file whose upload can't be stopped waits for the next time, and holds up no other", async () => {
-  const [stuck, whole] = [await room(), await room()];
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const stuck = await room();
+  const key = await keyOf(stuck);
   await call(POST, stuck);
-  h.files.set(await keyOf(whole), "AAAAA");
   await runOut(stuck);
-  await runOut(whole);
-  h.abortFails = true;
-  await cleanUp();
-  expect(h.files.size).toBe(0);
-  expect(await row(whole)).toBeNull();
-  expect((await row(stuck))?.uploadId).toBe("u1");
+  h.files.set(key, "AAAAA");
+  for (const [message, code] of [
+    [`We encountered an error with ${key}. (10001)`, "10001"],
+    [`Network connection lost: ${key}`, "unknown"],
+  ] as const) {
+    const whole = await room();
+    h.files.set(await keyOf(whole), "BBBBB");
+    await runOut(whole);
+    h.abortFails = message;
+    await cleanUp();
+    expect([...h.files.keys()]).toEqual([key]);
+    expect(await row(whole)).toBeNull();
+    expect((await row(stuck))?.uploadId).toBe("u1");
+    expect(log.mock.calls).toEqual([
+      [`[resources] stopping an upload failed: code ${code}, row ${stuck}`],
+    ]);
+    log.mockClear();
+  }
 
-  h.abortFails = false;
+  h.abortFails = "";
   await cleanUp();
   expect(h.uploads.size).toBe(0);
+  expect(h.files.size).toBe(0);
   expect(await row(stuck)).toBeNull();
+  expect(log).not.toHaveBeenCalled();
+});
+
+test("files whose upload can't be stopped hold up later ones for a week at most", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const ids = Array.from({ length: 100 }, (_, index) => `u${index}`);
+  const stuck = await h.t.run((ctx) =>
+    Promise.all(
+      ids.map((uploadId) =>
+        ctx.db.insert("looseFiles", {
+          key: `key of ${uploadId}`,
+          upload: { what: "pdf", size: 5 },
+          uploadId,
+          deleteAt: Date.now() - 1000,
+        }),
+      ),
+    ),
+  );
+  const later = await room();
+  h.files.set(await keyOf(later), "AAAAA");
+  await runOut(later);
+  h.abortFails = "We encountered an error. (10001)";
+  await cleanUp();
+  expect(h.stops).toEqual(ids);
+  expect(log).toHaveBeenCalledTimes(100);
+  expect(h.files.size).toBe(1);
+
+  for (const id of stuck) await runOut(id, WEEK);
+  await cleanUp();
+  expect(h.stops).toHaveLength(100);
+  expect(log).toHaveBeenCalledTimes(100);
+  expect(h.files.size).toBe(0);
+  expect(await h.t.run((ctx) => ctx.db.query("looseFiles").collect())).toEqual(
+    [],
+  );
+});
+
+test.each([
+  ["says that it is over", false],
+  ["stops it again", true],
+])(
+  "a finished file that no form took is deleted when the bucket %s",
+  async (_, abortsFinished) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.abortsFinished = abortsFinished;
+    const file = await room();
+    await call(POST, file);
+    await part(file, "u1", "AAAAA");
+    expect((await finish(file, "u1", "AAAAA")).status).toBe(200);
+    await runOut(file);
+    expect(h.files.size).toBe(1);
+    await cleanUp();
+    expect(h.stops).toEqual(["u1"]);
+    expect(h.files.size).toBe(0);
+    expect(await row(file)).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+  },
+);
+
+test("a file that can't be deleted keeps its row, also after a week", async () => {
+  const file = await room();
+  await call(POST, file);
+  h.files.set(await keyOf(file), "AAAAA");
+  h.deleteFails = true;
+  for (const ago of [0, WEEK]) {
+    await runOut(file, ago);
+    await expect(cleanUp()).rejects.toThrow();
+    expect((await row(file))?.uploadId).toBe("u1");
+    expect(h.files.size).toBe(1);
+  }
+});
+
+test("a file that is still waited for keeps its upload when others are deleted", async () => {
+  const [file, old] = [await room(), await room()];
+  await call(POST, file);
+  await part(file, "u1", "AAAAA");
+  await runOut(old);
+  await cleanUp();
+  expect(await row(old)).toBeNull();
+  expect(h.stops).toEqual([]);
+  expect((await row(file))?.uploadId).toBe("u1");
+  expect((await finish(file, "u1", "AAAAA")).status).toBe(200);
+  await save(file);
+  expect([...h.files.values()]).toEqual(["AAAAA"]);
 });
 
 test("an upload whose id was not kept is not found", async () => {

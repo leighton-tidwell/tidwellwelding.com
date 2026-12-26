@@ -46,28 +46,38 @@ type Loose = Awaited<ReturnType<typeof looseFiles>>[number];
 /** Deletes files that no resource has. Here, because the database can't reach
  * the bucket. It gets none to delete for someone who only watches. */
 async function deleteLooseFiles(token: string, first: Loose[]) {
+  const tried = new Set<string>();
   for (let due = first; due.length > 0; ) {
+    for (const { id } of due) tried.add(id);
     const stopped = await Promise.all(due.map(stopUpload));
     const gone = due.filter((_, index) => stopped[index]);
-    // The others are given again each time, so this would never end.
     if (gone.length === 0) return;
     await bucket().delete(gone.map(({ key }) => key));
-    due = await looseFiles(
+    const next = await looseFiles(
       token,
       gone.map(({ id }) => id),
     );
+    // The others are given again each time. Once is enough for now.
+    due = next.filter(({ id }) => !tried.has(id));
   }
 }
 
 /** Ends the upload of a file. False when the bucket can't say that it is over:
  * then the file and its row wait for the next time. */
-const stopUpload = async ({ key, uploadId }: Loose) =>
-  !uploadId ||
-  bucket()
-    .resumeMultipartUpload(key, uploadId)
-    .abort()
-    .then(
-      () => true,
-      // NoSuchUpload: finished or given up. R2 has no other place for its code.
-      (error) => /\(10024\)$/.test(error?.message),
+async function stopUpload({ id, key, uploadId }: Loose) {
+  if (!uploadId) return true;
+  try {
+    await bucket().resumeMultipartUpload(key, uploadId).abort();
+    return true;
+  } catch (error) {
+    // R2 has no other place for its code.
+    const code = /\((\d+)\)$/.exec((error as Error)?.message)?.[1];
+    // NoSuchUpload: finished or given up.
+    if (code === "10024") return true;
+    // Only the code: the message may name the file.
+    console.error(
+      `[resources] stopping an upload failed: code ${code ?? "unknown"}, row ${id}`,
     );
+    return false;
+  }
+}

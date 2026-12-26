@@ -35,6 +35,10 @@ const upload = async (what: ResourceFile) => {
 };
 const keyOf = async (id: Id<"looseFiles">) =>
   (await t.run((ctx) => ctx.db.get(id)))?.key;
+const begin = (id: Id<"looseFiles">, uploadId: string, token = hr.token) =>
+  t.mutation(api.resources.beginUpload, { token, id, uploadId });
+const uploadIdOf = async (id: Id<"looseFiles">) =>
+  (await t.run((ctx) => ctx.db.get(id)))?.uploadId;
 /** Where the server is told to delete, a moment later. */
 const dueKeys = async () => {
   vi.setSystemTime(Date.now() + 1);
@@ -168,6 +172,9 @@ test("only those who look after resources can add, change or delete one", async 
     await expect(
       arrive({ token } as Person, await room("pdf")),
     ).rejects.toThrow(refused);
+    const file = await room("pdf");
+    await expect(begin(file, "u1", token)).rejects.toThrow(refused);
+    expect(await uploadIdOf(file)).toBeUndefined();
   }
 });
 
@@ -462,4 +469,41 @@ test("only files that nothing needs are given out to delete, to who looks after 
   expect(await keyOf(left)).toBeUndefined();
   expect(await keyOf(waiting)).toBeDefined();
   expect((await opens(hr, kept.id))?.key).toBe(kept.file);
+});
+
+test("the id of an upload is kept up to 4096 characters", async () => {
+  const file = await room("pdf");
+  expect(await begin(file, "u".repeat(4097))).toBe(false);
+  expect(await uploadIdOf(file)).toBeUndefined();
+  expect(await begin(file, "u".repeat(4096))).toBe(true);
+  expect(await uploadIdOf(file)).toHaveLength(4096);
+});
+
+test("the id of an upload is kept only for a file that is waited for", async () => {
+  const late = await room("pdf");
+  await t.run((ctx) => ctx.db.patch(late, { deleteAt: Date.now() }));
+  const replaced = await t.run((ctx) =>
+    ctx.db.insert("looseFiles", { key: "old", deleteAt: Date.now() + 1000 }),
+  );
+  for (const file of [late, replaced]) {
+    expect(await begin(file, "u1")).toBe(false);
+    expect(await uploadIdOf(file)).toBeUndefined();
+  }
+});
+
+test("a file is given out to delete once its time is up, and for a week with its upload", async () => {
+  const id = await room("pdf");
+  await begin(id, "u1");
+  const key = await keyOf(id);
+  const { token } = hr;
+  const given = async (left: number) => {
+    await t.run((ctx) => ctx.db.patch(id, { deleteAt: Date.now() + left }));
+    return t.mutation(api.resources.looseFiles, { token, gone: [] });
+  };
+  const week = 7 * 24 * 60 * 60 * 1000;
+
+  expect(await given(1)).toEqual([]);
+  expect(await given(0)).toEqual([{ id, key, uploadId: "u1" }]);
+  expect(await given(1 - week)).toEqual([{ id, key, uploadId: "u1" }]);
+  expect(await given(-week)).toEqual([{ id, key }]);
 });
