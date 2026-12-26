@@ -143,14 +143,14 @@ const LOOK_ALIKES = new Map(
 );
 
 /** A name as the eye takes it, only to compare it with another: case, spaces,
- * punctuation, accents, look-alike letters and the two hieroglyphs that are
- * blanks don't count. */
+ * punctuation, accents, look-alike letters, letters that draw as an apostrophe
+ * and the two hieroglyphs that are blanks don't count. */
 const readsAs = (name: string) =>
   [
     ...name
       .normalize("NFKD")
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]|[\p{Lm}\u{13441}\u{13442}]/gu, ""),
+      .replace(/[^\p{L}\p{N}]|[\p{Lm}\ua78b\ua78c\u{13441}\u{13442}]/gu, ""),
   ]
     .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
     .join("");
@@ -179,15 +179,19 @@ const STAND_INS = new Set(
 /** The one comma a person's name may have: "Sam Doe, Jr." */
 const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?= \(|$)/iu;
 
+/** A suffix with no name before it. In a list, it reads as part of the name
+ * before it. */
+const ONLY_SUFFIX = /^\P{L}*(jr|sr|ii|iii|iv)\P{L}*(\([^)]*\)?\P{L}*)?$/iu;
+
 /** What sets two names apart in a list, and what draws like one of those: some
- * rare letters, and a low accent on anything but a letter or digit, which is
- * how a typed cedilla is stored. Not every look-alike there is. */
+ * rare characters, and a low accent or a slash through anything but a letter
+ * or digit. A typed cedilla is stored that way. Not every look-alike there is. */
 const SEPARATOR =
-  /[,&/\u02cc\u02ce\u02cf\u2cc6\u2cc7\ua4f9\ua4fb\ua4fc\ua778\u{16f53}]|(?:[^\p{L}\p{M}\p{N}]|\p{Lm})\p{M}*[\u0316-\u0333\u0339-\u033c]/u;
+  /[,&/\u02cc\u02ce\u02cf\u2cc6\u2cc7\ua4f9\ua4fb\ua4fc\ua778\u{10462}\u{10a40}\u{16f53}]|(?:[^\p{L}\p{M}\p{N}]|\p{Lm})\p{M}*[\u0316-\u0333\u0337-\u033c]/u;
 
 /** A letter that draws as one: not a small mark such as an apostrophe letter,
  * nor a hieroglyph that is a blank. */
-const READABLE = /(?![\p{Lm}\u{13441}\u{13442}])\p{L}/u;
+const READABLE = /(?![\p{Lm}\ua78b\ua78c\u{13441}\u{13442}])\p{L}/u;
 
 /** Refuses a name that would pass its owner off as someone else, as nobody or
  * as two people. Records show names as they are now, so a taken name would
@@ -209,6 +213,7 @@ async function requireOwnName(
   if (
     PLACEHOLDER.test(wanted) ||
     STAND_INS.has(wanted) ||
+    ONLY_SUFFIX.test(name) ||
     users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
   ) {
     throw new ConvexError(

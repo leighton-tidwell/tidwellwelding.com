@@ -1062,6 +1062,7 @@ describe("your own profile", () => {
     ["0 for o", "Pat Obrien", "Pat 0brien"],
     ["an accent", "Pat Roe", "Pat Ro\u1eb9"],
     ["a letter that draws as an apostrophe", "Pat O'Roe", "Pat O\u02bcRoe"],
+    ["another letter like that", "Pat O'Roe", "Pat O\ua78cRoe"],
     ["a Latin look-alike", "Pat Roe", "P\u0251t Roe"],
     ["an Armenian look-alike", "Joe Poe", "J\u0585e P\u0585e"],
     ["all Cyrillic", "Joe Pace", "\u0408\u043e\u0435 \u0420\u0430\u0441\u0435"],
@@ -1093,6 +1094,7 @@ describe("your own profile", () => {
       "Type a name that people can read.",
       [
         ...["\u02bc", "\u02bc \u02c8.", "\u{13441}", "\u{13442}\u02bc"],
+        ...["\ua78b", "\ua78c"],
         // Digits don't make up for it.
         ...["\u{13441}123", "\u02bc123"],
       ],
@@ -1105,6 +1107,14 @@ describe("your own profile", () => {
         ...["None", "Imported", "lmported", "No crew", "NOT SET", "(Not set)"],
         ...["No supervisor", "No role", "Owner", "Owners", "0wner", "H.R."],
         ...["Employee", "Manager", "Developer"],
+      ],
+    ],
+    [
+      "only a suffix, which a list shows as part of the name before it",
+      "That name is taken or too close to another one.",
+      [
+        ...["Jr", "Jr.", "sr", "II", "III", "IV", "-, Jr", "(Jr)"],
+        ...["Jr (Bo)", "III. (Bo)"],
       ],
     ],
     [
@@ -1125,7 +1135,10 @@ describe("your own profile", () => {
         ...["Sam Doe \u0339 Pat Roe", "Sam Doe \u0321 Pat Roe"],
         ...["Sam Doe \u0316 Pat Roe", "Sam Doe \u0323\u0326 Pat Roe"],
         ...["Sam Doe.\u0326 Pat Roe", "Sam Doe'\u0326 Pat Roe"],
-        ...["Sam Doe\u02bc\u0326 Pat Roe", "Sam Doe \u0301\u0326 Pat Roe"],
+        ...["Sam Doe\u02bc\u0326 Pat Roe", "Sam Doe \u0334\u0326 Pat Roe"],
+        // What draws like a slash.
+        ...["Sam Doe \u0337 Pat Roe", "Sam Doe -\u0338 Pat Roe"],
+        ...["Sam Doe \u{10462} Pat Roe", "Sam Doe \u{10a40} Pat Roe"],
       ],
     ],
   ])("your own name can't be %s", async (_, message, names) => {
@@ -1201,6 +1214,9 @@ describe("your own profile", () => {
       ...["Sam Doe, II", "Sam Doe, iii", "Sam Doe, IV.", "Sam Doe Jr."],
       ...["Someone Smith", "Pat Owner", "Imported Roe", "Fran\u00e7ois Roe"],
       "\u0218tefan Roe",
+      // Close to a suffix, but not one.
+      ...["Li", "Lil", "Ivy", "J.R.", "Jr Doe", "Jr (Bo) Doe"],
+      "Sam Doe III",
     ]) {
       await t.mutation(api.people.updateMyProfile, { token, name });
       expect((await row(t, id))?.name).toBe(name);
