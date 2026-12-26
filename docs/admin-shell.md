@@ -402,7 +402,8 @@ The structure:
   text in place of the other's. As with lines, a save sent before its page could
   show the change is refused. A change that does not say what it was typed
   over is refused.
-- **Settings** (`settings.tsx`), for people who hold `settings.shop`: the terms
+- **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
+  sidebar on a computer and in the account menu on a phone: the terms
   and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
@@ -437,15 +438,16 @@ The structure:
 
 ## Pieces
 
-| File                       | What                                                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/app/admin/tokens.css` | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
-| `src/app/admin/admin.css`  | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
-| `src/app/admin/layout.tsx` | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
-| `src/app/admin/nav.ts`     | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
-| `src/app/admin/shell.tsx`  | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/charts.tsx` | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
-| `src/app/admin/figures.ts` | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
+| File                             | What                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
+| `src/app/admin/admin.css`        | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
+| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
+| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it.                                  |
+| `src/app/admin/account-menu.tsx` | The phone's account button, and the menu card it opens.                                                          |
+| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
+| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
+| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak
@@ -454,14 +456,24 @@ onto the marketing pages.
 ## Layout
 
 - **Phone (under 900px):** a top bar with a menu button, the business name
-  and Sign out. The menu button slides the sidebar in as a drawer, with the
-  same grouped sections as on desktop, so a phone holds as many sections as
-  the desktop does. Escape, the backdrop or picking a section closes it, and
-  the page behind is inert while it is open.
-- **Desktop:** the same element is a full-height sidebar.
+  and the person's initials. The menu button slides the sidebar in as a drawer,
+  with the same grouped sections as on desktop, so a phone holds as many
+  sections as the desktop does. Only the Admin group is hidden there: Settings,
+  all there is in it, is in the account menu.
+- **Account menu (phone only):** the initials open a card with the person's name
+  and role, Settings for those who hold `settings.shop`, and Sign out.
+  Someone with no name on file is "No name yet", with a figure in place of the
+  initials.
+- **One at a time:** opening the drawer closes the account menu and the other
+  way around. Escape, the backdrop, the same button or picking something closes
+  either, and the page behind is inert while one is open. The account menu also
+  closes when the window grows to 900px.
+- **Desktop:** the same element is a full-height sidebar, with Settings among the
+  sections and Sign out at its foot.
 
 There is one nav element, not two, so each section is a single link for
-screen readers and for the e2e suite. The current section has
+screen readers and for the e2e suite. Settings and Sign out are also in the
+account menu, but the styles show only one of each at any width. The current section has
 `aria-current="page"` and a short accent bar at the rail's edge.
 
 ## Adding a section

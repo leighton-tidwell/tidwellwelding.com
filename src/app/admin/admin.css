@@ -401,8 +401,8 @@
 
 /* ======================================================== shell ========= */
 
-/* Phone: a top bar with the menu button, the workspace and sign-out. The
- * sections live in a drawer that slides in from the left: the same sidebar
+/* Phone: a top bar with the menu button, the workspace and the account menu.
+ * The sections live in a drawer that slides in from the left: the same sidebar
  * as on desktop, so it holds any number of sections. */
 .adm-app {
   min-height: 100dvh;
@@ -656,9 +656,127 @@
   cursor: pointer;
 }
 
-/* Icon only in the phone's top bar; the button keeps its name in aria-label. */
-.adm-signout__label {
+/* A person's initials, or a plain figure for someone with no name yet. */
+.adm-face {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--adm-sunken);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-rule);
+  color: var(--adm-ink);
+  font: var(--adm-weight-medium) var(--adm-text-label) / 1 var(--adm-mono);
+}
+
+.adm-account-area {
   display: none;
+}
+
+/* On a phone, at the end of the top bar. Its menu has the Settings and the Sign
+ * out that the sidebar has on a computer. */
+@media (max-width: 899.98px) {
+  .adm-nav__group--admin,
+  .adm-side > .adm-signout {
+    display: none;
+  }
+
+  .adm-account-area {
+    display: block;
+    flex: none;
+  }
+
+  .adm-account {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--adm-target);
+    height: var(--adm-target);
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: var(--adm-radius-control);
+    cursor: pointer;
+  }
+
+  .adm-account .adm-face {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* On the bar's bottom edge, for a page that the menu leads to. */
+  .adm-account.is-here::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: -7px;
+    height: 2px;
+    background: var(--adm-accent);
+  }
+
+  .adm-menu {
+    position: fixed;
+    z-index: 40;
+    top: calc(var(--adm-topbar-h) + var(--adm-space-2));
+    right: var(--adm-space-2);
+    width: min(288px, calc(100vw - 2 * var(--adm-space-2)));
+    max-height: calc(100dvh - var(--adm-topbar-h) - 2 * var(--adm-space-2));
+  }
+}
+
+.adm-account[aria-expanded="true"] {
+  background: var(--adm-hover);
+}
+
+/* The account menu's card: who this is, then what they can open. */
+.adm-menu {
+  padding: var(--adm-space-2);
+  overflow-y: auto;
+  background: var(--adm-surface);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-card);
+}
+
+.adm-menu__who {
+  margin: 0 0 var(--adm-space-2);
+  padding: var(--adm-space-2) var(--adm-space-3) var(--adm-space-3);
+  border-bottom: var(--adm-hairline) solid var(--adm-rule);
+  line-height: 1.35;
+}
+
+.adm-menu__name {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--adm-text-body);
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.adm-menu__role {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm-menu__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adm-menu .adm-nav__item[aria-current="page"]::before {
+  left: calc(-1 * var(--adm-space-2));
+}
+
+/* The line above belongs to the list; without one, the name has its own. */
+.adm-menu__list + .adm-menu__out {
+  margin-top: var(--adm-space-2);
+  padding-top: var(--adm-space-2);
+  border-top: var(--adm-hairline) solid var(--adm-rule);
 }
 
 .adm-main {
@@ -675,14 +793,23 @@
   }
 
   .adm-signout:hover,
+  .adm-account:hover,
   .adm-menu-btn:hover {
     color: var(--adm-ink);
     background: var(--adm-hover);
   }
 }
 
+/* After the hover, which a tap leaves on. */
+.adm-account:active,
+.adm-menu .adm-nav__item:active {
+  background: var(--adm-rule);
+  color: var(--adm-ink);
+  transition-duration: var(--adm-dur-press);
+}
+
 /* Desktop: the top bar becomes a full-height sidebar, the drawer is always
- * open inside it, and sign-out drops to its foot. */
+ * open inside it, and sign-out sits at its foot. */
 @media (min-width: 900px) {
   .adm-app {
     display: grid;
@@ -756,10 +883,6 @@
     justify-content: flex-start;
     padding: 0 var(--adm-space-3);
     font-size: var(--adm-text-body);
-  }
-
-  .adm-signout__label {
-    display: inline;
   }
 
   .adm-main {

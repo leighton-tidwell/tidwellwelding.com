@@ -1,0 +1,232 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import AdminConsole from "./admin-console";
+import { startSession, trackPunch } from "./unsaved-changes";
+
+const server = vi.hoisted(() => ({
+  me: null as unknown,
+  answers: {} as Record<string, unknown>,
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (fn: FunctionReference<"query">) => {
+    const name = getFunctionName(fn);
+    return name === "people:me" ? server.me : server.answers[name];
+  },
+  useAction: () => async () => null,
+  useMutation: () => async () => null,
+  useConvexConnectionState: () => ({ inflightMutations: 0 }),
+}));
+
+const MABEL = {
+  id: "mabel",
+  name: "Mabel Testerman",
+  email: "mabel@example.test",
+  role: "owner",
+  permissions: ["settings.shop", "users.read", "users.invite"],
+};
+
+/** The browser's word on whether the window is wide enough for the sidebar. */
+let wide = new EventTarget();
+
+beforeEach(() => {
+  server.me = MABEL;
+  server.answers = { "people:list": [] };
+  wide = new EventTarget();
+  vi.stubGlobal("matchMedia", () => wide);
+  window.sessionStorage.setItem("tsws_admin_session", "the-token");
+});
+
+afterEach(() => {
+  cleanup();
+  startSession();
+  window.sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const show = (search = "") => {
+  window.history.replaceState(null, "", `/admin${search}`);
+  render(<AdminConsole />);
+};
+const initials = () => screen.getByRole("button", { name: "Account" });
+const drawer = () => screen.getByRole("button", { name: "Menu" });
+const card = () => screen.queryByRole("group", { name: /Testerman|No name/ });
+/** Looks inside the menu: without styles, the sidebar's own controls are here
+ * too. */
+const row = (name: "Settings" | "Sign out") =>
+  within(card()!).getByRole(name === "Sign out" ? "button" : "link", { name });
+const title = (name: string) => screen.getByRole("heading", { level: 1, name });
+const press = async (it: HTMLElement) => {
+  // As with a keyboard: every fake pointer is on one spot, where a second quick
+  // press on something else counts as a slip.
+  fireEvent.click(it);
+};
+const open = () => press(initials());
+
+describe("what is in it", () => {
+  test("who is signed in, by name and role and not by email", async () => {
+    show();
+    expect(initials()).toHaveTextContent("MT");
+    await open();
+    expect(card()).toHaveAccessibleName("Mabel Testerman Owner");
+    expect(screen.queryByText(MABEL.email)).toBeNull();
+  });
+
+  test("the settings and the way out, and no link to a page that is not there", async () => {
+    show();
+    await open();
+    expect(row("Settings")).toHaveFocus();
+    expect(row("Sign out")).toBeTruthy();
+    expect(within(card()!).getAllByRole("link")).toEqual([row("Settings")]);
+    expect(within(card()!).queryByText("Profile")).toBeNull();
+  });
+
+  test("a person without a name gets no made-up initials", async () => {
+    server.me = { ...MABEL, name: null };
+    show();
+    expect(initials()).toHaveTextContent("");
+    await open();
+    expect(card()).toHaveAccessibleName("No name yet Owner");
+  });
+
+  test.each([
+    ["no section", []],
+    ["everything but the settings", ["users.read", "users.write"]],
+  ])("someone with %s has only the way out", async (_, permissions) => {
+    server.me = { ...MABEL, permissions };
+    show();
+    await open();
+    expect(row("Sign out")).toHaveFocus();
+    expect(within(card()!).queryByRole("link")).toBeNull();
+    expect(within(card()!).queryByRole("list")).toBeNull();
+  });
+});
+
+describe("closing it", () => {
+  test.each([
+    ["Escape", () => userEvent.keyboard("{Escape}")],
+    [
+      "a press beside it",
+      () => press(screen.getByRole("button", { name: "Close menu" })),
+    ],
+    ["the initials again", () => press(initials())],
+    ["the page they are on", () => press(row("Settings"))],
+  ])("%s gives the focus back to the initials", async (_, close) => {
+    show("?screen=settings");
+    await open();
+    expect(row("Settings")).toHaveFocus();
+    expect(screen.getByRole("main")).toHaveAttribute("inert");
+    await close();
+    expect(card()).toBeNull();
+    expect(initials()).toHaveFocus();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+  });
+
+  test("Settings opens with the focus on its title", async () => {
+    show();
+    await open();
+    await press(row("Settings"));
+    expect(card()).toBeNull();
+    expect(title("Settings")).toHaveFocus();
+  });
+
+  test("the drawer and the menu are never both open", async () => {
+    show();
+    await press(drawer());
+    await open();
+    expect(drawer()).toHaveAttribute("aria-expanded", "false");
+    expect(row("Settings")).toHaveFocus();
+
+    await press(drawer());
+    expect(card()).toBeNull();
+    expect(initials()).toHaveAttribute("aria-expanded", "false");
+    expect(drawer()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "People" })).toHaveFocus();
+  });
+
+  test("Back goes to the title, also of a page that was already there", async () => {
+    show("?screen=people&q=park");
+    // The same list without its search, and then another page.
+    await press(screen.getByRole("link", { name: "People" }));
+    await open();
+    await press(row("Settings"));
+    for (const search of ["?screen=people", "?screen=people&q=park"]) {
+      await open();
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.search).toBe(search));
+      await waitFor(() => expect(card()).toBeNull());
+      expect(title("People")).toHaveFocus();
+    }
+  });
+
+  test("a window that gets wide closes it and leaves the page usable", async () => {
+    show();
+    await open();
+    act(() => void wide.dispatchEvent(new Event("change")));
+    expect(card()).toBeNull();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    expect(title("People")).toHaveFocus();
+  });
+});
+
+describe("with something not saved", () => {
+  const edit = () =>
+    fireEvent.change(screen.getByLabelText(/^Name/), {
+      target: { value: "Wally Example" },
+    });
+  const question = () => screen.findByRole<HTMLDialogElement>("alertdialog");
+
+  test.each(["Settings", "Sign out"] as const)(
+    "%s closes the menu, asks, and staying keeps the text",
+    async (name) => {
+      show("?screen=people");
+      edit();
+      await open();
+      await press(row(name));
+      await question();
+      expect(card()).toBeNull();
+      await press(screen.getByRole("button", { name: "Keep editing" }));
+      await waitFor(() => expect(initials()).toHaveFocus());
+      expect(screen.getByLabelText(/^Name/)).toHaveValue("Wally Example");
+    },
+  );
+
+  test("Sign out asks about the time clock and then the text", async () => {
+    show("?screen=people");
+    edit();
+    void trackPunch(() => new Promise(() => {}));
+    await open();
+    await press(row("Sign out"));
+    await press(await screen.findByRole("button", { name: "Sign out anyway" }));
+    await press(await screen.findByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(initials()).toHaveFocus());
+    expect(card()).toBeNull();
+  });
+});
+
+describe("the drawer, which leaves Settings to the menu", () => {
+  test("on the Settings page starts on a section it shows", async () => {
+    show("?screen=settings");
+    await press(drawer());
+    expect(screen.getByRole("link", { name: "People" })).toHaveFocus();
+  });
+
+  test("with no section to show leaves the focus on its button", async () => {
+    server.me = { ...MABEL, permissions: ["settings.shop"] };
+    show();
+    expect(title("Settings")).toBeTruthy();
+    await press(drawer());
+    expect(drawer()).toHaveFocus();
+  });
+});

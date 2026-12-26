@@ -11,6 +11,7 @@ import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
   type Permission,
+  ROLE_LABELS,
 } from "../../../convex/lib/permissions";
 import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
@@ -290,7 +291,7 @@ function Screens({
   me: Me;
   onSignOut: () => void;
 }) {
-  const { view: picked, moved, go, settle } = useScreens(me.id);
+  const { view: picked, moved, visit, go, settle } = useScreens(me.id);
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
@@ -366,9 +367,11 @@ function Screens({
       sections={sections}
       current={view ? SECTION_OF[view.name] : undefined}
       homes={HOME_OF}
+      person={{ name: me.name, role: ROLE_LABELS[me.role] }}
       onNavigate={go}
       onSignOut={() => signOutSafely(onSignOut)}
       moved={moved}
+      visit={visit}
       screenKey={
         view === null
           ? "none"

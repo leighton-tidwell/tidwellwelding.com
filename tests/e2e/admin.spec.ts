@@ -2071,6 +2071,129 @@ test.describe("on a phone", () => {
     await expect(customers).toBeHidden();
   });
 
+  test("the account menu has what left the bar and the drawer", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const account = page.getByRole("button", { name: "Account", exact: true });
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const card = page.locator("#adm-account");
+    const out = page.getByRole("button", { name: "Sign out" });
+    const settings = page.getByRole("link", { name: "Settings", exact: true });
+    const heading = page.locator("h1.admin-title");
+
+    for (const [width, colorScheme] of [
+      [390, "light"],
+      [390, "dark"],
+      [320, "light"],
+      [320, "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 844 });
+      await expect(out).toHaveCount(0);
+      const button = (await account.boundingBox())!;
+      expect([button.width, button.height]).toEqual([44, 44]);
+
+      await menu.click();
+      await expect(page.getByRole("link", { name: "Time" })).toBeVisible();
+      await expect(settings).toHaveCount(0);
+      await expect(page.getByText("Admin", { exact: true })).toBeHidden();
+
+      // One closes the other. In the menu, Tab goes through what it shows.
+      await account.click();
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(out).toBeFocused();
+      const box = (await card.boundingBox())!;
+      expect(box.width).toBe(288);
+      expect(width - box.x - box.width).toBe(8);
+      for (const row of await card.locator(".adm-nav__item").all())
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, `${width} ${colorScheme}`).toEqual([]);
+
+      // Beside the card, on the page behind it, which stays where it was.
+      await page.evaluate(() => window.scrollTo(0, 200));
+      await page.mouse.click(10, 700);
+      await expect(card).toHaveCount(0);
+      await expect(account).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    }
+
+    await account.click();
+    await settings.click();
+    await expect(heading).toHaveText("Settings");
+    await expect(heading).toBeFocused();
+    // The drawer starts on a section it shows, although this page is in none.
+    await menu.click();
+    await expect(page.getByRole("link", { name: "Overview" })).toBeFocused();
+    await account.click();
+    await expect(settings).toBeFocused();
+    await page.goBack();
+    await expect(heading).toHaveText("Overview");
+    await expect(card).toHaveCount(0);
+    await expect(heading).toBeFocused();
+  });
+
+  test("a wider window closes the account menu and has one way out", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const out = page.getByRole("button", { name: "Sign out" });
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await expect(out).toHaveCount(1);
+    await page.setViewportSize({ width: 900, height: 844 });
+    await expect(page.locator("#adm-account")).toHaveCount(0);
+    await expect(page.locator("h1.admin-title")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Account" })).toHaveCount(0);
+    await expect(out).toHaveCount(1);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page.locator("h1.admin-title")).toHaveText("Settings");
+    await page.setViewportSize({ width: 899, height: 844 });
+    await expect(out).toHaveCount(0);
+  });
+
+  test("a long name and a sideways phone leave Sign out in reach", async ({
+    page,
+    context,
+  }) => {
+    const name = `Maximiliana ${"Featherstonehaugh".repeat(6)}`.slice(0, 100);
+    const { email, password } = await addStaff(context, "hr", name);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(ADMIN_URL, { timeout: 60_000 });
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const account = page.getByRole("button", { name: "Account", exact: true });
+    await account.click({ timeout: 20_000 });
+    const card = page.getByRole("group", { name });
+    await expect(card).toBeInViewport({ ratio: 1 });
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+      0,
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    // The settings are not theirs to change, so the menu has only the way out.
+    await expect(card.getByRole("link")).toHaveCount(0);
+    await expect(card.getByRole("button")).toBeFocused();
+
+    await page.setViewportSize({ width: 568, height: 230 });
+    const out = card.getByRole("button", { name: "Sign out" });
+    await expect(out).not.toBeInViewport({ ratio: 0.9 });
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await out.scrollIntoViewIfNeeded();
+    await expect(out).toBeInViewport({ ratio: 0.99 });
+    await out.click();
+    await expect(
+      page.getByRole("heading", { name: "Shop admin" }),
+    ).toBeVisible();
+  });
+
   test("the editor is usable and the balance stays visible", async ({
     page,
   }) => {
@@ -2163,7 +2286,8 @@ test.describe("on a phone", () => {
   test("the terms in Settings fit the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signIn(page);
-    await openSection(page, "Settings");
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     const own = page.locator("label", { hasText: "Write my own terms" });
     await expect(own).toBeVisible({ timeout: 15_000 });
     expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44);
