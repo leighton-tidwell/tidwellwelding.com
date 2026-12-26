@@ -83,13 +83,8 @@ const mixesAlphabets = (name: string) =>
   /[\p{Script=Greek}\p{Script=Cyrillic}]/u.test(name);
 
 /** A name as it is stored: look-alike forms of a letter, such as full-width
- * ones, become the plain letter, and every kind of space a plain one. `marks`
- * are the ones a refusal says are fine. */
-function requireName(
-  typed: string,
-  missing: string,
-  marks = ". , ' - ( ) & /",
-): string {
+ * ones, become the plain letter, and every kind of space a plain one. */
+function tidyName(typed: string, missing: string): string {
   const oneSpace = (text: string) => text.replace(/\p{Zs}+/gu, " ").trim();
   const tooLong = `Keep the name under ${MAX_NAME + 1} characters.`;
   // Before normalizing, which takes seconds on a very long run of accents.
@@ -99,9 +94,15 @@ function requireName(
   if (!name) throw new ConvexError(missing);
   if (name.length > MAX_NAME) throw new ConvexError(tooLong);
   refuseHidden(name, "name");
+  return name;
+}
+
+/** A name that someone who manages accounts may give. */
+function requireName(typed: string, missing: string): string {
+  const name = tidyName(typed, missing);
   if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
     throw new ConvexError(
-      `Use letters in the name. Numbers, spaces and ${marks} are fine too.`,
+      "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
     );
   }
   if (mixesAlphabets(name)) {
@@ -132,7 +133,6 @@ const LOOK_ALIKES = new Map(
     o: "0\u043e\u03bf\u0585",
     p: "\u0440\u03c1",
     s: "\u0455",
-    "\u03c3": "\u03c2",
     t: "\u0442\u03c4",
     x: "\u0445\u03c7",
     y: "\u0443\u03c5",
@@ -143,14 +143,14 @@ const LOOK_ALIKES = new Map(
 );
 
 /** A name as the eye takes it, only to compare it with another: case, spaces,
- * punctuation, accents, look-alike letters, letters that draw as an apostrophe
- * and the two hieroglyphs that are blanks don't count. */
+ * punctuation, accents and look-alike letters don't count. Nor do letters that
+ * draw as an apostrophe or a blank, which someone who manages accounts can set. */
 const readsAs = (name: string) =>
   [
     ...name
       .normalize("NFKD")
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]|[\p{Lm}\ua78b\ua78c\u{13441}\u{13442}]/gu, ""),
+      .replace(/[^\p{L}\p{N}]|[\p{Lm}\ua78c\u{13441}\u{13442}]/gu, ""),
   ]
     .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
     .join("");
@@ -163,36 +163,32 @@ const PLACEHOLDER = /^(unnamed|unknown|removed)/;
  * and the roles, which a resource's list of people shows as "Owners". */
 const STAND_INS = new Set(
   [
+    "Admin",
     "Imported",
     "No crew",
+    "No one",
     "No supervisor",
     "Nobody",
     "None",
     "Not set",
     "Someone",
     "Someone else",
+    "Unassigned",
     NO_ROLE_LABEL,
     ...Object.values(ROLE_LABELS).flatMap((label) => [label, `${label}s`]),
   ].map(readsAs),
 );
 
-/** The one comma a person's name may have: "Sam Doe, Jr." or "Sam Doe, Jr (Bo)",
- * with nothing after it. */
-const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?=( \([^()]*\))?$)/iu;
+/** Suffixes with no name before them. In a list, they read as part of the name
+ * before them. */
+const ONLY_SUFFIX = /^\P{L}*(?:(?:jr|sr|iii?|iv)(?:\P{L}+|$))+$/iu;
 
-/** A suffix with no name before it. In a list, it reads as part of the name
- * before it. */
-const ONLY_SUFFIX = /^\P{L}*(jr|sr|ii|iii|iv)\P{L}*(\([^)]*\)?\P{L}*)?$/iu;
-
-/** What sets two names apart in a list, and what draws like one of those: some
- * rare characters, and a low accent or a slash through anything but a letter
- * or digit. A typed cedilla is stored that way. Not every look-alike there is. */
-const SEPARATOR =
-  /[,&/\u02cc\u02ce\u02cf\u2cc6\u2cc7\ua4f9\ua4fb\ua4fc\ua778\u{10462}\u{10a40}\u{16f53}]|(?:[^\p{L}\p{M}\p{N}]|\p{Lm})\p{M}*[\u0316-\u0333\u0337-\u033c]/u;
-
-/** A letter that draws as one: not a small mark such as an apostrophe letter,
- * nor a hieroglyph that is a blank. */
-const READABLE = /(?![\p{Lm}\ua78b\ua78c\u{13441}\u{13442}])\p{L}/u;
+/** All that your own name may hold: a letter, and only plain and accented Latin
+ * letters, digits, spaces, dots, apostrophes and hyphens. The letters are
+ * listed, because \p{Script=Latin} has rare ones that draw like another letter
+ * or a mark. */
+const OWN_NAME =
+  /^(?=.*\p{L})[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u0137\u0139-\u017f\u01a0\u01a1\u01af\u01b0\u01cd-\u01dc\u01e6-\u01ed\u01f8-\u021b\u1e00-\u1e99\u1e9e\u1ea0-\u1ef90-9 .'\u2018\u2019-]+$/u;
 
 /** Refuses a name that would pass its owner off as someone else, as nobody or
  * as two people. Records show names as they are now, so a taken name would
@@ -203,11 +199,10 @@ async function requireOwnName(
   userId: Id<"adminUsers">,
   name: string,
 ) {
-  if (!READABLE.test(name)) {
-    throw new ConvexError("Type a name that people can read.");
-  }
-  if (SEPARATOR.test(name.replace(SUFFIX, ""))) {
-    throw new ConvexError("Type one person's name, without a comma, & or /.");
+  if (!OWN_NAME.test(name)) {
+    throw new ConvexError(
+      "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.",
+    );
   }
   const wanted = readsAs(name);
   const users = await ctx.db.query("adminUsers").collect();
@@ -629,7 +624,7 @@ export const updateMyProfile = mutation({
       if (args.name === undefined || args.name.trim() === user.name?.trim()) {
         return user.name;
       }
-      const typed = requireName(args.name, "Enter your name.", ". ' - ( )");
+      const typed = tidyName(args.name, "Enter your name.");
       if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
       return typed;
     });
