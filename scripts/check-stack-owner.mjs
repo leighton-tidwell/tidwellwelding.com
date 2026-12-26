@@ -8,7 +8,8 @@
 // Docker made the volume, to tell this folder's data from a later replacement.
 //
 //   --start  (up, reset) also put a new setup on record, before it exists
-//   --port   (seed, and the pushes in up and dev) also check the backend they write to
+//   --port   (seed, e2e, screenshot, and the pushes in up and dev) also check the
+//            backend they write to
 //   --claim  (claim) make this folder the owner of $STACK; changes only the record
 import { execFileSync } from "node:child_process";
 import {
@@ -151,8 +152,8 @@ function setupContainers() {
 }
 
 /** What the record notes after the folder: the data, and each container that
- * another folder started. Only a claim adds those; Compose keeps them, with
- * their old folder, until `make down`. */
+ * another folder started. Only a claim adds those; `make up` keeps the backend's
+ * container, with its old folder, until `make down`. */
 const notes = (containers, volumes) => [
   ...volumes,
   ...containers.filter((c) => !isHere(c.folder)).map((c) => c.line),
@@ -187,7 +188,8 @@ if (process.argv.includes("--claim")) {
 Only the record was changed. From now on make works on this setup here, and
 make reset wipes its data. In any other folder make refuses it, but a make dev
 that is already running there goes on: stop that one first.
-Not yours? Run the same claim in the folder named above.`);
+Not yours? Run the same claim in the folder that was on record before. If that
+was nobody, delete the record instead: ${record}`);
   process.exit();
 }
 
@@ -215,7 +217,11 @@ if (
 ) {
   // Read it again: another folder may have come first while Docker answered.
   owner = ownRecord();
-  writeRecord(notes(containers, volumes), owner ? renameSync : linkSync);
+  const lines = notes(containers, volumes);
+  // Not when nothing changed: that could undo a claim made at this moment.
+  if (owner?.lines.join("\n") !== [...lines, ""].join("\n")) {
+    writeRecord(lines, owner ? renameSync : linkSync);
+  }
   if (ownRecord() === null) stopForeign([""]);
 }
 

@@ -87,7 +87,7 @@ test: ## Unit and integration tests (Vitest)
 	pnpm exec vitest run
 
 e2e: up ## End-to-end tests (Playwright) against the local stack
-	pnpm exec playwright test
+	node scripts/check-stack-owner.mjs --port && pnpm exec playwright test
 
 e2e-remote: ## E2E against a deployed site, minus @live specs: make e2e-remote URL=https://...
 	$(REMOTE) pnpm exec playwright test --grep-invert @live
@@ -96,7 +96,7 @@ smoke: ## Read-only page checks against a deployed site, one at a time: make smo
 	$(REMOTE) pnpm exec playwright test --no-deps --workers=1 tests/e2e/smoke.spec.ts tests/e2e/seo.spec.ts
 
 screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1] [AS=employee] [SCHEME=dark] [CLICK="A|B"]
-	URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
+	node scripts/check-stack-owner.mjs --port && URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
 
 fail-first: ## Fail if a new unit test also passes against main's code
 	node scripts/check-fail-first.mjs

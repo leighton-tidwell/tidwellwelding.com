@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -91,6 +92,11 @@ beforeEach(() => {
       path.join(folder, "local/seed.mjs"),
       `import { appendFileSync } from "node:fs";
        appendFileSync(process.env.FAKE + "/calls", "seed\\n");`,
+    );
+    writeFileSync(
+      path.join(folder, "scripts/screenshot.mjs"),
+      `import { appendFileSync } from "node:fs";
+       appendFileSync(process.env.FAKE + "/calls", "screenshot\\n");`,
     );
   }
   const exec = { mode: 0o755 };
@@ -224,10 +230,13 @@ describe("a local setup that isn't this folder's", () => {
     });
   });
 
-  test("make -i, which ignores errors, still wipes and pushes nothing", () => {
-    const setup = { record: other, containers: [theirs()] };
-    expect(make(setup, "-i reset")).toMatchObject({ calls: [], pushed: false });
-  });
+  test.each(["reset", "e2e", "screenshot"])(
+    "make -i %s, which ignores errors, still does nothing to it",
+    (args) => {
+      const run = make({ record: other, containers: [theirs()] }, `-i ${args}`);
+      expect(run).toMatchObject({ calls: [], pushed: false });
+    },
+  );
 
   test("a setup that a branch without the records took over is left alone", () => {
     const refused = () => {
@@ -334,6 +343,18 @@ describe("this folder's own local setup", () => {
     expect(make({ record: `${link}/` }, "down").calls).toEqual([DOWN]);
   });
 
+  test("make screenshot works on it, after seeding", () => {
+    expect(make({}, "screenshot").calls).toEqual([UP, "seed", "screenshot"]);
+  });
+
+  test("the record is left alone when nothing changed", () => {
+    // Writing it again could undo another folder's claim made at that moment.
+    make({}, "up");
+    const { ino } = statSync(record);
+    expect(make(null, "up").ok).toBe(true);
+    expect(statSync(record).ino).toBe(ino);
+  });
+
   test("nothing is pushed when another setup holds the port", () => {
     const run = make({ portTaken: true }, "up");
     expect(run).toMatchObject({ ok: false, calls: [UP], pushed: false });
@@ -397,6 +418,16 @@ describe("make claim", () => {
     expect(saved({ volumes: [DATA] })).toBe(
       `${DATA.name} (nobody knows whose: it could be another folder's)`,
     );
+  });
+
+  test("deleting the record it names undoes a claim when nobody was on record", () => {
+    const { output } = make({ volumes: [DATA] }, "claim STACK=tsws-95");
+    const [, file] = output.match(/delete the record instead: (.+)/) ?? [];
+    expect(file).toBe(record);
+    rmSync(file);
+    const run = make(null, "reset");
+    expect(run).toMatchObject({ ok: false, calls: [] });
+    expect(run.error).toContain("nobody is on record");
   });
 
   test("it says who the owner was before it changes the record", () => {
