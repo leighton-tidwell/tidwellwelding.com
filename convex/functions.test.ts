@@ -49,7 +49,8 @@ const modules = import.meta.glob<Record<string, unknown>>(
     "!./**/*.*.ts",
     "!./_generated/**",
   ],
-  { eager: true },
+  // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+  { eager: true, exhaustive: true } as { eager: true },
 );
 
 /** The files with a function that `lib/server` didn't make. */

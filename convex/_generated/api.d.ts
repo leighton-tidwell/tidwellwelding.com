@@ -56,6 +56,7 @@ import type * as lib_quantity from "../lib/quantity.js";
 import type * as lib_reason from "../lib/reason.js";
 import type * as lib_requestEstimate from "../lib/requestEstimate.js";
 import type * as lib_resources from "../lib/resources.js";
+import type * as lib_server from "../lib/server.js";
 import type * as lib_shopQuotes from "../lib/shopQuotes.js";
 import type * as lib_signing from "../lib/signing.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
@@ -140,6 +141,7 @@ declare const fullApi: ApiFromModules<{
   "lib/reason": typeof lib_reason;
   "lib/requestEstimate": typeof lib_requestEstimate;
   "lib/resources": typeof lib_resources;
+  "lib/server": typeof lib_server;
   "lib/shopQuotes": typeof lib_shopQuotes;
   "lib/signing": typeof lib_signing;
   "lib/timesheet": typeof lib_timesheet;
