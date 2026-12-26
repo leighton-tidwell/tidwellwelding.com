@@ -16,8 +16,8 @@ import { requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 
 /**
- * Giving a person onboarding tasks, and what the list of somebody's tasks
- * shows. Nothing here returns a reason, a refusal, a sign that there is one, or
+ * Giving a person onboarding tasks, and what the two lists of somebody's tasks
+ * show. Nothing here returns a reason, a refusal, a sign that there is one, or
  * anything about a file. The public functions are in ../onboarding.ts.
  */
 
@@ -35,7 +35,7 @@ export const maySeeTasksOf = (access: Access, person: Person): boolean =>
 
 /** The person, or the same refusal for no permission, somebody the caller may
  * not see and nobody at all, so that it tells nothing about who exists. */
-async function requireTasksOf(
+export async function requireTasksOf(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
@@ -48,13 +48,16 @@ async function requireTasksOf(
   return person;
 }
 
+export const canBeGiven = (person: Person): boolean =>
+  statusOf(person) !== "deactivated";
+
 async function requireMayGive(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
   const person = await requireTasksOf(ctx, access, personId);
-  if (statusOf(person) === "deactivated") {
+  if (!canBeGiven(person)) {
     throw new ConvexError("This account is off. Tasks can't be added.");
   }
   return person;
@@ -170,7 +173,8 @@ export async function assignTasks(
   return given;
 }
 
-export const ownTaskValidator = v.object({
+/** What both lists show of an assignment. */
+const sharedFields = {
   assignmentId: v.id("onboardingAssignments"),
   kind: taskKindValidator,
   /** Of the version they were given: a later rename doesn't change it. */
@@ -182,12 +186,25 @@ export const ownTaskValidator = v.object({
   closedBy: v.union(v.string(), v.null()),
   /** Why an open document doesn't fit the person's work type of now. */
   misfit: v.union(misfitValidator, v.null()),
+};
+
+export const ownTaskValidator = v.object({
+  ...sharedFields,
   /** For showing only: it can be the length a browser gave. */
   seconds: v.union(v.number(), v.null()),
   /** Of an open video that was started and has a measured length. */
   secondsLeft: v.union(v.number(), v.null()),
   /** Always `null` until somebody can be asked to sign again. */
   askedAgain: v.null(),
+});
+
+export const personTaskValidator = v.object({
+  ...sharedFields,
+  taskId: v.id("onboardingTasks"),
+  /** The label on a document. Always `null` until signing gives it. */
+  edition: v.null(),
+  /** `null` on the caller's own page. */
+  givenBy: v.union(v.string(), v.null()),
 });
 
 async function nameOf(
@@ -245,6 +262,19 @@ export async function ownTasks(ctx: Ctx, person: Person) {
       ...(await shownOf(ctx, person, row)),
       ...(await secondsOf(ctx, row)),
       askedAgain: null,
+    })),
+  );
+}
+
+export async function personTasks(ctx: Ctx, access: Access, person: Person) {
+  const isOwn = person._id === access.user._id;
+  const rows = await assignmentsOf(ctx, person._id);
+  return Promise.all(
+    rows.map(async (row) => ({
+      ...(await shownOf(ctx, person, row)),
+      taskId: row.taskId,
+      edition: null,
+      givenBy: isOwn ? null : await nameOf(ctx, row.assignedBy),
     })),
   );
 }
