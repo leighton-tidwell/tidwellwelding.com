@@ -3,12 +3,14 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
+import { requireSessionEvenLocked } from "./access";
 import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
 
 /**
  * Signing a document: the switch, the password check, the consent wording, what
- * must be true before a signature, and the evidence of who signed. No public
- * function uses this yet.
+ * must be true before a signature, the evidence of who signed, and saving it all.
+ * The one public function that uses any of this is convex/signing.ts, and it only
+ * saves a password check. Nothing can sign yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -24,8 +26,8 @@ const CHECK_LASTS_MS = 10 * 60 * 1000;
 /**
  * When this session last gave the right password (convex/signing.ts), or null
  * if that no longer counts: it was over 10 minutes ago, or not after the current
- * password was set. Exactly 10 minutes still counts. The caller finds both rows
- * and checks that the session is live.
+ * password was set. Exactly 10 minutes still counts. A check dated later than now
+ * is skipped. The caller finds both rows and checks that the session is live.
  */
 export async function passwordCheckedAt(
   ctx: Ctx,
@@ -33,15 +35,17 @@ export async function passwordCheckedAt(
   session: Pick<Doc<"adminSessions">, "_id">,
 ): Promise<number | null> {
   const { passwordSetAt } = signer;
+  const now = Date.now();
   const check = await ctx.db
     .query("signChecks")
-    .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+    .withIndex("by_session", (q) =>
+      q.eq("sessionId", session._id).lte("checkedAt", now),
+    )
     .order("desc")
     .first();
   if (check?.userId !== signer._id || passwordSetAt === undefined) return null;
   const { checkedAt } = check;
-  const counts =
-    checkedAt > passwordSetAt && Date.now() - checkedAt <= CHECK_LASTS_MS;
+  const counts = checkedAt > passwordSetAt && now - checkedAt <= CHECK_LASTS_MS;
   return counts ? checkedAt : null;
 }
 
@@ -128,19 +132,21 @@ export type ReadyToSign = {
   typedName: string;
 };
 
+const CANT_SIGN_HERE = "This document can't be signed here.";
+
 /**
  * Everything that must be true at the moment somebody signs, or an error. Gives
  * back the rows it read and saves nothing, so call it in the mutation that saves
  * the signature. Works while locked: signing may be the way out. It doesn't look
- * for an earlier signature, and refuses a finished task, so look for one first.
- * Nothing calls it yet.
+ * for an earlier signature, and refuses a finished task. Only `saveSignature`,
+ * which looks for one first, calls it.
  *
  * The answer holds the hashes of the password and the session's token, so it
  * must never leave the server.
  *
  * It goes by the work type saved on the account. With none saved, only a document
- * for both passes. Before anything calls this, it has to ask `workTypeOf`
- * instead, which isn't built yet.
+ * for both passes. Before any Convex function calls this or `saveSignature`, it has
+ * to ask `workTypeOf` instead, which isn't built yet.
  */
 export async function requireReadyToSign(
   ctx: Ctx,
@@ -161,6 +167,10 @@ export async function requireReadyToSign(
     throw new ConvexError("Signing here is off. Ask the office for paper.");
   }
 
+  const task = await ctx.db.get(version.taskId);
+  if (task?._id !== assignment.taskId || task.kind !== "sign") {
+    throw new ConvexError(CANT_SIGN_HERE);
+  }
   const fit = await documentFits(ctx, version._id, person.workType);
   if (!fit.fits) {
     throw new ConvexError(
@@ -173,9 +183,7 @@ export async function requireReadyToSign(
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
     .unique();
-  if (!signVersion) {
-    throw new ConvexError("This document can't be signed here.");
-  }
+  if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
   const { sha256 } = version.file;
   if (server.storedSha256 !== sha256) {
     throw new ConvexError("The document's file has changed. Tell the office.");
@@ -316,3 +324,82 @@ const plain = (name: string) =>
     .normalize("NFC")
     .replace(/ς/g, "σ")
     .replace(/[‘’]/g, "'");
+
+/**
+ * Saves a signature with its evidence, once. The caller's own record of this
+ * assignment, if there is one, comes back as it is, also when the task is finished
+ * or signing is off by now, so signing twice gives the first one. Anybody else's
+ * assignment is refused just like one that was never there.
+ *
+ * It doesn't finish the task or write the audit line. Its caller has to do both in
+ * the same mutation, unless the task is finished already. Nothing calls it yet, and
+ * `requireReadyToSign` says what has to change before a Convex function may.
+ */
+export async function saveSignature(
+  ctx: Pick<MutationCtx, "db">,
+  browser: FromBrowser,
+  server: FromServer,
+): Promise<{ recordId: Id<"signRecords">; signedAt: number }> {
+  const { user } = await requireSessionEvenLocked(ctx, browser.token);
+  const saved = await ctx.db
+    .query("signRecords")
+    .withIndex("by_user_assignment", (q) =>
+      q.eq("userId", user._id).eq("assignmentId", browser.assignmentId),
+    )
+    .unique();
+  if (saved) return { recordId: saved._id, signedAt: saved.signedAt };
+
+  const ready = await requireReadyToSign(ctx, browser, server);
+  const { person, session, assignment, version, signVersion, consent } = ready;
+  const evidence = await signerEvidence(
+    ctx,
+    person,
+    session,
+    assignment,
+    ready.typedName,
+  );
+  const correction = await correctionFor(ctx, assignment);
+  const signedAt = Date.now();
+  const recordId = await ctx.db.insert("signRecords", {
+    userId: person._id,
+    assignmentId: assignment._id,
+    versionId: version._id,
+    signedAt,
+    schemaVersion: 1,
+    accountEmail: person.email,
+    accountName: person.name,
+    typedName: ready.typedName,
+    sha256: version.file.sha256,
+    act: signVersion.act,
+    statement: signVersion.statement,
+    consentVersion: consent.version,
+    consentWording: consent.wording,
+    releasedAt: ready.release.releasedAt,
+    passwordCheckedAt: ready.passwordCheckedAt,
+    ...evidence,
+    ...correction,
+  });
+  return { recordId, signedAt };
+}
+
+/** The older record this assignment was given to correct, and why, or nothing.
+ * Refused unless that record is the same person's, for the same task. */
+async function correctionFor(
+  ctx: Ctx,
+  assignment: Doc<"onboardingAssignments">,
+): Promise<Pick<Doc<"signRecords">, "replaces" | "reason">> {
+  const correction = await ctx.db
+    .query("signCorrections")
+    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignment._id))
+    .unique();
+  if (!correction) return {};
+  const old = await ctx.db.get(correction.oldRecordId);
+  const version = old && (await ctx.db.get(old.versionId));
+  if (
+    old?.userId !== assignment.userId ||
+    version?.taskId !== assignment.taskId
+  ) {
+    throw new ConvexError(CANT_SIGN_HERE);
+  }
+  return { replaces: old._id, reason: correction.reason };
+}
