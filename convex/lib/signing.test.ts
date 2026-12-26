@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
 
-const { signerEvidence, signingIsOn } = signing;
+const { saveConsent, signerEvidence, signingIsOn } = signing;
 
 const MINUTE = 60 * 1000;
 const NAME = "Wanda Exámple";
@@ -118,32 +118,119 @@ describe("signingIsOn", () => {
   });
 });
 
+/** Every file that could be backend code, but no tests. */
+const sources = import.meta.glob<string>(
+  ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../**/*.test.{ts,tsx}"],
+  { query: "?raw", import: "default", eager: true },
+);
+const filesNaming = (word: string) =>
+  Object.keys(sources)
+    .filter((file) => sources[file]?.includes(word))
+    .sort();
+
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
-    const sources = import.meta.glob<string>(
-      ["../**/*.{ts,tsx,js}", "!../**/*.test.{ts,tsx}"],
-      { query: "?raw", import: "default", eager: true },
-    );
-    const naming = Object.entries(sources)
-      .filter(([, source]) => source.includes("signSettings"))
-      .map(([file]) => file);
-    expect(naming.sort()).toEqual(["../schema.ts", "./signing.ts"]);
+    const allowed = ["../schema.ts", "./signing.ts"];
+    expect(filesNaming("signSettings")).toEqual(allowed);
     // A replace with a pattern is one on text.
-    const write = /\.(insert|patch|delete)\(|\.replace\((?!\/)/;
-    expect(sources["./signing.ts"]).not.toMatch(write);
+    const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
+    for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
+      expect(form).toMatch(write);
+    }
+    // The one write there, only once, adds a consent wording.
+    const add = 'ctx.db.insert("signConsents", ';
+    expect(sources["./signing.ts"]?.replace(add, "")).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
-    // Only these two: one that gave out the switch's row would let other code
+    // Only these: one that gave out the switch's row would let other code
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
+      "passwordCheckedAt",
+      "saveConsent",
       "signerEvidence",
       "signingIsOn",
     ]);
     for (const [name, exported] of Object.entries(signing)) {
       expect(exported, name).not.toHaveProperty("isPublic");
+      expect(exported, name).not.toHaveProperty("isInternal");
     }
+  });
+});
+
+describe("saveConsent", () => {
+  const WORDING =
+    "TEST WORDING, not for real use. I agree to sign the “Exámple” papers here.";
+  const first = {
+    _id: expect.any(String),
+    _creationTime: expect.any(Number),
+    version: "test-1",
+    wording: WORDING,
+    // From `shasum -a 256`, not from our own code.
+    sha256: "091017f310d6fea6ca744c3c9c7efe70f58f08874767317190159654e3ab31a0",
+  };
+  const rows = (t: ReturnType<typeof setup>) =>
+    t.run((ctx) => ctx.db.query("signConsents").collect());
+
+  test("keeps the version, the full wording and its own SHA-256 of it", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      // @ts-expect-error A caller can't give a SHA-256.
+      saveConsent(ctx, "test-1", WORDING, "0".repeat(64)),
+    );
+    expect(await rows(t)).toEqual([first]);
+  });
+
+  test("the same version and wording again gives the first row and adds none", async () => {
+    const t = setup();
+    const save = (version: string) =>
+      t.run((ctx) => saveConsent(ctx, version, WORDING));
+    const id = await save("test-1");
+    expect(await save("test-1")).toBe(id);
+    expect(await save("test-2")).not.toBe(id);
+    expect(await save("test-1")).toBe(id);
+    expect(await rows(t)).toEqual([
+      { ...first, _id: id },
+      { ...first, version: "test-2" },
+    ]);
+  });
+
+  test.each([
+    ["one letter more", WORDING.replace("agree", "agreed")],
+    ["a capital", WORDING.replace("papers", "Papers")],
+    ["a space at the end", `${WORDING} `],
+    ["how an accent is stored", WORDING.normalize("NFD")],
+  ])("other wording for a version is refused: %s", async (_, other) => {
+    const t = setup();
+    await t.run((ctx) => saveConsent(ctx, "test-1", WORDING));
+    // Caught inside, so that anything it wrote before would be kept.
+    await t.run(async (ctx) => {
+      await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
+        "Consent version test-1 already has other wording",
+      );
+    });
+    expect(await rows(t)).toEqual([first]);
+  });
+
+  test.each([
+    ["version", " ", WORDING],
+    ["wording", "test-1", " \n"],
+  ])("a blank %s is refused", async (_, version, wording) => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await expect(saveConsent(ctx, version, wording)).rejects.toThrow(
+        "A consent needs its version and its wording",
+      );
+    });
+    expect(await rows(t)).toEqual([]);
+  });
+
+  test("no code changes or removes a saved wording, and nothing saves one yet", () => {
+    // "no backend code writes the switch" holds that signing.ts only adds.
+    const allowed = ["../schema.ts", "./signing.ts"];
+    expect(filesNaming("signConsents")).toEqual(allowed);
+    expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
   });
 });
 
@@ -290,18 +377,18 @@ describe("signerEvidence: names", () => {
 
   test("a German name in capitals is the same, ß or ss, and is kept as it is", async () => {
     const { t, id, rename, evidence } = await start();
-    const spellings = ["Wanda Weiß", "WANDA WEISS", "WANDA WEIẞ"];
+    const spellings = ["Weiß Groß", "WEISS GROSS", "WEIẞ GROẞ"];
     for (const name of spellings) {
       await t.run((ctx) => ctx.db.patch(id, { name }));
       for (const typed of spellings) {
         const { nameDiffers } = await evidence(typed);
         expect(nameDiffers, `${typed} for ${name}`).toBe(false);
       }
-      expect((await evidence("Wanda Weis")).nameDiffers, name).toBe(true);
+      expect((await evidence("Weiß Gros")).nameDiffers, name).toBe(true);
     }
-    await t.run((ctx) => ctx.db.patch(id, { name: "Wanda Weiß" }));
+    await t.run((ctx) => ctx.db.patch(id, { name: "Weiß Groß" }));
     await rename(NEW_NAME);
-    expect((await evidence()).earlierName).toBe("Wanda Weiß");
+    expect((await evidence()).earlierName).toBe("Weiß Groß");
   });
 });
 

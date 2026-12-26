@@ -7,9 +7,9 @@ import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
 
 /**
- * Required onboarding: the rules for who a document is for, and for how one
- * person's task ends. Only an open one can, once. The list of tasks is in
- * onboardingCatalog.ts.
+ * Required onboarding: the rules for who a document is for, which one took its
+ * place, and how one person's task ends. Only an open one can, once. The list of
+ * tasks is in onboardingCatalog.ts.
  */
 
 /** Characters that draw nothing, the blank braille cell, and line breaks. Not
@@ -32,6 +32,9 @@ export type WorkType = typeof workTypeValidator.type;
 
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
+
+/** Where one file of a resource is kept, and the new key its copy goes under. */
+export const copiedFile = v.object({ from: v.string(), to: v.string() });
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
@@ -197,6 +200,25 @@ export async function documentFits(
   if (!workType) return { fits: false, cause: "workTypeNotSet" };
   if (audience !== workType) return { fits: false, cause: "wrongWorkType" };
   return { fits: true };
+}
+
+/** The newest document in place of this one, retired or not, or `null` when
+ * nothing replaced it. Also `null` if the links ever go round in a circle, which
+ * the function that sets them rules out. */
+export async function newestReplacement(
+  ctx: Pick<QueryCtx, "db">,
+  task: Doc<"onboardingTasks">,
+): Promise<Doc<"onboardingTasks"> | null> {
+  const seen = new Set([task._id]);
+  let newest: Doc<"onboardingTasks"> | null = null;
+  let nextId = task.replacedBy;
+  while (nextId) {
+    if (seen.has(nextId)) return null;
+    seen.add(nextId);
+    newest = await ctx.db.get(nextId);
+    nextId = newest?.replacedBy;
+  }
+  return newest;
 }
 
 async function requireOwnOpen(

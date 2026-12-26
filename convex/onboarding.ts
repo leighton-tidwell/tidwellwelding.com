@@ -1,15 +1,85 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { type MutationCtx, mutation } from "./_generated/server";
+import { type MutationCtx, mutation, query } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import {
+  audienceValidator,
+  newestReplacement,
+  taskKindValidator,
+} from "./lib/onboarding";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
 
 /**
- * Required onboarding: what a manager may do to the list of tasks. Nothing here
- * takes or returns where a file is kept, its size or its fingerprint. Tasks and
- * versions are made in lib/onboardingCatalog.ts, by server code only.
+ * Required onboarding: the list of tasks, and what a manager may do to it.
+ * Nothing here takes or returns where a file is kept, its size or its
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, for a
+ * video through onboardingCopies.ts.
  */
+
+/** Every task, retired and replaced ones too. It can name a video whose resource
+ * the caller can't see, but gives no way to open it. `null` is never an answer
+ * filled in for them: it means there is none, or it isn't known. */
+export const tasks = query({
+  args: { token: v.string() },
+  returns: v.array(
+    v.object({
+      taskId: v.id("onboardingTasks"),
+      kind: taskKindValidator,
+      /** The task's own, not its version's: a rename changes no version. */
+      title: v.string(),
+      active: v.boolean(),
+      /** `null` for a video, and for a document that doesn't say. */
+      audience: v.union(audienceValidator, v.null()),
+      /** How long a browser said a video is, not the length that counts. */
+      seconds: v.union(v.number(), v.null()),
+      /** The label on a document, such as "1.0". Never our own version number.
+       * Always `null` until signing gives it. */
+      edition: v.union(v.string(), v.null()),
+      /** The newest document in its place. */
+      replacement: v.union(
+        v.object({
+          taskId: v.id("onboardingTasks"),
+          title: v.string(),
+          active: v.boolean(),
+        }),
+        v.null(),
+      ),
+      /** Whether it is the no-coverage notice. Always `null` until signing says
+       * so, which doesn't mean no. */
+      notice: v.union(v.boolean(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "onboarding.manage");
+    const rows = await ctx.db.query("onboardingTasks").collect();
+    rows.sort((a, b) => a.title.localeCompare(b.title, "en-US"));
+    return Promise.all(
+      rows.map(async (task) => {
+        const version =
+          task.kind === "video" && task.currentVersion
+            ? await ctx.db.get(task.currentVersion)
+            : null;
+        const newest = await newestReplacement(ctx, task);
+        return {
+          taskId: task._id,
+          kind: task.kind,
+          title: task.title,
+          active: task.active,
+          audience: task.audience ?? null,
+          seconds: version?.seconds ?? null,
+          edition: null,
+          replacement: newest && {
+            taskId: newest._id,
+            title: newest.title,
+            active: newest.active,
+          },
+          notice: null,
+        };
+      }),
+    );
+  },
+});
 
 /** Only the name on the managers' list: versions and assignments stay as they
  * are. A document is signed under its title, so that one changes only with a

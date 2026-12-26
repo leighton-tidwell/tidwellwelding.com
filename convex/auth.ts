@@ -13,10 +13,31 @@ import {
 import { writeAudit } from "./lib/audit";
 import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 
-// 10 attempts per 15 minutes per email address.
-const loginLimiter = new RateLimiter(components.rateLimiter, {
+const passwordLimiter = new RateLimiter(components.rateLimiter, {
+  // 10 attempts per 15 minutes per email address.
   adminLogin: { kind: "fixed window", rate: 10, period: 15 * MINUTE },
+  // 5 per 15 minutes per account, for someone already signed in.
+  passwordRecheck: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
 });
+
+/** Counts one try at signing in. Call it before looking at the password. Anyone
+ * can use these up for any email, so someone already signed in is counted by
+ * countPasswordRecheck instead. */
+export async function countPasswordTry(ctx: MutationCtx, email: string) {
+  return await passwordLimiter.limit(ctx, "adminLogin", { key: email });
+}
+
+/** Counts one try by a signed-in person who gives their password again. Call it
+ * before looking at the password, with the account their session belongs to,
+ * never anything the browser sent. Every call that asks for the password again
+ * shares this limit, so that no second one gives extra guesses. The caller must
+ * return its failures: throwing undoes the count, which makes guesses free. */
+export async function countPasswordRecheck(
+  ctx: MutationCtx,
+  userId: Id<"adminUsers">,
+) {
+  return await passwordLimiter.limit(ctx, "passwordRecheck", { key: userId });
+}
 
 export const SETUP_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
@@ -345,6 +366,20 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** Whether this is the account's password now. It counts nothing: call
+ * countPasswordTry first, or countPasswordRecheck for someone signed in. */
+export async function isCurrentPassword(
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<boolean> {
+  // passwordSetAt is the "this account has a live password" marker. Checking
+  // it here is defense in depth alongside issuePasswordReset wiping the hash:
+  // a credential left behind by any path must not authenticate.
+  const { passwordHash: hash, passwordSalt: salt, passwordSetAt } = user;
+  if (!hash || !salt || passwordSetAt === undefined) return false;
+  return constantTimeEquals(await derivePasswordHash(password, salt), hash);
+}
+
 /**
  * Password login. Failure is a RETURNED value, not a thrown error: a Convex
  * mutation that throws rolls back every write it made, including the rate
@@ -366,7 +401,7 @@ export const login = mutation({
   handler: async (ctx, { email, password }) => {
     // Throttle before touching credentials, so brute force is capped no matter
     // how cheap the guess is.
-    const limit = await loginLimiter.limit(ctx, "adminLogin", { key: email });
+    const limit = await countPasswordTry(ctx, email);
     if (!limit.ok) {
       return {
         ok: false,
@@ -380,20 +415,8 @@ export const login = mutation({
       .query("adminUsers")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
-    // passwordSetAt is the "this account has a live password" marker. Checking
-    // it here is defense in depth alongside issuePasswordReset wiping the hash:
-    // a credential left behind by any path must not authenticate.
-    if (
-      !user?.passwordHash ||
-      !user.passwordSalt ||
-      user.passwordSetAt === undefined ||
-      user.status === "deactivated"
-    ) {
-      return deny;
-    }
-
-    const attempt = await derivePasswordHash(password, user.passwordSalt);
-    if (!constantTimeEquals(attempt, user.passwordHash)) return deny;
+    if (!user || user.status === "deactivated") return deny;
+    if (!(await isCurrentPassword(user, password))) return deny;
     // Checked only after the password, so it reveals nothing to a guesser.
     if (!user.role) return { ok: false, error: NO_ROLE_MESSAGE };
 

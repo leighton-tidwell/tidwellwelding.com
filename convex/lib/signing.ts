@@ -1,10 +1,11 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
 
 /**
- * Signing a document: the switch, and the evidence of who signed. No public
- * function uses this yet.
+ * Signing a document: the switch, the password check, the consent wording, and
+ * the evidence of who signed. No public function uses this yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -13,6 +14,58 @@ type Ctx = Pick<QueryCtx, "db">;
 export async function signingIsOn(ctx: Ctx): Promise<boolean> {
   const settings = await ctx.db.query("signSettings").unique();
   return settings?.signingOn === true;
+}
+
+const CHECK_LASTS_MS = 10 * 60 * 1000;
+
+/**
+ * When this session last gave the right password (convex/signing.ts), or null
+ * if that no longer counts: it was over 10 minutes ago, or not after the current
+ * password was set. Exactly 10 minutes still counts. The caller finds both rows
+ * and checks that the session is live.
+ */
+export async function passwordCheckedAt(
+  ctx: Ctx,
+  signer: Pick<Doc<"adminUsers">, "_id" | "passwordSetAt">,
+  session: Pick<Doc<"adminSessions">, "_id">,
+): Promise<number | null> {
+  const { passwordSetAt } = signer;
+  const check = await ctx.db
+    .query("signChecks")
+    .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+    .order("desc")
+    .first();
+  if (check?.userId !== signer._id || passwordSetAt === undefined) return null;
+  const { checkedAt } = check;
+  const counts =
+    checkedAt > passwordSetAt && Date.now() - checkedAt <= CHECK_LASTS_MS;
+  return counts ? checkedAt : null;
+}
+
+/**
+ * Saves the consent wording people see, once for each version, and gives the ID
+ * of that version's row. A version never gets other wording, not even with one
+ * character changed: new wording needs a new version.
+ */
+export async function saveConsent(
+  ctx: Pick<MutationCtx, "db">,
+  version: string,
+  wording: string,
+): Promise<Id<"signConsents">> {
+  // A row can't be corrected later, so a blank one must not get in.
+  if (!version.trim() || !wording.trim()) {
+    throw new Error("A consent needs its version and its wording");
+  }
+  const saved = await ctx.db
+    .query("signConsents")
+    .withIndex("by_version", (q) => q.eq("version", version))
+    .unique();
+  if (saved && saved.wording !== wording) {
+    throw new Error(`Consent version ${version} already has other wording`);
+  }
+  if (saved) return saved._id;
+  const sha256 = await sha256Hex(wording);
+  return await ctx.db.insert("signConsents", { version, wording, sha256 });
 }
 
 export type SignerEvidence = {

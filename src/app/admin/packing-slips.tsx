@@ -12,7 +12,13 @@ import { dayOf, dayProblem } from "../../../convex/lib/dates";
 import { withIds } from "../../../convex/lib/mergeLines";
 import { quantityOf, quantityProblem } from "../../../convex/lib/quantity";
 import { PACKING_SLIP_NOTES } from "../../../convex/noteLines";
-import { RecordForms, RecordHeader } from "./archive";
+import {
+  ClosedNotice,
+  HIDDEN_EDITS,
+  RecordForms,
+  RecordHeader,
+  useReopened,
+} from "./archive";
 import { SaveNews, useLineNews } from "./clashes";
 import DateField, { useDateGate } from "./date-field";
 import DownloadPdfButton from "./download-pdf-button";
@@ -386,11 +392,21 @@ export function PackingSlipEditor({
       same: !!stored && matches(withEdits(stored, typed, blank), stored),
     });
   const { busy, doing, error, setError, run } = useWork();
-  useClearedOnceSaved(saved, setError);
+  // Nor does it matter to someone who can't save it any more.
+  const nothingToSave = saved || !canEdit;
+  useClearedOnceSaved(nothingToSave, setError);
   const dates = useDateGate();
   const archived = slip?.archivedAt !== undefined;
-  // Archived, it shows what is saved. What was typed waits until it is back.
-  const form = stored && withEdits(stored, archived ? {} : typed, blank);
+  // Somebody can lose or get the right to change it while it is open here.
+  const [couldEdit, setCouldEdit] = useState(canEdit);
+  if (canEdit && !couldEdit) setCouldEdit(true);
+  const [allowed, setAllowed] = useReopened(!canEdit);
+  // Old news once it is archived, also after it is put back.
+  if (allowed && archived) setAllowed(false);
+  // While it can't be changed, it shows what is saved, as its PDF does. What
+  // was typed waits until it can be.
+  const closed = archived || !canEdit;
+  const form = stored && withEdits(stored, closed ? {} : typed, blank);
 
   // The ship date is checked once it is changed. One saved before the rules
   // existed is left alone and not sent, so it cannot block the rest.
@@ -402,24 +418,32 @@ export function PackingSlipEditor({
       : null;
   /** False, with the reason shown on the box, while something is wrong. Not
    * while a save runs, either: a second one, sent before the first has shown
-   * here, would pass for somebody else's change and be refused. */
+   * here, would pass for somebody else's change and be refused. Who can't
+   * change it can't solve a problem in it either, so none stops them: the PDF
+   * is made from the saved lines as they are, and for an invoice the server
+   * says which one is wrong. */
   const ready = () =>
     !sending &&
-    dates.ready([
-      { id: "slip-ship-date", problem: shipDateProblem },
-      ...(form?.lines ?? []).flatMap(
-        (line) => lineProblem(line, stored?.lines ?? []) ?? [],
-      ),
-    ]);
+    (!canEdit ||
+      dates.ready([
+        { id: "slip-ship-date", problem: shipDateProblem },
+        ...(form?.lines ?? []).flatMap(
+          (line) => lineProblem(line, stored?.lines ?? []) ?? [],
+        ),
+      ]));
 
   const { lines: typedLines, ...typedBoxes } = typed;
   const { lines: storedLines, ...storedBoxes } = stored ?? {};
   useStaleEdits(typedBoxes, storedBoxes, sending, (stale) =>
     setTyped((now) => without(now, stale)),
   );
-  const { clashes, noteId, describedBy, sends } = useClashes<
-    Record<string, string>
-  >(typedBoxes, storedBoxes, sending);
+  const {
+    clashes: allClashes,
+    noteId,
+    describedBy,
+    sends,
+  } = useClashes<Record<string, string>>(typedBoxes, storedBoxes, sending);
+  const clashes = closed ? [] : allClashes;
   useFreshLines<SlipLine>(storedLines, sending, (next) =>
     setTyped((now) => (now.lines ? { ...now, lines: next(now.lines) } : now)),
   );
@@ -459,7 +483,7 @@ export function PackingSlipEditor({
   const news = useLineNews<SlipLine>({
     lines: form?.lines ?? NO_LINES,
     stored: storedLines,
-    edited: archived ? undefined : typedLines,
+    edited: closed ? undefined : typedLines,
     list,
   });
 
@@ -557,6 +581,14 @@ export function PackingSlipEditor({
         title={slip.number}
         meta={slip.customerName}
       />
+      <ClosedNotice closed={couldEdit && !canEdit && !archived}>
+        {archived
+          ? null
+          : canEdit
+            ? allowed && "You can change this packing slip now."
+            : couldEdit &&
+              `You can't change this packing slip any more.${saved ? "" : HIDDEN_EDITS}`}
+      </ClosedNotice>
 
       <TitleBlock
         label="Packing slip particulars"
@@ -574,7 +606,7 @@ export function PackingSlipEditor({
       <RecordForms closed={archived}>
         <div className="adm-split adm-split--editor">
           <div className="adm-split__main">
-            <RecordForms closed={archived || !canEdit}>
+            <RecordForms closed={closed}>
               {fromInvoice === null ? null : (
                 <p className="admin-note admin-origin">
                   For invoice{" "}
@@ -628,7 +660,7 @@ export function PackingSlipEditor({
                     const old = stored.lines.find(({ id }) => id === line.id);
                     const tell =
                       dates.attempt > 0 ||
-                      (!archived && canEdit && old && quantityProblem(old.qty));
+                      (!closed && old && quantityProblem(old.qty));
                     const problem = tell
                       ? lineProblem(line, stored.lines)
                       : null;
@@ -686,8 +718,7 @@ export function PackingSlipEditor({
                             }
                           />
                         </div>
-                        {!archived &&
-                        canEdit &&
+                        {!closed &&
                         (form.lines.length > 1 || !isBlankLine(line)) ? (
                           <div className="admin-line-foot">
                             <Button
@@ -705,9 +736,9 @@ export function PackingSlipEditor({
                       </div>
                     );
                   })}
-                  {note}
+                  {canEdit ? note : null}
                   {news.status}
-                  {archived || !canEdit ? null : (
+                  {closed ? null : (
                     <span>
                       <Button
                         variant="secondary"
@@ -751,12 +782,12 @@ export function PackingSlipEditor({
                     setError("");
                     return ready();
                   }}
-                  saved={saved}
+                  saved={nothingToSave}
                   generate={download}
                   filename={`${slip.number}.pdf`}
                   notes={clashes.join() + (news.summary ?? "")}
                 />
-                {canEdit && !archived ? (
+                {closed ? null : (
                   <Button
                     variant="secondary"
                     {...button("save")}
@@ -770,7 +801,7 @@ export function PackingSlipEditor({
                         ? "Saved"
                         : "Save changes"}
                   </Button>
-                ) : null}
+                )}
                 {fromInvoice === null && canMakeInvoice && !archived ? (
                   <Button
                     variant="secondary"
@@ -803,7 +834,7 @@ export function PackingSlipEditor({
                 <span role="status" className="admin-sr-only">
                   {busy
                     ? "Working…"
-                    : saved && !archived
+                    : saved && !closed
                       ? "All changes are saved"
                       : null}
                 </span>
@@ -811,7 +842,7 @@ export function PackingSlipEditor({
               <SaveNews<Record<string, string>>
                 error={error}
                 noteId={noteId}
-                clashes={archived ? [] : clashes}
+                clashes={clashes}
                 stored={storedBoxes}
                 names={BOX_NAMES}
                 lines={news.summary}
