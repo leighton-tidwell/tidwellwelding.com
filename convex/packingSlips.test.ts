@@ -3,7 +3,10 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { Permission } from "./lib/permissions";
 import schema from "./schema";
+import { person } from "./testing.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -275,5 +278,138 @@ describe("packing slip dates are held to the shared rules", () => {
     expect(
       (await t.query(api.packingSlips.get, { token, id }))?.shippedAt,
     ).toBe(shippedAt);
+  });
+});
+
+describe("billing a packing slip with a quantity from before the limits", () => {
+  const REFUSED =
+    "Invoice not made. The quantity on line 2 can't be used. It must be 0, or from 0.0001 to 1,000,000. Someone who can edit this packing slip has to correct it first.";
+  /** Lines as they were stored then: without ids, and not checked. */
+  const lines = (...quantities: number[]) =>
+    quantities.map((qty) => ({
+      partNumber: "P-1",
+      description: "Washer",
+      qty,
+      unit: "ea",
+    }));
+
+  async function shop() {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const manager = await person(t, "manager");
+    const override = (permission: Permission, effect: "grant" | "deny") =>
+      t.run((ctx) =>
+        ctx.db.insert("permissionOverrides", {
+          userId: manager.id,
+          permission,
+          effect,
+          reason: "test",
+          grantedBy: owner.id,
+          createdAt: 1,
+        }),
+      );
+    // Makes invoices, but edits no packing slip.
+    await override("financials.write", "grant");
+    await override("jobs.write", "deny");
+    const slip = await t.mutation(api.packingSlips.create, {
+      token: owner.token,
+      for: { customerId: await customer(t, owner.token) },
+    });
+    const store = (over: Partial<Doc<"packingSlips">>) =>
+      t.run((ctx) => ctx.db.patch(slip, over));
+    const bill = (token: string) =>
+      t.mutation(api.invoices.createFromPackingSlip, {
+        token,
+        packingSlipId: slip,
+      });
+    /** What it said to the person at the screen, or null when it went through. */
+    const refusal = (token: string) =>
+      bill(token).then(
+        () => null,
+        (err: unknown) => {
+          expect(err).toBeInstanceOf(ConvexError);
+          return (err as ConvexError<string>).data;
+        },
+      );
+    const written = () =>
+      t.run(async (ctx) => [
+        await ctx.db.query("invoices").collect(),
+        await ctx.db.query("packingSlips").collect(),
+        await ctx.db.query("auditLog").collect(),
+      ]);
+    const setStatus = (id: Id<"invoices">, status: "void") =>
+      t.mutation(api.invoices.setStatus, {
+        token: owner.token,
+        id,
+        status,
+        reason: "Billed the wrong job",
+      });
+    return {
+      t,
+      owner,
+      manager,
+      override,
+      store,
+      bill,
+      refusal,
+      written,
+      setStatus,
+    };
+  }
+
+  test.each([2_000_000, 1_000_000.5, 0.00001, -1])(
+    "%d is refused in words, and nothing is written, billed before or not",
+    async (qty) => {
+      const { owner, store, bill, refusal, written, setStatus } = await shop();
+      const refused = async () => {
+        await store({ lineItems: lines(1, qty) });
+        const before = await written();
+        expect(await refusal(owner.token)).toBe(REFUSED);
+        expect(await written()).toEqual(before);
+      };
+      await refused();
+      await store({ lineItems: lines(1) });
+      await setStatus(await bill(owner.token), "void");
+      await refused();
+    },
+  );
+
+  test.each(["owner", "manager"] as const)(
+    "a %s bills it once corrected, up to the very limits, and again after a void one",
+    async (who) => {
+      const { t, store, bill, refusal, setStatus, override, ...people } =
+        await shop();
+      const { token } = people[who];
+      await override("jobs.read.all", "grant");
+      // Two wrong lines: the first is named.
+      await store({ lineItems: lines(1, 2_000_000, -1) });
+      expect(await refusal(token)).toBe(REFUSED);
+
+      await store({ lineItems: lines(0, 0.0001, 1_000_000) });
+      const first = await bill(token);
+      await setStatus(first, "void");
+      const again = await bill(token);
+      expect(again).not.toBe(first);
+      const made = await t.run((ctx) => ctx.db.get(again));
+      expect(made?.lineItems.map(({ qty }) => qty)).toEqual([
+        0, 0.0001, 1_000_000,
+      ]);
+    },
+  );
+
+  test("says nothing of its lines before every other reason to refuse", async () => {
+    const { owner, manager, override, store, bill, refusal, setStatus } =
+      await shop();
+    const first = await bill(owner.token);
+    await store({ lineItems: lines(1, 2_000_000), archivedAt: 1 });
+    expect(await refusal(manager.token)).toMatch(/access/);
+    await override("jobs.read.all", "grant");
+    expect(await refusal(manager.token)).toMatch(/archived/);
+    await store({ archivedAt: undefined });
+    expect(await refusal(manager.token)).toMatch(/already bills this/);
+    await store({ invoiceId: undefined });
+    expect(await refusal(manager.token)).toMatch(/already bills the same/);
+    await setStatus(first, "void");
+    expect(await refusal(manager.token)).toBe(REFUSED);
   });
 });

@@ -646,16 +646,28 @@ describe("requireSession and logout", () => {
 
   test("logout deletes the session so the token stops working", async () => {
     const t = setup();
-    const { token } = await loggedIn(t);
+    const { userId, token } = await loggedIn(t);
+    // The same person, signed in on a second device.
+    const second = await t.mutation(api.auth.login, {
+      email: EMAIL,
+      password: GOOD_PASSWORD,
+    });
+    const otherToken = second.token as string;
     await t.mutation(api.auth.logout, { token });
     const sessions = await t.run(async (ctx) =>
       ctx.db.query("adminSessions").collect(),
     );
-    expect(sessions).toHaveLength(0);
+    expect(sessions.map((s) => s.tokenHash)).toEqual([
+      await sha256Hex(otherToken),
+    ]);
     await expectThrows(
       t.run(async (ctx) => requireSession(ctx, token)),
       "Not signed in",
     );
+    const still = await t.run(async (ctx) =>
+      String((await requireSession(ctx, otherToken)).user._id),
+    );
+    expect(still).toBe(userId);
   });
 });
 
