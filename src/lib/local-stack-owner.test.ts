@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -239,7 +240,12 @@ describe("a local setup that isn't this folder's", () => {
     expect(shell(null, command).ok).toBe(true);
   });
 
-  test.each(["reset", "e2e", "screenshot"])(
+  test("make -i, which ignores errors, still wipes and pushes nothing", () => {
+    const setup = { record: other, containers: [theirs()] };
+    expect(make(setup, "-i reset")).toMatchObject({ calls: [], pushed: false });
+  });
+
+  test.each(["e2e", "screenshot"])(
     "make -i %s, which ignores errors, still does nothing to it",
     (args) => {
       const run = make({ record: other, containers: [theirs()] }, `-i ${args}`);
@@ -352,16 +358,10 @@ describe("this folder's own local setup", () => {
     expect(make({ record: `${link}/` }, "down").calls).toEqual([DOWN]);
   });
 
-  test("make screenshot works on it, after seeding", () => {
+  test("make screenshot works on it after seeding, and -i on no other", () => {
     expect(make({}, "screenshot").calls).toEqual([UP, "seed", "screenshot"]);
-  });
-
-  test("the record is left alone when nothing changed", () => {
-    // Writing it again could undo another folder's claim made at that moment.
-    make({}, "up");
-    const { ino } = statSync(record);
-    expect(make(null, "up").ok).toBe(true);
-    expect(statSync(record).ino).toBe(ino);
+    const setup = { record: other, containers: [theirs()] };
+    expect(make(setup, "-i screenshot").calls).toEqual([]);
   });
 
   test("nothing is pushed when another setup holds the port", () => {
@@ -501,6 +501,18 @@ describe("make claim", () => {
       expect(make(null, "reset").calls).toEqual([WIPE, UP, "seed"]);
     },
   );
+
+  test("the record is left alone when nothing changed", () => {
+    // Writing it again could undo another folder's claim made at that moment.
+    const docker = { containers: [theirs()], volumes: [DATA] };
+    make({ ...docker, record: other }, "claim STACK=tsws-95");
+    expect(make(null, "up").ok).toBe(true);
+    // The time too: Linux can give a rewritten file the same inode again.
+    utimesSync(record, 0, 0);
+    const { ino } = statSync(record);
+    expect(make(null, "up").ok).toBe(true);
+    expect(statSync(record)).toMatchObject({ ino, mtimeMs: 0 });
+  });
 
   test.each([
     ["new containers", "docker compose down; docker compose up"],
