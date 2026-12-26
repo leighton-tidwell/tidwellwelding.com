@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { sha256Hex } from "./auth";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
 import { person, setup } from "./testing.setup";
 
@@ -10,6 +11,10 @@ const PASSWORD = "a-long-enough-password";
 const WRONG = "not-the-right-password";
 const EMAIL = "employee@example.com";
 const incorrect = { ok: false, error: "That password is incorrect." };
+const tooMany = {
+  ok: false,
+  error: "Too many password tries. Try again later.",
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -35,8 +40,8 @@ async function start() {
   if (!session) throw new Error("not signed in");
   return {
     ...{ t, id, token, session, sessions, checks },
-    confirm: (password = PASSWORD) =>
-      t.mutation(api.signing.confirmPassword, { token, password }),
+    confirm: (password = PASSWORD, from = token) =>
+      t.mutation(api.signing.confirmPassword, { token: from, password }),
     login: (password = PASSWORD) =>
       t.mutation(api.auth.login, { email: EMAIL, password }),
     checkedAt: (userId = id, on = session) =>
@@ -122,22 +127,85 @@ test.each([
   expect(await checkedAt()).toBe(counts ? at : null);
 });
 
-// `person` signed in once, so 9 of the 10 tries are left.
-test.each([
-  { place: "here", here: 9 },
-  { place: "at sign-in", here: 0 },
-  { place: "in both places", here: 4 },
-])("9 wrong tries $place use up one limit for both", async ({ here }) => {
-  const { confirm, login, checks } = await start();
-  for (let i = 0; i < 9; i++) {
-    const { error } = await (i < here ? confirm(WRONG) : login(WRONG));
-    expect(error).toMatch(/password is incorrect\.$/);
+type Start = Awaited<ReturnType<typeof start>>;
+
+/** Uses up what sign-in has left: `person` took 1 of the 10 tries. */
+async function useUpSignIn({ login }: Start, left = 9) {
+  for (let i = 0; i < left; i++) {
+    expect((await login(WRONG)).error).toBe("Email or password is incorrect.");
   }
-  // Now the right one is refused too.
-  const error = "Too many password tries. Try again later.";
-  expect(await confirm()).toEqual({ ok: false, error });
   expect((await login()).error).toMatch("Too many sign-in attempts.");
+}
+
+/** Holds that exactly 5 tries are left: the right password is refused after. */
+async function useUpAll5({ confirm }: Start, from?: string) {
+  for (let i = 0; i < 5; i++) {
+    expect(await confirm(WRONG, from)).toEqual(incorrect);
+  }
+  expect(await confirm(PASSWORD, from)).toEqual(tooMany);
+}
+
+test("using up sign-in's tries doesn't stop a signed-in person, or cost them one", async () => {
+  const s = await start();
+  await useUpSignIn(s);
+  expect(await s.confirm()).toEqual({ ok: true });
+  for (let i = 0; i < 4; i++) {
+    expect(await s.confirm(WRONG)).toEqual(incorrect);
+  }
+  expect(await s.confirm()).toEqual(tooMany);
+});
+
+test("tries here cost none at sign-in, also when refused", async () => {
+  const s = await start();
+  await useUpAll5(s);
+  await useUpSignIn(s);
+});
+
+test("5 tries for a person, in all their sessions and whatever their email", async () => {
+  const s = await start();
+  const { t, id, confirm, login, checks } = s;
+  const other = await person(t, "hr");
+  await useUpAll5(s);
+  // Signing in again works, and gives no new tries.
+  const { token: second = "" } = await login();
+  expect(await confirm(PASSWORD, second)).toEqual(tooMany);
+  await t.run((ctx) => ctx.db.patch(id, { email: "renamed@example.com" }));
+  expect(await confirm()).toEqual(tooMany);
   expect(await checks()).toEqual([]);
+  expect(await confirm(PASSWORD, other.token)).toEqual({ ok: true });
+});
+
+test("a right password counts, and clears neither count", async () => {
+  const s = await start();
+  for (let i = 0; i < 8; i++) await s.login(WRONG);
+  for (const password of [WRONG, WRONG, PASSWORD, WRONG, PASSWORD]) {
+    const right = password === PASSWORD;
+    expect(await s.confirm(password)).toEqual(right ? { ok: true } : incorrect);
+  }
+  expect(await s.confirm()).toEqual(tooMany);
+  await useUpSignIn(s, 1);
+});
+
+test("of 30 tries at once, 5 get as far as the password", async () => {
+  const { confirm } = await start();
+  const hashing = vi.spyOn(crypto.subtle, "deriveBits");
+  const all = await Promise.all(Array.from({ length: 30 }, () => confirm()));
+  expect(all.filter(({ ok }) => ok)).toHaveLength(5);
+  expect(all.filter(({ error }) => error === tooMany.error)).toHaveLength(25);
+  expect(hashing).toHaveBeenCalledTimes(5);
+});
+
+test("it opens again after 15 minutes, and saves up no tries", async () => {
+  const s = await start();
+  const first = Date.now();
+  await useUpAll5(s);
+  vi.setSystemTime(first + 14 * MINUTE);
+  expect(await s.confirm()).toEqual(tooMany);
+  vi.setSystemTime(first + 16 * MINUTE);
+  expect(await s.confirm()).toEqual({ ok: true });
+  // Several windows later, most of them unused.
+  vi.setSystemTime(first + 100 * MINUTE);
+  await useUpAll5(s);
 });
 
 test("a person, email or session sent by the browser is refused", async () => {
@@ -151,7 +219,6 @@ test("a person, email or session sent by the browser is refused", async () => {
   expect(await checks()).toEqual([]);
 });
 
-type Start = Awaited<ReturnType<typeof start>>;
 test.each<[string, (s: Start) => unknown]>([
   ["signed out", (s) => s.t.mutation(api.auth.logout, { token: s.token })],
   ["session ran out", (s) => vi.setSystemTime(s.session.expiresAt)],
@@ -164,11 +231,22 @@ test.each<[string, (s: Start) => unknown]>([
     ({ t, id: userId }) =>
       t.mutation(internal.auth.issuePasswordReset, { userId }),
   ],
-])("%s: refused, and nothing is saved", async (_, before) => {
+])("%s: refused, and nothing is saved or counted", async (_, before) => {
   const s = await start();
   await before(s);
-  await expect(s.confirm()).rejects.toThrow("Not signed in.");
+  for (const password of [PASSWORD, WRONG]) {
+    await expect(s.confirm(password)).rejects.toThrow("Not signed in.");
+  }
   expect(await s.checks()).toEqual([]);
+  // Let back in, they have all their tries.
+  const tokenHash = await sha256Hex("back in");
+  await s.t.run(async (ctx) => {
+    await ctx.db.patch(s.id, { status: "active" });
+    const [createdAt, expiresAt] = [Date.now(), Date.now() + MINUTE];
+    const row = { tokenHash, userId: s.id, createdAt, expiresAt };
+    await ctx.db.insert("adminSessions", row);
+  });
+  await useUpAll5(s, "back in");
 });
 
 test("no code changes or removes a check", () => {

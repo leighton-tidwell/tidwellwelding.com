@@ -150,7 +150,9 @@ The structure:
   the box says so when Save, Download or Update status is pressed, or at once for a saved line
   whose quantity or price can't be used. A saved line that nobody can correct
   there, because the document can't be changed or its price is locked, stops
-  none of these. The server takes no tax rate
+  none of these. "Make invoice" on a packing slip needs every quantity to be
+  one that can be used. For someone who can't edit the slip the server refuses
+  it, and the page says which line has to be corrected. The server takes no tax rate
   over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be

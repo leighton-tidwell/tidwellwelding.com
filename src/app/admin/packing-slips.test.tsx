@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { configOf } from "./list-filters";
@@ -18,6 +19,7 @@ const h = vi.hoisted(() => ({
   slip: {} as object | undefined,
   update: vi.fn(async (_: object) => {}),
   pdf: vi.fn(async (_: object) => new ArrayBuffer(0)),
+  bill: vi.fn(async (_: object) => "i1"),
 }));
 
 vi.mock("convex/react", () => ({
@@ -28,7 +30,10 @@ vi.mock("convex/react", () => ({
         getFunctionName(fn) === "archive:parent"
         ? null
         : h.slip,
-  useMutation: () => h.update,
+  useMutation: (fn: FunctionReference<"mutation">) =>
+    getFunctionName(fn) === "invoices:createFromPackingSlip"
+      ? h.bill
+      : h.update,
   useAction: () => h.pdf,
 }));
 
@@ -427,6 +432,7 @@ describe("a saved slip line over the quantity limit", () => {
   beforeEach(() => {
     h.update.mockClear();
     h.pdf.mockClear();
+    h.bill.mockClear();
     URL.createObjectURL = () => "blob:x";
     URL.revokeObjectURL = () => {};
   });
@@ -459,8 +465,23 @@ describe("a saved slip line over the quantity limit", () => {
     expect(h.pdf).not.toHaveBeenCalled();
   });
 
-  test("still stops an invoice, also for someone who can't correct it", async () => {
+  test("stops an invoice on the page only for someone who can correct it", async () => {
+    render(slip({ mayRead: true, mayMake: true }));
+    await press(/Make invoice/);
+    expect(h.bill).not.toHaveBeenCalled();
+    expect(qty()).toHaveFocus();
+    expect(qty()).toHaveAccessibleDescription(/^Enter 0, or a number/);
+    cleanup();
+
+    // Nobody else has a box to put right, so the server's reason is shown.
+    const reason = "Invoice not made. The quantity on line 1 can't be used.";
+    h.bill.mockRejectedValueOnce(new ConvexError(reason));
     await readOnly({ mayRead: true, mayMake: true });
     await press(/Make invoice/);
+    expect(h.bill).toHaveBeenCalledExactlyOnceWith({
+      token: "t",
+      packingSlipId: "s1",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
   });
 });
