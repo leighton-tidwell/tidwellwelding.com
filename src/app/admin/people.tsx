@@ -433,7 +433,7 @@ function InviteCard({
         hint={
           optional
             ? "You can leave this empty for an owner or developer."
-            : "Contractor is already chosen. Change it if they are on payroll."
+            : "This starts as Contractor. Change it if they are on payroll."
         }
         value={form.workType as WorkType | ""}
         onChange={set("workType")}
