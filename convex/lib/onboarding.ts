@@ -33,6 +33,15 @@ export type WorkType = typeof workTypeValidator.type;
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 
+/** Only an open one can still change. */
+export const assignmentStateValidator = v.union(
+  v.literal("open"),
+  v.literal("done"),
+  v.literal("paper"),
+  v.literal("declined"),
+  v.literal("waived"),
+);
+
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
 /** The assignment's own version: nothing was given or signed before it was
@@ -175,7 +184,12 @@ export function endAssignment(
 
 /** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
  * for. */
-export type Misfit = "wrongWorkType" | "workTypeNotSet" | "notMarked";
+export const misfitValidator = v.union(
+  v.literal("wrongWorkType"),
+  v.literal("workTypeNotSet"),
+  v.literal("notMarked"),
+);
+export type Misfit = typeof misfitValidator.type;
 
 /**
  * Whether a version is for somebody of this work type. The only check on who a

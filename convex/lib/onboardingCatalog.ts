@@ -50,7 +50,7 @@ export async function requireTask(
   return task;
 }
 
-function requirePermission(access: Access, permission: Permission) {
+export function requirePermission(access: Access, permission: Permission) {
   if (!access.permissions.has(permission)) {
     throw new ConvexError("You do not have access to that.");
   }

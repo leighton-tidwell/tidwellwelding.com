@@ -1,7 +1,7 @@
 import { v } from "convex/values";
-import { mutation } from "./_generated/server";
 import { countPasswordRecheck, findSession, isCurrentPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
+import { mutation } from "./lib/server";
 
 /**
  * The caller gives their own password again, which signing will ask for. It is
