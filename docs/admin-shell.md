@@ -177,7 +177,8 @@ The structure:
   account can't open shows its opening screen instead, and says so. The profile
   is in no section (`SECTION_OF` has it as "profile", which is not a section):
   `mayOpen` lets everyone signed in open it, and it lights nothing in the nav.
-  Your required tasks (`screen=tasks`) opens for everybody and is in no section. Parts of a
+  Your required tasks (`screen=tasks`) and one of them (`screen=task`) open for
+  everybody and are in no section. Parts of a
   link that its screen does not use, such as a filter it does not have, go from
   the address.
   A quote request's status is free text, so that list waits for its requests and

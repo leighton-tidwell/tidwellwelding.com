@@ -47,6 +47,7 @@ export type View =
   | { name: "settings" }
   | { name: "profile" }
   | { name: "tasks" }
+  | { name: "task"; id: Id<"onboardingAssignments"> }
   | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
   | { name: "newResource" }
@@ -78,6 +79,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   settings: "settings",
   profile: "profile",
   tasks: null,
+  task: null,
   resources: "resources",
   resource: "resources",
   newResource: "resources",
@@ -95,6 +97,7 @@ const RECORDS: ReadonlySet<string> = new Set([
   "customer",
   "archiveCustomer",
   "slip",
+  "task",
   "resource",
   "editResource",
 ] satisfies View["name"][]);
