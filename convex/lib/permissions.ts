@@ -131,7 +131,7 @@ export type ArchiveKind = keyof typeof ARCHIVE_NEEDS;
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.read": "See everyone's accounts",
   "users.invite": "Invite people",
-  "users.manage": "Rename, reset and deactivate accounts",
+  "users.manage": "Rename, reset and deactivate accounts, and set work type",
   "roles.assign": "Change people's roles",
   "overrides.manage": "Give or remove single permissions",
   "supervision.manage": "Set who reports to whom",

@@ -30,6 +30,7 @@ import {
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
+import { workTypeValidator } from "./lib/onboarding";
 import {
   neverGranted,
   outranks,
@@ -185,6 +186,22 @@ function requirePhone(
   return phone;
 }
 
+/** Runs the checks for one box of someone's own profile. A refusal then says
+ * which box it is about, so the page can show it there. */
+async function checkBox<T>(
+  field: "name" | "phone",
+  check: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await check();
+  } catch (err) {
+    if (err instanceof ConvexError && typeof err.data === "string") {
+      throw new ConvexError({ field, message: err.data });
+    }
+    throw err;
+  }
+}
+
 async function audit(
   ctx: MutationCtx,
   actor: Access | null,
@@ -290,6 +307,8 @@ export const list = query({
           role: roleOf(u),
           status: statusOf(u),
           supervisorId: u.supervisorId ?? null,
+          /** Null when nobody has said. */
+          workType: u.workType ?? null,
           linkExpiresAt: pending?.expiresAt ?? null,
           overrides: overrides
             .filter((o) => o.expiresAt === undefined || o.expiresAt > now)
@@ -317,6 +336,7 @@ const inviteArgs = {
   phone: v.optional(v.string()),
   supervisorId: v.optional(v.id("adminUsers")),
   hiredAt: v.optional(v.number()),
+  workType: v.optional(workTypeValidator),
 };
 
 type Link = {
@@ -516,6 +536,24 @@ export const setName = mutation({
   },
 });
 
+/** Records it and nothing more: what they have to do, may do and are paid all
+ * stay as they were. */
+export const setWorkType = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    workType: workTypeValidator,
+  },
+  handler: async (ctx, { token, userId, workType }) => {
+    const actor = await requireAccess(ctx, token, "users.manage");
+    const target = await requireSubordinate(ctx, actor, userId);
+    const before = target.workType ?? null;
+    if (before === workType) return;
+    await ctx.db.patch(userId, { workType });
+    await audit(ctx, actor, "user.workType", userId, before, workType);
+  },
+});
+
 /** Anyone signed in may change their own name and phone, and nothing else. A
  * field that is left out stays as it is; an empty phone clears it. */
 export const updateMyProfile = mutation({
@@ -527,18 +565,20 @@ export const updateMyProfile = mutation({
   handler: async (ctx, args) => {
     const actor = await requireSession(ctx, args.token);
     const { user } = actor;
-    // Both are checked before either is saved. The stored name always passes,
-    // because older ones may fail today's rule.
-    const name =
-      args.name === undefined || args.name === user.name
-        ? user.name
-        : requireName(args.name, "Enter your name.");
-    const phone =
+    // Both are checked before either is saved, the name first. The stored name
+    // always passes, because older ones may fail today's rule.
+    const name = await checkBox("name", async () => {
+      if (args.name === undefined || args.name === user.name) return user.name;
+      const typed = requireName(args.name, "Enter your name.");
+      if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
+      return typed;
+    });
+    const phone = await checkBox("phone", () =>
       args.phone === undefined
         ? user.phone
-        : requirePhone(args.phone, user.phone);
-    if (name !== undefined && name !== user.name) {
-      await requireOwnName(ctx, user._id, name);
+        : requirePhone(args.phone, user.phone),
+    );
+    if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
     }
