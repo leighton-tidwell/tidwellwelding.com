@@ -201,7 +201,6 @@ describe("saveConsent", () => {
     ["a capital", WORDING.replace("papers", "Papers")],
     ["a space at the end", `${WORDING} `],
     ["how an accent is stored", WORDING.normalize("NFD")],
-    ["no wording at all", ""],
   ])("other wording for a version is refused: %s", async (_, other) => {
     const t = setup();
     await t.run((ctx) => saveConsent(ctx, "test-1", WORDING));
@@ -214,11 +213,24 @@ describe("saveConsent", () => {
     expect(await rows(t)).toEqual([first]);
   });
 
+  test.each([
+    ["version", " ", WORDING],
+    ["wording", "test-1", " \n"],
+  ])("a blank %s is refused", async (_, version, wording) => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await expect(saveConsent(ctx, version, wording)).rejects.toThrow(
+        "A consent needs its version and its wording",
+      );
+    });
+    expect(await rows(t)).toEqual([]);
+  });
+
   test("no code changes or removes a saved wording, and nothing saves one yet", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
-    expect(filesNaming("saveConsent")).toEqual(allowed);
+    expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
   });
 });
 

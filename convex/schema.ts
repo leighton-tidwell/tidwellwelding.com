@@ -468,7 +468,7 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // The exact wording people agree to before they sign on a screen. One row for
-  // each version, only ever added, by saveConsent in convex/lib/signing.ts.
+  // each version, only ever added, in convex/lib/signing.ts.
   signConsents: defineTable({
     version: v.string(),
     wording: v.string(),

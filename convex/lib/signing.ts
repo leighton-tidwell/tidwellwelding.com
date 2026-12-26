@@ -52,6 +52,10 @@ export async function saveConsent(
   version: string,
   wording: string,
 ): Promise<Id<"signConsents">> {
+  // A row can't be corrected later, so a blank one must not get in.
+  if (!version.trim() || !wording.trim()) {
+    throw new Error("A consent needs its version and its wording");
+  }
   const saved = await ctx.db
     .query("signConsents")
     .withIndex("by_version", (q) => q.eq("version", version))
