@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { makeTask } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
-import { person, setup, type T } from "./testing.setup";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const UNUSABLE = "That copy can't be used. Start again.";
@@ -667,16 +667,14 @@ describe("what the public functions take and return", () => {
 
   test("only finishing a copy takes a file's size or fingerprint", () => {
     expect(
-      matching((fn) =>
-        /"(sha256|hash|fingerprint|bytes)"/.test(fn.exportArgs()),
-      ),
+      matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
     ).toEqual(["./onboardingCopies.ts finish"]);
     // Nothing takes a key. An upload of a resource does announce its size.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /"(any|key|from|to|size|bucket)"/.test(fn.exportArgs()),
+          /"(any|key|from|to|size|bucket)"/.test(argsOf(fn)),
       ),
     ).toEqual([]);
   });
