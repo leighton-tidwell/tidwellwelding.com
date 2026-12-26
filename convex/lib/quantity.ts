@@ -5,11 +5,13 @@ const MAX_QUANTITY = 1_000_000;
 /** The smallest part of one. Far below it a quantity prints as 1e-7. */
 const MIN_PART = 0.0001;
 
-const inRange = (qty: number) =>
+/** The limits as people read them. */
+export const QUANTITY_LIMITS = `from ${MIN_PART} to ${MAX_QUANTITY.toLocaleString("en-US")}`;
+
+export const inRange = (qty: number) =>
   qty === 0 || (qty >= MIN_PART && qty <= MAX_QUANTITY);
 
-const PROBLEM =
-  "Enter 0, or a number from 0.0001 to 1,000,000 without commas or units.";
+const PROBLEM = `Enter 0, or a number ${QUANTITY_LIMITS} without commas or units.`;
 
 /** Why what is typed can't be a quantity, or null. The same words for every
  * mistake: they are read out again each time they change, while it is typed. */
