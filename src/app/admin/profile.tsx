@@ -99,7 +99,8 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
   };
   const shown = (box: Box) =>
     (gate.attempt > 0 ? problems[box] : null) ??
-    (refused?.box === box ? refused.why : undefined);
+    // A manager can store the refused name meanwhile, as the refusal advises.
+    (refused?.box === box && !same(box) ? refused.why : undefined);
 
   const change = (box: Box) => (value: string) => {
     set(box, value);
@@ -143,7 +144,10 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
         if (typed.current.has(box)) throw new Error("Refused", { cause: err });
         const why = failureText(err);
         setRefused({ box, why });
-        gate.ready([{ id: BOX_ID[box], problem: why }]);
+        // Someone typing in the other box by now goes on there.
+        if (typed.current.size === 0) {
+          gate.ready([{ id: BOX_ID[box], problem: why }]);
+        }
       }
     }, "Your details were not saved. Try again.");
   };

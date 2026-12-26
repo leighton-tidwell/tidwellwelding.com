@@ -212,6 +212,38 @@ describe("a save of your own details", () => {
     expect(box("Full name")).toHaveValue("Eli J. Park");
   });
 
+  test("a late refusal leaves someone typing in the other box there", async () => {
+    h.failure = new ConvexError({ field: "name", message: TAKEN });
+    const arrive = slow();
+    show();
+    type("Full name", "Mark Lowry");
+    save();
+    await screen.findByRole("button", { name: "Saving…" });
+    box("Phone").focus();
+    type("Phone", "316-555");
+    arrive();
+    await waitFor(() =>
+      expect(box("Full name")).toHaveAccessibleDescription(
+        expect.stringContaining(TAKEN),
+      ),
+    );
+    expect(box("Phone")).toHaveFocus();
+    expect(box("Phone")).toHaveValue("316-555");
+  });
+
+  test("a refusal goes once a manager has stored that very name", async () => {
+    h.failure = new ConvexError({ field: "name", message: TAKEN });
+    const page = show();
+    type("Full name", "Mark Lowry");
+    save();
+    expect(await screen.findByText(TAKEN)).toBeInTheDocument();
+    h.details = { ...ELI, name: "Mark Lowry" };
+    page.rerender(<Profile token="t" />);
+    expect(screen.queryByText(TAKEN)).toBeNull();
+    expect(box("Full name")).toHaveValue("Mark Lowry");
+    expect(hasUnsaved()).toBe(false);
+  });
+
   test("after a save, a problem waits for the next one again", async () => {
     show();
     type("Phone", "555-0100");

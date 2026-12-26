@@ -421,13 +421,13 @@ describe("opening a link", () => {
   ])(
     "to the profile opens it for someone with %s, outside the menu",
     (_, permissions) => {
-      server.me = { id: "me", role: "helper", permissions };
+      server.me = { id: "me", role: "employee", permissions };
       server.answers = {
         "people:myProfile": {
           name: "Sam Ortega",
           phone: null,
           email: "sam@example.test",
-          role: "helper",
+          role: "employee",
           title: null,
           supervisorName: null,
           hiredAt: null,
@@ -439,6 +439,9 @@ describe("opening a link", () => {
         screen.getByRole("heading", { level: 1, name: "Profile" }),
       ).toBeTruthy();
       expect(screen.getByLabelText(/^Full name/)).toHaveValue("Sam Ortega");
+      expect(
+        screen.getByRole("region", { name: "Work details" }),
+      ).toHaveTextContent("Employee");
       expect(address()).toEqual({ screen: "profile" });
       expect(document.querySelector('nav [aria-current="page"]')).toBeNull();
       expect(screen.queryByText(/^Your account can't open that page/)).toBe(
