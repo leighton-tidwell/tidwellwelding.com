@@ -9,6 +9,7 @@ import { person, setup, type T } from "./testing.setup";
 const NO_ACCESS = "You do not have access to that.";
 const UNUSABLE = "That copy can't be used. Start again.";
 const MB = 1_000_000;
+const DAY = 24 * 60 * 60 * 1000;
 
 const report = (digit: string, bytes = 1000) => ({
   sha256: digit.repeat(64),
@@ -226,16 +227,182 @@ describe("finishing a copy", () => {
     ]);
   });
 
-  test("a second time is refused, and there is one version", async () => {
+  /** Refused, with nothing written. */
+  const refused = async (
+    args: Parameters<typeof finish>[0],
+    message = UNUSABLE,
+  ) => {
+    const before = await stored();
+    await expect(finish(args)).rejects.toThrow(message);
+    expect(await stored()).toEqual(before);
+  };
+  /** Gives the task that was already made, with nothing written. */
+  const repeats = async (
+    args: Parameters<typeof finish>[0],
+    taskId: Id<"onboardingTasks">,
+  ) => {
+    const before = await stored();
+    expect(await finish(args)).toBe(taskId);
+    expect(await stored()).toEqual(before);
+  };
+
+  test("a second time gives the same task, refuses any other target, and there is one version", async () => {
+    const { copyId } = await start();
+    const taskId = await finish({ copyId, target: { title: " Clock in " } });
+    for (const title of [" Clock in ", "Clock in", "\tClock in\n"]) {
+      await repeats({ copyId, target: { title } }, taskId);
+    }
+    for (const target of [{ title: "Again" }, { title: " " }, { taskId }]) {
+      await refused({ copyId, target });
+    }
+    const { versions } = await stored();
+    expect(versions).toHaveLength(1);
+    // Nothing deletes a version. If one were gone, no task is made up for it.
+    await t.run(async (ctx) => {
+      for (const { _id } of versions) await ctx.db.delete(_id);
+    });
+    await refused({ copyId });
+  });
+
+  test("a repeat still gives the task once it is renamed, updated or retired, or its resource is gone", async () => {
     const { copyId } = await start();
     const taskId = await finish({ copyId });
-    const before = await stored();
-    for (const target of [{ title: "Again" }, { taskId }]) {
-      await expect(finish({ copyId, target })).rejects.toThrow(UNUSABLE);
-    }
-    expect(await stored()).toEqual(before);
-    expect(before.versions).toHaveLength(1);
+    const { token } = hr;
+    await t.mutation(api.onboarding.renameTask, {
+      token,
+      taskId,
+      title: "Renamed",
+    });
+    await repeats({ copyId }, taskId);
+    await refused({ copyId, target: { title: "Renamed" } });
+    await finish({ copyId: (await start()).copyId, target: { taskId } });
+    await repeats({ copyId }, taskId);
+    await t.mutation(api.onboarding.retireTask, { token, taskId });
+    await repeats({ copyId }, taskId);
+    await t.run((ctx) => ctx.db.delete(resourceId));
+    await repeats({ copyId }, taskId);
   });
+
+  test("a repeat for a next version works after a newer one, and for no other target", async () => {
+    const target = { taskId: await made() };
+    const other = { taskId: await made() };
+    const { copyId } = await start();
+    await finish({ copyId, target });
+    await repeats({ copyId, target }, target.taskId);
+    await finish({ copyId: (await start()).copyId, target });
+    await repeats({ copyId, target }, target.taskId);
+    // "Clock in" is this version's title, but it made no new task.
+    await refused({ copyId, target: { title: "Clock in" } });
+    await refused({ copyId, target: other });
+  });
+
+  test("the sizes and fingerprints in a repeat are ignored", async () => {
+    const { copyId } = await start();
+    const taskId = await finish({ copyId });
+    for (const reports of [
+      { file: report("d", 5) },
+      { file: report("", 0) },
+      { file: report("a", 100 * MB + 1) },
+      { captions: undefined, cover: undefined },
+    ]) {
+      await repeats({ copyId, ...reports }, taskId);
+    }
+    const id = await resource({ captions: undefined, cover: undefined });
+    const bare = { copyId: (await start(id)).copyId, resourceId: id };
+    const none = { captions: undefined, cover: undefined };
+    await repeats(bare, await finish({ ...bare, ...none }));
+  });
+
+  test("a repeat by somebody else or for another resource is refused", async () => {
+    const { copyId } = await start();
+    await repeats({ copyId }, await finish({ copyId }));
+    const { token } = await person(t, "owner");
+    await refused({ copyId, token });
+    await refused({ copyId, resourceId: await resource() });
+  });
+
+  test.each(["onboarding.manage", "resources.manage"] as const)(
+    "a repeat takes %s again",
+    async (permission) => {
+      const { copyId } = await start();
+      await repeats({ copyId }, await finish({ copyId }));
+      await deny(permission);
+      await refused({ copyId }, NO_ACCESS);
+    },
+  );
+
+  const targets = {
+    "a new task": async () => ({ title: "Clock in" }),
+    "a next version": async () => ({ taskId: await made() }),
+  };
+  const eachTarget = test.each(Object.entries(targets));
+
+  eachTarget(
+    "%s: two identical calls together make one version",
+    async (_, make) => {
+      const target = await make();
+      const { copyId } = await start();
+      const { versions } = await stored();
+      const [one, two] = await Promise.all([
+        finish({ copyId, target }),
+        finish({ copyId, target }),
+      ]);
+      expect(two).toBe(one);
+      expect((await stored()).versions).toHaveLength(versions.length + 1);
+    },
+  );
+
+  /** Nearly 24 hours after the copy's start. A session lasts 12, so it takes a
+   * new one. It signs in early because convex-test moves the time on when two
+   * writes share a millisecond. The answer sets the exact time after the start. */
+  const nextDay = async (copyId: Id<"onboardingCopies">) => {
+    const copy = await t.run((ctx) => ctx.db.get(copyId));
+    if (!copy) throw new Error("no copy");
+    vi.setSystemTime(copy.askedAt + DAY - 60_000);
+    const { token } = await t.mutation(api.auth.login, {
+      email: "hr@example.com",
+      password: "a-long-enough-password",
+    });
+    if (!token) throw new Error("no sign-in");
+    hr.token = token;
+    return (after: number) => vi.setSystemTime(copy.askedAt + after);
+  };
+
+  eachTarget(
+    "%s: a copy can be finished until exactly 24 hours after its start",
+    async (_, make) => {
+      const target = await make();
+      for (const after of [DAY - 1, DAY]) {
+        const { copyId } = await start();
+        const wait = await nextDay(copyId);
+        wait(after);
+        await finish({ copyId, target });
+      }
+      const { copyId } = await start();
+      const wait = await nextDay(copyId);
+      wait(DAY + 1);
+      await refused({ copyId, target });
+      const { copies } = await stored();
+      expect(copies.at(-1)).toMatchObject({ _id: copyId });
+      expect(copies.at(-1)).not.toHaveProperty("versionId");
+    },
+  );
+
+  eachTarget(
+    "%s: a repeat works until exactly 24 hours after the start",
+    async (_, make) => {
+      const target = await make();
+      const { copyId } = await start();
+      const taskId = await finish({ copyId, target });
+      const wait = await nextDay(copyId);
+      for (const after of [DAY - 1, DAY]) {
+        wait(after);
+        await repeats({ copyId, target }, taskId);
+      }
+      wait(DAY + 1);
+      await refused({ copyId, target });
+    },
+  );
 
   test.each(["onboarding.manage", "resources.manage"] as const)(
     "without %s nothing is said about a copy, used or somebody else's",
@@ -281,10 +448,9 @@ describe("finishing a copy", () => {
   const NEWER = "This video was just updated. Start again.";
   /** Refused as too old, with nothing written. */
   const refusedAsOlder = async (args: Parameters<typeof finish>[0]) => {
-    const before = await stored();
-    await expect(finish(args)).rejects.toThrow(NEWER);
-    expect(await stored()).toEqual(before);
-    const copy = before.copies.find((row) => row._id === args.copyId);
+    await refused(args, NEWER);
+    const { copies } = await stored();
+    const copy = copies.find((row) => row._id === args.copyId);
     expect(copy).not.toHaveProperty("versionId");
   };
 
@@ -454,7 +620,7 @@ test("no audit row, error or list says where a copy is kept", async () => {
   const next = await start();
   const errors = [];
   for (const args of [
-    { copyId },
+    { copyId, target: { title: "Again" } },
     { copyId: next.copyId, cover: undefined },
     { copyId: next.copyId, file: report("a", 0) },
     { copyId: next.copyId, file: report("a", 101 * MB) },
