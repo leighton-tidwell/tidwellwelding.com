@@ -31,7 +31,7 @@ export const tasks = query({
       active: v.boolean(),
       /** `null` for a video, and for a document that doesn't say. */
       audience: v.union(audienceValidator, v.null()),
-      /** How long a video is. */
+      /** How long a browser said a video is, not the length that counts. */
       seconds: v.union(v.number(), v.null()),
       /** The label on a document, such as "1.0". Never our own version number.
        * Always `null` until signing gives it. */

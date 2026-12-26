@@ -126,12 +126,18 @@ const sources = import.meta.glob<string>(
 );
 
 /** Each place in the code that puts `audience` or `replacedBy` in an object, or
- * sets it on one. */
+ * sets it on one, by that name: the usual ways to write one. Not found, so for
+ * the reviewer to see: a name worked out while running, another task's row
+ * spread into a patch, an argument saved as it came, and an assignment through a
+ * cast or a pattern. */
 function written(source: string, lang: "ts" | "tsx" = "ts"): string[] {
   type Node = Record<string, unknown> & { start: number; end: number };
   const isEither = (key: unknown) => {
-    const { name, value } = key as Node;
-    return ["audience", "replacedBy"].includes(String(name ?? value));
+    const { name, value, quasis } = key as Node;
+    const [text] = (quasis as { value: { cooked: string } }[]) ?? [];
+    return ["audience", "replacedBy"].includes(
+      String(name ?? value ?? text?.value.cooked),
+    );
   };
   const found: Node[] = [];
   const walk = (value: unknown) => {
@@ -451,37 +457,53 @@ describe("a document that took another's place", () => {
 
   // The slice that publishes documents adds its mutation here, and no other.
   test("no other code links two documents or makes a task yet", () => {
-    for (const name of [/\bmarkReplaced\b/g, /\bmakeTask\(/g]) {
+    for (const name of [
+      /\bmarkReplaced\b/g,
+      /\bmakeTask\(/g,
+      /\binsert\(\s*"onboardingTasks"/g,
+    ]) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // Once: where it is made.
+      // Once: where it is made, or where the one row is saved.
       expect(found, String(name)).toEqual(["./lib/onboardingCatalog.ts"]);
     }
 
     // Nor does any write who a document is for or what took its place without
-    // them. An answer that shows one of the two looks the same as a row being
-    // written, so it is listed here. Reading `task.audience` isn't.
-    const mayWrite = ["./lib/onboardingCatalog.ts", "./schema.ts"];
-    const writes = Object.entries(sources)
-      .filter(([file]) => !mayWrite.includes(file))
-      .flatMap(([file, source]) =>
-        written(source, file.endsWith(".tsx") ? "tsx" : "ts").map(
-          (code) => `${file} ${code}`,
-        ),
-      );
+    // them. No file is left out, because a function in any of them can be
+    // public. An answer or a table that names one of the two looks the same as a
+    // row being written, so it is listed here. Reading `task.audience` isn't.
+    const writes = Object.entries(sources).flatMap(([file, source]) =>
+      written(source, file.endsWith(".tsx") ? "tsx" : "ts").map(
+        (code) => `${file} ${code}`,
+      ),
+    );
     expect(writes).toEqual([
+      // `makeTask` and `markReplaced`: the row, then the audit log.
+      "./lib/onboardingCatalog.ts audience",
+      "./lib/onboardingCatalog.ts audience",
+      "./lib/onboardingCatalog.ts replacedBy: newId",
+      "./lib/onboardingCatalog.ts replacedBy: newId",
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      "./schema.ts audience: v.optional(audienceValidator)",
+      './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
     ]);
 
-    // The search itself: it finds every way to write one, and no reading.
+    // Replacing a whole row clears what it doesn't name, so nothing does that.
+    const replaces = Object.entries(sources).filter(([, source]) =>
+      /\bdb\s*\??\.\s*replace\b/.test(source),
+    );
+    expect(replaces.map(([file]) => file)).toEqual([]);
+
+    // The search itself: what it finds, and that reading isn't in it.
     for (const [code, found] of [
       ["db.patch(id, { replacedBy: other })", "replacedBy: other"],
       ["db.patch(id, { at: now(), replacedBy })", "replacedBy"],
       ['db.patch(id, { "audience": who })', '"audience": who'],
       ['db.patch(id, { ["audience"]: who })', '["audience"]: who'],
+      ["db.patch(id, { [`audience`]: who })", "[`audience`]: who"],
       ["const row = { x: { audience } }", "audience"],
       ["row.replacedBy = other", "row.replacedBy = other"],
       ['row["replacedBy"] = other', 'row["replacedBy"] = other'],

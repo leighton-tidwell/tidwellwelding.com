@@ -238,8 +238,8 @@ export async function addVersion(
  *
  * Only for the mutation that publishes the new document, which checks the rest:
  * that an owner does it, that the two really differ (who it is for, the kind or
- * the notice mark), that there is a reason, and that nobody has the old one open
- * or ever refused it.
+ * the notice mark), that there is a reason, and that nobody has the old one
+ * open, ever refused it or sent "I don't want to sign" for it, handled or not.
  */
 export async function markReplaced(
   ctx: MutationCtx,
