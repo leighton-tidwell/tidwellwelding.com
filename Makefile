@@ -36,7 +36,7 @@ install: ## Install dependencies from the lockfile, plus the e2e browser
 # is written out in each command, joined with &&: a prerequisite would run once
 # and miss what `up` changed, and a variable could be blanked on the command line.
 up: ## Start Convex and the API fakes in Docker, then push the functions
-	node scripts/check-stack-owner.mjs && docker compose up -d --wait
+	node scripts/check-stack-owner.mjs --start && docker compose up -d --wait
 	pnpm exec convex deploy -y --codegen disable --typecheck disable
 	pnpm exec convex env set --force --from-file local/convex.env
 	@# Per worktree, so it can't live in local/convex.env: invite links point here.
@@ -49,11 +49,10 @@ dev: up ## Run the whole stack with hot reload (prints the web URL)
 	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log
 
 down: ## Stop the local stack; data is kept
-	@# Not `compose down`: it removes the containers, the only record of the owner.
-	node scripts/check-stack-owner.mjs && docker compose stop
+	node scripts/check-stack-owner.mjs && docker compose down
 
 reset: ## Wipe local data, then start and seed a fresh stack
-	node scripts/check-stack-owner.mjs && docker compose down -v
+	node scripts/check-stack-owner.mjs --start && docker compose down -v
 	$(MAKE) up seed
 
 seed: ## Load the owner account and demo data covering every admin state
