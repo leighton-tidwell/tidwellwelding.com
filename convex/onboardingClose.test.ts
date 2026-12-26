@@ -84,7 +84,7 @@ const publish = (taskId: TaskId) =>
       files: filesFor("sign"),
     }),
   );
-/** A new open assignment of the task's current version. */
+/** A new open assignment of a document's current version. */
 const give = async (taskId: TaskId, userId = worker.id) =>
   (
     await t.run(async (ctx) =>
@@ -96,6 +96,23 @@ const give = async (taskId: TaskId, userId = worker.id) =>
       ),
     )
   )._id;
+
+/** The same for a video, saved by hand. */
+const giveVideo = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
+  t.run(async (ctx) => {
+    const versionId = (await ctx.db.get(taskId))?.currentVersion;
+    if (!versionId) throw new Error("No version");
+    return await ctx.db.insert("onboardingAssignments", {
+      userId,
+      taskId,
+      versionId,
+      kind: "video",
+      order: 1,
+      assignedBy: by.developer.id,
+      assignedAt: 1,
+      state: "open",
+    });
+  });
 
 const close = (token: string, assignmentId: AssignmentId, reason = REASON) =>
   t.mutation(api.onboarding.closeTask, { token, assignmentId, reason });
@@ -152,7 +169,8 @@ describe("who can close somebody's task", () => {
   test.each(
     MANAGERS.flatMap((role) => KINDS.map((kind) => [role, kind] as const)),
   )("%s closes one of kind %s of somebody below them", async (role, kind) => {
-    const id = await give(await make(kind));
+    const taskId = await make(kind);
+    const id = await (kind === "video" ? giveVideo : give)(taskId);
     const open = await assignment(id);
     const from = Date.now();
     expect(await close(by[role].token, id, `  ${REASON} `)).toBeNull();
@@ -195,7 +213,7 @@ describe("who can close somebody's task", () => {
     const ids = [
       await give(retired),
       await give(misfit),
-      await give(off, gone),
+      await giveVideo(off, gone),
     ];
     await t.mutation(api.onboarding.retireTask, {
       token: by.hr.token,
@@ -495,6 +513,7 @@ describe("the reason", () => {
       "12-3456789",
       "4111 1111 1111 1111",
       "4111111111111111",
+      "4000 0000 0004 2012 - 12-26",
     ]) {
       const call = () => close(by.hr.token, id, `Gave us ${number} today`);
       await refused(call, NUMBER);
@@ -573,11 +592,29 @@ describe("once it has ended", () => {
     expect(await closings()).toHaveLength(1);
   });
 
-  test("a closed video takes no more progress, and the task can be given again", async () => {
+  test("a task that was closed can be given again", async () => {
+    const taskId = await make("acknowledge");
+    const id = await give(taskId);
+    await close(by.hr.token, id);
+    const old = await assignment(id);
+    expect(
+      await t.mutation(api.onboarding.assign, {
+        token: by.hr.token,
+        userId: worker.id,
+        taskIds: [taskId],
+      }),
+    ).toEqual({ given: 1 });
+    const { assignments } = await stored();
+    expect(assignments).toHaveLength(2);
+    expect(assignments[0]).toEqual(old);
+    expect(assignments[1]).toMatchObject({ taskId, state: "open" });
+  });
+
+  test("a closed video takes no more progress", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const taskId = await make("video");
-      const id = await give(taskId);
+      const id = await giveVideo(taskId);
       const versionId = (await assignment(id))?.versionId;
       if (!versionId) throw new Error("No version");
       await t.mutation(internal.onboardingVideos.setLength, {
@@ -605,19 +642,6 @@ describe("once it has ended", () => {
         NOT_OPEN,
       );
       await refused(() => sign(id), NOT_OPEN);
-
-      const old = await assignment(id);
-      expect(
-        await t.mutation(api.onboarding.assign, {
-          token: by.hr.token,
-          userId: worker.id,
-          taskIds: [taskId],
-        }),
-      ).toEqual({ given: 1 });
-      const { assignments } = await stored();
-      expect(assignments).toHaveLength(2);
-      expect(assignments[0]).toEqual(old);
-      expect(assignments[1]).toMatchObject({ taskId, state: "open" });
     } finally {
       vi.useRealTimers();
     }

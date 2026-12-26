@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The TypeScript compiler runs as a program of its own, which needs Node.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Node, SyntaxKind } from "typescript/ast";
@@ -117,9 +117,12 @@ type Found = {
   reads: string[];
 };
 
-function lookThrough(samples: string[] = []): Map<string, Found> {
+/** Looks through every file, with samples as files of their own, and with
+ * `inRules` as if it were written at the end of the rules. */
+function lookThrough(samples: string[], inRules = ""): Map<string, Found> {
   const inHere = (file: string) => path.join(here, file);
   const written = samples.map((code, i) => [`sample-${i}.ts`, code] as const);
+  const rules = `${readFileSync(inHere(RULES), "utf8")}\n${inRules}`;
   const api = new API({ cwd: here });
   try {
     const names = [...files, ...written.map(([file]) => file)];
@@ -131,7 +134,10 @@ function lookThrough(samples: string[] = []): Map<string, Found> {
         },
       ],
       fileSystem: createFileSystemLayer(
-        written.map(([file, text]) => [inHere(file), text]),
+        [...written, [RULES, rules]].map(([file, text]) => [
+          inHere(file),
+          text,
+        ]),
       ),
     });
     const [program] = snapshot.operation.createdPrograms;
@@ -193,7 +199,8 @@ function search(file: string, source: Node): Found {
       const called = isCallExpression(parent) && parent.expression === node;
       found.endings.push(called ? stateIn(parent.arguments[1]) : "?");
     }
-    if (used && node.text === "requireRefusal" && file !== RULES) {
+    const inEnd = file === RULES && within === "endAssignment";
+    if (used && node.text === "requireRefusal" && !inEnd) {
       found.records.push(parent.getText());
     }
     const set = setBy(node);
@@ -202,7 +209,7 @@ function search(file: string, source: Node): Found {
       set?.name === "state" &&
       ((set.value && saysSo(set.value)) ||
         (saves && !isWrittenOut(set.value))) &&
-      !(file === RULES && within === "endAssignment")
+      !inEnd
     ) {
       found.states.push(node.getText());
     }
@@ -268,7 +275,10 @@ test("no code ends a task as signed on paper or as declined", () => {
     `${RULES}: done`,
     `${CLOSING}: waived`,
   ]);
-  expect(each(found, "states")).toEqual([]);
+  expect(
+    each(found, "states"),
+    "Is it a state of another table? Then write its value out, or let this test pass over it.",
+  ).toEqual([]);
 
   const wrong = [...caught, ...passed].filter((_, i) => {
     const one = found.get(`sample-${i}.ts`);
@@ -306,4 +316,16 @@ test("closing looks at refusals, and no function records one", () => {
     (_, i) => found.get(`sample-${i}.ts`)?.records.length,
   );
   expect(records).toEqual(caught);
+
+  // A helper next to the check that hands on what is ready to save.
+  const helper = "requireRefusal(given, row, version, now)";
+  const added = lookThrough(
+    [],
+    `const next = () => ({ refusal: ${helper} });
+     function record() { return ${helper}; }`,
+  );
+  expect(each(added, "records")).toEqual([
+    `${RULES}: ${helper}`,
+    `${RULES}: ${helper}`,
+  ]);
 });

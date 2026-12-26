@@ -18,8 +18,15 @@ const DATE = String.raw`${YEAR}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-(?:${YEAR}|\d{2}
 const PHONE = String.raw`(?:1[ -]?)?\d{3}[ -]?\d{3}[ -]?\d{4}`;
 const ZIP = String.raw`\d{5}-\d{4}`;
 const ONE_EVERYDAY = new RegExp(`^(?:${DATE}|${YEAR}|${PHONE}|${ZIP})$`);
-/** A date that stands by itself, also next to other numbers. */
-const LONE_DATE = new RegExp(String.raw`(?<![\d-])(?:${DATE})(?![\d-])`, "g");
+/** A date, or more with a hyphen between them, also next to other numbers. */
+const LONE_DATE = new RegExp(
+  String.raw`(?<!\d|\d-)(?:${DATE})(?:-(?:${DATE}))*(?!\d|-\d)`,
+  "g",
+);
+/** Groups as on a card that can end in a year: 4-4-4-4 or 4-6-4 digits. Looks
+ * ahead, so that one is also found right after another group. */
+const CARD_GROUPS =
+  /(?<!\d)(?=(\d{4}[ -](?:\d{4}[ -]\d{4}|\d{6})[ -]\d{4})(?!\d))/g;
 
 /** Whether a run is nothing but dates, years, phone numbers and
  * ZIP+4 codes. Two or more after each other can have a card's length. Not one
@@ -77,6 +84,10 @@ function hasCard(run: string): boolean {
 export function hasPrivateNumber(text: string): boolean {
   const line = plain(text);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
+  // First, because a card can end in what looks like the year of a date.
+  if ([...line.matchAll(CARD_GROUPS)].some(([, card = ""]) => hasCard(card))) {
+    return true;
+  }
   const rest = line.replace(LONE_DATE, "x");
   return (rest.match(/\d(?:[ -]?\d)*/g) ?? []).some(hasCard);
 }

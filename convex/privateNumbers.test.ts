@@ -25,6 +25,12 @@ test.each([
   "2026-12-24 4111 1111 1111 1111",
   "4111-1111-1111-1111 12-24-26",
   "2026-12-24 123-45-6789",
+  // The last group and what comes after it look like a date.
+  "4000 0000 0004 2012 - 12-26",
+  "4000-0000-0004-2012 12-26",
+  "4000 0000 0004 2012-12-26",
+  "1234 4000 0000 0004 2012 - 12-26",
+  "3000 000006 2012 - 12-26",
 ])("refuses %s, alone and inside a sentence", (number) => {
   for (const text of [number, `Theirs is ${number}, on file`, `(${number})`]) {
     expect(hasPrivateNumber(text), text).toBe(true);
@@ -58,6 +64,11 @@ test.each([
   "Shift 2 2026-12-06 2026-02-26",
   "PO 716757046 2026-10-17",
   "12345-6789 12345-6789",
+  "Shift 2 2026-12-06 - 2026-12-12",
+  "Shift 2 12-10-2026 \u2013 12-16-2026",
+  "Job 2161 2026-06-18 - 2026-08-16",
+  "Order 81722 2026-09-12 - signed on paper",
+  "Signed - 2026-12-24 81701",
 ])("lets through %s", (text) => {
   expect(hasPrivateNumber(text)).toBe(false);
   expect(() => refusePrivateNumbers(text)).not.toThrow();
@@ -80,6 +91,19 @@ test("no two dates, phone numbers or ZIP codes after each other are taken for a 
   const taken = all
     .flatMap((one) => all.map((other) => `${one} ${other}`))
     .filter(hasPrivateNumber);
+  expect(taken).toEqual([]);
+});
+
+test("no range of dates next to a short number is taken for a card", () => {
+  const taken: string[] = [];
+  for (let shift = 1; shift < 10; shift++) {
+    for (let i = 10; i < 29; i++) {
+      for (let j = 10; j < 29; j++) {
+        const text = `Shift ${shift} 2026-12-${i} - 2026-12-${j}`;
+        if (hasPrivateNumber(text)) taken.push(text);
+      }
+    }
+  }
   expect(taken).toEqual([]);
 });
 
