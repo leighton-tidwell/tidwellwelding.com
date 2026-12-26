@@ -23,7 +23,6 @@ const STILL_TO_CHANGE = [
   "jobs",
   "market",
   "onboarding",
-  "onboardingCopies",
   "onboardingVideos",
   "overview",
   "packingSlipPdfAction",
@@ -37,7 +36,7 @@ const STILL_TO_CHANGE = [
   "timeClock",
   "uploads",
 ];
-const HOW_MANY = 25;
+const HOW_MANY = 24;
 
 type Modules = Record<string, Record<string, unknown>>;
 type Registered = Partial<

@@ -1,3 +1,4 @@
+import { makeFunctionReference } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
@@ -17,7 +18,7 @@ import {
 } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
 import * as onboarding from "./onboarding";
-import { person, setup, type T } from "./testing.setup";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
@@ -466,22 +467,22 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Finishing a copy is here for videos. For documents, only the slice that
-  // publishes them adds its mutation.
+  // Only the slice that publishes a document or gives out a video adds its
+  // mutation.
   test("no other code links two documents or makes a task or version yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
-      [/\bmakeTask\(/g, [catalog, "./onboardingCopies.ts"]],
-      [/\baddVersion\(/g, [catalog, "./onboardingCopies.ts"]],
+      [/\bmakeTask\(/g, [catalog]],
+      [/\baddVersion\(/g, [catalog]],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
       [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // One entry for each time: where it is made, where a finished copy calls
-      // it, or where a row is saved (a version by both makeTask and addVersion).
+      // One entry for each time: where it is made, or where a row is saved (a
+      // version by both makeTask and addVersion).
       expect(found, String(name)).toEqual(files);
     }
 
@@ -502,8 +503,6 @@ describe("a document that took another's place", () => {
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
-      // A video from a copy is for everybody.
-      "./onboardingCopies.ts audience: undefined",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
     ]);
@@ -1217,14 +1216,90 @@ test("no public function takes or returns a file's key, size or hash", () => {
   for (const fn of functions.filter((f) => f.isPublic)) {
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
-    expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
+    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
     );
     // They can show who a document is for, never set it.
-    expect(fn.exportArgs()).not.toMatch(/"audience"/);
+    expect(argsOf(fn)).not.toMatch(/"audience"/);
   }
   // The helpers that do take them can't be called from outside.
   for (const helper of [makeTask, addVersion, markReplaced]) {
     expect(helper).not.toHaveProperty("isPublic");
   }
 });
+
+describe("every public function Convex deploys", () => {
+  type Registered = {
+    isPublic?: boolean;
+    exportArgs: () => string;
+    exportReturns: () => string;
+  };
+  const modules = import.meta.glob<Record<string, Registered>>(
+    [
+      "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      "!./**/*.*.ts",
+      "!./_generated/**",
+    ],
+    { eager: true },
+  );
+  const matching = (test: (fn: Registered, file: string) => boolean) =>
+    Object.entries(modules).flatMap(([file, exported]) =>
+      Object.entries(exported)
+        .filter(([, fn]) => fn?.isPublic && test(fn, file))
+        .map(([name]) => `${file} ${name}`),
+    );
+  const ofOnboarding = (file: string) => file.startsWith("./onboarding");
+
+  test("none takes a file's hash or stored size, and none of onboarding a key", () => {
+    expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
+    expect(
+      matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
+    ).toEqual([]);
+    // An upload of a resource does announce its size.
+    expect(
+      matching(
+        (fn, file) =>
+          ofOnboarding(file) &&
+          /"(any|key|from|to|size|bucket)"/.test(argsOf(fn)),
+      ),
+    ).toEqual([]);
+  });
+
+  test("none of onboarding returns a key", () => {
+    // "null" is a function that doesn't say what it returns.
+    expect(
+      matching(
+        (fn, file) =>
+          ofOnboarding(file) &&
+          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+            fn.exportReturns(),
+          ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+test.each(["hr", "owner"] as const)(
+  "the old calls that copied a video are gone, for %s too",
+  async (role) => {
+    // Both may manage onboarding and resources, so only that they are gone
+    // stops them.
+    const { token } = role === "hr" ? hr : await person(t, role);
+    const resourceId = await resource();
+    const before = await stored();
+    const file = { sha256: "a".repeat(64), bytes: 1000 };
+    const target = { title: "New" };
+    for (const [name, args] of [
+      ["start", { token, resourceId }],
+      ["finish", { token, resourceId, copyId: "1", file, target }],
+    ] as const) {
+      const call = makeFunctionReference<"mutation">(
+        `onboardingCopies:${name}`,
+      );
+      await expect(t.mutation(call, args), name).rejects.toThrow(
+        "Could not find module",
+      );
+    }
+    expect(await stored()).toEqual(before);
+  },
+);
