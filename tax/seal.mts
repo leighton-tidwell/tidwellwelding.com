@@ -2,7 +2,10 @@
  * Seals one W-9 file. Only Web Crypto, so the same code runs in a Worker and in
  * Node (tax/restore.mjs). Nothing in src/ or convex/ may import this folder.
  *
- * Sealed file: nonce (12 bytes), then the AES-256-GCM ciphertext and tag.
+ * Content: length of the file (4 bytes, big-endian), the file, then zeros up to
+ * CONTENT_SIZE. So every sealed file has the same size.
+ * Sealed file: nonce (12 bytes), then the content as AES-256-GCM ciphertext, and
+ * its tag (16).
  * Wrapped key: number of the main key (4 bytes, big-endian), nonce (12), then
  * the file's own key, encrypted with that main key, and its tag (48).
  */
@@ -22,12 +25,16 @@ export type MainKey = { number: number; key: CryptoKey };
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const AES = { name: "AES-GCM", length: 256 };
+const CONTENT_SIZE = 1_048_576;
+const FILE_START = 4;
+const MAX_FILE_SIZE = CONTENT_SIZE - FILE_START;
+const SEALED_FILE_SIZE = 12 + CONTENT_SIZE + 16;
 const WRAPPED_KEY_LENGTH = 64;
 // Far below any four letters or digits, so a text file of 64 characters, such
 // as a saved main key, never counts as a wrapped key and shows as its number.
 const MAX_KEY_NUMBER = 65_535;
 // A new format needs new names, so that old and new can't be mixed up.
-const FILE_PURPOSE = "tidwellwelding.com/w9/file/v1";
+const FILE_PURPOSE = "tidwellwelding.com/w9/file/v2";
 const KEY_PURPOSE = "tidwellwelding.com/w9/file-key/v1";
 
 /** `hex` is the 32-byte key as 64 characters. No error repeats any of it. */
@@ -63,17 +70,19 @@ export function mainKeyNumber(wrappedKey: Bytes): number {
   throw new Error("This is not a wrapped key.");
 }
 
+/** Refuses a file that is empty or larger than MAX_FILE_SIZE. */
 export async function seal(
   file: Bytes,
   place: Place,
   mainKey: MainKey,
 ): Promise<{ sealedFile: Bytes; wrappedKey: Bytes }> {
+  const content = fill(file);
   const fileKey = await crypto.subtle.generateKey(AES, true, ["encrypt"]);
   const nonce = newNonce();
   const ciphertext = await crypto.subtle.encrypt(
     gcm(nonce, bind(FILE_PURPOSE, place)),
     fileKey,
-    file,
+    content,
   );
   return {
     sealedFile: await join(nonce, ciphertext),
@@ -89,13 +98,14 @@ export async function unseal(
   mainKeys: MainKey[],
 ): Promise<Bytes> {
   try {
+    if (sealedFile.length !== SEALED_FILE_SIZE) throw new Error("Wrong size.");
     const fileKey = await unwrap(wrappedKey, place, mainKeys, false);
-    const file = await crypto.subtle.decrypt(
+    const content = await crypto.subtle.decrypt(
       gcm(sealedFile.subarray(0, 12), bind(FILE_PURPOSE, place)),
       fileKey,
       sealedFile.subarray(12),
     );
-    return new Uint8Array(file);
+    return takeFile(new Uint8Array(content));
   } catch {
     throw new Error("The file can't be opened.");
   }
@@ -103,7 +113,8 @@ export async function unseal(
 
 /**
  * Wraps the same file key with a new main key, and gives it back only after
- * reading it again. The old wrapped key stays: the caller decides about it.
+ * reading it again. The old main key under a new number is refused. The old
+ * wrapped key stays: the caller decides about it.
  */
 export async function rewrap(
   wrappedKey: Bytes,
@@ -123,10 +134,38 @@ export async function rewrap(
     if (!new Uint8Array(raw).every((byte, i) => byte === check[i])) {
       throw new Error("Not the same key.");
     }
+    // Main keys can't be read, so try it: only the old one opens the old wrapping.
+    const renumbered = { number: from.number, key: to.key };
+    const isOldKey = await unwrap(wrappedKey, place, [renumbered], false).then(
+      () => true,
+      () => false,
+    );
+    if (isOldKey) throw new Error("Not a new main key.");
     return rewrapped;
   } catch {
     throw new Error("The key can't be wrapped again.");
   }
+}
+
+function fill(file: Bytes): Bytes {
+  if (!isFileSize(file.length)) {
+    throw new Error(`A file must have from 1 to ${MAX_FILE_SIZE} bytes.`);
+  }
+  const content = new Uint8Array(CONTENT_SIZE);
+  new DataView(content.buffer).setUint32(0, file.length);
+  content.set(file, FILE_START);
+  return content;
+}
+
+/** A copy, so that its buffer holds nothing but the file. */
+function takeFile(content: Bytes): Bytes {
+  if (content.length !== CONTENT_SIZE) throw new Error("Wrong size.");
+  const size = new DataView(content.buffer).getUint32(0);
+  const end = FILE_START + size;
+  if (!isFileSize(size) || content.subarray(end).some((byte) => byte !== 0)) {
+    throw new Error("Wrong length or filling.");
+  }
+  return content.slice(FILE_START, end);
 }
 
 async function wrap(
@@ -185,6 +224,8 @@ function bind(purpose: string, place: Place, ...keyNumber: number[]): Bytes {
 
 const isKeyNumber = (number: number) =>
   Number.isInteger(number) && number >= 1 && number <= MAX_KEY_NUMBER;
+
+const isFileSize = (size: number) => size >= 1 && size <= MAX_FILE_SIZE;
 
 const newNonce = () => crypto.getRandomValues(new Uint8Array(12));
 

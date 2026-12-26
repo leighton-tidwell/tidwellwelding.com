@@ -19,6 +19,14 @@ const place: Place = {
 const text = "Invented W-9 of Test Person, 987-65-4321, 00-1234567";
 const file = new TextEncoder().encode(text);
 
+const CONTENT_SIZE = 1_048_576;
+const SEALED_SIZE = 1_048_604;
+const LARGEST = 1_048_572;
+const WRONG_SIZE = "A file must have from 1 to 1048572 bytes.";
+/** An invented file of this many bytes, none of them zero. */
+const fileOf = (size: number) =>
+  new Uint8Array(size).map((_, i) => (i % 251) + 1);
+
 const newHex = () =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
 const newMainKey = (number: number) => importMainKey(number, newHex());
@@ -30,17 +38,163 @@ function changed(bytes: Uint8Array<ArrayBuffer>, at: number) {
   return copy;
 }
 
+/** What gets encrypted: a length, the file and zeros, as the format says. */
+function contentOf(original: Uint8Array, length = original.length) {
+  const content = new Uint8Array(CONTENT_SIZE);
+  new DataView(content.buffer).setUint32(0, length);
+  content.set(original, 4);
+  return content;
+}
+
+/** Seals with the right keys, but with `content` inside or another purpose. */
+async function sealAs(
+  mainKey: Awaited<ReturnType<typeof newMainKey>>,
+  content: Uint8Array<ArrayBuffer>,
+  purpose?: string,
+) {
+  const real = crypto.subtle.encrypt.bind(crypto.subtle);
+  const encrypt = vi
+    .spyOn(crypto.subtle, "encrypt")
+    .mockImplementationOnce((algorithm, key) => {
+      const gcm = algorithm as AesGcmParams;
+      const bound = Buffer.from(gcm.additionalData as Uint8Array).toString();
+      const [current, ...details] = JSON.parse(bound);
+      const additionalData = new TextEncoder().encode(
+        JSON.stringify([purpose ?? current, ...details]),
+      );
+      return real({ ...gcm, additionalData }, key, content);
+    });
+  const sealed = await seal(file, place, mainKey);
+  encrypt.mockRestore();
+  return sealed;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 test("a sealed file opens again, byte for byte the same", async () => {
   const mainKey = await newMainKey(7);
-  const large = new Uint8Array(3_000_000).map((_, i) => i % 251);
-  for (const original of [file, new Uint8Array(0), large]) {
+  for (const original of [file, fileOf(500_000)]) {
     const { sealedFile, wrappedKey } = await seal(original, place, mainKey);
     expect(mainKeyNumber(wrappedKey)).toBe(7);
     const opened = await unseal(sealedFile, wrappedKey, place, [mainKey]);
     expect(Buffer.from(opened).equals(original)).toBe(true);
   }
+  for (const size of [0, 3_000_000]) {
+    await expect(seal(fileOf(size), place, mainKey)).rejects.toThrow(
+      WRONG_SIZE,
+    );
+  }
+});
+
+test("every sealed file has one size, and opens to exactly its own bytes", async () => {
+  const mainKey = await newMainKey(1);
+  const endsInZeros = new Uint8Array([...file, 0, 0, 0]);
+  for (const original of [
+    fileOf(1),
+    file,
+    endsInZeros,
+    new Uint8Array(1),
+    new Uint8Array(5_000),
+    fileOf(500_000),
+    fileOf(LARGEST - 1),
+    fileOf(LARGEST),
+    new Uint8Array(LARGEST),
+  ]) {
+    for (const kind of ["full", "hidden"] as const) {
+      const here = { ...place, kind };
+      const { sealedFile, wrappedKey } = await seal(original, here, mainKey);
+      expect(sealedFile.length).toBe(SEALED_SIZE);
+      const opened = await unseal(sealedFile, wrappedKey, here, [mainKey]);
+      // The whole buffer, so that nothing else can be reached through it.
+      expect(Buffer.from(opened.buffer).equals(original)).toBe(true);
+    }
+  }
+});
+
+test("a file that is empty or too large is refused before anything is sealed", async () => {
+  const mainKey = await newMainKey(1);
+  const encrypt = vi.spyOn(crypto.subtle, "encrypt");
+  for (const size of [0, LARGEST + 1, CONTENT_SIZE]) {
+    const error = await seal(fileOf(size), place, mainKey).catch((e) => e);
+    expect(error).toMatchObject({ message: WRONG_SIZE });
+  }
+  expect(encrypt).not.toHaveBeenCalled();
+});
+
+test("the length, the file and the zeros are sealed in this order", async () => {
+  const encrypt = vi.spyOn(crypto.subtle, "encrypt");
+  await seal(file, place, await newMainKey(1));
+  const content = Buffer.from(encrypt.mock.calls[0]?.[2] as Uint8Array);
+  expect(content.equals(contentOf(file))).toBe(true);
+});
+
+const fillingFrom = 4 + file.length;
+test.each<[string, Uint8Array<ArrayBuffer>]>([
+  ["a length of 0", contentOf(new Uint8Array(0))],
+  ["a length just above the limit", contentOf(fileOf(LARGEST), LARGEST + 1)],
+  ["the largest possible length", contentOf(fileOf(LARGEST), 0xffffffff)],
+  ["a length that is too small", contentOf(file, file.length - 1)],
+  ["a changed first filling byte", changed(contentOf(file), fillingFrom)],
+  ["a changed middle filling byte", changed(contentOf(file), 500_000)],
+  ["a changed last filling byte", changed(contentOf(file), CONTENT_SIZE - 1)],
+  ["one byte too few", contentOf(file).slice(0, -1)],
+  ["one byte too many", new Uint8Array([...contentOf(file), 0])],
+  ["two blocks", new Uint8Array([...contentOf(file), ...contentOf(file)])],
+])(
+  "content with %s is refused, also under the right keys",
+  async (_name, content) => {
+    const mainKey = await newMainKey(1);
+    const { sealedFile, wrappedKey } = await sealAs(mainKey, content);
+    expect(sealedFile.length).toBe(content.length + 28);
+    const error = await unseal(sealedFile, wrappedKey, place, [mainKey]).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe(REFUSED);
+    expect(error.cause).toBeUndefined();
+    expect(Object.keys(error)).toEqual([]);
+  },
+);
+
+test("the size is checked both before and after decrypting", async () => {
+  const mainKey = await newMainKey(1);
+  const { sealedFile, wrappedKey } = await seal(file, place, mainKey);
+  const decrypt = vi.spyOn(crypto.subtle, "decrypt");
+  for (const wrong of [
+    sealedFile.slice(0, -1),
+    new Uint8Array([...sealedFile, 0]),
+  ]) {
+    await expect(unseal(wrong, wrappedKey, place, [mainKey])).rejects.toThrow(
+      REFUSED,
+    );
+  }
+  expect(decrypt).not.toHaveBeenCalled();
+
+  const content = contentOf(file);
+  for (const wrong of [content.slice(0, -1), new Uint8Array([...content, 0])]) {
+    decrypt.mockResolvedValueOnce(wrong.buffer);
+    await expect(
+      unseal(sealedFile, wrappedKey, place, [mainKey]),
+    ).rejects.toThrow(REFUSED);
+  }
+  expect(decrypt).toHaveBeenCalledTimes(2);
+});
+
+test("a file under the earlier purpose name is refused", async () => {
+  const mainKey = await newMainKey(1);
+  const now = await sealAs(mainKey, contentOf(file));
+  expect(
+    await unseal(now.sealedFile, now.wrappedKey, place, [mainKey]),
+  ).toEqual(file);
+  const before = await sealAs(
+    mainKey,
+    contentOf(file),
+    "tidwellwelding.com/w9/file/v1",
+  );
+  expect(before.sealedFile.length).toBe(SEALED_SIZE);
+  await expect(
+    unseal(before.sealedFile, before.wrappedKey, place, [mainKey]),
+  ).rejects.toThrow(REFUSED);
 });
 
 test("what is stored holds nothing readable", async () => {
@@ -121,7 +275,14 @@ test("the file itself is tied to its place, not only its key", async () => {
 test("one changed, missing or extra byte anywhere refuses", async () => {
   const mainKey = await newMainKey(1);
   const { sealedFile, wrappedKey } = await seal(file, place, mainKey);
-  for (let at = 0; at < sealedFile.length; at++) {
+  // Every byte of the nonce, the length, the file, the first zeros and the tag,
+  // and some of the other zeros: all of them would take many minutes.
+  const positions = [
+    ...Array(100).keys(),
+    ...[1_000, 500_000, 1_000_000],
+    ...Array.from({ length: 20 }, (_, i) => sealedFile.length - 1 - i),
+  ];
+  for (const at of positions) {
     await expect(
       unseal(changed(sealedFile, at), wrappedKey, place, [mainKey]),
     ).rejects.toThrow(REFUSED);
@@ -235,6 +396,19 @@ test("rewrapping refuses the wrong old key and a number used twice", async () =>
   ).rejects.toThrow("The new main key needs a number of its own.");
 });
 
+test("rewrapping refuses the old main key under a new number", async () => {
+  const hex = newHex();
+  const from = await importMainKey(1, hex);
+  const { sealedFile, wrappedKey } = await seal(file, place, from);
+  await expect(
+    rewrap(wrappedKey, place, from, await importMainKey(2, hex)),
+  ).rejects.toThrow("The key can't be wrapped again.");
+
+  const to = await newMainKey(2);
+  const rewrapped = await rewrap(wrappedKey, place, from, to);
+  expect(await unseal(sealedFile, rewrapped, place, [to])).toEqual(file);
+});
+
 test("a rewrapped key that fails its check is not given back", async () => {
   const from = await newMainKey(1);
   const to = await newMainKey(2);
@@ -302,7 +476,7 @@ test("a file and a key are each tied to a purpose of their own", async () => {
   );
   const details = ["person-ab", "c-record", 1, "2024-03", "full"];
   expect(bound).toEqual([
-    ["tidwellwelding.com/w9/file/v1", ...details],
+    ["tidwellwelding.com/w9/file/v2", ...details],
     ["tidwellwelding.com/w9/file-key/v1", ...details, 5],
   ]);
 });
