@@ -42,6 +42,8 @@ The structure:
   `Facts` function that says what a row holds. A choice with `needs` (what a
   customer owes) is left out for someone without that permission, and the
   archived switch for someone who may not archive those records.
+  - **The form for a new one** shows once the rows have loaded, so what loads
+    above it never moves it.
   - **Search.** It ignores case and accents and wants every word typed. A phone
     number of six digits or more is also found however it is punctuated. The
     address follows every key typed in a search. After 50 keys in ten seconds it
