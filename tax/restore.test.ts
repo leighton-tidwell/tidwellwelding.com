@@ -51,8 +51,15 @@ beforeEach(async () => {
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Runs the tool on a made-up terminal, and types `typed` when it asks. */
-async function run(argv: string[], typed: string) {
+/**
+ * Runs the tool on a made-up terminal, and types `typed` when it asks. When it
+ * says how to leave, does `atEnd` and then presses Ctrl+C.
+ */
+async function run(
+  argv: string[],
+  typed: string,
+  atEnd: (input: PassThrough) => void = () => {},
+) {
   const raw: boolean[] = [];
   const input = Object.assign(new PassThrough(), {
     isTTY: true,
@@ -67,6 +74,14 @@ async function run(argv: string[], typed: string) {
       expect(raw).toEqual([true]);
       input.write(typed);
     }
+    if (String(chunk).startsWith("Press Ctrl+C to leave.")) {
+      atEnd(input);
+      setImmediate(() => {
+        // Whatever was typed after the answer was still hidden.
+        expect(raw.at(-1)).toBe(true);
+        input.write("\x03");
+      });
+    }
   });
   const code = await restore(argv, input, output);
   for (const secret of [hex, typed.trim(), "987", "Test Person"]) {
@@ -78,7 +93,7 @@ async function run(argv: string[], typed: string) {
 test("the right offline key opens the file, and nothing is written", async () => {
   const { code, shown, raw } = await run(args, `${hex}\n`);
   expect(shown).toBe(
-    "Main key number 3: \nOK: the file opened and is exactly what was sealed.\n",
+    "Main key number 3: \nOK: the file opened and is exactly what was sealed.\nPress Ctrl+C to leave.\n",
   );
   expect(code).toBe(0);
   expect(raw).toEqual([true, false]);
@@ -88,6 +103,75 @@ test("the right offline key opens the file, and nothing is written", async () =>
 test("a key typed in groups with spaces works", async () => {
   const groups = hex.match(/.{4}/g)?.join(" ");
   expect((await run(args, `${groups}\n`)).code).toBe(0);
+});
+
+test("a key over several lines works, and says when more is needed", async () => {
+  const lines = hex.match(/.{16}/g) ?? [];
+  for (const typed of [`${lines.join("\n")}\n`, `\r${lines.join("\r\r")}\r`]) {
+    const { code, shown } = await run(args, typed);
+    expect(code).toBe(0);
+    expect(shown).toContain("Not 64 characters yet.");
+    for (const line of lines) expect(shown).not.toContain(line);
+  }
+});
+
+test("typing stays hidden after the answer, until Ctrl+C", async () => {
+  const wrong = `x${hex.slice(1)}`;
+  for (const [typed, answer] of [
+    [hex, "OK:"],
+    [newHex(), "FAILED:"],
+    [wrong, "must be exactly 64 characters"],
+  ] as const) {
+    const { shown, raw } = await run(args, `${typed}\n`, (input) =>
+      input.write(`${hex.slice(0, 32)}\n${hex.slice(32)}\n`),
+    );
+    expect(shown).toContain(answer);
+    expect(shown.endsWith("Press Ctrl+C to leave.\n")).toBe(true);
+    expect(shown).not.toContain(hex.slice(32));
+    expect(raw).toEqual([true, false]);
+  }
+});
+
+test("Ctrl+Z at the question does nothing", async () => {
+  const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+  try {
+    const { code, raw } = await run(args, `\x1a${hex}\n`);
+    expect(kill).not.toHaveBeenCalled();
+    expect(raw).toEqual([true, false]);
+    expect(code).toBe(0);
+  } finally {
+    kill.mockRestore();
+  }
+});
+
+test("typing is hidden again after the tool was paused from outside", async () => {
+  const { code, raw } = await run(args, `${hex}\n`, () =>
+    process.emit("SIGCONT"),
+  );
+  // Really set again: off and on, then off when it ends.
+  expect(raw).toEqual([true, false, true, false]);
+  expect(code).toBe(0);
+  expect(process.listenerCount("SIGCONT")).toBe(0);
+});
+
+test("a Node version that is too old is refused before anything else", () => {
+  for (const version of ["24.1.0", "9.11.2"]) {
+    const pretend = `Object.defineProperty(process, "versions", { value: { ...process.versions, node: "${version}" } })`;
+    const old = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(pretend)}`,
+        path.join(import.meta.dirname, "restore.mjs"),
+        ...args,
+      ],
+      { input: "", encoding: "utf8" },
+    );
+    expect(old.stdout + old.stderr).toBe(
+      'Not checked. This needs Node 26 or newer. "node --version" shows yours.\n',
+    );
+    expect(old.status).toBe(2);
+  }
 });
 
 test("--original compares the opened file with it", async () => {
@@ -146,11 +230,12 @@ test("a wrong key or wrong detail fails, and writes nothing", async () => {
 });
 
 test("a key of the wrong length, or none, is refused without showing it", async () => {
-  // Ctrl+C is \x03. A key over two lines counts as its first line only.
+  // Ctrl+C is \x03.
   for (const typed of [
-    `${hex.slice(2)}\n`,
-    `${hex.slice(0, 32)}\n${hex.slice(32)}\n`,
-    "\n",
+    `${hex.slice(2)}\n\x03`,
+    `${hex}00\n`,
+    `${hex.slice(0, 32)}\n${hex.slice(32)}\x03`,
+    "\n\x03",
     "\x03",
   ]) {
     const { code, shown } = await run(args, typed);
