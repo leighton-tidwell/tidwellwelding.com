@@ -637,6 +637,46 @@ test("a name has to be readable and can't pass for another one", async () => {
   expect(stored?.name).toBe("Sam O’Doe-Núñez, Jr. (2)");
 });
 
+test("a very long name is refused before the slow work, and one that gets shorter is kept", async () => {
+  const t = setup();
+  const { id, token } = await person(t, "owner");
+  const rename = (name: string) =>
+    t.mutation(api.people.setName, { token, userId: id, name });
+  const normalize = vi.spyOn(String.prototype, "normalize");
+  try {
+    const long = `Sam${"\u0301\u0323".repeat(40_000)}`;
+    await refused(rename(long), "under 101");
+    await refused(rename(`Sam${"\u0301".repeat(498)}`), "under 101");
+    await refused(
+      t.action(api.people.invite, {
+        token,
+        name: long,
+        email: "new@example.com",
+        role: "employee",
+      }),
+      "under 101",
+    );
+    await refused(
+      t
+        .mutation(api.people.updateMyProfile, { token, name: long })
+        .catch((err: ConvexError<{ message: string }>) => {
+          throw new ConvexError(err.data.message);
+        }),
+      "under 101",
+    );
+    // The most a letter can shrink: five typed units become one.
+    await rename("\u{1d6c2}\u0313\u0300\u0345".repeat(100));
+    const shrunk = await t.run((ctx) => ctx.db.get(id));
+    expect(shrunk?.name).toBe("\u1f82".repeat(100));
+    await rename(`\n${" ".repeat(5000)}Sam${"\u2003 ".repeat(5000)}Doe\n `);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.name).toBe("Sam Doe");
+    const lengths = normalize.mock.contexts.map((text) => String(text).length);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(500);
+  } finally {
+    normalize.mockRestore();
+  }
+});
+
 describe("work type", () => {
   type WorkType = "employee" | "contractor";
   const setType = (
@@ -979,21 +1019,30 @@ describe("your own profile", () => {
 
   test("a colleague's name can't be taken, and a save that tries keeps nothing", async () => {
     const t = setup();
+    const owner = await person(t, "owner");
     const pat = await person(t, "manager");
     const gone = await person(t, "hr");
     const { id, token } = await person(t, "employee");
     await store(t, pat.id, { name: "Pat O'Roe" });
     await store(t, gone.id, { name: "Lee Poe", status: "deactivated" });
     await store(t, id, { name: "Sam Doe" });
+    // Invited, and hasn't signed in yet.
+    await t.action(api.people.invite, {
+      token: owner.token,
+      name: "Kim O\u2019Coe",
+      email: "new@example.com",
+      role: "employee",
+    });
     const before = [await row(t, id), await audits(t, id)];
     for (const name of [
       "Pat O'Roe",
       "PAT  o\u2019roe.",
       "Lee Poe",
+      "kim o'coe",
       "Unnamed owner",
       "un-named Owner",
       "Unknown person",
-      "(removed)",
+      "removed",
     ]) {
       // A bad phone beside it doesn't change which box is named.
       for (const phone of [PHONE, "555-0142"]) {
@@ -1013,11 +1062,18 @@ describe("your own profile", () => {
     ["1 for small L", "Al Roe", "A1 Roe"],
     ["0 for o", "Pat Obrien", "Pat 0brien"],
     ["an accent", "Pat Roe", "Pat Ro\u1eb9"],
-    ["a letter that draws as an apostrophe", "Pat O'Roe", "Pat O\u02bcRoe"],
-    ["a Latin look-alike", "Pat Roe", "P\u0251t Roe"],
-    ["an Armenian look-alike", "Joe Poe", "J\u0585e P\u0585e"],
-    ["all Cyrillic", "Joe Pace", "\u0408\u043e\u0435 \u0420\u0430\u0441\u0435"],
-    ["all Greek", "Tom Hope", "\u03a4\u039f\u039c \u0397\u039f\u03a1\u0395"],
+    ["a D that draws the same", "\u0110an Roe", "\u00d0an Roe"],
+    ["that D the other way round", "\u00d0an Roe", "\u0110an Roe"],
+    ["a plain D for one with a bar", "\u0110an Roe", "Dan Roe"],
+    // Names that only someone who manages accounts can have given.
+    ["a third D that draws the same", "\u0189an Roe", "\u0110an Roe"],
+    ["a letter that draws as an apostrophe", "Pat O\u02bcRoe", "Pat O'Roe"],
+    ["another letter like that", "Pat O\ua78cRoe", "Pat O'Roe"],
+    ["blank hieroglyphs", "Pat\u{13442} Roe \u{13441}", "Pat Roe"],
+    ["a Latin look-alike", "P\u0251t Roe", "Pat Roe"],
+    ["an Armenian look-alike", "J\u0585e P\u0585e", "Joe Poe"],
+    ["all Cyrillic", "\u0408\u043e\u0435 \u0420\u0430\u0441\u0435", "Joe Pace"],
+    ["all Greek", "\u03a4\u039f\u039c \u0397\u039f\u03a1\u0395", "Tom Hope"],
     ["an older name in full-width letters", "\uff30at Roe", "Pat Roe"],
   ])("a colleague's name can't be taken with %s", async (_, theirs, typed) => {
     const t = setup();
@@ -1033,19 +1089,98 @@ describe("your own profile", () => {
     expect((await row(t, id))?.name).toBe("Sam Doe");
   });
 
-  test("ordinary names in any alphabet are kept as typed", async () => {
+  test.each([
+    [
+      "what screens show for nobody, or a role",
+      "That name is taken or too close to another one.",
+      [
+        ...["Someone", "s0me-one.", "S\u00f3meone", "Someone else", "Nobody"],
+        ...["None", "No one", "Imported", "lmported", "No crew", "NOT SET"],
+        ...["No supervisor", "Unassigned", "No role", "Admin", "Owner"],
+        ...["Owners", "0wner", "H.R.", "Employee", "Manager", "Developer"],
+      ],
+    ],
+    [
+      "only suffixes, which a list shows as part of the name before them",
+      "That name is taken or too close to another one.",
+      ["Jr", "Jr.", "sr", "II", "III", "IV", "- Jr", "Jr III", "Sr.-ii 2"],
+    ],
+    [
+      "in other letters or marks than the allowed ones",
+      "If your name needs anything else, ask someone who manages accounts",
+      [
+        ...["Sam Doe, Jr.", "Sam Doe, Pat Roe", "Sam Doe & Pat Roe"],
+        ...["Sam Doe/Pat Roe", "Sam Doe (Bo)", "Pat Roe (deactivated)"],
+        ...[
+          "\u039d\u03af\u03ba\u03bf\u03c2",
+          "\u5c71\u7530",
+          "\u0418\u0432\u0430\u043d",
+        ],
+        // Latin letters that draw like an I, a D, a j, a k or a mark, and a
+        // loose accent.
+        ...["\u0196an Poe", "\u0189an Poe", "\u0237oe", "\u0138im"],
+        ...["Sam\u01c3", "O\u02bcDoe", "J\u0301im"],
+      ],
+    ],
+  ])("your own name can't be %s", async (_, message, names) => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const { id, token } = await person(t, "employee");
+    await store(t, id, { name: "Sam Doe" });
+    const before = [await row(t, id), await audits(t, id)];
+    for (const name of names) {
+      await refusedBox(
+        t.mutation(api.people.updateMyProfile, { token, name }),
+        "name",
+        message,
+      );
+    }
+    expect([await row(t, id), await audits(t, id)]).toStrictEqual(before);
+    // Someone who manages accounts can still set any of them.
+    for (const name of names) {
+      await t.mutation(api.people.setName, {
+        token: owner.token,
+        userId: id,
+        name,
+      });
+      expect((await row(t, id))?.name).toBe(name);
+    }
+  });
+
+  test("a refused name says what is fine, and that is kept as typed", async () => {
     const t = setup();
     const other = await person(t, "owner");
     const { id, token } = await person(t, "employee");
     await store(t, other.id, { name: "Pat Roe" });
+    const save = (name: string) =>
+      t.mutation(api.people.updateMyProfile, { token, name });
+    for (const name of ["123", "- .", "Sam_Doe", "Sam \u00d7 Doe"]) {
+      await refusedBox(
+        save(name),
+        "name",
+        "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.",
+      );
+    }
     for (const name of [
-      "Bill O\u2019Doe-N\u00fa\u00f1ez, Jr. (2)",
-      "S\u00f8ren \u0141uk",
+      ...["Sam 2 O'Doe-Roe Jr.", "O\u2019Brien", "Sam Doe III", "J.R."],
+      ...[
+        "Fran\u00e7ois N\u00fa\u00f1ez",
+        "\u0218tefan Roe",
+        "S\u00f8ren \u0141uk",
+      ],
       "Nguy\u1ec5n V\u0103n \u0110\u1ee9c",
-      "\u0418\u0432\u0430\u043d \u041f\u0435\u0442\u0440\u043e\u0432",
+      // One or more from each other range of allowed letters.
+      ...["\u00c9lodie \u00dcnal", "\u01a0n \u01afng", "\u0174yn \u1e80yn"],
+      ...["\u01cen \u01e7an \u01f9a \u0201n", "Gro\u1e9e", "O\u2018Doe"],
+      // Close to a stand-in or a suffix, but not one.
+      ...["Someone Smith", "Pat Owner", "Li", "Lil", "Ivy", "Jr Doe"],
     ]) {
-      await t.mutation(api.people.updateMyProfile, { token, name });
-      expect((await row(t, id))?.name).toBe(name);
+      // Also with each accent typed as a mark of its own.
+      for (const typed of [name, name.normalize("NFD")]) {
+        await store(t, id, { name: "Sam Doe" });
+        await save(typed);
+        expect((await row(t, id))?.name).toBe(name);
+      }
     }
   });
 
@@ -1064,17 +1199,60 @@ describe("your own profile", () => {
     });
     await store(t, other.id, { name: "Sam Doe" });
     await save("Sam Doe", PHONE);
+    // Extra spaces don't make it a new name.
+    await save("Sam Doe ", PHONE);
+    await save("Sam  Doe ", PHONE);
     expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
   });
 
   test("an older name that fails today's rule doesn't block a new phone", async () => {
     const t = setup();
     const { id, token } = await person(t, "employee");
-    const name = "Sam_Doe #2";
-    await store(t, id, { name });
-    await t.mutation(api.people.updateMyProfile, { token, name, phone: PHONE });
-    expect(await row(t, id)).toMatchObject({ name, phone: PHONE });
-    expect((await audits(t, id)).at(-1)?.action).toBe("user.phone");
+    for (const name of ["Sam_Doe #2", "Sam Doe, Jr. (Bo)"]) {
+      // Sent back as it is, or left out.
+      for (const sent of [{ name }, {}]) {
+        await store(t, id, { name, phone: undefined });
+        await t.mutation(api.people.updateMyProfile, {
+          token,
+          ...sent,
+          phone: PHONE,
+        });
+        expect(await row(t, id)).toMatchObject({ name, phone: PHONE });
+      }
+    }
+    const actions = (await audits(t, id)).map((a) => a.action);
+    expect(actions).not.toContain("user.name");
+    expect(actions.filter((a) => a === "user.phone")).toHaveLength(4);
+  });
+
+  test("an older name with space around it, sent back trimmed, is unchanged", async () => {
+    const t = setup();
+    const other = await person(t, "manager");
+    const { id, token } = await person(t, "employee");
+    await store(t, other.id, { name: "Pat Roe" });
+    // The second would be refused if it were new.
+    for (const [name, phone] of [
+      [" Sam Doe ", PHONE],
+      ["  Pat Roe, Sam_Doe ", "817-555-0199"],
+    ] as const) {
+      await store(t, id, { name });
+      const names = async () =>
+        (await audits(t, id)).filter((a) => a.action === "user.name");
+      const before = await names();
+      await t.mutation(api.people.updateMyProfile, {
+        token,
+        name: name.trim(),
+        phone,
+      });
+      expect(await row(t, id)).toMatchObject({ name, phone });
+      expect(await names()).toStrictEqual(before);
+    }
+    await t.run((ctx) => ctx.db.patch(id, { name: undefined }));
+    await refusedBox(
+      t.mutation(api.people.updateMyProfile, { token, name: " " }),
+      "name",
+      "Enter your name.",
+    );
   });
 
   test("a worker who can't manage accounts still can't rename anyone with setName", async () => {
@@ -1143,6 +1321,7 @@ describe("your own profile", () => {
     const { id, token } = await person(t, "employee");
     const save = (fields: { name?: string; phone?: string }) =>
       t.mutation(api.people.updateMyProfile, { token, ...fields });
+    await store(t, id, { workType: "contractor" });
     const [otherBefore, before] = [await row(t, other.id), await row(t, id)];
 
     await save({ name: "Sam Doe" });
@@ -1151,7 +1330,11 @@ describe("your own profile", () => {
     const both = { ...before, name: "Sam Doe", phone: PHONE };
     expect(await row(t, id)).toStrictEqual(both);
     await save({ name: "Sam Roe" });
-    expect(await row(t, id)).toStrictEqual({ ...both, name: "Sam Roe" });
+    expect(await row(t, id)).toStrictEqual({
+      ...both,
+      name: "Sam Roe",
+      workType: "contractor",
+    });
     expect(await row(t, other.id)).toStrictEqual(otherBefore);
   });
 
@@ -1187,7 +1370,7 @@ describe("your own profile", () => {
       [{ name: "  " }, "name", "Enter your name"],
       [{ name: "x".repeat(101) }, "name", "under 101"],
       [{ name: "Pat\u202eRoe" }, "name", "The name has a hidden character"],
-      [{ name: "P\u0430t Roe" }, "name", "two alphabets"],
+      [{ name: "P\u0430t Roe" }, "name", "Use letters from A to Z"],
       [{ name: "123" }, "name", "Use letters"],
       [{ phone: "555-0142" }, "phone", "10-digit"],
       [{ phone: "+44 20 7946 0958" }, "phone", "10-digit"],
