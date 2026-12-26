@@ -150,17 +150,17 @@ function eachNode(source: string, file: string, visit: (node: Node) => void) {
   walk(parseAst(source, { lang: langOf(file) }));
 }
 
-/** Each `.insert(` in the code that doesn't name its table right there, as a
- * plain string. */
+/** Each call of a member `insert` that isn't written as `insert("table"`, the
+ * one form a search for a table's name finds. */
 function unnamedInserts(source: string, file = "code.ts"): string[] {
   const found: Node[] = [];
   eachNode(source, file, (node) => {
     if (node.type !== "CallExpression") return;
-    const { name, value } = ((node.callee as Node).property ?? {}) as Node;
-    const [table] = node.arguments as Node[];
-    if ((name ?? value) === "insert" && typeof table?.value !== "string") {
-      found.push(node);
-    }
+    const property = (node.callee as Node).property as Node | undefined;
+    if ((property?.name ?? property?.value) !== "insert") return;
+    const [table = node] = node.arguments as Node[];
+    const call = source.slice(property?.start, table.end);
+    if (!/^insert\(\s*"\w+"$/.test(call)) found.push(node);
   });
   return found.map(({ start, end }) => source.slice(start, end));
 }
@@ -515,7 +515,7 @@ describe("a document that took another's place", () => {
       expect(found, String(name)).toEqual(files);
     }
 
-    // A table named any other way would not be found above.
+    // An insert written any other way would not be found above.
     const unnamed = Object.entries(sources).flatMap(([file, source]) =>
       unnamedInserts(source, file).map((code) => `${file} ${code}`),
     );
@@ -527,6 +527,10 @@ describe("a document that took another's place", () => {
       ['ctx.db.insert("onboardingTasks" as Table, row)', true],
       ['ctx.db["insert"](table, row)', true],
       ["ctx.db?.insert(table, row)", true],
+      ['ctx.db["insert"]("onboardingTasks", row)', true],
+      ['ctx.db.insert<"onboardingTasks">("onboardingTasks", row)', true],
+      ['ctx.db.insert?.("onboardingTasks", row)', true],
+      ['ctx.db.insert(/* a task */ "onboardingTasks", row)', true],
       ["insert(table, row)", false],
     ] as const) {
       expect(unnamedInserts(code), code).toEqual(isFound ? [code] : []);

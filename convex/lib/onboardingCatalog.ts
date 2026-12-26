@@ -120,7 +120,8 @@ async function requireFiles(
     }
   }
   if (kind === "video") {
-    // A resource's file can be replaced or deleted, so a version has a copy.
+    // A resource's file can be replaced or deleted, so a version made here has
+    // a copy. Only `saveResourceTask` points at the file itself.
     const resources = await ctx.db.query("resources").collect();
     // One that is gone is fine: the copy may outlive it.
     if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {

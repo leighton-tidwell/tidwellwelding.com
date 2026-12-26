@@ -319,7 +319,7 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen uses these yet. Tasks and versions are made in
+  // No screen shows these yet. Tasks and versions are made in
   // lib/onboardingCatalog.ts: saving a video in Resources makes them, and no
   // public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
@@ -387,8 +387,8 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
     /** For a resource's task: the current one when it was given, until the
-     * person starts it, and fixed by their first start. For every other task:
-     * fixed when assigned. */
+     * person starts it, and fixed by their first start. Nothing changes it at
+     * a start yet. For every other task: fixed when assigned. */
     versionId: v.id("onboardingVersions"),
     kind: taskKindValidator,
     order: v.number(),
