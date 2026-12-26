@@ -193,6 +193,24 @@ describe("skipping", () => {
       blocked: false,
       furthestMs: 1.6 * SECOND,
     });
+    // Also after a slow seek, however many ticks that took.
+    for (let ticks = 0; ticks < 8; ticks++) {
+      const slow = watch({ furthestMs: 20 * SECOND });
+      slow.play();
+      slow.answer();
+      slow.stall(true);
+      for (let i = 0; i < ticks; i++) {
+        slow.unheard(TICK_MS);
+        slow.early(true);
+      }
+      slow.stall(false);
+      slow.unheard(SECOND);
+      slow.behind(SECOND);
+      slow.early();
+      slow.behind(0);
+      slow.tell();
+      expect(slow.video.atMs).toBe(21 * SECOND - LEAD);
+    }
   });
 
   test("all it played while no event came counts", () => {
@@ -329,6 +347,7 @@ describe("skipping", () => {
   test.each([
     ["going back", 2 * SECOND, true],
     ["going back, already there", 2 * SECOND, false],
+    ["going back to the last place it knew", 5 * SECOND, true],
     ["going a little further on in a watched part", 6 * SECOND, true],
     ["a quick pause", 7.5 * SECOND, false],
   ])("nor one before %s is heard", (_, toMs, seeking) => {
@@ -414,6 +433,27 @@ describe("skipping", () => {
     page.video.atMs = 33 * SECOND;
     page.tell();
     expect(page.shown().furthestMs).toBe(3 * SECOND);
+    // Nor a wait in which a step back never landed.
+    for (const [paused, ms] of [
+      [true, 4 * SECOND],
+      [false, 6 * SECOND],
+      [true, 60 * MINUTE],
+      [false, 60 * MINUTE],
+    ] as const) {
+      const slept = watch();
+      slept.play();
+      slept.pass(20 * SECOND);
+      if (paused) slept.pause();
+      slept.stall(true);
+      slept.video.atMs = 19 * SECOND;
+      slept.tell(true);
+      slept.unheard(ms);
+      slept.early(true);
+      slept.record(0, 23 * SECOND);
+      slept.video.atMs = 23 * SECOND;
+      slept.tell();
+      expect(slept.shown().furthestMs).toBe(20 * SECOND);
+    }
   });
 
   test("small jumps that the browser has as played don't add up", () => {
@@ -477,6 +517,22 @@ describe("skipping", () => {
     page.tell();
     expect(page.shown().furthestMs).toBe(10 * SECOND);
     expect(Math.max(...page.places())).toBe(10 * SECOND);
+    // Nor does a long wait for a step back to land.
+    const hung = watch();
+    hung.play();
+    hung.pass(20 * SECOND);
+    hung.stall(true);
+    hung.video.atMs = 18 * SECOND;
+    hung.tell(true);
+    for (let i = 0; i < 100; i++) {
+      hung.unheard(TICK_MS);
+      hung.early(true);
+      hung.answer();
+    }
+    hung.record(0, 45 * SECOND);
+    hung.video.atMs = 45 * SECOND;
+    hung.tell();
+    expect(hung.shown().furthestMs).toBe(20 * SECOND);
   });
 
   test.each([
@@ -580,6 +636,38 @@ describe("skipping", () => {
       blocked: true,
       furthestMs: 5 * SECOND,
     });
+  });
+
+  test("a jump that only ticks tell about is stopped at the fourth", () => {
+    const page = watch();
+    page.play();
+    page.pass(5 * SECOND);
+    page.stall(true);
+    page.video.atMs = 20 * SECOND;
+    for (let i = 0; i < 3; i++) {
+      page.unheard(TICK_MS);
+      page.early();
+      expect(page.video.atMs).toBe(20 * SECOND);
+    }
+    page.early();
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
+    expect(page.places()).toEqual([5 * SECOND]);
+  });
+
+  test("nor does a long wait for an event that doesn't come", () => {
+    const page = watch();
+    page.play();
+    page.pass(5 * SECOND);
+    page.stall(true);
+    page.video.atMs = 2 * SECOND;
+    for (let i = 0; i < 120; i++) {
+      page.unheard(TICK_MS);
+      page.early(true);
+    }
+    page.record(0, 25 * SECOND);
+    page.video.atMs = 25 * SECOND;
+    page.tell();
+    expect(page.shown().furthestMs).toBe(5 * SECOND);
   });
 
   type Page = ReturnType<typeof watch>;
@@ -731,6 +819,9 @@ describe("speed and starting", () => {
     expect(page.calls).toEqual([]);
     expect(page.video.paused).toBe(true);
     expect(page.shown().phase).toBe("ready");
+    page.video.atMs = 40 * SECOND;
+    page.tell();
+    expect(page.video.atMs).toBe(20 * SECOND - LEAD);
     page.play();
     expect(page.calls).toEqual([{ do: "start", call: 1 }]);
     expect(page.shown().phase).toBe("playing");
@@ -845,6 +936,28 @@ describe("speed and starting", () => {
     expect(page.reports()).toEqual([]);
   });
 
+  test("a newer player, heard of before its own start is answered, stops it", () => {
+    const page = watch();
+    page.play();
+    const answer = { furthestMs: 4 * SECOND, lengthMs: MINUTE };
+    page.emit({ type: "got", answer: { play: 2, ...answer } });
+    // Then none counts here, because another video plays.
+    page.emit({ type: "got", answer: { play: 0, ...answer } });
+    page.emit({ type: "started", call: 1, answer: { play: 1, ...answer } });
+    expect(page.shown()).toMatchObject({
+      phase: "elsewhere",
+      savedMs: 4 * SECOND,
+    });
+    expect(page.video.paused).toBe(true);
+    // "Watch it here" makes this the newest one, whatever comes late.
+    page.emit({ type: "again" });
+    page.play();
+    page.emit({ type: "got", answer: { play: 2, ...answer } });
+    page.emit({ type: "started", call: 2, answer: { play: 3, ...answer } });
+    page.emit({ type: "got", answer: { play: 2, ...answer } });
+    expect(page.shown().phase).toBe("playing");
+  });
+
   test("asking again while it plays does nothing", () => {
     const page = watch();
     page.play();
@@ -892,6 +1005,39 @@ describe("reports", () => {
     page.play();
     page.pass(SECOND);
     expect(page.places()).toEqual([4 * SECOND, 4 * SECOND]);
+    page.pause();
+    page.pass(MINUTE);
+    // Played and paused again, and only a tick that waits saw it play.
+    const sent = page.places().length;
+    page.video.paused = false;
+    page.unheard(4 * SECOND);
+    page.behind(4 * SECOND);
+    page.early();
+    page.behind(0);
+    page.pause();
+    page.pass(SECOND);
+    expect(page.since(sent)).toEqual([9 * SECOND]);
+  });
+
+  test.each<[string, (page: ReturnType<typeof watch>) => void]>([
+    ["an answer", (page) => page.answer()],
+    ["leaving the page", (page) => page.emit({ type: "hidden" })],
+  ])("%s right after a tick that waits sends no older place", (_, next) => {
+    const page = watch();
+    page.play();
+    page.pass(10 * SECOND);
+    page.tick();
+    const sent = page.places();
+    expect(sent).toEqual([10 * SECOND + TICK_MS]);
+    page.unheard(10 * SECOND);
+    page.behind(10 * SECOND);
+    page.early();
+    // The record is there, and no event told so yet.
+    page.behind(0);
+    next(page);
+    page.tell();
+    page.answer();
+    expect(page.places()).toEqual([...sent, 20 * SECOND + TICK_MS]);
   });
 
   test("a step while paused is told before playing on", () => {
@@ -905,6 +1051,30 @@ describe("reports", () => {
     page.play();
     page.pass(TICK_MS);
     expect(page.since(sent)).toEqual([4.9 * SECOND]);
+  });
+
+  test("playing an earlier part first sends what the server doesn't have", () => {
+    const page = watch();
+    page.play();
+    page.pass(8 * SECOND);
+    page.server = page.says("repeat");
+    page.pause();
+    page.pass(MINUTE);
+    let sent = page.places().length;
+    page.play();
+    page.pass(TICK_MS);
+    expect(page.since(sent)).toEqual([8 * SECOND]);
+    page.pause();
+    page.moveTo(2 * SECOND);
+    page.pass(MINUTE);
+    sent = page.places().length;
+    page.server = page.saves;
+    page.play();
+    page.pass(TICK_MS);
+    expect(page.since(sent)).toEqual([
+      8 * SECOND + TICK_MS,
+      2 * SECOND + TICK_MS,
+    ]);
   });
 
   test("part of a millisecond is not sent", () => {
@@ -934,6 +1104,15 @@ describe("reports", () => {
     page.moveTo(7 * SECOND);
     page.pass(TICK_MS);
     expect(page.places().slice(2)).toEqual([3 * SECOND, 7 * SECOND + TICK_MS]);
+    // A pause meanwhile doesn't send the place it left once more.
+    const paused = watch();
+    paused.play();
+    paused.pass(8 * SECOND);
+    paused.moveTo(2 * SECOND);
+    paused.pause();
+    paused.play();
+    paused.pass(TICK_MS);
+    expect(paused.places()).toEqual([8 * SECOND, 2 * SECOND + TICK_MS]);
   });
 
   test("a jump on a busy page sends the place it leaves too", () => {
@@ -1229,6 +1408,22 @@ describe("the end", () => {
     expect(page.calls).toHaveLength(calls);
   });
 
+  test("reached on a busy page, no older place is sent first", () => {
+    const page = watch({ lengthMs: 12 * SECOND });
+    page.play();
+    page.pass(9 * SECOND);
+    page.unheard(3 * SECOND);
+    page.behind(3 * SECOND);
+    page.video.paused = true;
+    page.early();
+    expect(page.places()).toEqual([]);
+    page.behind(0);
+    page.tell();
+    page.answer();
+    expect(page.places()).toEqual([12 * SECOND]);
+    expect(page.shown().phase).toBe("finished");
+  });
+
   test("a file a bit shorter than its length can be finished", () => {
     const page = watch({ furthestMs: 50 * SECOND, fileMs: MINUTE - 700 });
     page.server = page.says("repeat");
@@ -1455,6 +1650,28 @@ describe("leaving the page", () => {
     page.emit({ type: "hidden" });
     expect(page.video.paused).toBe(true);
     expect(page.places()).toEqual([4 * SECOND]);
+    // Also right after a tick that waits, when no event comes any more.
+    const gone = watch();
+    gone.play();
+    gone.pass(9 * SECOND);
+    gone.unheard(TICK_MS);
+    gone.behind(TICK_MS);
+    gone.early();
+    gone.video.paused = true;
+    gone.emit({ type: "hidden" });
+    expect(gone.places()).toEqual([9 * SECOND]);
+    // And not again what the server has already.
+    const saved = watch();
+    saved.play();
+    saved.pass(10 * SECOND);
+    saved.tick();
+    saved.answer();
+    saved.unheard(TICK_MS);
+    saved.behind(TICK_MS);
+    saved.early();
+    saved.video.paused = true;
+    saved.emit({ type: "hidden" });
+    expect(saved.places()).toEqual([10 * SECOND + TICK_MS]);
   });
 
   test("does not wait for a report that is on its way", () => {
