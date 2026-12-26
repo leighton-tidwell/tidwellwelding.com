@@ -112,7 +112,8 @@ async function start() {
   const releasedAt = START + MINUTE;
   const release = await add("signOpens", { ...opened, releasedAt });
   const checkedAt = START + 2 * MINUTE;
-  const check = await add("signChecks", { userId, sessionId, checkedAt });
+  const checked = { userId, sessionId, assignmentId, releaseId: release };
+  const check = await add("signChecks", { ...checked, checkedAt });
   vi.setSystemTime(START + 3 * MINUTE);
 
   const browser = {
@@ -132,6 +133,7 @@ async function start() {
     consent,
     file,
     opened,
+    checked,
     checkedAt,
     browser,
     server,
@@ -154,6 +156,11 @@ async function start() {
     sign: (change: Partial<typeof browser> = {}) =>
       t.run((ctx) => saveSignature(ctx, { ...browser, ...change }, server)),
     records: () => t.run((ctx) => ctx.db.query("signRecords").collect()),
+    /** The person gives their password, for this document or for none. */
+    confirm: (assignmentId?: Id<"onboardingAssignments">) =>
+      t.mutation(api.signing.confirmPassword, {
+        ...{ token, password: "a-long-enough-password", assignmentId },
+      }),
   };
 }
 type Start = Awaited<ReturnType<typeof start>>;
@@ -169,6 +176,7 @@ test("a locked person with everything in place: the rows it read, and the newest
     releasedAt: START + 2 * MINUTE,
   });
   await s.add("signOpens", { ...s.opened, releasedAt: START });
+  await s.set(s.check, { releaseId: newest });
   const row = (_id: string) => expect.objectContaining({ _id });
   const got = await ready();
   expect(got).toEqual({
@@ -257,6 +265,46 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       s.set(s.check, { checkedAt: Date.now() + MINUTE }),
     "password changed since the check": (s) =>
       s.set(s.userId, { passwordSetAt: s.checkedAt + 1 }),
+    "password set in the same millisecond as the check, then checked for no document":
+      async (s) => {
+        await s.set(s.userId, { passwordSetAt: s.checkedAt });
+        await s.confirm();
+      },
+    "password checked before the document was opened": (s) =>
+      s.set(s.release, { releasedAt: s.checkedAt + 1 }),
+    "password checked by someone else, then by them for no document": async (
+      s,
+    ) => {
+      await s.set(s.check, { userId: s.otherUser });
+      await s.confirm();
+    },
+    "password checked for another assignment": (s) =>
+      s.set(s.check, { assignmentId: s.otherAssignment }),
+    "password checked for another edition": async (s) => {
+      const versionId = s.otherVersion;
+      const releasedAt = s.checkedAt - 1;
+      const row = { ...s.opened, versionId, releasedAt };
+      await s.set(s.check, { releaseId: await s.add("signOpens", row) });
+    },
+    "password checked for an opening dated later than now": async (s) => {
+      const row = { ...s.opened, releasedAt: Date.now() + MINUTE };
+      await s.set(s.check, { releaseId: await s.add("signOpens", row) });
+    },
+    "document opened again after the check": (s) =>
+      s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt + 1 }),
+    "document opened again, saved after the check with an earlier time": (s) =>
+      s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt - 1 }),
+    "document opened again in the same millisecond as the check": (s) =>
+      s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt }),
+    "password then checked for another document, in the same millisecond": (
+      s,
+    ) =>
+      s.add("signChecks", {
+        ...{ ...s.checked, assignmentId: s.otherAssignment },
+        checkedAt: s.checkedAt,
+      }),
+    "password checked for no document, as in every older row": (s) =>
+      s.set(s.check, { assignmentId: undefined, releaseId: undefined }),
   },
   "The consent wording has changed.": {
     "agreed to an older wording": async (s) => {
@@ -297,9 +345,8 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
 
 test("a password check dated later than now doesn't hide a good one", async () => {
   const s = await start();
-  const { userId, sessionId } = s;
   const checkedAt = Date.now() + MINUTE;
-  await s.add("signChecks", { userId, sessionId, checkedAt });
+  await s.add("signChecks", { ...s.checked, checkedAt });
   await expect(s.ready()).resolves.toMatchObject({
     passwordCheckedAt: s.checkedAt,
   });
@@ -319,6 +366,77 @@ const thrown = (promise: Promise<unknown>) =>
     () => "nothing",
     (error) => String(error),
   );
+
+describe("giving the password for one document", () => {
+  const again = "Give your password again.";
+
+  test("two of the same edition: it counts for the one it was last given for", async () => {
+    const s = await start();
+    const [one, two] = [s.assignmentId, s.otherAssignment];
+    const releasedAt = START + MINUTE;
+    await s.add("signOpens", { ...s.opened, assignmentId: two, releasedAt });
+    const sign = (assignmentId: typeof one) => s.sign({ assignmentId });
+    await s.confirm(one);
+    await expect(s.ready()).resolves.toBeTruthy();
+    await expect(sign(two)).rejects.toThrow(again);
+    await s.confirm(two);
+    await expect(s.ready()).rejects.toThrow(again);
+    await sign(two);
+    // Never back to the older check, also with the newer one used.
+    await expect(sign(one)).rejects.toThrow(again);
+    await s.confirm(one);
+    await sign(one);
+    expect(await s.records()).toHaveLength(2);
+  });
+
+  test("the same document given again needs its own", async () => {
+    const s = await start();
+    await s.confirm(s.assignmentId);
+    await s.sign();
+    const assignmentId = s.otherAssignment;
+    const releasedAt = Date.now();
+    await s.add("signOpens", { ...s.opened, assignmentId, releasedAt });
+    await expect(s.sign({ assignmentId })).rejects.toThrow(again);
+    await s.confirm(assignmentId);
+    await s.sign({ assignmentId });
+    expect(await s.records()).toHaveLength(2);
+  });
+
+  test("it lasts while the document isn't opened again", async () => {
+    const s = await start();
+    await s.confirm(s.assignmentId);
+    const { passwordCheckedAt } = await s.ready();
+    expect(passwordCheckedAt).toBeGreaterThan(s.checkedAt);
+    vi.setSystemTime(passwordCheckedAt + 9 * MINUTE);
+    await expect(s.ready()).resolves.toMatchObject({ passwordCheckedAt });
+    await s.add("signOpens", { ...s.opened, releasedAt: Date.now() });
+    await expect(s.ready()).rejects.toThrow(again);
+    await s.confirm(s.assignmentId);
+    await expect(s.ready()).resolves.toBeTruthy();
+  });
+
+  test("a later check for no document doesn't end it, or stand in for it", async () => {
+    const s = await start();
+    expect(await s.confirm()).toEqual({ ok: true });
+    await expect(s.ready()).resolves.toMatchObject({
+      passwordCheckedAt: s.checkedAt,
+    });
+    await s.drop(s.check);
+    await expect(s.ready()).rejects.toThrow(again);
+  });
+
+  test("it works while locked and with signing off, and signing stays refused", async () => {
+    const s = await start();
+    await s.drop(s.check);
+    await s.confirm();
+    await expect(s.ready()).rejects.toThrow(again);
+    await s.set(s.settings, { signingOn: false });
+    expect(await s.confirm(s.assignmentId)).toEqual({ ok: true });
+    await expect(s.sign()).rejects.toThrow("Signing here is off.");
+    await s.set(s.settings, { signingOn: true });
+    await s.sign();
+  });
+});
 
 describe("saveSignature", () => {
   test("one row with copies of everything, and only its ID and time in the answer", async () => {
@@ -485,7 +603,11 @@ describe("saveSignature", () => {
     const s = await start();
     const { recordId: oldRecordId } = await s.sign();
     const assignmentId = s.otherAssignment;
-    await s.add("signOpens", { ...s.opened, assignmentId, releasedAt: START });
+    const opened = { ...s.opened, assignmentId, releasedAt: START };
+    const releaseId = await s.add("signOpens", opened);
+    const checkedAt = Date.now();
+    const checked = { ...s.checked, assignmentId, releaseId, checkedAt };
+    await s.add("signChecks", checked);
     const correct = () =>
       s.add("signCorrections", {
         assignmentId,

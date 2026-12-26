@@ -108,7 +108,10 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
   const change = (box: Box) => (value: string) => {
     set(box, value);
     typed.current.add(box);
-    if (refused?.box === box) setRefused(null);
+    if (refused?.box === box) {
+      setRefused(null);
+      setError("");
+    }
     // "Details saved." is no longer true of what is in the boxes.
     setSaid("");
   };
@@ -154,6 +157,8 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
         if (typed.current.size === 0 && formRef.current) {
           gate.ready([{ id: BOX_ID[box], problem: why }]);
         }
+        // A waiting Sign out has to know that nothing was saved.
+        throw err;
       }
     }, "Your details were not saved. Try again.");
   };
@@ -212,7 +217,8 @@ function YourDetails({ token, details }: { token: string; details: Details }) {
         />
       </div>
       <SaveNews
-        error={error}
+        // The refused box says why itself.
+        error={refused ? "" : error}
         noteId={noteId}
         clashes={clashes}
         stored={stored}
