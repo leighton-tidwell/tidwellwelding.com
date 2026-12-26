@@ -19,15 +19,23 @@ import { internalAction } from "./lib/server";
 const MB = 1024 * 1024;
 /** The caller stops an endless loop after this long. */
 const LOOP_STOP_MS = 20_000;
-/** No child lives longer than this: the caller kills it, and it ends itself. */
+/** No child lives longer than this. The caller and the child's guard see to it. */
 const HARD_STOP_MS = 25_000;
-/** The most a child fills. With both processes' own use it stays under 1 GB. */
-const MOST_MB = 768;
+/** The most a child fills, and the most caller and child may use together. */
+const MOST_MB = 640;
+const MOST_TOGETHER_MB = 900;
 const STEP_MB = 16;
 /** Memory is only filled where the machine itself has no more than this. */
 const SMALL_MACHINE_MB = 1024;
 /** How far the last child got, for the next call if this one dies with it. */
 const PROGRESS = join(tmpdir(), "action-limits-progress.txt");
+/**
+ * The log is public, so of a child's error only its kind goes out, such as
+ * `RangeError` or `ERR_MODULE_NOT_FOUND`. It has to start a line: Node prints
+ * a piece of the code first, and that names errors too.
+ */
+const ERROR_KIND =
+  /^(?:Uncaught )?[A-Za-z]*Error(?= \[|:)|(?<=^ {2}code: ')ERR_[A-Z_]+|^FATAL ERROR(?=:)/gm;
 
 const mode = v.union(
   v.literal("info"),
@@ -61,53 +69,102 @@ function readMb(file: string, field: string): number | null {
   }
 }
 
-function takeProgress(): string | null {
+function takeProgress(): number | null {
   try {
-    const text = readFileSync(PROGRESS, "utf8");
+    const filledMb = Number(readFileSync(PROGRESS, "utf8"));
     rmSync(PROGRESS);
-    return text;
+    return filledMb;
   } catch {
     return null;
   }
 }
 
-/** What the child runs. It is this same file, so it brings the library along. */
-const START_CHILD =
-  "const file = await import(process.argv[1]); await file.childMain(process.argv[2], process.argv[1]);";
+/**
+ * Runs beside the child's own code, in a thread, so it needs neither the
+ * caller nor a child that still listens. It ends the child when its time is up
+ * or when caller and child together use too much memory.
+ */
+const GUARD = `
+  const { readFileSync, writeSync } = require("node:fs");
+  const { workerData } = require("node:worker_threads");
+  const caller = process.ppid;
+  const usedMb = (pid) => {
+    try {
+      const status = readFileSync("/proc/" + pid + "/status", "utf8");
+      return Number(/^VmRSS:\\s+(\\d+)/m.exec(status)[1]) / 1024;
+    } catch {
+      return 0; // the process is gone, or this isn't Linux
+    }
+  };
+  const end = (why) => {
+    try {
+      writeSync(1, why + "=1\\n");
+    } finally {
+      process.kill(process.pid, "SIGKILL"); // also when nobody reads any more
+    }
+  };
+  setInterval(() => {
+    if (Date.now() > workerData.until) end("guardTime");
+    if (usedMb(process.pid) + usedMb(caller) > workerData.mostMb) end("guardMemory");
+  }, 10);
+`;
+
+/** The child: first the guard, then this same file, which has the library. */
+const START_CHILD = `
+  import { Worker } from "node:worker_threads";
+  const [, file, what, code, until, mostMb, progress] = process.argv;
+  const workerData = { until: Number(until), mostMb: Number(mostMb) };
+  const guard = new Worker(code, { eval: true, execArgv: [], workerData });
+  await new Promise((resolve) => guard.once("online", resolve));
+  guard.unref();
+  const { childMain } = await import(file);
+  await childMain(what, file, progress);
+`;
 
 /** Not a Convex function: only the child process calls it. */
-export async function childMain(what: ChildMode, file: string) {
-  const startedAt = Date.now();
-  const tell = (message: object) =>
-    writeSync(1, `${JSON.stringify(message)}\n`);
-  const timeIsUp = () => Date.now() - startedAt > HARD_STOP_MS;
+export async function childMain(
+  what: ChildMode,
+  file: string,
+  progress: string,
+) {
+  const tell = (name: string, value: number) =>
+    writeSync(1, `${name}=${value}\n`);
 
   if (what === "ordinary") {
-    let foundByName = true;
+    let foundByName = 1;
     try {
       createRequire(file).resolve("pdf-lib");
     } catch {
-      foundByName = false;
+      foundByName = 0;
     }
     const pdf = await PDFDocument.load(readFileSync(0));
-    tell({ pages: pdf.getPageCount(), foundByName });
+    tell("pages", pdf.getPageCount());
+    tell("foundByName", foundByName);
   } else if (what === "loop") {
-    tell({ looping: true });
-    while (!timeIsUp()) {
-      // Busy on purpose: nothing in here gives way to a timer or a message.
+    tell("looping", 1);
+    while (true) {
+      // Busy on purpose: only the caller or the guard can end this.
     }
-    tell({ endedItself: true });
   } else {
     const filled: Buffer[] = [];
-    while (filled.length * STEP_MB < MOST_MB && !timeIsUp()) {
+    while (filled.length * STEP_MB < MOST_MB) {
       filled.push(Buffer.alloc(STEP_MB * MB, 1));
       const filledMb = filled.length * STEP_MB;
-      writeFileSync(PROGRESS, `${filledMb} MB filled`);
-      tell({ filledMb });
+      writeFileSync(progress, String(filledMb));
+      tell("filledMb", filledMb);
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
-    tell({ endedItself: true, filledMb: filled.length * STEP_MB });
+    tell("finished", 1);
   }
+}
+
+/** The numbers in what the child said. Nothing else it prints is passed on. */
+function numbersIn(text: string) {
+  const known =
+    /^(pages|foundByName|looping|filledMb|finished|guardTime|guardMemory)=(\d+)$/gm;
+  return Object.fromEntries(
+    [...text.matchAll(known)].map(([, name, value]) => [name, Number(value)]),
+  );
 }
 
 async function runChild(what: ChildMode, input: Uint8Array) {
@@ -116,19 +173,31 @@ async function runChild(what: ChildMode, input: Uint8Array) {
   const startedAt = Date.now();
   const child = spawn(
     process.execPath,
-    ["--input-type=module", "-e", START_CHILD, file.href, what],
+    [
+      "--input-type=module",
+      "-e",
+      START_CHILD,
+      file.href,
+      what,
+      GUARD,
+      String(startedAt + HARD_STOP_MS),
+      String(MOST_TOGETHER_MB),
+      PROGRESS,
+    ],
     // An empty environment: Node needs nothing from it to start.
     { env: {} as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] },
   );
-  let last = "";
+  let said = "";
   let trouble = "";
   let stoppedByCaller = false;
   child.stdout.on("data", (data: Buffer) => {
-    last = data.toString().trim().split("\n").at(-1) ?? last;
-    console.log(last);
+    said += data.toString();
+    // Also in the log, in case this process dies before it can answer.
+    const { filledMb } = numbersIn(said);
+    if (filledMb) console.log(`filledMb=${filledMb}`);
   });
   child.stderr.on("data", (data: Buffer) => {
-    trouble = (trouble + data.toString()).slice(0, 2000);
+    trouble = (trouble + data.toString()).slice(-5000);
   });
   child.stdin.on("error", () => {}); // the child can be gone before it reads
   child.stdin.end(input);
@@ -154,7 +223,7 @@ async function runChild(what: ChildMode, input: Uint8Array) {
   let giveUp: NodeJS.Timeout | undefined;
   try {
     const ended = await new Promise<object>((resolve) => {
-      child.on("error", (error) => resolve({ couldNotStart: error.message }));
+      child.on("error", (error) => resolve(couldNotStart(error)));
       child.on("close", (exitCode, signal) => resolve({ exitCode, signal }));
       giveUp = setTimeout(
         () => resolve({ stillThere: true }),
@@ -163,11 +232,10 @@ async function runChild(what: ChildMode, input: Uint8Array) {
     });
     return {
       ...ended,
+      ...numbersIn(said),
       stoppedByCaller,
       childMs: Date.now() - startedAt,
-      lastMessage: last,
-      // The child has no secrets to print: its environment is empty.
-      childError: trouble.match(/^\w*Error.*$/m)?.[0].slice(0, 300) ?? null,
+      errorKinds: [...new Set(trouble.match(ERROR_KIND))],
       most,
       leastFreeMb,
     };
@@ -179,10 +247,17 @@ async function runChild(what: ChildMode, input: Uint8Array) {
   }
 }
 
+function couldNotStart(error: unknown) {
+  const code = String((error as NodeJS.ErrnoException).code);
+  return { couldNotStart: /^E[A-Z0-9]+$/.test(code) ? code : "other" };
+}
+
 export const run = internalAction({
   args: { mode },
   returns: v.string(),
   handler: async (_ctx, args): Promise<string> => {
+    // A preview has no email key (docs/previews.md); production does.
+    if (process.env.RESEND_API_KEY) throw new Error("only on a preview");
     const startedAt = Date.now();
     thisProcess.calls += 1;
     const about = {
@@ -194,7 +269,7 @@ export const run = internalAction({
       codeDownloaded: import.meta.url.includes(`${tmpdir()}/`),
       process: thisProcess.id,
       callInProcess: thisProcess.calls,
-      leftByLastCall: takeProgress(),
+      filledMbByLastCall: takeProgress(),
     };
     if (args.mode === "info") return JSON.stringify(about);
     if (args.mode === "memory" && about.machineMb > SMALL_MACHINE_MB) {
@@ -202,7 +277,9 @@ export const run = internalAction({
     }
     const pdf = await PDFDocument.create();
     pdf.addPage();
-    const child = await runChild(args.mode, await pdf.save());
+    const child = await runChild(args.mode, await pdf.save()).catch(
+      couldNotStart, // some refusals are thrown by `spawn` itself
+    );
     takeProgress(); // the caller is still here, so nobody needs it
     return JSON.stringify({
       ...about,
