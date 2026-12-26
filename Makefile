@@ -32,8 +32,11 @@ install: ## Install dependencies from the lockfile, plus the e2e browser
 	@# would break every other worktree when this one is removed.
 	@git config commit.template .gitmessage
 
+# Whatever touches a local setup first checks that this folder owns it. The check
+# is written out in each command, joined with &&: a prerequisite would run once
+# and miss what `up` changed, and a variable could be blanked on the command line.
 up: ## Start Convex and the API fakes in Docker, then push the functions
-	docker compose up -d --wait
+	node scripts/check-stack-owner.mjs && docker compose up -d --wait
 	pnpm exec convex deploy -y --codegen disable --typecheck disable
 	pnpm exec convex env set --force --from-file local/convex.env
 	@# Per worktree, so it can't live in local/convex.env: invite links point here.
@@ -46,14 +49,15 @@ dev: up ## Run the whole stack with hot reload (prints the web URL)
 	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log
 
 down: ## Stop the local stack; data is kept
-	docker compose down
+	@# Not `compose down`: it removes the containers, the only record of the owner.
+	node scripts/check-stack-owner.mjs && docker compose stop
 
 reset: ## Wipe local data, then start and seed a fresh stack
-	docker compose down -v
+	node scripts/check-stack-owner.mjs && docker compose down -v
 	$(MAKE) up seed
 
 seed: ## Load the owner account and demo data covering every admin state
-	node local/seed.mjs
+	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
 
 seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
 	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
