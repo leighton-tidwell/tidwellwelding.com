@@ -470,7 +470,8 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
-  // are only ever added, and nothing adds one yet. The file is pinned on the
+  // are only ever added, and nothing adds one yet. The index doesn't stop a
+  // second row, so whoever adds one has to check. The file is pinned on the
   // onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
@@ -480,7 +481,9 @@ export default defineSchema({
     statement: v.string(),
     /** As printed on the document, such as "1.0". Not our version number. */
     editionLabel: v.string(),
+    /** The date printed on it, in milliseconds. Not when we added it. */
     editionDate: v.number(),
+    /** How many pages the file has. */
     pages: v.number(),
   }).index("by_version", ["versionId"]),
 
@@ -507,6 +510,7 @@ export default defineSchema({
   onboardingCopies: defineTable({
     resourceId: v.id("resources"),
     askedBy: v.id("adminUsers"),
+    /** It can be finished for 24 hours from here. */
     askedAt: v.number(),
     // As the resource was when the copy was started. No upload ever has a `to`.
     file: copiedFile,
@@ -514,7 +518,8 @@ export default defineSchema({
     cover: v.optional(copiedFile),
     /** What a browser said, not proof of how long it is. */
     seconds: v.optional(v.number()),
-    /** The version made from it. Once set, the row is used and never changes. */
+    /** The version made from it. Once set, the row is used and never changes. A
+     * repeated finish finds its task through it. */
     versionId: v.optional(v.id("onboardingVersions")),
   }).index("by_version", ["versionId"]),
   // The exact wording people agree to before they sign on a screen. One row for

@@ -32,10 +32,12 @@ import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import {
+  NO_ROLE_LABEL,
   neverGranted,
   outranks,
   overrideRefusal,
   permissionValidator,
+  ROLE_LABELS,
   type Role,
   roleChangeRefusal,
   roleRank,
@@ -51,6 +53,10 @@ import { hasResources } from "./resources";
  */
 
 export const MAX_NAME = 100;
+
+/** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
+ * most five typed units become one, such as a two-unit alpha and three accents. */
+const MAX_TYPED_NAME = MAX_NAME * 5;
 
 /** Control and invisible characters, and those that only look like a space. */
 const HIDDEN =
@@ -78,16 +84,22 @@ const mixesAlphabets = (name: string) =>
 
 /** A name as it is stored: look-alike forms of a letter, such as full-width
  * ones, become the plain letter, and every kind of space a plain one. */
-function requireName(typed: string, missing: string): string {
-  const name = typed
-    .normalize("NFKC")
-    .replace(/\p{Zs}+/gu, " ")
-    .trim();
+function tidyName(typed: string, missing: string): string {
+  const oneSpace = (text: string) => text.replace(/\p{Zs}+/gu, " ").trim();
+  const tooLong = `Keep the name under ${MAX_NAME + 1} characters.`;
+  // Before normalizing, which takes seconds on a very long run of accents.
+  const short = oneSpace(typed);
+  if (short.length > MAX_TYPED_NAME) throw new ConvexError(tooLong);
+  const name = oneSpace(short.normalize("NFKC"));
   if (!name) throw new ConvexError(missing);
-  if (name.length > MAX_NAME) {
-    throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
-  }
+  if (name.length > MAX_NAME) throw new ConvexError(tooLong);
   refuseHidden(name, "name");
+  return name;
+}
+
+/** A name that someone who manages accounts may give. */
+function requireName(typed: string, missing: string): string {
+  const name = tidyName(typed, missing);
   if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
     throw new ConvexError(
       "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
@@ -110,7 +122,7 @@ const LOOK_ALIKES = new Map(
     a: "\u0430\u03b1\u0251",
     b: "\u0432\u03b2",
     c: "\u0441",
-    d: "\u0501",
+    d: "\u0501\u0111\u00f0\u0256",
     e: "\u0435\u03b5",
     h: "\u043d\u03b7\u04bb",
     i: "l1\u0131\u0456\u03b9\u04cf",
@@ -131,13 +143,15 @@ const LOOK_ALIKES = new Map(
 );
 
 /** A name as the eye takes it, only to compare it with another: case, spaces,
- * punctuation, accents and look-alike letters don't count. */
+ * punctuation, accents and look-alike letters don't count. Nor do letters that
+ * draw as an apostrophe or a blank, which someone who manages accounts can set.
+ * Letters such as ø and ł aren't accented ones: they stay their own. */
 const readsAs = (name: string) =>
   [
     ...name
       .normalize("NFKD")
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}]|\p{Lm}/gu, ""),
+      .replace(/[^\p{L}\p{N}]|[\p{Lm}\ua78c\u{13441}\u{13442}]/gu, ""),
   ]
     .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
     .join("");
@@ -146,18 +160,58 @@ const readsAs = (name: string) =>
  * and for a deleted account. */
 const PLACEHOLDER = /^(unnamed|unknown|removed)/;
 
-/** Refuses a name that would pass its owner off as someone else. Records show
- * names as they are now, so a taken name would change who seems to have done
- * past work too. Deactivated accounts count: they are still in those records. */
+/** Words that mean nobody, such as those screens show when there is no name to
+ * show, "Admin", and the roles, which a resource's list of people shows as
+ * "Owners". */
+const STAND_INS = new Set(
+  [
+    "Admin",
+    "Imported",
+    "No crew",
+    "No one",
+    "No supervisor",
+    "Nobody",
+    "None",
+    "Not set",
+    "Someone",
+    "Someone else",
+    "Unassigned",
+    NO_ROLE_LABEL,
+    ...Object.values(ROLE_LABELS).flatMap((label) => [label, `${label}s`]),
+  ].map(readsAs),
+);
+
+/** Suffixes with no name before them. In a list, they read as part of the name
+ * before them. */
+const ONLY_SUFFIX = /^\P{L}*(?:(?:jr|sr|iii?|iv)(?:\P{L}+|$))+$/iu;
+
+/** All that your own name may hold: a letter, and only plain and accented Latin
+ * letters, digits, spaces, dots, apostrophes and hyphens. The letters are
+ * listed, because \p{Script=Latin} has rare ones that draw like another letter
+ * or a mark. */
+const OWN_NAME =
+  /^(?=.*\p{L})[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u0137\u0139-\u017f\u01a0\u01a1\u01af\u01b0\u01cd-\u01dc\u01e6-\u01ed\u01f8-\u021b\u1e00-\u1e99\u1e9e\u1ea0-\u1ef90-9 .'\u2018\u2019-]+$/u;
+
+/** Refuses a name that would pass its owner off as someone else, as nobody or
+ * as two people. Records show names as they are now, so a taken name would
+ * change who seems to have done past work too. Deactivated accounts count:
+ * they are still in those records. */
 async function requireOwnName(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
   name: string,
 ) {
+  if (!OWN_NAME.test(name)) {
+    throw new ConvexError(
+      "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.",
+    );
+  }
   const wanted = readsAs(name);
   const users = await ctx.db.query("adminUsers").collect();
   if (
     PLACEHOLDER.test(wanted) ||
+    STAND_INS.has(wanted) ||
+    ONLY_SUFFIX.test(name) ||
     users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
   ) {
     throw new ConvexError(
@@ -566,10 +620,13 @@ export const updateMyProfile = mutation({
     const actor = await requireSession(ctx, args.token);
     const { user } = actor;
     // Both are checked before either is saved, the name first. The stored name
-    // always passes, because older ones may fail today's rule.
+    // always passes, because older ones may fail today's rule. The space around
+    // it doesn't count, because a page may send it back trimmed.
     const name = await checkBox("name", async () => {
-      if (args.name === undefined || args.name === user.name) return user.name;
-      const typed = requireName(args.name, "Enter your name.");
+      if (args.name === undefined || args.name.trim() === user.name?.trim()) {
+        return user.name;
+      }
+      const typed = tidyName(args.name, "Enter your name.");
       if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
       return typed;
     });

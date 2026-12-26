@@ -76,7 +76,8 @@ export async function saveConsent(
  * object. */
 const BLANK = /[\u{1D159}\u{13441}\u{13442}\u{16FE4}\uFFFC]/u;
 
-/** Refuses a name nobody could read back, and changes nothing in it. */
+/** Refuses a name nobody could read back, or one over `MAX_NAME` characters, and
+ * changes nothing in it. */
 export function requireTypedName(typed: string): void {
   const tooLong = `Keep the name to ${MAX_NAME} characters or fewer.`;
   // Before normalizing, which takes seconds on a very long run of accents. At
