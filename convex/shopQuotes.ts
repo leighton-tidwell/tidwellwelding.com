@@ -1,6 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, type QueryCtx, query } from "./_generated/server";
 import { formatMoney } from "./invoiceMath";
 import { type Access, requireAccess } from "./lib/access";
 import {
@@ -44,6 +43,7 @@ import {
   TAKES_NO_REASON,
 } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
+import { mutation, type QueryCtx, query } from "./lib/server";
 import { auditSentChange, insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 import { readProposalDefaults } from "./settings";

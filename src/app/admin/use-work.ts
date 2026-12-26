@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText } from "./failure-text";
+import { signOutWaits, trackSave } from "./unsaved-changes";
 
 /**
  * Runs what a button does, one at a time, and holds its failure for the screen
@@ -20,11 +21,20 @@ export function useWork() {
   const run = useCallback(
     async (work: () => Promise<unknown>, fallback: string, name = "") => {
       if (running.current) return false;
+      // Not from a click, as the question covers the page: a form can send
+      // itself once a picked file has been read.
+      if (signOutWaits()) {
+        setError(fallback);
+        return false;
+      }
       running.current = true;
       setDoing(name);
       setError("");
       try {
-        await work();
+        // Also what comes after a form's save, such as making an invoice of it.
+        await trackSave(async () => {
+          await work();
+        });
         return true;
       } catch (err) {
         setError(failureText(err, fallback));

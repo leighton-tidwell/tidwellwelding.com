@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { sha256Hex } from "./auth";
+import { recheckPassword, sha256Hex } from "./auth";
+import { ARGS_REFUSED } from "./lib/server";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
 import { person, setup } from "./testing.setup";
 
@@ -78,9 +79,10 @@ test("the right password adds one row, with no secret in it, and changes nothing
   expect(await confirm()).toEqual({ ok: true });
   expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   // Nor is a wrong password logged or audited, also with no tries left.
-  for (const answer of [incorrect, incorrect, incorrect, tooMany]) {
-    expect(await confirm(WRONG)).toEqual(answer);
+  for (let i = 0; i < 5; i++) {
+    expect(await confirm(WRONG)).toEqual(incorrect);
   }
+  expect(await confirm(WRONG)).toEqual(tooMany);
   expect(await audit()).toEqual(before);
   for (const log of logs) expect(log).not.toHaveBeenCalled();
 });
@@ -145,7 +147,8 @@ async function useUpSignIn({ login }: Start, left = 9) {
   expect((await login()).error).toMatch("Too many sign-in attempts.");
 }
 
-/** Holds that exactly 5 tries are left: the right password is refused after. */
+/** Holds that exactly 5 wrong tries are left: the right password is refused
+ * after. */
 async function useUpAll5({ confirm }: Start, from?: string) {
   for (let i = 0; i < 5; i++) {
     expect(await confirm(WRONG, from)).toEqual(incorrect);
@@ -153,19 +156,41 @@ async function useUpAll5({ confirm }: Start, from?: string) {
   expect(await confirm(PASSWORD, from)).toEqual(tooMany);
 }
 
+const right = (times: number) => Array<string>(times).fill(PASSWORD);
+const wrong = (times: number) => Array<string>(times).fill(WRONG);
+
+/** Gives the passwords one after another, and holds that each is compared. */
+async function answered({ confirm }: Start, tries: string[], from?: string) {
+  for (const password of tries) {
+    const answer = password === PASSWORD ? { ok: true } : incorrect;
+    expect(await confirm(password, from)).toEqual(answer);
+  }
+}
+
+/** Holds that a right and a wrong password are refused, neither compared. */
+async function refused({ confirm }: Start, from?: string) {
+  const hashing = vi.spyOn(crypto.subtle, "deriveBits");
+  const before = hashing.mock.calls.length;
+  expect(await confirm(PASSWORD, from)).toEqual(tooMany);
+  expect(await confirm(WRONG, from)).toEqual(tooMany);
+  expect(hashing).toHaveBeenCalledTimes(before);
+}
+
+/** Holds that nothing was counted yet: 20 checks are left, 5 of them wrong. */
+async function useUpBoth(s: Start, from?: string) {
+  await answered(s, [...right(15), ...wrong(5)], from);
+  await refused(s, from);
+}
+
 test("using up sign-in's tries doesn't stop a signed-in person, or cost them one", async () => {
   const s = await start();
   await useUpSignIn(s);
-  expect(await s.confirm()).toEqual({ ok: true });
-  for (let i = 0; i < 4; i++) {
-    expect(await s.confirm(WRONG)).toEqual(incorrect);
-  }
-  expect(await s.confirm()).toEqual(tooMany);
+  await useUpBoth(s);
 });
 
 test("tries here cost none at sign-in, also when refused", async () => {
   const s = await start();
-  await useUpAll5(s);
+  await useUpBoth(s);
   await useUpSignIn(s);
 });
 
@@ -186,21 +211,104 @@ test("5 tries for a person, in all their sessions and whatever their email", asy
 test("a right password counts, and clears neither count", async () => {
   const s = await start();
   for (let i = 0; i < 8; i++) await s.login(WRONG);
-  for (const password of [WRONG, WRONG, PASSWORD, WRONG, PASSWORD]) {
-    const right = password === PASSWORD;
-    expect(await s.confirm(password)).toEqual(right ? { ok: true } : incorrect);
-  }
+  await answered(s, [WRONG, WRONG, PASSWORD, WRONG, PASSWORD]);
+  // Neither right one took a wrong try, or gave one back.
+  await answered(s, wrong(2));
   expect(await s.confirm()).toEqual(tooMany);
   await useUpSignIn(s, 1);
 });
 
-test("of 30 tries at once, 5 get as far as the password", async () => {
-  const { confirm } = await start();
+test.each([
+  ["3 right, then 5 wrong", [...right(3), ...wrong(5)]],
+  ["4 wrong, 1 right, 1 wrong", [...wrong(4), PASSWORD, WRONG]],
+  ["20 right", right(20)],
+])("%s: all compared, and then none", async (_, tries) => {
+  const s = await start();
   const hashing = vi.spyOn(crypto.subtle, "deriveBits");
-  const all = await Promise.all(Array.from({ length: 30 }, () => confirm()));
-  expect(all.filter(({ ok }) => ok)).toHaveLength(5);
-  expect(all.filter(({ error }) => error === tooMany.error)).toHaveLength(25);
-  expect(hashing).toHaveBeenCalledTimes(5);
+  await answered(s, tries);
+  expect(hashing).toHaveBeenCalledTimes(tries.length);
+  await refused(s);
+  // Only a right password leaves a row.
+  const rights = tries.filter((password) => password === PASSWORD);
+  expect(await s.checks()).toHaveLength(rights.length);
+});
+
+/** Sends them all at once. Gives how many got each answer, and how many
+ * passwords were compared. */
+async function atOnce({ confirm }: Start, tries: string[], from?: string) {
+  const hashing = vi.spyOn(crypto.subtle, "deriveBits");
+  const before = hashing.mock.calls.length;
+  const all = await Promise.all(
+    tries.map((password) => confirm(password, from)),
+  );
+  const got = (error?: string) => all.filter((a) => a.error === error).length;
+  return {
+    ok: got(),
+    incorrect: got(incorrect.error),
+    tooMany: got(tooMany.error),
+    compared: hashing.mock.calls.length - before,
+  };
+}
+
+test("of 30 tries at once, 5 wrong ones or 20 right ones are compared", async () => {
+  const s = await start();
+  const other = await person(s.t, "hr");
+  expect(await atOnce(s, wrong(30))).toEqual({
+    ok: 0,
+    incorrect: 5,
+    tooMany: 25,
+    compared: 5,
+  });
+  expect(await atOnce(s, right(30), other.token)).toEqual({
+    ok: 20,
+    incorrect: 0,
+    tooMany: 10,
+    compared: 20,
+  });
+});
+
+test("one wrong try left: right and wrong ones at once get one wrong answer", async () => {
+  const s = await start();
+  await answered(s, wrong(4));
+  const mixed = Array.from({ length: 10 }, () => [PASSWORD, WRONG]).flat();
+  const got = await atOnce(s, mixed);
+  expect(got.incorrect).toBe(1);
+  expect(got.ok).toBeGreaterThan(0);
+  expect(got.compared).toBe(got.ok + 1);
+  await refused(s);
+});
+
+test.each([
+  ["right", [PASSWORD, WRONG]],
+  ["wrong", [WRONG, PASSWORD]],
+])(
+  "one check left, %s one first: only one of 20 at once is compared",
+  async (_, pair) => {
+    const s = await start();
+    await answered(s, right(19));
+    const mixed = Array.from({ length: 10 }, () => pair).flat();
+    const got = await atOnce(s, mixed);
+    expect(got.ok + got.incorrect).toBe(1);
+    expect(got).toMatchObject({ tooMany: 19, compared: 1 });
+    await refused(s);
+  },
+);
+
+test.each([
+  ["5 wrong", [...right(3), ...wrong(5)]],
+  ["20 in all", right(20)],
+])("%s: for a person, not for a session or an email", async (_, tries) => {
+  const s = await start();
+  const { t, id, token, login } = s;
+  const other = await person(t, "hr");
+  const { token: second = "" } = await login();
+  for (const [i, password] of tries.entries()) {
+    await answered(s, [password], i % 2 ? token : second);
+  }
+  const { token: third = "" } = await login();
+  await t.run((ctx) => ctx.db.patch(id, { email: "renamed@example.com" }));
+  for (const from of [token, second, third]) await refused(s, from);
+  await useUpBoth(s, other.token);
 });
 
 test("it opens again after 15 minutes, and saves up no tries", async () => {
@@ -216,13 +324,96 @@ test("it opens again after 15 minutes, and saves up no tries", async () => {
   await useUpAll5(s);
 });
 
+test("each limit opens when its own window ends, and a refusal uses up nothing", async () => {
+  const s = await start();
+  const first = Date.now();
+  const at = (minutes: number, ms = 0) =>
+    vi.setSystemTime(first + minutes * MINUTE + ms);
+  // The window for all checks starts now, the one for wrong ones in 5 minutes.
+  await answered(s, right(1));
+  at(5);
+  await answered(s, wrong(5));
+  at(15);
+  for (let i = 0; i < 25; i++) await refused(s);
+  at(20, -1);
+  await refused(s);
+  at(20);
+  await answered(s, right(20));
+  await refused(s);
+  at(30, -1);
+  await refused(s);
+  at(30);
+  await answered(s, wrong(5));
+  await refused(s);
+  // Many windows later, most of them unused.
+  at(200);
+  await useUpBoth(s);
+});
+
+type Step = [minute: number, tries: string[]];
+test.each<{ full: string; steps: Step[]; opens: number }>([
+  {
+    full: "5",
+    steps: [
+      [0, right(3)],
+      [5, wrong(5)],
+    ],
+    opens: 20,
+  },
+  {
+    full: "20",
+    steps: [
+      [0, right(1)],
+      [5, right(19)],
+    ],
+    opens: 15,
+  },
+  {
+    full: "20, and the 5 for longer",
+    steps: [
+      [0, right(15)],
+      [5, wrong(5)],
+    ],
+    opens: 20,
+  },
+  {
+    full: "5, and the 20 for longer",
+    steps: [
+      [0, right(1)],
+      [5, wrong(1)],
+      [16, [...right(16), ...wrong(4)]],
+    ],
+    opens: 30,
+  },
+])(
+  "at the limit of $full: it says when to try again",
+  async ({ steps, opens }) => {
+    const s = await start();
+    const first = Date.now();
+    for (const [minute, tries] of steps) {
+      vi.setSystemTime(first + minute * MINUTE);
+      await answered(s, tries);
+    }
+    const again = await s.t.run(async (ctx) => {
+      const user = await ctx.db.get(s.id);
+      return user && (await recheckPassword(ctx, user, PASSWORD));
+    });
+    const retryAt = first + opens * MINUTE;
+    expect(again).toEqual({ result: "limited", retryAt });
+    vi.setSystemTime(retryAt - 1);
+    await refused(s);
+    vi.setSystemTime(retryAt);
+    await answered(s, right(1));
+  },
+);
+
 test("a person, email or session sent by the browser is refused", async () => {
   const { t, id, token, session, checks } = await start();
   const extras = { email: EMAIL, userId: id, sessionId: session._id };
   for (const [name, value] of Object.entries(extras)) {
     const args = { token, password: PASSWORD, [name]: value };
     const sent = t.mutation(api.signing.confirmPassword, args);
-    await expect(sent, name).rejects.toThrow(`Unexpected field \`${name}\``);
+    await expect(sent, name).rejects.toThrow(ARGS_REFUSED);
   }
   expect(await checks()).toEqual([]);
 });
@@ -241,6 +432,8 @@ test.each<[string, (s: Start) => unknown]>([
   ],
 ])("%s: refused, and nothing is saved or counted", async (_, before) => {
   const s = await start();
+  const user = await s.t.run((ctx) => ctx.db.get(s.id));
+  if (!user) throw new Error("no account");
   await before(s);
   for (const password of [PASSWORD, WRONG]) {
     await expect(s.confirm(password)).rejects.toThrow("Not signed in.");
@@ -249,12 +442,12 @@ test.each<[string, (s: Start) => unknown]>([
   // Let back in, they have all their tries.
   const tokenHash = await sha256Hex("back in");
   await s.t.run(async (ctx) => {
-    await ctx.db.patch(s.id, { status: "active" });
+    await ctx.db.replace(s.id, user);
     const [createdAt, expiresAt] = [Date.now(), Date.now() + MINUTE];
     const row = { tokenHash, userId: s.id, createdAt, expiresAt };
     await ctx.db.insert("adminSessions", row);
   });
-  await useUpAll5(s, "back in");
+  await useUpBoth(s, "back in");
 });
 
 test("no code changes or removes a check", () => {
@@ -265,7 +458,8 @@ test("no code changes or removes a check", () => {
   const naming = Object.keys(sources).filter((file) =>
     sources[file]?.includes("signChecks"),
   );
-  // lib/signing.test.ts holds that lib/signing.ts only adds consent wording.
+  // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
+  // signatures.
   const allowed = ["./lib/signing.ts", "./schema.ts", "./signing.ts"];
   expect(naming.sort()).toEqual(allowed);
   expect(sources["./signing.ts"]).not.toMatch(/\b(patch|replace|delete)\b/);

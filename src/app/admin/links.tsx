@@ -45,6 +45,7 @@ export type View =
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
+  | { name: "profile" }
   | { name: "tasks" }
   | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
@@ -52,8 +53,9 @@ export type View =
   | { name: "editResource"; id: Id<"resources"> };
 
 /** Which nav section a screen belongs to, so detail screens keep their
- * section lit. Null: none, and open to everybody signed in. */
-export const SECTION_OF: Record<View["name"], SectionId | null> = {
+ * section lit. The profile is in none of them. Null: none, and open to
+ * everybody signed in. */
+export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   overview: "overview",
   jobs: "jobs",
   job: "jobs",
@@ -74,6 +76,7 @@ export const SECTION_OF: Record<View["name"], SectionId | null> = {
   people: "people",
   time: "time",
   settings: "settings",
+  profile: "profile",
   tasks: null,
   resources: "resources",
   resource: "resources",

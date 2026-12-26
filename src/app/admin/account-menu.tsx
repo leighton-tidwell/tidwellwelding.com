@@ -16,13 +16,13 @@ type Card = {
   /** Where Settings opens; left out for an account that can't open them. */
   settings: View | undefined;
   /** Which of its pages is on screen. */
-  current: "settings" | undefined;
+  current: "profile" | "settings" | undefined;
   onOpen: (to: View) => void;
   onSignOut: () => void;
 };
 
-/** The signed-in person's button, and the menu it opens: who this is, the
- * settings and the way out. On a computer it is at the foot of the sidebar with
+/** The signed-in person's button, and the menu it opens: who this is, their
+ * profile, the settings and the way out. On a computer it is at the foot of the sidebar with
  * their name, role and a gear; on a phone only the initials show, at the end of
  * the top bar. The shell says whether it is open, because its drawer and this
  * menu close each other. */
@@ -68,10 +68,17 @@ export function AccountMenu({
   );
 }
 
+const PROFILE: View = { name: "profile" };
+
 function AccountCard({ person, settings, current, onOpen, onSignOut }: Card) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    card.current?.querySelector<HTMLElement>(".adm-nav__item")?.focus();
+    const rows = card.current;
+    // The page they are on, or else the first row.
+    (
+      rows?.querySelector<HTMLElement>('[aria-current="page"]') ??
+      rows?.querySelector<HTMLElement>(".adm-nav__item")
+    )?.focus();
     // It can also go because the page changed under it, taking the focus along.
     return () => {
       if (document.activeElement === document.body) focusScreenHeading();
@@ -91,8 +98,19 @@ function AccountCard({ person, settings, current, onOpen, onSignOut }: Card) {
         <span className="adm-menu__name">{person.name ?? "No name yet"}</span>{" "}
         <span className="adm-menu__role">{person.role}</span>
       </p>
-      {settings ? (
-        <ul className="adm-menu__list">
+      <ul className="adm-menu__list">
+        <li>
+          <ScreenLink
+            to={PROFILE}
+            className="adm-nav__item"
+            aria-current={current === "profile" ? "page" : undefined}
+            onOpen={() => onOpen(PROFILE)}
+          >
+            <Icon name="user" size={20} strokeWidth={1.75} />
+            <span className="adm-nav__label">Profile</span>
+          </ScreenLink>
+        </li>
+        {settings ? (
           <li>
             <ScreenLink
               to={settings}
@@ -104,8 +122,8 @@ function AccountCard({ person, settings, current, onOpen, onSignOut }: Card) {
               <span className="adm-nav__label">Settings</span>
             </ScreenLink>
           </li>
-        </ul>
-      ) : null}
+        ) : null}
+      </ul>
       <div className="adm-menu__out">
         <button type="button" className="adm-nav__item" onClick={onSignOut}>
           <Icon name="log-out" size={20} strokeWidth={1.75} />

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
-import { mutation } from "./_generated/server";
-import { countPasswordRecheck, findSession, isCurrentPassword } from "./auth";
+import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
+import { mutation } from "./lib/server";
 
 /**
  * The caller gives their own password again, which signing will ask for. It is
@@ -19,11 +19,11 @@ export const confirmPassword = mutation({
     const session = await findSession(ctx, token);
     if (!session) throw new Error("The session was there a moment ago");
 
-    const limit = await countPasswordRecheck(ctx, user._id);
-    if (!limit.ok) {
+    const { result } = await recheckPassword(ctx, user, password);
+    if (result === "limited") {
       return { ok: false, error: "Too many password tries. Try again later." };
     }
-    if (!(await isCurrentPassword(user, password))) {
+    if (result === "wrong") {
       return { ok: false, error: "That password is incorrect." };
     }
     await ctx.db.insert("signChecks", {
