@@ -316,7 +316,7 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen uses these yet. Tasks and versions are made in
+  // One screen uses these: a person's own list. Tasks and versions are made in
   // lib/onboardingCatalog.ts, which no public function does yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is

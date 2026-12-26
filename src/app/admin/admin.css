@@ -3102,9 +3102,64 @@
   }
 
   .admin-list--overrides .admin-row:hover,
-  .admin-list--contacts .admin-row:hover {
+  .admin-list--contacts .admin-row:hover,
+  .ob-row.admin-row:hover {
     background: none;
   }
+}
+
+/* ================================================ required tasks ======= */
+
+.ob-progress {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+/* One block for each task. The words over it say the same. */
+.ob-steps {
+  display: flex;
+  gap: 4px;
+}
+
+.ob-steps > * {
+  flex: 1;
+  height: 8px;
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+  border-radius: 2px;
+}
+
+.ob-steps > .ob-steps__done {
+  background: var(--adm-ink);
+  border-color: var(--adm-ink);
+}
+
+/* The state's own icon stands in a circle on the left. Its words go under the
+ * title when there is no room for them on the right. */
+.ob-row {
+  position: relative;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-right: var(--adm-space-4);
+  padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
+  cursor: default;
+}
+
+.ob-row > .admin-row__main {
+  flex: 1 1 12rem;
+}
+
+.ob-row > .admin-row__main:last-child {
+  flex: 0 1 auto;
+}
+
+.ob-row .tsws-icon {
+  position: absolute;
+  top: 18px;
+  left: var(--adm-space-4);
+  box-sizing: content-box;
+  padding: 7px;
+  border: 1px solid;
+  border-radius: 50%;
 }
 
 /* ================================================== line items ========= */
