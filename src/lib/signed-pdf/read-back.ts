@@ -48,7 +48,8 @@ export function drawnText(page: PDFPage) {
 }
 
 /** The signature pages as rows: a label, then each line of its text. Without
- * the title and the small type under it. */
+ * the title and the small type under it. A row that runs on to the next page has
+ * its label there again, "(continued)", and is one row here. */
 export async function readRows(bytes: Uint8Array, originalPages = 0) {
   const rows: string[][] = [];
   for (const page of (await readPdf(bytes)).getPages().slice(originalPages)) {
@@ -62,5 +63,10 @@ export async function readRows(bytes: Uint8Array, originalPages = 0) {
       last = y;
     }
   }
-  return rows;
+  return rows.reduce<string[][]>((whole, [label = "", ...text]) => {
+    const above = whole.at(-1);
+    if (above && label === `${above[0]} (continued)`) above.push(...text);
+    else whole.push([label, ...text]);
+    return whole;
+  }, []);
 }
