@@ -86,6 +86,7 @@ describe("addSignaturePages", () => {
       // Typed text at the top with no label could pass for the page's own.
       expect(lines[0]?.x).toBe(50);
       for (const { x, y, text } of lines) {
+        expect([50, 185]).toContain(x); // The two columns.
         expect(y).toBeGreaterThanOrEqual(50);
         const end = x + ruler.widthOfTextAtSize(text, 9.5);
         expect(end).toBeLessThan(x === 50 ? 185 : 580);
