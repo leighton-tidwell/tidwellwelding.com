@@ -50,7 +50,7 @@ import { hasResources } from "./resources";
  * this file applies them to rows.
  */
 
-const MAX_NAME = 100;
+export const MAX_NAME = 100;
 
 /** Control and invisible characters, and those that only look like a space. */
 const HIDDEN =

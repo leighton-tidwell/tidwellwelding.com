@@ -469,6 +469,38 @@ export default defineSchema({
     checkedAt: v.number(),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
+  // What signing one version of a document means, at most one row for each. Rows
+  // are only ever added, and nothing adds one yet. The file is pinned on the
+  // onboardingVersions row only.
+  signVersions: defineTable({
+    versionId: v.id("onboardingVersions"),
+    /** Whether the signer says they received it, or that they agree to it. */
+    act: v.union(v.literal("received"), v.literal("agreed")),
+    /** The exact words they sign under. */
+    statement: v.string(),
+    /** As printed on the document, such as "1.0". Not our version number. */
+    editionLabel: v.string(),
+    editionDate: v.number(),
+    pages: v.number(),
+  }).index("by_version", ["versionId"]),
+
+  // The server released a document's file to one session. Rows are only ever
+  // added, and nothing adds one yet. It doesn't say that anybody read it.
+  signOpens: defineTable({
+    userId: v.id("adminUsers"),
+    assignmentId: v.id("onboardingAssignments"),
+    versionId: v.id("onboardingVersions"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    releasedAt: v.number(),
+  }).index("by_release", [
+    "sessionId",
+    "userId",
+    "assignmentId",
+    "versionId",
+    "releasedAt",
+  ]),
+
   // A resource's video being copied for a version. Only
   // convex/onboardingCopies.ts reads or writes it, and only whoever started the
   // copy is told the keys.
