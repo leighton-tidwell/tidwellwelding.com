@@ -330,7 +330,7 @@ export default defineSchema({
      * brought back. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
-     * for the wrong people. Set once, never changed or cleared. */
+     * with the wrong mark. Set once, never changed or cleared. */
     replacedBy: v.optional(v.id("onboardingTasks")),
     /** Set in the same mutation that makes the task. */
     currentVersion: v.optional(v.id("onboardingVersions")),

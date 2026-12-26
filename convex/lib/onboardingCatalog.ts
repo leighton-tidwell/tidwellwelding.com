@@ -232,13 +232,14 @@ export async function addVersion(
 
 /**
  * Links a retired document to the new one that took its place, for a document
- * published for the wrong people. Set once: nothing changes or clears it, and
+ * published with the wrong mark. Set once: nothing changes or clears it, and
  * the old one can't be brought back. Its versions and assignments stay as they
  * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
  *
  * Only for the mutation that publishes the new document, which checks the rest:
- * that an owner does it, that the two are for different people or of another
- * kind, and that nobody has the old one open or ever refused it.
+ * that an owner does it, that the two really differ (who it is for, the kind or
+ * the notice mark), that there is a reason, and that nobody has the old one open
+ * or ever refused it.
  */
 export async function markReplaced(
   ctx: MutationCtx,

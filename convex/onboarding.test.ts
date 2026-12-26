@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
+import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -111,6 +112,38 @@ const deny = (permission: Permission) =>
       createdAt: 1,
     }),
   );
+
+/** The backend's own code, by file. */
+const sources = import.meta.glob<string>(
+  ["./**/*.{ts,tsx}", "!./**/*.test.ts", "!./_generated/**"],
+  { query: "?raw", import: "default", eager: true },
+);
+
+/** Each place in the code that puts `audience` or `replacedBy` in an object, or
+ * sets it on one. */
+function written(source: string, lang: "ts" | "tsx" = "ts"): string[] {
+  type Node = Record<string, unknown> & { start: number; end: number };
+  const isEither = (key: unknown) => {
+    const { name, value } = key as Node;
+    return ["audience", "replacedBy"].includes(String(name ?? value));
+  };
+  const found: Node[] = [];
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    const node = value as Node;
+    if (node.type === "ObjectExpression") {
+      const properties = node.properties as Node[];
+      found.push(...properties.filter((p) => p.key && isEither(p.key)));
+    }
+    if (node.type === "AssignmentExpression") {
+      const { property } = node.left as Node;
+      if (property && isEither(property)) found.push(node);
+    }
+    Object.values(node).forEach(walk);
+  };
+  walk(parseAst(source, { lang }));
+  return found.map(({ start, end }) => source.slice(start, end));
+}
 
 /** Everything the list of tasks is made of. */
 const stored = () =>
@@ -251,27 +284,28 @@ describe("who a document is for", () => {
     ["nobody said", notMarked, notMarked, notMarked],
     ["a video", yes, yes, yes],
   ])("who it fits: %s", async (who, employee, contractor, unknown) => {
-    // One of the other sort, so that the check has to find the right task.
-    await makeFor(who === "employee" ? "contractor" : "employee", "sign");
-    const taskId =
-      who === "a video"
-        ? await make("video")
-        : await makeFor(who === "nobody said" ? "both" : who, "sign");
-    if (who === "nobody said") {
-      await t.run((ctx) => ctx.db.patch(taskId, { audience: undefined }));
-    }
-    const first = (await stored()).versions[1]?._id as Id<"onboardingVersions">;
-    const second = await publish(
-      taskId,
-      "Second",
-      filesFor(who === "a video" ? "video" : "sign", "two"),
-    );
     const fits = (versionId: Id<"onboardingVersions">, workType?: WorkType) =>
       t.run((ctx) => documentFits(ctx, versionId, workType));
-    for (const versionId of [first, second]) {
-      expect(await fits(versionId, "employee")).toEqual(employee);
-      expect(await fits(versionId, "contractor")).toEqual(contractor);
-      expect(await fits(versionId)).toEqual(unknown);
+    const isVideo = who === "a video";
+    for (const kind of isVideo ? (["video"] as const) : DOCUMENTS) {
+      // One of the other sort, so that the check has to find the right task.
+      await makeFor(who === "employee" ? "contractor" : "employee", "sign");
+      const taskId = isVideo
+        ? await make(kind)
+        : await makeFor(who === "nobody said" ? "both" : who, kind);
+      if (who === "nobody said") {
+        await t.run((ctx) => ctx.db.patch(taskId, { audience: undefined }));
+      }
+      await publish(taskId, "Second", filesFor(kind, "two"));
+      const versions = (await stored()).versions.filter(
+        (version) => version.taskId === taskId,
+      );
+      expect(versions).toHaveLength(2);
+      for (const { _id } of versions) {
+        expect(await fits(_id, "employee"), kind).toEqual(employee);
+        expect(await fits(_id, "contractor"), kind).toEqual(contractor);
+        expect(await fits(_id), kind).toEqual(unknown);
+      }
     }
   });
 });
@@ -284,7 +318,8 @@ describe("a document that took another's place", () => {
       await assignTwice(oldId);
       await retire(oldId);
       // "Received" or "agreed" can be the mistake too, so the kinds may differ.
-      const newId = await makeFor("employee", "sign", "New");
+      const other = kind === "sign" ? "acknowledge" : "sign";
+      const newId = await makeFor("employee", other, "New");
       await t.run((ctx) => ctx.db.patch(oldId, { updatedAt: 1 }));
       const before = await stored();
 
@@ -410,16 +445,41 @@ describe("a document that took another's place", () => {
 
   // The slice that publishes documents adds its mutation here, and no other.
   test("no other code links two documents or makes a task yet", () => {
-    const sources = import.meta.glob<string>(
-      ["./**/*.ts", "!./**/*.test.ts", "!./_generated/**"],
-      { query: "?raw", import: "default", eager: true },
-    );
     for (const name of [/\bmarkReplaced\b/g, /\bmakeTask\(/g]) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
       // Once: where it is made.
       expect(found, String(name)).toEqual(["./lib/onboardingCatalog.ts"]);
+    }
+
+    // Nor does any write who a document is for or what took its place without
+    // them. An answer that shows one of the two looks the same as a row being
+    // written, so it is listed here. Reading `task.audience` isn't.
+    const mayWrite = ["./lib/onboardingCatalog.ts", "./schema.ts"];
+    const writes = Object.entries(sources)
+      .filter(([file]) => !mayWrite.includes(file))
+      .flatMap(([file, source]) =>
+        written(source, file.endsWith(".tsx") ? "tsx" : "ts").map(
+          (code) => `${file} ${code}`,
+        ),
+      );
+    expect(writes).toEqual([]);
+
+    // The search itself: it finds every way to write one, and no reading.
+    for (const [code, found] of [
+      ["db.patch(id, { replacedBy: other })", "replacedBy: other"],
+      ["db.patch(id, { at: now(), replacedBy })", "replacedBy"],
+      ['db.patch(id, { "audience": who })', '"audience": who'],
+      ['db.patch(id, { ["audience"]: who })', '["audience"]: who'],
+      ["const row = { x: { audience } }", "audience"],
+      ["row.replacedBy = other", "row.replacedBy = other"],
+      ['row["replacedBy"] = other', 'row["replacedBy"] = other'],
+      ["const { kind, audience } = task; fits(kind, audience)"],
+      ["if (task.audience === who) go(task.replacedBy)"],
+      ["type Task = { audience: string } // { audience: who }"],
+    ]) {
+      expect(written(code as string), code).toEqual(found ? [found] : []);
     }
   });
 });
