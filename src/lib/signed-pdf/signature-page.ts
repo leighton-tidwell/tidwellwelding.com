@@ -39,8 +39,9 @@ const compose = (text: string) =>
 /**
  * Why a signature page can't print this text, or undefined when it can. The
  * answer never holds the text. Ask before a signature is saved: one that can't
- * be printed could never get its PDF. Line breaks pass, so a field that has one
- * line must refuse them itself, and every field needs a limit on its length.
+ * be printed could never get its PDF. Line breaks and runs of spaces pass here:
+ * a field that has one line refuses both itself, and every field sets its own
+ * limit on its length first.
  */
 export function whyNotPrintable(text: string): string | undefined {
   if (!letters) {
@@ -50,7 +51,8 @@ export function whyNotPrintable(text: string): string | undefined {
     letters.delete(0xffff); // Ends the font's own list. It isn't a letter.
     letters.add(0x0a); // A line break.
   }
-  // No letter has four accents, and composing a long run of them takes minutes.
+  if (text.length > 100_000) return "too long";
+  // No letter has four accents.
   if (/\p{M}{4}/u.test(text)) return "has a character that can't be printed";
   const composed = compose(text);
   if (!composed.trim()) return "empty";
@@ -137,15 +139,22 @@ export async function addSignaturePages(
 
   const pages: { label?: string; text?: string; y: number }[][] = [[]];
   let y = firstLineY;
-  for (const { label, text } of lines) {
+  for (const line of lines) {
+    const [label, text] = [compose(line.label), compose(line.text)];
     let labels = wrap(label, font, LABEL_WIDTH);
-    const texts = wrap(compose(text), font, TEXT_WIDTH);
+    if (labels.length > 10) throw new SignedPdfError("A label is too long");
+    const texts = wrap(text, font, TEXT_WIDTH);
+    // A label stays whole, with its text beside it.
+    if (y - (labels.length - 1) * LEADING < MARGIN) {
+      pages.push([]);
+      y = firstLineY;
+    }
     for (let i = 0; labels.length > 0 || i < texts.length; i++) {
       if (y < MARGIN) {
         pages.push([]);
         y = firstLineY;
-        // Typed text at the top with no label could pass for the page's own.
-        if (i > 0) labels = wrap(`${label} (continued)`, font, LABEL_WIDTH);
+        // Every page starts with a label.
+        labels = wrap(`${label} (continued)`, font, LABEL_WIDTH);
       }
       pages.at(-1)?.push({ label: labels.shift(), text: texts[i], y });
       y -= LEADING;

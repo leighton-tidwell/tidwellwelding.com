@@ -17,7 +17,8 @@ const decode = (stream: unknown) => {
   return Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
 };
 
-/** Each drawn piece of text, its letters found as a PDF reader finds them. */
+/** Each drawn piece of text, its letters found as a PDF reader finds them. Only
+ * text in the page's two dark colors counts: white text is as good as missing. */
 export function drawnText(page: PDFPage) {
   const fonts = page.node.Resources()?.lookup(PDFName.of("Font"), PDFDict);
   const [, font] = fonts?.entries()[0] ?? [];
@@ -37,7 +38,9 @@ export function drawnText(page: PDFPage) {
   return Array.from(
     code
       .join("\n")
-      .matchAll(/ (\S+) Tf\s[^<]*?1 0 0 1 (\S+) (\S+) Tm\s+<(\w+)> Tj/g),
+      .matchAll(
+        /\n(?:0 0 0|0\.35 0\.35 0\.35) rg\n\S+ (\S+) Tf\s[^<]*?1 0 0 1 (\S+) (\S+) Tm\s+<(\w+)> Tj/g,
+      ),
     ([, size, x, y, hex = ""]) => ({
       size: Number(size),
       x: Number(x),

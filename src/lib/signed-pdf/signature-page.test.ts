@@ -37,38 +37,55 @@ describe("addSignaturePages", () => {
     }
   });
 
+  const NO_LETTER = "has a character that can't be printed";
   it.each([
-    ["a letter the font lacks", "Robin 漢"],
-    ["an accent the font has no letter for", "Robin q\u0301"],
-    ["an invisible character", "Robin\u202E"],
-    ["a code that is no character", "Robin\uFFFF"],
-    ["accents without end, at once", `a${"\u0301\u0316".repeat(100_000)}`],
-  ])("refuses %s, naming the field and not the text", async (_, text) => {
-    await expect(print({ label: "Name", text })).rejects.toThrow(
-      /^Name: has a character that can't be printed$/,
-    );
-    expect(whyNotPrintable(text)).toBe("has a character that can't be printed");
+    ["a letter the font lacks", "Robin 漢", NO_LETTER],
+    ["an accent the font has no letter for", "Robin q\u0301", NO_LETTER],
+    ["an invisible character", "Robin\u202E", NO_LETTER],
+    ["a code that is no character", "Robin\uFFFF", NO_LETTER],
+    // These two are long. The answer still comes at once.
+    ["a long run of accents", `a${"\u0301\u0316".repeat(49_999)}`, NO_LETTER],
+    ["text without end", "\u{16D67}".repeat(500_000), "too long"],
+    ["an empty field", " \n", "empty"],
+  ])("refuses %s, naming the field and not the text", async (_, text, why) => {
+    const start = performance.now();
+    expect(whyNotPrintable(text)).toBe(why);
+    expect(performance.now() - start).toBeLessThan(1000);
+    const error = await print({ label: "Name", text }).catch((e) => e);
+    expect(error.message).toBe(`Name: ${why}`);
   });
 
-  it("refuses an empty field", async () => {
-    await expect(print({ label: "Name", text: " \n" })).rejects.toThrow(
-      /^Name: empty$/,
+  it.each([
+    ["can't be printed", "Name 漢"],
+    ["is too long", "label words ".repeat(200)],
+  ])("refuses a label that %s", async (why, label) => {
+    await expect(print({ label, text: "Robin" })).rejects.toThrow(
+      `A label ${why}`,
     );
-    expect(whyNotPrintable(" \n")).toBe("empty");
   });
 
-  it("refuses a label it can't print", async () => {
-    await expect(print({ label: "Name 漢", text: "Robin" })).rejects.toThrow(
-      /^A label can't be printed$/,
-    );
+  it("never starts a page with a label that has no text beside it", async () => {
+    const label = "Prénom, a label for two lines".normalize("NFD");
+    for (let count = 42; count <= 50; count++) {
+      const bytes = await print(
+        { label: "Statement", text: Array(count).fill("line").join("\n") },
+        { label, text: "Robin" },
+      );
+      const rows = await readRows(bytes);
+      expect(rows[1]).toEqual([label.normalize("NFC"), "Robin"]);
+      for (const page of (await readPdf(bytes)).getPages()) {
+        const lines = drawnText(page).filter(({ size }) => size === 9.5);
+        expect(lines.slice(0, 2).map(({ x }) => x)).toEqual([50, 185]);
+      }
+    }
   });
 
   it("runs long text on to more pages without losing any", async () => {
     const words = Array.from({ length: 1500 }, (_, i) => `word${i}`).join(" ");
     const name = "Samplestonebridger".repeat(40);
-    const long = "A label too long for one line of its column";
+    const long = "Prénom, a label too long for one line of its column";
     const bytes = await print(
-      { label: long, text: `${words}\r\nend` },
+      { label: long.normalize("NFD"), text: `${words}\r\nend` },
       { label: "Name", text: name },
     );
 
@@ -83,8 +100,7 @@ describe("addSignaturePages", () => {
     const ruler = await pdf.embedFont(StandardFonts.Helvetica);
     for (const page of pdf.getPages()) {
       const lines = drawnText(page).filter(({ size }) => size === 9.5);
-      // Typed text at the top with no label could pass for the page's own.
-      expect(lines[0]?.x).toBe(50);
+      expect(lines[0]?.x).toBe(50); // Every page starts with a label.
       for (const { x, y, text } of lines) {
         expect([50, 185]).toContain(x); // The two columns.
         expect(y).toBeGreaterThanOrEqual(50);
@@ -141,7 +157,8 @@ describe("addSignaturePages", () => {
     const [row] = await readRows(
       await print(timeLine("Signed", Date.parse(instant))),
     );
-    expect(row?.[1]).toContain(`, 2026, ${utc} UTC`);
+    const day = Number(instant.slice(8, 10)); // Not always the shop's day.
+    expect(row?.[1]).toContain(` ${day}, 2026, ${utc} UTC`);
     expect(row?.[2]).toBe(`${central} (Central)`);
   });
 
