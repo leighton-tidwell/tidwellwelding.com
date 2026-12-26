@@ -246,6 +246,8 @@ describe("requireTypedName", () => {
     const names = ["Łukasz", "Nguyễn", "O’Neil", "Anne-Marie", " Wanda  E "];
     names.push("Nguyễn".normalize("NFD"), "e\u0301".repeat(100));
     names.push("α\u0313\u0300\u0345".repeat(100));
+    // A script without capitals.
+    names.push("王小明");
     for (const name of names) expect(refusal(name), name).toBeUndefined();
   });
 });

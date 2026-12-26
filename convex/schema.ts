@@ -470,7 +470,8 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
-  // are only ever added, and nothing adds one yet. The file is pinned on the
+  // are only ever added, and nothing adds one yet. The index doesn't stop a
+  // second row, so whoever adds one has to check. The file is pinned on the
   // onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
@@ -480,7 +481,9 @@ export default defineSchema({
     statement: v.string(),
     /** As printed on the document, such as "1.0". Not our version number. */
     editionLabel: v.string(),
+    /** The date printed on it, in milliseconds. Not when we added it. */
     editionDate: v.number(),
+    /** How many pages the file has. */
     pages: v.number(),
   }).index("by_version", ["versionId"]),
 
