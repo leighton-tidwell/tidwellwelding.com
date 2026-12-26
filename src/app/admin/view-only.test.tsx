@@ -190,6 +190,9 @@ describe.each([
 
     render(page(kind, { ...doc, canEdit: false }));
     expect(buttons()).toEqual(["Download PDF"]);
+    // Nothing was taken away, so neither the sentence nor its empty box.
+    expect(document.body).not.toHaveTextContent(/any more/);
+    expect(document.querySelector(".adm-archived")).toBeNull();
     for (const box of document.querySelectorAll("input, select, textarea")) {
       expect(box).toBeDisabled();
     }
@@ -296,6 +299,29 @@ describe.each(["quote", "invoice", "proposal"])(
       expect(hasUnsaved()).toBe(false);
       expect(h.sent).toEqual([]);
     });
+  },
+);
+
+test.each([
+  ["quote", "archived and restored", { archivedAt: DAY }],
+  ["proposal", "archived and restored", { archivedAt: DAY }],
+  ["invoice", "archived and restored", { archivedAt: DAY }],
+  ["invoice", "voided and set back", { status: "void", standing: "void" }],
+])(
+  "that an open %s can be changed now is old news once it is %s",
+  (kind, _, over) => {
+    const doc = kind === "proposal" ? PROPOSAL : DOC;
+    const { rerender } = render(page(kind, { ...doc, canEdit: false }));
+    const note = () => screen.queryByText(`You can change this ${kind} now.`);
+    expect(note()).toBeNull();
+    rerender(page(kind, doc));
+    expect(note()).toBeVisible();
+
+    rerender(page(kind, { ...doc, ...over }));
+    expect(note()).toBeNull();
+    rerender(page(kind, doc));
+    expect(note()).toBeNull();
+    expect(screen.getByLabelText("Status")).toBeEnabled();
   },
 );
 

@@ -129,11 +129,18 @@ describe("nothing can turn signing on", () => {
       .filter(([, source]) => source.includes("signSettings"))
       .map(([file]) => file);
     expect(naming.sort()).toEqual(["../schema.ts", "./signing.ts"]);
-    const write = /\bdb\s*\.(insert|patch|replace|delete)\(/;
+    // A replace with a pattern is one on text.
+    const write = /\.(insert|patch|delete)\(|\.replace\((?!\/)/;
     expect(sources["./signing.ts"]).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
+    // Only these two: one that gave out the switch's row would let other code
+    // write it.
+    expect(Object.keys(signing).sort()).toEqual([
+      "signerEvidence",
+      "signingIsOn",
+    ]);
     for (const [name, exported] of Object.entries(signing)) {
       expect(exported, name).not.toHaveProperty("isPublic");
     }
@@ -220,13 +227,25 @@ describe("signerEvidence: names", () => {
   );
 
   test("case and spacing don't make a name differ, letters do", async () => {
-    const { evidence } = await start();
+    const { t, id, evidence } = await start();
     const same = [NAME, " wANDA\u00a0  EXÁMPLE ", "WandaExámple"];
     // The accent as a character of its own.
     for (const typed of [...same, NAME.normalize("NFD")]) {
       expect((await evidence(typed)).nameDiffers, typed).toBe(false);
     }
-    for (const typed of ["Wanda Exámples", "Wanda", ""]) {
+    for (const typed of ["Wanda Exámples", "Wanda Example", "Wanda", ""]) {
+      expect((await evidence(typed)).nameDiffers, typed).toBe(true);
+    }
+    // Only ß is spelled out: a dotless ı, the single character ﬁ and a long ſ
+    // stay letters of their own.
+    const pairs = [
+      ["Wanda Ilgın", "Wanda Ilgin"],
+      ["Seraﬁna Example", "SERAFINA EXAMPLE"],
+      ["Roſa Example", "Rosa Example"],
+    ];
+    for (const [name, typed] of pairs) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      expect((await evidence(name)).nameDiffers, name).toBe(false);
       expect((await evidence(typed)).nameDiffers, typed).toBe(true);
     }
   });
@@ -249,6 +268,8 @@ describe("signerEvidence: names", () => {
     const pairs = [
       ["Ann-Lee Example", "Ann Lee Example"],
       ["Lee... Example", "Lee… Example"],
+      ["J. Example", "J Example"],
+      ['Lee "L" Example', "Lee “L” Example"],
     ];
     for (const [name, typed] of pairs) {
       await t.run((ctx) => ctx.db.patch(id, { name }));
@@ -265,6 +286,22 @@ describe("signerEvidence: names", () => {
     for (const typed of [capitals, capitals.replace(" ", "")]) {
       expect((await evidence(typed)).nameDiffers, typed).toBe(false);
     }
+  });
+
+  test("a German name in capitals is the same, ß or ss, and is kept as it is", async () => {
+    const { t, id, rename, evidence } = await start();
+    const spellings = ["Wanda Weiß", "WANDA WEISS", "WANDA WEIẞ"];
+    for (const name of spellings) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      for (const typed of spellings) {
+        const { nameDiffers } = await evidence(typed);
+        expect(nameDiffers, `${typed} for ${name}`).toBe(false);
+      }
+      expect((await evidence("Wanda Weis")).nameDiffers, name).toBe(true);
+    }
+    await t.run((ctx) => ctx.db.patch(id, { name: "Wanda Weiß" }));
+    await rename(NEW_NAME);
+    expect((await evidence()).earlierName).toBe("Wanda Weiß");
   });
 });
 
