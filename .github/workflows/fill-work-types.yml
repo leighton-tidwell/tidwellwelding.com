@@ -29,6 +29,8 @@ jobs:
     # Shares the production deploy's group, so it never runs during a deploy.
     # `queue: max` waits behind a deploy that is itself waiting; the default
     # would cancel that deploy and take its place.
+    # A newer deploy can still cancel this run while it waits. Nothing is
+    # written then: start it again.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
