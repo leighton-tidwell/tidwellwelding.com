@@ -244,6 +244,8 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       s.set(s.release, { versionId: s.otherVersion }),
     "released to someone else": (s) =>
       s.set(s.release, { userId: s.otherUser }),
+    "release dated later than now": (s) =>
+      s.set(s.release, { releasedAt: Date.now() + MINUTE }),
   },
   "Give your password again.": {
     "password never checked": (s) => s.drop(s.check),
@@ -300,6 +302,15 @@ test("a password check dated later than now doesn't hide a good one", async () =
   await s.add("signChecks", { userId, sessionId, checkedAt });
   await expect(s.ready()).resolves.toMatchObject({
     passwordCheckedAt: s.checkedAt,
+  });
+});
+
+test("a release dated later than now doesn't hide a good one", async () => {
+  const s = await start();
+  const releasedAt = Date.now() + MINUTE;
+  await s.add("signOpens", { ...s.opened, releasedAt });
+  await expect(s.ready()).resolves.toMatchObject({
+    release: { _id: s.release },
   });
 });
 

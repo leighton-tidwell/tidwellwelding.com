@@ -503,9 +503,10 @@ export default defineSchema({
     "releasedAt",
   ]),
 
-  // One signature, with copies of what it was made under, so that it says the same
-  // whatever happens to those rows. At most one for each assignment. Rows are only ever added, by
-  // `saveSignature` (convex/lib/signing.ts), and nothing calls that yet.
+  // One signature, with copies of what it was made under, so that it says the
+  // same whatever happens to those rows. At most one for each assignment. Rows
+  // are only ever added, by `saveSignature` (convex/lib/signing.ts), and nothing
+  // calls that yet.
   signRecords: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),

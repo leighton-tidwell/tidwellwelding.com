@@ -9,8 +9,8 @@ import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
 /**
  * Signing a document: the switch, the password check, the consent wording, what
  * must be true before a signature, the evidence of who signed, and saving it all.
- * The one public function that uses any of this is convex/signing.ts, and it only
- * saves a password check. Nothing can sign yet.
+ * No public function uses this yet. `confirmPassword` (convex/signing.ts) only
+ * saves the password check that `passwordCheckedAt` reads. Nothing can sign yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -126,7 +126,7 @@ export type ReadyToSign = {
   signVersion: Doc<"signVersions">;
   consent: Doc<"signConsents">;
   passwordCheckedAt: number;
-  /** The newest release of this file to this session. */
+  /** The newest release of this file to this session, none dated later than now. */
   release: Doc<"signOpens">;
   /** Exactly as typed. */
   typedName: string;
@@ -198,7 +198,8 @@ export async function requireReadyToSign(
         .eq("sessionId", session._id)
         .eq("userId", person._id)
         .eq("assignmentId", assignment._id)
-        .eq("versionId", version._id),
+        .eq("versionId", version._id)
+        .lte("releasedAt", Date.now()),
     )
     .order("desc")
     .first();
