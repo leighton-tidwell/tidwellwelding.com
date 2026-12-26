@@ -1091,7 +1091,11 @@ describe("your own profile", () => {
     [
       "marks or blanks only",
       "Type a name that people can read.",
-      ["\u02bc", "\u02bc \u02c8.", "\u{13441}", "\u{13442}\u02bc"],
+      [
+        ...["\u02bc", "\u02bc \u02c8.", "\u{13441}", "\u{13442}\u02bc"],
+        // Digits don't make up for it.
+        ...["\u{13441}123", "\u02bc123"],
+      ],
     ],
     [
       "what screens show for nobody, or a role",
@@ -1110,10 +1114,18 @@ describe("your own profile", () => {
         ...["Sam Doe, Pat Roe", "Sam Doe & Pat Roe", "Sam Doe/Pat Roe"],
         ...["Doe, Sam", "Sam Doe,", ", Jr", "Sam Doe, Jr, Pat Roe"],
         ...["Sam Doe, Jr Roe", "Sam Doe, Jr. & Pat Roe", "Sam Doe, Srinivas"],
-        // Full-width, and what draws like a comma.
+        // Full-width, and what draws like one of the three.
         ...["Sam Doe\uff0c Pat Roe", "Sam Doe \uff06 Pat", "Sam\uff0fPat"],
         ...["Sam Doe\u00b8 Pat Roe", "Sam Doe\u02cc Pat Roe"],
         ...["Sam Doe\u02cf Pat Roe", "Sam Doe\ua4f9 Pat Roe"],
+        ...["Sam Doe Jr\ua4fb Pat Roe", "Sam Doe\ua4fc Pat Roe"],
+        ...["Sam Doe\u{16f53} Pat Roe", "Sam Doe\u02ce Pat Roe"],
+        ...["Sam Doe \ua778 Pat Roe", "Sam Doe \u2cc7 Pat Roe"],
+        // A low accent on a space, a mark or a small apostrophe letter.
+        ...["Sam Doe \u0339 Pat Roe", "Sam Doe \u0321 Pat Roe"],
+        ...["Sam Doe \u0316 Pat Roe", "Sam Doe \u0323\u0326 Pat Roe"],
+        ...["Sam Doe.\u0326 Pat Roe", "Sam Doe'\u0326 Pat Roe"],
+        ...["Sam Doe\u02bc\u0326 Pat Roe", "Sam Doe \u0301\u0326 Pat Roe"],
       ],
     ],
   ])("your own name can't be %s", async (_, message, names) => {

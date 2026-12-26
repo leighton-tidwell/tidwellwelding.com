@@ -179,10 +179,15 @@ const STAND_INS = new Set(
 /** The one comma a person's name may have: "Sam Doe, Jr." */
 const SUFFIX = /(?!^), ?(jr|sr|ii|iii|iv)\.?(?= \(|$)/iu;
 
-/** What sets two names apart in a list, and what draws like a comma: three
- * letters, and a low accent after a space, which is how a typed cedilla is
- * stored. */
-const SEPARATOR = /[,&/\u02cc\u02cf\ua4f9]| [\u0317\u0326-\u0329]/u;
+/** What sets two names apart in a list, and what draws like one of those: some
+ * rare letters, and a low accent on anything but a letter or digit, which is
+ * how a typed cedilla is stored. Not every look-alike there is. */
+const SEPARATOR =
+  /[,&/\u02cc\u02ce\u02cf\u2cc6\u2cc7\ua4f9\ua4fb\ua4fc\ua778\u{16f53}]|(?:[^\p{L}\p{M}\p{N}]|\p{Lm})\p{M}*[\u0316-\u0333\u0339-\u033c]/u;
+
+/** A letter that draws as one: not a small mark such as an apostrophe letter,
+ * nor a hieroglyph that is a blank. */
+const READABLE = /(?![\p{Lm}\u{13441}\u{13442}])\p{L}/u;
 
 /** Refuses a name that would pass its owner off as someone else, as nobody or
  * as two people. Records show names as they are now, so a taken name would
@@ -193,11 +198,13 @@ async function requireOwnName(
   userId: Id<"adminUsers">,
   name: string,
 ) {
-  const wanted = readsAs(name);
-  if (!wanted) throw new ConvexError("Type a name that people can read.");
+  if (!READABLE.test(name)) {
+    throw new ConvexError("Type a name that people can read.");
+  }
   if (SEPARATOR.test(name.replace(SUFFIX, ""))) {
     throw new ConvexError("Type one person's name, without a comma, & or /.");
   }
+  const wanted = readsAs(name);
   const users = await ctx.db.query("adminUsers").collect();
   if (
     PLACEHOLDER.test(wanted) ||
