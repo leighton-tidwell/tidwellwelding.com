@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
-import { countPasswordTry, findSession, isCurrentPassword } from "./auth";
+import { countPasswordRecheck, findSession, isCurrentPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
 
 /**
@@ -19,7 +19,7 @@ export const confirmPassword = mutation({
     const session = await findSession(ctx, token);
     if (!session) throw new Error("The session was there a moment ago");
 
-    const limit = await countPasswordTry(ctx, user.email);
+    const limit = await countPasswordRecheck(ctx, user._id);
     if (!limit.ok) {
       return { ok: false, error: "Too many password tries. Try again later." };
     }
