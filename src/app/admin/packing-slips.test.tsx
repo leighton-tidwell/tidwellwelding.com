@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { configOf } from "./list-filters";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
@@ -17,6 +17,7 @@ import { hasUnsaved } from "./unsaved-changes";
 const h = vi.hoisted(() => ({
   slip: {} as object | undefined,
   update: vi.fn(async (_: object) => {}),
+  pdf: vi.fn(async (_: object) => new ArrayBuffer(0)),
 }));
 
 vi.mock("convex/react", () => ({
@@ -28,7 +29,7 @@ vi.mock("convex/react", () => ({
         ? null
         : h.slip,
   useMutation: () => h.update,
-  useAction: () => vi.fn(),
+  useAction: () => h.pdf,
 }));
 
 afterEach(cleanup);
@@ -40,6 +41,14 @@ const SLIP = {
   shipToName: "Example Mill",
   shippedAt: Date.UTC(2027, 0, 1, 18),
   lineItems: [],
+};
+/** Saved before quantities had a limit. */
+const OLD_LINE = {
+  id: "a",
+  partNumber: "",
+  description: "Washer",
+  qty: 2_000_000,
+  unit: "ea",
 };
 
 function open(
@@ -101,7 +110,15 @@ test("someone who may only read a slip gets its text and no buttons to change it
 });
 
 test("an archived slip offers only Restore", () => {
-  open(null, { mayRead: true, mayMake: true, archived: true });
+  const { rerender } = open(null, {
+    mayRead: true,
+    mayMake: true,
+    archived: true,
+  });
+  // Also with a line that a slip in use would be stopped by.
+  h.slip = { ...h.slip, lineItems: [OLD_LINE] };
+  rerender(editor({ mayRead: true, mayMake: true }));
+  expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled();
   expect(
     screen.queryByRole("button", { name: /^(Add line|Save|Make invoice)/ }),
   ).toBeNull();
@@ -386,4 +403,64 @@ test("a slip sends a line as it was, once, though Download PDF is pressed too", 
     }),
   );
   await act(async () => through());
+});
+
+describe("a saved slip line over the quantity limit", () => {
+  const slip = (may: Parameters<typeof editor>[0], over: object = {}) => {
+    h.slip = { ...SLIP, invoice: null, lineItems: [OLD_LINE], ...over };
+    return editor(may);
+  };
+  const press = (name: RegExp) =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+  const qty = () => screen.getByLabelText(/^Qty/);
+  /** Opened by someone who can't change it, who gets the PDF. */
+  const readOnly = async (may: Parameters<typeof editor>[0] = {}) => {
+    const { rerender } = render(slip({ ...may, mayEdit: false }));
+    await press(/^Download PDF/);
+    expect(h.pdf).toHaveBeenCalledExactlyOnceWith({ token: "t", id: "s1" });
+    h.pdf.mockClear();
+    return rerender;
+  };
+
+  beforeEach(() => {
+    h.update.mockClear();
+    h.pdf.mockClear();
+    URL.createObjectURL = () => "blob:x";
+    URL.revokeObjectURL = () => {};
+  });
+  // Whatever is pressed, by anyone.
+  afterEach(() => expect(h.update).not.toHaveBeenCalled());
+
+  test("stops the PDF and the save only for someone who can correct it", async () => {
+    await readOnly();
+    for (const button of [/^Download PDF/, /^Save/]) {
+      cleanup();
+      render(slip({ mayEdit: true }));
+      // Something to save, so only the line can be what stops it.
+      fireEvent.change(screen.getByLabelText(/^Tracking/), {
+        target: { value: "T-1" },
+      });
+      await press(button);
+      expect(h.pdf).not.toHaveBeenCalled();
+      expect(qty()).toHaveFocus();
+      expect(qty()).toHaveAccessibleDescription(/^Enter 0, or a number/);
+    }
+  });
+
+  test("is still checked once it was changed and the right to save that is gone", async () => {
+    const rerender = await readOnly();
+    rerender(slip({ mayEdit: true }));
+    fireEvent.change(qty(), { target: { value: "3000000" } });
+    rerender(slip({ mayEdit: false }));
+    expect(document.body).toHaveTextContent("3000000");
+    await press(/^Download PDF/);
+    expect(h.pdf).not.toHaveBeenCalled();
+  });
+
+  test("still stops an invoice, also for someone who can't correct it", async () => {
+    await readOnly({ mayRead: true, mayMake: true });
+    await press(/Make invoice/);
+  });
 });
