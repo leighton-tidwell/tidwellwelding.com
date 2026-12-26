@@ -76,8 +76,9 @@ let repo: string;
 let other: string;
 let record: string;
 
-// Every `make` starts a few processes; CI runners are several times slower.
-vi.setConfig({ testTimeout: 30_000 });
+// Every `make` starts a few processes, and some tests run nine. On a computer
+// where many agents work at once those took over 30 seconds.
+vi.setConfig({ testTimeout: 90_000 });
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "stack-owner-")));
@@ -323,8 +324,7 @@ describe("this folder's own local setup", () => {
       expect(make(null, "down")).toMatchObject({ ok: true, calls: [DOWN] });
       expect(make(null, "reset").calls).toEqual([WIPE, UP, "seed"]);
     }
-    // Nine makes in a row: on a busy computer they need more than the 30 s above.
-  }, 60_000);
+  });
 
   test.each([
     ["running", {}],
