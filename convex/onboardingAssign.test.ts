@@ -57,7 +57,7 @@ const setAccount = (id: UserId, fields: Partial<Doc<"adminUsers">>) =>
 
 const make = (
   title: string,
-  kind: TaskKind = "video",
+  kind: TaskKind = "acknowledge",
   audience: Audience | undefined = kind === "video" ? undefined : "both",
 ): Promise<TaskId> =>
   t.run(async (ctx) =>
@@ -68,7 +68,11 @@ const make = (
       files: filesFor(kind),
     }),
   );
-const publish = (taskId: TaskId, title: string, kind: TaskKind = "video") =>
+const publish = (
+  taskId: TaskId,
+  title: string,
+  kind: TaskKind = "acknowledge",
+) =>
   t.run(async (ctx) =>
     addVersion(ctx, await requireSession(ctx, hr.token), taskId, {
       title,
@@ -132,22 +136,22 @@ const override = (
 
 describe("giving tasks", () => {
   test("saves the current version, who gave it, the server's time and one audit row each", async () => {
-    const [film, page] = [await make("Film"), await make("Page", "sign")];
+    const [form, page] = [await make("Form", "sign"), await make("Page")];
     const from = Date.now();
-    expect(await assign([page, film])).toEqual({ given: 2 });
+    expect(await assign([page, form])).toEqual({ given: 2 });
 
     const { assignments, audit } = await stored();
     const versions = await t.run((ctx) =>
-      Promise.all([page, film].map((id) => ctx.db.get(id))),
+      Promise.all([page, form].map((id) => ctx.db.get(id))),
     );
     expect(assignments).toEqual(
-      [page, film].map((taskId, i) => ({
+      [page, form].map((taskId, i) => ({
         _id: expect.any(String),
         _creationTime: expect.any(Number),
         userId: worker,
         taskId,
         versionId: versions[i]?.currentVersion,
-        kind: taskId === film ? "video" : "sign",
+        kind: taskId === form ? "sign" : "acknowledge",
         order: i + 1,
         assignedBy: hr.id,
         assignedAt: expect.any(Number),
@@ -172,17 +176,12 @@ describe("giving tasks", () => {
   });
 
   test("gives the version of now, and one published later changes nothing", async () => {
-    const taskId = await make("Film");
-    const second = await publish(taskId, "Film, new cut");
+    const taskId = await make("Page");
+    const second = await publish(taskId, "Page, new edition");
     await assign([taskId]);
     const before = await stored();
     expect(before.assignments[0]?.versionId).toBe(second);
-    await publish(taskId, "Film, newest cut");
-    await t.mutation(api.onboarding.renameTask, {
-      token: hr.token,
-      taskId,
-      title: "Renamed",
-    });
+    await publish(taskId, "Page, newest edition");
     expect(await stored()).toEqual(before);
   });
 
@@ -207,14 +206,14 @@ describe("giving tasks", () => {
     ["who was invited and never signed in", { status: "invited" }],
   ])("works for somebody %s", async (_, fields) => {
     await setAccount(worker, fields);
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     expect(await assign([taskId])).toEqual({ given: 1 });
     expect(await given()).toEqual([[worker, taskId]]);
   });
 
   test("0, 51 and repeated ids are refused, and 50 work", async () => {
     const ids: TaskId[] = [];
-    for (let i = 0; i < 51; i++) ids.push(await make(`Film ${i}`));
+    for (let i = 0; i < 51; i++) ids.push(await make(`Page ${i}`));
     await refused(() => assign([]), "Tick at least one task.");
     await refused(() => assign(ids), "Give at most 50 tasks at a time.");
     const [first, second] = ids as [TaskId, TaskId];
@@ -239,16 +238,16 @@ describe("a task the person already has", () => {
   });
 
   test("is skipped when an older version is open", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     await assign([taskId]);
     const before = await stored();
-    await publish(taskId, "Film, new cut");
+    await publish(taskId, "Page, new edition");
     expect(await assign([taskId])).toEqual({ given: 0 });
     expect(await stored()).toEqual(before);
   });
 
   test("is given again once it has ended", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     await assign([taskId]);
     const [first] = (await stored()).assignments;
     await end(first?._id as AssignmentId);
@@ -326,13 +325,24 @@ describe("a task that can't be given", () => {
     );
   });
 
+  test("no video, whoever asks and however it was made, nor the papers beside it", async () => {
+    const [page, film] = [await make("Page"), await make("Film", "video")];
+    const NOT_YET = "Videos can't be given yet. Untick them.";
+    const developer = await person(t, "developer");
+    for (const { token } of [hr, developer]) {
+      await refused(() => assign([film], worker, token), NOT_YET);
+      await refused(() => assign([page, film], worker, token), NOT_YET);
+      await refused(() => assign([film, page], worker, token), NOT_YET);
+      await refused(() => direct(film, worker, token), NOT_YET);
+    }
+    await retire(film);
+    await refused(() => assign([film]), NOT_YET);
+    expect(await stored()).toEqual(NOTHING);
+  });
+
   test("the task's title of now is the one named", async () => {
-    const taskId = await make("Film");
-    await t.mutation(api.onboarding.renameTask, {
-      token: hr.token,
-      taskId,
-      title: "Renamed",
-    });
+    const taskId = await make("Page");
+    await publish(taskId, "Renamed");
     await retire(taskId);
     await refused(
       () => assign([taskId]),
@@ -348,7 +358,7 @@ describe("a task that can't be given", () => {
   });
 
   test("a task with no version is an error of ours, not a sentence for people", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     await t.run((ctx) => ctx.db.patch(taskId, { currentVersion: undefined }));
     await expect(assign([taskId])).rejects.toThrow("No current version");
     expect(await stored()).toEqual(NOTHING);
@@ -385,7 +395,7 @@ describe("who may give them", () => {
     "%s may, to themselves and to somebody below",
     async (role) => {
       const me = role === "hr" ? hr : await person(t, role);
-      const taskId = await make("Film");
+      const taskId = await make("Page");
       expect(await assign([taskId], me.id, me.token)).toEqual({ given: 1 });
       expect(await assign([taskId], worker, me.token)).toEqual({ given: 1 });
       expect(await given()).toEqual([
@@ -396,7 +406,7 @@ describe("who may give them", () => {
   );
 
   test("a developer may give them to anybody, another developer too", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     const me = await person(t, "developer");
     for (const role of ["owner", "developer"] as const) {
       const userId = await account({ role });
@@ -431,7 +441,7 @@ describe("who may give them", () => {
           userId: target,
           taskId: open,
           versionId,
-          kind: "video",
+          kind: "acknowledge",
           order: 1,
           assignedBy: target,
           assignedAt: 1,
@@ -448,14 +458,14 @@ describe("who may give them", () => {
   });
 
   test("not once the person has risen to the caller's rank", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     await assign([taskId]);
     await setAccount(worker, { role: "hr" });
     await refused(() => assign([taskId]), NO_ACCESS);
   });
 
   test("not without the permission, nor without a session", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     const manager = await person(t, "manager");
     for (const userId of [worker, manager.id]) {
       await refused(() => assign([taskId], userId, manager.token), NO_ACCESS);
@@ -465,7 +475,7 @@ describe("who may give them", () => {
   });
 
   test("an override gives it for people below only, or takes it away", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     const manager = await person(t, "manager");
     await override(manager.id, "onboarding.manage", "grant");
     const peer = await account({ role: "manager" });
@@ -483,7 +493,7 @@ describe("who may give them", () => {
 
 describe("assignVersion, called by other server code", () => {
   test("returns the new assignment", async () => {
-    const taskId = await make("Film");
+    const taskId = await make("Page");
     const made = await direct(taskId);
     expect((await stored()).assignments).toEqual([made]);
     expect((await stored()).audit).toHaveLength(1);
@@ -497,10 +507,10 @@ describe("assignVersion, called by other server code", () => {
       "Retired is no longer in use. Untick it.",
     );
     await direct(open);
-    await publish(open, "Open, new cut");
+    await publish(open, "Open, new edition");
     await refused(
       () => direct(open),
-      "Open, new cut is already open for this person.",
+      "Open, new edition is already open for this person.",
     );
   });
 });
@@ -512,6 +522,21 @@ describe("the caller's own tasks", () => {
     const { assignments } = await stored();
     return assignments.slice(-taskIds.length).map(({ _id }) => _id);
   }
+  /** Saves a video as given to HR, by hand: nothing gives one yet. */
+  const giveMeVideo = (taskId: TaskId, order = 1): Promise<AssignmentId> =>
+    t.run(async (ctx) => {
+      const task = await ctx.db.get(taskId);
+      return await ctx.db.insert("onboardingAssignments", {
+        userId: hr.id,
+        taskId,
+        versionId: task?.currentVersion as Id<"onboardingVersions">,
+        kind: "video",
+        order,
+        assignedBy: hr.id,
+        assignedAt: 1,
+        state: "open",
+      });
+    });
   const measure = (id: AssignmentId, lengthMs: number) =>
     t.run(async (ctx) => {
       const row = await ctx.db.get(id);
@@ -560,18 +585,17 @@ describe("the caller's own tasks", () => {
   test("exactly eleven fields, in the order given, ended ones too, and reading writes nothing", async () => {
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
-      await make("Film"),
+      await make("Film", "video"),
       await make("Page", "acknowledge"),
       await make("Form", "sign"),
       await make("Old", "sign"),
     ];
-    const ids = await giveMe(old, form, film, page);
-    const [waived, done, open, refusedOne] = ids as [
-      AssignmentId,
-      AssignmentId,
+    const [waived, done] = (await giveMe(old, form)) as [
       AssignmentId,
       AssignmentId,
     ];
+    const open = await giveMeVideo(film, 3);
+    const [refusedOne] = (await giveMe(page)) as [AssignmentId];
     await end(waived, {
       state: "waived",
       ended: { by: owner, at: 77, reason: "A private reason" },
@@ -655,10 +679,10 @@ describe("the caller's own tasks", () => {
   });
 
   test("the title and length are those of the version they got", async () => {
-    const taskId = await make("Film");
-    await giveMe(taskId);
+    const taskId = await make("Film", "video");
+    await giveMeVideo(taskId);
     const before = await mine();
-    await publish(taskId, "Film, new cut");
+    await publish(taskId, "Film, new cut", "video");
     await t.mutation(api.onboarding.renameTask, {
       token: hr.token,
       taskId,
@@ -669,7 +693,7 @@ describe("the caller's own tasks", () => {
   });
 
   test("seconds and seconds left, with and without a measured length", async () => {
-    const [id] = (await giveMe(await make("Film"))) as [AssignmentId];
+    const id = await giveMeVideo(await make("Film", "video"));
     const times = async () => {
       const [task] = (await mine()).tasks;
       return [task?.seconds, task?.secondsLeft];
@@ -691,10 +715,10 @@ describe("the caller's own tasks", () => {
   });
 
   test("no seconds left for a measured video that wasn't started, and no seconds when nobody knows", async () => {
-    const [measured, unknown] = (await giveMe(
-      await make("Measured"),
-      await make("Unknown"),
-    )) as [AssignmentId, AssignmentId];
+    const [measured, unknown] = [
+      await giveMeVideo(await make("Measured", "video"), 1),
+      await giveMeVideo(await make("Unknown", "video"), 2),
+    ];
     await measure(measured, 30_000);
     await t.run(async (ctx) => {
       const row = await ctx.db.get(unknown);
@@ -712,12 +736,13 @@ describe("the caller's own tasks", () => {
   test("misfit follows the work type of now, on open documents only", async () => {
     await setAccount(hr.id, { workType: "employee" });
     const [film, form, old, both] = [
-      await make("Film"),
+      await make("Film", "video"),
       await make("Form", "sign", "employee"),
       await make("Old", "acknowledge", "employee"),
       await make("Both", "sign", "both"),
     ];
-    const [, , oldId] = await giveMe(film, form, old, both);
+    await giveMeVideo(film);
+    const [, oldId] = await giveMe(form, old, both);
     await end(oldId as AssignmentId);
     const misfits = async () => (await mine()).tasks.map((x) => x.misfit);
     expect(await misfits()).toEqual([null, null, null, null]);
@@ -733,7 +758,7 @@ describe("the caller's own tasks", () => {
 
   test("who closed it: a role for an account without a name, and nobody once it is gone", async () => {
     const closer = await account({ role: "owner", email: "hid@example.com" });
-    const [id] = (await giveMe(await make("Film"))) as [AssignmentId];
+    const [id] = (await giveMe(await make("Page"))) as [AssignmentId];
     await end(id, {
       state: "waived",
       ended: { by: closer, at: 7, reason: "Knows it already" },

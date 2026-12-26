@@ -23,6 +23,9 @@ const pinnedFile = v.object({
   sha256: v.string(),
   bytes: v.number(),
 });
+/** Only a resource's version has a key alone: the file is the resource's own.
+ * `requireFiles` in lib/onboardingCatalog.ts refuses any other without both. */
+const versionFile = v.union(pinnedFile, v.object({ key: v.string() }));
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -316,8 +319,9 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen uses these yet. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, which no public function does yet.
+  // No screen shows these yet. Tasks and versions are made in
+  // lib/onboardingCatalog.ts: saving a video in Resources makes them, and no
+  // public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
@@ -328,6 +332,9 @@ export default defineSchema({
     /** Never changes after the task is made. */
     kind: taskKindValidator,
     title: v.string(),
+    /** The video in Resources this task points at, at most one task for each.
+     * Only `saveResourceTask` sets it, and it never changes. */
+    resourceId: v.optional(v.id("resources")),
     /** Who a document is for. Never changes after the task is made. Only a
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
@@ -341,10 +348,10 @@ export default defineSchema({
     currentVersion: v.optional(v.id("onboardingVersions")),
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
-  }),
+  }).index("by_resource", ["resourceId"]),
 
   // What a task was at one moment. Never patched, and the only row that pins a
-  // document's or a video's bytes.
+  // document's bytes.
   onboardingVersions: defineTable({
     taskId: v.id("onboardingTasks"),
     /** 1, 2, 3... */
@@ -352,10 +359,10 @@ export default defineSchema({
     title: v.string(),
     /** Videos are in resources, documents in signing. */
     bucket: v.union(v.literal("resources"), v.literal("signing")),
-    file: pinnedFile,
+    file: versionFile,
     // The rest is for videos only.
-    captions: v.optional(pinnedFile),
-    cover: v.optional(pinnedFile),
+    captions: v.optional(versionFile),
+    cover: v.optional(versionFile),
     /** What a browser said, not proof of how long it is. */
     seconds: v.optional(v.number()),
     /** Where it came from. That row may be gone later. */
@@ -379,12 +386,20 @@ export default defineSchema({
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
-    /** Fixed when assigned. */
+    /** For a resource's task: the current one when it was given, until the
+     * person starts it, and fixed by their first start. Nothing changes it at
+     * a start yet. For every other task: fixed when assigned. */
     versionId: v.id("onboardingVersions"),
     kind: taskKindValidator,
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
+    /** Server time of the first start. Read only by `isStarted`
+     * (lib/onboardingAssign.ts): a video can be started without it. */
+    startedAt: v.optional(v.number()),
+    /** Missing means required. Read only by `isRequired`
+     * (lib/onboardingAssign.ts). */
+    required: v.optional(v.boolean()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),

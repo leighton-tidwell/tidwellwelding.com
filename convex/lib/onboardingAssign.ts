@@ -72,6 +72,20 @@ async function assignmentsOf(
   return rows.sort((a, b) => a.order - b.order);
 }
 
+/** Whether the person has started it. A video from before `startedAt` has only
+ * the row that `onboardingVideos.start` makes. */
+export async function isStarted(
+  ctx: Ctx,
+  { _id, startedAt }: Pick<Assignment, "_id" | "startedAt">,
+): Promise<boolean> {
+  return startedAt !== undefined || (await watchOf(ctx, _id)) !== null;
+}
+
+/** Whether the person has to do it. */
+export const isRequired = ({
+  required,
+}: Pick<Assignment, "required">): boolean => required !== false;
+
 /** In any version. */
 async function isOpenFor(
   ctx: Ctx,
@@ -100,7 +114,7 @@ function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
 
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
- * with nothing checked. */
+ * with nothing checked. Refuses every video for now. */
 export async function assignVersion(
   ctx: MutationCtx,
   access: Access,
@@ -109,6 +123,9 @@ export async function assignVersion(
 ): Promise<Assignment> {
   const person = await requireMayGive(ctx, access, personId);
   const task = await requireTask(ctx, taskId);
+  if (task.kind === "video") {
+    throw new ConvexError("Videos can't be given yet. Untick them.");
+  }
   if (await isOpenFor(ctx, personId, taskId)) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
