@@ -361,7 +361,8 @@ The structure:
   edits were dropped, is not offered. A line comes back as it is stored by
   then, plus what was typed in it. One that is no longer stored comes back as it
   was when removed. While a quote, proposal or invoice can't be changed, the note
-  and its Undo are out of sight. The empty line of a document with no lines is
+  and its Undo are out of sight. On a packing slip they are while this person may
+  not change it. The empty line of a document with no lines is
   only on the screen. It is stored only once it has a description, or on a
   packing slip a part number or a description.
 - **Milestones** (`milestones.tsx`). A part of a proposal's form, given to the
