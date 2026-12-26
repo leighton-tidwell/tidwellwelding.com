@@ -1,9 +1,19 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, internal } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { recheckPassword, sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
-import { person, setup } from "./testing.setup";
+import { person, setup, type T } from "./testing.setup";
+
+// As it will be once open tasks lock the console, for everybody in this file.
+vi.mock("./lib/access", async (original) => ({
+  ...(await original<typeof import("./lib/access")>()),
+  requireSession: async () => {
+    throw new Error("Locked.");
+  },
+}));
 
 const MINUTE = 60 * 1000;
 const START = Date.UTC(2027, 2, 15, 16);
@@ -29,20 +39,32 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** An employee who set a password and signed in, a minute ago. */
+const never = (): never => {
+  throw new Error("a row is missing");
+};
+
+/** An employee who set a password, signed in and opened a made-up document, a
+ * minute ago. */
 async function start() {
   const t = setup();
   const { id, token } = await person(t, "employee");
+  const { release, taskId } = await openedDocument(t, id);
   vi.setSystemTime(START + MINUTE);
   const checks = () => t.run((ctx) => ctx.db.query("signChecks").collect());
   const sessions = () =>
     t.run((ctx) => ctx.db.query("adminSessions").collect());
   const [session] = await sessions();
   if (!session) throw new Error("not signed in");
+  const { assignmentId } = release;
   return {
     ...{ t, id, token, session, sessions, checks },
+    ...{ release, assignmentId, taskId },
     confirm: (password = PASSWORD, from = token) =>
       t.mutation(api.signing.confirmPassword, { token: from, password }),
+    confirmDocument: (password = PASSWORD) =>
+      t.mutation(api.signing.confirmPassword, {
+        ...{ token, password, assignmentId },
+      }),
     login: (password = PASSWORD) =>
       t.mutation(api.auth.login, { email: EMAIL, password }),
     checkedAt: (userId = id, on = session) =>
@@ -52,6 +74,30 @@ async function start() {
       }),
   };
 }
+
+/** Gives them a document to sign, released to their session just now. */
+const openedDocument = (t: T, userId: Id<"adminUsers">) =>
+  t.run(async (ctx) => {
+    const [title, now] = ["Example paper", Date.now()];
+    const by = { createdBy: userId, title };
+    const taskId = await ctx.db.insert("onboardingTasks", {
+      ...{ ...by, kind: "sign", audience: "both", active: true },
+      updatedAt: now,
+    });
+    const versionId = await ctx.db.insert("onboardingVersions", {
+      ...{ ...by, taskId, number: 1, bucket: "signing", createdAt: now },
+      file: { key: "example-key", sha256: "a".repeat(64), bytes: 1 },
+    });
+    const assignmentId = await ctx.db.insert("onboardingAssignments", {
+      ...{ userId, taskId, versionId, kind: "sign", order: 0, state: "open" },
+      ...{ assignedBy: userId, assignedAt: now },
+    });
+    const session = await ctx.db.query("adminSessions").first();
+    const opened = { userId, assignmentId, versionId, releasedAt: now };
+    const row = { ...opened, sessionId: session?._id ?? never() };
+    const release = await ctx.db.get(await ctx.db.insert("signOpens", row));
+    return { taskId, release: release ?? never() };
+  });
 
 test("the right password adds one row, with no secret in it, and changes nothing else", async () => {
   const { t, id, session, checks, confirm } = await start();
@@ -86,6 +132,161 @@ test("the right password adds one row, with no secret in it, and changes nothing
   expect(await audit()).toEqual(before);
   for (const log of logs) expect(log).not.toHaveBeenCalled();
 });
+
+test("for a document, also while locked: the row holds the assignment and its newest release", async () => {
+  const { t, id, release, checks, confirmDocument } = await start();
+  const { _id, _creationTime, ...opened } = release;
+  const again = (releasedAt: number) =>
+    t.run((ctx) => ctx.db.insert("signOpens", { ...opened, releasedAt }));
+  // Two in the same millisecond, then one from before and one from later on.
+  await again(Date.now());
+  const releaseId = await again(Date.now());
+  await again(START - MINUTE);
+  await again(START + 5 * MINUTE);
+  expect(await confirmDocument()).toEqual({ ok: true });
+  const { assignmentId, sessionId } = release;
+  expect(await checks()).toEqual([
+    {
+      ...{ _id: expect.any(String), _creationTime: expect.any(Number) },
+      ...{ userId: id, sessionId, assignmentId, releaseId },
+      checkedAt: expect.any(Number),
+    },
+  ]);
+});
+
+test("a check for a document: each try is counted before its password is compared", async () => {
+  const { t, id, token, assignmentId, checks } = await start();
+  const config = {
+    kind: "fixed window",
+    rate: 20,
+    period: 15 * MINUTE,
+  } as const;
+  const total = { name: "passwordRecheckTotal", key: id, config };
+  const left: number[] = [];
+  await t.run(async (ctx) => {
+    const compare = crypto.subtle.deriveBits.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "deriveBits").mockImplementation(
+      async (...args) => {
+        const { getValue } = components.rateLimiter.lib;
+        left.push((await ctx.runQuery(getValue, total)).value);
+        return await compare(...args);
+      },
+    );
+    for (const password of [PASSWORD, WRONG, PASSWORD]) {
+      const args = { token, password, assignmentId };
+      await ctx.runMutation(api.signing.confirmPassword, args);
+    }
+  });
+  expect(left).toEqual([19, 18, 17]);
+  expect(await checks()).toHaveLength(2);
+});
+
+test("20 checks in all, with and without a document", async () => {
+  const s = await start();
+  for (let i = 0; i < 10; i++) {
+    expect(await s.confirm()).toEqual({ ok: true });
+    expect(await s.confirmDocument()).toEqual({ ok: true });
+  }
+  await refused(s);
+  await refused({ ...s, confirm: s.confirmDocument });
+});
+
+test("an assignment ID that isn't one is refused, and nothing is saved", async () => {
+  const { t, id, token, checks, confirmDocument } = await start();
+  for (const assignmentId of [id, "", "made up", null]) {
+    const bad = { assignmentId: assignmentId as never };
+    const args = { token, password: PASSWORD, ...bad };
+    const sent = t.mutation(api.signing.confirmPassword, args);
+    await expect(sent, String(assignmentId)).rejects.toThrow(ARGS_REFUSED);
+  }
+  expect(await checks()).toEqual([]);
+  expect(await confirmDocument()).toEqual({ ok: true });
+});
+
+type Change = (s: Start, db: MutationCtx["db"]) => Promise<unknown>;
+const notOpen = "That task is not open for you.";
+const notMeant =
+  "This document isn't meant for your work type. HR or the owner can close this task.";
+const notOpened = "Open the document first.";
+test.each<[string, string, Change]>([
+  ["is gone", notOpen, (s, db) => db.delete(s.assignmentId)],
+  [
+    "is somebody else's",
+    notOpen,
+    async ({ id, assignmentId }, db) => {
+      const { _id, _creationTime, ...row } = (await db.get(id)) ?? never();
+      const userId = await db.insert("adminUsers", {
+        ...row,
+        email: "b@example.com",
+      });
+      await db.patch(assignmentId, { userId });
+    },
+  ],
+  [
+    "is finished",
+    notOpen,
+    (s, db) => db.patch(s.assignmentId, { state: "done" }),
+  ],
+  [
+    "isn't one to sign",
+    notOpen,
+    (s, db) => db.patch(s.assignmentId, { kind: "acknowledge" }),
+  ],
+  [
+    "is for another work type",
+    notMeant,
+    async (s, db) => {
+      await db.patch(s.id, { workType: "employee" });
+      await db.patch(s.taskId, { audience: "contractor" });
+    },
+  ],
+  [
+    "needs a work type, and none is set",
+    "Your work type isn't set yet. A developer can set it.",
+    (s, db) => db.patch(s.taskId, { audience: "employee" }),
+  ],
+  ["was never opened", notOpened, (s, db) => db.delete(s.release._id)],
+  [
+    "was opened in another session only",
+    notOpened,
+    async (s, db) => {
+      const { userId, createdAt, expiresAt } = s.session;
+      const row = { userId, createdAt, expiresAt, tokenHash: "another" };
+      const sessionId = await db.insert("adminSessions", row);
+      await db.patch(s.release._id, { sessionId });
+    },
+  ],
+  [
+    "is of another edition than the one opened",
+    notOpened,
+    async (s, db) => {
+      const { _id, _creationTime, ...row } =
+        (await db.get(s.release.versionId)) ?? never();
+      const versionId = await db.insert("onboardingVersions", row);
+      await db.patch(s.assignmentId, { versionId });
+    },
+  ],
+  [
+    "was opened later than now",
+    notOpened,
+    (s, db) => db.patch(s.release._id, { releasedAt: START + 5 * MINUTE }),
+  ],
+])(
+  "a document that %s: refused, nothing compared, counted or saved",
+  async (_, refusal, change) => {
+    const s = await start();
+    await s.t.run((ctx) => change(s, ctx.db));
+    const hashing = vi.spyOn(crypto.subtle, "deriveBits");
+    for (const password of [PASSWORD, WRONG]) {
+      await expect(s.confirmDocument(password)).rejects.toMatchObject({
+        data: refusal,
+      });
+    }
+    expect(hashing).not.toHaveBeenCalled();
+    expect(await s.checks()).toEqual([]);
+    await useUpBoth(s);
+  },
+);
 
 test("a check counts for that session only", async () => {
   const { t, id, confirm, login, checkedAt, sessions } = await start();
@@ -194,11 +395,17 @@ test("tries here cost none at sign-in, also when refused", async () => {
   await useUpSignIn(s);
 });
 
-test("5 tries for a person, in all their sessions and whatever their email", async () => {
+test("5 wrong tries for a person, in all their sessions and whatever their email", async () => {
   const s = await start();
-  const { t, id, confirm, login, checks } = s;
+  const { t, id, confirm, confirmDocument, login, checks } = s;
   const other = await person(t, "hr");
-  await useUpAll5(s);
+  // With and without a document, it is the same 5.
+  for (const give of [confirm, confirmDocument, confirm, confirmDocument]) {
+    expect(await give(WRONG)).toEqual(incorrect);
+  }
+  expect(await confirmDocument(WRONG)).toEqual(incorrect);
+  expect(await confirmDocument()).toEqual(tooMany);
+  expect(await confirm()).toEqual(tooMany);
   // Signing in again works, and gives no new tries.
   const { token: second = "" } = await login();
   expect(await confirm(PASSWORD, second)).toEqual(tooMany);
@@ -408,8 +615,12 @@ test.each<{ full: string; steps: Step[]; opens: number }>([
 );
 
 test("a person, email or session sent by the browser is refused", async () => {
-  const { t, id, token, session, checks } = await start();
-  const extras = { email: EMAIL, userId: id, sessionId: session._id };
+  const { t, id, token, session, checks, release } = await start();
+  const { _id: releaseId, versionId, releasedAt } = release;
+  const extras = {
+    ...{ email: EMAIL, userId: id, sessionId: session._id },
+    ...{ releaseId, versionId, releasedAt, checkedAt: Date.now() },
+  };
   for (const [name, value] of Object.entries(extras)) {
     const args = { token, password: PASSWORD, [name]: value };
     const sent = t.mutation(api.signing.confirmPassword, args);
@@ -437,6 +648,8 @@ test.each<[string, (s: Start) => unknown]>([
   await before(s);
   for (const password of [PASSWORD, WRONG]) {
     await expect(s.confirm(password)).rejects.toThrow("Not signed in.");
+    const forDocument = s.confirmDocument(password);
+    await expect(forDocument).rejects.toThrow("Not signed in.");
   }
   expect(await s.checks()).toEqual([]);
   // Let back in, they have all their tries.
