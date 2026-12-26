@@ -35,6 +35,7 @@ export function AccountMenu({
   button: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
 }) {
+  const face = initials(card.person.name ?? "");
   return (
     <div className="adm-account-area">
       <button
@@ -43,15 +44,14 @@ export function AccountMenu({
         className={
           card.current && !open ? "adm-account is-here" : "adm-account"
         }
-        aria-label="Account"
+        // With what it shows, for someone who asks for it by voice.
+        aria-label={face ? `Account ${face}` : "Account"}
         aria-expanded={open}
         aria-controls={open ? "adm-account" : undefined}
         onClick={onToggle}
       >
         <span className="adm-face" aria-hidden="true">
-          {initials(card.person.name ?? "") || (
-            <Icon name="user" size={18} strokeWidth={1.75} />
-          )}
+          {face || <Icon name="user" size={18} strokeWidth={1.75} />}
         </span>
       </button>
       {/* Not there while closed, so its Sign out is never a second one. */}

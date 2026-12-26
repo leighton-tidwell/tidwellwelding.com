@@ -39,7 +39,8 @@ export const GROUPS = [
   { id: "contacts", label: "Contacts" },
   { id: "team", label: "Team" },
   // Not in the phone's drawer: the account menu has Settings, all there is in
-  // it. For a second section here, change .adm-nav__group--admin too.
+  // it. For a second section here, change .adm-nav__group--admin in admin.css
+  // and the drawer's first focus in shell.tsx too.
   { id: "admin", label: "Admin" },
   { id: "help", label: "Help" },
 ] as const;

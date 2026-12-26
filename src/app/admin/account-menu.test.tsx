@@ -59,7 +59,7 @@ const show = (search = "") => {
   window.history.replaceState(null, "", `/admin${search}`);
   render(<AdminConsole />);
 };
-const initials = () => screen.getByRole("button", { name: "Account" });
+const initials = () => screen.getByRole("button", { name: /^Account/ });
 const drawer = () => screen.getByRole("button", { name: "Menu" });
 const card = () => screen.queryByRole("group", { name: /Testerman|No name/ });
 /** Looks inside the menu: without styles, the sidebar's own controls are here
@@ -78,6 +78,7 @@ describe("what is in it", () => {
   test("who is signed in, by name and role and not by email", async () => {
     show();
     expect(initials()).toHaveTextContent("MT");
+    expect(initials()).toHaveAccessibleName("Account MT");
     await open();
     expect(card()).toHaveAccessibleName("Mabel Testerman Owner");
     expect(screen.queryByText(MABEL.email)).toBeNull();
@@ -95,7 +96,7 @@ describe("what is in it", () => {
   test("a person without a name gets no made-up initials", async () => {
     server.me = { ...MABEL, name: null };
     show();
-    expect(initials()).toHaveTextContent("");
+    expect(initials()).toHaveAccessibleName("Account");
     await open();
     expect(card()).toHaveAccessibleName("No name yet Owner");
   });

@@ -734,6 +734,8 @@
 .adm-menu {
   padding: var(--adm-space-2);
   overflow-y: auto;
+  /* Room for the focus ring of the row it scrolls to. */
+  scroll-padding: var(--adm-space-2);
   background: var(--adm-surface);
   border: var(--adm-hairline) solid var(--adm-rule);
   border-radius: var(--adm-radius-card);

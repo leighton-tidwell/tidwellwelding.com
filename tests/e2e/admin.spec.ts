@@ -2168,7 +2168,7 @@ test.describe("on a phone", () => {
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    const account = page.getByRole("button", { name: "Account", exact: true });
+    const account = page.getByRole("button", { name: "Account MF" });
     await account.click({ timeout: 20_000 });
     const card = page.getByRole("group", { name });
     await expect(card).toBeInViewport({ ratio: 1 });
@@ -2181,6 +2181,17 @@ test.describe("on a phone", () => {
     // The settings are not theirs to change, so the menu has only the way out.
     await expect(card.getByRole("link")).toHaveCount(0);
     await expect(card.getByRole("button")).toBeFocused();
+    // Only someone with a name has initials to check.
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 640 });
+      const results = await new AxeBuilder({ page })
+        .options({
+          rules: { "label-content-name-mismatch": { enabled: true } },
+        })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, `${width}`).toEqual([]);
+    }
 
     await page.setViewportSize({ width: 568, height: 230 });
     const out = card.getByRole("button", { name: "Sign out" });
