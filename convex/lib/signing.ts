@@ -3,8 +3,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 
 /**
- * Signing a document: the switch, and the evidence of who signed. No public
- * function uses this yet.
+ * Signing a document: the switch, the password check, and the evidence of who
+ * signed. No public function uses this yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -13,6 +13,32 @@ type Ctx = Pick<QueryCtx, "db">;
 export async function signingIsOn(ctx: Ctx): Promise<boolean> {
   const settings = await ctx.db.query("signSettings").unique();
   return settings?.signingOn === true;
+}
+
+const CHECK_LASTS_MS = 10 * 60 * 1000;
+
+/**
+ * When this session last gave the right password (convex/signing.ts), or null
+ * if that no longer counts: it was over 10 minutes ago, or not after the current
+ * password was set. Exactly 10 minutes still counts. The caller finds both rows
+ * and checks that the session is live.
+ */
+export async function passwordCheckedAt(
+  ctx: Ctx,
+  signer: Pick<Doc<"adminUsers">, "_id" | "passwordSetAt">,
+  session: Pick<Doc<"adminSessions">, "_id">,
+): Promise<number | null> {
+  const { passwordSetAt } = signer;
+  const check = await ctx.db
+    .query("signChecks")
+    .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+    .order("desc")
+    .first();
+  if (check?.userId !== signer._id || passwordSetAt === undefined) return null;
+  const { checkedAt } = check;
+  const counts =
+    checkedAt > passwordSetAt && Date.now() - checkedAt <= CHECK_LASTS_MS;
+  return counts ? checkedAt : null;
 }
 
 export type SignerEvidence = {
