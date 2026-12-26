@@ -427,6 +427,34 @@ test("a typed name matches however the keyboard writes it", () => {
   }
 });
 
+test("a typed name matches up to 480 characters", () => {
+  const { name } = FORM;
+  expect(isTypedName(name.padEnd(480), name)).toBe(true);
+  expect(isTypedName(name.padEnd(481), name)).toBe(false);
+});
+
+test("the longest name matches with its accents typed separately, and no longer than that", () => {
+  // The most characters one letter can take: itself and three accents.
+  const name = "\u1f82".repeat(120);
+  const typed = name.normalize("NFD");
+  expect(typed).toHaveLength(480);
+  expect(isTypedName(typed, name)).toBe(true);
+  expect(isTypedName(`${typed} `, name)).toBe(false);
+});
+
+test("a typed name that is too long deletes nothing", async () => {
+  const { id, file, captions } = await video();
+  const remove = (typedName: string) =>
+    t.mutation(api.resources.remove, { token: hr.token, id, typedName });
+
+  await expect(remove(FORM.name + " ".repeat(500))).rejects.toThrow(
+    `Its name is now “${FORM.name}”`,
+  );
+  expect(await dueKeys()).toEqual([]);
+  expect((await opens(hr, id))?.key).toBe(file);
+  expect((await opens(hr, id, "captions"))?.key).toBe(captions);
+});
+
 test("a file opens only for someone who can see its resource now", async () => {
   const { id, file } = await video({ roles: ["employee"] });
   expect(await opens(worker, id)).toEqual({
