@@ -460,7 +460,9 @@ export default defineSchema({
   }),
 
   // Someone gave their right password again, in this session. Rows are only ever
-  // added. convex/lib/signing.ts says when one still counts.
+  // added. With an assignment, it was for that document, opened that one time, and
+  // convex/lib/signing.ts says when it still counts. Without one, it counts for
+  // no document.
   signChecks: defineTable({
     userId: v.id("adminUsers"),
     /** The session's row, never its token or the token's hash. */

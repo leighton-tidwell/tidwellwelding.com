@@ -70,7 +70,8 @@ async function start() {
     checkedAt: (userId = id, on = session) =>
       t.run(async (ctx) => {
         const user = await ctx.db.get(userId);
-        return user && (await passwordCheckedAt(ctx, user, on));
+        const opened = { ...release, sessionId: on._id };
+        return user && (await passwordCheckedAt(ctx, user, opened));
       }),
   };
 }
@@ -289,12 +290,12 @@ test.each<[string, string, Change]>([
 );
 
 test("a check counts for that session only", async () => {
-  const { t, id, confirm, login, checkedAt, sessions } = await start();
+  const { t, id, confirmDocument, login, checkedAt, sessions } = await start();
   const other = await person(t, "hr");
   await login();
   // After both passwords were set, so that only the session can matter.
   vi.setSystemTime(START + 2 * MINUTE);
-  await confirm();
+  await confirmDocument();
   const [mine, theirs, second] = await sessions();
   const people = [mine, theirs, second].map((row) => row?.userId);
   expect(people).toEqual([id, other.id, id]);
@@ -307,7 +308,7 @@ test("a check counts for that session only", async () => {
 });
 
 test("a check counts for exactly 10 minutes, and a wrong password doesn't end it", async () => {
-  const { confirm, checkedAt, checks } = await start();
+  const { confirmDocument: confirm, checkedAt, checks } = await start();
   expect(await confirm(WRONG)).toEqual(incorrect);
   expect(await checks()).toEqual([]);
   expect(await checkedAt()).toBeNull();
@@ -331,8 +332,8 @@ test.each([
   { set: "at the same moment", after: 0, counts: false },
   { set: "after the check", after: 1, counts: false },
 ])("a password set $set: counts is $counts", async ({ after, counts }) => {
-  const { t, id, confirm, checks, checkedAt } = await start();
-  await confirm();
+  const { t, id, confirmDocument, checks, checkedAt } = await start();
+  await confirmDocument();
   const at = (await checks())[0]?.checkedAt ?? 0;
   await t.run((ctx) => ctx.db.patch(id, { passwordSetAt: at + after }));
   expect(await checkedAt()).toBe(counts ? at : null);
