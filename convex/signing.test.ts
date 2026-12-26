@@ -519,6 +519,131 @@ test.each([
   await useUpBoth(s, other.token);
 });
 
+type Limit = "passwordRecheckTotal" | "passwordRecheck";
+const configOf = (name: Limit) => {
+  const rate = name === "passwordRecheck" ? 5 : 20;
+  return { kind: "fixed window", rate, period: 15 * MINUTE } as const;
+};
+
+/** What is left of each limit, and since when its window runs. */
+const counts = ({ t, id }: Start) =>
+  t.run(async (ctx) => {
+    const read = async (name: Limit) => {
+      const args = { name, key: id, config: configOf(name) };
+      const row = await ctx.runQuery(components.rateLimiter.lib.getValue, args);
+      return { left: row.value, since: row.ts };
+    };
+    const all = await read("passwordRecheckTotal");
+    return { all, wrong: await read("passwordRecheck") };
+  });
+
+/** Checks a password, and gives the counts it wrote, in order. */
+const checkOnce = ({ t, id }: Start, password: string) =>
+  t.run(async (ctx) => {
+    const writes = vi.spyOn(ctx, "runMutation");
+    const user = (await ctx.db.get(id)) ?? never();
+    const { result } = await recheckPassword(ctx, user, password);
+    const wrote = writes.mock.calls.map(([, args]) => args?.name);
+    return { result, wrote };
+  });
+const both = ["passwordRecheckTotal", "passwordRecheck"];
+
+/** Moves on a minute. The window for wrong tries then began 10 minutes ago, with
+ * none used; the one for all checks only begins with the first check. */
+async function startWrongWindowEarlier({ t, id }: Start) {
+  const now = Date.now() + MINUTE;
+  const name = "passwordRecheck";
+  const config = { ...configOf(name), start: now - 10 * MINUTE };
+  const args = { name, key: id, config, count: 0 };
+  await t.mutation(components.rateLimiter.lib.rateLimit, args);
+  vi.setSystemTime(now);
+}
+
+type Before = (s: Start) => Promise<unknown>;
+type Each = { all: number; wrong: number };
+test.each<[string, Before, minute: number, left: Each, since: Each]>([
+  [
+    "no count yet",
+    async () => {},
+    0,
+    { all: 20, wrong: 5 },
+    { all: 0, wrong: 0 },
+  ],
+  [
+    "both counted before",
+    (s) => answered(s, [PASSWORD, WRONG]),
+    1,
+    { all: 18, wrong: 4 },
+    { all: 0, wrong: 0 },
+  ],
+  [
+    "both windows just ended",
+    (s) => answered(s, [PASSWORD, WRONG]),
+    15,
+    { all: 20, wrong: 5 },
+    { all: 15, wrong: 15 },
+  ],
+  [
+    "one window just ended",
+    async (s) => {
+      await startWrongWindowEarlier(s);
+      await answered(s, [PASSWORD, WRONG]);
+    },
+    6,
+    { all: 18, wrong: 5 },
+    { all: 1, wrong: 6 },
+  ],
+])(
+  "%s: a right and a wrong password write both counts, once and in the same order",
+  async (_, before, minute, left, since) => {
+    // Hours apart, because the clock of the test backend never goes back.
+    for (const [hour, password, result, used] of [
+      [1, PASSWORD, "right", 0],
+      [2, WRONG, "wrong", 1],
+    ] as const) {
+      const s = await start();
+      const first = START + hour * 60 * MINUTE;
+      vi.setSystemTime(first);
+      await before(s);
+      vi.setSystemTime(first + minute * MINUTE);
+      expect(await checkOnce(s, password)).toEqual({ result, wrote: both });
+      expect(await counts(s)).toEqual({
+        all: { left: left.all - 1, since: first + since.all * MINUTE },
+        wrong: { left: left.wrong - used, since: first + since.wrong * MINUTE },
+      });
+    }
+  },
+);
+
+test.each([0, 1, 4])(
+  "with %i wrong tries used, a right password writes that count and leaves it as it was",
+  async (used) => {
+    const s = await start();
+    await answered(s, wrong(used));
+    const { wrote } = await checkOnce(s, PASSWORD);
+    expect(wrote).toEqual(both);
+    expect((await counts(s)).wrong.left).toBe(5 - used);
+    await answered(s, wrong(5 - used));
+    await refused(s);
+  },
+);
+
+test.each([
+  ["5 wrong", [PASSWORD, ...wrong(5)]],
+  ["20 in all", right(20)],
+])("%s: each writes both counts, and after that neither", async (_, tries) => {
+  const s = await start();
+  for (const password of tries) {
+    expect((await checkOnce(s, password)).wrote).toEqual(both);
+  }
+  const before = await counts(s);
+  for (const password of [PASSWORD, WRONG]) {
+    const got = await checkOnce(s, password);
+    expect(got).toEqual({ result: "limited", wrote: [] });
+  }
+  expect(await counts(s)).toEqual(before);
+});
+
 test("it opens again after 15 minutes, and saves up no tries", async () => {
   const s = await start();
   const first = Date.now();
@@ -534,10 +659,11 @@ test("it opens again after 15 minutes, and saves up no tries", async () => {
 
 test("each limit opens when its own window ends, and a refusal uses up nothing", async () => {
   const s = await start();
+  await startWrongWindowEarlier(s);
   const first = Date.now();
   const at = (minutes: number, ms = 0) =>
     vi.setSystemTime(first + minutes * MINUTE + ms);
-  // The window for all checks starts now, the one for wrong ones in 5 minutes.
+  // The window for all checks starts now, the next for wrong ones in 5 minutes.
   await answered(s, right(1));
   at(5);
   await answered(s, wrong(5));
@@ -597,6 +723,7 @@ test.each<{ full: string; steps: Step[]; opens: number }>([
   "at the limit of $full: it says when to try again",
   async ({ steps, opens }) => {
     const s = await start();
+    await startWrongWindowEarlier(s);
     const first = Date.now();
     for (const [minute, tries] of steps) {
       vi.setSystemTime(first + minute * MINUTE);
