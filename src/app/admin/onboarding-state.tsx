@@ -4,7 +4,6 @@ type Simple =
   | "to-do"
   | "started"
   | "watched"
-  | "received"
   | "agreed"
   /** Sent "I don't want to sign"; no refusal recorded. Still open. */
   | "said-no"
@@ -26,10 +25,12 @@ type Closed = { by: string; on: string };
 /** For display only. Names and dates are ready text. */
 type State<Reason> =
   | ({ kind: Simple } & NoReason)
+  /** A recorded refusal stays in view, whatever happened after it. */
+  | ({ kind: "received"; refusedOn?: string } & NoReason)
   | ({ kind: "agreed-after-refusal"; refusedOn: string } & NoReason)
   /** The same document, before. Stands beside the task's own state. */
   | ({ kind: "refused-earlier" | "said-no-earlier"; on: string } & NoReason)
-  | ({ kind: "closed-own"; on: string } & NoReason)
+  | ({ kind: "closed-own"; on: string; refusedOn?: string } & Reason)
   /** "notice-closed": the no-coverage notice, closed by hand. */
   | ({ kind: "closed" | "notice-closed" } & Closed & Reason)
   | ({ kind: "closed-after-refusal"; refusedOn: string } & Closed & Reason);
@@ -131,7 +132,7 @@ export function OnboardingState({
       <span className="admin-row__title" style={{ color }}>
         {icon ? <Icon name={icon} size={16} /> : null} {words}
       </span>
-      {"refusedOn" in state ? (
+      {"refusedOn" in state && state.refusedOn ? (
         <span className="admin-row__meta">
           {" "}
           A refusal is on record from {state.refusedOn}.

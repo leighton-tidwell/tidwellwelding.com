@@ -29,27 +29,29 @@ function read(ui: React.ReactElement, icon?: string) {
 }
 
 test.each`
-  state                                                  | icon                | hr                                   | person
-  ${{ kind: "to-do" }}                                   | ${"circle-dashed"}  | ${"To do"}                           | ${"To do"}
-  ${{ kind: "started" }}                                 | ${"circle-dashed"}  | ${"To do"}                           | ${"Started"}
-  ${{ kind: "watched" }}                                 | ${"circle-check"}   | ${"Done, watched here"}              | ${"Done"}
-  ${{ kind: "received" }}                                | ${"circle-check"}   | ${"Received here"}                   | ${"Received"}
-  ${{ kind: "agreed" }}                                  | ${"pencil"}         | ${"Agreed and signed here"}          | ${"Agreed and signed"}
-  ${{ kind: "said-no" }}                                 | ${"pen-off"}        | ${"Said they don't want to sign"}    | ${"You said you do not want to sign"}
-  ${{ kind: "refused" }}                                 | ${"pen-off"}        | ${"Refused to sign"}                 | ${"A refusal was recorded"}
-  ${{ kind: "closed", by, on }}                          | ${"circle-slash-2"} | ${CLOSED}                            | ${CLOSED}
-  ${{ kind: "closed-after-refusal", by, on, refusedOn }} | ${"circle-slash-2"} | ${`${CLOSED} ${RECORD}`}             | ${`${CLOSED} ${RECORD}`}
-  ${{ kind: "notice-closed", by, on }}                   | ${"circle-slash-2"} | ${`${NOTICE} ${CLOSED}`}             | ${CLOSED}
-  ${{ kind: "closed-own", on }}                          | ${"circle-slash-2"} | ${`Closed by themselves, ${on}`}     | ${`Closed by yourself, ${on}`}
-  ${{ kind: "agreed-after-refusal", refusedOn }}         | ${"pencil"}         | ${`Agreed and signed ${RECORD}`}     | ${`Agreed and signed ${RECORD}`}
-  ${{ kind: "refused-earlier", on }}                     | ${"history"}        | ${`Refused earlier, ${on}`}          | ${""}
-  ${{ kind: "said-no-earlier", on }}                     | ${"history"}        | ${`Said no earlier, ${on}`}          | ${""}
-  ${{ kind: "not-for-work-type" }}                       | ${"triangle-alert"} | ${"Doesn't fit their work type"}     | ${"Not meant for your work type"}
-  ${{ kind: "work-type-not-set" }}                       | ${"triangle-alert"} | ${"Doesn't fit their work type"}     | ${"Your work type isn't set yet"}
-  ${{ kind: "replaced" }}                                | ${"history"}        | ${"Replaced"}                        | ${"Replaced"}
-  ${{ kind: "copy-not-ready" }}                          | ${"triangle-alert"} | ${"Copy not ready"}                  | ${"Your copy is being made"}
-  ${{ kind: "notice-not-assigned" }}                     | ${"triangle-alert"} | ${"No-coverage notice not assigned"} | ${""}
-  ${{ kind: "never-any-task" }}                          | ${undefined}        | ${"No onboarding set"}               | ${""}
+  state                                                  | icon                | hr                                         | person
+  ${{ kind: "to-do" }}                                   | ${"circle-dashed"}  | ${"To do"}                                 | ${"To do"}
+  ${{ kind: "started" }}                                 | ${"circle-dashed"}  | ${"To do"}                                 | ${"Started"}
+  ${{ kind: "watched" }}                                 | ${"circle-check"}   | ${"Done, watched here"}                    | ${"Done"}
+  ${{ kind: "received" }}                                | ${"circle-check"}   | ${"Received here"}                         | ${"Received"}
+  ${{ kind: "received", refusedOn }}                     | ${"circle-check"}   | ${`Received here ${RECORD}`}               | ${`Received ${RECORD}`}
+  ${{ kind: "agreed" }}                                  | ${"pencil"}         | ${"Agreed and signed here"}                | ${"Agreed and signed"}
+  ${{ kind: "said-no" }}                                 | ${"pen-off"}        | ${"Said they don't want to sign"}          | ${"You said you do not want to sign"}
+  ${{ kind: "refused" }}                                 | ${"pen-off"}        | ${"Refused to sign"}                       | ${"A refusal was recorded"}
+  ${{ kind: "closed", by, on }}                          | ${"circle-slash-2"} | ${CLOSED}                                  | ${CLOSED}
+  ${{ kind: "closed-after-refusal", by, on, refusedOn }} | ${"circle-slash-2"} | ${`${CLOSED} ${RECORD}`}                   | ${`${CLOSED} ${RECORD}`}
+  ${{ kind: "notice-closed", by, on }}                   | ${"circle-slash-2"} | ${`${NOTICE} ${CLOSED}`}                   | ${CLOSED}
+  ${{ kind: "closed-own", on }}                          | ${"circle-slash-2"} | ${`Closed by themselves, ${on}`}           | ${`Closed by yourself, ${on}`}
+  ${{ kind: "closed-own", on, refusedOn }}               | ${"circle-slash-2"} | ${`Closed by themselves, ${on} ${RECORD}`} | ${`Closed by yourself, ${on} ${RECORD}`}
+  ${{ kind: "agreed-after-refusal", refusedOn }}         | ${"pencil"}         | ${`Agreed and signed ${RECORD}`}           | ${`Agreed and signed ${RECORD}`}
+  ${{ kind: "refused-earlier", on }}                     | ${"history"}        | ${`Refused earlier, ${on}`}                | ${""}
+  ${{ kind: "said-no-earlier", on }}                     | ${"history"}        | ${`Said no earlier, ${on}`}                | ${""}
+  ${{ kind: "not-for-work-type" }}                       | ${"triangle-alert"} | ${"Doesn't fit their work type"}           | ${"Not meant for your work type"}
+  ${{ kind: "work-type-not-set" }}                       | ${"triangle-alert"} | ${"Doesn't fit their work type"}           | ${"Your work type isn't set yet"}
+  ${{ kind: "replaced" }}                                | ${"history"}        | ${"Replaced"}                              | ${"Replaced"}
+  ${{ kind: "copy-not-ready" }}                          | ${"triangle-alert"} | ${"Copy not ready"}                        | ${"Your copy is being made"}
+  ${{ kind: "notice-not-assigned" }}                     | ${"triangle-alert"} | ${"No-coverage notice not assigned"}       | ${""}
+  ${{ kind: "never-any-task" }}                          | ${undefined}        | ${"No onboarding set"}                     | ${""}
 `("$state.kind: exact words and icon", ({ state, icon, hr, person }) => {
   const own = <OnboardingState viewer="person" state={state} />;
   expect(read(<OnboardingState viewer="hr" state={state} />, icon)).toBe(hr);
@@ -68,12 +70,33 @@ test.each<[HrState & { reason: string }, string, string]>([
     `${NOTICE} See the reason. ${CLOSED}`,
     CLOSED,
   ],
+  [
+    { kind: "closed-own", on, reason },
+    `Closed by themselves, ${on}`,
+    `Closed by yourself, ${on}`,
+  ],
 ])("$kind: HR gets the reason, the person never does", (state, hr, person) => {
   // @ts-expect-error the types refuse a reason for the person
   const own = <OnboardingState viewer="person" state={state} />;
   const forHr = <OnboardingState viewer="hr" state={state} />;
   expect(read(forHr, "circle-slash-2")).toBe(`${hr} Reason: ${reason}`);
   expect(read(own, "circle-slash-2")).toBe(person);
+});
+
+test("a viewer it doesn't know gets no reason", () => {
+  const state = { kind: "closed", by, on, reason } as const;
+  const other = <OnboardingState viewer={"other" as never} state={state} />;
+  expect(read(other, "circle-slash-2")).toBe(CLOSED);
+});
+
+test.each<[HrState, string]>([
+  [{ kind: "agreed" }, "var(--adm-ok)"],
+  [{ kind: "refused" }, "var(--adm-danger)"],
+  [{ kind: "to-do" }, ""],
+])("%o has its color", (state, color) => {
+  const { container } = render(<OnboardingState viewer="hr" state={state} />);
+  const title = container.querySelector<HTMLElement>(".admin-row__title");
+  expect(title?.style.color).toBe(color);
 });
 
 test.each<IconName>([
