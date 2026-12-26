@@ -466,6 +466,10 @@ export default defineSchema({
     /** The session's row, never its token or the token's hash. */
     sessionId: v.id("adminSessions"),
     checkedAt: v.number(),
+    /** The document it was given for. Set together with `releaseId`. */
+    assignmentId: v.optional(v.id("onboardingAssignments")),
+    /** The newest release of that document to this session at that moment. */
+    releaseId: v.optional(v.id("signOpens")),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows

@@ -2,22 +2,33 @@ import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
 import { mutation } from "./lib/server";
+import { requireOpened } from "./lib/signing";
 
 /**
  * The caller gives their own password again, which signing will ask for. It is
  * remembered for this session only, and lets nobody sign by itself.
- * `passwordCheckedAt` (lib/signing.ts) says how long it counts.
+ * `passwordCheckedAt` (lib/signing.ts) says how long it counts. With an
+ * assignment, the row also holds that and its newest release to this session.
  *
  * It has to keep working for a locked person, who may have to sign to get out.
- * As in auth.login, a failure is returned: throwing would undo the count.
+ * As in auth.login, a failure is returned: throwing would undo the count. Only
+ * what is wrong with the assignment throws, before anything is counted.
  */
 export const confirmPassword = mutation({
-  args: { token: v.string(), password: v.string() },
+  args: {
+    token: v.string(),
+    password: v.string(),
+    assignmentId: v.optional(v.id("onboardingAssignments")),
+  },
   returns: v.object({ ok: v.boolean(), error: v.optional(v.string()) }),
-  handler: async (ctx, { token, password }) => {
+  handler: async (ctx, { token, password, assignmentId }) => {
     const { user } = await requireSessionEvenLocked(ctx, token);
     const session = await findSession(ctx, token);
     if (!session) throw new Error("The session was there a moment ago");
+    const release =
+      assignmentId === undefined
+        ? undefined
+        : await requireOpened(ctx, token, assignmentId);
 
     const { result } = await recheckPassword(ctx, user, password);
     if (result === "limited") {
@@ -30,6 +41,8 @@ export const confirmPassword = mutation({
       userId: user._id,
       sessionId: session._id,
       checkedAt: Date.now(),
+      assignmentId: release?.assignmentId,
+      releaseId: release?._id,
     });
     return { ok: true };
   },
