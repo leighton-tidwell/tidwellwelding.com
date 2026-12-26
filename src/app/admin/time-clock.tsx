@@ -47,6 +47,7 @@ import {
   currentSession,
   leaveSafely,
   sessionEnded,
+  signOutWaits,
   trackLocation,
   trackPunch,
   useLocationPending,
@@ -272,8 +273,13 @@ function PunchCard({ token }: { token: string }) {
       punched.current = false;
       setError(failureText(err));
       // The card is gone or behind a question, so its error text could go
-      // unseen. The next person to sign in on this tab is not told about it.
-      if ((covered || !onScreen.current) && mine === currentSession()) {
+      // unseen. The next person to sign in on this tab is not told about it,
+      // and Sign out tells it itself while it waits.
+      if (
+        (covered || !onScreen.current) &&
+        mine === currentSession() &&
+        !signOutWaits()
+      ) {
         const next = onScreen.current
           ? "Try again."
           : "Open Time and try again.";

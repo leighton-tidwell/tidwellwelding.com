@@ -38,7 +38,7 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, trackAction, useUnsavedChanges } from "./unsaved-changes";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -343,15 +343,17 @@ function InviteCard({
     const sent = await sendEdits(() =>
       run(
         () =>
-          invite({
-            token,
-            ...who,
-            title: title || undefined,
-            role: form.role as Role,
-            supervisorId: (supervisorId || undefined) as
-              | Id<"adminUsers">
-              | undefined,
-          }),
+          trackAction(() =>
+            invite({
+              token,
+              ...who,
+              title: title || undefined,
+              role: form.role as Role,
+              supervisorId: (supervisorId || undefined) as
+                | Id<"adminUsers">
+                | undefined,
+            }),
+          ),
         (r) => emailed(r, "Invite"),
         "Sending…",
       ),
@@ -791,7 +793,10 @@ function PersonDetail({
                   ariaBusy={busy}
                   onClick={() =>
                     run(
-                      () => sendLink({ token, userId: person.id }),
+                      () =>
+                        trackAction(() =>
+                          sendLink({ token, userId: person.id }),
+                        ),
                       (r) =>
                         emailed(
                           r,

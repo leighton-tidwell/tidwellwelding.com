@@ -49,7 +49,13 @@ import {
   RecordGone,
   TitleBlock,
 } from "./shell";
-import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  changedSince,
+  sameForm,
+  trackAction,
+  trackSave,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useClashes, useStaleEdits, wereIn, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
@@ -535,10 +541,14 @@ export function PackingSlipEditor({
     shipDateChanged,
   ]);
 
-  const download = useCallback(async () => {
-    if (!saved && canEdit && !archived) await save();
-    return await generatePdf({ token, id });
-  }, [saved, canEdit, archived, save, generatePdf, token, id]);
+  const download = useCallback(
+    () =>
+      trackSave(async () => {
+        if (!saved && canEdit && !archived) await save();
+        return await trackAction(() => generatePdf({ token, id }));
+      }),
+    [saved, canEdit, archived, save, generatePdf, token, id],
+  );
 
   if (slip === undefined || (slip && !form)) return <LoadingState rows={5} />;
   if (slip === null || !form)

@@ -73,7 +73,13 @@ import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { type Back, Dotted, Email, Money, TitleBlock } from "./shell";
-import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  changedSince,
+  sameForm,
+  trackAction,
+  trackSave,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
@@ -1120,11 +1126,13 @@ export default function DocumentEditor({
                       setError("");
                       return ready();
                     }}
-                    generate={async () => {
-                      // Save first so the PDF can never disagree with the screen.
-                      if (!saved && !closed) await saveForm();
-                      return await generate();
-                    }}
+                    generate={() =>
+                      trackSave(async () => {
+                        // Save first so the PDF can never disagree with the screen.
+                        if (!saved && !closed) await saveForm();
+                        return await trackAction(generate);
+                      })
+                    }
                     filename={`${doc.number}.pdf`}
                     notes={clashes.join() + (partNews ?? "")}
                   />

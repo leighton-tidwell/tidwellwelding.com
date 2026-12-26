@@ -6,7 +6,7 @@ import { focusScreenHeading } from "./focus";
 import { ReasonForm, type Why } from "./reason-form";
 
 /** A question or a notice over the page. Without `no`, it only informs. */
-type Question = {
+export type Question = {
   text: string;
   /** What else to know before answering, under the question. */
   more?: string;
@@ -52,8 +52,14 @@ export function ask(question: Question) {
   setWaiting([
     ...waiting.filter((q) => q !== same),
     // The first one is still owed its answer.
-    { ...question, onNo: question.onNo ?? same?.onNo },
+    same?.onNo && !question.onNo ? { ...question, onNo: same.onNo } : question,
   ]);
+}
+
+/** Puts another question where one is open, or none, without an answer to it:
+ * neither `onYes` nor `onNo` runs. */
+export function replaceQuestion(old: Question, next?: Question) {
+  setWaiting(waiting.flatMap((q) => (q === old ? (next ?? []) : q)));
 }
 
 /** What gets the focus back once nothing is over the page, or null when nothing
@@ -183,7 +189,11 @@ function QuestionDialog({ question }: { question: Question }) {
       role={why ? undefined : "alertdialog"}
       aria-labelledby="adm-ask-text"
       aria-describedby={more ? "adm-ask-more" : undefined}
-      // Escape closes it too, which is a no.
+      // Escape closes it too, which is a no. Taken from the key press and not
+      // the close event alone, or a save could sign them out in between.
+      onCancel={() => {
+        if (sending !== question) answer(false);
+      }}
       onClose={(event) => {
         if (event.currentTarget.open) return;
         // Too late for a no. Its answer has to have somewhere to show.
