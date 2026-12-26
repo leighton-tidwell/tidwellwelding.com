@@ -151,6 +151,7 @@ describe("nothing can turn signing on", () => {
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
       "passwordCheckedAt",
+      "requireOpened",
       "requireReadyToSign",
       "requireTypedName",
       "saveConsent",
