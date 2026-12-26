@@ -147,7 +147,11 @@ The structure:
   filled in needs a description, and its quantity must be 0 or a plain number from
   0.0001 to 1,000,000 (`convex/lib/quantity.ts`, checked again by the server);
   the box says so when Save, Download or Update status is pressed, or at once for a saved line
-  whose quantity or price can't be used. The server takes no tax rate
+  whose quantity or price can't be used. A saved line that nobody can correct
+  there, because the document can't be changed or its price is locked, stops
+  none of these. "Make invoice" on a packing slip needs every quantity to be
+  one that can be used. For someone who can't edit the slip the server refuses
+  it, and the page says which line has to be corrected. The server takes no tax rate
   over 100%, no lines over $1 billion, no pay rate over $1,000 an hour, and no
   shop labor rate over $10,000 an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
@@ -344,8 +348,9 @@ The structure:
   went, the line now in its place takes it. A stored line with a quantity or
   price that can't be used is not in the total; the page says which by the
   numbers over the lines, and reads it out when the person leaves them. While
-  the document can't be changed, the line counts as it is saved, so the page
-  shows the saved total, the same one its PDF has when one can be made. A box
+  the document can't be changed or its price is locked, the line counts as it is
+  saved, so the page shows the saved total, the same one its PDF has when one can
+  be made. A box
   put back to what is stored is no longer an edit, and neither is one that only
   reads differently, such as 10 for 10.00. A job or contact form stays open
   after a save if something was typed while it ran.
@@ -382,7 +387,8 @@ The structure:
   price, under one bar (`SplitBar`) whose colours mark the rows, and drafts in a note under it, as they are not billed until sent. While a
   milestone has an invoice, a draft too, the editor's `priceLocked` shows the lines,
   milestones and terms as text and says why (a share in dollars is left out, as the
-  amount under it is the same); the rest of the form still saves. Lines, milestones
+  amount under it is the same); the rest of the form still saves, and the PDF is
+  still made, also with a saved line that breaks a later rule. Lines, milestones
   or terms typed before somebody else billed one are dropped, and the page says so. An invoice for a
   milestone is locked the same way.
 - **Terms** (`terms-fields.tsx`). A proposal's other part. "Write my own terms"
