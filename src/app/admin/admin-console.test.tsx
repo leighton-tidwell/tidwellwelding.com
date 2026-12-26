@@ -33,9 +33,10 @@ const server = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   // Null is an answer: a record that is not there.
-  useQuery: (fn: FunctionReference<"query">) => {
+  useQuery: (fn: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(fn);
-    return name in server.answers ? server.answers[name] : server.me;
+    const answer = name in server.answers ? server.answers[name] : server.me;
+    return typeof answer === "function" ? answer(args) : answer;
   },
   useAction: () => async () => null,
   useMutation: (fn: FunctionReference<"mutation">) => async (args: unknown) => {
@@ -612,6 +613,214 @@ describe("opening a link", () => {
     window.addEventListener("click", (e) => e.preventDefault(), { once: true });
     act(() => void link.dispatchEvent(click));
     expect(address()).toEqual({ screen: "quotes" });
+  });
+});
+
+describe("the week on Time", () => {
+  // Monday 14 December 2026, 00:00 in the shop, which is on CST.
+  const MONDAY = Date.parse("2026-12-14T06:00:00Z");
+  const DAY = 86_400_000;
+  const HOURS: Record<number, number> = {
+    [MONDAY - 7 * DAY]: 60,
+    [MONDAY]: 120,
+    [MONDAY + 7 * DAY]: 180,
+  };
+  const totals = (minutes = 0) => ({
+    workedMinutes: minutes,
+    regularMinutes: minutes,
+    breakMinutes: 0,
+    overtimeMinutes: 0,
+  });
+  type Asked = { weekStart: number };
+
+  const address = () =>
+    Object.fromEntries(new URLSearchParams(location.search));
+  const heading = () =>
+    screen.getByRole("heading", { name: /^Week of/ }).textContent;
+  const menu = (name: string) =>
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Sections" })).getByRole(
+        "link",
+        { name },
+      ),
+    );
+  const step = (way: "back" | "forward") =>
+    act(async () => {
+      const moved = new Promise((done) =>
+        window.addEventListener("popstate", done, { once: true }),
+      );
+      window.history[way]();
+      await moved;
+    });
+  /** The clock moves on from Sunday to the Monday after it. */
+  const newWeek = () => act(() => void vi.advanceTimersByTime(60_000));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    // Sunday, half a minute before the next week. In UTC it is Monday already.
+    vi.setSystemTime(MONDAY + 7 * DAY - 30_000);
+    server.me = {
+      id: "me",
+      role: "hr",
+      permissions: ["time.own", "time.read.all", "wages.read", "users.read"],
+    };
+    server.answers = {
+      "people:list": [],
+      "timeClock:myJobs": [],
+      "timeClock:myDay": {
+        entries: [],
+        open: null,
+        workedMinutes: 0,
+        breakMinutes: 0,
+        weekWorkedMinutes: 45,
+      },
+      "timeClock:team": ({ weekStart }: Asked) => [
+        {
+          userId: "eli",
+          name: "Eli Park",
+          now: "out",
+          longOpenShift: false,
+          approval: null,
+          days: [HOURS[weekStart] ?? 0, 0, 0, 0, 0, 0, 0],
+          totals: totals(HOURS[weekStart]),
+        },
+      ],
+      "timeClock:week": {
+        shifts: [],
+        entries: [],
+        edits: [],
+        approvalHistory: [],
+        totals: totals(),
+        approval: null,
+      },
+      "timeClock:jobsOf": [],
+      "timeClock:payRates": [],
+      "timeClock:payrollCsv": ({ weekStart }: Asked) => `week ${weekStart}`,
+    };
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  test("a page left open into a new week stays on its week, and can then go on", async () => {
+    const files: { name: string; blob: Blob }[] = [];
+    let blob = new Blob();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL: (made: Blob) => {
+          blob = made;
+          return "blob:csv";
+        },
+        revokeObjectURL: () => {},
+      }),
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      files.push({ name: this.download, blob });
+    });
+    window.history.replaceState(null, "", "/admin?screen=time");
+    const steps = window.history.length;
+    render(<AdminConsole />);
+    const week = heading();
+    const punchCard = screen.getByText("This week").parentElement?.textContent;
+    const next = screen.getByRole("button", { name: "Next week" });
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    expect(next).toHaveAttribute("aria-disabled", "true");
+
+    newWeek();
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    expect(heading()).toBe(week);
+    expect(screen.getByRole("button", { name: /^Eli Park/ })).toHaveTextContent(
+      "2h 00m worked",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Payroll CSV/ }));
+    expect(files[0]?.name).toBe("payroll-2026-12-14.csv");
+    expect(await files[0]?.blob.text()).toBe(`week ${MONDAY}`);
+    expect(window.history.length).toBe(steps);
+
+    expect(next).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(next);
+    expect(address()).toEqual({ screen: "time", week: "2026-12-21" });
+    expect(heading()).not.toBe(week);
+    // The punch card is about today, whichever week is below it.
+    expect(screen.getByText("This week").parentElement?.textContent).toBe(
+      punchCard,
+    );
+  });
+
+  test("a copied link opens the week its sender saw, also after signing in first", async () => {
+    window.history.replaceState(null, "", "/admin?screen=time");
+    const sender = render(<AdminConsole />);
+    const week = heading();
+    const links = [window.location.href];
+    fireEvent.click(screen.getByRole("button", { name: /^Eli Park/ }));
+    links.push(window.location.href);
+    sender.unmount();
+    vi.setSystemTime(MONDAY + 9 * DAY);
+
+    for (const [i, link] of links.entries()) {
+      window.sessionStorage.clear();
+      window.history.replaceState(null, "", link);
+      server.result = { ok: true, token: "the-token" };
+      const reader = render(<AdminConsole />);
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "ana@example.com" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "a long password" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      });
+      expect(heading()).toBe(week);
+      expect(window.location.href).toBe(link);
+      expect(screen.getByRole("button", { name: /^Eli Park/ })).toHaveAttribute(
+        "aria-expanded",
+        String(i === 1),
+      );
+      reader.unmount();
+    }
+  });
+
+  test("Time in the menu opens the current week, one step for Back, and none when it is open", async () => {
+    window.history.replaceState(null, "", "/admin?screen=people");
+    render(<AdminConsole />);
+    const steps = window.history.length;
+    menu("Time");
+    const week = heading();
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+    menu("Time");
+    expect(window.history.length).toBe(steps + 1);
+
+    await step("back");
+    expect(address()).toEqual({ screen: "people" });
+    newWeek();
+    await step("forward");
+    expect(heading()).toBe(week);
+    expect(address()).toEqual({ screen: "time", week: "2026-12-14" });
+
+    menu("Time");
+    expect(address()).toEqual({ screen: "time", week: "2026-12-21" });
+    expect(heading()).not.toBe(week);
+    await step("back");
+    expect(heading()).toBe(week);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("only an account that sees timesheets gets the week in its address", () => {
+    const opened = (permissions: string[]) => {
+      server.me = { id: "me", role: "employee", permissions };
+      window.history.replaceState(null, "", "/admin?screen=time");
+      const { unmount } = render(<AdminConsole />);
+      menu("Time");
+      const left = address();
+      unmount();
+      return left;
+    };
+    const dated = { screen: "time", week: "2026-12-14" };
+    expect(opened(["time.own"])).toEqual({ screen: "time" });
+    expect(opened(["time.own", "time.read.team"])).toEqual(dated);
+    expect(opened(["time.read.all"])).toEqual(dated);
   });
 });
 

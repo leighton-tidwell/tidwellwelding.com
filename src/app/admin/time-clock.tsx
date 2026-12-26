@@ -497,6 +497,8 @@ function Timesheets({
   onOpen: (shown: Shown) => void;
   onGone: () => void;
 }) {
+  // A page left open into a new week can then go on to it.
+  useMinuteTick();
   const thisWeek = shopWeekStart(Date.now());
   const weekStart = week ?? thisWeek;
   const team = useQuery(api.timeClock.team, { token, weekStart });
