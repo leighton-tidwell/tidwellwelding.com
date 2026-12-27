@@ -3012,6 +3012,11 @@ test.describe("signing out", () => {
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
+    // The tab lets go before the server does, and a reload cuts off a call that
+    // is still on its way. So wait until the server itself has ended it.
+    await expect
+      .poll(() => convexRun("people:me", { token: cachedSessionToken }))
+      .toBeNull();
 
     await page.reload();
     await expect(

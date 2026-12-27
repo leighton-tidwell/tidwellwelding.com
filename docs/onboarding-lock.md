@@ -1,0 +1,40 @@
+# The onboarding lock
+
+Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the split between the calls that will stop for a locked person and the few that will go on.
+
+## Two ways in
+
+Both are in `convex/lib/access.ts`, and today they let the same people in.
+
+| Gate                                                  | Once there is a lock        |
+| ----------------------------------------------------- | --------------------------- |
+| `requireSession`, `requireAccess`, `requireWidest`    | Will refuse a locked person |
+| `requireSessionEvenLocked`, `requireAccessEvenLocked` | Will still let them in      |
+
+`requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows.
+
+## What will work for a locked person
+
+| Call                                                                        | For                                                                              |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `people.me`                                                                 | Who is signed in, and `locked`                                                   |
+| `people.signedIn`                                                           | Whether the session still counts. Answers `null` or refuses, and changes nothing |
+| `auth.logout`                                                               | Signing out                                                                      |
+| `onboarding.mine`                                                           | Their own tasks                                                                  |
+| `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
+| `signing.confirmPassword`                                                   | Giving their password again                                                      |
+| `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
+| `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
+| `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
+
+`requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`) use one too. No call reaches them yet.
+
+A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
+
+Every other call that needs a session uses the first kind of gate, so the lock will stop it, `timeClock.clockIn` for example.
+
+## Files
+
+`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.fileFor`.
+
+`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
