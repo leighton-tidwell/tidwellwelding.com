@@ -240,6 +240,8 @@ const FAKES: Record<string, PropertyDescriptor> = {
       player.log.push(`seek ${to}`);
       const film = filmOf(this);
       film.at = Math.min(Math.max(to * 1000, 0), player.endMs);
+      // Without a file it only remembers the place.
+      if (!film.ready) return;
       film.seeking = true;
       say(this, "seeking", "seeked", "timeupdate");
     },
@@ -1245,6 +1247,114 @@ describe("the watched line and going back", () => {
       expect(time()).toHaveTextContent("0:07 of 0:20");
     },
   );
+
+  const letGoPastTheEnd = () => {
+    fireEvent.input(slider(), { target: { value: "99" } });
+    fireEvent.pointerUp(slider(), { clientX: 1 });
+    fireEvent.change(slider());
+  };
+  test.each<[step: string, take: () => void, moves: number]>([
+    ["Back 10 seconds", () => press("Back 10 seconds"), 1],
+    ["the left arrow", () => key("ArrowLeft"), 1],
+    ["the right arrow at the watched point", () => key("ArrowRight"), 0],
+    ["End there", () => fireEvent.keyDown(slider(), { key: "End" }), 0],
+    ["a press ahead on the line", () => fireEvent.click(line()), 0],
+    ["the slider let go further back", () => slideTo("5"), 1],
+    ["the slider let go past the end", letGoPastTheEnd, 0],
+  ])("%s moves the video once at most", async (_, take, moves) => {
+    await playAndLook(12_000);
+    take();
+    expect(seeks()).toHaveLength(moves);
+    await wait(1000);
+    expect(seeks()).toHaveLength(moves);
+  });
+
+  test("the slider let go past the end from further back moves the video once, with the note", async () => {
+    await playAndLook(12_000);
+    key("ArrowLeft");
+    await wait(1000);
+    player.log = [];
+    letGoPastTheEnd();
+    expect(note()).toHaveTextContent(YET);
+    expect(seeks()).toHaveLength(1);
+    await wait(1000);
+    expect(seeks()).toHaveLength(1);
+  });
+
+  test("quick moves go one at a time, and end where the last one asked", async () => {
+    await playAndLook(12_000);
+    slideTo("11.5");
+    key("ArrowLeft");
+    key("ArrowLeft");
+    expect(seeks()).toEqual(["seek 11.5"]);
+    expect(time()).toHaveTextContent("0:00 of 0:20");
+    await wait(50);
+    expect(seeks()).toEqual(["seek 11.5", "seek 0"]);
+    await wait(1000);
+    expect(seeks()).toHaveLength(2);
+    expect(count("load")).toBe(0);
+  });
+
+  test("right after a move to the watched point, the right arrow says why not", async () => {
+    await playAndLook(12_000);
+    key("ArrowLeft");
+    slideTo("99");
+    expect(note()).toBeEmptyDOMElement();
+    key("ArrowRight");
+    expect(note()).toHaveTextContent(YET);
+    await wait(100);
+    expect(seeks()).toEqual([
+      "seek 2",
+      expect.stringMatching(/^seek 11\.[67]/),
+    ]);
+  });
+
+  test("a move right after the video was brought back waits for that", async () => {
+    await playAndLook(12_000);
+    act(() => {
+      theVideo().currentTime = 15;
+    });
+    act(() => {
+      for (let i = 0; i < 40 && seeks().length < 2; i++)
+        vi.advanceTimersToNextTimer();
+    });
+    key("ArrowLeft");
+    expect(seeks()).toHaveLength(2);
+    await wait(50);
+    expect(seeks()).toEqual([
+      "seek 15",
+      expect.stringMatching(/^seek 11\./),
+      expect.stringMatching(/^seek 1\./),
+    ]);
+    await wait(1000);
+    expect(seeks()).toHaveLength(3);
+    expect(count("load")).toBe(0);
+  });
+
+  test("the line still moves the video when it was sent on before the file was there", async () => {
+    player.loadMs = 1000;
+    await openPage();
+    server.taskOf(FIRST).furthestMs = 12_000;
+    server.changed();
+    expect(seeks()).toHaveLength(1);
+    await wait(1000);
+    slideTo("5");
+    await wait(50);
+    expect(seeks().at(-1)).toBe("seek 5");
+    expect(atMs()).toBe(5000);
+  });
+
+  test("a move that still waits is dropped when the file loads again", async () => {
+    await playAndLook(12_000);
+    slideTo("5");
+    slideTo("3");
+    fireEvent(theVideo(), new Event("emptied"));
+    expect(seeks()).toEqual(["seek 5"]);
+    slideTo("4");
+    expect(seeks()).toEqual(["seek 5", "seek 4"]);
+    await wait(100);
+    expect(seeks()).toHaveLength(2);
+  });
 
   test("a jump some other way goes back, and says why", async () => {
     await playAndLook(6000);

@@ -92,6 +92,10 @@ function drive(
   let unseen = false;
   /** Asked to go on past the furthest point. */
   let askedAt = -Infinity;
+  /** The video was moved and didn't say "seeking" yet. */
+  let moving = false;
+  /** Where it goes after that. */
+  let nextMs: number | null = null;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
@@ -145,8 +149,20 @@ function drive(
     show();
   }
 
+  /** The video moves once per step. A move that comes before the video began
+   * the last one waits for that. */
+  function go(toMs: number) {
+    if (moving) {
+      nextMs = toMs;
+      return;
+    }
+    // Without a file there is no "seeking".
+    moving = video.readyState > 0;
+    video.currentTime = toMs / 1000;
+  }
+
   function carryOut(command: Command) {
-    if (command.do === "seek") video.currentTime = command.toMs / 1000;
+    if (command.do === "seek") go(command.toMs);
     else if (command.do === "load") video.load();
     else if (command.do === "pause") video.pause();
     else if (command.do === "normalSpeed") video.playbackRate = 1;
@@ -221,6 +237,12 @@ function drive(
       // It would still say that it plays.
       video.pause();
     }
+    if (type === "seeking" || type === "emptied") {
+      moving = false;
+      // A file that loads again begins at its own place.
+      if (type === "seeking" && nextMs !== null) go(nextMs);
+      nextMs = null;
+    }
     // Nobody sees it, so it must not start here and end what plays in another
     // tab. At once: a hidden page can wait long for its timers.
     if (away && !video.paused) {
@@ -253,13 +275,15 @@ function drive(
   show();
   hear();
 
+  const placeMs = () => nextMs ?? video.currentTime * 1000;
+
   /** Only to what was watched, so the rules never have to bring it back. */
   function moveTo(toMs: number) {
     if (tooEarly() || !video.readyState) return;
     const { phase, furthestMs } = current();
     const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
     const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
-    video.currentTime = atMs / 1000;
+    go(atMs);
     // The rules hear of it in a moment.
     tell({ ...current(), atMs });
   }
@@ -270,8 +294,7 @@ function drive(
   }
 
   /** From here on nothing was watched. */
-  const atFurthest = () =>
-    video.currentTime * 1000 >= current().furthestMs - 2 * LEAD_MS;
+  const atFurthest = () => placeMs() >= current().furthestMs - 2 * LEAD_MS;
 
   return {
     moveTo,
@@ -279,7 +302,7 @@ function drive(
     atFurthest,
     moveBy(byMs: number) {
       if (byMs > 0 && atFurthest()) notYet();
-      else moveTo(video.currentTime * 1000 + byMs);
+      else moveTo(placeMs() + byMs);
     },
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {
