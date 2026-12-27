@@ -3154,7 +3154,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-row.admin-row:hover {
+  .ob-row.admin-row:hover,
+  .ob-tasks div.admin-row:hover {
     background: none;
   }
 }
@@ -5012,6 +5013,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .ob-tasks summary.admin-row {
   border-bottom: 0;
+}
+
+/* A row with nothing to open. */
+.ob-tasks div.admin-row {
+  cursor: default;
 }
 
 .ob-task-groups details[open] > summary .ob-chev {

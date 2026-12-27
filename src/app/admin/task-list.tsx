@@ -26,14 +26,18 @@ const FOR = {
   both: "Both",
 };
 
+const TO_DO = {
+  acknowledge: "Open it, then sign that you received it",
+  sign: "Read and sign",
+  taxform: "Fill in and sign",
+};
+
 /** What the server doesn't know is left out, never guessed. */
 function kindOf({ kind, seconds, edition }: Task): string {
   if (kind === "video") {
     return seconds === null ? "Video" : `Video, ${lengthOf(seconds)}`;
   }
-  return edition === null
-    ? "Read and sign"
-    : `Read and sign, edition ${edition}`;
+  return edition === null ? TO_DO[kind] : `${TO_DO[kind]}, edition ${edition}`;
 }
 
 /** A video says it only when the server does. */
@@ -226,6 +230,8 @@ function TaskRow({
     </>
   );
 
+  // Always there, for contractors: nothing to change, so nothing to open.
+  if (task.kind === "taxform") return <div className="admin-row">{name}</div>;
   if (!active) {
     return (
       <div className="ob-task-open">

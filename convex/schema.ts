@@ -341,8 +341,8 @@ export default defineSchema({
     /** Who a document is for. Never changes after the task is made. Only a
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
-    /** False: retired, or the W-9 not yet brought into use. Can't be assigned or
-     * given out from a usual list until brought back or into use. */
+    /** False: retired. Can't be assigned or given out from a usual list until
+     * brought back. The W-9 is never retired. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */

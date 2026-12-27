@@ -150,16 +150,16 @@ async function saveTask(
   ctx: MutationCtx,
   task: Pick<
     Doc<"onboardingTasks">,
-    "kind" | "title" | "audience" | "active" | "createdBy"
+    "kind" | "title" | "audience" | "createdBy"
   > & { files: TaskFiles; actorId?: Id<"adminUsers"> },
 ): Promise<Id<"onboardingTasks">> {
-  const { kind, title, audience, active, createdBy, files, actorId } = task;
+  const { kind, title, audience, createdBy, files, actorId } = task;
   const now = Date.now();
   const taskId = await ctx.db.insert("onboardingTasks", {
     kind,
     title,
     audience,
-    active,
+    active: true,
     createdBy,
     updatedAt: now,
   });
@@ -217,7 +217,6 @@ export async function makeTask(
     kind,
     title,
     audience,
-    active: true,
     createdBy,
     files,
     actorId: createdBy,
@@ -230,9 +229,9 @@ export async function makeTask(
 const BLANK_W9_SHA256 =
   "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53";
 
-/** The one W-9 task, for contractors and out of use, or the one there is
- * already, unchanged. Its version pins the blank form and never holds an answer.
- * Only for convex/w9Task.ts: it checks no permission. */
+/** The one W-9 task, for contractors, or the one there is already, unchanged.
+ * Its version pins the blank form and never holds an answer. Only for
+ * convex/w9Task.ts: it checks no permission. */
 export async function makeW9Task(
   ctx: MutationCtx,
   createdBy: Id<"adminUsers">,
@@ -250,7 +249,6 @@ export async function makeW9Task(
     kind,
     title: "W-9",
     audience: "contractor",
-    active: false,
     createdBy,
     files: await requireFiles(ctx, kind, { bucket: "signing", file }),
   });
