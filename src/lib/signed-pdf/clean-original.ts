@@ -1,4 +1,5 @@
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
+import { isDrawnOneWay } from "./drawn-values";
 import {
   finishSignedPdf,
   type SignatureFacts,
@@ -40,16 +41,25 @@ const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
 /** The lists in resources. In the first kind, each part is a dictionary. */
 const DICTIONARY_LISTS = keys("Font ExtGState Properties");
 const OTHER_LISTS = keys("XObject ColorSpace Pattern Shading");
+/** Resources and lists have keys that the paper chose, or lists inside. */
+type Role = "" | "resources" | "dictionaries" | "list";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
-const REFUSED_TYPES = keys("Page Pages Catalog OCG OCMD ObjStm XRef");
+const REFUSED_TYPES = keys(
+  "Page Pages Catalog OCG OCMD ObjStm XRef EmbeddedFile Filespec Action",
+);
 /** On a stream: what is kept outside the file, and what has a longer name. */
 const REFUSED_STREAM_KEYS = keys(
   "F FFilter FDecodeParms Ref DP CS D W H IM BPC I Subtype2 PS",
 );
 const FONT_FILES = keys("FontFile FontFile2 FontFile3");
+const FONT_FILE_3 = /^\/(Type1C|CIDFontType0C|OpenType)$/;
+/** A part says by one of these what it is. */
+const TYPE = /^\/(Pattern|Shading|Function)Type$/;
+const TEXT = /^[(<]/;
+const BLANK = /^[\0\t\n\f\r ]$/;
 const ADDRESS =
-  /^\( *(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()]){0,2000}\)$/i;
+  /^\( {0,20}(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()]){0,2000}\)$/i;
 const NUMBER = /^[-+]?(\d{1,6}(\.\d*)?|\.\d+)$/;
 const FILTERS = keys(
   "FlateDecode LZWDecode ASCII85Decode ASCIIHexDecode RunLengthDecode DCTDecode CCITTFaxDecode JBIG2Decode JPXDecode",
@@ -85,10 +95,10 @@ class Copy {
   private readonly pdf: PdfReader;
   private readonly pages: { ref: Ref; page: Dict }[] = [];
   private readonly seen = new Set<number>();
-  private readonly numbers = new Map<string, number>();
-  private readonly waiting: Ref[] = [];
-  private readonly checked = new Set<string>();
+  private readonly numbers = new Map<string, { n: number; role: Role }>();
+  private readonly waiting: { ref: Ref; role: Role }[] = [];
   private readonly parts = new Set<string>();
+  private readonly listed = new Set<string>();
   private readonly bodies: string[] = [];
   private dests: Dict = new Map();
   private names: Dict = new Map();
@@ -106,6 +116,7 @@ class Copy {
     const kept = pick(catalog, CATALOG_KEPT, CATALOG_LEFT_OUT);
     this.names = dictOf(pdf.resolve(catalog.get("/Names")) ?? new Map());
     pick(this.names, [], ["/Dests"]);
+    spelled(pdf.resolve(kept.get("/Lang")) ?? "()", TEXT);
     const opens = pdf.resolve(catalog.get("/OpenAction"));
     must(!(opens instanceof Map) || opens.get("/S") === "/GoTo");
     this.dests = dictOf(pdf.resolve(catalog.get("/Dests")) ?? new Map());
@@ -119,10 +130,10 @@ class Copy {
       ...pages.map(({ page }) => this.page(page)),
     );
     const dictionaries = new Set<string>();
-    for (const ref of waiting) {
+    for (const { ref, role } of waiting) {
       const value = pdf.read(ref);
       if (value instanceof Map) dictionaries.add(idOf(ref));
-      bodies.push(this.object(value));
+      bodies.push(this.object(value, role));
     }
     for (const part of this.parts) must(dictionaries.has(part));
 
@@ -183,17 +194,23 @@ class Copy {
     const list = pdf.resolve(contents);
     const parts = Array.isArray(list) ? list : contents ? [contents] : [];
     let shown = "";
+    let last = " ";
     for (const part of parts) {
       const stream = pdf.resolve(part);
       must(stream instanceof Stream);
-      pdf.unpack(stream);
+      const plain = pdf.unpack(stream);
+      // A word has to end in the part that it starts in.
+      must(!plain || BLANK.test(last) || BLANK.test(plain.charAt(0)));
+      last = plain.slice(-1) || last;
       shown += stream.data;
     }
     this.contents.push(shown);
     if (parts.length > 0) kept.set("/Contents", parts);
     const annotations = pdf.resolve(page.get("/Annots")) ?? [];
     must(Array.isArray(annotations));
-    const links = annotations.map((one) => this.link(dictOf(pdf.resolve(one))));
+    const links = annotations.flatMap((one) =>
+      this.link(dictOf(pdf.resolve(one)), media),
+    );
     const Annots = links.length > 0 ? ` /Annots [${links.join(" ")}]` : "";
     return `<</Type /Page /Parent 2 0 R ${this.text(kept).slice(2, -2)}${Annots}>>`;
   }
@@ -205,22 +222,45 @@ class Copy {
   }
 
   /** Left, low, right and top, as far as they are inside the outer box. */
-  private box(value: Value | undefined, outer: string[] = []): string[] {
-    const box = this.numberList(value, 4).map((side, i) => {
+  private inside(box: string[], outer: string[]): string[] {
+    return box.map((side, i) => {
       const past = Number(outer[i] ?? side) - Number(side);
       return (i < 2 ? past > 0 : past < 0) ? (outer[i] ?? side) : side;
     });
+  }
+
+  private box(value: Value | undefined, outer: string[] = []): string[] {
+    const box = this.inside(this.numberList(value, 4), outer);
     const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = box.map(Number);
     must([x2 - x1, y2 - y1].every((side) => side >= 1 && side <= 14_400));
     return box;
   }
 
-  private link(link: Dict): string {
+  /** The link as far as it is on the page: nothing, or one. */
+  private link(link: Dict, media: string[]): string[] {
     must(link.get("/Subtype") === "/Link");
     const marks = whole(this.pdf.resolve(link.get("/F")) ?? "0");
     must((marks & 34) === 0); // 2 and 32: it isn't on the screen.
-    const kept = this.text(pick(link, LINK_KEPT, LINK_LEFT_OUT)).slice(2, -2);
-    return `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${kept}${this.target(link)}>>`;
+    const kept = pick(link, LINK_KEPT, LINK_LEFT_OUT);
+    // It names two corners that face each other, in any order.
+    const [x = "", y = "", x2 = "", y2 = ""] = this.numberList(
+      link.get("/Rect"),
+      4,
+    );
+    const [left, right] = Number(x) > Number(x2) ? [x2, x] : [x, x2];
+    const [low, top] = Number(y) > Number(y2) ? [y2, y] : [y, y2];
+    const rect = this.inside([left, low, right, top], media);
+    kept.set("/Rect", rect);
+    spelled(this.pdf.resolve(link.get("/Contents")) ?? "()", TEXT);
+    const corners = this.pdf.resolve(link.get("/QuadPoints")) ?? [];
+    must(Array.isArray(corners) && corners.length % 8 === 0);
+    this.numberList(corners, corners.length);
+    const target = this.target(link);
+    if (Number(rect[0]) >= Number(rect[2])) return [];
+    if (Number(rect[1]) >= Number(rect[3])) return [];
+    return [
+      `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${this.text(kept).slice(2, -2)}${target}>>`,
+    ];
   }
 
   /** Where a link goes: a page of this file, or an address. */
@@ -250,12 +290,14 @@ class Copy {
     return ` /Dest [${page + 3} 0 R ${view.map((one) => this.text(one)).join(" ")}]`;
   }
 
-  private object(value: Value): string {
-    if (!(value instanceof Stream)) return this.text(value);
+  private object(value: Value, role: Role): string {
+    if (!(value instanceof Stream)) return this.text(value, role);
+    must(!role);
     const { dict, data } = value;
     must(!REFUSED_STREAM_KEYS.some((key) => dict.has(key)));
     must(dict.get("/Subtype") !== "/PS");
     const filter = this.pdf.resolve(dict.get("/Filter")) ?? [];
+    must(this.pdf.isPackedOneWay(dict));
     must([filter].flat().every((one) => FILTERS.some((name) => name === one)));
     if (dict.get("/Subtype") === "/Form" || dict.has("/PatternType")) {
       this.numberList(dict.get("/BBox"), 4);
@@ -266,32 +308,86 @@ class Copy {
     return `${this.text(kept)}\nstream\n${data}\nendstream`;
   }
 
-  /** Resources, their lists and some parts have to be dictionaries, and a list's
-   * keys are names that the paper chose. Looks at each list once, and leaves a
-   * part to be checked when it is copied: it can be long. */
-  private look(
-    value: Value | undefined,
-    as: "resources" | "dictionaries" | "list",
-  ) {
-    const id = value instanceof Ref ? `${idOf(value)} ${as}` : "";
-    if (!value || this.checked.has(id)) return;
-    if (id) this.checked.add(id);
-    for (const [key, one] of dictOf(this.pdf.resolve(value))) {
-      if (as === "resources") {
-        if (DICTIONARY_LISTS.includes(key)) this.look(one, "dictionaries");
-        if (OTHER_LISTS.includes(key)) this.look(one, "list");
-      } else {
-        must(!LEFT_OUT_EVERYWHERE.includes(key));
-        if (as === "list") continue;
-        if (one instanceof Ref) this.parts.add(idOf(one));
-        else dictOf(one);
+  /** A value in the way that the list of kinds spells it. */
+  private described(value: Value | undefined, depth = 0): string {
+    const one = this.pdf.resolve(value);
+    must(one && depth < 4);
+    const dict = one instanceof Stream ? one.dict : one;
+    if (dict instanceof Map) {
+      const type = [...dict.keys()].find((key) => TYPE.test(key));
+      const which = type
+        ? type + this.described(dict.get(type), depth + 1)
+        : "";
+      return `${one instanceof Stream ? "stream" : "dict"}${which}`;
+    }
+    if (typeof one === "string") return TEXT.test(one) ? "()" : one;
+    must(Array.isArray(one));
+    return `[ ${one.map((part) => `${this.described(part, depth + 1)} `).join("")}]`;
+  }
+
+  /** What a part of a dictionary is: that decides what its own keys mean. */
+  private roleOf(key: string, one: Value, role: Role): Role {
+    if (role === "resources") {
+      if (DICTIONARY_LISTS.includes(key)) return "dictionaries";
+      if (!OTHER_LISTS.includes(key)) return "";
+      for (const part of dictOf(this.pdf.resolve(one)).values()) {
+        // A picture can be on every page: looking at it once is enough.
+        const id = part instanceof Ref ? `${key} ${idOf(part)}` : "";
+        if (this.listed.has(id)) continue;
+        if (id) this.listed.add(id);
+        const what = this.pdf.resolve(part);
+        const own = what instanceof Stream ? what.dict.get("/Subtype") : "";
+        must(key !== "/XObject" || own === "/Image" || own === "/Form");
+        must(isDrawnOneWay([key], () => this.described(what)));
       }
+      return "list";
+    }
+    if (role === "dictionaries") {
+      // A part can be long: it is checked when it is copied.
+      if (one instanceof Ref) this.parts.add(idOf(one));
+      else dictOf(one);
+    }
+    if (role) return "";
+    if (key === "/Resources") return "resources";
+    return key === "/CharProcs" || key === "/Colorants" ? "list" : "";
+  }
+
+  /** Fonts, their small drawings and soft masks, as far as other parts matter. */
+  private together(value: Dict) {
+    const { pdf } = this;
+    const mask = pdf.resolve(value.get("/SMask"));
+    if (mask instanceof Map) {
+      spelled(pdf.resolve(mask.get("/S")), /^\/(Alpha|Luminosity)$/);
+      const form = pdf.resolve(mask.get("/G"));
+      must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+    }
+    if (
+      value.get("/Subtype") === "/Image" &&
+      pdf.resolve(value.get("/ImageMask")) !== "true" &&
+      ![pdf.resolve(value.get("/Filter"))].flat().includes("/JPXDecode")
+    ) {
+      must(value.has("/ColorSpace") && value.has("/BitsPerComponent"));
+    }
+    const group = pdf.resolve(value.get("/Group"));
+    if (group instanceof Map) spelled(group.get("/S"), /^\/Transparency$/);
+    must(FONT_FILES.filter((key) => value.has(key)).length < 2);
+    const font = pdf.resolve(value.get("/FontFile3"));
+    if (font instanceof Stream) spelled(font.dict.get("/Subtype"), FONT_FILE_3);
+    if (pdf.resolve(value.get("/Encoding")) instanceof Stream) {
+      must(value.get("/Subtype") === "/Type0");
+    }
+    const drawings = dictOf(pdf.resolve(value.get("/CharProcs")) ?? new Map());
+    for (const one of drawings.values()) {
+      const drawing = pdf.resolve(one);
+      must(drawing instanceof Stream);
+      pdf.unpack(drawing);
     }
   }
 
-  private text(value: Value): string {
+  private text(value: Value, role: Role = ""): string {
     this.size += typeof value === "string" ? value.length : 1;
     must(this.size <= MAX_BYTES); // One value can stand in many places.
+    if (role) must(value instanceof Map || value instanceof Ref);
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
@@ -302,30 +398,32 @@ class Copy {
       spelled(value.get("/Subtype") ?? "/", /^\//);
       const predictor = this.pdf.resolve(value.get("/Predictor")) ?? "1";
       spelled(predictor, /^([12]|1[0-5])$/);
-      this.look(value.get("/Resources"), "resources");
-      this.look(value.get("/CharProcs"), "list");
-      this.look(value.get("/Colorants"), "list");
-      const mask = this.pdf.resolve(value.get("/SMask"));
-      if (mask instanceof Map) {
-        const form = this.pdf.resolve(mask.get("/G"));
-        must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+      if (!role) {
+        const describe = (key: string) => this.described(value.get(key));
+        must(isDrawnOneWay([...value.keys()], describe));
+        this.together(value);
       }
-      must(FONT_FILES.filter((key) => value.has(key)).length < 2);
+      // In a list such a key is a name that the paper chose, so it's needed.
+      const isNamed = role === "list" || role === "dictionaries";
+      must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
-        .flat()
-        .map((one) => this.text(one));
+        .map(([key, one]) => {
+          const as = this.roleOf(key, one, role);
+          return `${this.text(key)} ${this.text(one, as)}`;
+        });
       return `<<${kept.join(" ")}>>`;
     }
     must(value instanceof Ref);
     const old = idOf(value);
-    let n = this.numbers.get(old);
-    if (n === undefined) {
-      this.waiting.push(value);
-      n = this.pages.length + 2 + this.waiting.length;
-      this.numbers.set(old, n);
+    let known = this.numbers.get(old);
+    if (!known) {
+      this.waiting.push({ ref: value, role });
+      known = { n: this.pages.length + 2 + this.waiting.length, role };
+      this.numbers.set(old, known);
     }
-    return `${n} 0 R`;
+    must(known.role === role); // It is one kind of part.
+    return `${known.n} 0 R`;
   }
 }
 
