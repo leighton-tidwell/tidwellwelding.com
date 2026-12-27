@@ -67,7 +67,9 @@ function signatureLines(facts: SignatureFacts, sha256: string) {
   return lines;
 }
 
-async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+export async function sha256Hex(
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) =>
     b.toString(16).padStart(2, "0"),
@@ -86,7 +88,8 @@ function countPages(tree: PDFPageTree): number {
   return count === tree.Count().asNumber() ? count : Number.NaN;
 }
 
-/** Whether every page is there, and all that each page says it shows. */
+/** Whether every page of the list is there, and the contents each one names.
+ * Fonts and pictures aren't looked at. */
 function isWhole(pdf: PDFDocument): boolean {
   const tree = pdf.catalog.Pages();
   return (
@@ -143,8 +146,9 @@ async function readOriginal(bytes: Uint8Array) {
  * The finished PDF: the original byte for byte, then the signature pages, added
  * the way PDF itself lets a file grow. The same input always gives the same
  * bytes, so a second try can be compared with the first: no clock, nothing
- * random. Throws a SignedPdfError, and returns nothing, when the original isn't
- * the expected file or can't be read whole.
+ * random. Meant only for files that cleanOriginal made. Throws a SignedPdfError
+ * when the original isn't the expected file, is encrypted, or fails the checks
+ * above.
  */
 export async function finishSignedPdf(
   original: Uint8Array,

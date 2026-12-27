@@ -1,0 +1,554 @@
+import { createHash } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { PDFArray, PDFName, PDFRawStream } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { cleanOriginal } from "./clean-original";
+import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
+import { readPdf, readRows } from "./read-back";
+import { SignedPdfError } from "./signature-page";
+
+// Every PDF here is made up and written by hand, without pdf-lib.
+type Objects = Record<number, string>;
+type Save = {
+  /** By number. The first save also has the ones in ORDINARY. */
+  objects?: Objects;
+  /** Stands after the objects. No index names it. */
+  unlisted?: string;
+  /** More keys for the trailer. */
+  keys?: string;
+  /** What the trailer says, if not one above the highest number. */
+  size?: number;
+  /** "packed" is a stream too, and most objects are kept inside another one. */
+  index?: "table" | "stream" | "packed";
+};
+
+const page = (contents: number, more = "") =>
+  `<</Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources <</Font <</F 7 0 R>>>> /Contents ${contents} 0 R ${more}>>`;
+const stream = (data: string, keys = "") =>
+  `<<${keys} /Length ${data.length}>>\nstream\n${data}\nendstream`;
+const packed = (data: string | Buffer, keys = "") =>
+  stream(deflateSync(data).toString("latin1"), `/Filter /FlateDecode ${keys}`);
+const shows = (words: string) =>
+  stream(`BT /F 12 Tf 50 200 Td (${words}) Tj ET`);
+const pages = (kids: string, count: number, more = "") =>
+  `<</Type /Pages /Kids [${kids}] /Count ${count} ${more}>>`;
+const catalog = (more = "") => `<</Type /Catalog /Pages 2 0 R ${more}>>`;
+const written = (n: number, body: string) => `${n} 0 obj\n${body}\nendobj\n`;
+
+const ORDINARY: Objects = {
+  1: catalog(),
+  2: pages("3 0 R 4 0 R", 2),
+  3: page(5),
+  4: page(6),
+  5: shows("Page 1"),
+  6: shows("Page 2"),
+  7: "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica>>",
+};
+const PACKED_ROW = 7;
+
+function write(...saves: Save[]): string {
+  let text = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  let highest = 0;
+  let start = 0;
+  saves.forEach((save, i) => {
+    const { unlisted = "", keys = "", index = "table" } = save;
+    const objects = { ...(i === 0 ? ORDINARY : {}), ...save.objects };
+    const all = Object.entries(objects).map(([n, body]) => [+n, body] as const);
+    highest = Math.max(highest, ...all.map(([n]) => n));
+    // Each row of the index: number, kind, place (or group), place in the group.
+    const rows: [n: number, kind: number, at: number, inGroup: number][] = [];
+    const add = (n: number, body: string) => {
+      rows.push([n, 1, text.length, 0]);
+      text += written(n, body);
+    };
+    const inside = all.filter(
+      ([, body]) => index === "packed" && !body.includes("\nstream\n"),
+    );
+    for (const [n, body] of all) {
+      if (!inside.some(([other]) => other === n)) add(n, body);
+    }
+    if (inside.length > 0) {
+      const group = ++highest;
+      let [head, bodies] = ["", ""];
+      inside.forEach(([n, body], place) => {
+        rows.push([n, 2, group, place]);
+        head += `${n} ${bodies.length} `;
+        bodies += `${body} `;
+      });
+      const about = `/Type /ObjStm /N ${inside.length} /First ${head.length}`;
+      add(group, packed(Buffer.from(head + bodies, "latin1"), about));
+    }
+    text += unlisted;
+
+    const previous = i > 0 ? `/Prev ${start}` : "";
+    start = text.length;
+    if (index !== "table") rows.push([++highest, 1, start, 0]);
+    const trailer = `/Size ${save.size ?? highest + 1} /Root 1 0 R ${previous} ${keys}`;
+    if (index === "table") {
+      const lines = rows.map(
+        ([n, , at]) => `${n} 1\n${String(at).padStart(10, "0")} 00000 n \n`,
+      );
+      text += `xref\n0 1\n0000000000 65535 f \n${lines.join("")}trailer\n<<${trailer}>>\n`;
+    } else {
+      const plain = Buffer.alloc(rows.length * PACKED_ROW);
+      rows.forEach(([, kind, at, inGroup], r) => {
+        plain.writeUInt8(kind, r * PACKED_ROW);
+        plain.writeUInt32BE(at, r * PACKED_ROW + 1);
+        plain.writeUInt16BE(inGroup, r * PACKED_ROW + 5);
+      });
+      // Each row starts with 2 and holds the difference with the row above.
+      const data = rows.flatMap((_, r) => [
+        2,
+        ...Array.from(
+          plain.subarray(r * PACKED_ROW, (r + 1) * PACKED_ROW),
+          (byte, c) => byte - (plain[(r - 1) * PACKED_ROW + c] ?? 0),
+        ),
+      ]);
+      const about = `/Type /XRef /W [1 4 2] /Index [${rows.map(([n]) => `${n} 1`).join(" ")}] /DecodeParms <</Predictor 12 /Columns ${PACKED_ROW}>>`;
+      text += written(
+        highest,
+        packed(Buffer.from(data), `${about} ${trailer}`),
+      );
+    }
+    text += `startxref\n${start}\n%%EOF\n`;
+  });
+  return text;
+}
+
+const bytesOf = (text: string) => new Uint8Array(Buffer.from(text, "latin1"));
+const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
+const clean = (text: string) => cleanOriginal(bytesOf(text));
+const cleanText = async (text: string) => latin1((await clean(text)).bytes);
+
+/** The words on each page. */
+async function words(bytes: Uint8Array) {
+  const pdf = await readPdf(bytes);
+  return pdf.getPages().map(({ node }) => {
+    const part = node.lookup(PDFName.of("Contents"), PDFArray).lookup(0);
+    if (!(part instanceof PDFRawStream)) throw new Error("not a stream");
+    return /\((.*)\) Tj/.exec(latin1(part.getContents()))?.[1];
+  });
+}
+
+const FACTS: SignatureFacts = {
+  document: "Sample Safety and Health Program",
+  revision: "Edition 1, January 2026",
+  act: "received",
+  statement: "I received this program.",
+  blanks: [],
+  consent: "I agree to sign this electronically.",
+  consentVersion: "sample-v1",
+  typedName: "Robin Sample",
+  accountName: "Robin B. Sample",
+  account: "robin@example.com",
+  releasedAt: Date.UTC(2026, 0, 5, 18, 0, 1),
+  passwordCheckedAt: Date.UTC(2026, 0, 5, 18, 3, 2),
+  signedAt: Date.UTC(2026, 0, 5, 18, 4, 3),
+  recordId: "record-2",
+};
+
+/** Two saves; the second has one page only. */
+const EDITED = write({}, { objects: { 2: pages("4 0 R", 1) } });
+const starts = (text: string) =>
+  Array.from(text.matchAll(/startxref\n(\d+)/g), ([, at = ""]) => at);
+/** `count` pages that all show the same text. */
+function many(count: number) {
+  const numbers = Array.from({ length: count }, (_, i) => 100 + i);
+  const objects = Object.fromEntries(numbers.map((n) => [n, page(5)]));
+  objects[2] = pages(numbers.map((n) => `${n} 0 R`).join(" "), count);
+  return write({ objects });
+}
+const linked = (link: string, more: Save = {}) =>
+  write({
+    ...more,
+    objects: { 3: page(5, `/Annots [<<${link}>>]`), ...more.objects },
+  });
+const LINK = "/Type /Annot /Subtype /Link /Rect [10 10 50 50]";
+
+describe("cleanOriginal", () => {
+  it.each([
+    ["a table", write({})],
+    ["a stream", write({ index: "stream" })],
+    ["a stream, most objects inside another one", write({ index: "packed" })],
+  ])("gives a new file with every page, from %s", async (_, original) => {
+    const { bytes, sha256, pages: count } = await clean(original);
+    expect(count).toBe(2);
+    expect(sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(await words(bytes)).toEqual(["Page 1", "Page 2"]);
+
+    // One index, and it finds every number from 1 on.
+    const text = latin1(bytes);
+    const [, index = ""] = text.split("\nxref\n");
+    expect(starts(text)).toEqual([String(text.indexOf("\nxref\n") + 1)]);
+    const rows = Array.from(index.matchAll(/^(\d{10}) 00000 n $/gm), ([, at]) =>
+      Number(at),
+    );
+    expect(rows).toHaveLength(7);
+    rows.forEach((at, i) => {
+      expect(text.slice(at)).toMatch(new RegExp(`^${i + 1} 0 obj\n`));
+    });
+    expect(index).toContain("0 8\n0000000000 65535 f \n");
+    expect(index).toContain("<</Size 8 /Root 1 0 R>>");
+  });
+
+  it("gives the same bytes again, and from its own file too", async () => {
+    const first = await cleanText(EDITED);
+    expect(await cleanText(EDITED)).toBe(first);
+    expect(await cleanText(first)).toBe(first);
+  });
+
+  it("gives a file that can be finished", async () => {
+    const { bytes, sha256 } = await clean(write({ index: "packed" }));
+    const finished = await finishSignedPdf(bytes, sha256, FACTS);
+    expect(latin1(finished).startsWith(latin1(bytes))).toBe(true);
+    expect((await readPdf(finished)).getPageCount()).toBe(3);
+    const rows = await readRows(finished, 2);
+    expect(rows[0]).toEqual(["Document", FACTS.document]);
+    expect(rows).toContainEqual(["SHA-256 of the original", sha256]);
+  });
+
+  it("keeps how a page is cropped and turned, also when its list says so", async () => {
+    const list = "/Rotate 90 /CropBox [10 10 60 80]";
+    const { bytes } = await clean(
+      write({
+        objects: {
+          2: pages("3 0 R 4 0 R", 2, list),
+          4: page(6, "/Rotate 180"),
+        },
+      }),
+    );
+    const read = (await readPdf(bytes)).getPages();
+    expect(read.map((p) => p.getRotation().angle)).toEqual([90, 180]);
+    const crop = { x: 10, y: 10, width: 50, height: 70 };
+    expect(read.map((p) => p.getCropBox())).toEqual([crop, crop]);
+  });
+
+  it("keeps the language, and leaves out what no page shows", async () => {
+    const more =
+      "/Lang (en-US) /Outlines 10 0 R /PageLabels 10 0 R /StructTreeRoot 10 0 R";
+    const text = await cleanText(
+      write({
+        objects: {
+          1: catalog(more),
+          8: "<</Title (Invented title)>>",
+          10: "<</Sample (Invented bookmark)>>",
+        },
+        keys: "/Info 8 0 R",
+      }),
+    );
+    expect(text).toContain("/Lang (en-US)");
+    expect(text).not.toContain("Invented");
+    expect(text).not.toMatch(/Info|Outlines|PageLabels|StructTreeRoot/);
+  });
+
+  const other = pages("4 0 R", 1);
+  const attached = write({ objects: { 2: other } });
+  it.each<[string, string, string[]]>([
+    ["edited later", EDITED, ["Page 2"]],
+    [
+      "edited later, with streams",
+      write(
+        { index: "packed" },
+        { index: "packed", objects: { 2: pages("4 0 R", 1) } },
+      ),
+      ["Page 2"],
+    ],
+    [
+      "with another list of pages after its own",
+      write({ unlisted: written(2, other) }),
+      ["Page 1", "Page 2"],
+    ],
+    [
+      "with another list of pages after its own, with streams",
+      write({ index: "packed", unlisted: written(2, other) }),
+      ["Page 1", "Page 2"],
+    ],
+    [
+      "with another list of pages inside a second catalog",
+      write({
+        objects: { 12: other },
+        unlisted: written(1, "<</Type /Catalog /Pages 12 0 R>>"),
+      }),
+      ["Page 1", "Page 2"],
+    ],
+    [
+      "whose end names its first index",
+      EDITED.replace(/\d+(?=\n%%EOF\n$)/, starts(EDITED)[0] ?? ""),
+      ["Page 1", "Page 2"],
+    ],
+    [
+      "with another PDF attached",
+      write({ objects: { 9: stream(attached) } }),
+      ["Page 1", "Page 2"],
+    ],
+    [
+      "that has given up an object",
+      write({ objects: { 9: "(Invented)" } }, {}).replace(
+        /9 1\n\d{10} 00000 n/,
+        "9 1\n0000000000 00001 f",
+      ),
+      ["Page 1", "Page 2"],
+    ],
+  ])(
+    "takes the pages the index gives of a PDF %s",
+    async (_, original, want) => {
+      const { bytes, sha256, pages: count } = await clean(original);
+      expect(count).toBe(want.length);
+      expect(await words(bytes)).toEqual(want);
+      const finished = await readPdf(
+        await finishSignedPdf(bytes, sha256, FACTS),
+      );
+      expect(finished.getPageCount()).toBe(want.length + 1);
+    },
+  );
+
+  const go = "/Dest [4 0 R /XYZ 0 100 null]";
+  it.each<[string, string, string]>([
+    ["to a page", linked(`${LINK} ${go}`), go],
+    [
+      "to a page by an action",
+      linked(`${LINK} /A <</S /GoTo /D [4 0 R /XYZ 0 100 null]>>`),
+      go,
+    ],
+    [
+      "to a page by its name",
+      linked(`${LINK} /Dest /Sample`, {
+        objects: {
+          1: catalog("/Dests 9 0 R"),
+          9: "<</Sample [4 0 R /XYZ 0 100 null]>>",
+        },
+      }),
+      go,
+    ],
+    [
+      "to a page by a name for a set of keys",
+      linked(`${LINK} /A <</S /GoTo /D /Sample>>`, {
+        objects: {
+          1: catalog("/Dests <</Sample <</D [4 0 R /XYZ 0 100 null]>>>>"),
+        },
+      }),
+      go,
+    ],
+    [
+      "to a website",
+      linked(`${LINK} /A <</S /URI /URI ( https://example.com/)>>`),
+      "/A <</S /URI /URI ( https://example.com/)>>",
+    ],
+  ])("keeps a link %s", async (_, original, want) => {
+    const text = await cleanText(original);
+    expect(text).toContain(`/Rect [10 10 50 50]${want.replace(/^/, " ")}>>`);
+    expect(text).not.toContain("Sample");
+  });
+
+  it("keeps a link that goes nowhere without a target", async () => {
+    const text = await cleanText(linked(`${LINK} /Dest /Sample`));
+    expect(text).toContain("/Rect [10 10 50 50]>>");
+  });
+
+  const objects = (changes: Objects) => write({ objects: changes });
+  const action = (body: string) => linked(`${LINK} /A <<${body}>>`);
+  const nested = (count: number, kid: string) =>
+    objects({
+      2: pages("3 0 R 8 0 R", 2),
+      8: pages("4 0 R", count, "/Parent 2 0 R"),
+      4: kid,
+    });
+  const inner = page(6).replace("/Parent 2", "/Parent 8");
+  const cutAt = (text: string, end: string) => text.replace(/%%EOF\n$/, end);
+
+  it("takes a list of pages inside another one", async () => {
+    const { bytes } = await clean(nested(1, inner));
+    expect(await words(bytes)).toEqual(["Page 1", "Page 2"]);
+  });
+
+  it.each<[string, string]>([
+    ["isn't a PDF", "Invented text"],
+    ["starts with an empty line", `\n${write({})}`],
+    ["ends without its last line", cutAt(EDITED, "")],
+    ["ends with a comment in its last lines", cutAt(EDITED, "% Note\n%%EOF\n")],
+    ["ends in the middle", EDITED.replace(/startxref\n\d+\n%%EOF\n$/, "")],
+    ["goes on after its last line", EDITED + written(2, other)],
+    ["is encrypted", write({ keys: "/Encrypt 7 0 R" })],
+    [
+      "is encrypted, with streams",
+      write({ index: "packed", keys: "/Encrypt 7 0 R" }),
+    ],
+    ["is encrypted by a name in code", write({ keys: "/Encr#79pt 7 0 R" })],
+    ["is encrypted by its first index", write({ keys: "/Encrypt 7 0 R" }, {})],
+    ["counts one object too few", write({ size: 7 })],
+    [
+      "counts one object too few, with streams",
+      write({ index: "packed", size: 9 }),
+    ],
+    ["counts far too few objects", write({ index: "stream", size: 3 })],
+    ["counts far too many objects", write({ size: 8_000_000 })],
+    [
+      "has an object with a huge number",
+      write({ objects: { 999999999: "null" } }),
+    ],
+    [
+      "says its index has a billion rows",
+      write({}).replace("xref\n0 1\n", "xref\n0 999999999\n"),
+    ],
+    ["has a table, then a stream", write({}, { index: "stream" })],
+    ["has a stream, then a table", write({ index: "stream" }, {})],
+    [
+      "has an index that leads back to itself",
+      write({ keys: "/Prev 0000000000" }).replace(
+        /Prev 0+([\s\S]*startxref\n)(\d+)/,
+        (_, between, at) => `Prev ${at.padStart(10, "0")}${between}${at}`,
+      ),
+    ],
+    [
+      "has an index that names another object",
+      write({}).replace("\n4 0 obj", "\n8 0 obj"),
+    ],
+    ["has a catalog without a type", objects({ 1: "<</Pages 2 0 R>>" })],
+    [
+      "has its list of pages in the catalog",
+      objects({ 1: `<</Type /Catalog /Pages ${ORDINARY[2]}>>` }),
+    ],
+    ["has no pages", objects({ 2: pages("", 0) })],
+    [
+      "has a page without a type",
+      objects({ 4: page(6).replace("/Type /Page", "") }),
+    ],
+    [
+      "has a page without a type in a list of its own",
+      nested(1, inner.replace("/Type /Page", "")),
+    ],
+    [
+      "has an empty place for a page",
+      objects({ 2: pages("3 0 R null 4 0 R", 2) }),
+    ],
+    ["counts too many pages", objects({ 2: pages("3 0 R 4 0 R", 3) })],
+    ["counts too many pages in a list of its own", nested(2, inner)],
+    ["counts too few pages in a list of its own", nested(0, inner)],
+    ["has the same page twice", objects({ 2: pages("3 0 R 3 0 R", 2) })],
+    [
+      "has a page that names another list",
+      objects({ 4: page(6).replace("/Parent 2", "/Parent 1") }),
+    ],
+    [
+      "has a page without a size",
+      objects({ 4: page(6).replace(/\/MediaBox \[.*?\]/, "") }),
+    ],
+    ["has the same key twice", objects({ 4: page(6, "/Contents 5 0 R") })],
+    [
+      "has the same key twice, once in code",
+      objects({ 4: page(6, "/C#6fntents 5 0 R") }),
+    ],
+    ["has a page with its text missing", objects({ 4: page(28) })],
+    ["has a page whose text is no text", objects({ 4: page(7) })],
+    ["has a page with an unknown key", objects({ 4: page(6, "/Sample 1") })],
+    [
+      "has a font that isn't there",
+      objects({ 7: "<</Type /Font /Sample 29 0 R>>" }),
+    ],
+    [
+      "has a font above its highest number",
+      objects({ 7: "<</Type /Font /Sample 99 0 R>>" }),
+    ],
+    [
+      "has text in another file",
+      objects({
+        7: "<</Sample 8 0 R>>",
+        8: stream("Invented", "/F (other.txt)"),
+      }),
+    ],
+    [
+      "has a stream shorter than it says",
+      objects({ 6: shows("Page 2").replace(/\/Length \d+/, "/Length 5000") }),
+    ],
+    [
+      "has a stream longer than it says",
+      objects({ 6: shows("Page 2").replace(/\/Length \d+/, "/Length 10") }),
+    ],
+    [
+      "has a page that unpacks to 70 MB",
+      objects({ 6: packed(Buffer.alloc(70_000_000)) }),
+    ],
+    [
+      "uses more than 5,000 names",
+      objects({
+        7: `<<${Array.from({ length: 5001 }, (_, i) => `/N${i} 1`).join(" ")}>>`,
+      }),
+    ],
+    [
+      "has lists inside lists without an end",
+      objects({ 7: "[".repeat(60) + "]".repeat(60) }),
+    ],
+    ["has a form", objects({ 1: catalog("/AcroForm <</Fields []>>") })],
+    ["has a field on a page", linked("/Type /Annot /Subtype /Widget /FT /Tx")],
+    [
+      "has a note on a page",
+      linked("/Type /Annot /Subtype /Text /Contents (Note)"),
+    ],
+    [
+      "has parts that can be hidden",
+      objects({ 1: catalog("/OCProperties <<>>") }),
+    ],
+    [
+      "has a part that belongs to a layer",
+      objects({ 7: "<</Sample <</Type /OCG>>>>" }),
+    ],
+    [
+      "has a second version of a picture",
+      objects({ 7: "<</Sample <</Alternates []>>>>" }),
+    ],
+    [
+      "has a stream for a printer",
+      objects({ 7: "<</Sample 8 0 R>>", 8: stream("1", "/Subtype /PS") }),
+    ],
+    [
+      "has a stream packed in an unknown way",
+      objects({ 7: "<</Sample 8 0 R>>", 8: stream("1", "/Filter /Crypt") }),
+    ],
+    [
+      "has files attached by name",
+      objects({ 1: catalog("/Names <</EmbeddedFiles 7 0 R>>") }),
+    ],
+    [
+      "runs a script when it opens",
+      objects({ 1: catalog("/OpenAction <</S /JavaScript /JS (1)>>") }),
+    ],
+    ["runs an action on a page", objects({ 3: page(5, "/AA <<>>") })],
+    ["has a link that runs a script", action("/S /JavaScript /JS (1)")],
+    ["has a link to a file", action("/S /GoToR /F (other.pdf) /D [0 /Fit]")],
+    ["has a link that opens a program", action("/S /URI /URI (file:///a)")],
+    ["has a link that does more", action("/S /URI /URI (tel:1) /Next 7 0 R")],
+    [
+      "has a link to something else than a page",
+      linked(`${LINK} /Dest [7 0 R /Fit]`),
+    ],
+    ["has 151 pages", many(151)],
+    [
+      "is larger than 4 MB",
+      write({ unlisted: `%${"x".repeat(4 * 1024 * 1024)}\n` }),
+    ],
+    ["gets larger than 4 MB", large(4 * 1024 * 1024)],
+  ])("refuses a file that %s, and takes the next one", async (_, original) => {
+    const refused = clean(original);
+    await expect(refused).rejects.toThrow(SignedPdfError);
+    await expect(refused).rejects.toThrow(
+      /^This PDF can't be used for signing$/,
+    );
+    expect((await clean(write({}))).pages).toBe(2);
+  });
+
+  it("takes 150 pages", async () => {
+    expect((await clean(many(150))).pages).toBe(150);
+  });
+
+  it("takes a file that gets larger, but not than 4 MB", async () => {
+    const original = large(3 * 1024 * 1024);
+    expect(original.length).toBeLessThan(100_000);
+    expect((await clean(original)).bytes.length).toBeGreaterThan(3_000_000);
+  });
+});
+
+/** A small file whose font has a text of this length, packed. */
+function large(length: number) {
+  const font = `<</Type /Font /Sample (${"x".repeat(length)})>>`;
+  return write({ index: "packed", objects: { 7: font } });
+}

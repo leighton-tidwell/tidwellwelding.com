@@ -71,13 +71,13 @@ const lastIndex = (text: string) =>
   Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
 
 /** The numbers of the objects in an index of the file, each one really found
- * where that says. pdf-lib reads a file without its index, other readers don't. */
+ * where that says. pdf-lib doesn't use the index, so it can't show this. */
 function indexed(bytes: Uint8Array, start = lastIndex(latin1(bytes))) {
   const text = latin1(bytes);
   const [index = ""] = text.slice(start).split(/\nendobj|startxref/);
   let rows = Array.from(
-    index.matchAll(/^(\d+) 1\n(\d{10}) 00000 n $/gm),
-    ([, n, at]) => [Number(n), Number(at)],
+    index.matchAll(/^(\d+) 1\n(\d{10}) (\d{5}) n $/gm),
+    ([, n, at, generation]) => [Number(n), Number(at), Number(generation)],
   );
   if (!index.startsWith("xref\n")) {
     const numbers =
@@ -88,10 +88,11 @@ function indexed(bytes: Uint8Array, start = lastIndex(latin1(bytes))) {
       .map((n, i) => [
         Number(n),
         Buffer.from(bytes).readUInt32BE(data + i * 7 + 1),
+        Buffer.from(bytes).readUInt16BE(data + i * 7 + 5),
       ]);
   }
-  for (const [n, at] of rows) {
-    expect(text.slice(at)).toMatch(new RegExp(`^${n} 0 obj\n`));
+  for (const [n, at, generation] of rows) {
+    expect(text.slice(at)).toMatch(new RegExp(`^${n} ${generation} obj\n`));
   }
   return { numbers: rows.map(([n = 0]) => n), index, rows };
 }
@@ -100,16 +101,21 @@ type Index = "table" | "stream" | "both";
 
 /** A PDF written by hand, without pdf-lib: saved once for each index named, the
  * older saves left in it. Each later save turns the two pages around and writes
- * page 2 anew. With "both", only the stream knows where page 2's text is. */
-function byHand(saves: Index[], extra: (save: number) => string = () => "") {
+ * page 2 anew. With "both", only the stream knows where page 2's text is. With a
+ * generation, the order of the pages is an object of its own, of that one. */
+function byHand(
+  saves: Index[],
+  extra: (save: number) => string = () => "",
+  ownOrder?: number,
+) {
   let text = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
   let previous = "";
   const look = "/MediaBox [0 0 300 400] /Resources << /Font << /F 7 0 R >> >>";
   saves.forEach((kind, save) => {
-    const places: [n: number, at: number][] = [];
-    const add = (n: number, body: string) => {
-      places.push([n, text.length]);
-      text += `${n} 0 obj\n${body}\nendobj\n`;
+    const places: [n: number, at: number, generation: number][] = [];
+    const add = (n: number, body: string, generation = 0) => {
+      places.push([n, text.length, generation]);
+      text += `${n} ${generation} obj\n${body}\nendobj\n`;
     };
     const show = (n: number, words: string) => {
       const code = `BT /F 12 Tf 50 200 Td (${words}) Tj ET`;
@@ -122,18 +128,21 @@ function byHand(saves: Index[], extra: (save: number) => string = () => "") {
       show(5, "Invented page 1");
       add(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
     }
-    const kids = save % 2 ? "4 0 R 3 0 R" : "3 0 R 4 0 R";
-    add(2, `<< /Type /Pages /Count 2 /Kids [${kids}] >>`);
+    const order = `[${save % 2 ? "4 0 R 3 0 R" : "3 0 R 4 0 R"}]`;
+    const kids = ownOrder === undefined ? order : `8 ${ownOrder} R`;
+    add(2, `<< /Type /Pages /Count 2 /Kids ${kids} >>`);
+    if (ownOrder !== undefined) add(8, order, ownOrder);
     show(6, `Invented page 2, save ${save + 1}`);
 
     const keys = `/Size 20 /Root 1 0 R ${previous}${extra(save)}`;
     const stream = (rows: typeof places) => {
       const at = text.length;
-      const own: typeof places = [...rows, [10 + save, at]];
+      const own: typeof places = [...rows, [10 + save, at, 0]];
       const data = Buffer.alloc(own.length * 7);
-      own.forEach(([, place], i) => {
+      own.forEach(([, place, generation], i) => {
         data.writeUInt8(1, i * 7);
         data.writeUInt32BE(place, i * 7 + 1);
+        data.writeUInt16BE(generation, i * 7 + 5);
       });
       add(
         10 + save,
@@ -148,7 +157,10 @@ function byHand(saves: Index[], extra: (save: number) => string = () => "") {
       start = text.length;
       const rows = places
         .filter(([n]) => n < 10)
-        .map(([n, at]) => `${n} 1\n${String(at).padStart(10, "0")} 00000 n \n`);
+        .map(
+          ([n, at, generation]) =>
+            `${n} 1\n${String(at).padStart(10, "0")} ${String(generation).padStart(5, "0")} n \n`,
+        );
       const also = hidden ? ` /XRefStm ${hidden}` : "";
       text += `xref\n0 1\n0000000000 65535 f \n${rows.join("")}trailer\n<< ${keys}${also} >>\n`;
     }
@@ -177,7 +189,9 @@ function pagesByIndex(bytes: Uint8Array) {
     }
   };
   read(lastIndex(text));
-  const kids = /\/Kids \[(.*?)\]/.exec(objects.get("2") ?? "")?.[1] ?? "";
+  const list = objects.get("2") ?? "";
+  const order = /\/Kids (\d+) \d+ R/.exec(list)?.[1];
+  const kids = /\[(.*?)\]/.exec(objects.get(order ?? "2") ?? "")?.[1] ?? "";
   return Array.from(kids.matchAll(/(\d+) 0 R/g), ([, n = ""]) => {
     const shown = /\/Contents (\d+)/.exec(objects.get(n) ?? "")?.[1] ?? "";
     return /\((.*)\) Tj/.exec(objects.get(shown) ?? "")?.[1];
@@ -260,6 +274,41 @@ describe("finishSignedPdf", () => {
       expect(finished.length).toBeGreaterThan(original.length);
       expect(pagesByIndex(finished)).toEqual([...pages, undefined]);
       expect((await readRows(finished, 2))[0]?.[1]).toBe(FACTS.document);
+    },
+  );
+
+  it.each<[string, Index, number]>([
+    ["with a table", "table", 0],
+    ["of generation 3, with a table", "table", 3],
+    ["of generation 3, with a stream", "stream", 3],
+  ])(
+    "adds a page when the order of the pages is an object of its own, %s",
+    async (_, index, generation) => {
+      const original = byHand([index], undefined, generation);
+      const finished = await finish({}, original);
+      expect(latin1(finished).startsWith(latin1(original))).toBe(true);
+      const pages = ["Invented page 1", "Invented page 2, save 1"];
+      expect(pagesByIndex(finished)).toEqual([...pages, undefined]);
+      const changed = indexed(finished).rows.filter(([n = 0]) => n < 10);
+      expect(changed.map(([n, , g]) => [n, g])).toEqual([
+        [2, 0],
+        [8, generation],
+      ]);
+    },
+  );
+
+  it.each<Index>(["table", "stream"])(
+    "keeps the first half of the original's own ID, its index a %s",
+    async (index) => {
+      const [first, second] = ["AB".repeat(16), "CD".repeat(16)];
+      const own = `/ID [<${first}> <${second}>] `;
+      const finished = await finish(
+        {},
+        byHand([index], () => own),
+      );
+      const ids = /\/ID \[ <(\w+)> <(\w+)> \]/.exec(indexed(finished).index);
+      expect(ids?.[1]).toBe(first);
+      expect(ids?.[2]).toMatch(/^[0-9a-f]{32}$/);
     },
   );
 
