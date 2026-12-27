@@ -151,7 +151,12 @@ test("an open document that doesn't fit says what to do", () => {
   ]);
 });
 
-test("without the permission, or for somebody above them, nothing is asked", () => {
+test("it asks only with the permission, and never for somebody above them", () => {
+  open("eli", [task("Secret")]);
+  expect(server.asked).toContainEqual({ token: "t", userId: "eli" });
+  cleanup();
+  server.asked = [];
+
   open("eli", [task("Secret")], ["users.manage"]);
   open("boss", [task("Secret")]);
   expect(
