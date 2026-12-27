@@ -31,9 +31,10 @@ export type MayClose =
 
 const NO_ACCESS = "You do not have access to that.";
 
-/** Who decides about a task after the person refused it: only the account whose
- * id is in `ADMIN_OWNER_ID`, an env var on the Convex deployment, and only while
- * it is an owner. Another owner doesn't, and without the setting nobody does. */
+/** Who decides about a task after the person refused it, or said they don't want
+ * to sign it: only the account whose id is in `ADMIN_OWNER_ID`, an env var on
+ * the Convex deployment, and only while it is an owner. Another owner doesn't,
+ * and without the setting nobody does. */
 export const mayDecideRefusal = ({
   user,
   role,

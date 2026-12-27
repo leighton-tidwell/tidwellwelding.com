@@ -4,7 +4,7 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import type { MessageKind, TaskKind } from "./lib/onboarding";
-import { makeTask } from "./lib/onboardingCatalog";
+import { makeTask, makeW9Task } from "./lib/onboardingCatalog";
 import { ARGS_REFUSED } from "./lib/server";
 import * as onboardingMessages from "./onboardingMessages";
 import { argsOf, person, setup, type T } from "./testing.setup";
@@ -31,6 +31,13 @@ beforeEach(async () => {
   worker = await person(t, "employee");
 });
 
+/** Its hash is the official form's: no other file makes the W-9 task. */
+const BLANK_W9 = {
+  key: "made-up/blank-w9",
+  sha256: "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53",
+  bytes: 1,
+};
+
 /** A new task of this kind on somebody's list, saved by hand. */
 const give = (
   kind: TaskKind = "sign",
@@ -38,19 +45,18 @@ const give = (
 ): Promise<AssignmentId> =>
   t.run(async (ctx) => {
     const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 1 });
-    const taskId = await makeTask(
-      ctx,
-      await requireSession(ctx, developer.token),
-      {
-        kind,
-        title: `Example ${kind}`,
-        audience: kind === "video" ? undefined : "both",
-        files:
-          kind === "video"
-            ? { bucket: "resources", file: pin("video"), seconds: 60 }
-            : { bucket: "signing", file: pin("page") },
-      },
-    );
+    const taskId =
+      kind === "taxform"
+        ? (await makeW9Task(ctx, developer.id, BLANK_W9)).taskId
+        : await makeTask(ctx, await requireSession(ctx, developer.token), {
+            kind,
+            title: `Example ${kind}`,
+            audience: kind === "video" ? undefined : "both",
+            files:
+              kind === "video"
+                ? { bucket: "resources", file: pin("video"), seconds: 60 }
+                : { bucket: "signing", file: pin("page") },
+          });
     const versionId = (await ctx.db.get(taskId))?.currentVersion;
     if (!versionId) throw new Error("No version");
     return ctx.db.insert("onboardingAssignments", {
@@ -113,6 +119,8 @@ describe("sending a message", () => {
     ["sign", "broken"],
     ["sign", "question"],
     ["sign", "wontSign"],
+    ["taxform", "broken"],
+    ["taxform", "question"],
   ] as const)("about a task of kind %s: %s", async (task, kind) => {
     const id = await give(task);
     const before = await stored();
@@ -177,6 +185,14 @@ describe("sending a message", () => {
     await refused(
       () => send(id, "wontSign", TEXT),
       "Videos have no signature. Choose another one.",
+    );
+  });
+
+  test("the W-9 can't be answered with I don't want to sign", async () => {
+    const id = await give("taxform");
+    await refused(
+      () => send(id, "wontSign", TEXT),
+      "You can't send this about the W-9. Ask a question instead.",
     );
   });
 

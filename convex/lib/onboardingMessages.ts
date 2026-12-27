@@ -56,7 +56,11 @@ export async function sendMessage(
     assignment.kind !== "acknowledge" &&
     assignment.kind !== "sign"
   ) {
-    throw new ConvexError("Videos have no signature. Choose another one.");
+    throw new ConvexError(
+      assignment.kind === "taxform"
+        ? "You can't send this about the W-9. Ask a question instead."
+        : "Videos have no signature. Choose another one.",
+    );
   }
   const said = requireText(kind, text);
   const before = await ctx.db

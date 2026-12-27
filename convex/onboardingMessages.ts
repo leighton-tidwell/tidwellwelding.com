@@ -15,7 +15,7 @@ export const send = mutation({
   args: {
     token: v.string(),
     assignmentId: v.id("onboardingAssignments"),
-    /** `wontSign` is for documents only. */
+    /** `wontSign` is only for a document to acknowledge or sign. */
     kind: messageKindValidator,
     /** Required for a question. At most 500 characters. */
     text: v.optional(v.string()),
