@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
@@ -73,6 +73,48 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
       "This task is a video in Resources. Change its name or its files there.",
     );
   }
+}
+
+/** The one task of a video in Resources. */
+export const taskOfResource = (
+  ctx: Pick<QueryCtx, "db">,
+  resourceId: Id<"resources">,
+) =>
+  ctx.db
+    .query("onboardingTasks")
+    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
+    .first();
+
+/** Whether it is the task of a video that was deleted in Resources. */
+export const isVideoGone = async (
+  ctx: Pick<QueryCtx, "db">,
+  { resourceId }: Pick<Doc<"onboardingTasks">, "resourceId">,
+): Promise<boolean> =>
+  resourceId !== undefined && (await ctx.db.get(resourceId)) === null;
+
+/** False for a retired task. Deleting a video retires its task, but didn't
+ * always, so one whose video is gone is retired whatever its row says. */
+export const isInUse = async (
+  ctx: Pick<QueryCtx, "db">,
+  task: Pick<Doc<"onboardingTasks">, "active" | "resourceId">,
+): Promise<boolean> => task.active && !(await isVideoGone(ctx, task));
+
+/** Retires a task that is in use, or brings a retired one back. Checks nothing:
+ * that is up to the caller. */
+export async function saveActive(
+  ctx: MutationCtx,
+  savedBy: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<void> {
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: savedBy,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: !active },
+    after: { active },
+  });
 }
 
 async function latestVersion(
@@ -272,10 +314,7 @@ export async function saveResourceTask(
   const resource = await ctx.db.get(resourceId);
   if (resource?.kind !== "video" || !resource.file) return;
   const { name: title, file, captions, cover, seconds } = resource;
-  const task = await ctx.db
-    .query("onboardingTasks")
-    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
-    .first();
+  const task = await taskOfResource(ctx, resourceId);
   const latest = task && (await latestVersion(ctx, task._id));
   if (
     latest?.title === title &&

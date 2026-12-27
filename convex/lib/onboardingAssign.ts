@@ -12,7 +12,7 @@ import {
   misfitValidator,
   taskKindValidator,
 } from "./onboarding";
-import { requirePermission, requireTask } from "./onboardingCatalog";
+import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 
 /**
@@ -81,6 +81,48 @@ export async function isStarted(
   return startedAt !== undefined || (await watchOf(ctx, _id)) !== null;
 }
 
+/** Whether anybody ever started a version with this file as its video, captions
+ * or cover, also when it has ended since. Their record keeps the file. */
+export async function isFileStarted(ctx: Ctx, key: string): Promise<boolean> {
+  const versions = await Promise.all([
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_file", (q) => q.eq("file.key", key))
+      .collect(),
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_captions", (q) => q.eq("captions.key", key))
+      .collect(),
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_cover", (q) => q.eq("cover.key", key))
+      .collect(),
+  ]);
+  for (const { _id, taskId } of versions.flat()) {
+    const rows = ctx.db
+      .query("onboardingAssignments")
+      .withIndex("by_task_version", (q) =>
+        q.eq("taskId", taskId).eq("versionId", _id),
+      );
+    for await (const row of rows) if (await isStarted(ctx, row)) return true;
+  }
+  return false;
+}
+
+/** How many people have the task open, in any version, started or not, and
+ * required or not. */
+export async function countOpen(
+  ctx: Ctx,
+  taskId: Id<"onboardingTasks">,
+): Promise<number> {
+  const rows = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_task_version", (q) => q.eq("taskId", taskId))
+    .collect();
+  const open = rows.filter((row) => row.state === "open");
+  return new Set(open.map((row) => row.userId)).size;
+}
+
 /** Whether the person has to do it. */
 export const isRequired = ({
   required,
@@ -129,7 +171,7 @@ export async function assignVersion(
   if (await isOpenFor(ctx, personId, taskId)) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
-  if (!task.active) {
+  if (!(await isInUse(ctx, task))) {
     throw new ConvexError(`${task.title} is no longer in use. Untick it.`);
   }
   const versionId = task.currentVersion;

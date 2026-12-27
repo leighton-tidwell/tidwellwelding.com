@@ -316,7 +316,10 @@ export default defineSchema({
     people: v.array(v.id("adminUsers")),
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
-  }),
+  })
+    .index("by_file", ["file"])
+    .index("by_captions", ["captions"])
+    .index("by_cover", ["cover"]),
 
   // --- Required onboarding -------------------------------------------------
   // No screen shows these yet. Tasks and versions are made in
@@ -339,7 +342,8 @@ export default defineSchema({
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
     /** False: retired. Can't be assigned or given out from a usual list until
-     * brought back. */
+     * brought back. True can still be retired, when its video is gone from
+     * Resources: `isInUse` (lib/onboardingCatalog.ts) says. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */
@@ -369,7 +373,11 @@ export default defineSchema({
     resourceId: v.optional(v.id("resources")),
     createdBy: v.id("adminUsers"),
     createdAt: v.number(),
-  }).index("by_task", ["taskId", "number"]),
+  })
+    .index("by_task", ["taskId", "number"])
+    .index("by_file", ["file.key"])
+    .index("by_captions", ["captions.key"])
+    .index("by_cover", ["cover.key"]),
 
   // What a new person gets, at most one row for each role and work type. No row
   // means nothing.
@@ -432,7 +440,8 @@ export default defineSchema({
     ),
   })
     .index("by_user_state", ["userId", "state"])
-    .index("by_user_task", ["userId", "taskId"]),
+    .index("by_user_task", ["userId", "taskId"])
+    .index("by_task_version", ["taskId", "versionId"]),
 
   // How far somebody got in an assigned video, at most one row for each
   // assignment. Only convex/onboardingVideos.ts writes it.
@@ -523,8 +532,9 @@ export default defineSchema({
     sha256: v.string(),
   }).index("by_version", ["version"]),
 
-  // Files in the R2 bucket that no resource has: sent and not saved yet, or
-  // replaced. Deleted there, then here, once `deleteAt` has passed.
+  // Files in the R2 bucket that nothing needs: sent and not saved yet, or
+  // replaced. Deleted there, then here, once `deleteAt` has passed. One that
+  // turns out to be needed after all is only deleted here.
   looseFiles: defineTable({
     key: v.string(),
     /** What was announced. Missing for a file that was replaced. */
