@@ -1486,6 +1486,45 @@ test.describe("jobs", () => {
     }
   });
 
+  test("a half-typed date is refused in the app's own words", async ({
+    page,
+  }) => {
+    await signIn(page);
+
+    const name = uniqueName("JobDates");
+    await page.getByRole("link", { name: "Customers" }).click();
+    await savePerson(page, name);
+
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await jobsLoaded(page);
+    await page.getByLabel("Job title").fill("Handrail");
+    await page
+      .getByLabel("Company or individual?")
+      .selectOption({ label: "An individual" });
+    await page
+      .getByRole("combobox", { name: "Person", exact: true })
+      .selectOption({ label: name });
+    await page.getByRole("button", { name: "Start job" }).click();
+    // By keyboard: "Edit job" can land where "Start job" was, and a second
+    // click this fast is what the double-click guard drops.
+    await page.getByRole("button", { name: "Edit job" }).press("Enter");
+
+    // A month and no more, then Enter. The browser's own bubble must not
+    // get there first: the box says what is wrong and is marked invalid.
+    const due = page.getByLabel("Due", { exact: true });
+    await due.focus();
+    // The month's key is still held when Enter goes down, as in quick typing.
+    await page.keyboard.down("3");
+    await page.keyboard.press("Enter");
+    await page.keyboard.up("3");
+    await expect(
+      page.getByText("Enter a full date, like 03/14/2027."),
+    ).toBeVisible();
+    await expect(due).toHaveAttribute("aria-invalid", "true");
+    await expect(due).toBeFocused();
+    await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+
   test("a required task opens from the list, and Back returns to it", async ({
     page,
   }) => {
@@ -1530,45 +1569,6 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Your required tasks" }).click();
     await expect(heading).toHaveText("Your required tasks");
     await expect(start).toBeVisible();
-  });
-
-  test("a half-typed date is refused in the app's own words", async ({
-    page,
-  }) => {
-    await signIn(page);
-
-    const name = uniqueName("JobDates");
-    await page.getByRole("link", { name: "Customers" }).click();
-    await savePerson(page, name);
-
-    await page.getByRole("link", { name: "Jobs", exact: true }).click();
-    await jobsLoaded(page);
-    await page.getByLabel("Job title").fill("Handrail");
-    await page
-      .getByLabel("Company or individual?")
-      .selectOption({ label: "An individual" });
-    await page
-      .getByRole("combobox", { name: "Person", exact: true })
-      .selectOption({ label: name });
-    await page.getByRole("button", { name: "Start job" }).click();
-    // By keyboard: "Edit job" can land where "Start job" was, and a second
-    // click this fast is what the double-click guard drops.
-    await page.getByRole("button", { name: "Edit job" }).press("Enter");
-
-    // A month and no more, then Enter. The browser's own bubble must not
-    // get there first: the box says what is wrong and is marked invalid.
-    const due = page.getByLabel("Due", { exact: true });
-    await due.focus();
-    // The month's key is still held when Enter goes down, as in quick typing.
-    await page.keyboard.down("3");
-    await page.keyboard.press("Enter");
-    await page.keyboard.up("3");
-    await expect(
-      page.getByText("Enter a full date, like 03/14/2027."),
-    ).toBeVisible();
-    await expect(due).toHaveAttribute("aria-invalid", "true");
-    await expect(due).toBeFocused();
-    await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 
   test("a new proposal starts with the shop's terms, and prints its own copy", async ({
