@@ -39,7 +39,8 @@ const ROUND_MS = 1;
 const SPARE_MS = 1_000;
 const CLOCK_RATE = 1.05;
 /** These rules send the video this far before the furthest point. So what it
- * plays next joins what it played before, also when it lands a little off. */
+ * plays next joins what it played before, also when it lands a little off. At
+ * the very start there is nothing before it. */
 const LEAD_MS = 250;
 /** So many ticks in a row can wait for an event of the video. */
 const MOST_SKIPPED = 3;
@@ -423,10 +424,10 @@ function leaving(s: WatchState, placeMs: number) {
 }
 
 /** Whether the place a jump left can stay out: the server has it, and sending
- * it would mostly just take one more trip. When the video is before it now, it
- * goes out all the same. */
+ * it would mostly just take one more trip. Places go out in whole ms. When the
+ * video is before it now, it goes out all the same. */
 function needless(s: WatchState, leaveMs: number) {
-  return leaveMs <= placeOf(s) && leaveMs <= s.savedMs;
+  return leaveMs <= placeOf(s) && leaveMs <= s.savedMs + ROUND_MS;
 }
 
 /** Sends the next report, if there is one to send. One at a time: a new place

@@ -705,6 +705,16 @@ describe("skipping", () => {
     expect(page.shown().phase).toBe("finished");
   });
 
+  test("playing on from there is not a jump with one late look either", () => {
+    const page = watch({ furthestMs: 5 * SECOND, lengthMs: 9 * SECOND });
+    page.moveTo(5000.6);
+    page.play();
+    page.unheard(2 * SECOND);
+    page.tell();
+    expect(page.shown()).toMatchObject({ furthestMs: 5000, blocked: false });
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
+  });
+
   test("playing from 0.96 ms begins at the start again, and finishes", () => {
     const page = watch({ lengthMs: 9 * SECOND });
     page.moveTo(0.9635022096335888);
@@ -1431,7 +1441,7 @@ describe("reports", () => {
     expect(page.since(sent)).toEqual([8 * SECOND]);
   });
 
-  test("a jump sends no place again that the server has", () => {
+  test("a place the server has stays out once the video is past it", () => {
     const page = watch();
     page.play();
     page.pass(8 * SECOND);
@@ -1466,6 +1476,17 @@ describe("reports", () => {
       [5, 5.5],
     ] as [number, number][];
     expect(kept(10, ...back, [18, 5.5], [13.5, 1.5])).toBe(22.5);
+    // The same after a pause between two milliseconds: whole ones go out.
+    const paused = farAway(() => 3 * SECOND);
+    paused.play();
+    paused.pass(6 * SECOND);
+    paused.unheard(0.73);
+    paused.pause();
+    paused.moveTo(5668);
+    paused.play();
+    paused.pass(6 * SECOND);
+    expect(paused.played()).toBeCloseTo(11_668, 6);
+    expect(paused.leave()).toBe(11_418);
   });
 
   test("two jumps back to the start, and then a busy page, keep the most", () => {
@@ -1494,7 +1515,7 @@ describe("reports", () => {
     page.moveTo(18.5 * SECOND);
     page.pass(14.5 * SECOND);
     expect(page.played()).toBe(33 * SECOND);
-    // Known, and rare: with the place it left sent once more this keeps 30.9.
+    // Known, and rare: with the place it left not sent, this keeps 30.9.
     expect(page.leave()).toBe(20.4 * SECOND);
   });
 
