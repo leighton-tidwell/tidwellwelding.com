@@ -537,7 +537,7 @@ it is open. The current section has
 1. In `nav.ts`, set the section's `ready: true` and list every permission it
    needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
    section only when the viewer holds all of them. Hiding is a convenience:
-   the server checks every call through `requireAccess` regardless. Add the
+   the server checks every call itself regardless. Add the
    role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
    gives them an address, and list any one-record view in `RECORDS`. A view
