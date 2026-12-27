@@ -11,32 +11,19 @@ import { declaredArgs, query } from "./lib/server";
  * not looked at: they take a whole request, and declare no arguments.
  */
 const STILL_TO_CHANGE = [
-  "adminQuotes",
-  "archive",
   "chat",
-  "customers",
   "estimate",
-  "history",
-  "invoicePdfAction",
-  "invoicePdfData",
-  "invoices",
-  "jobs",
   "market",
   "onboarding",
   "onboardingVideos",
-  "overview",
-  "packingSlipPdfAction",
-  "packingSlips",
   "people",
   "quotes",
   "resources",
   "sessions",
-  "settings",
-  "shopQuotes",
   "timeClock",
   "uploads",
 ];
-const HOW_MANY = 24;
+const HOW_MANY = 11;
 
 type Modules = Record<string, Record<string, unknown>>;
 type Registered = Partial<

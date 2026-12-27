@@ -176,7 +176,8 @@ The structure:
   logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
   account can't open shows its opening screen instead, and says so. The profile
   is in no section (`SECTION_OF` has it as "profile", which is not a section):
-  `mayOpen` lets everyone signed in open it, and it lights nothing in the nav. Parts of a
+  `mayOpen` lets everyone signed in open it, and it lights nothing in the nav.
+  Your required tasks (`screen=tasks`) opens for everybody and is in no section. Parts of a
   link that its screen does not use, such as a filter it does not have, go from
   the address.
   A quote request's status is free text, so that list waits for its requests and
@@ -532,7 +533,8 @@ it is open. The current section has
    the server checks every call through `requireAccess` regardless. Add the
    role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
-   gives them an address, and list any one-record view in `RECORDS`. Then, in
+   gives them an address, and list any one-record view in `RECORDS`. A view
+   mapped to `null` is in no section and opens for everybody signed in. Then, in
    `admin-console.tsx`, add the screen and give the section its landing view in
    `HOME_OF`.
 3. Build the screen from these pieces:
@@ -544,7 +546,8 @@ it is open. The current section has
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry. Put
-     `ScreenBoundary` around a part that should fail by itself.
+     `ScreenBoundary` around a part that should fail by itself, with `quiet`
+     when it should just go away.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 
@@ -560,6 +563,9 @@ If an override hides that section, it opens on the first one in nav order.
 An account with no open section gets an empty state that describes the
 account, not the reader: the console's copy names the business's state and
 never says "you".
+
+Someone with open required tasks has a card over that first screen, or over the
+empty state, that leads to Your required tasks.
 
 ## Rules the styles keep
 

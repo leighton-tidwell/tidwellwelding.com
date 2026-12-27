@@ -319,7 +319,7 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen uses these yet. Tasks and versions are made in
+  // One screen uses these: a person's own list. Tasks and versions are made in
   // lib/onboardingCatalog.ts, which no public function does yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
@@ -460,12 +460,18 @@ export default defineSchema({
   }),
 
   // Someone gave their right password again, in this session. Rows are only ever
-  // added. convex/lib/signing.ts says when one still counts.
+  // added. With an assignment, it was for that document, opened that one time, and
+  // convex/lib/signing.ts says when it still counts. Without one, it counts for
+  // no document.
   signChecks: defineTable({
     userId: v.id("adminUsers"),
     /** The session's row, never its token or the token's hash. */
     sessionId: v.id("adminSessions"),
     checkedAt: v.number(),
+    /** The document it was given for. Set together with `releaseId`. */
+    assignmentId: v.optional(v.id("onboardingAssignments")),
+    /** The newest release of that document to this session at that moment. */
+    releaseId: v.optional(v.id("signOpens")),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows

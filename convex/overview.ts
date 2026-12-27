@@ -1,6 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { type QueryCtx, query } from "./_generated/server";
 import { requireWidest } from "./lib/access";
 import { isArchived, isLive } from "./lib/archive";
 import { customerName } from "./lib/customers";
@@ -12,6 +11,7 @@ import {
   owedByAge,
   quotesThisYear,
 } from "./lib/overview";
+import { type QueryCtx, query } from "./lib/server";
 import { entryMinutes, shopDayStart } from "./lib/timesheet";
 
 /** Who may open the Overview: anyone who may see a part of it. Each part comes

@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { type Access, requireAccess } from "./lib/access";
 import { isLive, seesArchived } from "./lib/archive";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -26,6 +20,7 @@ import { owedOn } from "./lib/overview";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
 import { reasonValidator, refuseUnusedReason } from "./lib/reason";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 
 /**
  * Who the shop works for: a company with the people there, or one person.
