@@ -84,6 +84,7 @@ import type * as timeClock from "../timeClock.js";
 import type * as turnstile from "../turnstile.js";
 import type * as uploadRules from "../uploadRules.js";
 import type * as uploads from "../uploads.js";
+import type * as workTypes from "../workTypes.js";
 
 import type {
   ApiFromModules,
@@ -168,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   turnstile: typeof turnstile;
   uploadRules: typeof uploadRules;
   uploads: typeof uploads;
+  workTypes: typeof workTypes;
 }>;
 
 /**
