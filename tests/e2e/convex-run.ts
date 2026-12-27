@@ -13,6 +13,7 @@ export function convexRun(fn: string, args: Record<string, unknown>): unknown {
       encoding: "utf8",
     },
   );
-  // The return value is all of stdout; logs and warnings go to stderr.
-  return JSON.parse(out);
+  // The return value is all of stdout, and nothing at all when it is null; logs
+  // and warnings go to stderr.
+  return JSON.parse(out || "null");
 }
