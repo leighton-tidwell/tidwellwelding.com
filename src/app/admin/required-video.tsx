@@ -45,7 +45,8 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
   const { shown, player } = useRequiredVideo(video, { token, assignmentId });
   /** Seconds, while the slider is held. */
   const [held, setHeld] = useState<number | null>(null);
-  const { phase, paused, broken, blocked, furthestMs, lengthMs } = shown;
+  const { phase, paused, broken, blocked, furthestMs, watchedMs, lengthMs } =
+    shown;
   const toStart = phase === null || phase === "ready";
   const showsLeft =
     shown.measured && !toStart && phase !== "finished" && phase !== "closed";
@@ -56,8 +57,9 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
     ms + LEAD_MS >= lengthMs
       ? length
       : Math.min(length, Math.floor((ms + LEAD_MS) / 1000));
-  const watched = secondsOf(furthestMs);
-  const part = lengthMs ? Math.min(furthestMs / lengthMs, 1) * 100 : 0;
+  const watched = secondsOf(watchedMs ?? 0);
+  const partOf = (ms: number) =>
+    `${lengthMs ? Math.min(ms / lengthMs, 1) * 100 : 0}%`;
   const place = held ?? shown.atMs / 1000;
 
   const slider = useCallback(
@@ -175,17 +177,21 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
                 aria-label="Watched"
                 aria-valuemin={0}
                 aria-valuemax={length}
-                aria-valuenow={watched}
-                aria-valuetext={`Watched ${clock(watched)} of ${clock(length)}`}
+                {...(watchedMs !== null && {
+                  "aria-valuenow": watched,
+                  "aria-valuetext": `Watched ${clock(watched)} of ${clock(length)}`,
+                })}
               >
-                <span style={{ width: `${part}%` }} />
+                <span style={{ width: partOf(watchedMs ?? 0) }} />
               </div>
               {furthestMs > 0 && (
                 <input
                   ref={slider}
                   type="range"
                   className="ob-player__slider"
-                  style={{ width: `calc(${part}% + var(--ob-grip))` }}
+                  style={{
+                    width: `calc(${partOf(furthestMs)} + var(--ob-grip))`,
+                  }}
                   aria-label="Place in the video"
                   aria-valuetext={clock(secondsOf(place * 1000))}
                   max={furthestMs / 1000}

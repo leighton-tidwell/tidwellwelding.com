@@ -42,6 +42,9 @@ const NOTHING = {
   atMs: 0,
   /** How far somebody can move around. */
   furthestMs: 0,
+  /** How much was watched. Null while it isn't known, as for one that was
+   * closed before the page opened. */
+  watchedMs: null as number | null,
   /** 0 while it isn't known. */
   lengthMs: 0,
   /** Whether the server knows the length. Without it, it can't be finished. */
@@ -116,6 +119,7 @@ function drive(
     const { duration } = video;
     const fileMs = Number.isFinite(duration) ? duration * 1000 : 0;
     const lengthMs = rules?.lengthMs ?? fileMs;
+    const furthestMs = rules?.furthestMs ?? 0;
     return {
       phase,
       paused: video.paused,
@@ -123,7 +127,8 @@ function drive(
       renewing,
       blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
       atMs: state && !free ? state.atMs : video.currentTime * 1000,
-      furthestMs: free ? lengthMs : (rules?.furthestMs ?? 0),
+      furthestMs: free ? lengthMs : furthestMs,
+      watchedMs: phase === "finished" ? lengthMs : rules && furthestMs,
       lengthMs,
       measured: !!rules?.lengthMs,
     };

@@ -1472,6 +1472,37 @@ describe("the watched line and going back", () => {
     expect(slider().max).toBe("20");
   });
 
+  test("one that was closed halfway says how much was watched, not all of it", async () => {
+    await startAndPlay(6000);
+    const shows = () => [
+      line().getAttribute("aria-valuetext"),
+      line().getAttribute("aria-valuenow"),
+      line().querySelector("span")?.style.width,
+    ];
+    const before = shows();
+    expect(before.slice(0, 2)).toEqual(["Watched 0:06 of 0:20", "6"]);
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await wait(100);
+    expect(shows()).toEqual(before);
+    expect(note()).toBeEmptyDOMElement();
+    // Nothing counts any more, so somebody can move around.
+    slideTo("15");
+    await wait(100);
+    expect(atMs()).toBe(15_000);
+    expect(slider().max).toBe("20");
+    expect(slider().style.width).toContain("100%");
+    expect(shows()).toEqual(before);
+  });
+
+  test("one that was closed before says nothing about how much was watched", async () => {
+    server.taskOf(FIRST).open = false;
+    await openPage();
+    expect(line()).not.toHaveAttribute("aria-valuetext");
+    expect(line()).not.toHaveAttribute("aria-valuenow");
+    expect(line().querySelector("span")).toHaveStyle({ width: "0%" });
+  });
+
   test("a length between two seconds ends at the same second it names", async () => {
     server.lengthMs = 20_600;
     player.endMs = 20_600;
