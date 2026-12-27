@@ -7,7 +7,7 @@ Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is abo
 Saving a video with a new video file, captions or cover, or without captions or a cover, lets go of the old file, and deleting the video lets go of all of them (see [Resources](admin-rbac-jobs.md#resources)). A file is let go only when nothing needs it. It is needed when:
 
 - a resource has it now, or
-- somebody ever started a version that has it as its video, captions or cover. Finished, refused and waived tasks count too, so a person's record keeps what they watched. `isStarted` (`convex/lib/onboardingAssign.ts`) decides what counts as started.
+- somebody ever started a version that has it as its video, captions or cover. Finished and waived tasks count too, so a person's record keeps what they watched. `isStarted` (`convex/lib/onboardingAssign.ts`) decides what counts as started.
 
 So a version that nobody started can name a file that is deleted. The versions themselves always stay.
 

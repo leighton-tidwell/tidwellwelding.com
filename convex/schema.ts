@@ -532,12 +532,13 @@ export default defineSchema({
     sha256: v.string(),
   }).index("by_version", ["version"]),
 
-  // Files in the R2 bucket that nothing needs: sent and not saved yet, or
-  // replaced. Deleted there, then here, once `deleteAt` has passed. One that
-  // turns out to be needed after all is only deleted here.
+  // Files in the R2 bucket that nothing needs: sent and not saved yet, replaced,
+  // taken off, or left by a deleted resource. Deleted there, then here, once
+  // `deleteAt` has passed. One that turns out to be needed after all is only
+  // deleted here.
   looseFiles: defineTable({
     key: v.string(),
-    /** What was announced. Missing for a file that was replaced. */
+    /** What was announced. Missing for a file that a resource had. */
     upload: v.optional(
       v.object({
         what: v.union(

@@ -320,8 +320,8 @@ export const beginUpload = mutation({
  * `looseFiles` themselves, not through the server, and so say that an upload
  * began, or that a file arrived or was deleted, when it was not. A made-up
  * upload can hold up the clean-up until a week after its time is up, and a file
- * they say was deleted can stay in the bucket. That is accepted: they can delete
- * every resource anyway, and it opens no file to anyone. */
+ * they say was deleted can stay in the bucket. That is accepted: it deletes no
+ * file that is still needed, and it opens no file to anyone. */
 export const finishUpload = mutation({
   args: { token: v.string(), id: v.id("looseFiles") },
   returns: v.boolean(),
@@ -575,7 +575,7 @@ export const update = mutation({
 });
 
 /** Deletes the resource and its files for good, and retires its task. Only the
- * files of a task that somebody started stay. Refused while anybody has the
+ * files of a version that somebody started stay. Refused while anybody has the
  * task open. Its name has to be typed, and that is checked here too. The change
  * history keeps who deleted what. */
 export const remove = mutation({

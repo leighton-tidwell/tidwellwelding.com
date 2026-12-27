@@ -16,9 +16,10 @@ import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 
 /**
- * Giving a person onboarding tasks, and what the list of somebody's tasks
- * shows. Nothing here returns a reason, a refusal, a sign that there is one, or
- * anything about a file. The public functions are in ../onboarding.ts.
+ * Giving a person onboarding tasks, what the list of somebody's tasks shows,
+ * and whether anybody started a file or has a task open. Nothing here returns a
+ * reason, a refusal, a sign that there is one, or where a file is kept. The
+ * public functions are in ../onboarding.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;

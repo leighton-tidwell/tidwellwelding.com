@@ -169,7 +169,8 @@ async function requireFiles(
     if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {
       throw new Error("Only a video can be a video task");
     }
-    // Loose files are deleted once their time is up.
+    // Loose files are deleted once their time is up, unless they are needed by
+    // then.
     const loose = await ctx.db.query("looseFiles").collect();
     const theirs = [
       ...resources.flatMap((r) => [r.file, r.captions, r.cover]),
