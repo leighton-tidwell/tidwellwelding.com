@@ -15,8 +15,10 @@ can be put on someone's list, stop using one, and bring it back. It is in
 - **What a row says.** The title, the kind with a video's length or a document's
   edition, and who a document is for. What the server doesn't know is left out,
   except who a document is for: then the row says that we can't tell. A video
-  whose length is missing says, once opened, that it can't be finished. The
-  server gives no edition yet, so no row has one.
+  whose length is missing says, once opened, that it can't be finished. This is
+  the length a browser gave (`onboardingVersions.seconds`), not the measured one
+  that finishing needs, so a row with a length doesn't prove that the video can
+  be finished. The server gives no edition yet, so no row has one.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first, and the
   question goes away with its row.

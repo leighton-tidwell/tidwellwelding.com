@@ -266,6 +266,21 @@ describe("stop and bring back", () => {
     expect(words(document.activeElement)).toContain("It is in use again.");
   });
 
+  test("once someone else stops it, it isn't called in use again", async () => {
+    const it = task({ title: "Ladders", active: false });
+    moves(it);
+    const page = show([it]);
+    await open("No longer in use");
+    await press("Bring it back");
+    await answer("Bring it back");
+    screen.getByText("It is in use again.");
+    server.tasks = [it];
+    await act(async () => page.rerender(<AdminConsole />));
+    expect(groups()).toEqual([
+      ["No longer in use", "Ladders Video, 2 minutes"],
+    ]);
+  });
+
   test("a refusal shows the server's words, and nothing moves", async () => {
     server.answer = async () => {
       throw new ConvexError("That task doesn't exist.");

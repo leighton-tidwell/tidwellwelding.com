@@ -56,15 +56,13 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
   const tasks = useQuery(api.onboarding.tasks, { token });
   const [moved, setMoved] = useState<Moved>();
   const retired = useRef<HTMLElement>(null);
-  const arrived = tasks?.some(
-    (t) => t.taskId === moved?.taskId && t.active === moved.active,
-  );
-  // The button that was pressed went with the row's old place.
+  // The button that was pressed went with the row's old place. The list has
+  // the change before the answer to it comes.
   useEffect(() => {
-    if (!moved || !arrived || !cannotFocus(document.activeElement)) return;
+    if (!moved || !cannotFocus(document.activeElement)) return;
     const row = document.getElementById(moved.taskId);
     (moved.active ? row?.querySelector("summary") : retired.current)?.focus();
-  }, [moved, arrived]);
+  }, [moved]);
 
   const rowsOf = (group: Task[]) => (
     <ul role="list" className="admin-list ob-tasks">
@@ -187,7 +185,7 @@ function TaskRow({
       <span className="admin-row__meta">
         <Dotted parts={[kindOf(task), whoFor(task)]} />
       </span>
-      {isBack && <span> It is in use again.</span>}
+      {isBack && active && <span> It is in use again.</span>}
     </span>
   );
   const rest = (
