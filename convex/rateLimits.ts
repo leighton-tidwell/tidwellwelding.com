@@ -1,6 +1,7 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError } from "convex/values";
 import { components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
   quoteSubmitPerSession: { kind: "fixed window", rate: 5, period: HOUR },
@@ -14,6 +15,7 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   chatThreadGlobal: { kind: "fixed window", rate: 120, period: HOUR },
   uploadUrlPerSession: { kind: "fixed window", rate: 30, period: HOUR },
   uploadUrlGlobal: { kind: "fixed window", rate: 300, period: HOUR },
+  profileSavePerPerson: { kind: "fixed window", rate: 20, period: HOUR },
 });
 
 type LimiterCtx = Parameters<typeof rateLimiter.limit>[0];
@@ -69,6 +71,22 @@ export async function limitChatMessage(ctx: LimiterCtx, sessionId: string) {
   if (!perSession.ok) throwSlowDown();
   const global = await rateLimiter.limit(ctx, "chatMessageGlobal");
   if (!global.ok) throwSlowDown();
+}
+
+/** For staff changing their own name or phone, so each account has its own
+ * count and there is no shared one: nobody can use up someone else's saves. */
+export async function limitProfileSave(
+  ctx: LimiterCtx,
+  userId: Id<"adminUsers">,
+) {
+  const perPerson = await rateLimiter.limit(ctx, "profileSavePerPerson", {
+    key: userId,
+  });
+  if (!perPerson.ok) {
+    throw new ConvexError(
+      "You've changed your profile many times. Try again in an hour.",
+    );
+  }
 }
 
 /** Reject junk session ids before they become rate-limiter keys. */
