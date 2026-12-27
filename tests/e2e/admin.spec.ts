@@ -14,7 +14,8 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
@@ -3028,4 +3029,48 @@ test.describe("signing out", () => {
     await expect(accountButton(page)).toBeVisible();
     await expect(heading).toHaveText("Jobs");
   });
+});
+
+// @live: imports its task to skip a video upload; only the local stack allows it.
+test("a video is stopped and brought back", { tag: "@live" }, async ({
+  page,
+}) => {
+  const title = uniqueName("Ladder safety");
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
+  });
+  const file = test.info().outputPath("task.jsonl");
+  const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
+  writeFileSync(file, JSON.stringify(task));
+  execFileSync(
+    "npx",
+    ["convex", "import", "--table", "onboardingTasks", "--append", file],
+    { cwd: path.join(__dirname, "..", "..") },
+  );
+
+  await signIn(page);
+  await page.getByRole("link", { name: "People", exact: true }).click();
+  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  const heading = page.locator("h1.admin-title");
+  await expect(heading).toHaveText("Tasks and documents");
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  const summary = row.locator("summary");
+  const question = page.getByRole("alertdialog");
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+
+  await summary.click();
+  await row.getByRole("button", { name: "Stop using it" }).click();
+  await expect(question).toContainText(`Stop using "${title}"?`);
+  await question.getByRole("button", { name: "Stop using it" }).click();
+  await expect(unused).toBeFocused();
+  await expect(row).toBeHidden();
+
+  await unused.press("Enter");
+  await row.getByRole("button", { name: "Bring it back" }).click();
+  await expect(question).toContainText(`Use "${title}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
+  await page.reload();
+  await expect(summary).toBeVisible();
 });
