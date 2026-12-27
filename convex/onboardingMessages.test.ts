@@ -9,6 +9,7 @@ import { ARGS_REFUSED } from "./lib/server";
 import * as onboardingMessages from "./onboardingMessages";
 import { argsOf, person, setup, type T } from "./testing.setup";
 
+const NO_ACCESS = "You do not have access to that.";
 const NOT_OPEN = "That task is not open for you.";
 const NUMBER =
   "This looks like a Social Security, tax or card number. Take it out, then send again.";
@@ -22,14 +23,26 @@ type Signed = { id: UserId; token: string };
 
 let t: T;
 let hr: Signed;
+let owner: Signed;
 let developer: Signed;
 let worker: Signed;
 beforeEach(async () => {
   t = setup();
   hr = await person(t, "hr");
+  owner = await person(t, "owner");
   developer = await person(t, "developer");
   worker = await person(t, "employee");
 });
+
+const account = (fields: Partial<Doc<"adminUsers">>) =>
+  t.run((ctx) =>
+    ctx.db.insert("adminUsers", {
+      email: `someone-${Math.random()}@example.com`,
+      status: "active",
+      createdAt: 1,
+      ...fields,
+    }),
+  );
 
 /** A new task of this kind on somebody's list, saved by hand. */
 const give = (
@@ -72,6 +85,12 @@ const send = (
   token = worker.token,
 ) =>
   t.mutation(api.onboardingMessages.send, { token, assignmentId, kind, text });
+const list = (token: string) => t.query(api.onboardingMessages.list, { token });
+const listed = async (token: string) =>
+  (await list(token)).messages.map(({ messageId }) => messageId);
+const handle = (token: string, messageId: MessageId) =>
+  t.mutation(api.onboardingMessages.markHandled, { token, messageId });
+
 /** A message saved by hand, with a time of its own. */
 const put = (
   assignmentId: AssignmentId,
@@ -315,6 +334,251 @@ describe("sending a message", () => {
       } as FunctionArgs<typeof api.onboardingMessages.send>;
       await refused(
         () => t.mutation(api.onboardingMessages.send, args),
+        ARGS_REFUSED,
+      );
+    }
+  });
+});
+
+describe("the list", () => {
+  test("holds who, which task and what they said, also after the task ended", async () => {
+    const id = await give("video");
+    await send(id, "broken", TEXT);
+    const row = await t.run((ctx) => ctx.db.get(id));
+    const [message] = (await stored()).messages;
+    const expected = {
+      messageId: message?._id,
+      kind: "broken",
+      text: TEXT,
+      at: message?.at,
+      userId: worker.id,
+      name: "employee",
+      assignmentId: id,
+      taskId: row?.taskId,
+      versionId: row?.versionId,
+      taskKind: "video",
+      title: "Example video",
+      state: "open",
+    };
+    // Field for field: another field would show here too.
+    expect(await list(hr.token)).toEqual({ messages: [expected], more: false });
+    await t.run((ctx) => ctx.db.patch(id, { state: "waived" }));
+    expect(await list(hr.token)).toEqual({
+      messages: [{ ...expected, state: "waived" }],
+      more: false,
+    });
+  });
+
+  test("I don't want to sign comes first, then the oldest, without the handled ones", async () => {
+    const id = await give();
+    const [late, early, no, handled, laterNo] = [
+      await put(id, 40),
+      await put(id, 10, { kind: "question", text: TEXT }),
+      await put(id, 30, { kind: "wontSign" }),
+      await put(id, 5, { handledAt: 6, handledBy: hr.id }),
+      await put(id, 50, { kind: "wontSign" }),
+    ];
+    const shown = await listed(hr.token);
+    expect(shown).toEqual([no, laterNo, early, late]);
+    expect(shown).not.toContain(handled);
+  });
+
+  test("everyone sees the people below them, an owner everybody, and nobody themselves", async () => {
+    const manager = await person(t, "manager");
+    const from: Record<string, UserId> = {
+      worker: worker.id,
+      manager: manager.id,
+      hr: hr.id,
+      otherHr: await account({ role: "hr" }),
+      owner: owner.id,
+      otherOwner: await account({ role: "owner" }),
+      developer: developer.id,
+      otherDeveloper: await account({ role: "developer" }),
+    };
+    const ids: Record<string, MessageId> = {};
+    for (const [who, userId] of Object.entries(from)) {
+      ids[who] = await put(await give("sign", userId), 1, { userId });
+    }
+    const sees: [Signed, string[]][] = [
+      [hr, ["worker", "manager"]],
+      [owner, Object.keys(from).filter((who) => who !== "owner")],
+      [developer, Object.keys(from).filter((who) => who !== "developer")],
+    ];
+    for (const [viewer, whom] of sees) {
+      expect(await listed(viewer.token)).toEqual(whom.map((who) => ids[who]));
+      for (const [who, messageId] of Object.entries(ids)) {
+        if (whom.includes(who)) continue;
+        await refused(() => handle(viewer.token, messageId), NO_ACCESS);
+      }
+    }
+  });
+
+  test("without the permission there is no list, and nothing to handle", async () => {
+    const messageId = await put(await give(), 1);
+    const manager = await person(t, "manager");
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "onboarding.manage",
+        effect: "deny",
+        reason: "test",
+        grantedBy: owner.id,
+        createdAt: 1,
+      }),
+    );
+    for (const { token } of [worker, manager, hr]) {
+      await refused(() => list(token), NO_ACCESS);
+      await refused(() => handle(token, messageId), NO_ACCESS);
+    }
+  });
+
+  test("newer and older messages the caller may not see don't push out one they may", async () => {
+    const other = await account({ role: "hr" });
+    const [theirs, mine] = [await give("sign", other), await give()];
+    for (let at = 0; at < 200; at++) await put(theirs, at, { userId: other });
+    const one = await put(mine, 200);
+    for (let at = 201; at < 401; at++) await put(theirs, at, { userId: other });
+    const shown = await list(hr.token);
+    expect(shown.messages.map(({ messageId }) => messageId)).toEqual([one]);
+    expect(shown.more).toBe(false);
+  });
+
+  test("gives 200, and says when there are more", async () => {
+    const id = await give();
+    const ids: MessageId[] = [];
+    for (let at = 0; at < 200; at++) ids.push(await put(id, at));
+    expect(await list(hr.token)).toMatchObject({ more: false });
+    expect(await listed(hr.token)).toEqual(ids);
+    const no = await put(id, 900, { kind: "wontSign" });
+    expect(await list(hr.token)).toMatchObject({ more: true });
+    expect(await listed(hr.token)).toEqual([no, ...ids.slice(0, 199)]);
+  });
+});
+
+describe("marking one handled", () => {
+  test("changes that message and nothing else, once", async () => {
+    const id = await give();
+    const [one, other] = [
+      await put(id, 1, { kind: "wontSign", text: TEXT }),
+      await put(id, 2),
+    ];
+    const before = await stored();
+    expect(await handle(hr.token, one)).toBeNull();
+    const after = await stored();
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.messages).toEqual([
+      {
+        ...before.messages[0],
+        handledAt: expect.any(Number),
+        handledBy: hr.id,
+      },
+      before.messages[1],
+    ]);
+    expect(after.audit.slice(before.audit.length)).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        at: expect.any(Number),
+        actorId: hr.id,
+        action: "onboarding.messageHandled",
+        targetId: worker.id,
+        after: {
+          messageId: one,
+          kind: "wontSign",
+          assignmentId: id,
+          taskId: before.assignments[0]?.taskId,
+          versionId: before.assignments[0]?.versionId,
+        },
+      },
+    ]);
+    expect(await listed(owner.token)).toEqual([other]);
+
+    // A double press is fine, and somebody else is told.
+    expect(await handle(hr.token, one)).toBeNull();
+    expect(await stored()).toEqual(after);
+    await refused(
+      () => handle(owner.token, one),
+      "Someone already dealt with this.",
+    );
+  });
+
+  test("one that is gone, or from a person who is, gets the refusal of one they may not see", async () => {
+    const id = await give();
+    const missing = await put(id, 1);
+    const leaver = await account({ role: "employee" });
+    const orphan = await put(id, 2, { userId: leaver });
+    await t.run(async (ctx) => {
+      await ctx.db.delete(missing);
+      await ctx.db.delete(leaver);
+    });
+    for (const { token } of [hr, owner, developer]) {
+      await refused(() => handle(token, missing), NO_ACCESS);
+      await refused(() => handle(token, orphan), NO_ACCESS);
+    }
+    expect(await listed(owner.token)).toEqual([]);
+  });
+
+  test("the sender can say it again, and still only the owner closes the task", async () => {
+    const id = await give();
+    await send(id, "wontSign");
+    const [first] = await listed(hr.token);
+    if (!first) throw new Error("No message");
+    await handle(hr.token, first);
+    const close = (token: string) =>
+      t.mutation(api.onboarding.closeTask, {
+        token,
+        assignmentId: id,
+        reason: "Given by mistake",
+      });
+    await refused(
+      () => close(hr.token),
+      "Only the owner can close this one, because they said they don't want to sign it.",
+    );
+    await send(id, "wontSign");
+    expect(await listed(hr.token)).toHaveLength(1);
+    await close(owner.token);
+    // Ending the task handles nothing.
+    expect(await listed(hr.token)).toHaveLength(1);
+  });
+
+  test("neither the audit row nor the error holds the text", async () => {
+    const messageId = await put(await give(), 1, { text: TEXT });
+    await handle(hr.token, messageId);
+    const error = await handle(owner.token, messageId).catch(
+      (thrown: Error) => thrown,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(`${error} ${JSON.stringify(error)}`).not.toContain(TEXT);
+    expect(JSON.stringify((await stored()).audit)).not.toContain(TEXT);
+  });
+
+  test("a signed-out person can't list or handle", async () => {
+    const messageId = await put(await give(), 1);
+    expect((await list(hr.token)).messages).toHaveLength(1);
+    await t.mutation(api.auth.logout, { token: hr.token });
+    const before = await stored();
+    for (const token of [hr.token, "nothing"]) {
+      await expect(list(token)).rejects.toThrow();
+      await expect(handle(token, messageId)).rejects.toThrow();
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  test("listing and handling take nothing about who, how many or when", async () => {
+    const messageId = await put(await give(), 1);
+    const { token } = hr;
+    for (const extra of [{ userId: worker.id }, { limit: 1000 }, { at: 1 }]) {
+      await refused(
+        () => t.query(api.onboardingMessages.list, { token, ...extra }),
+        ARGS_REFUSED,
+      );
+      await refused(
+        () =>
+          t.mutation(api.onboardingMessages.markHandled, {
+            token,
+            messageId,
+            ...extra,
+          }),
         ARGS_REFUSED,
       );
     }
