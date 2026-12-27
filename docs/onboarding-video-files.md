@@ -11,7 +11,8 @@ Nothing makes a ticket yet, so every request is refused.
 A ticket is 64 small hex characters, sent as `Authorization: Bearer <ticket>`.
 `fileReadTickets` keeps its SHA-256 hash, when it ends, the version, the part
 (`file`, `captions` or `cover`), the first and last byte, and the etag the file
-must have. The first read of a file has no etag.
+must have. Without an etag, any will do. The row also has a run and an attempt,
+which nothing reads yet.
 
 `takeReadTicket` in `convex/fileReads.ts` deletes the ticket's row and gives the
 piece in one step. An unknown, used or ended ticket gives nothing. So does one
@@ -24,15 +25,18 @@ the `?` changes nothing. A piece is at most 8 MiB (`READ_BYTES`).
 
 | Status | When                                                                 |
 | ------ | -------------------------------------------------------------------- |
-| `206`  | The piece, with `Content-Range`, `Content-Length` and `ETag`         |
+| `206`  | The piece, with `Content-Range` and `ETag`                           |
 | `404`  | No good ticket, a piece that isn't allowed, or the file isn't there  |
 | `412`  | The file has another etag                                            |
 | `416`  | The piece isn't wholly inside the file. `Content-Range` has the size |
-| `503`  | The bucket didn't answer                                             |
+| `503`  | The bucket gave an error                                             |
+
+A `404` also comes when the site can't reach the backend. Next.js leaves out
+`Content-Length`, so a reader has to count the bytes.
 
 Every answer has `Cache-Control: private, no-store` and
 `X-Content-Type-Options: nosniff`. A ticket is used up by its first good try,
 also when the site then gives no piece, whatever the status.
 
 The local bucket (`make dev`) answers `503`, not `416`, for a piece that starts
-past the end.
+exactly at the end of the file, so also for every first piece of an empty file.

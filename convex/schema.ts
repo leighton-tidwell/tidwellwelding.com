@@ -379,10 +379,10 @@ export default defineSchema({
     /** The first and last byte of the piece. */
     first: v.number(),
     last: v.number(),
-    /** What the file's etag has to be, without quotes. None for the first read
-     * of a file. */
+    /** What the file's etag has to be, without quotes. None: any will do. */
     etag: v.optional(v.string()),
-    /** Which run, and which attempt in it, the piece is for. */
+    /** Which run, and which attempt in it, the piece is for. Nothing reads these
+     * yet. */
     run: v.number(),
     attempt: v.number(),
   })

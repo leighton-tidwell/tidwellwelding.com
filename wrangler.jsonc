@@ -35,9 +35,10 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // Files of the Resources screen. Never give this bucket a public address: only
-  // src/app/admin/resources opens it, after checking who asks. `next dev` keeps
-  // its own on disk, and previews get another one (scripts/preview-config.mjs).
+  // Files of the Resources screen and of video tasks. Never give this bucket a
+  // public address: only src/app/admin/resources opens it, after checking a
+  // sign-in or a ticket. `next dev` keeps its own on disk, and previews get
+  // another one (scripts/preview-config.mjs).
   "r2_buckets": [
     { "binding": "RESOURCES", "bucket_name": "tidwell-resources" }
   ],

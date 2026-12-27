@@ -163,6 +163,32 @@ test("the bytes are passed on as they come", async () => {
   expect((await reader?.read())?.done).toBe(true);
 });
 
+test("a file that breaks off halfway doesn't say why", async () => {
+  let bucket: ReadableStreamDefaultController | undefined;
+  h.body = new ReadableStream({
+    start: (to) => {
+      bucket = to;
+    },
+  });
+  const reader = (await ask()).body?.getReader();
+  bucket?.enqueue(new Uint8Array([50]));
+  expect((await reader?.read())?.value).toEqual(new Uint8Array([50]));
+  bucket?.error(new Error("get: secret-key broke (10001)"));
+  const why = await reader?.read().catch((error: unknown) => error);
+  expect(why).toEqual(new Error("The file broke off"));
+  expect((why as Error).cause).toBeUndefined();
+});
+
+test("a reader who leaves ends the read, also if the bucket minds", async () => {
+  const cancel = vi.fn().mockRejectedValue(new Error("secret-key broke"));
+  h.body = new ReadableStream({ cancel });
+  const reader = (await ask()).body?.getReader();
+  const waiting = reader?.read();
+  await reader?.cancel();
+  expect((await waiting)?.done).toBe(true);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 test.each<[string, Record<string, string>]>([
   ["none", {}],
   ["another scheme", { Authorization: `Basic ${TICKET}` }],

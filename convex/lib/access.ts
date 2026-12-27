@@ -12,7 +12,9 @@ import {
 
 /**
  * The one gate for admin data. Every admin query and mutation calls
- * requireAccess before it reads ctx.db; nothing else decides who may see what.
+ * requireAccess, or requireSession where no one permission fits, before it reads
+ * ctx.db. `takeReadTicket` (../fileReads.ts) has no session: it takes a ticket
+ * that works once.
  */
 
 export type Scope = "own" | "team" | "all";

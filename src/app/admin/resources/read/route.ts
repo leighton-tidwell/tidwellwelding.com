@@ -87,7 +87,7 @@ async function read({ key, first, last, etag }: Piece): Promise<Response> {
     return wrong;
   }
   if (!body) return empty(etag === undefined ? 503 : 412);
-  return new Response(body, {
+  return new Response(inPlainWords(body), {
     status: 206,
     headers: {
       ...PRIVATE,
@@ -95,6 +95,26 @@ async function read({ key, first, last, etag }: Piece): Promise<Response> {
       "Content-Length": String(length),
       "Content-Range": `bytes ${first}-${last}/${size}`,
       ETag: httpEtag,
+    },
+  });
+}
+
+/** The same bytes, as they come, with one fixed error if they break off. */
+function inPlainWords(body: ReadableStream): ReadableStream {
+  const bytes = body.getReader();
+  let left = false;
+  return new ReadableStream({
+    pull: async (to) => {
+      const next = await bytes.read().catch(() => null);
+      // Nobody is reading any more.
+      if (left) return;
+      if (!next) to.error(new Error("The file broke off"));
+      else if (next.done) to.close();
+      else to.enqueue(next.value);
+    },
+    cancel: async () => {
+      left = true;
+      await bytes.cancel().catch(() => null);
     },
   });
 }
