@@ -10,17 +10,23 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 ## What the cleaned file holds
 
-- Every page, in the same order, with its text, fonts, pictures and links. A link to a named place in the paper becomes a link to that page. The language of the paper stays.
-- The title, bookmarks, page labels and marks for screen readers are left out.
+- Every page, in the same order, with its text, fonts, pictures and links. A link to a place that the paper lists by name becomes a link to that page. The language of the paper stays.
+- The title, bookmarks, page labels, marks for screen readers and frames around links are left out.
 - The same original always gives the same bytes.
+
+## What it doesn't check
+
+`cleanOriginal` doesn't judge what a page draws. Only fixed files that were checked beforehand may be used. Open the cleaned file in Chrome, Firefox and Preview before approving it.
 
 ## What is refused
 
-`cleanOriginal` gives one error, "This PDF can't be used for signing", for every file it can't take over whole. The limits:
+`cleanOriginal` refuses a file outside its limits with one error, "This PDF can't be used for signing". The limits:
 
 - 4 MB, for the original and for the cleaned file.
 - 150 pages.
-- No password, form fields, comments, scripts or layers. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number.
+- No password, form fields, comments, scripts or layers, and pages of a plain size. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number.
+
+Some less usual papers are refused too, such as one with a link to a place whose name is written as a text.
 
 Saving the paper as a new PDF from the program it was written in, without those parts, usually helps.
 

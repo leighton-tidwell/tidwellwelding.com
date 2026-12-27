@@ -23,8 +23,8 @@ type Row =
   | { group: number; index: number; generation: 0 }
   | "free";
 
-/** What one file may cost, about a character each. It bounds time and memory
- * together, however often the parts of a file point at each other. */
+/** What reading one file may cost, about a character each, however often its
+ * parts point at each other. */
 const WORK = 64_000_000;
 const COST_OF_VALUE = 200;
 const COST_OF_STEP = 10;
@@ -38,7 +38,7 @@ const WORD_END = "(?![^\\x00\\t\\n\\f\\r ()<>[\\]{}/%])";
 const GAP = new RegExp(`(?:${S}+|%[^\\r\\n]*)*`, "y");
 const REFERENCE = new RegExp(`(\\d{1,9})${S}+(\\d{1,5})${S}+R${WORD_END}`, "y");
 const HEADER = new RegExp(`(\\d{1,9})${S}+(\\d{1,5})${S}+obj${WORD_END}`, "y");
-const NAME = /\/[^\0\t\n\f\r ()<>[\]{}/%]{0,400}/y;
+const NAME = /\/[^\0\t\n\f\r ()<>[\]{}/%]{0,400}(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
 const ATOM = new RegExp(
   `(?:[+-]?(?:\\d{1,20}(?:\\.\\d{0,20})?|\\.\\d{1,20})|true|false|null)${WORD_END}|<[\\dA-Fa-f\\x00\\t\\n\\f\\r ]*>`,
   "y",
@@ -60,8 +60,9 @@ export function dictOf(value: Value | undefined): Dict {
   return value;
 }
 
-/** Two spellings of one name come out as one, the way every reader reads it. */
+/** Two spellings of one name come out as one. */
 function plainName(raw: string): string {
+  must(!raw.includes("#00"));
   return raw
     .replace(/#([\dA-Fa-f]{2})/g, (_, hex) =>
       String.fromCharCode(Number.parseInt(hex, 16)),
@@ -295,12 +296,8 @@ export class PdfReader {
         const row = this.take(from, /(\d{10}) (\d{5}) ([nf])(?: \r| \n|\r\n)/y);
         const n = Number(head[1]) + i;
         must(row && !rows.has(n));
-        rows.set(
-          n,
-          row[3] === "f"
-            ? "free"
-            : { at: Number(row[1]), generation: Number(row[2]) },
-        );
+        const used = { at: Number(row[1]), generation: Number(row[2]) };
+        rows.set(n, row[3] === "f" ? "free" : used);
       }
     }
     must(this.take(from, /trailer/y));

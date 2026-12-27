@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { PDFArray, PDFName, PDFRawStream } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cleanOriginal } from "./clean-original";
 import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
 import { readPdf, readRows } from "./read-back";
 import { SignedPdfError } from "./signature-page";
+
+// As it is, but a test can change what comes back.
+vi.mock("./finish-signed-pdf", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./finish-signed-pdf")>();
+  return { ...real, finishSignedPdf: vi.fn(real.finishSignedPdf) };
+});
 
 // Every PDF here is made up and written by hand, without pdf-lib.
 type Objects = Record<number, string>;
@@ -152,17 +158,27 @@ const EDITED = write({}, { objects: { 2: pages("4 0 R", 1) } });
 const starts = (text: string) =>
   Array.from(text.matchAll(/startxref\n(\d+)/g), ([, at = ""]) => at);
 /** `count` pages that all show the same text. */
-function many(count: number) {
+function many(count: number, more = "", others: Objects = {}) {
   const numbers = Array.from({ length: count }, (_, i) => 100 + i);
-  const objects = Object.fromEntries(numbers.map((n) => [n, page(5)]));
+  const objects = Object.fromEntries(numbers.map((n) => [n, page(5, more)]));
   objects[2] = pages(numbers.map((n) => `${n} 0 R`).join(" "), count);
-  return write({ objects });
+  return write({ objects: { ...objects, ...others } });
 }
 const linked = (link: string, more: Save = {}) =>
   write({
     ...more,
     objects: { 3: page(5, `/Annots [<<${link}>>]`), ...more.objects },
   });
+/** A table whose trailer names a stream as one more index, with these keys. */
+function twoIndexes(keys: string) {
+  const more = stream("", `/Type /XRef /W [1 1 1] /Index [] ${keys}`);
+  const text = write({
+    unlisted: written(20, more),
+    keys: "/XRefStm 0000000000",
+  });
+  const at = String(text.indexOf("\n20 0 obj") + 1).padStart(10, "0");
+  return text.replace("/XRefStm 0000000000", `/XRefStm ${at}`);
+}
 const LINK = "/Type /Annot /Subtype /Link /Rect [10 10 50 50]";
 
 describe("cleanOriginal", () => {
@@ -534,6 +550,152 @@ describe("cleanOriginal", () => {
       /^This PDF can't be used for signing$/,
     );
     expect((await clean(write({}))).pages).toBe(2);
+  });
+
+  const font = (more: string, eighth = "null") =>
+    objects({ 7: `<</Type /Font ${more}>>`, 8: eighth });
+  const kept = (data: string, keys: string) =>
+    font("/Sample 8 0 R", stream(data, keys));
+  const sized = (box: string, more = "") =>
+    objects({
+      4: page(6, more).replace(/\/MediaBox \[.*?\]/, `/MediaBox ${box}`),
+    });
+
+  it.each(
+    [
+      kept("8 0 null", "/Type /ObjStm /N 1 /First 4"),
+      kept("8 0 null", "/Type /Obj#53tm /N 1 /First 4"),
+      kept("1", "/Type /XRef /Size 1 /W [1 1 1]"),
+      font("/Sample <</Type 8 0 R>>", "/Sample"),
+      font("/Sample <</Subtype 8 0 R>>", "/Sample"),
+      font("/Sample <</Usage <<>>>>"),
+      font("/Sample <</FontFile 8 0 R /FontFile2 8 0 R>>", stream("1")),
+      font("/Sample /A#00B"),
+      kept("1", "/DP <<>>"),
+      kept("1", "/IM true"),
+      kept("1", "/Subtype2 /PS"),
+      kept("1", "/PS <<>>"),
+      kept("1", "/Subtype /Form"),
+      kept("1", "/Subtype /Form /BBox [0 0 50 /X]"),
+      kept("1", "/Subtype /Form /BBox [0 0 50 50] /Matrix [1 0 0 1 0]"),
+      kept("1", "/PatternType 1 /BBox [0 0 50 50] /Filter /FlateDecode"),
+      sized("[0 0 300 null]"),
+      sized("[0 0 300 (400)]"),
+      sized("[0 0 300 [400]]"),
+      sized("[0 0 300 400]", "/CropBox [300 0 600 400]"),
+      sized("[0 0 300 400]", "/UserUnit 2"),
+      action("/S /URI /URI (https://example.com/\\056)"),
+      font(`/Sample [/${"A".repeat(400)}1]`),
+      linked(`${LINK} /Dest /Sample`, {
+        objects: { 1: catalog("/Names <</Dests 7 0 R>>") },
+      }),
+      linked(`${LINK} /Dest (Sample)`),
+      twoIndexes("/Encrypt 7 0 R"),
+      twoIndexes("/Prev 0"),
+    ].map((original, i) => [i + 1, original] as const),
+  )("refuses an original it can't copy safely (%i)", async (_, original) => {
+    await expect(clean(original)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("keeps a part with a size of its own", async () => {
+    const keys = "/Subtype /Form /BBox [0 0 50 50] /Matrix [1 0 0 1 0 0]";
+    expect(await cleanText(kept("1", keys))).toContain(keys);
+  });
+
+  it("ends the visible part of a page where the page ends", async () => {
+    const { bytes } = await clean(
+      sized("[0 0 300 400]", "/CropBox [-10 20 900 390.5]"),
+    );
+    const [, second] = (await readPdf(bytes)).getPages();
+    expect(second?.node.CropBox()?.asRectangle()).toEqual({
+      x: 0,
+      y: 20,
+      width: 300,
+      height: 370.5,
+    });
+  });
+
+  it("takes a table that names a stream as its second index", async () => {
+    expect((await clean(twoIndexes(""))).pages).toBe(2);
+  });
+
+  it("takes a name of 400 characters", async () => {
+    const name = `/${"A".repeat(400)}`;
+    expect(await cleanText(font(`/Sample ${name}`))).toContain(name);
+  });
+
+  /** Cleans a paper as if its finished file had these pages. */
+  const finishedAs = (list: string) => {
+    const four = page(6).replace("6 0 R", "[6 0 R]");
+    const three = page(5).replace("5 0 R", "[5 0 R]");
+    const finished = write({
+      objects: { 2: list, 3: three, 4: four, 8: three },
+    });
+    vi.mocked(finishSignedPdf).mockResolvedValueOnce(bytesOf(finished));
+    return clean(write({}));
+  };
+
+  it("takes a paper when the finished file has its pages and a new one", async () => {
+    expect((await finishedAs(pages("3 0 R 4 0 R 8 0 R", 3))).pages).toBe(2);
+  });
+
+  it.each([
+    ["in another order", pages("4 0 R 3 0 R 8 0 R", 3)],
+    ["and none is new", pages("3 0 R 4 0 R", 2)],
+  ])("refuses when the finished file has the pages %s", async (_, list) => {
+    await expect(finishedAs(list)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("stops when many pages share a long list of parts", async () => {
+    const parts = `[${"9 0 R ".repeat(1000)}]`;
+    const original = many(150, "", { 8: parts, 9: stream("") });
+    await expect(
+      clean(original.replaceAll("/Contents 5 0 R", "/Contents 8 0 R")),
+    ).rejects.toThrow(SignedPdfError);
+  });
+
+  it("stops at 4 MB when many links share a long address", async () => {
+    const original = many(150, "/Annots 8 0 R", {
+      8: `[${"9 0 R ".repeat(400)}]`,
+      9: `<<${LINK} /A <</S /URI /URI 10 0 R>>>>`,
+      10: `(https://example.com/${"x".repeat(10_000)})`,
+    });
+    await expect(clean(original)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("stops at 4 MB when one long text stands on many pages", async () => {
+    const original = many(150, "/Annots 8 0 R", {
+      8: `[${"9 0 R ".repeat(400)}]`,
+      9: `<<${LINK} /Dest /Sample>>`,
+      1: catalog(
+        `/Dests <</Sample [100 0 R /XYZ (${"x".repeat(1_000_000)})]>>`,
+      ),
+    });
+    await expect(clean(original)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("leaves out what only other programs use", async () => {
+    const text = await cleanText(
+      write({
+        objects: {
+          1: catalog("/OutputIntents [7 0 R]"),
+          4: page(6, "/TrimBox [0 0 9 9] /UserUnit 1"),
+          7: "<</Type /Font /PieceInfo 8 0 R /AF 8 0 R /Metadata 8 0 R>>",
+          8: "(Sample)",
+        },
+      }),
+    );
+    expect(text).toContain("<</Type /Font>>");
+    expect(text).not.toMatch(/Sample|OutputIntents|TrimBox|UserUnit/);
+  });
+
+  it("gives a link no frame", async () => {
+    const text = await cleanText(
+      linked(`${LINK} /Border [0 0 9] /BS <</W 9>> /C [1 0 0] /F 2`),
+    );
+    expect(text).toContain(
+      "<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] /Rect [10 10 50 50]>>",
+    );
   });
 
   it("takes 150 pages", async () => {
