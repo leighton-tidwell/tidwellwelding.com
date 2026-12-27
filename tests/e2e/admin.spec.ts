@@ -245,6 +245,7 @@ test.describe("access control", () => {
     for (const [address, sent] of [
       [ADMIN_URL, ["same-origin"]],
       ["/admin/set-password", ["same-origin"]],
+      ["/admin/w9", ["same-origin"]],
       ["/contact", []],
     ] as const) {
       const response = await request.get(address, { timeout: 60_000 });
