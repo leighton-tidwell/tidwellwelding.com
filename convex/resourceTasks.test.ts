@@ -326,17 +326,14 @@ describe("saving a resource still works", () => {
   test("for somebody who may manage resources and not onboarding", async () => {
     const manager = await person(t, "manager");
     await override("resources.manage", "grant", manager.id);
-    const { id } = await newVideo({}, manager);
+    const { id } = await newVideo();
     await save(id, { name: "Clocking in" }, manager);
+    await newVideo({}, manager);
     const { versions, audit } = await stored();
-    expect(versions.map((one) => one.createdBy)).toEqual([
-      manager.id,
-      manager.id,
-    ]);
-    expect(audit.map(({ actorId }) => actorId)).toEqual([
-      manager.id,
-      manager.id,
-    ]);
+    // Each names whoever saved it, not whoever made the video.
+    const savedBy = [hr.id, manager.id, manager.id];
+    expect(versions.map(({ createdBy }) => createdBy)).toEqual(savedBy);
+    expect(audit.map(({ actorId }) => actorId)).toEqual(savedBy);
     await expect(
       t.query(api.onboarding.tasks, { token: manager.token }),
     ).rejects.toThrow("You do not have access to that.");

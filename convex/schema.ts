@@ -17,6 +17,9 @@ import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
 
+/** Whether a signer says they received a document, or that they agree to it. */
+const signAct = v.union(v.literal("received"), v.literal("agreed"));
+
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
 const pinnedFile = v.object({
   key: v.string(),
@@ -214,7 +217,7 @@ export default defineSchema({
     phone: v.optional(v.string()),
     title: v.optional(v.string()),
     hiredAt: v.optional(v.number()),
-    // Missing means nobody has said yet. Never guessed.
+    // Missing means nobody has said yet. `workTypeOf` says what counts then.
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
@@ -260,7 +263,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person or finished.
+  // version, given to a person, finished or closed.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -319,7 +322,7 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // No screen shows these yet. Tasks and versions are made in
+  // One screen uses these: a person's own list. Tasks and versions are made in
   // lib/onboardingCatalog.ts: saving a video in Resources makes them, and no
   // public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
@@ -381,8 +384,9 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
-  // One person has to do one version of one task. Only an open one can change,
-  // once, through endAssignment (lib/onboarding.ts).
+  // One person has to do one version of one task. Only an open one can change. A
+  // refusal can be recorded while it is open, so the row can change more than
+  // once. It ends once, through endAssignment (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
@@ -472,12 +476,18 @@ export default defineSchema({
   }),
 
   // Someone gave their right password again, in this session. Rows are only ever
-  // added. convex/lib/signing.ts says when one still counts.
+  // added. With an assignment, it was for that document, opened that one time, and
+  // convex/lib/signing.ts says when it still counts. Without one, it counts for
+  // no document.
   signChecks: defineTable({
     userId: v.id("adminUsers"),
     /** The session's row, never its token or the token's hash. */
     sessionId: v.id("adminSessions"),
     checkedAt: v.number(),
+    /** The document it was given for. Set together with `releaseId`. */
+    assignmentId: v.optional(v.id("onboardingAssignments")),
+    /** The newest release of that document to this session at that moment. */
+    releaseId: v.optional(v.id("signOpens")),
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
@@ -486,8 +496,7 @@ export default defineSchema({
   // onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
-    /** Whether the signer says they received it, or that they agree to it. */
-    act: v.union(v.literal("received"), v.literal("agreed")),
+    act: signAct,
     /** The exact words they sign under. */
     statement: v.string(),
     /** As printed on the document, such as "1.0". Not our version number. */
@@ -514,6 +523,66 @@ export default defineSchema({
     "versionId",
     "releasedAt",
   ]),
+
+  // One signature, with copies of what it was made under, so that it says the
+  // same whatever happens to those rows. At most one for each assignment. Rows
+  // are only ever added, by `saveSignature` (convex/lib/signing.ts), and nothing
+  // calls that yet.
+  signRecords: defineTable({
+    userId: v.id("adminUsers"),
+    assignmentId: v.id("onboardingAssignments"),
+    versionId: v.id("onboardingVersions"),
+    /** When they signed, server time. */
+    signedAt: v.number(),
+    /** Which fields a row has. Goes up when they change. */
+    schemaVersion: v.literal(1),
+    /** The account's as it was then. No name: it had none. */
+    accountEmail: v.string(),
+    accountName: v.optional(v.string()),
+    /** Exactly as typed. */
+    typedName: v.string(),
+    /** Of the document's file. */
+    sha256: v.string(),
+    act: signAct,
+    statement: v.string(),
+    consentVersion: v.string(),
+    consentWording: v.string(),
+    /** When the file was last released to this session. */
+    releasedAt: v.number(),
+    passwordCheckedAt: v.number(),
+    // What `SignerEvidence` says each of these means.
+    sessionId: v.id("adminSessions"),
+    sessionStartedAt: v.number(),
+    passwordSetAt: v.number(),
+    passwordSetFrom: v.union(v.literal("invite"), v.literal("reset"), v.null()),
+    earlierPasswordOnRecord: v.boolean(),
+    linkSent: v.union(
+      v.object({
+        by: v.union(v.id("adminUsers"), v.literal("command line")),
+        at: v.number(),
+      }),
+      v.null(),
+    ),
+    nameDiffers: v.boolean(),
+    nameChanged: v.boolean(),
+    earlierName: v.optional(v.union(v.string(), v.null())),
+    /** The older record this one takes the place of, and why. Both or neither,
+     * copied from signCorrections. */
+    replaces: v.optional(v.id("signRecords")),
+    reason: v.optional(v.string()),
+  }).index("by_user_assignment", ["userId", "assignmentId"]),
+
+  // Somebody was asked to sign a document again, at most one row for each new
+  // assignment. Rows are only ever added, and nothing adds one yet.
+  signCorrections: defineTable({
+    /** The new one. */
+    assignmentId: v.id("onboardingAssignments"),
+    /** The signature it will take the place of. */
+    oldRecordId: v.id("signRecords"),
+    reason: v.string(),
+    askedBy: v.id("adminUsers"),
+    askedAt: v.number(),
+  }).index("by_assignment", ["assignmentId"]),
 
   // The exact wording people agree to before they sign on a screen. One row for
   // each version, only ever added, in convex/lib/signing.ts.

@@ -36,7 +36,9 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
+import { RequiredTasks, RequiredTasksCard } from "./required-tasks";
 import {
   EditResource,
   NewResource,
@@ -44,7 +46,13 @@ import {
   ResourcePage,
 } from "./resources";
 import ShopSettings from "./settings";
-import { AdminShell, type Back, EmptyState, monogram } from "./shell";
+import {
+  AdminShell,
+  type Back,
+  EmptyState,
+  monogram,
+  PageHeader,
+} from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
@@ -244,7 +252,10 @@ function mayOpen(
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
-  return sections.some((s) => s.id === SECTION_OF[view.name]);
+  // Anyone signed in: it reads and changes only their own details.
+  if (view.name === "profile") return true;
+  const section = SECTION_OF[view.name];
+  return section === null || sections.some((s) => s.id === section);
 }
 
 /** The view as this account sees it, without what it can't open inside it:
@@ -307,8 +318,12 @@ function Screens({
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
   const refused = picked !== null && !mayOpen(picked, sections, can);
-  const asked = picked && !refused ? picked : opening && HOME_OF[opening];
+  const first = opening && HOME_OF[opening];
+  const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
+  // One person opens inside People and Time, and isn't the first screen.
+  const onFirst =
+    view?.name === first?.name && !(view && "id" in view && view.id);
 
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
@@ -367,7 +382,7 @@ function Screens({
     <AdminShell
       workspace={NAME}
       sections={sections}
-      current={view ? SECTION_OF[view.name] : undefined}
+      current={(view && SECTION_OF[view.name]) ?? undefined}
       homes={HOME_OF}
       person={{ name: me.name, role: ROLE_LABELS[me.role] }}
       onNavigate={(to) => go(asSeen(to, can))}
@@ -397,10 +412,22 @@ function Screens({
         </p>
       }
     >
+      {onFirst && (
+        <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
+      )}
+      {view?.name === "tasks" && (
+        <RequiredTasks
+          token={token}
+          closesTasks={me.role === "owner" || me.role === "developer"}
+        />
+      )}
       {view === null && (
-        <EmptyState title="No sections are open to this account yet">
-          An owner or HR can change what this account sees under People.
-        </EmptyState>
+        <>
+          <PageHeader title="Admin" />
+          <EmptyState title="No sections are open to this account yet">
+            An owner or HR can change what this account sees under People.
+          </EmptyState>
+        </>
       )}
       {view?.name === "overview" && (
         <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />
@@ -596,6 +623,7 @@ function Screens({
         />
       )}
       {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (
         <ResourceList

@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { formatMoney } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
 import {
@@ -64,6 +58,7 @@ import {
   requireReason,
   TAKES_NO_REASON,
 } from "./lib/reason";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as

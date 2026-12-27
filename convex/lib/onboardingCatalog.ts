@@ -13,7 +13,7 @@ import type { Permission } from "./permissions";
  */
 
 type Version = Doc<"onboardingVersions">;
-type PinnedFile = Extract<Version["file"], { sha256: string }>;
+export type PinnedFile = Extract<Version["file"], { sha256: string }>;
 
 /** What a version pins, other than a resource's (`saveResourceTask`). Only
  * server code may make one: a public function never passes on a key, size or
