@@ -15,7 +15,7 @@ A message is a row in `onboardingMessages`. It never changes the task: the perso
 
 ## After "I don't want to sign"
 
-Only an owner can close that task from then on: not HR, and not a developer. This is the same as after a recorded refusal, and part of the same rule, `mayClose` (`convex/lib/onboardingClose.ts`). It holds when the message has been handled, and when the person is given the same task again, in any version, also if they signed it in between. An owner's or a developer's own such task can't be closed by anybody.
+Only one account can close that task from then on: the owner account whose id is in `ADMIN_OWNER_ID`, for as long as its role is Owner. Not HR, not a developer and not another owner, and without that setting nobody can. This is the same as after a recorded refusal, and part of the same rule, `mayClose` (`convex/lib/onboardingClose.ts`). "Closing somebody's task" in [admin-rbac-jobs.md](admin-rbac-jobs.md) has that rule and how to set `ADMIN_OWNER_ID`. It holds when the message has been handled, and when the person is given the same task again, in any version, also if they signed it in between. An owner's or a developer's own such task can't be closed by anybody.
 
 `mayClose` answers `ownerDecides` with `why` and a date. `wontSign` is a message about this assignment, and `wontSignEarlier` one about an earlier assignment of the same task. A recorded refusal goes first (`refused` or `refusedEarlier`).
 

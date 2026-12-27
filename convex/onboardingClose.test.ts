@@ -554,6 +554,61 @@ describe("after I don't want to sign", () => {
     expect(await assignment(id)).toMatchObject({ state: "waived" });
   });
 
+  /** Three open tasks: said about this one, the same and handled, and said the
+   * time before. */
+  const unwanted = async () => {
+    const [handled, taskId] = [await give(await make()), await make()];
+    await say(handled);
+    await handleAll();
+    const now = await give(await make());
+    await say(now);
+    const first = await give(taskId);
+    await say(first);
+    await sign(first);
+    return [
+      { id: now, why: "wontSign" },
+      { id: handled, why: "wontSign" },
+      { id: await give(taskId), why: "wontSignEarlier" },
+    ];
+  };
+  /** Neither the rule, the helper nor closing lets them, and nothing is saved. */
+  const cannotClose = async (token: string, id: AssignmentId, why: string) => {
+    expect(await answer(token, id)).toEqual({
+      may: false,
+      cause: "ownerDecides",
+      why,
+      at: expect.any(Number),
+    });
+    await refused(() => mayEnd(token, id), WONT_SIGN);
+    await refused(() => close(token, id), WONT_SIGN);
+  };
+
+  test("another owner can't close it, and the one in the setting can", async () => {
+    const other = await person(t, "manager");
+    await t.run((ctx) => ctx.db.patch(other.id, { role: "owner" }));
+    for (const { id, why } of await unwanted()) {
+      await cannotClose(other.token, id, why);
+      expect(await answer(by.owner.token, id)).toEqual({ may: true });
+      await mayEnd(by.owner.token, id);
+      await close(by.owner.token, id);
+      expect(await assignment(id)).toMatchObject({ state: "waived" });
+    }
+    // They are an owner: they can close one nobody said that about.
+    const plain = await give(await make());
+    await close(other.token, plain);
+    expect(await assignment(plain)).toMatchObject({ state: "waived" });
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["empty", ""],
+  ])("nobody can close it while the setting is %s", async (_, value) => {
+    vi.stubEnv("ADMIN_OWNER_ID", value);
+    for (const { id, why } of await unwanted()) {
+      for (const role of MANAGERS) await cannotClose(by[role].token, id, why);
+    }
+  });
+
   test("the person can still sign", async () => {
     const id = await give(await make());
     await say(id);
