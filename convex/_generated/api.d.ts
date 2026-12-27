@@ -45,6 +45,7 @@ import type * as lib_mergeLines from "../lib/mergeLines.js";
 import type * as lib_milestones from "../lib/milestones.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_onboarding from "../lib/onboarding.js";
+import type * as lib_onboardingAssign from "../lib/onboardingAssign.js";
 import type * as lib_onboardingCatalog from "../lib/onboardingCatalog.js";
 import type * as lib_overview from "../lib/overview.js";
 import type * as lib_payRate from "../lib/payRate.js";
@@ -59,6 +60,7 @@ import type * as lib_requestEstimate from "../lib/requestEstimate.js";
 import type * as lib_resources from "../lib/resources.js";
 import type * as lib_server from "../lib/server.js";
 import type * as lib_shopQuotes from "../lib/shopQuotes.js";
+import type * as lib_signSwitches from "../lib/signSwitches.js";
 import type * as lib_signing from "../lib/signing.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
 import type * as market from "../market.js";
@@ -85,6 +87,7 @@ import type * as timeClock from "../timeClock.js";
 import type * as turnstile from "../turnstile.js";
 import type * as uploadRules from "../uploadRules.js";
 import type * as uploads from "../uploads.js";
+import type * as w9Task from "../w9Task.js";
 
 import type {
   ApiFromModules,
@@ -130,6 +133,7 @@ declare const fullApi: ApiFromModules<{
   "lib/milestones": typeof lib_milestones;
   "lib/names": typeof lib_names;
   "lib/onboarding": typeof lib_onboarding;
+  "lib/onboardingAssign": typeof lib_onboardingAssign;
   "lib/onboardingCatalog": typeof lib_onboardingCatalog;
   "lib/overview": typeof lib_overview;
   "lib/payRate": typeof lib_payRate;
@@ -144,6 +148,7 @@ declare const fullApi: ApiFromModules<{
   "lib/resources": typeof lib_resources;
   "lib/server": typeof lib_server;
   "lib/shopQuotes": typeof lib_shopQuotes;
+  "lib/signSwitches": typeof lib_signSwitches;
   "lib/signing": typeof lib_signing;
   "lib/timesheet": typeof lib_timesheet;
   market: typeof market;
@@ -170,6 +175,7 @@ declare const fullApi: ApiFromModules<{
   turnstile: typeof turnstile;
   uploadRules: typeof uploadRules;
   uploads: typeof uploads;
+  w9Task: typeof w9Task;
 }>;
 
 /**

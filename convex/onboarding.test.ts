@@ -493,12 +493,17 @@ describe("a document that took another's place", () => {
   });
 
   // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource makes a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource and the W-9's own function make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     const resources = "./resources.ts";
+    const w9Task = "./w9Task.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\b(?!`)/g, [catalog]],
+      // Its import in w9Task.ts, then `make`.
+      [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
+      // Where it is made, then the two above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
       // Its import in resources.ts, then `create` and `update`.
       [
@@ -512,7 +517,7 @@ describe("a document that took another's place", () => {
         Array.from(source.matchAll(name), () => file),
       );
       // One entry for each time: where it is made or used, or where a row is
-      // saved (a task by makeTask and saveResourceTask, a version by addVersion
+      // saved (a task by saveTask and saveResourceTask, a version by addVersion
       // too).
       expect(found, String(name)).toEqual(files);
     }
@@ -547,9 +552,13 @@ describe("a document that took another's place", () => {
       written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
-      // `makeTask` and `markReplaced`: the row, then the audit log.
+      // Saving a task: the row, then the audit log.
       "./lib/onboardingCatalog.ts audience",
       "./lib/onboardingCatalog.ts audience",
+      // What `makeTask` and `makeW9Task` have saved.
+      "./lib/onboardingCatalog.ts audience",
+      './lib/onboardingCatalog.ts audience: "contractor"',
+      // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // What `tasks` returns, and its validator.
