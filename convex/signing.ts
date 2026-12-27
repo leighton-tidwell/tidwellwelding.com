@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
-import { mutation } from "./lib/server";
+import { currentWording } from "./lib/consent";
+import { mutation, query } from "./lib/server";
 import { requireOpened } from "./lib/signing";
 
 /**
@@ -46,5 +47,23 @@ export const confirmPassword = mutation({
       releaseId: release?._id,
     });
     return { ok: true };
+  },
+});
+
+/**
+ * The wording to agree to before signing, for anybody signed in. It has to keep
+ * working for a locked person too, and works while signing is off. It gives a
+ * draft as well, and doesn't say so: `checkedWording` (lib/consent.ts) refuses one.
+ */
+export const currentConsent = query({
+  args: { token: v.string() },
+  returns: v.object({
+    version: v.string(),
+    wording: v.string(),
+    sha256: v.string(),
+  }),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return await currentWording();
   },
 });
