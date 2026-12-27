@@ -1,8 +1,8 @@
 # Tasks and documents
 
-The page where the people who run onboarding see every video and document that
-can be put on someone's list, stop using one, and bring it back. It is in
-`src/app/admin/task-list.tsx`. What the server does is in
+The page where the people who run onboarding see every video and document for
+it, stop using one, and bring it back. It is in `src/app/admin/task-list.tsx`.
+What the server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
 Saving a video in Resources puts it here; one from before that shows after its
@@ -22,7 +22,8 @@ next save. A video can't be given to anyone yet.
   whose length is missing says, once opened, that it can't be finished. This is
   the length a browser gave (`onboardingVersions.seconds`), not the measured one
   that finishing needs, so a row with a length doesn't prove that the video can
-  be finished. The server gives no edition yet, so no row has one.
+  be finished. The server gives no edition yet, so no row has one. A video in
+  use says, once opened, that its name and files are changed in Resources.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first, and the
   question goes away with its row.
