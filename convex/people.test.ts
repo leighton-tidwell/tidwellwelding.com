@@ -971,6 +971,34 @@ describe("work type", () => {
   });
 });
 
+describe("whether the console is locked", () => {
+  test("nobody is locked, and without a session that counts there is no answer", async () => {
+    const t = setup();
+    const me = (token: string) => t.query(api.people.me, { token });
+    for (const role of ROLES) {
+      const { id, token } = await person(t, role);
+      expect(await me(token)).toMatchObject({ id, role, locked: false });
+    }
+    expect(await me("0".repeat(64))).toBeNull();
+
+    const token = await login(t, "employee@example.com");
+    const set = (fields: Partial<Doc<"adminUsers">>) =>
+      t.run(async (ctx) => {
+        const user = await ctx.db
+          .query("adminUsers")
+          .withIndex("by_email", (q) => q.eq("email", "employee@example.com"))
+          .unique();
+        if (user) await ctx.db.patch(user._id, fields);
+      });
+    await set({ status: "deactivated" });
+    expect(await me(token)).toBeNull();
+    await set({ status: "active", role: undefined });
+    expect(await me(token)).toBeNull();
+    await set({ role: "employee" });
+    expect((await me(token))?.locked).toBe(false);
+  });
+});
+
 describe("your own profile", () => {
   const PHONE = "817-555-0142";
   const row = (t: T, id: Id<"adminUsers">) => t.run((ctx) => ctx.db.get(id));
