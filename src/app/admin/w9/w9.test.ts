@@ -83,7 +83,7 @@ test("the W-9 page runs its own script and nothing else", async () => {
   expect(response.headers.get("Cross-Origin-Opener-Policy")).toBe(
     "same-origin",
   );
-  expect((await response.text()).match(/<script[^>]*>/g)).toEqual([
+  expect((await response.text()).match(/<script[^>]*>/gi)).toEqual([
     '<script type="module" src="/admin/w9.js">',
   ]);
 });
