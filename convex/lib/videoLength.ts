@@ -181,8 +181,8 @@ function movieMs(moov: Box, media: Span[]): number {
       .concat(edit ? [edit.play, edit.wait + edit.play] : [])
       .map((units) => (units * 1000) / movie.scale);
     const lengths = [trackMs, headerMs, ...shownMs];
-    // The first one shown has to be where the track starts, and the last one has
-    // to end where it ends. Those in between can move far from their place.
+    // The first one shown has to be where the track starts, and the last one
+    // can't end after it. Those in between can move far from their place.
     const skipped = edit?.skipped ?? 0;
     const startMs = ((table.first - skipped) * 1000) / scale;
     const lateMs = ((table.end - skipped - table.units) * 1000) / scale;
