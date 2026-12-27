@@ -1486,6 +1486,31 @@ test.describe("jobs", () => {
     }
   });
 
+  test("a new person's boxes are evenly spaced in the form to start a job", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await jobsLoaded(page);
+    const form = page.getByRole("form", { name: "Start a job" });
+    await form
+      .getByLabel("Company or individual?")
+      .selectOption({ label: "An individual" });
+    await form
+      .getByRole("combobox", { name: "Person", exact: true })
+      .selectOption({ label: "Add a new person" });
+    await expect(form.getByLabel("Email")).toBeVisible();
+
+    // Person, Name, Address, Email and Phone: the space between each two.
+    const gaps = await form.locator(".tsws-field").evaluateAll((fields) => {
+      const boxes = fields.slice(-5).map((f) => f.getBoundingClientRect());
+      return boxes
+        .slice(1)
+        .map((box, i) => Math.round(box.top - boxes[i]!.bottom));
+    });
+    expect(gaps).toEqual([16, 16, 16, 16]);
+  });
+
   test("a half-typed date is refused in the app's own words", async ({
     page,
   }) => {
