@@ -1,20 +1,66 @@
 import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import {
-  internalMutation,
-  type MutationCtx,
-  mutation,
-  query,
-} from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { writeAudit } from "./lib/audit";
 import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./lib/server";
 
-// 10 attempts per 15 minutes per email address.
-const loginLimiter = new RateLimiter(components.rateLimiter, {
+const passwordLimiter = new RateLimiter(components.rateLimiter, {
+  // 10 attempts per 15 minutes per email address.
   adminLogin: { kind: "fixed window", rate: 10, period: 15 * MINUTE },
+  // For someone already signed in, per account: 5 wrong passwords per 15
+  // minutes, and 20 checks per 15 minutes, right or wrong.
+  passwordRecheck: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
+  passwordRecheckTotal: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
 });
+
+/** Counts one try at signing in. Call it before looking at the password. Anyone
+ * can use these up for any email, so someone already signed in is counted by
+ * recheckPassword instead. */
+export async function countPasswordTry(ctx: MutationCtx, email: string) {
+  return await passwordLimiter.limit(ctx, "adminLogin", { key: email });
+}
+
+type PasswordRecheck =
+  | { result: "right" | "wrong" }
+  /** Not compared and not counted. `retryAt` is when to try again. */
+  | { result: "limited"; retryAt: number };
+
+/** Checks and counts the password a signed-in person gives again. `user` is the
+ * account their session belongs to, never anything the browser sent. Every call
+ * that asks for the password again uses this, so that all share both limits. A
+ * right password uses one of the 20, none of the 5, and clears neither count.
+ *
+ * It never throws for a wrong password or a limit. The caller must return those
+ * too, not throw: throwing undoes the count. */
+export async function recheckPassword(
+  ctx: MutationCtx,
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<PasswordRecheck> {
+  const key = { key: user._id };
+  // `check` only reads a limit; `limit` uses one up.
+  const reached = [
+    await passwordLimiter.check(ctx, "passwordRecheck", key),
+    await passwordLimiter.check(ctx, "passwordRecheckTotal", key),
+  ].filter((limit) => !limit.ok);
+  if (reached.length > 0) {
+    const wait = Math.max(...reached.map(({ retryAfter }) => retryAfter));
+    return { result: "limited", retryAt: Date.now() + wait };
+  }
+  await passwordLimiter.limit(ctx, "passwordRecheckTotal", key);
+  if (await isCurrentPassword(user, password)) return { result: "right" };
+  await passwordLimiter.limit(ctx, "passwordRecheck", key);
+  return { result: "wrong" };
+}
 
 export const SETUP_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
@@ -111,6 +157,36 @@ export async function burnSetupTokens(
     if (row.usedAt === undefined) await ctx.db.patch(row._id, { usedAt: now });
   }
 }
+
+/**
+ * The row a token belongs to, or null. Not a gate: the row may have expired, and
+ * its account may be deactivated. requireSession (lib/access.ts) checks both.
+ */
+export async function findSession(
+  ctx: Pick<QueryCtx, "db">,
+  token: string,
+): Promise<Doc<"adminSessions"> | null> {
+  const tokenHash = await sha256Hex(token);
+  return await ctx.db
+    .query("adminSessions")
+    .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+    .unique();
+}
+
+/** How many sign-ins are stored without a hash, counting no further than 100. A
+ * number only, because the production deploy reads it in a public log. */
+export const sessionsWithoutHash = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("adminSessions")
+      // A missing hash sorts before every string.
+      .withIndex("by_tokenHash", (q) => q.lt("tokenHash", ""))
+      .take(100);
+    return rows.length;
+  },
+});
 
 export async function revokeSessions(
   ctx: MutationCtx,
@@ -313,6 +389,21 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** Whether this is the account's password now. It counts nothing: call
+ * countPasswordTry first. For someone signed in, use recheckPassword, which
+ * counts too. */
+async function isCurrentPassword(
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<boolean> {
+  // passwordSetAt is the "this account has a live password" marker. Checking
+  // it here is defense in depth alongside issuePasswordReset wiping the hash:
+  // a credential left behind by any path must not authenticate.
+  const { passwordHash: hash, passwordSalt: salt, passwordSetAt } = user;
+  if (!hash || !salt || passwordSetAt === undefined) return false;
+  return constantTimeEquals(await derivePasswordHash(password, salt), hash);
+}
+
 /**
  * Password login. Failure is a RETURNED value, not a thrown error: a Convex
  * mutation that throws rolls back every write it made, including the rate
@@ -334,7 +425,7 @@ export const login = mutation({
   handler: async (ctx, { email, password }) => {
     // Throttle before touching credentials, so brute force is capped no matter
     // how cheap the guess is.
-    const limit = await loginLimiter.limit(ctx, "adminLogin", { key: email });
+    const limit = await countPasswordTry(ctx, email);
     if (!limit.ok) {
       return {
         ok: false,
@@ -348,20 +439,8 @@ export const login = mutation({
       .query("adminUsers")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
-    // passwordSetAt is the "this account has a live password" marker. Checking
-    // it here is defense in depth alongside issuePasswordReset wiping the hash:
-    // a credential left behind by any path must not authenticate.
-    if (
-      !user?.passwordHash ||
-      !user.passwordSalt ||
-      user.passwordSetAt === undefined ||
-      user.status === "deactivated"
-    ) {
-      return deny;
-    }
-
-    const attempt = await derivePasswordHash(password, user.passwordSalt);
-    if (!constantTimeEquals(attempt, user.passwordHash)) return deny;
+    if (!user || user.status === "deactivated") return deny;
+    if (!(await isCurrentPassword(user, password))) return deny;
     // Checked only after the password, so it reveals nothing to a guesser.
     if (!user.role) return { ok: false, error: NO_ROLE_MESSAGE };
 
@@ -369,7 +448,7 @@ export const login = mutation({
     const now = Date.now();
     const expiresAt = now + SESSION_TTL_MS;
     await ctx.db.insert("adminSessions", {
-      token,
+      tokenHash: await sha256Hex(token),
       userId: user._id,
       expiresAt,
       createdAt: now,
@@ -383,10 +462,7 @@ export const logout = mutation({
   args: { token: v.string() },
   returns: v.null(),
   handler: async (ctx, { token }) => {
-    const session = await ctx.db
-      .query("adminSessions")
-      .withIndex("by_token", (q) => q.eq("token", token))
-      .unique();
+    const session = await findSession(ctx, token);
     if (session) await ctx.db.delete(session._id);
     return null;
   },

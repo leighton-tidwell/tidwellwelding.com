@@ -132,6 +132,10 @@ export function defaultValidUntil(issuedAt: number): number {
   return dayToInstant(addDays(dayOf(issuedAt), QUOTE_VALID_DAYS)) as number;
 }
 
+/** Why a save was refused. The page looks for it, to know that it was told. */
+export const acceptedMeanwhile = (noun: string) =>
+  `Someone else has just set this ${noun} to Accepted, so your changes would replace what the customer agreed to. If you still want to make them, save again.`;
+
 /** Said by the box and by the server, so the two cannot drift apart. */
 export const validUntilMessage = (noun: "quote" | "proposal") =>
   `A ${noun} cannot expire before its ${noun} date. Pick that day or a later one.`;

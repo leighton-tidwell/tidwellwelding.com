@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { findSession } from "../auth";
 import {
   type Actor,
   effectivePermissions,
@@ -12,6 +13,7 @@ import {
 /**
  * The one gate for admin data. Every admin query and mutation calls
  * requireAccess before it reads ctx.db; nothing else decides who may see what.
+ * docs/onboarding-lock.md lists the few that call an "even locked" one instead.
  */
 
 export type Scope = "own" | "team" | "all";
@@ -124,12 +126,18 @@ export async function inScope(
   return false;
 }
 
-/** The signed-in user and their effective permissions, whatever they are. */
-export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
-  const session = await ctx.db
-    .query("adminSessions")
-    .withIndex("by_token", (q) => q.eq("token", token))
-    .unique();
+/**
+ * The signed-in user and their effective permissions, whatever they are. Same
+ * as requireSession for now. Once open onboarding tasks lock the console, this
+ * one will still let the person in, so call it only for what a locked person
+ * may still do, such as finishing those tasks or clocking out, and only for
+ * their own rows.
+ */
+export async function requireSessionEvenLocked(
+  ctx: Ctx,
+  token: string,
+): Promise<Access> {
+  const session = await findSession(ctx, token);
   if (!session || session.expiresAt <= Date.now()) {
     throw new ConvexError("Not signed in.");
   }
@@ -147,6 +155,11 @@ export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
   };
 }
 
+/** The signed-in user and their effective permissions, whatever they are. */
+export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
+  return await requireSessionEvenLocked(ctx, token);
+}
+
 /**
  * Resolve the session, require one permission, and when a resource is named,
  * require it to sit inside that permission's scope (own, team or all).
@@ -161,6 +174,19 @@ export async function requireAccess(
 }
 
 /**
+ * requireAccess for what a locked person may still do, on their own rows only.
+ * See requireSessionEvenLocked.
+ */
+export async function requireAccessEvenLocked(
+  ctx: Ctx,
+  token: string,
+  permission: Permission,
+): Promise<Access> {
+  const session = await requireSessionEvenLocked(ctx, token);
+  return await requireOneOf(ctx, session, [permission]);
+}
+
+/**
  * Like requireAccess, for a family of permissions that differ only in scope,
  * such as jobs.read.all / .team / .assigned. Uses the widest one the caller
  * holds, so a deny on the wide one narrows them rather than locking them out.
@@ -172,6 +198,16 @@ export async function requireWidest(
   resource?: Resource,
 ): Promise<Access> {
   const session = await requireSession(ctx, token);
+  return await requireOneOf(ctx, session, widestFirst, resource);
+}
+
+/** The permission and scope check that these gates share. */
+async function requireOneOf(
+  ctx: Ctx,
+  session: Access,
+  widestFirst: readonly Permission[],
+  resource?: Resource,
+): Promise<Access> {
   const permission = widestFirst.find((p) => session.permissions.has(p));
   if (!permission) throw new ConvexError("You do not have access to that.");
   const access = { ...session, scope: scopeOf(permission) };

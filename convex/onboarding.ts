@@ -1,0 +1,250 @@
+import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
+import { type MutationCtx, mutation, query } from "./_generated/server";
+import { requireAccess, requireSessionEvenLocked } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import {
+  audienceValidator,
+  newestReplacement,
+  taskKindValidator,
+} from "./lib/onboarding";
+import {
+  assignTasks,
+  canBeGiven,
+  ownTasks,
+  ownTaskValidator,
+  personTasks,
+  personTaskValidator,
+  requireTasksOf,
+} from "./lib/onboardingAssign";
+import {
+  requireNotFromResource,
+  requireTask,
+  requireTitle,
+} from "./lib/onboardingCatalog";
+import { closeAssignment } from "./lib/onboardingClose";
+import { requireW9CanBeSigned } from "./lib/signSwitches";
+import { openShiftOf } from "./timeClock";
+
+/**
+ * Required onboarding: the list of tasks and what a manager may do to it, giving
+ * tasks to a person, closing one of theirs, and the lists of one person's tasks.
+ * Nothing here takes or returns where a file is kept, its size or its
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts: a
+ * video's when it is saved in Resources, and no public function makes one for a
+ * document yet.
+ */
+
+/** Every task, retired and replaced ones too. It can name a video whose resource
+ * the caller can't see, but gives no way to open it. `null` is never an answer
+ * filled in for them: it means there is none, or it isn't known. */
+export const tasks = query({
+  args: { token: v.string() },
+  returns: v.array(
+    v.object({
+      taskId: v.id("onboardingTasks"),
+      kind: taskKindValidator,
+      /** The task's own, not its version's: a rename changes no version. */
+      title: v.string(),
+      active: v.boolean(),
+      /** `null` for a video, and for a document that doesn't say. */
+      audience: v.union(audienceValidator, v.null()),
+      /** How long a browser said a video is, not the length that counts. */
+      seconds: v.union(v.number(), v.null()),
+      /** The label on a document, such as "1.0". Never our own version number.
+       * Always `null` until signing gives it. */
+      edition: v.union(v.string(), v.null()),
+      /** The newest document in its place. */
+      replacement: v.union(
+        v.object({
+          taskId: v.id("onboardingTasks"),
+          title: v.string(),
+          active: v.boolean(),
+        }),
+        v.null(),
+      ),
+      /** Whether it is the no-coverage notice. Always `null` until signing says
+       * so, which doesn't mean no. */
+      notice: v.union(v.boolean(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "onboarding.manage");
+    const rows = await ctx.db.query("onboardingTasks").collect();
+    rows.sort((a, b) => a.title.localeCompare(b.title, "en-US"));
+    return Promise.all(
+      rows.map(async (task) => {
+        const version =
+          task.kind === "video" && task.currentVersion
+            ? await ctx.db.get(task.currentVersion)
+            : null;
+        const newest = await newestReplacement(ctx, task);
+        return {
+          taskId: task._id,
+          kind: task.kind,
+          title: task.title,
+          active: task.active,
+          audience: task.audience ?? null,
+          seconds: version?.seconds ?? null,
+          edition: null,
+          replacement: newest && {
+            taskId: newest._id,
+            title: newest.title,
+            active: newest.active,
+          },
+          notice: null,
+        };
+      }),
+    );
+  },
+});
+
+/** Only the name on the managers' list: versions and assignments stay as they
+ * are. A document is signed under its title, so that one changes only with a
+ * new version. A video in Resources is renamed there. */
+export const renameTask = mutation({
+  args: {
+    token: v.string(),
+    taskId: v.id("onboardingTasks"),
+    title: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, taskId, title }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    const task = await requireTask(ctx, taskId);
+    if (task.kind !== "video") {
+      throw new ConvexError(
+        "A document's title changes only when a new version is published.",
+      );
+    }
+    requireNotFromResource(task);
+    const after = requireTitle(title);
+    if (after === task.title) return null;
+    await ctx.db.patch(taskId, { title: after, updatedAt: Date.now() });
+    await writeAudit(ctx, {
+      actorId: access.user._id,
+      action: "onboarding.task.updated",
+      recordId: taskId,
+      before: { title: task.title },
+      after: { title: after },
+    });
+    return null;
+  },
+});
+
+async function setActive(
+  ctx: MutationCtx,
+  token: string,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<null> {
+  const access = await requireAccess(ctx, token, "onboarding.manage");
+  const task = await requireTask(ctx, taskId);
+  if (task.active === active) return null;
+  if (active && task.replacedBy) {
+    const { title } = await requireTask(ctx, task.replacedBy);
+    throw new ConvexError(`${task.title} was replaced by ${title}.`);
+  }
+  if (task.kind === "taxform") {
+    if (!active) {
+      throw new ConvexError(
+        "The W-9 can't be taken out of use. Turn W-9s off in Settings instead.",
+      );
+    }
+    await requireW9CanBeSigned(ctx);
+  }
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: access.user._id,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: task.active },
+    after: { active },
+  });
+  return null;
+}
+
+/** Whoever has the task open still has to do it. Never the W-9. */
+export const retireTask = mutation({
+  args: { token: v.string(), taskId: v.id("onboardingTasks") },
+  returns: v.null(),
+  handler: (ctx, { token, taskId }) => setActive(ctx, token, taskId, false),
+});
+
+/** Brings a retired task back. Without this, the next edition of a retired
+ * document would need a new task, and an earlier refusal would be lost. One
+ * that was replaced stays retired, and the W-9 comes into use only while W-9s
+ * can be signed. */
+export const unretireTask = mutation({
+  args: { token: v.string(), taskId: v.id("onboardingTasks") },
+  returns: v.null(),
+  handler: (ctx, { token, taskId }) => setActive(ctx, token, taskId, true),
+});
+
+/** The caller's own tasks, ended ones too, in the order they were given. Needs
+ * no permission, and is for the caller only, so it works while locked. */
+export const mine = query({
+  args: { token: v.string() },
+  returns: v.object({
+    /** On a break too. */
+    clockedIn: v.boolean(),
+    tasks: v.array(ownTaskValidator),
+  }),
+  handler: async (ctx, { token }) => {
+    const { user } = await requireSessionEvenLocked(ctx, token);
+    return {
+      clockedIn: (await openShiftOf(ctx, user._id)) !== null,
+      tasks: await ownTasks(ctx, user),
+    };
+  },
+});
+
+/** The tasks of one person, ended ones too, in the order they were given, for
+ * whoever may give them tasks. */
+export const forPerson = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  returns: v.object({
+    /** False once deactivated. The list can still be read. */
+    canGive: v.boolean(),
+    tasks: v.array(personTaskValidator),
+  }),
+  handler: async (ctx, { token, userId }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    const person = await requireTasksOf(ctx, access, userId);
+    return {
+      canGive: canBeGiven(person),
+      tasks: await personTasks(ctx, access, person),
+    };
+  },
+});
+
+/** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
+ * ones they already had open. */
+export const assign = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    taskIds: v.array(v.id("onboardingTasks")),
+  },
+  returns: v.object({ given: v.number() }),
+  handler: async (ctx, { token, userId, taskIds }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    return { given: await assignTasks(ctx, access, userId, taskIds) };
+  },
+});
+
+/** Takes a task of any kind off the list of somebody below the caller, for good.
+ * That person sees who closed it and when, never the reason. */
+export const closeTask = mutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, assignmentId, reason }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await closeAssignment(ctx, access, assignmentId, reason);
+    return null;
+  },
+});

@@ -11,10 +11,11 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { acceptedMeanwhile } from "../../../convex/lib/documentStatus";
 import type { Milestone, Schedule } from "../../../convex/proposalMath";
 import { Questions } from "./ask";
 import { QuoteEditor } from "./shop-quotes";
-import { hasUnsaved } from "./unsaved-changes";
+import { hasUnsaved, signOutSafely, startSession } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   quote: {} as Record<string, unknown>,
@@ -51,6 +52,7 @@ const proposal = (schedule: Schedule, over: object = {}) => ({
   _id: "p1",
   _creationTime: DAY,
   number: "TSWS-P-010827",
+  canEdit: true,
   status: "draft",
   customerId: "c1",
   issuedAt: DAY,
@@ -109,7 +111,6 @@ const editor = () => (
     kind="quote"
     token="t"
     id={"p1" as Id<"shopQuotes">}
-    canArchive
     onOpenRoot={nothing}
     back={(name) => ({ label: `All ${name}`, to: { name }, onOpen: nothing })}
     onOpenInvoice={opened}
@@ -139,7 +140,10 @@ beforeEach(() => {
   h.answer = async () => {};
   opened.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  startSession();
+});
 
 test("a proposal has its milestones, a PDF, and no invoice to make yet", () => {
   open(HALVES);
@@ -746,6 +750,8 @@ test("a draft locks the price and is a note under the money, not part of it", ()
 test("a price typed while somebody else bills it goes, and says so, but notes stay", async () => {
   const { rerender } = open(HALVES, accepted());
   type(screen.getByLabelText("Rate"), "2000");
+  // Not a number, and still in the lines when they lock.
+  type(screen.getByLabelText("Qty"), "2 ft");
   type(row(1).getByLabelText("Name"), "Mine");
   type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
   h.quote = proposal(HALVES, accepted({ b: { status: "draft" } }));
@@ -764,6 +770,37 @@ test("a price typed while somebody else bills it goes, and says so, but notes st
   expect(row(1).getByLabelText("Name")).toHaveValue("Deposit");
   expect(screen.queryByText(/are locked/)).toBeNull();
 });
+
+test.each([
+  ["a price", () => screen.getByLabelText("Rate"), "2000"],
+  ["a milestone", () => row(1).getByLabelText("Name"), "Mine"],
+  ["terms", () => screen.getByLabelText("Late payment"), "Mine."],
+])(
+  "%s typed before somebody else accepted it is refused once, and stays",
+  async (_, box, typed) => {
+    const { rerender } = open(HALVES, { status: "sent" });
+    type(box(), typed);
+    h.quote = proposal(HALVES, accepted());
+    rerender(editor());
+    expect(screen.getByLabelText("Status")).toHaveValue("accepted");
+    expect(box()).toHaveValue(typed);
+
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("proposal")}`);
+    };
+    press("Save changes");
+    expect(
+      await screen.findByText(/Someone else has just set this proposal/),
+    ).toBeInTheDocument();
+    expect(box()).toHaveValue(typed);
+
+    h.answer = async () => {};
+    press("Save changes");
+    await waitFor(() =>
+      expect(updates()).toMatchObject([{ was: "sent" }, { was: "accepted" }]),
+    );
+  },
+);
 
 test("an archived proposal shows what was billed and bills nothing more", () => {
   open(HALVES, { ...accepted({ a: { status: "paid" } }), archivedAt: DAY });
@@ -788,6 +825,78 @@ test("terms typed while somebody else bills it go, and do not come back", () => 
   expect(late()).toHaveValue(saved);
 });
 
+/** Holds one save, with Sign out pressed while it runs, and then ends it as the
+ * page is drawn again with what is stored by now. */
+const signOutMeanwhile = async (
+  before: object,
+  save: () => void,
+  typing: () => void,
+  after: object,
+) => {
+  let end = () => {};
+  h.answer = () =>
+    new Promise((resolve) => {
+      end = () => resolve(undefined);
+    });
+  const page = (over: object) => {
+    h.quote = proposal(HALVES, over);
+    return (
+      <>
+        {editor()}
+        <Questions />
+      </>
+    );
+  };
+  const { rerender } = render(page(before));
+  save();
+  typing();
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => {
+    end();
+    rerender(page(after));
+  });
+  return leave;
+};
+const pick = (value: string) => type(screen.getByLabelText("Status"), value);
+
+test.each<[string, object, () => void, () => void, object]>([
+  [
+    "a price that their own invoice locks",
+    accepted(),
+    () => press("Invoice this: Deposit"),
+    () => type(screen.getByLabelText("Rate"), "2000"),
+    accepted({ a: { status: "draft" } }),
+  ],
+  [
+    "a status that their own invoice takes off the list",
+    accepted(),
+    () => press("Invoice this: Deposit"),
+    () => pick("declined"),
+    accepted({ a: { status: "draft" } }),
+  ],
+  [
+    "a status on a proposal that is archived meanwhile",
+    { status: "sent" },
+    () => {
+      type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
+      press("Save changes");
+    },
+    () => pick("declined"),
+    { status: "sent", notes: "Call first", archivedAt: DAY },
+  ],
+])(
+  "Sign out does not finish over %s",
+  async (_, before, save, typing, after) => {
+    const leave = await signOutMeanwhile(before, save, typing, after);
+    expect(hasUnsaved()).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "Some of your changes were not saved. Sign out anyway?",
+    );
+  },
+);
+
 test("Accepted is only for the proposal's total on the page", async () => {
   open(HALVES, { status: "sent" });
   type(screen.getByLabelText("Status"), "accepted");
@@ -797,4 +906,19 @@ test("Accepted is only for the proposal's total on the page", async () => {
       ["shopQuotes:setStatus", { status: "accepted", totalCents: 100_000 }],
     ]),
   );
+});
+
+test("a price typed at Sent is still sent as Sent after the right to change it was lost and came back", async () => {
+  const { rerender } = open(HALVES, { status: "sent" });
+  type(screen.getByLabelText(/^Rate/), "1500.00");
+  const show = (over: object) => {
+    h.quote = proposal(HALVES, over);
+    rerender(editor());
+  };
+  show({ status: "sent", canEdit: false });
+  show({ ...accepted(), canEdit: false });
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  show(accepted());
+  press("Save changes");
+  await waitFor(() => expect(updates()).toMatchObject([{ was: "sent" }]));
 });

@@ -18,27 +18,34 @@ import {
   SETUP_TOKEN_TTL_MS,
 } from "./auth";
 import { esc, isEmail } from "./emailTemplates";
+import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
   isInTeam,
   requireAccess,
   requireSession,
+  requireSessionEvenLocked,
   roleOf,
   statusOf,
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { shownName } from "./lib/names";
+import { workTypeValidator } from "./lib/onboarding";
 import {
+  NO_ROLE_LABEL,
   neverGranted,
   outranks,
   overrideRefusal,
   permissionValidator,
+  ROLE_LABELS,
   type Role,
   roleChangeRefusal,
   roleRank,
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
@@ -47,7 +54,11 @@ import { hasResources } from "./resources";
  * this file applies them to rows.
  */
 
-const MAX_NAME = 100;
+export const MAX_NAME = 100;
+
+/** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
+ * most five typed units become one, such as a two-unit alpha and three accents. */
+const MAX_TYPED_NAME = MAX_NAME * 5;
 
 /** Control and invisible characters, and those that only look like a space. */
 const HIDDEN =
@@ -75,16 +86,22 @@ const mixesAlphabets = (name: string) =>
 
 /** A name as it is stored: look-alike forms of a letter, such as full-width
  * ones, become the plain letter, and every kind of space a plain one. */
-function requireName(typed: string, missing: string): string {
-  const name = typed
-    .normalize("NFKC")
-    .replace(/\p{Zs}+/gu, " ")
-    .trim();
+function tidyName(typed: string, missing: string): string {
+  const oneSpace = (text: string) => text.replace(/\p{Zs}+/gu, " ").trim();
+  const tooLong = `Keep the name under ${MAX_NAME + 1} characters.`;
+  // Before normalizing, which takes seconds on a very long run of accents.
+  const short = oneSpace(typed);
+  if (short.length > MAX_TYPED_NAME) throw new ConvexError(tooLong);
+  const name = oneSpace(short.normalize("NFKC"));
   if (!name) throw new ConvexError(missing);
-  if (name.length > MAX_NAME) {
-    throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
-  }
+  if (name.length > MAX_NAME) throw new ConvexError(tooLong);
   refuseHidden(name, "name");
+  return name;
+}
+
+/** A name that someone who manages accounts may give. */
+function requireName(typed: string, missing: string): string {
+  const name = tidyName(typed, missing);
   if (!/\p{L}/u.test(name) || !NAME_CHARS.test(name)) {
     throw new ConvexError(
       "Use letters in the name. Numbers, spaces and . , ' - ( ) & / are fine too.",
@@ -96,6 +113,149 @@ function requireName(typed: string, missing: string): string {
     );
   }
   return name;
+}
+
+/** Letters that look like another one, by the letter they are compared as:
+ * those on any keyboard, and the Greek, Cyrillic and other letters most like
+ * Latin ones. Escaped, because in print they can't be told apart. Not every
+ * look-alike there is. */
+const LOOK_ALIKES = new Map(
+  Object.entries({
+    a: "\u0430\u03b1\u0251",
+    b: "\u0432\u03b2",
+    c: "\u0441",
+    d: "\u0501\u0111\u00f0\u0256",
+    e: "\u0435\u03b5",
+    h: "\u043d\u03b7\u04bb",
+    i: "l1\u0131\u0456\u03b9\u04cf",
+    j: "\u0458",
+    k: "\u043a\u03ba",
+    m: "\u043c\u03bc",
+    n: "\u03bd",
+    o: "0\u043e\u03bf\u0585",
+    p: "\u0440\u03c1",
+    s: "\u0455",
+    t: "\u0442\u03c4",
+    x: "\u0445\u03c7",
+    y: "\u0443\u03c5",
+    z: "\u03b6",
+  }).flatMap(([plain, others]) =>
+    [...others].map((other) => [other, plain] as const),
+  ),
+);
+
+/** A name as the eye takes it, only to compare it with another: case, spaces,
+ * punctuation, accents and look-alike letters don't count. Nor do letters that
+ * draw as an apostrophe or a blank, which someone who manages accounts can set.
+ * Letters such as ø and ł aren't accented ones: they stay their own. */
+const readsAs = (name: string) =>
+  [
+    ...name
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]|[\p{Lm}\ua78c\u{13441}\u{13442}]/gu, ""),
+  ]
+    .map((letter) => LOOK_ALIKES.get(letter) ?? letter)
+    .join("");
+
+/** How names begin that screens show for an account without a name, for nobody
+ * and for a deleted account. */
+const PLACEHOLDER = /^(unnamed|unknown|removed)/;
+
+/** Words that mean nobody, such as those screens show when there is no name to
+ * show, "Admin", and the roles, which a resource's list of people shows as
+ * "Owners". */
+const STAND_INS = new Set(
+  [
+    "Admin",
+    "Imported",
+    "No crew",
+    "No one",
+    "No supervisor",
+    "Nobody",
+    "None",
+    "Not set",
+    "Someone",
+    "Someone else",
+    "Unassigned",
+    NO_ROLE_LABEL,
+    ...Object.values(ROLE_LABELS).flatMap((label) => [label, `${label}s`]),
+  ].map(readsAs),
+);
+
+/** Suffixes with no name before them. In a list, they read as part of the name
+ * before them. */
+const ONLY_SUFFIX = /^\P{L}*(?:(?:jr|sr|iii?|iv)(?:\P{L}+|$))+$/iu;
+
+/** All that your own name may hold: a letter, and only plain and accented Latin
+ * letters, digits, spaces, dots, apostrophes and hyphens. The letters are
+ * listed, because \p{Script=Latin} has rare ones that draw like another letter
+ * or a mark. */
+const OWN_NAME =
+  /^(?=.*\p{L})[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u0137\u0139-\u017f\u01a0\u01a1\u01af\u01b0\u01cd-\u01dc\u01e6-\u01ed\u01f8-\u021b\u1e00-\u1e99\u1e9e\u1ea0-\u1ef90-9 .'\u2018\u2019-]+$/u;
+
+/** Refuses a name that would pass its owner off as someone else, as nobody or
+ * as two people. Records show names as they are now, so a taken name would
+ * change who seems to have done past work too. Deactivated accounts count:
+ * they are still in those records. */
+async function requireOwnName(
+  ctx: MutationCtx,
+  userId: Id<"adminUsers">,
+  name: string,
+) {
+  if (!OWN_NAME.test(name)) {
+    throw new ConvexError(
+      "Use letters from A to Z, with or without accents. Numbers, spaces and . ' - are fine too. If your name needs anything else, ask someone who manages accounts to set it.",
+    );
+  }
+  const wanted = readsAs(name);
+  const users = await ctx.db.query("adminUsers").collect();
+  if (
+    PLACEHOLDER.test(wanted) ||
+    STAND_INS.has(wanted) ||
+    ONLY_SUFFIX.test(name) ||
+    users.some((u) => u._id !== userId && readsAs(u.name ?? "") === wanted)
+  ) {
+    throw new ConvexError(
+      "That name is taken or too close to another one. Ask someone who manages accounts to set it.",
+    );
+  }
+}
+
+/** The phone to store: as typed, less the space around it. An empty one clears
+ * it. The stored one always passes, because an invite takes numbers that the
+ * rule here refuses. */
+function requirePhone(
+  typed: string,
+  stored: string | undefined,
+): string | undefined {
+  const phone = typed.trim();
+  if (phone === (stored ?? "").trim()) return stored;
+  if (!phone) return undefined;
+  if (phone.length > FIELD_MAX.phone) {
+    throw new ConvexError(
+      `Keep the phone number under ${FIELD_MAX.phone + 1} characters.`,
+    );
+  }
+  refuseHidden(phone, "phone number");
+  if (!isQuotePhone(phone)) throw new ConvexError("Enter a 10-digit number.");
+  return phone;
+}
+
+/** Runs the checks for one box of someone's own profile. A refusal then says
+ * which box it is about, so the page can show it there. */
+async function checkBox<T>(
+  field: "name" | "phone",
+  check: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await check();
+  } catch (err) {
+    if (err instanceof ConvexError && typeof err.data === "string") {
+      throw new ConvexError({ field, message: err.data });
+    }
+    throw err;
+  }
 }
 
 async function audit(
@@ -139,7 +299,7 @@ async function requireSubordinate(
 export const me = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
     return {
       id: access.user._id,
@@ -149,6 +309,42 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+      /** Whether open tasks lock the console for them. Nothing does yet. */
+      locked: false as boolean,
+    };
+  },
+});
+
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
+  },
+});
+
+/** The signed-in person's own details. Null without a session, like `me`. Of
+ * anyone else it gives only the supervisor's name. */
+export const myProfile = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const access = await requireSession(ctx, token).catch(() => null);
+    if (!access) return null;
+    const { user, role } = access;
+    const supervisor = user.supervisorId
+      ? await ctx.db.get(user.supervisorId)
+      : null;
+    return {
+      name: user.name ?? null,
+      phone: user.phone || null,
+      email: user.email,
+      role,
+      title: user.title || null,
+      supervisorName: supervisor ? shownName(supervisor) : null,
+      hiredAt: user.hiredAt ?? null,
     };
   },
 });
@@ -180,6 +376,8 @@ export const list = query({
           role: roleOf(u),
           status: statusOf(u),
           supervisorId: u.supervisorId ?? null,
+          /** Null when nobody has said. */
+          workType: u.workType ?? null,
           linkExpiresAt: pending?.expiresAt ?? null,
           overrides: overrides
             .filter((o) => o.expiresAt === undefined || o.expiresAt > now)
@@ -207,6 +405,7 @@ const inviteArgs = {
   phone: v.optional(v.string()),
   supervisorId: v.optional(v.id("adminUsers")),
   hiredAt: v.optional(v.number()),
+  workType: v.optional(workTypeValidator),
 };
 
 type Link = {
@@ -389,8 +588,8 @@ export const setActive = mutation({
 });
 
 /** Accounts made before invites asked for a name have none, and the trail says
- * who did what by name. So this is the one thing here people who manage
- * accounts may also change on their own account. */
+ * who did what by name. So people who manage accounts may also use this on
+ * their own account. */
 export const setName = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), name: v.string() },
   handler: async (ctx, { token, userId, name }) => {
@@ -403,6 +602,64 @@ export const setName = mutation({
     if (target.name === after) return;
     await ctx.db.patch(userId, { name: after });
     await audit(ctx, actor, "user.name", userId, target.name, after);
+  },
+});
+
+/** Records it and nothing more: what they have to do, may do and are paid all
+ * stay as they were. */
+export const setWorkType = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    workType: workTypeValidator,
+  },
+  handler: async (ctx, { token, userId, workType }) => {
+    const actor = await requireAccess(ctx, token, "users.manage");
+    const target = await requireSubordinate(ctx, actor, userId);
+    const before = target.workType ?? null;
+    if (before === workType) return;
+    await ctx.db.patch(userId, { workType });
+    await audit(ctx, actor, "user.workType", userId, before, workType);
+  },
+});
+
+/** Anyone signed in may change their own name and phone, and nothing else. A
+ * field that is left out stays as it is; an empty phone clears it. */
+export const updateMyProfile = mutation({
+  args: {
+    token: v.string(),
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const actor = await requireSession(ctx, args.token);
+    const { user } = actor;
+    // Both are checked before either is saved, the name first. The stored name
+    // always passes, because older ones may fail today's rule. The space around
+    // it doesn't count, because a page may send it back trimmed.
+    const name = await checkBox("name", async () => {
+      if (args.name === undefined || args.name.trim() === user.name?.trim()) {
+        return user.name;
+      }
+      const typed = tidyName(args.name, "Enter your name.");
+      if (typed !== user.name) await requireOwnName(ctx, user._id, typed);
+      return typed;
+    });
+    const phone = await checkBox("phone", () =>
+      args.phone === undefined
+        ? user.phone
+        : requirePhone(args.phone, user.phone),
+    );
+    if (name === user.name && phone === user.phone) return;
+    await limitProfileSave(ctx, user._id);
+    if (name !== user.name) {
+      await ctx.db.patch(user._id, { name });
+      await audit(ctx, actor, "user.name", user._id, user.name, name);
+    }
+    if (phone !== user.phone) {
+      await ctx.db.patch(user._id, { phone });
+      await audit(ctx, actor, "user.phone", user._id, user.phone, phone);
+    }
   },
 });
 

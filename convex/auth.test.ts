@@ -1,11 +1,13 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
+import { defineSchema } from "convex/server";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import * as auth from "./auth";
 import { requireSession } from "./lib/access";
 import schema from "./schema";
+import { person } from "./testing.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -21,6 +23,14 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. The limiter's first 15-minute window
+ * starts at a random moment in the last 15 minutes, so with a running clock it
+ * can end between two tries and give all 10 back. */
+function stopClock() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
 }
 
 /** Independent SHA-256 hex, computed in the test so we are not just echoing
@@ -490,16 +500,28 @@ describe("login", () => {
     const token = res.token as string;
     expect(token).toMatch(/^[0-9a-f]{64}$/);
 
-    const session = await t.run(async (ctx) =>
-      ctx.db
-        .query("adminSessions")
-        .withIndex("by_token", (q) => q.eq("token", token))
-        .unique(),
+    const session = await t.run(
+      async (ctx) => (await ctx.db.query("adminSessions").collect())[0],
     );
     expect(session!.userId).toBe(userId);
     const twelveHours = 12 * 60 * 60 * 1000;
     expect(session!.expiresAt).toBeGreaterThanOrEqual(before + twelveHours);
     expect(session!.expiresAt).toBeLessThanOrEqual(Date.now() + twelveHours);
+  });
+
+  test("stores the session token only as its SHA-256 hash", async () => {
+    const t = setup();
+    await readyUser(t);
+    const { token } = await t.mutation(api.auth.login, {
+      email: EMAIL,
+      password: GOOD_PASSWORD,
+    });
+    const rows = await t.run(async (ctx) =>
+      ctx.db.query("adminSessions").collect(),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.tokenHash).toBe(await sha256Hex(token as string));
+    expect(JSON.stringify(rows)).not.toContain(token);
   });
 
   test("rejects a wrong password and creates no session", async () => {
@@ -632,16 +654,77 @@ describe("requireSession and logout", () => {
 
   test("logout deletes the session so the token stops working", async () => {
     const t = setup();
-    const { token } = await loggedIn(t);
+    const { userId, token } = await loggedIn(t);
+    // The same person, signed in on a second device.
+    const second = await t.mutation(api.auth.login, {
+      email: EMAIL,
+      password: GOOD_PASSWORD,
+    });
+    const otherToken = second.token as string;
     await t.mutation(api.auth.logout, { token });
     const sessions = await t.run(async (ctx) =>
       ctx.db.query("adminSessions").collect(),
     );
-    expect(sessions).toHaveLength(0);
+    expect(sessions.map((s) => s.tokenHash)).toEqual([
+      await sha256Hex(otherToken),
+    ]);
     await expectThrows(
       t.run(async (ctx) => requireSession(ctx, token)),
       "Not signed in",
     );
+    const still = await t.run(async (ctx) =>
+      String((await requireSession(ctx, otherToken)).user._id),
+    );
+    expect(still).toBe(userId);
+  });
+});
+
+describe("a session row read from the table", () => {
+  test("holds nothing that signs anyone in or out", async () => {
+    const t = setup();
+    const { token } = await person(t, "owner");
+    const row = await t.run(
+      async (ctx) => (await ctx.db.query("adminSessions").collect())[0]!,
+    );
+    const texts = Object.values(row).filter((v) => typeof v === "string");
+    expect(texts).toContain(await sha256Hex(token));
+    for (const text of texts) {
+      expect(await t.query(api.people.me, { token: text })).toBeNull();
+      await t.mutation(api.auth.logout, { token: text });
+    }
+    expect((await t.query(api.people.me, { token }))?.role).toBe("owner");
+  });
+
+  test("can't be one that holds the token itself", async () => {
+    const t = setup();
+    const { id } = await person(t, "owner");
+    const old = { token: "old-token", userId: id, expiresAt: 0, createdAt: 0 };
+    await expect(
+      t.run(async (ctx) => {
+        // @ts-expect-error The shape login wrote before tokenHash.
+        await ctx.db.insert("adminSessions", old);
+      }),
+    ).rejects.toThrow(/tokenHash/);
+  });
+});
+
+describe("sessionsWithoutHash", () => {
+  test("counts only the sign-ins that have no hash", async () => {
+    // Stored rows can be older than the schema, so this one checks none.
+    const t = convexTest(
+      defineSchema(schema.tables, { schemaValidation: false }),
+      modules,
+    );
+    rateLimiterComponent.register(t);
+    const { id } = await person(t, "owner");
+    const count = () => t.query(internal.auth.sessionsWithoutHash, {});
+    expect(await count()).toBe(0);
+    const old = { token: "old", userId: id, expiresAt: 0, createdAt: 0 };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("adminSessions", old as never);
+      await ctx.db.insert("adminSessions", old as never);
+    });
+    expect(await count()).toBe(2);
   });
 });
 
@@ -802,6 +885,7 @@ describe("issuePasswordReset (the only escape hatch)", () => {
 
 describe("login rate limiting", () => {
   test("the 11th login attempt for one email is blocked, and the block is per-email", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,
@@ -841,6 +925,7 @@ describe("login rate limiting", () => {
 
 describe("failed login attempts are actually counted", () => {
   test("a wrong-password attempt persists limiter state instead of rolling back", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,

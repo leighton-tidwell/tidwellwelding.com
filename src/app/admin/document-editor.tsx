@@ -12,7 +12,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, Icon, type IconName, Input, Select } from "@/components/ds";
+import {
+  Button,
+  Icon,
+  type IconName,
+  Input,
+  ReadOnlyFields,
+  Select,
+} from "@/components/ds";
 import { fromDateInputValue, toDateInputValue } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import { api } from "../../../convex/_generated/api";
@@ -21,6 +28,7 @@ import { formatPhone } from "../../../convex/emailTemplates";
 import { computeInvoiceTotals } from "../../../convex/invoiceMath";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
+  acceptedMeanwhile,
   type InvoiceStatus,
   type QuoteStatus,
   statusNeedsReason,
@@ -65,7 +73,14 @@ import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { type Back, Dotted, Email, Money, TitleBlock } from "./shell";
-import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  changedSince,
+  editsLost,
+  sameForm,
+  trackAction,
+  trackSave,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
@@ -215,6 +230,7 @@ export default function DocumentEditor({
   doc,
   noun,
   record,
+  canEdit,
   canArchive,
   onOpenRoot,
   back,
@@ -237,6 +253,9 @@ export default function DocumentEditor({
   doc: PricedDocument;
   noun: keyof typeof WORDING;
   record: ComponentProps<typeof RecordHeader>["record"];
+  /** What the server says about this person and this document. Without it, they
+   * can read it, print it and follow its links. */
+  canEdit: boolean;
   canArchive: boolean;
   onOpenRoot: (root: Root) => void;
   back: Back;
@@ -273,8 +292,12 @@ export default function DocumentEditor({
     needsReady?: readonly DocumentStatus[];
   };
   totalLabel: string;
-  /** Gives back what to say if it changed the status too. */
-  save: (patch: DocumentPatch) => Promise<Omit<StatusNews, "bySave"> | null>;
+  /** Gives back what to say if it changed the status too. `seen` is the status
+   * this person made the changes under. */
+  save: (
+    patch: DocumentPatch,
+    seen: DocumentStatus,
+  ) => Promise<Omit<StatusNews, "bySave"> | null>;
   /** Why the lines and `extras` can't be changed, while the rest can. */
   priceLocked?: string;
   /** Makes the PDF. */
@@ -306,6 +329,14 @@ export default function DocumentEditor({
   const [picked, setPicked] = useState<DocumentStatus | null>(null);
   // What was saved at the time, to tell when somebody else changes it.
   const [pickedFrom, setPickedFrom] = useState(status.value);
+  // The page took a pick away that no save has. Told before `pick` finds that
+  // nothing is unsaved any more.
+  const [pickLost, setPickLost] = useState(false);
+  useLayoutEffect(() => {
+    if (!pickLost) return;
+    setPickLost(false);
+    editsLost();
+  }, [pickLost]);
   const pick = useUnsavedChanges({ same: picked === null });
   const askWhy = useAskWhy();
   const [news, setNews] = useState(NO_NEWS);
@@ -317,25 +348,39 @@ export default function DocumentEditor({
   const [reopened, setReopened] = useReopened(isVoid);
   // Old news once it is archived, and "restored" is what comes after that.
   if (archived && reopened) setReopened(false);
-  // An archived one can't be changed, so a pick can't be saved or taken back.
+  // Somebody can lose or get the right to change it while it is open here.
+  const [couldEdit, setCouldEdit] = useState(canEdit);
+  if (canEdit && !couldEdit) setCouldEdit(true);
+  const [allowed, setAllowed] = useReopened(!canEdit);
+  // Old news too once it is archived or void, also after it is put back.
+  if (allowed && (archived || isVoid)) setAllowed(false);
+  // Not even its status can be changed, so a pick can't be saved or taken back.
+  const frozen = archived || !canEdit;
   const [lost, setLost] = useState("");
-  if (archived && picked !== null) {
+  if (frozen && picked !== null) {
     setPicked(null);
     if (picked !== status.value) {
+      setPickLost(true);
       setLost(
-        `This ${noun} was archived first. The status you picked was not updated.`,
+        `${archived ? `This ${noun} was archived first. ` : ""}The status you picked was not updated.`,
       );
     }
   }
-  if (!archived && lost) setLost("");
-  if (archived && news.text) setNews(NO_NEWS);
+  if (!frozen && lost) setLost("");
+  if (frozen && news.text) setNews(NO_NEWS);
   const said = news.about === status.value ? news.text : "";
   // The one picked is what is stored: somebody else set it, or a save of
   // another one failed.
   if (!busy && picked === status.value) {
     setPicked(null);
-    // Set by somebody else, so that it was refused here is old news.
-    if (failed === "status" && pickedFrom !== status.value) setError("");
+    // Set by somebody else, so that it was refused here is old news. That it
+    // kept a price from being saved is not.
+    if (
+      failed === "status" &&
+      pickedFrom !== status.value &&
+      !error.endsWith(acceptedMeanwhile(noun))
+    )
+      setError("");
   }
   const nextStatus = picked ?? status.value;
   const labelOf = (value: DocumentStatus) =>
@@ -369,14 +414,20 @@ export default function DocumentEditor({
   const job = doc.job;
   // While it can't be changed, it shows what is saved: to read a total that
   // nobody saved as the real one would be worse than not seeing the typing.
-  const closed = archived || isVoid;
+  const closed = frozen || isVoid;
   const edits = closed ? NO_EDITS : typed;
+  const locked = priceLocked !== undefined;
+  // The lines shown are the saved ones, and nobody can correct them here, so
+  // one that breaks a later rule counts, as in the PDF, and stops nothing. When
+  // a price locks, what was typed is here for one more draw, and is not that.
+  const linesAsSaved = closed || (locked && edits.lines === undefined);
   const customerPo = edits.po ?? doc.customerPo ?? "";
   const savedDay = date.saved === undefined ? "" : toDateInputValue(date.saved);
   const day = edits.day ?? savedDay;
   // A change to the form can take the picked one off the list.
   if (!busy && picked !== null && !labelOf(picked)) {
     setPicked(null);
+    setPickLost(true);
     setNews({
       text: status.dropped ?? "",
       about: status.value,
@@ -415,7 +466,7 @@ export default function DocumentEditor({
   const totals = useMemo(
     () =>
       computeInvoiceTotals({
-        lines: toSavedLines(editorLines),
+        lines: linesAsSaved ? doc.lineItems : toSavedLines(editorLines),
         discountCents: doc.discountCents,
         taxRateBasisPoints: doc.taxRateBasisPoints,
         paymentsCents: doc.paymentsCents ?? 0,
@@ -423,6 +474,8 @@ export default function DocumentEditor({
         fixedTaxCents: doc.milestone?.taxCents,
       }),
     [
+      linesAsSaved,
+      doc.lineItems,
       editorLines,
       doc.discountCents,
       doc.taxRateBasisPoints,
@@ -439,7 +492,7 @@ export default function DocumentEditor({
       : { label: totalLabel, cents: isVoid ? 0 : totals.balanceCents };
 
   const uncounted = editorLines.flatMap((line, i) =>
-    isUncounted(line) ? [i + 1] : [],
+    !linesAsSaved && isUncounted(line) ? [i + 1] : [],
   );
   const uncountedText =
     uncounted.length === 0
@@ -469,7 +522,6 @@ export default function DocumentEditor({
 
   // A price typed before somebody else billed it can't be saved any more, and
   // it would keep the rest of the form from being saved.
-  const locked = priceLocked !== undefined;
   const [priceLost, setPriceLost] = useState(false);
   if (!locked && priceLost) setPriceLost(false);
   const priceTyped =
@@ -479,7 +531,27 @@ export default function DocumentEditor({
     setTyped((now) => ({ ...now, lines: undefined }));
     for (const extra of extras) extra.discard();
     setPriceLost(true);
+    editsLost();
   });
+
+  // The status while the price was typed. This page can turn to Accepted by
+  // itself, and the server is to refuse that price once, as on a page that has
+  // not shown it yet.
+  const [pricedAt, setPricedAt] = useState(status.value);
+  const [shownStatus, setShownStatus] = useState(status.value);
+  if (!priceTyped && !closed && pricedAt !== status.value)
+    setPricedAt(status.value);
+  if (shownStatus !== status.value) {
+    setShownStatus(status.value);
+    // Not Accepted any more, so the next time it is counts as a new one.
+    if (shownStatus === "accepted") setPricedAt(status.value);
+  }
+  const seen = status.value === "accepted" ? pricedAt : status.value;
+  // An open question keeps the save it was opened with, and is told only once.
+  const seenNow = useRef(seen);
+  useLayoutEffect(() => {
+    seenNow.current = seen;
+  }, [seen]);
 
   const [sendRefused, setSendRefused] = useState(false);
   // It is not going out any more, so nothing keeps it back.
@@ -497,14 +569,18 @@ export default function DocumentEditor({
     return pass;
   };
   /** Not while a save runs, either: a second one, sent before the first has
-   * shown here, would pass for somebody else's change and be refused. */
+   * shown here, would pass for somebody else's change and be refused. Who can't
+   * change it can't solve a problem in it either, so none stops them. */
   const ready = (as: DocumentStatus = status.value) =>
     !sending &&
-    passes(as, [
-      { id: date.id, problem },
-      ...editorLines.flatMap((line) => lineProblem(line) ?? []),
-      ...extras.flatMap((extra) => extra.problems),
-    ]);
+    (!canEdit ||
+      passes(as, [
+        { id: date.id, problem },
+        ...(linesAsSaved
+          ? []
+          : editorLines.flatMap((line) => lineProblem(line) ?? [])),
+        ...extras.flatMap((extra) => extra.problems),
+      ]));
 
   const stored = {
     po: doc.customerPo ?? "",
@@ -554,7 +630,13 @@ export default function DocumentEditor({
     setSentDay(day);
     setNews((now) => (now.bySave ? NO_NEWS : now));
     await sendEdits(async () => {
-      const changed = await sends(edits, () => save(patch));
+      const changed = await sends(edits, () =>
+        save(patch, seenNow.current),
+      ).catch((err) => {
+        if (failureText(err, "").endsWith(acceptedMeanwhile(noun)))
+          setPricedAt("accepted");
+        throw err;
+      });
       if (changed) setNews({ ...changed, bySave: true });
       setTyped((now) => ({
         ...changedSince(now, edits),
@@ -581,6 +663,7 @@ export default function DocumentEditor({
     day,
     dateChanged,
     extras,
+    noun,
   ]);
 
   const notSaved = `The ${noun} was not saved. Try again.`;
@@ -615,6 +698,7 @@ export default function DocumentEditor({
     // Another one may have been picked while this one was saved.
     setPicked((now) => (now === nextStatus ? null : now));
     setPickedFrom(nextStatus);
+    setPricedAt(nextStatus);
     setNews({
       text: `Status is now ${labelOf(nextStatus)}.`,
       about: nextStatus,
@@ -675,11 +759,11 @@ export default function DocumentEditor({
       ? `Someone else has changed this ${noun} too. Update status saves your changes in place of theirs. The note under the Save changes button says what they changed.`
       : "";
   // A question about one change must not be answered for another.
-  const stands = useRef({ status: status.value, archived });
+  const stands = useRef({ status: status.value, archived, frozen });
   useEffect(() => {
-    stands.current = { status: status.value, archived };
+    stands.current = { status: status.value, archived, frozen };
     recheckQuestions();
-  }, [status.value, archived]);
+  }, [status.value, archived, frozen]);
   const askWhyStatus = () => {
     const voiding = nextStatus === "void";
     let formFirst = formBeforeStatus;
@@ -699,7 +783,7 @@ export default function DocumentEditor({
           .join(" ") || undefined,
       yes: voiding ? `Void ${noun}` : `Set to ${labelOf(nextStatus)}`,
       holds: () =>
-        stands.current.status === status.value && !stands.current.archived,
+        stands.current.status === status.value && !stands.current.frozen,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",
@@ -713,7 +797,11 @@ export default function DocumentEditor({
                 // The note is behind this question.
                 await saveFirst(
                   `Press Cancel, check the note under the Save changes button, then set the status to ${labelOf(nextStatus)} again.`,
-                );
+                ).catch((err) => {
+                  // The new status closes this question, and with it the words.
+                  if (status.value !== "accepted") setPricedAt(status.value);
+                  throw err;
+                });
                 // Not twice, when only what comes next is refused.
                 formFirst = false;
               }),
@@ -730,10 +818,10 @@ export default function DocumentEditor({
         const lostToo = drafted ? " Your reason was not saved." : "";
         const clash = (text: string) =>
           setNews({ text, about: now.status, clash: true });
-        if (now.archived) {
+        if (now.frozen) {
           if (drafted) {
             setLost(
-              `This ${noun} was archived while you were typing. Your reason was not saved, and the status you picked was not updated.`,
+              `${now.archived ? `This ${noun} was archived while you were typing. ` : ""}Your reason was not saved, and the status you picked was not updated.`,
             );
           }
         } else if (now.status === nextStatus) {
@@ -777,10 +865,21 @@ export default function DocumentEditor({
       />
       <ClosedNotice closed={isVoid && !archived}>
         {isVoid && !archived
-          ? `This ${noun} is void. It is off the lists and totals. To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}`
+          ? `This ${noun} is void. It is off the lists and totals.${canEdit ? ` To change it, pick another status in the Status box, then press Update status.${saved ? "" : HIDDEN_EDITS}` : ""}`
           : reopened && !archived
             ? `This ${noun} is no longer void.`
             : null}
+      </ClosedNotice>
+      <ClosedNotice
+        closed={couldEdit && !canEdit && !archived}
+        news={archived ? "" : lost}
+      >
+        {archived
+          ? null
+          : canEdit
+            ? allowed && `You can change this ${noun} now.`
+            : couldEdit &&
+              `You can't change this ${noun} any more.${saved ? "" : HIDDEN_EDITS}`}
       </ClosedNotice>
 
       <TitleBlock
@@ -852,6 +951,7 @@ export default function DocumentEditor({
                     lines={editorLines}
                     stored={storedLines}
                     edited={edits.lines}
+                    asSaved={linesAsSaved}
                     laborRate={laborRate ?? null}
                     onChange={(change) => {
                       setTyped((now) => ({
@@ -919,33 +1019,37 @@ export default function DocumentEditor({
                 role="group"
                 aria-label="Update the status"
               >
-                <Select
-                  label="Status"
-                  options={status.options}
-                  value={nextStatus}
-                  onChange={(value) => {
-                    setNews(NO_NEWS);
-                    draft.current = NO_DRAFT;
-                    // While another one is being saved, the old one is a pick too.
-                    setPicked(
-                      value === status.value && !busy
-                        ? null
-                        : (value as DocumentStatus),
-                    );
-                    setPickedFrom(status.value);
-                    pick.markEdited();
-                    // Back to the saved one, there is nothing left to refuse.
-                    if (value === status.value && statusError) setError("");
-                  }}
-                  hint={
-                    nextStatus === status.value
-                      ? status.hint
-                      : doing === "status"
-                        ? undefined
-                        : "Not changed yet. Press Update status."
-                  }
-                />
-                {archived || onlyStatus ? null : (
+                <ReadOnlyFields value={frozen}>
+                  <Select
+                    label="Status"
+                    options={status.options}
+                    value={nextStatus}
+                    onChange={(value) => {
+                      setNews(NO_NEWS);
+                      draft.current = NO_DRAFT;
+                      // While another one is being saved, the old one is a pick too.
+                      setPicked(
+                        value === status.value && !busy
+                          ? null
+                          : (value as DocumentStatus),
+                      );
+                      setPickedFrom(status.value);
+                      pick.markEdited();
+                      // Back to the saved one, there is nothing left to refuse.
+                      if (value === status.value && statusError) setError("");
+                    }}
+                    hint={
+                      nextStatus === status.value
+                        ? canEdit
+                          ? status.hint
+                          : undefined
+                        : doing === "status"
+                          ? undefined
+                          : "Not changed yet. Press Update status."
+                    }
+                  />
+                </ReadOnlyFields>
+                {frozen || onlyStatus ? null : (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1034,11 +1138,13 @@ export default function DocumentEditor({
                       setError("");
                       return ready();
                     }}
-                    generate={async () => {
-                      // Save first so the PDF can never disagree with the screen.
-                      if (!saved && !closed) await saveForm();
-                      return await generate();
-                    }}
+                    generate={() =>
+                      trackSave(async () => {
+                        // Save first so the PDF can never disagree with the screen.
+                        if (!saved && !closed) await saveForm();
+                        return await trackAction(generate);
+                      })
+                    }
                     filename={`${doc.number}.pdf`}
                     notes={clashes.join() + (partNews ?? "")}
                   />
@@ -1086,7 +1192,7 @@ export default function DocumentEditor({
                   <span role="status" className="admin-sr-only">
                     {busy
                       ? "Working…"
-                      : !saved || archived || saidBySave
+                      : !saved || frozen || saidBySave
                         ? null
                         : picked === null
                           ? "All changes are saved"

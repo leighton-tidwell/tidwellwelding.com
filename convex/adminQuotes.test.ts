@@ -2,6 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { findSession } from "./auth";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -112,10 +113,7 @@ describe("adminQuotes — authorization", () => {
 
     // Age the session past its window rather than waiting 12 hours.
     await t.run(async (ctx) => {
-      const session = await ctx.db
-        .query("adminSessions")
-        .withIndex("by_token", (q) => q.eq("token", token))
-        .unique();
+      const session = await findSession(ctx, token);
       if (!session) throw new Error("no session row");
       await ctx.db.patch(session._id, { expiresAt: Date.now() - 1000 });
     });
@@ -436,6 +434,195 @@ describe("adminQuotes — turning a quote into a customer", () => {
     ]);
     // A new person asking for work does not take over as the main contact.
     expect(page?.customer.primaryContactId).toBe(page?.contacts[0]?._id);
+  });
+
+  /** Who a request's job is for, once it is linked to a company with these
+   * people on file: their place in the list, or "new". Nobody shares a name. */
+  async function linkedTo(
+    t: ReturnType<typeof convexTestWithLimiter>,
+    token: string,
+    onFile: string[],
+    typed: string,
+  ) {
+    const people = onFile.map((phone, i) => ({ name: `Person ${i}`, phone }));
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Serrano Builds",
+        contact: people[0] ?? { name: "Nobody" },
+      },
+    });
+    for (const person of people.slice(1)) {
+      await t.mutation(api.customers.addContact, {
+        token,
+        customerId,
+        ...person,
+      });
+    }
+    const contacts = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query("contacts")
+          .withIndex("by_customer", (q) => q.eq("customerId", customerId))
+          .collect(),
+      );
+    const before = await contacts();
+    const id = await insertQuote(t, { phone: typed });
+    await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+      token,
+      id,
+      linkTo: customerId,
+    });
+    const jobContact = await t.run(async (ctx) => {
+      const jobId = (await ctx.db.get(id))?.jobId;
+      return jobId ? (await ctx.db.get(jobId))?.primaryContactId : undefined;
+    });
+    // Whoever was on file is left exactly as they were.
+    const after = await contacts();
+    expect(after.slice(0, before.length)).toEqual(before);
+    const at = before.findIndex((c) => c._id === jobContact);
+    expect(after).toHaveLength(before.length + (at < 0 ? 1 : 0));
+    return at < 0 ? "new" : at;
+  }
+
+  test("a person is found by phone however the number is laid out", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const cases: [onFile: string, typed: string][] = [
+      ["817-555-0100", "+1 817 555 0100"],
+      ["+1 (817) 555-0100", "817.555.0100"],
+      ["18175550100", "cell 817x555x0100"],
+      ["817-555-0100", "\u202a+1 (817) 555\u20110100\u202c"],
+      ["817\u2022555\u20220100", "817\u2022555\u20220100"],
+      ["817-555-0100", "[817] 555_0100"],
+      ["817-555-0100", "817\u200b555\u200b0100"],
+      // An extension on one side only, or the same one on both.
+      ["817-555-0100", "817-555-0100 ext 12"],
+      ["817-555-0100 x12", "+1 817 555 0100"],
+      ["(817) 555-0100, 12", "817-555-0100 extension 12"],
+      ["817-555-0100", "817-555-0100 ask for Sam"],
+      // Another country's.
+      ["+44 20 7946 0958", "+44 (0)20 7946-0958 ext 12"],
+      ["+44 20 7946 0958", "\u202a+44 20 7946 0958 ext\u202c 12"],
+    ];
+    for (const [onFile, typed] of cases) {
+      const found = await linkedTo(t, token, [onFile], typed);
+      expect([onFile, typed, found]).toEqual([onFile, typed, 0]);
+    }
+  });
+
+  test("two different lines, or a phone cut short, are never one person", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const cases: [onFile: string, typed: string][] = [
+      ["817-555-0100 ext 12", "817-555-0100 ext 13"],
+      ["817-555-0100 x12", "817-555-0100 x1"],
+      ["+44 20 7946 0958 x12", "+44 20 7946 0958 x13"],
+      ["817-555-0100", "817-555-0142"],
+      // The same digits, but one is in another country.
+      ["455-550-0100", "+45 55 50 01 00"],
+      ["+354 555 1234", "354-555-1234"],
+      // No area code, digits missing, or too many.
+      ["555-0100", "555-0100"],
+      ["817-555-010", "817-555-010"],
+      ["+1 817 555 010", "+1 817 555 010"],
+      ["817-555-01001", "817-555-01001"],
+      ["+45 1234", "+45 1234"],
+      ["12", "12"],
+      ["call me", "call me"],
+      // An extension never makes up for the missing digits.
+      ["817-555-0123", "817-5550 123"],
+      ["817-555-0123", "817-5550 x-123"],
+      ["817-555-1234", "817-555 ext 1234"],
+      ["817-555-1234", "817-555 #1234"],
+      ["817-555-1234", "817-555;1234"],
+      ["817-555-1234", "817-555, 1234"],
+      ["+49 5551 12345", "+49 5551 ext 12345"],
+      ["+49 5551 12345", "+49 5551 x-12345"],
+      ["+49 5551 12345", "+49 5551x12345"],
+    ];
+    for (const [onFile, typed] of cases) {
+      const found = await linkedTo(t, token, [onFile], typed);
+      expect([onFile, typed, found]).toEqual([onFile, typed, "new"]);
+    }
+  });
+
+  test("on a shared number, the extension picks the person", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const desk = "817-555-0100";
+    const cases: [onFile: string[], typed: string, found: number | "new"][] = [
+      [[desk, `${desk} x12`], `${desk} ext 12`, 1],
+      [[`${desk} x12`, desk], `+1 ${desk}`, 1],
+      [[`${desk} x12`, desk], `${desk} x13`, 1],
+      // Digits typed apart could be anyone's extension, unless nobody has one.
+      [[desk], `${desk} x12 after 5`, 0],
+      [[desk, `${desk} x12`], `${desk} x1 after 2`, "new"],
+      [[desk, `${desk} x12`], `${desk} x12 after 5`, "new"],
+      [[desk, `${desk} x12`], `${desk} after 5 ext 12`, "new"],
+      [[desk, `${desk} x12`], `${desk} ext 12, 2nd floor`, "new"],
+      [[desk, `${desk} x12`], `${desk} x12 or 817-555-0142`, "new"],
+      [[desk, `${desk} x12 (after 5)`], `${desk} x12`, "new"],
+      [[desk, `${desk} x1234`], `${desk} x12-34`, "new"],
+      [[`${desk} x5`, `${desk} x12`], `${desk} after 5 ext 12`, "new"],
+      // Either could have written in, so neither is picked.
+      [[`${desk} x12`, `${desk} x13`], `+1 ${desk}`, "new"],
+      [[desk, desk], desk, "new"],
+      [[desk, desk], `+1 ${desk}`, "new"],
+      [[desk, desk], `${desk} x13`, "new"],
+      [[`${desk} x12`, `${desk} x12`], desk, "new"],
+      [[`${desk} x12`, `${desk} x12`], `1 ${desk} ext 12`, "new"],
+    ];
+    for (const [onFile, typed, expected] of cases) {
+      const found = await linkedTo(t, token, onFile, typed);
+      expect([onFile, typed, found]).toEqual([onFile, typed, expected]);
+    }
+  });
+
+  test("a phone match comes after the name, and passes over who has left", async () => {
+    const t = convexTestWithLimiter();
+    const token = await signedIn(t);
+    const customerId = await t.mutation(api.customers.create, {
+      token,
+      customer: {
+        kind: "company",
+        name: "Serrano Builds",
+        contact: { name: "Tom Birch", phone: "+1 817 555 0177" },
+      },
+    });
+    const add = (name: string, phone: string) =>
+      t.mutation(api.customers.addContact, { token, customerId, name, phone });
+    const left = await add("Left Already", "+1 817 555 0142 x5");
+    await add("Front Desk", "+1 817 555 0142");
+    await add("Joel Ortiz", "817-555-0188");
+    await t.mutation(api.customers.setContactActive, {
+      token,
+      id: left,
+      active: false,
+    });
+    const names = [];
+    for (const [name, phone] of [
+      ["Joel Ortiz", "817-555-0142"],
+      ["Marisol Serrano", "817-555-0142 x5"],
+    ]) {
+      const id = await insertQuote(t, { name, phone });
+      await t.mutation(api.adminQuotes.createCustomerFromQuote, {
+        token,
+        id,
+        linkTo: customerId,
+      });
+      names.push(
+        await t.run(async (ctx) => {
+          const jobId = (await ctx.db.get(id))?.jobId;
+          const job = jobId ? await ctx.db.get(jobId) : null;
+          return job?.primaryContactId
+            ? (await ctx.db.get(job.primaryContactId))?.name
+            : undefined;
+        }),
+      );
+    }
+    expect(names).toEqual(["Joel Ortiz", "Front Desk"]);
   });
 
   test("saving the same quote twice links to the one customer, not two", async () => {

@@ -1,0 +1,726 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
+import { person, setup } from "../testing.setup";
+import * as signing from "./signing";
+import * as signSwitches from "./signSwitches";
+
+const { saveConsent, signerEvidence, signingIsOn } = signing;
+
+const MINUTE = 60 * 1000;
+const NAME = "Wanda Exámple";
+const NEW_NAME = "Wanda Placeholder";
+const EMAIL = "wanda@example.com";
+const PASSWORD = "made-up-password-for-tests";
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2027, 2, 15, 16));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Moves the clock on, so that no two steps happen at once */
+function later(): number {
+  vi.setSystemTime(Date.now() + MINUTE);
+  return Date.now();
+}
+
+/** The owner, and Wanda, whom the owner invited (twice if asked) and gave a
+ * task. */
+async function start(inviteAgain = false) {
+  const t = setup();
+  const owner = await person(t, "owner");
+
+  /** Sets Wanda's password with the token from a link, and signs in. */
+  async function join(token: string) {
+    const passwordSetAt = later();
+    await t.mutation(api.auth.setPassword, { token, password: PASSWORD });
+    return { passwordSetAt, ...(await signIn()) };
+  }
+  async function signIn() {
+    const sessionStartedAt = later();
+    const login = { email: EMAIL, password: PASSWORD };
+    const { token } = await t.mutation(api.auth.login, login);
+    if (!token) throw new Error("no sign-in for Wanda");
+    return { sessionStartedAt, token };
+  }
+  async function rename(name: string, userId = id) {
+    later();
+    await t.mutation(api.people.setName, { token: owner.token, userId, name });
+  }
+  /** Wanda's account, and the one session of whoever is asked for. */
+  const rows = (sessionOf: Id<"adminUsers">) =>
+    t.run(async (ctx) => {
+      const user = await ctx.db.get(id);
+      const session = await ctx.db
+        .query("adminSessions")
+        .withIndex("by_user", (q) => q.eq("userId", sessionOf))
+        .unique();
+      if (!user || !session) throw new Error("a row is missing");
+      return { user, session };
+    });
+  /** What the rows say now. */
+  async function evidence(
+    typed = NAME,
+    sessionOf = id,
+    task = { userId: id, assignedAt },
+  ) {
+    const { user, session } = await rows(sessionOf);
+    return await t.run((ctx) =>
+      signerEvidence(ctx, user, session, task, typed),
+    );
+  }
+
+  const invitedAt = later();
+  const invite = { email: EMAIL, name: NAME, role: "employee" as const };
+  const { userId: id, link } = await t.mutation(internal.people.prepareInvite, {
+    token: owner.token,
+    ...invite,
+  });
+  const again = { token: owner.token, userId: id };
+  const used = inviteAgain
+    ? await t.mutation(internal.people.prepareLink, again)
+    : { link };
+  const joined = await join(tokenIn(used.link));
+  const assignedAt = later();
+  /** As if her first password were older than the audit log. */
+  const forgetFirstPassword = () =>
+    t.run(async (ctx) => {
+      const log = await ctx.db.query("auditLog").collect();
+      const hers = log.filter((row) => row.targetId === id);
+      const set = hers.find((row) => row.action === "user.password.set");
+      if (!set) throw new Error("the row is missing");
+      await ctx.db.delete(set._id);
+    });
+  const steps = { join, signIn, rename, forgetFirstPassword };
+  return { t, owner, id, invitedAt, ...joined, ...steps, rows, evidence };
+}
+
+const tokenIn = (link: string) => new URL(link).searchParams.get("token") ?? "";
+
+describe("signingIsOn", () => {
+  test.each([
+    { row: "no row", signingOn: undefined, on: false },
+    { row: "false", signingOn: false, on: false },
+    { row: "true", signingOn: true, on: true },
+  ])("$row reads as $on", async ({ signingOn, on }) => {
+    const t = setup();
+    const { id: updatedBy } = await person(t, "owner");
+    const read = await t.run(async (ctx) => {
+      if (signingOn !== undefined) {
+        const row = { signingOn, updatedBy, updatedAt: Date.now() };
+        await ctx.db.insert("signSettings", row);
+      }
+      return await signingIsOn(ctx);
+    });
+    expect(read).toBe(on);
+  });
+});
+
+/** Every file that could be backend code, but no tests. */
+const sources = import.meta.glob<string>(
+  ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../**/*.test.{ts,tsx}"],
+  { query: "?raw", import: "default", eager: true },
+);
+const filesNaming = (word: string) =>
+  Object.keys(sources)
+    .filter((file) => sources[file]?.includes(word))
+    .sort();
+
+describe("nothing can turn signing on", () => {
+  // Slice 6 adds the one function that may, and changes this test.
+  test("no backend code writes the switch", () => {
+    const allowed = ["../schema.ts", "./signSwitches.ts"];
+    expect(filesNaming("signSettings")).toEqual(allowed);
+    // A replace with a pattern is one on text.
+    const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
+    for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
+      expect(form).toMatch(write);
+    }
+    // The two writes there, once each, add a consent wording and a signature.
+    const rest = sources["./signing.ts"]
+      ?.replace('ctx.db.insert("signConsents", ', "")
+      .replace('ctx.db.insert("signRecords", ', "");
+    expect(rest).not.toMatch(write);
+    expect(sources["./signSwitches.ts"]).not.toMatch(write);
+  });
+
+  test("the helpers are not public functions", () => {
+    // Only these: one that gave out the switch's row would let other code
+    // write it.
+    expect(Object.keys(signing).sort()).toEqual([
+      "passwordCheckedAt",
+      "requireOpened",
+      "requireReadyToSign",
+      "requireTypedName",
+      "saveConsent",
+      "saveSignature",
+      "signerEvidence",
+      "signingIsOn",
+    ]);
+    expect(Object.keys(signSwitches).sort()).toEqual([
+      "requireW9CanBeSigned",
+      "signingIsOn",
+      "w9CanBeSigned",
+      "w9IsOn",
+    ]);
+    for (const [name, exported] of Object.entries({
+      ...signing,
+      ...signSwitches,
+    })) {
+      expect(exported, name).not.toHaveProperty("isPublic");
+      expect(exported, name).not.toHaveProperty("isInternal");
+    }
+  });
+});
+
+describe("signVersions and signOpens", () => {
+  test("no code writes them", () => {
+    // "no backend code writes the switch" holds that signing.ts adds only
+    // consent wording and signatures.
+    const allowed = ["../schema.ts", "./signing.ts"];
+    expect(filesNaming("signVersions")).toEqual(allowed);
+    expect(filesNaming("signOpens")).toEqual(allowed);
+  });
+
+  test("they hold these fields only: no token, its hash, key or fingerprint", () => {
+    const { signVersions, signOpens } = schema.tables;
+    expect(Object.keys(signVersions.validator.fields).sort()).toEqual([
+      "act",
+      "editionDate",
+      "editionLabel",
+      "pages",
+      "statement",
+      "versionId",
+    ]);
+    expect(Object.keys(signOpens.validator.fields).sort()).toEqual([
+      "assignmentId",
+      "releasedAt",
+      "sessionId",
+      "userId",
+      "versionId",
+    ]);
+    expect(signOpens.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+  });
+});
+
+describe("signRecords and signCorrections", () => {
+  // An ID is all it takes to change a row, so naming the table isn't the only
+  // way in. An ID of a signature comes from one of these tables, the field that
+  // points at one, or `saveSignature`. Only signing.ts may name any of them, and
+  // "no backend code writes the switch" holds that it only adds. Whatever calls
+  // saveSignature has to be added here, and must not change a row either.
+  test("no code can get a row's ID to change or remove it", () => {
+    const allowed = ["../schema.ts", "./signing.ts"];
+    for (const name of ["signRecords", "signCorrections", "oldRecordId"]) {
+      expect(filesNaming(name), name).toEqual(allowed);
+    }
+    // schema.ts only says who adds the rows.
+    expect(filesNaming("saveSignature")).toEqual(allowed);
+    expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+  });
+
+  // Until there is a public function for it.
+  test("no Convex function can sign", () => {
+    expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
+    expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
+    expect(filesNaming("saveSignature(")).toEqual(["./signing.ts"]);
+  });
+
+  test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
+    const { signRecords, signCorrections } = schema.tables;
+    expect(Object.keys(signRecords.validator.fields).sort()).toEqual([
+      "accountEmail",
+      "accountName",
+      "act",
+      "assignmentId",
+      "consentVersion",
+      "consentWording",
+      "earlierName",
+      "earlierPasswordOnRecord",
+      "linkSent",
+      "nameChanged",
+      "nameDiffers",
+      "passwordCheckedAt",
+      "passwordSetAt",
+      "passwordSetFrom",
+      "reason",
+      "releasedAt",
+      "replaces",
+      "schemaVersion",
+      "sessionId",
+      "sessionStartedAt",
+      "sha256",
+      "signedAt",
+      "statement",
+      "typedName",
+      "userId",
+      "versionId",
+    ]);
+    expect(signRecords.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+    expect(Object.keys(signCorrections.validator.fields).sort()).toEqual([
+      "askedAt",
+      "askedBy",
+      "assignmentId",
+      "oldRecordId",
+      "reason",
+    ]);
+  });
+
+  test("a version and a signature say received or agreed, and nothing else", () => {
+    const { signVersions, signRecords } = schema.tables;
+    for (const { validator } of [signVersions, signRecords]) {
+      const { act } = validator.fields;
+      expect(act.kind).toBe("union");
+      expect(act.members.map((member) => member.value)).toEqual([
+        "received",
+        "agreed",
+      ]);
+    }
+  });
+});
+
+describe("requireTypedName", () => {
+  const refusal = (name: string) => {
+    try {
+      signing.requireTypedName(name);
+    } catch (error) {
+      return String(error);
+    }
+  };
+  test.each([
+    ["nothing or only spaces", "Type your name.", ["", " \u00a0\u3000 "]],
+    ["no letter", "Type your name.", ["\u0301.", "..."]],
+    [
+      "a control or format character, or a line break",
+      "hidden character",
+      ["Wanda\tE", "Wanda\nE", "W\u2028E", "W\u2029E", "Wanda\u202eE"],
+    ],
+    [
+      "a character that shows as nothing",
+      "hidden character",
+      [
+        "Wanda\u200bE",
+        "Wanda\ufe0f",
+        "Wanda\u3164",
+        "Wanda\uffa0",
+        "Wanda\u115f",
+        "Wanda\u2800",
+        "Wanda\u{1d159}",
+        "Wanda\u{13441}",
+        "Wanda\u{13442}",
+        "Wanda\u{16fe4}",
+        "Wanda\ufffc",
+      ],
+    ],
+    ["over 100 characters", "Keep the name to 100", ["é".repeat(101)]],
+  ])("%s: refused", (_, message, names) => {
+    for (const name of names) {
+      expect(refusal(name), JSON.stringify(name)).toContain(message);
+    }
+  });
+
+  test("a very long name is refused before the slow work", () => {
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const long = `Wanda${"\u0301\u0316".repeat(40_000)}`;
+      expect(refusal(long)).toContain("Keep the name to 100");
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
+  test("real names pass, also with accents typed as their own character", () => {
+    const names = ["Łukasz", "Nguyễn", "O’Neil", "Anne-Marie", " Wanda  E "];
+    names.push("Nguyễn".normalize("NFD"), "e\u0301".repeat(100));
+    names.push("α\u0313\u0300\u0345".repeat(100));
+    // A script without capitals.
+    names.push("王小明");
+    for (const name of names) expect(refusal(name), name).toBeUndefined();
+  });
+});
+
+describe("saveConsent", () => {
+  const WORDING =
+    "TEST WORDING, not for real use. I agree to sign the “Exámple” papers here.";
+  const first = {
+    _id: expect.any(String),
+    _creationTime: expect.any(Number),
+    version: "test-1",
+    wording: WORDING,
+    // From `shasum -a 256`, not from our own code.
+    sha256: "091017f310d6fea6ca744c3c9c7efe70f58f08874767317190159654e3ab31a0",
+  };
+  const rows = (t: ReturnType<typeof setup>) =>
+    t.run((ctx) => ctx.db.query("signConsents").collect());
+
+  test("keeps the version, the full wording and its own SHA-256 of it", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      // @ts-expect-error A caller can't give a SHA-256.
+      saveConsent(ctx, "test-1", WORDING, "0".repeat(64)),
+    );
+    expect(await rows(t)).toEqual([first]);
+
+    // Exactly as given: spaces at the edges, how an accent is stored, and a
+    // version that differs only by a space.
+    const wording = ` ${WORDING.normalize("NFD")}\n`;
+    await t.run((ctx) => saveConsent(ctx, "test-1 ", wording));
+    // Also from `shasum -a 256`.
+    const sha256 =
+      "c106c444abed2fe1cd5b5a5599cdcd2792bddf4c83905b2f7986bda2156d2df5";
+    const other = { ...first, version: "test-1 ", wording, sha256 };
+    expect(await rows(t)).toEqual([first, other]);
+  });
+
+  test("the same version and wording again gives the first row and adds none", async () => {
+    const t = setup();
+    const save = (version: string) =>
+      t.run((ctx) => saveConsent(ctx, version, WORDING));
+    const id = await save("test-1");
+    expect(await save("test-1")).toBe(id);
+    expect(await save("test-2")).not.toBe(id);
+    expect(await save("test-1")).toBe(id);
+    expect(await rows(t)).toEqual([
+      { ...first, _id: id },
+      { ...first, version: "test-2" },
+    ]);
+  });
+
+  test.each([
+    ["one letter more", WORDING.replace("agree", "agreed")],
+    ["a capital", WORDING.replace("papers", "Papers")],
+    ["a space at the end", `${WORDING} `],
+    ["how an accent is stored", WORDING.normalize("NFD")],
+  ])("other wording for a version is refused: %s", async (_, other) => {
+    const t = setup();
+    await t.run((ctx) => saveConsent(ctx, "test-1", WORDING));
+    // Caught inside, so that anything it wrote before would be kept.
+    await t.run(async (ctx) => {
+      await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
+        "Consent version test-1 already has other wording",
+      );
+    });
+    expect(await rows(t)).toEqual([first]);
+  });
+
+  test.each([
+    ["version", " ", WORDING],
+    ["wording", "test-1", " \n"],
+  ])("a blank %s is refused", async (_, version, wording) => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await expect(saveConsent(ctx, version, wording)).rejects.toThrow(
+        "A consent needs its version and its wording",
+      );
+    });
+    expect(await rows(t)).toEqual([]);
+  });
+
+  test("no code changes or removes a saved wording, and nothing saves one yet", () => {
+    // "no backend code writes the switch" holds that signing.ts only adds.
+    const allowed = ["../schema.ts", "./signing.ts"];
+    expect(filesNaming("signConsents")).toEqual(allowed);
+    expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
+  });
+});
+
+describe("signerEvidence: names", () => {
+  test("renaming someone and back again still shows, and so does the first name", async () => {
+    const { rename, evidence } = await start();
+    const renamed = { nameChanged: true, earlierName: NAME };
+    await rename(NEW_NAME);
+    const during = await evidence(NEW_NAME);
+    expect(during).toMatchObject({ ...renamed, nameDiffers: false });
+    await rename(NAME);
+    const after = await evidence(NEW_NAME);
+    expect(after).toMatchObject({ ...renamed, nameDiffers: true });
+    await rename("Wanda Sample");
+    expect(await evidence()).toMatchObject(renamed);
+  });
+
+  test("a rename from before the task, or of someone else, does not count", async () => {
+    const { t, id, rename, evidence } = await start();
+    const other = await person(t, "hr");
+    await rename("Otto Sample", other.id);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("auditLog", {
+        action: "user.name",
+        targetId: id,
+        before: "Wanda Before",
+        after: NAME,
+        at: Date.UTC(2027, 2, 15, 16),
+      });
+    });
+    const found = await evidence();
+    expect(found.nameChanged).toBe(false);
+    expect(found).not.toHaveProperty("earlierName");
+  });
+
+  test("a rename at the very moment of the task counts", async () => {
+    const { id, rename, evidence } = await start();
+    await rename(NEW_NAME);
+    const task = { userId: id, assignedAt: Date.now() };
+    const renamed = { nameChanged: true, earlierName: NAME };
+    expect(await evidence(NAME, id, task)).toMatchObject(renamed);
+  });
+
+  test("renaming yourself counts, also from before you signed in", async () => {
+    const { t, id, token, signIn, rows, evidence } = await start();
+    const renamedAt = later();
+    await t.mutation(api.people.updateMyProfile, { token, name: NEW_NAME });
+    const renamed = {
+      nameDiffers: false,
+      nameChanged: true,
+      earlierName: NAME,
+    };
+    expect(await evidence(NEW_NAME)).toMatchObject(renamed);
+    await t.mutation(api.auth.logout, { token });
+    await signIn();
+    const { session } = await rows(id);
+    expect(session.createdAt).toBeGreaterThan(renamedAt);
+    expect(await evidence(NEW_NAME)).toMatchObject(renamed);
+  });
+
+  test.each([
+    { none: "missing", name: undefined },
+    { none: "empty", name: "" },
+    { none: "only spaces", name: " \u00a0 " },
+  ])(
+    "a $none name differs from any, and naming it is a change",
+    async ({ name }) => {
+      const { t, id, rename, evidence } = await start();
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      const unnamed = { nameDiffers: true, nameChanged: false };
+      expect(await evidence()).toMatchObject(unnamed);
+      expect(await evidence("")).toMatchObject(unnamed);
+      await rename(NAME);
+      const named = {
+        nameDiffers: false,
+        nameChanged: true,
+        earlierName: null,
+      };
+      expect(await evidence()).toMatchObject(named);
+    },
+  );
+
+  test("case and spacing don't make a name differ, letters do", async () => {
+    const { t, id, evidence } = await start();
+    const same = [NAME, " wANDA\u00a0  EXÁMPLE ", "WandaExámple"];
+    // The accent as a character of its own.
+    for (const typed of [...same, NAME.normalize("NFD")]) {
+      expect((await evidence(typed)).nameDiffers, typed).toBe(false);
+    }
+    for (const typed of ["Wanda Exámples", "Wanda Example", "Wanda", ""]) {
+      expect((await evidence(typed)).nameDiffers, typed).toBe(true);
+    }
+    // Only ß is spelled out: a dotless ı, the single character ﬁ and a long ſ
+    // stay letters of their own.
+    const pairs = [
+      ["Wanda Ilgın", "Wanda Ilgin"],
+      ["Seraﬁna Example", "SERAFINA EXAMPLE"],
+      ["Roſa Example", "Rosa Example"],
+    ];
+    for (const [name, typed] of pairs) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      expect((await evidence(name)).nameDiffers, name).toBe(false);
+      expect((await evidence(typed)).nameDiffers, typed).toBe(true);
+    }
+  });
+
+  test("a curly or straight apostrophe is the same, no apostrophe is not", async () => {
+    const { t, id, evidence } = await start();
+    const spellings = ["Wanda O'Example", "Wanda O’Example", "Wanda O‘Example"];
+    for (const name of spellings) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      for (const typed of spellings) {
+        const { nameDiffers } = await evidence(typed);
+        expect(nameDiffers, `${typed} for ${name}`).toBe(false);
+      }
+      expect((await evidence("Wanda OExample")).nameDiffers, name).toBe(true);
+    }
+  });
+
+  test("other punctuation counts", async () => {
+    const { t, id, evidence } = await start();
+    const pairs = [
+      ["Ann-Lee Example", "Ann Lee Example"],
+      ["Lee... Example", "Lee… Example"],
+      ["J. Example", "J Example"],
+      ['Lee "L" Example', "Lee “L” Example"],
+    ];
+    for (const [name, typed] of pairs) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      expect((await evidence(typed)).nameDiffers, typed).toBe(true);
+    }
+  });
+
+  test("a Greek name in capitals is the same, with or without the space", async () => {
+    const { t, id, evidence } = await start();
+    // Lower case ends the first word in ς, and capitals split the ΐ in two.
+    const name = "Ταΐς Δείγμα";
+    await t.run((ctx) => ctx.db.patch(id, { name }));
+    const capitals = name.toUpperCase();
+    for (const typed of [capitals, capitals.replace(" ", "")]) {
+      expect((await evidence(typed)).nameDiffers, typed).toBe(false);
+    }
+  });
+
+  test("a German name in capitals is the same, ß or ss, and is kept as it is", async () => {
+    const { t, id, rename, evidence } = await start();
+    const spellings = ["Weiß Groß", "WEISS GROSS", "WEIẞ GROẞ"];
+    for (const name of spellings) {
+      await t.run((ctx) => ctx.db.patch(id, { name }));
+      for (const typed of spellings) {
+        const { nameDiffers } = await evidence(typed);
+        expect(nameDiffers, `${typed} for ${name}`).toBe(false);
+      }
+      expect((await evidence("Weiß Gros")).nameDiffers, name).toBe(true);
+    }
+    await t.run((ctx) => ctx.db.patch(id, { name: "Weiß Groß" }));
+    await rename(NEW_NAME);
+    expect((await evidence()).earlierName).toBe("Weiß Groß");
+  });
+});
+
+describe("signerEvidence: the password and its link", () => {
+  test("a reset someone sent, and not a link from after it", async () => {
+    const { t, id, join, evidence } = await start();
+    const hr = await person(t, "hr");
+    const at = later();
+    const args = { token: hr.token, userId: id };
+    const { link } = await t.mutation(internal.people.prepareLink, args);
+    const { passwordSetAt } = await join(tokenIn(link));
+    await t.run(async (ctx) => {
+      const tooLate = { action: "user.reset.send", targetId: id, at: later() };
+      await ctx.db.insert("auditLog", tooLate);
+    });
+    expect(await evidence()).toMatchObject({
+      passwordSetAt,
+      passwordSetFrom: "reset",
+      linkSent: { by: hr.id, at },
+    });
+  });
+
+  test("a link from the very moment the password was set counts", async () => {
+    const { t, id, owner, invitedAt, evidence } = await start();
+    await t.run((ctx) => ctx.db.patch(id, { passwordSetAt: invitedAt }));
+    const linkSent = { by: owner.id, at: invitedAt };
+    expect(await evidence()).toMatchObject({ linkSent });
+  });
+
+  test("links from the command line, and an earlier password only if it left a row", async () => {
+    const { t, owner, id, join, forgetFirstPassword, evidence } = await start();
+    await forgetFirstPassword();
+    // Someone else's reset, which is not hers.
+    const { id: userId } = await person(t, "hr");
+    const theirs = { token: owner.token, userId };
+    await t.mutation(internal.people.prepareLink, theirs);
+    const by = "command line";
+    let at = later();
+    const reset = { userId: id };
+    await join(await t.mutation(internal.auth.issuePasswordReset, reset));
+    const fromReset = { passwordSetFrom: "reset", linkSent: { by, at } };
+    expect(await evidence()).toMatchObject({
+      ...fromReset,
+      earlierPasswordOnRecord: false,
+    });
+    // Back to an account that was never set up, for the other command.
+    await t.mutation(internal.auth.issuePasswordReset, reset);
+    at = later();
+    await join(await t.mutation(internal.auth.issueSetupToken, reset));
+    const fromInvite = { passwordSetFrom: "invite", linkSent: { by, at } };
+    expect(await evidence()).toMatchObject({
+      ...fromInvite,
+      earlierPasswordOnRecord: true,
+    });
+  });
+
+  test("an unused invite sent again is no earlier password", async () => {
+    const { evidence } = await start(true);
+    const first = { passwordSetFrom: "invite", earlierPasswordOnRecord: false };
+    expect(await evidence()).toMatchObject(first);
+  });
+
+  test.each([
+    { first: "left a row", forget: false },
+    { first: "left no row", forget: true },
+  ])(
+    "a reset, off and on, then an invite: the first password $first",
+    async ({ forget }) => {
+      const { t, id, join, forgetFirstPassword, evidence } = await start();
+      if (forget) await forgetFirstPassword();
+      const hr = await person(t, "hr");
+      const args = { token: hr.token, userId: id };
+      await t.mutation(internal.people.prepareLink, args);
+      await t.mutation(api.people.setActive, { ...args, active: false });
+      await t.mutation(api.people.setActive, { ...args, active: true });
+      const at = later();
+      const { link } = await t.mutation(internal.people.prepareLink, args);
+      await join(tokenIn(link));
+      expect(await evidence()).toMatchObject({
+        passwordSetFrom: "invite",
+        earlierPasswordOnRecord: true,
+        linkSent: { by: hr.id, at },
+      });
+    },
+  );
+
+  test("not known when only an older password left a row", async () => {
+    const { t, id, passwordSetAt, evidence } = await start();
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("auditLog").collect();
+      const hers = rows.filter((row) => row.targetId === id);
+      for (const row of hers) await ctx.db.delete(row._id);
+      await ctx.db.insert("auditLog", {
+        action: "user.password.set",
+        targetId: id,
+        after: { purpose: "reset" },
+        at: passwordSetAt - MINUTE,
+      });
+    });
+    const unknown = { passwordSetFrom: null, linkSent: null };
+    expect(await evidence()).toMatchObject({ passwordSetAt, ...unknown });
+  });
+});
+
+describe("signerEvidence: whose it is", () => {
+  test("someone else's session or task, or no password, is refused", async () => {
+    const { t, id, owner, evidence } = await start();
+    const refusal = "You can only sign for yourself.";
+    await expect(evidence(NAME, owner.id)).rejects.toThrow(refusal);
+    const theirs = { userId: owner.id, assignedAt: Date.now() };
+    await expect(evidence(NAME, id, theirs)).rejects.toThrow(refusal);
+    await t.run((ctx) => ctx.db.patch(id, { passwordSetAt: undefined }));
+    await expect(evidence()).rejects.toThrow("Not signed in.");
+  });
+
+  test("an invite someone sent: every field, and none is a secret", async () => {
+    const { owner, id, rows, evidence, ...known } = await start();
+    const { user, session } = await rows(id);
+    const found = await evidence();
+    expect(found).toEqual({
+      sessionId: session._id,
+      sessionStartedAt: known.sessionStartedAt,
+      passwordSetAt: known.passwordSetAt,
+      passwordSetFrom: "invite",
+      earlierPasswordOnRecord: false,
+      linkSent: { by: owner.id, at: known.invitedAt },
+      nameDiffers: false,
+      nameChanged: false,
+    });
+    const secrets = [known.token, user.passwordHash, user.passwordSalt];
+    for (const secret of secrets) {
+      expect(secret).toBeTruthy();
+      expect(JSON.stringify(found)).not.toContain(secret);
+    }
+  });
+});

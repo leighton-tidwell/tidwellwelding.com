@@ -44,7 +44,9 @@ export const PERMISSIONS = [
   "financials.read",
   "financials.write",
   "resources.manage",
+  "onboarding.manage",
   "settings.shop",
+  "taxforms.read",
   "system.developer",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -84,16 +86,22 @@ const HR: Permission[] = [
   "jobs.read.all",
   "businesses.read",
   "resources.manage",
+  "onboarding.manage",
 ];
 
 const OWNER: Permission[] = PERMISSIONS.filter((p) => p !== "system.developer");
+
+/** Tax forms are for the owner only. */
+const DEVELOPER: Permission[] = PERMISSIONS.filter(
+  (p) => p !== "taxforms.read",
+);
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   employee: EMPLOYEE,
   manager: MANAGER,
   hr: HR,
   owner: OWNER,
-  developer: PERMISSIONS,
+  developer: DEVELOPER,
 };
 
 /** Reading jobs, widest first: the same rule at three scopes. */
@@ -129,7 +137,7 @@ export type ArchiveKind = keyof typeof ARCHIVE_NEEDS;
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.read": "See everyone's accounts",
   "users.invite": "Invite people",
-  "users.manage": "Rename, reset and deactivate accounts",
+  "users.manage": "Rename, reset and deactivate accounts, and set work type",
   "roles.assign": "Change people's roles",
   "overrides.manage": "Give or remove single permissions",
   "supervision.manage": "Set who reports to whom",
@@ -152,7 +160,9 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "financials.write":
     "Create and edit quotes and invoices (editing also needs “See quotes and invoices”)",
   "resources.manage": "Add, edit and delete resources",
+  "onboarding.manage": "Set and assign onboarding tasks",
   "settings.shop": "Change shop settings",
+  "taxforms.read": "See tax forms",
   "system.developer": "Developer tools",
 };
 
@@ -185,7 +195,9 @@ export function neverGranted(
   role: Role | null,
   permission: Permission,
 ): boolean {
-  if (permission === "system.developer") return true;
+  if (permission === "system.developer" || permission === "taxforms.read") {
+    return true;
+  }
   return (
     permission === "time.edit.all" && (role === null || role === "employee")
   );

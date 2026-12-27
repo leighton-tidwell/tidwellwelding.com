@@ -9,7 +9,9 @@ import type { Reason } from "./reason";
  * a customer, changing a quote's or an invoice's status or what was paid on it,
  * making an invoice, changing the price, milestones or terms of a quote or
  * proposal that has been sent, adding, changing or deleting a resource,
- * and changing what new proposals start with (docs/admin-rbac-jobs.md).
+ * making, renaming, retiring, bringing back, replacing, finishing or closing an
+ * onboarding task, giving it a new version or giving it to a person, and
+ * changing what new proposals start with (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.
  */
@@ -23,7 +25,11 @@ export async function writeAudit(
     reason?: Reason;
   } & (
     | { targetId: Id<"adminUsers"> }
-    | { recordId: ArchivableId | Id<"customers" | "resources"> }
+    | {
+        recordId:
+          | ArchivableId
+          | Id<"customers" | "resources" | "onboardingTasks">;
+      }
     // The shop's settings are nobody's and no record's.
     | { action: `settings.${string}` }
   ),

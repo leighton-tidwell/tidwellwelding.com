@@ -1,6 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, type QueryCtx, query } from "./_generated/server";
 import { formatMoney } from "./invoiceMath";
 import { type Access, requireAccess } from "./lib/access";
 import {
@@ -20,7 +19,12 @@ import {
   validUntilMessage,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
+import {
+  advanceJob,
+  canEditMoney,
+  loadVisibleJob,
+  requireJobScope,
+} from "./lib/jobs";
 import { assertPricing, lineItemValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { assertPriceOpen, billingOf } from "./lib/milestones";
@@ -39,6 +43,7 @@ import {
   TAKES_NO_REASON,
 } from "./lib/reason";
 import { readEstimate } from "./lib/requestEstimate";
+import { mutation, type QueryCtx, query } from "./lib/server";
 import { auditSentChange, insertShopQuote } from "./lib/shopQuotes";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 import { readProposalDefaults } from "./settings";
@@ -110,7 +115,9 @@ export const update = mutation({
     /** What the terms boxes sent said before they were changed. A change
      * without it is refused. */
     termsWere: v.optional(v.object(termsBoxes)),
-    /** The status the page showed. Tabs from before this don't send it. */
+    /** The status the page showed, or for a price typed before the page turned
+     * to Accepted, the one it was typed under. Tabs from before this don't send
+     * it. */
     was: v.optional(quoteStatusValidator),
   },
   handler: async (ctx, { token, id, ...args }) => {
@@ -287,6 +294,7 @@ export const get = query({
     const invoice = quote.proposal ? undefined : invoices[0];
     return {
       ...quote,
+      canEdit: await canEditMoney(ctx, access, quote),
       /** For a milestone that is added. Here because whoever writes proposals
        * may not open the shop's settings. */
       defaultDaysToPay: quote.proposal

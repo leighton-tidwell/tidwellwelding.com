@@ -11,13 +11,19 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { acceptedMeanwhile } from "../../../convex/lib/documentStatus";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail } from "./jobs";
 import { configOf } from "./list-filters";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
-import { hasUnsaved, leaveSafely } from "./unsaved-changes";
+import {
+  hasUnsaved,
+  leaveSafely,
+  signOutSafely,
+  startSession,
+} from "./unsaved-changes";
 
 /** What each query answers, by function name; anything else stays loading. */
 const h = vi.hoisted(() => ({
@@ -44,6 +50,7 @@ vi.mock("convex/react", () => ({
 
 afterEach(() => {
   cleanup();
+  startSession();
   vi.useRealTimers();
   h.answer = async () => {};
   h.sent = [];
@@ -60,6 +67,7 @@ const DOC = {
   _id: "d1",
   _creationTime: DAY,
   number: "TSWS-010827",
+  canEdit: true,
   status: "draft",
   standing: "draft",
   customerId: "c1",
@@ -144,7 +152,6 @@ const quote = (over: object) => {
       kind="quote"
       token="t"
       id={"d1" as Id<"shopQuotes">}
-      canArchive
       onOpenRoot={nothing}
       back={() => BACK}
       onOpenInvoice={nothing}
@@ -172,6 +179,157 @@ test("a quote's last day can be cleared", async () => {
       },
     ],
   ]);
+});
+
+describe("a quote that somebody else accepts while it is open", () => {
+  const priced = (status: string) =>
+    quote({ status, lineItems: [{ ...LINE, id: "a" }] });
+  const save = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+  const known = () => h.sent.map(([, { was }]) => was);
+
+  test("a price typed before is refused once, and stays typed", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await save();
+    expect(
+      screen.getByText(/Someone else has just set this quote to Accepted/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Rate")).toHaveValue("2000");
+    expect(screen.getByLabelText("Status")).toHaveValue("accepted");
+    h.answer = async () => {};
+    await save();
+    expect(known()).toEqual(["sent", "accepted"]);
+  });
+
+  test("any other failure does not count as told", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    h.answer = async () => {
+      throw new Error("offline");
+    };
+    await save();
+    await save();
+    expect(known()).toEqual(["sent", "sent"]);
+  });
+
+  test("only a price typed before it shows Accepted counts", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByRole("textbox", { name: "Notes" }), "Call first");
+    rerender(priced("accepted"));
+    type(screen.getByLabelText("Rate"), "2000");
+    await save();
+    rerender(priced("sent"));
+    type(screen.getByLabelText("Rate"), "3000");
+    rerender(priced("accepted"));
+    await save();
+    rerender(priced("sent"));
+    type(screen.getByLabelText("Rate"), "4000");
+    rerender(priced("expired"));
+    await save();
+    expect(known()).toEqual(["accepted", "sent", "expired"]);
+  });
+
+  test("a price refused behind the question why is refused again on the page", async () => {
+    const { rerender } = render(priced("sent"));
+    render(<Questions />);
+    type(screen.getByLabelText("Rate"), "2000");
+    await pickStatus("draft");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await sendReason("Set to Draft", "Picked the wrong one");
+    rerender(priced("accepted"));
+    await save();
+    expect(known()).toEqual(["sent", "sent"]);
+  });
+
+  test("a price refused in a question why opened on Accepted goes through on the second press", async () => {
+    const { rerender } = render(priced("sent"));
+    render(<Questions />);
+    type(screen.getByLabelText("Rate"), "2000");
+    rerender(priced("accepted"));
+    await pickStatus("draft");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await sendReason("Set to Draft", "Picked the wrong one");
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        /^Not updated\. Someone else/,
+      ),
+    ).toBeInTheDocument();
+    h.answer = async () => {};
+    await sendReason("Set to Draft", "Picked the wrong one");
+    expect(known().slice(0, 2)).toEqual(["sent", "accepted"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test.each([
+    ["refused once", "sent"],
+    ["typed under Accepted", "accepted"],
+  ])(
+    "a price %s is refused again when it is accepted a second time",
+    async (_, first) => {
+      const { rerender } = render(priced(first));
+      type(screen.getByLabelText("Rate"), "2000");
+      rerender(priced("accepted"));
+      h.answer = async () => {
+        throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+      };
+      if (first === "sent") await save();
+      rerender(priced("sent"));
+      rerender(priced("accepted"));
+      await save();
+      expect(known().at(-1)).toBe("sent");
+    },
+  );
+
+  test("a price refused on the way to Accepted is still told once it shows Accepted", async () => {
+    const { rerender } = render(priced("sent"));
+    type(screen.getByLabelText("Rate"), "2000");
+    h.answer = async () => {
+      throw new ConvexError(`Not saved. ${acceptedMeanwhile("quote")}`);
+    };
+    await pickStatus("accepted");
+    rerender(priced("accepted"));
+    expect(
+      screen.getByText(/^Not updated\. Someone else has just set this quote/),
+    ).toBeInTheDocument();
+    expect(known()).toEqual(["sent"]);
+  });
+
+  test("this person's own Accepted is not somebody else's", async () => {
+    // With a new date on an expired one, the status goes first.
+    const typed = () => {
+      cleanup();
+      h.sent = [];
+      h.answer = async () => {};
+      const { rerender } = render(priced("expired"));
+      render(<Questions />);
+      type(screen.getByLabelText("Valid until"), "2027-02-08");
+      type(screen.getByLabelText("Rate"), "2000");
+      return () => rerender(priced("accepted"));
+    };
+    const acceptOwn = typed();
+    await pickStatus("accepted");
+    h.answer = async () => acceptOwn();
+    await sendReason("Set to Accepted", "They said yes after all");
+    await save();
+    expect(known()).toEqual(["expired", "accepted"]);
+
+    const acceptTheirs = typed();
+    acceptTheirs();
+    await save();
+    expect(known()).toEqual(["expired"]);
+  });
 });
 
 test("the Status box offers Expired only on a sent quote with no last day", () => {
@@ -297,7 +455,7 @@ test("an invoice's line in the list says which job it is for, or that it has non
   render(
     <InvoiceList
       token="t"
-      readsCustomers
+      canCreate
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -325,7 +483,7 @@ test("an invoice's line in the list says what it came to, also once it is paid",
   render(
     <InvoiceList
       token="t"
-      readsCustomers
+      canCreate
       filters={{}}
       onFilters={nothing}
       config={configOf("invoices")}
@@ -347,7 +505,6 @@ test("an invoice with a payment on it can't be archived, and says why", () => {
         onOpenProposal={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
-        canArchive
         canMakeSlip
         back={BACK}
         onOpenQuote={nothing}
@@ -377,7 +534,6 @@ test("an invoice mentions the job's point of contact only when it has a job", ()
         onOpenRoot={nothing}
         token="t"
         id={"d1" as Id<"invoices">}
-        canArchive
         canMakeSlip
         back={BACK}
         onOpenQuote={nothing}
@@ -403,7 +559,6 @@ test("a quote's notes are not called work performed, and its phone reads as prin
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"shopQuotes">}
-      canArchive
       back={() => BACK}
       onOpenInvoice={nothing}
       onOpenRequest={nothing}
@@ -773,7 +928,6 @@ test("going back to the old status while a save fails leaves nothing unsaved", a
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
-      canArchive
       canMakeSlip
       back={BACK}
       onOpenQuote={nothing}
@@ -798,7 +952,6 @@ const invoice = (over: object) => {
       onOpenRoot={nothing}
       token="t"
       id={"d1" as Id<"invoices">}
-      canArchive
       canMakeSlip
       back={BACK}
       onOpenQuote={nothing}
@@ -1352,7 +1505,7 @@ test("the invoices don't ask for a first customer while the customers are still 
     return (
       <InvoiceList
         token="t"
-        readsCustomers
+        canCreate
         filters={{}}
         onFilters={nothing}
         config={configOf("invoices")}
@@ -1742,6 +1895,31 @@ test("a contact somebody else deactivates loses the tick, and its form can close
   rerender(customerPage({}, { active: false }));
   expect(form.getByText(/^Someone else deactivated/)).toBeVisible();
   expect(hasUnsaved()).toBe(false);
+});
+
+test("Sign out does not finish over a tick that a deactivated contact lost", async () => {
+  const page = (contact?: object) => (
+    <>
+      {customerPage({}, contact)}
+      <Questions />
+    </>
+  );
+  const { rerender } = render(page());
+  fireEvent.click(screen.getByRole("button", { name: /^Edit.*Jo Reyes/ }));
+  const form = within(screen.getByRole("form", { name: "Edit Jo Reyes" }));
+  type(form.getByLabelText(/^(Contact|Full) name|^Name/), "Jo Lane");
+  const end = holdSaves();
+  fireEvent.click(form.getByRole("button", { name: "Save contact" }));
+  fireEvent.click(form.getByRole("checkbox"));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  rerender(page({ name: "Jo Lane", active: false }));
+  await end();
+  expect(hasUnsaved()).toBe(false);
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
 });
 
 test("a phone number stored by one's own refused save is not somebody else's", async () => {

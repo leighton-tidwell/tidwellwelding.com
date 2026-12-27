@@ -1298,3 +1298,51 @@ describe("job dates are held to the shared rules", () => {
     expect(row?.dueAt).toBeUndefined();
   });
 });
+
+test("a quote and an invoice say who may change them, as the server decides it", async () => {
+  const t = setup();
+  const s = await shop(t);
+  await override(t, s.manager.id, "financials.read", "grant", s.owner.id);
+  await override(t, s.manager.id, "financials.write", "grant", s.owner.id);
+  const reader = await person(t, "hr");
+  await override(t, reader.id, "financials.read", "grant", s.owner.id);
+
+  /** Who may, by who and whose job: what the page is told, and whether a save
+   * goes through. */
+  const may = async (jobId: Id<"jobs">) => {
+    const by = { token: s.owner.token };
+    const quoteId = await t.mutation(api.shopQuotes.create, { ...by, jobId });
+    const invoiceId = await t.mutation(api.invoices.create, {
+      ...by,
+      for: { customerId: s.biz.customerId },
+    });
+    await t.run(async (ctx) => ctx.db.patch(invoiceId, { jobId }));
+    const answers = [];
+    for (const { token } of [s.owner, s.manager, reader]) {
+      for (const [api_, id] of [
+        [api.shopQuotes, quoteId],
+        [api.invoices, invoiceId],
+      ] as const) {
+        const args = { token, id } as never;
+        const page = await t.query(api_.get, args);
+        const saved = await t.mutation(api_.update, args).then(
+          () => true,
+          () => false,
+        );
+        expect(page?.canEdit).toBe(saved);
+        answers.push(saved);
+      }
+    }
+    return answers;
+  };
+  expect(await may(s.managed)).toEqual([true, true, true, true, false, false]);
+  // The manager can open these, and used to be refused only at Save.
+  expect(await may(s.elsewhere)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+  ]);
+});

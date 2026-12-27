@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { formatMoney } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
 import {
@@ -41,7 +35,12 @@ import {
   statusNeedsReason,
 } from "./lib/documentStatus";
 import { totalsFor } from "./lib/financials";
-import { advanceJob, loadVisibleJob, requireJobScope } from "./lib/jobs";
+import {
+  advanceJob,
+  canEditMoney,
+  loadVisibleJob,
+  requireJobScope,
+} from "./lib/jobs";
 import {
   assertPricing,
   DEFAULT_TAX_BASIS_POINTS,
@@ -53,11 +52,13 @@ import { linesToStore } from "./lib/mergeLines";
 import { assertMilestoneStillFits, milestoneBill } from "./lib/milestones";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
+import { assertCanCopy } from "./lib/quantity";
 import {
   refuseUnusedReason,
   requireReason,
   TAKES_NO_REASON,
 } from "./lib/reason";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -201,6 +202,7 @@ export const createFromQuote = mutation({
       }
     }
     await loadCustomer(ctx, quote.customerId);
+    assertCanCopy(quote.lineItems, { making: "Invoice", from: "quote" });
 
     const id = await insertInvoice(ctx, user._id, {
       customerId: quote.customerId,
@@ -341,6 +343,7 @@ export const createFromPackingSlip = mutation({
       ],
     };
     await assertNotBilledTwice(ctx, bill);
+    assertCanCopy(slip.lineItems, { making: "Invoice", from: "packing slip" });
     if (billed) {
       await ctx.db.patch(billed._id, {
         fromPackingSlipId: source ?? undefined,
@@ -553,7 +556,7 @@ export const setStatus = mutation({
 export const get = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, args) => {
-    await requireAccess(ctx, args.token, "financials.read");
+    const access = await requireAccess(ctx, args.token, "financials.read");
     const id = ctx.db.normalizeId("invoices", args.id);
     const invoice = id && (await ctx.db.get(id));
     if (!invoice) return null;
@@ -565,6 +568,7 @@ export const get = query({
       : null;
     return {
       ...invoice,
+      canEdit: await canEditMoney(ctx, access, invoice),
       job: job ? { _id: job._id, number: job.number, title: job.title } : null,
       sendTo: await addressee(ctx, customer, job, "invoice"),
       quote: quote ? { _id: quote._id, number: quote.number } : null,

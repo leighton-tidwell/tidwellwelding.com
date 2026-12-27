@@ -118,11 +118,12 @@ export function lineProblem(
   return null;
 }
 
-/** The amount for a line, or null when the numbers are not yet usable. */
-function lineAmountCentsOrNull(line: EditorLine): number | null {
-  if (line.rate.trim() === "" || isUncounted(line)) return null;
-  const [saved] = toSavedLines([line]);
-  return saved ? lineAmountCents(saved) : null;
+/** The amount for a line, or null when the numbers are not yet usable. A saved
+ * one counts as it is, also when it breaks a later rule. */
+function lineAmountCentsOrNull(line: EditorLine, asSaved: boolean) {
+  const rateCents = parseMoneyToCents(line.rate);
+  if (rateCents === null || (!asSaved && isUncounted(line))) return null;
+  return lineAmountCents({ ...line, qty: Number(line.qty), rateCents });
 }
 
 export type LineItemEditorProps = {
@@ -130,6 +131,9 @@ export type LineItemEditorProps = {
   /** The lines as they are saved, and what was changed in them. */
   stored: EditorLine[];
   edited: EditedLines<EditorLine> | undefined;
+  /** The total is from the saved lines, and `lines` are those. Not the same as
+   * read-only: when a price locks, what was typed is here for one more draw. */
+  asSaved?: boolean;
   /** Gets how to change the lines, not the new lines: two quick presses must
    * each work on what the one before left, not on what was last drawn. */
   onChange: (change: (lines: EditorLine[]) => EditorLine[]) => void;
@@ -150,6 +154,7 @@ export default function LineItemEditor({
   lines,
   stored,
   edited,
+  asSaved = false,
   onChange,
   laborRate,
   reveal = 0,
@@ -203,7 +208,7 @@ export default function LineItemEditor({
   return (
     <div className="admin-lines" ref={list} {...news.holder}>
       {lines.map((line, index) => {
-        const amount = lineAmountCentsOrNull(line);
+        const amount = lineAmountCentsOrNull(line, asSaved);
         // One saved before the limits existed says so at once: nobody has typed
         // it, and it is missing from the total.
         const old = stored.find(({ id }) => id === line.id);
@@ -288,7 +293,7 @@ export default function LineItemEditor({
         );
       })}
 
-      {note}
+      {closed ? null : note}
       {news.status}
       {closed ? null : (
         <span>

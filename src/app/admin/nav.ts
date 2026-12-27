@@ -38,6 +38,8 @@ export const GROUPS = [
   { id: "billing", label: "Billing" },
   { id: "contacts", label: "Contacts" },
   { id: "team", label: "Team" },
+  // Never seen as a group: Settings, all there is in it, is in the account menu
+  // (shell.tsx).
   { id: "admin", label: "Admin" },
   { id: "help", label: "Help" },
 ] as const;
@@ -104,14 +106,6 @@ export const SECTIONS: readonly Section[] = [
     needs: ["financials.read"],
   },
   {
-    id: "proposals",
-    label: "Proposals",
-    icon: "list-checks",
-    group: "billing",
-    ready: true,
-    needs: ["financials.read"],
-  },
-  {
     id: "invoices",
     label: "Invoices",
     icon: "receipt",
@@ -127,6 +121,14 @@ export const SECTIONS: readonly Section[] = [
     ready: true,
     // The screen is mostly a creation form, so reading alone isn't enough.
     needs: ["jobs.read.all", "jobs.write"],
+  },
+  {
+    id: "proposals",
+    label: "Proposals",
+    icon: "list-checks",
+    group: "billing",
+    ready: true,
+    needs: ["financials.read"],
   },
   {
     id: "customers",
