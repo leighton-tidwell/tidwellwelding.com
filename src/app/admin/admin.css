@@ -4934,3 +4934,60 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 .adm-missing {
   color: var(--adm-ink-2);
 }
+
+/* The page that lists every task: one column, as wide as a line reads well. */
+.ob-task-groups {
+  max-width: 920px;
+}
+
+.ob-task-groups summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Safari draws its own arrow. */
+.ob-task-groups summary::-webkit-details-marker {
+  display: none;
+}
+
+.ob-tasks > li + li {
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.ob-tasks summary.admin-row {
+  border-bottom: 0;
+}
+
+.ob-task-groups details[open] > summary .ob-chev {
+  transform: rotate(90deg);
+}
+
+.ob-task-open {
+  display: grid;
+  gap: var(--adm-space-3);
+  padding: var(--adm-space-3) var(--adm-space-4) var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .ob-task-open {
+    padding-inline: var(--adm-space-5);
+  }
+}
+
+.ob-unused > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+  min-height: 44px;
+}
+
+/* A thumb's height, one under the other. */
+@media (max-width: 639.98px) {
+  .ob-task-open .admin-actions {
+    display: grid;
+  }
+
+  .ob-task-open .tsws-btn {
+    min-height: 44px;
+  }
+}
