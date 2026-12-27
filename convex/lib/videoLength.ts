@@ -58,7 +58,9 @@ const INSIDE = {
 const code = (type: string) =>
   [...type].reduce((all, char) => all * 256 + char.charCodeAt(0), 0);
 const PLACED = new Set(Object.values(INSIDE).flat().map(code));
-const UNSUPPORTED = new Set(["mvex", "trex", "stz2", "cmov"].map(code));
+const UNSUPPORTED = new Set(
+  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat"].map(code),
+);
 /** Names of the first part that players take for a picture, not a video. */
 const PICTURES = ["jp2 ", "jpx ", "jxl "];
 
@@ -129,6 +131,7 @@ async function measure(read: ReadBytes, size: number): Promise<number> {
     else if (box.type === "moov") {
       if (index) refuse("notMp4");
       if (box.size > MAX_INDEX) refuse("tooLarge");
+      if (box.size === box.head) refuse("damaged");
       index = span;
     } else if (!PLAIN_PARTS.includes(box.type)) refuse("unsupported");
     at = span.end;
@@ -158,6 +161,7 @@ function movieMs(moov: Box, media: Span[]): number {
   let pictures = 0;
   let sounds = 0;
   let tableMs = 0;
+  let playedMs = 0;
   let longestMs = movie.ms;
   for (const trak of tracks) {
     const track = open(trak, "trak").found;
@@ -171,34 +175,43 @@ function movieMs(moov: Box, media: Span[]): number {
     const kind = u32(need(children(mdia, ["hdlr"]).found.hdlr), 8);
     if (kind === code("vide")) pictures += 1;
     if (kind === code("soun")) sounds += 1;
+    // Only pictures are stored in another order than shown.
+    if (tables.ctts && kind !== code("vide")) refuse("unsupported");
 
     const { scale, ms: headerMs } = clock(need(inMedia.mdhd));
     const samples = sampleCount(tables, media);
     const table = timeTable(need(tables.stts), tables.ctts, samples);
-    const trackMs = (table.units * 1000) / scale;
     const edit = edits && editList(edits);
+    // The last picture can stay longer than the table's sum. Some players stop
+    // where it starts.
+    const skipped = edit?.skipped ?? 0;
+    const trackMs = (Math.max(table.units, table.end - skipped) * 1000) / scale;
+    const stopMs = (Math.max(table.units, table.last - skipped) * 1000) / scale;
     const shownMs = [either(need(track.tkhd), 20, 28)]
       .concat(edit ? [edit.play, edit.wait + edit.play] : [])
       .map((units) => (units * 1000) / movie.scale);
-    const lengths = [trackMs, headerMs, ...shownMs];
-    // The first one shown has to be where the track starts, and the last one
-    // can't end after it. Those in between can move far from their place.
-    const skipped = edit?.skipped ?? 0;
+    const lengths = [trackMs, stopMs, headerMs, ...shownMs];
+    // The first one shown has to be where the track starts.
     const startMs = ((table.first - skipped) * 1000) / scale;
-    const lateMs = ((table.end - skipped - table.units) * 1000) / scale;
     const waitMs = ((edit?.wait ?? 0) * 1000) / movie.scale;
     if (
       lengths.some((ms) => Math.abs(ms - trackMs) > SLACK_MS) ||
-      Math.max(Math.abs(startMs), lateMs, waitMs) > SLACK_MS
+      Math.max(Math.abs(startMs), waitMs) > SLACK_MS
     ) {
       refuse("unclear");
     }
     tableMs = Math.max(tableMs, trackMs);
+    if (kind === code("vide") || kind === code("soun")) {
+      playedMs = Math.max(playedMs, trackMs);
+    }
     longestMs = Math.max(longestMs, ...lengths);
   }
   if (placedBoxes(moov, rows) !== opened) refuse("damaged");
   if (pictures !== 1 || sounds > 1) refuse("unsupported");
-  if (Math.abs(movie.ms - tableMs) > SLACK_MS) refuse("unclear");
+  // A track of text, say, can't make it longer than what plays.
+  if ([tableMs, playedMs].some((ms) => Math.abs(movie.ms - ms) > SLACK_MS)) {
+    refuse("unclear");
+  }
   return longestMs;
 }
 
@@ -258,6 +271,8 @@ function sampleCount(
     const row = 8 + run * 12;
     const next = run + 1 < runCount ? u32(runs, row + 12) : chunks + 1;
     const each = u32(runs, row + 4);
+    // More than one description of the samples is one this can't judge.
+    if (u32(runs, row + 8) !== 1) refuse("unsupported");
     if (u32(runs, row) !== chunk || next <= chunk || next > chunks + 1) {
       refuse("damaged");
     }
@@ -325,7 +340,7 @@ function timeTable(stts: Box, ctts: Box | undefined, samples: number) {
       shifted -= count;
     }
   }
-  return seen === samples ? { units, first, end } : refuse("damaged");
+  return seen === samples ? { units, first, last, end } : refuse("damaged");
 }
 
 /** An edit list may hold an empty start, and has one part at normal speed. */

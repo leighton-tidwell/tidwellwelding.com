@@ -313,6 +313,33 @@ describe("the length of an ordinary file", () => {
     },
   );
 
+  test.each<[string, number[][], number]>([
+    [
+      "in a row that spans two rows of the time table",
+      [
+        [700, 0],
+        [500, 500],
+      ],
+      120_500,
+    ],
+    [
+      "in fewer rows than there are pictures",
+      [
+        [2, 0],
+        [1100, 1000],
+      ],
+      120_000,
+    ],
+  ])("moved pictures %s", async (_, ctts, lengthMs) => {
+    const stts = [
+      [600, 100],
+      [600, 100],
+    ];
+    expect(await measure(mp4({ tracks: [{ stts, ctts }] }))).toEqual({
+      lengthMs,
+    });
+  });
+
   test("adds up a table with more than one speed, and rounds up", async () => {
     const stts = [
       [1000, 3003],
@@ -343,6 +370,68 @@ describe("the length of an ordinary file", () => {
     const file = mp4({ tracks: [picture(120_000, { ctts, edits })] });
     expect(await measure(file)).toEqual(TWO_MINUTES);
   });
+
+  test("allows a last picture that is stored before an earlier one", async () => {
+    const ctts = [
+      [118, 0],
+      [1, 1000],
+      [1, -1000],
+    ];
+    const track = { stts: [[120, 1000]], ctts, cttsVersion: V1 };
+    expect(await measure(mp4({ tracks: [track] }))).toEqual(TWO_MINUTES);
+  });
+
+  test("allows a last picture that ends long before the table does", async () => {
+    const ctts = [
+      [600, 0],
+      [600, -60_000],
+    ];
+    const file = mp4({
+      tracks: [picture(120_000, { ctts, cttsVersion: V1 })],
+    });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+});
+
+describe("a still picture until the end", () => {
+  // The table adds up to 102 seconds. The last picture ends at 120 seconds.
+  const stts = [[1020, 100]];
+  const ctts = [
+    [1019, 200],
+    [1, 18_200],
+  ];
+  const all = { headerMs: 120_000, trackMs: 120_000 };
+
+  test.each<[string, Track[]]>([
+    ["alone", []],
+    ["next to sound of the same length", [sound(120_000)]],
+    ["next to shorter sound", [sound(100_000)]],
+  ])("%s", async (_, more) => {
+    const edits = [[120_000, 200, NORMAL_SPEED]];
+    const file = mp4({
+      movieMs: 120_000,
+      tracks: [{ stts, ctts, edits, ...all }, ...more],
+    });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+
+  test.each([
+    [500, { lengthMs: 120_500 }],
+    [501, { reason: "unclear" }],
+  ])("with a time of its own of %i ms", async (own, expected) => {
+    const table = [
+      [1000, 100],
+      [1, own],
+    ];
+    const shifts = [
+      [1000, 0],
+      [1, 20_000],
+    ];
+    const ms = 120_000 + own;
+    const track = { stts: table, ctts: shifts, headerMs: ms, trackMs: ms };
+    const file = mp4({ movieMs: ms, tracks: [track] });
+    expect(await measure(file)).toEqual(expected);
+  });
 });
 
 describe("headers that don't agree with the table", () => {
@@ -358,6 +447,12 @@ describe("headers that don't agree with the table", () => {
       { tracks: [picture(120_000), sound(120_000, { headerMs: 1000 })] },
     ],
     ["mvhd, longer", { movieMs: 121_000 }],
+    ["tkhd, longer", { tracks: [picture(120_000, { trackMs: 120_501 })] }],
+    ["mdhd, longer", { tracks: [picture(120_000, { headerMs: 120_501 })] }],
+    [
+      "elst, longer",
+      { tracks: [picture(120_000, { edits: [[120_501, 0, NORMAL_SPEED]] })] },
+    ],
   ])("%s", async (_, movie) => {
     expect(await measure(mp4(movie))).toEqual({ reason: "unclear" });
   });
@@ -431,7 +526,7 @@ describe("headers that don't agree with the table", () => {
   });
 
   test.each([
-    [500, TWO_MINUTES],
+    [500, { lengthMs: 120_500 }],
     [501, { reason: "unclear" }],
   ])("a last picture that ends %i ms late", async (late, expected) => {
     const ctts = [
@@ -440,6 +535,15 @@ describe("headers that don't agree with the table", () => {
     ];
     const file = mp4({ tracks: [{ stts: [[4, 30_000]], ctts }] });
     expect(await measure(file)).toEqual(expected);
+  });
+
+  test("a header longer than the table and the last picture", async () => {
+    const held = { headerMs: 120_000, trackMs: 120_000 };
+    const file = mp4({
+      movieMs: 120_000,
+      tracks: [{ stts: [[1020, 100]], ...held }, sound(120_000)],
+    });
+    expect(await measure(file)).toEqual({ reason: "unclear" });
   });
 
   // Each lasts a minute, and starts where the track ends.
@@ -488,6 +592,20 @@ describe("headers that don't agree with the table", () => {
     ];
     const file = mp4({ tracks: [{ stts, ctts }] });
     expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+
+  test("headers that end where the last picture does, before the table", async () => {
+    // The table adds up to 120 seconds. The last picture ends at 110 seconds.
+    const ctts = [
+      [1100, 0],
+      [100, -10_000],
+    ];
+    const track = { stts: [[1200, 100]], ctts, cttsVersion: V1 };
+    const file = mp4({
+      movieMs: 110_000,
+      tracks: [{ ...track, headerMs: 110_000, trackMs: 110_000 }],
+    });
+    expect(await measure(file)).toEqual({ reason: "unclear" });
   });
 
   test.each([-500, -501])(
@@ -561,6 +679,11 @@ describe("files it refuses", () => {
     ["bytes at the end", "damaged", join(good, new Uint8Array(5))],
     ["a part of size 0", "damaged", join(good, u32(0), name("free"))],
     ["a part of size 7", "damaged", join(good, u32(7), name("free"))],
+    [
+      "cut off in the header of a part with a 64-bit size",
+      "damaged",
+      join(good, u32(1), name("free"), u32(0)),
+    ],
     ["a part past the end", "damaged", join(good, u32(9), name("free"))],
     [
       "a 64-bit size above what a number holds",
@@ -697,6 +820,83 @@ describe("files it refuses", () => {
       "sample sizes in a small table",
       "unsupported",
       mp4(inTable(box("stz2", u32(0, 8, 0)))),
+    ],
+    [
+      "media named in the index",
+      "unsupported",
+      mp4({ inIndex: box("udta", box("mdat")) }),
+    ],
+    [
+      "parts of a stream named in the index",
+      "unsupported",
+      mp4({ inIndex: box("sidx", new Uint8Array(32)) }),
+    ],
+    [
+      "text that goes on after the pictures and sound",
+      "unclear",
+      mp4({
+        tracks: [
+          picture(30_000),
+          sound(30_000),
+          picture(120_000, { kind: "text" }),
+        ],
+      }),
+    ],
+    [
+      "text that goes on after the movie's own length",
+      "unclear",
+      mp4({
+        movieMs: 30_000,
+        tracks: [picture(30_000), picture(120_000, { kind: "text" })],
+      }),
+    ],
+    [
+      "an empty index after the first read",
+      "damaged",
+      join(FTYP, box("mdat", new Uint8Array(300 * 1024)), box("moov")),
+    ],
+    [
+      "a fragment named in the index",
+      "unsupported",
+      mp4({ inIndex: box("moof") }),
+    ],
+    [
+      "samples with description 0",
+      "unsupported",
+      mp4({ tracks: [first, sound(120_000, { stsc: [[1, 1200, 0]] })] }),
+    ],
+    [
+      "samples with a second description",
+      "unsupported",
+      mp4({
+        tracks: [
+          picture(120_000, {
+            chunks: 2,
+            stsc: [
+              [1, 600, 1],
+              [2, 600, 2],
+            ],
+          }),
+        ],
+      }),
+    ],
+    [
+      "sound stored in another order than played",
+      "unsupported",
+      mp4({ tracks: [first, sound(120_000, { ctts: [[1200, 0]] })] }),
+    ],
+    [
+      "sound moved later, with a skip as long",
+      "unsupported",
+      mp4({
+        tracks: [
+          first,
+          sound(120_000, {
+            ctts: [[1200, 28_000]],
+            edits: [[120_000, 28_000, NORMAL_SPEED]],
+          }),
+        ],
+      }),
     ],
     ["a packed index", "unsupported", mp4({ inIndex: box("cmov", u32(0)) })],
     ["an unknown part at the top", "unsupported", join(good, box("abcd"))],
