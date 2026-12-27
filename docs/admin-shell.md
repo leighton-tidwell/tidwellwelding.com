@@ -27,7 +27,9 @@ The structure:
 - **Sidebar.** A workspace badge, Overview, then sections under mono headings
   (Work, Billing, Contacts, Team, Help). The current section has a short accent bar
   at the rail's edge. At the foot, one button with the person's name, role and a
-  gear opens the account menu.
+  gear opens the account menu. While somebody is
+  [held at their required tasks](onboarding-locked-frame.md), it holds only those
+  and Sign out.
 - **List screens.** A ledger whose columns line up under a header. Resources is
   a plain list under topic headings instead. All but Customers, Packing slips
   and Resources open with a band of figures above it (on
@@ -177,7 +179,9 @@ The structure:
   account can't open shows its opening screen instead, and says so. The profile
   is in no section (`SECTION_OF` has it as "profile", which is not a section):
   `mayOpen` lets everyone signed in open it, and it lights nothing in the nav.
-  Your required tasks (`screen=tasks`) opens for everybody and is in no section. Parts of a
+  Your required tasks (`screen=tasks`) opens for everybody and is in no section.
+  Somebody [held at them](onboarding-locked-frame.md) gets that list at every
+  other address, the profile too, without those words. Parts of a
   link that its screen does not use, such as a filter it does not have, go from
   the address.
   A quote request's status is free text, so that list waits for its requests and
@@ -245,7 +249,7 @@ The structure:
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
   it. Sending an invite or a sign-in link is not counted. The Time screen
-  has its own words for a punch, and says only "Adding your location." while a
+  and the clock over the required tasks have their own words for a punch, and say only "Adding your location." while a
   location is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again for
@@ -261,7 +265,7 @@ The structure:
   it. The notice also says when the record can be changed
   again. An archived customer has the same notice, but stays editable, with the
   typing in its boxes.
-- **A punch still being saved** (clock in or out, a break, a job switch) makes
+- **A punch still being saved** (`use-punch.ts`: clock in or out, a break, a job switch) makes
   Sign out and closing the tab ask first, from any screen, because either could
   lose it. Until it is saved the punch card's buttons do nothing but keep the
   focus, and after two seconds the card says it is not saved yet and to keep
@@ -511,7 +515,9 @@ onto the marketing pages.
   a desktop, are one button (`account-menu.tsx`). It opens a card with the
   person's name and role, Profile, Settings for those who hold `settings.shop`,
   and Sign out. This is the only way to all three, so the button is there
-  for everyone signed in. The focus starts on the page they are on, or else on
+  for everyone signed in, except while they are
+  [held at their required tasks](onboarding-locked-frame.md): then Sign out is a
+  button of its own. The focus starts on the page they are on, or else on
   Profile. Someone with no name on file is "No name yet", with a figure in place
   of the initials. On Profile and Settings the button has the accent bar.
 - **One at a time:** on a phone, opening the drawer closes the account menu and the

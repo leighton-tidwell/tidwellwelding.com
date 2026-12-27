@@ -7,6 +7,7 @@ import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { formatDay } from "./figures";
 import { ScreenLink } from "./links";
+import { LockedClock } from "./locked-clock";
 import { OnboardingState, type PersonState } from "./onboarding-state";
 import {
   countOf,
@@ -186,16 +187,33 @@ function Row({
   );
 }
 
-/** "Your required tasks": the caller's own, for everybody signed in. */
-export function RequiredTasks({
-  token,
-  closesTasks,
-  onOpen,
-}: {
+function watchWidth(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+
+type ListProps = {
   token: string;
   closesTasks: boolean;
+  /** The rest of the console waits for these tasks. */
+  locked: boolean;
+  /** They have hours of their own, so a running shift can be ended here. */
+  hasClock: boolean;
   onOpen: (id: Task["assignmentId"]) => void;
-}) {
+};
+
+/** "Your required tasks": the caller's own, for everybody signed in. */
+export const RequiredTasks = (props: ListProps) => (
+  <ScreenBoundary
+    below={
+      props.locked && props.hasClock && <LockedClock token={props.token} />
+    }
+  >
+    <List {...props} />
+  </ScreenBoundary>
+);
+
+function List({ token, closesTasks, locked, hasClock, onOpen }: ListProps) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
   const justClosed = useJustClosed(tasks);
   const online = useSyncExternalStore(
@@ -207,6 +225,29 @@ export function RequiredTasks({
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
   const next = round.find((task) => isOpen(task) && !task.misfit);
+  // Beside the list there is room for the clock (.adm-split in admin.css), and
+  // Tab gets to it after the list.
+  const beside = useSyncExternalStore(
+    watchWidth,
+    () => locked && window.matchMedia("(min-width: 1100px)").matches,
+    () => false,
+  );
+  // The key keeps it as it is when the window gets wider or narrower.
+  const clock = locked && hasClock && (
+    <div className="adm-split__side" key="clock">
+      <LockedClock token={token} />
+    </div>
+  );
+  const lockedTitle =
+    round.length === 1
+      ? "One task before the admin opens"
+      : "Finish these to start";
+  const instead =
+    tasks === undefined ? (
+      <LoadingState rows={5} />
+    ) : left === 0 ? (
+      <EmptyState title="You have no required tasks right now." />
+    ) : null;
 
   return (
     <>
@@ -214,8 +255,13 @@ export function RequiredTasks({
         {online ? null : "You're offline."}
       </p>
       <PageHeader
-        title="Your required tasks"
-        meta={left > 0 && "The admin is open. Please finish these soon."}
+        title={locked && left > 0 ? lockedTitle : "Your required tasks"}
+        meta={
+          left > 0 &&
+          (locked
+            ? "Finish your required tasks to open the rest of the admin."
+            : "The admin is open. Please finish these soon.")
+        }
       />
       <div className="admin-sr-only" role="status">
         {justClosed.map((task) => (
@@ -224,43 +270,51 @@ export function RequiredTasks({
           </p>
         ))}
       </div>
-      {tasks === undefined ? (
-        <LoadingState rows={5} />
-      ) : left === 0 ? (
-        <EmptyState title="You have no required tasks right now." />
+      {instead && !locked ? (
+        instead
       ) : (
         <div className="adm-split">
-          <div className="adm-split__main">
-            <p>Do them in any order.</p>
-            <div className="ob-progress">
-              <p>
-                {round.some(isClosed)
-                  ? `${left} left of ${round.length}`
-                  : `${ended} of ${round.length} done`}
-              </p>
-              <div className="ob-steps" aria-hidden="true">
-                {round.map(({ assignmentId }, i) => (
-                  <span
-                    key={assignmentId}
-                    className={i < ended ? "ob-steps__done" : undefined}
-                  />
-                ))}
-              </div>
-            </div>
-            <ol role="list" className="admin-list" aria-label="Required tasks">
-              {round.map((task) => (
-                <li key={task.assignmentId}>
-                  <Row
-                    task={task}
-                    next={task === next}
-                    closesTasks={closesTasks}
-                    onOpen={() => onOpen(task.assignmentId)}
-                  />
-                </li>
-              ))}
-            </ol>
-            <p>Need help? Ask the office.</p>
+          {!beside && clock}
+          <div className="adm-split__main" key="list">
+            {instead ?? (
+              <>
+                <p>Do them in any order.</p>
+                <div className="ob-progress">
+                  <p>
+                    {round.some(isClosed)
+                      ? `${left} left of ${round.length}`
+                      : `${ended} of ${round.length} done`}
+                  </p>
+                  <div className="ob-steps" aria-hidden="true">
+                    {round.map(({ assignmentId }, i) => (
+                      <span
+                        key={assignmentId}
+                        className={i < ended ? "ob-steps__done" : undefined}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <ol
+                  role="list"
+                  className="admin-list"
+                  aria-label="Required tasks"
+                >
+                  {round.map((task) => (
+                    <li key={task.assignmentId}>
+                      <Row
+                        task={task}
+                        next={task === next}
+                        closesTasks={closesTasks}
+                        onOpen={() => onOpen(task.assignmentId)}
+                      />
+                    </li>
+                  ))}
+                </ol>
+                <p>Need help? Ask the office.</p>
+              </>
+            )}
           </div>
+          {beside && clock}
         </div>
       )}
     </>

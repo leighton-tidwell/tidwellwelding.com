@@ -83,7 +83,7 @@ async function signIn(page: Page) {
 /** A second person with their own password, set in a tab that then closes. */
 async function addStaff(
   context: BrowserContext,
-  role: "manager" | "hr",
+  role: "manager" | "hr" | "employee",
   name?: string,
 ) {
   const email = `e2e-${role}-${Date.now()}@tidwellwelding.test`;
@@ -1594,6 +1594,56 @@ test.describe("jobs", () => {
     await page.getByRole("link", { name: "Your required tasks" }).click();
     await expect(heading).toHaveText("Your required tasks");
     await expect(start).toBeVisible();
+  });
+
+  test("open tasks hold back no part of the console", async ({
+    page,
+    context,
+  }) => {
+    const worker = uniqueName("Tasked");
+    const { email, password } = await addStaff(context, "employee", worker);
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
+        const task = {
+          assignmentId: "made-up",
+          kind: "sign",
+          title: "Shop rules",
+          state: "open",
+          givenAt: Date.UTC(2026, 11, 1),
+          closedAt: null,
+          closedBy: null,
+          misfit: null,
+          askedAgain: null,
+        };
+        const tasks = `$1[${JSON.stringify(task)}]`;
+        socket.send(String(message).replace(mine, tasks));
+      });
+    });
+    await page.goto(ADMIN_URL);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("You have 1 required task")).toBeVisible();
+    const heading = page.locator("h1.admin-title");
+    const sections = page.getByRole("navigation", { name: "Sections" });
+
+    await page.goto(`${ADMIN_URL}?screen=tasks`);
+    await expect(heading).toHaveText("Your required tasks");
+    await expect(
+      page.getByText("The admin is open. Please finish these soon."),
+    ).toBeVisible();
+    await expect(sections).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your clock" })).toHaveCount(
+      0,
+    );
+    await sections.getByRole("link", { name: "Time", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Clock in", exact: true }),
+    ).toBeVisible();
+    await accountButton(page).click();
+    await page.getByRole("link", { name: "Profile", exact: true }).click();
+    await expect(page).toHaveURL(/\?screen=profile$/);
   });
 
   test("a new proposal starts with the shop's terms, and prints its own copy", async ({
