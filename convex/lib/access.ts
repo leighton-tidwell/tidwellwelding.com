@@ -12,9 +12,10 @@ import {
 
 /**
  * The one gate for admin data. Every admin query and mutation calls
- * requireAccess, or requireSession where no one permission fits, before it reads
- * ctx.db. `takeReadTicket` (../fileReads.ts) has no session: it takes a ticket
- * that works once.
+ * requireAccess, or another of the checks below where no one permission fits,
+ * before it reads ctx.db. docs/onboarding-lock.md lists the few that call an
+ * "even locked" one instead. `takeReadTicket` (../fileReads.ts) has no session:
+ * it takes a ticket that works once.
  */
 
 export type Scope = "own" | "team" | "all";
@@ -175,6 +176,19 @@ export async function requireAccess(
 }
 
 /**
+ * requireAccess for what a locked person may still do, on their own rows only.
+ * See requireSessionEvenLocked.
+ */
+export async function requireAccessEvenLocked(
+  ctx: Ctx,
+  token: string,
+  permission: Permission,
+): Promise<Access> {
+  const session = await requireSessionEvenLocked(ctx, token);
+  return await requireOneOf(ctx, session, [permission]);
+}
+
+/**
  * Like requireAccess, for a family of permissions that differ only in scope,
  * such as jobs.read.all / .team / .assigned. Uses the widest one the caller
  * holds, so a deny on the wide one narrows them rather than locking them out.
@@ -186,6 +200,16 @@ export async function requireWidest(
   resource?: Resource,
 ): Promise<Access> {
   const session = await requireSession(ctx, token);
+  return await requireOneOf(ctx, session, widestFirst, resource);
+}
+
+/** The permission and scope check that these gates share. */
+async function requireOneOf(
+  ctx: Ctx,
+  session: Access,
+  widestFirst: readonly Permission[],
+  resource?: Resource,
+): Promise<Access> {
   const permission = widestFirst.find((p) => session.permissions.has(p));
   if (!permission) throw new ConvexError("You do not have access to that.");
   const access = { ...session, scope: scopeOf(permission) };
