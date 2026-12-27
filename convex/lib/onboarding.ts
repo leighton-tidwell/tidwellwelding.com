@@ -52,7 +52,7 @@ const MAX_WITNESS_NAME = 200;
 
 /** One answer for a task that is someone else's, ended, of another kind or not
  * there, so that nobody can find out which tasks exist. */
-const NOT_OPEN = "That task is not open for you.";
+export const NOT_OPEN = "That task is not open for you.";
 
 /** A real day on the shop's calendar, from the one the assigned version was
  * made on up to today. */

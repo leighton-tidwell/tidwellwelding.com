@@ -12,6 +12,7 @@ import {
   assignTasks,
   ownTasks,
   ownTaskValidator,
+  startVideo,
 } from "./lib/onboardingAssign";
 import {
   requireNotFromResource,
@@ -22,10 +23,11 @@ import { openShiftOf } from "./timeClock";
 
 /**
  * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, and the caller's own tasks. Nothing here takes or returns
- * where a file is kept, its size or its fingerprint. Tasks and versions are made
- * in lib/onboardingCatalog.ts: a video's when it is saved in Resources, and no
- * public function makes one for a document yet.
+ * tasks to a person, the caller's own tasks, and starting a video of them.
+ * Nothing here takes or returns where a file is kept, its size or its
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts: a
+ * video's when it is saved in Resources, and no public function makes one for a
+ * document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -181,6 +183,18 @@ export const mine = query({
       tasks: await ownTasks(ctx, user),
     };
   },
+});
+
+/** Starts the caller's own open video task, and gives the version they do from
+ * then on: a later one doesn't change it. The first start is refused until the
+ * server has read the files of the newest version. Works while locked. Playing
+ * the video is `onboardingVideos.start`. */
+export const start = mutation({
+  args: { token: v.string(), assignmentId: v.id("onboardingAssignments") },
+  returns: v.object({ versionId: v.id("onboardingVersions") }),
+  handler: async (ctx, { token, assignmentId }) => ({
+    versionId: await startVideo(ctx, token, assignmentId),
+  }),
 });
 
 /** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
