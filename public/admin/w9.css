@@ -2,15 +2,27 @@
  * are those of src/app/admin/tokens.css. */
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#f5f4f1, #151412);
-  --surface: light-dark(#ffffff, #1c1b19);
-  --ink: light-dark(#1a1917, #efede9);
-  --ink-2: light-dark(#5c5953, #a29e97);
-  --edge: light-dark(rgba(26, 25, 23, 0.5), rgba(239, 237, 233, 0.4));
-  --accent: light-dark(#c90314, #d40d1e);
-  --accent-ink: light-dark(#c90314, #ff6b73);
-  --danger: light-dark(#b3261e, #ff8a80);
+  --ground: #f5f4f1;
+  --surface: #ffffff;
+  --ink: #1a1917;
+  --ink-2: #5c5953;
+  --edge: rgba(26, 25, 23, 0.5);
+  --accent: #c90314;
+  --accent-ink: #c90314;
+  --danger: #b3261e;
   accent-color: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #151412;
+    --surface: #1c1b19;
+    --ink: #efede9;
+    --ink-2: #a29e97;
+    --edge: rgba(239, 237, 233, 0.4);
+    --accent: #d40d1e;
+    --accent-ink: #ff6b73;
+    --danger: #ff8a80;
+  }
 }
 * {
   box-sizing: border-box;
@@ -108,7 +120,9 @@ select {
 .dots {
   -webkit-text-security: disc;
 }
-:focus-visible {
+/* WebKit has no :focus-visible after an arrow key in a group of choices. */
+:focus-visible,
+.option input:focus {
   outline: 2px solid var(--accent-ink);
   outline-offset: 2px;
 }

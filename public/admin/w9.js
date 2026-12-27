@@ -26,6 +26,7 @@ async function call(path, init) {
       "Content-Type": "application/json",
     },
     cache: "no-store",
+    redirect: "error",
     signal: AbortSignal.timeout(60_000),
   });
 }
@@ -99,14 +100,16 @@ function say(message, target = status) {
 function complain(box, message) {
   status.textContent = "";
   const place = [...form.querySelectorAll("[data-box]")].find(
-    (each) => each.dataset.box === box,
+    (each) => each.dataset.box === box && !each.closest("[hidden]"),
   );
   if (!place) return say(message, form.querySelector("button"));
-  place.querySelector(".error").textContent = message;
+  const error = place.querySelector(".error");
+  error.textContent = message;
   for (const input of place.querySelectorAll("input, select")) {
     input.setAttribute("aria-invalid", "true");
   }
   go(place.querySelector("input, select"), place);
+  error.scrollIntoView({ block: "nearest" }); // for a box higher than the screen
 }
 
 /** @param {any} place */
@@ -178,13 +181,18 @@ function inWords() {
  * @type {{ url: string, proof: string, until: number } | null} */
 let checked = null;
 
-/** Throws away the checked form. Nothing can be changed before this. */
+/** Throws away the checked form. Nothing can be changed before this. The number
+ * comes back as dots, as the page may do this with nobody there. */
 function discard() {
   if (checked) URL.revokeObjectURL(checked.url);
   checked = null;
   open.removeAttribute("href");
   find("dl").replaceChildren();
   check.hidden = true;
+  const show = find("#show");
+  if (!show) return;
+  show.checked = false;
+  find("#taxNumber").classList.add("dots");
 }
 
 form.addEventListener("input", (/** @type {any} */ { target }) => {

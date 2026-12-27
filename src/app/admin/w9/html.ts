@@ -63,7 +63,7 @@ ${choice(
   },
   "How the name on line 1 is taxed. If the business has one owner and isn't taxed on its own, choose what the owner is.",
 )}
-${when("business=llc", choice("business.code", "How is the LLC taxed?", { C: "C corporation", S: "S corporation", P: "Partnership" }, "If the LLC has one owner and isn't taxed on its own, go back to line 3a and choose what the owner is. For a person that is “Individual/sole proprietor”. The owner's name goes on line 1 and the LLC's name on line 2."))}
+${when("business=llc", choice("business.code", "How is the LLC taxed?", { C: "C corporation", S: "S corporation", P: "Partnership" }, "If the LLC has one owner and isn't taxed on its own, go back to line 3a and choose what the owner is. If the owner is a person, choose “Individual/sole proprietor”. The owner's name goes on line 1 and the LLC's name on line 2."))}
 ${when("business=other", text("business.text", "What kind is it?", "", 'required pattern=".*\\S.*"'))}
 ${when(
   "business=partnership business=trustOrEstate business.code=P",
@@ -80,7 +80,7 @@ ${text("fatcaCode", "Line 4. Exemption from FATCA reporting code, if any", "Most
 ${text("address", "Line 5. Address", "Number, street, and apartment or suite.", 'required pattern=".*\\S.*"')}
 ${text("cityStateZip", "Line 6. City, state and ZIP code", "", 'required pattern=".*\\S.*"')}
 <h2>Taxpayer Identification Number</h2>
-${choice("numberKind", "Part I. Which number do you give?", { ssn: "Social Security number, or an ITIN", ein: "Employer identification number", none: "I don't have a number yet" }, "An ITIN is a number the IRS gives to people who can't get a Social Security number.")}
+${choice("numberKind", "Part I. Which number do you give?", { ssn: "Social Security number, or an ITIN", ein: "Employer identification number", none: "I don't have a number yet" }, "If your LLC has one owner and isn't taxed on its own, give the owner's number, not the LLC's. An ITIN is a number the IRS gives to people who can't get a Social Security number.")}
 ${stop("numberKind=none", "This form needs a number. Stop here and ask the owner. Nothing was saved.")}
 ${when(
   "numberKind=ssn numberKind=ein",

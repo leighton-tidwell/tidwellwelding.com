@@ -163,6 +163,37 @@ test("the W-9 asks only what goes with the kind of business", async () => {
   });
 });
 
+test("every answer goes along to the check", async () => {
+  await load();
+  fillIn();
+  type("businessName", "Sample Works");
+  choose("business", "llc");
+  choose("business.code", "P");
+  choose("foreignPartners", "yes");
+  type("exemptPayeeCode", "5");
+  type("fatcaCode", "A");
+  choose("numberKind", "ein");
+  type("taxNumber", "00-0000001");
+  choose("crossOutItem2", "yes");
+  choose("maySign", "yes");
+  await checkIt();
+  expect(JSON.parse(String(asked[1]?.init.body))).toEqual({
+    answers: {
+      name: "Bob Example",
+      businessName: "Sample Works",
+      business: { kind: "llc", code: "P" },
+      foreignPartners: true,
+      exemptPayeeCode: "5",
+      fatcaCode: "A",
+      address: "1 Sample St",
+      cityStateZip: "Sampletown, TX 00000",
+      numberKind: "ein",
+      crossOutItem2: true,
+    },
+    taxNumber: "00-0000001",
+  });
+});
+
 test("whether someone may sign is asked again after another name", async () => {
   await load();
   fillIn();
@@ -188,6 +219,15 @@ test("a refused answer is shown at its own box", async () => {
   expect(byName("address")).toHaveFocus();
   expect(byName("address")).toHaveAttribute("aria-invalid", "true");
   expect(byName("taxNumber").value).toBe(NUMBER);
+});
+
+test("a refusal for a box that isn't shown is said under the button", async () => {
+  preview = () => json({ box: "business.code", message: "Choose one." }, 422);
+  await load();
+  fillIn();
+  await checkIt();
+  expect(status()).toBe("Choose one.");
+  expect(document.querySelector("form button")).toHaveFocus();
 });
 
 test.each([
@@ -249,18 +289,29 @@ test("no answer can change while the check runs", async () => {
 
 test("a check is thrown away after 30 minutes, also on a phone that slept", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "Date"] });
+  // The time runs from sending, and this answer takes 40 seconds.
+  preview = () => {
+    vi.setSystemTime(Date.now() + 40_000);
+    return pdf();
+  };
   await load();
   fillIn();
+  const show = document.querySelector<HTMLInputElement>("#show")!;
+  show.click();
+  expect(byName("taxNumber")).not.toHaveClass("dots");
   document.querySelector("form")!.requestSubmit();
   await vi.advanceTimersByTimeAsync(29 * 60_000);
   expect(shown(document.querySelector("#check"))).toBe(true);
-  vi.setSystemTime(Date.now() + 2 * 60_000);
+  vi.setSystemTime(Date.now() + 30_000);
   await vi.advanceTimersByTimeAsync(1000);
   expect(shown(document.querySelector("#check"))).toBe(false);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:checked");
   expect(status()).toMatch(/Check your W-9 again/);
   expect(document.querySelector("form button")).toHaveFocus();
   expect(byName("taxNumber").value).toBe(NUMBER);
+  // Nobody may be there now to see the number.
+  expect(byName("taxNumber")).toHaveClass("dots");
+  expect(show.checked).toBe(false);
 });
 
 test("a tax number may have spaces, and another kind needs another number", async () => {
@@ -290,6 +341,8 @@ test("the tax number goes only into the body of the check", async () => {
   const digits = /900-?70-?0001/;
   expect(String(asked[1]?.init.body)).toMatch(digits);
   expect(asked[1]?.path).toBe("/admin/w9/preview");
+  expect(asked.map(({ init }) => init.cache)).toEqual(["no-store", "no-store"]);
+  expect(asked[1]?.init.redirect).toBe("error");
   expect(asked[1]?.init.headers).toEqual({
     Authorization: `Bearer ${TOKEN}`,
     "Content-Type": "application/json",

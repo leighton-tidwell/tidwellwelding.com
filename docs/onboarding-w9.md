@@ -27,7 +27,7 @@ The two calls send the admin sign-in in the `Authorization` header:
 
 `answers` is `W9Answers` in `tax/w9-form.ts`. `box` is one of its keys,
 `taxNumber`, `business.code` or `business.text`. The message is shown at that
-box, or under the button if the page doesn't have it. Any other answer, also a
+box, or under the button if that box isn't shown. Any other answer, also a
 PDF without that header, shows "That didn't work. Nothing was saved. Try again."
 
 - **Only `test: false` brings the real form.** With `test: true` there is only a
@@ -38,7 +38,8 @@ PDF without that header, shows "That didn't work. Nothing was saved. Try again."
   or reloading the page loses them, and the page says so.
 - **A check belongs to the answers it was made from.** Nothing can be changed
   while a check runs or is shown. "Change my answers" throws the check away and
-  keeps the answers. After 30 minutes the page does the same by itself.
+  keeps the answers, with the number as dots. After 30 minutes the page does the
+  same by itself.
 - The PDF opens in the browser's own viewer, in a new tab, and the page asks the
   person to close that tab once they have read it. A browser without a viewer
   saves the file, and the page asks them to delete it.
