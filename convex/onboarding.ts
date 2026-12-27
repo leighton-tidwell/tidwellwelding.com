@@ -20,6 +20,7 @@ import {
   requireTask,
   requireTitle,
 } from "./lib/onboardingCatalog";
+import { savedFileOf } from "./lib/onboardingFiles";
 import { RESOURCE_FILES } from "./lib/resources";
 import { openShiftOf } from "./timeClock";
 
@@ -213,7 +214,7 @@ const storedFile = { key: v.string(), type: v.string(), name: v.string() };
  * server (src/app/admin/resources/task), which asks on every request.
  *
  * `null` means no access, or no such part, and never says which. With `etag`
- * and `size` null the file hasn't been read, so it can't be opened. */
+ * and `size` null the file isn't read and ready, so it can't be opened. */
 export const fileFor = query({
   // Any text, so that a wrong address gets `null` too.
   args: { token: v.string(), id: v.string(), part: v.string() },
@@ -239,9 +240,7 @@ export const fileFor = query({
       key: file.key,
       type: asked.type,
       name: version.title,
-      // Nothing reads the files yet.
-      etag: null,
-      size: null,
+      ...(await savedFileOf(ctx, file.key)),
     };
   },
 });

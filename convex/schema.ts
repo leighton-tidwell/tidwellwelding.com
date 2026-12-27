@@ -488,7 +488,8 @@ export default defineSchema({
   // What the server read of one file of a video's version, at most one row for
   // each key. No row counts as waiting. Nothing writes it yet, so no video can
   // be started. `filesStateOf` (lib/onboardingFiles.ts) says when a version's
-  // files are ready. Only the length may go to a browser.
+  // files are ready. Only the length may go to a browser: `onboarding.fileFor`
+  // gives the etag and size to the site's server, for the caller's own video.
   onboardingFiles: defineTable({
     key: v.string(),
     state: v.union(

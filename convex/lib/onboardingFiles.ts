@@ -10,6 +10,22 @@ export async function askToReadFiles(
 ): Promise<void> {}
 
 type Row = Doc<"onboardingFiles">;
+type Ctx = Pick<QueryCtx, "db">;
+
+const rowFor = (ctx: Ctx, key: string) =>
+  ctx.db
+    .query("onboardingFiles")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+
+/** The etag and size a file had when the server read it. Both null unless its
+ * row is ready and has both. */
+export async function savedFileOf(ctx: Ctx, key: string) {
+  const row = await rowFor(ctx, key);
+  return row?.state === "ready" && row.etag && row.size
+    ? { etag: row.etag, size: row.size }
+    : { etag: null, size: null };
+}
 
 /**
  * Whether the server has read every file of a video's version: the video, and
@@ -18,15 +34,11 @@ type Row = Doc<"onboardingFiles">;
  * failed, and "waiting" for anything else that isn't ready, with no row too.
  */
 export async function filesStateOf(
-  ctx: Pick<QueryCtx, "db">,
+  ctx: Ctx,
   { file, captions, cover }: Doc<"onboardingVersions">,
 ): Promise<Row["state"]> {
   const rowOf = (part: typeof file | undefined) =>
-    part &&
-    ctx.db
-      .query("onboardingFiles")
-      .withIndex("by_key", (q) => q.eq("key", part.key))
-      .unique();
+    part && rowFor(ctx, part.key);
   const video = await rowOf(file);
   const rows = [video, await rowOf(captions), await rowOf(cover)].filter(
     (row) => row !== undefined,

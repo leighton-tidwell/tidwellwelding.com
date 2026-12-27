@@ -9,6 +9,7 @@ import { person, setup, type T } from "./testing.setup";
 type Person = Awaited<ReturnType<typeof person>>;
 type AssignmentId = Id<"onboardingAssignments">;
 const PARTS = ["file", "captions", "cover"] as const;
+type Part = (typeof PARTS)[number];
 
 let t: T;
 let hr: Person;
@@ -98,24 +99,79 @@ const keysOf = async (id: AssignmentId) => {
 };
 const keysIn = (files: Uploads) => PARTS.map((part) => files[part].key);
 
-test("a started video gives its three files, not yet read", async () => {
+type FileRow = Partial<Doc<"onboardingFiles">>;
+const ETAGS = { file: "0a1b", captions: "2c3d", cover: "4e5f-2" };
+const SIZES = { file: 424_242, captions: 1_234, cover: 56_789 };
+
+/** Saves that the server read the three files, with `different` for one. */
+const readAll = (files: Uploads, part?: Part, different: FileRow = {}) =>
+  t.run(async (ctx) => {
+    for (const each of PARTS) {
+      await ctx.db.insert("onboardingFiles", {
+        key: files[each].key,
+        state: "ready",
+        etag: ETAGS[each],
+        size: SIZES[each],
+        lengthMs: each === "file" ? 57_000 : undefined,
+        ...(each === part ? different : {}),
+      });
+    }
+  });
+
+test("a video somebody starts gives its three files as they were read", async () => {
   const { task, files } = await newVideo();
-  const id = await give(task);
-  const common = { name: FORM.name, etag: null, size: null };
-  expect(await ask(id, "file")).toEqual({
-    ...common,
-    key: files.file.key,
-    type: "video/mp4",
+  await readAll(files);
+  const id = await give(task, { startedAt: undefined });
+  expect(await ask(id)).toBeNull();
+  await t.mutation(api.onboarding.start, {
+    token: me.token,
+    assignmentId: id,
   });
-  expect(await ask(id, "captions")).toEqual({
-    ...common,
-    key: files.captions.key,
-    type: "text/vtt; charset=utf-8",
+  const types = {
+    file: "video/mp4",
+    captions: "text/vtt; charset=utf-8",
+    cover: "image/jpeg",
+  };
+  for (const part of PARTS) {
+    expect(await ask(id, part)).toEqual({
+      key: files[part].key,
+      type: types[part],
+      name: FORM.name,
+      etag: ETAGS[part],
+      size: SIZES[part],
+    });
+  }
+});
+
+describe.each(PARTS)("the etag and size of the %s", (part) => {
+  const NEITHER = { etag: null, size: null };
+
+  test("aren't known without a row", async () => {
+    const { task, files } = await newVideo();
+    const id = await give(task);
+    expect(await ask(id, part)).toMatchObject({
+      key: files[part].key,
+      ...NEITHER,
+    });
   });
-  expect(await ask(id, "cover")).toEqual({
-    ...common,
-    key: files.cover.key,
-    type: "image/jpeg",
+
+  test.each<[string, FileRow]>([
+    ["is waiting", { state: "waiting" }],
+    ["failed", { state: "failed", reason: "changed" }],
+    ["is ready without an etag", { etag: undefined }],
+    ["is ready with an empty etag", { etag: "" }],
+    ["is ready without a size", { size: undefined }],
+    ["is ready with no bytes", { size: 0 }],
+  ])("are both left out when it %s, for that part only", async (_, row) => {
+    const { task, files } = await newVideo();
+    await readAll(files, part, row);
+    const id = await give(task);
+    for (const each of PARTS) {
+      expect(await ask(id, each), each).toMatchObject({
+        key: files[each].key,
+        ...(each === part ? NEITHER : { etag: ETAGS[each], size: SIZES[each] }),
+      });
+    }
   });
 });
 
