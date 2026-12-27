@@ -5,22 +5,19 @@ import { findSession, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
 import { requireSessionEvenLocked } from "./access";
 import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
+import { signingIsOn } from "./signSwitches";
+
+export { signingIsOn };
 
 /**
- * Signing a document: the switch, the password check, the consent wording, what
- * must be true before a signature, the evidence of who signed, and saving it all.
+ * Signing a document: the password check, the consent wording, what must be true
+ * before a signature, the evidence of who signed, and saving it all.
  * `confirmPassword` (convex/signing.ts) is the only public function that uses
  * this: it saves the password check that `passwordCheckedAt` reads. Nothing can
  * sign yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
-
-/** Off unless the one row says true. */
-export async function signingIsOn(ctx: Ctx): Promise<boolean> {
-  const settings = await ctx.db.query("signSettings").unique();
-  return settings?.signingOn === true;
-}
 
 const CHECK_LASTS_MS = 10 * 60 * 1000;
 

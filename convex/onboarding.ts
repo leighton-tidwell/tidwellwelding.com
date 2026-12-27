@@ -14,6 +14,7 @@ import {
   ownTaskValidator,
 } from "./lib/onboardingAssign";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import { requireW9CanBeSigned } from "./lib/signSwitches";
 import { openShiftOf } from "./timeClock";
 
 /**
@@ -132,6 +133,14 @@ async function setActive(
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
+  if (task.kind === "taxform") {
+    if (!active) {
+      throw new ConvexError(
+        "The W-9 can't be taken out of use. Turn W-9s off in Settings instead.",
+      );
+    }
+    await requireW9CanBeSigned(ctx);
+  }
   await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
   await writeAudit(ctx, {
     actorId: access.user._id,
@@ -143,7 +152,7 @@ async function setActive(
   return null;
 }
 
-/** Whoever has the task open still has to do it. */
+/** Whoever has the task open still has to do it. Never the W-9. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -152,7 +161,8 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced stays retired. */
+ * that was replaced stays retired, and the W-9 comes into use only while W-9s
+ * can be signed. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

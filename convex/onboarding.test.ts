@@ -474,6 +474,7 @@ describe("a document that took another's place", () => {
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\(/g, [catalog]],
+      [/\bmakeW9Task\(/g, [catalog, "./w9Task.ts"]],
       [/\baddVersion\(/g, [catalog]],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
       [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
@@ -482,7 +483,7 @@ describe("a document that took another's place", () => {
         Array.from(source.matchAll(name), () => file),
       );
       // One entry for each time: where it is made, or where a row is saved (a
-      // version by both makeTask and addVersion).
+      // version with a new task and by addVersion).
       expect(found, String(name)).toEqual(files);
     }
 
@@ -495,9 +496,13 @@ describe("a document that took another's place", () => {
       written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
-      // `makeTask` and `markReplaced`: the row, then the audit log.
+      // Saving a task: the row, then the audit log.
       "./lib/onboardingCatalog.ts audience",
       "./lib/onboardingCatalog.ts audience",
+      // What `makeTask` and `makeW9Task` have saved.
+      "./lib/onboardingCatalog.ts audience",
+      './lib/onboardingCatalog.ts audience: "contractor"',
+      // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // What `tasks` returns, and its validator.

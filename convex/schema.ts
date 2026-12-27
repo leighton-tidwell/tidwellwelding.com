@@ -451,10 +451,13 @@ export default defineSchema({
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
 
-  // Whether people may sign documents here. One row at most. No row, or anything
-  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  // Whether people may sign documents here, and W-9s. One row at most. No row, or
+  // anything but true, means off. Nothing writes it yet.
+  // convex/lib/signSwitches.ts reads it.
   signSettings: defineTable({
     signingOn: v.boolean(),
+    /** A W-9 also needs signingOn. */
+    w9On: v.optional(v.boolean()),
     updatedBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),

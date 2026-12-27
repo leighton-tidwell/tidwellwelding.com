@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
+import * as signSwitches from "./signSwitches";
 
 const { saveConsent, signerEvidence, signingIsOn } = signing;
 
@@ -132,7 +133,7 @@ const filesNaming = (word: string) =>
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
-    const allowed = ["../schema.ts", "./signing.ts"];
+    const allowed = ["../schema.ts", "./signSwitches.ts"];
     expect(filesNaming("signSettings")).toEqual(allowed);
     // A replace with a pattern is one on text.
     const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
@@ -144,6 +145,7 @@ describe("nothing can turn signing on", () => {
       ?.replace('ctx.db.insert("signConsents", ', "")
       .replace('ctx.db.insert("signRecords", ', "");
     expect(rest).not.toMatch(write);
+    expect(sources["./signSwitches.ts"]).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
@@ -159,7 +161,16 @@ describe("nothing can turn signing on", () => {
       "signerEvidence",
       "signingIsOn",
     ]);
-    for (const [name, exported] of Object.entries(signing)) {
+    expect(Object.keys(signSwitches).sort()).toEqual([
+      "requireW9CanBeSigned",
+      "signingIsOn",
+      "w9CanBeSigned",
+      "w9IsOn",
+    ]);
+    for (const [name, exported] of Object.entries({
+      ...signing,
+      ...signSwitches,
+    })) {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }

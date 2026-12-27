@@ -57,9 +57,13 @@ export function requirePermission(access: Access, permission: Permission) {
 }
 
 /** A video task opens a video to everyone it is given to, so making one also
- * takes the right to share videos. */
+ * takes the right to share videos. Nobody makes a W-9 task or gives it a
+ * version this way: only `makeW9Task` does. */
 function requireMayPublish(access: Access, kind: TaskKind) {
   requirePermission(access, "onboarding.manage");
+  if (kind === "taxform") {
+    throw new ConvexError("The W-9 can't be made or changed here.");
+  }
   if (kind === "video") requirePermission(access, "resources.manage");
 }
 
@@ -115,6 +119,43 @@ async function requireFiles(
   return { bucket, file, captions, cover, seconds, resourceId };
 }
 
+/** Saves a task with its version 1, already checked. No `actorId` when nobody is
+ * signed in. */
+async function saveTask(
+  ctx: MutationCtx,
+  task: Pick<
+    Doc<"onboardingTasks">,
+    "kind" | "title" | "audience" | "active" | "createdBy"
+  > & { files: TaskFiles; actorId?: Id<"adminUsers"> },
+): Promise<Id<"onboardingTasks">> {
+  const { kind, title, audience, active, createdBy, files, actorId } = task;
+  const now = Date.now();
+  const taskId = await ctx.db.insert("onboardingTasks", {
+    kind,
+    title,
+    audience,
+    active,
+    createdBy,
+    updatedAt: now,
+  });
+  const versionId = await ctx.db.insert("onboardingVersions", {
+    ...files,
+    taskId,
+    number: 1,
+    title,
+    createdBy,
+    createdAt: now,
+  });
+  await ctx.db.patch(taskId, { currentVersion: versionId });
+  await writeAudit(ctx, {
+    actorId,
+    action: "onboarding.task.created",
+    recordId: taskId,
+    after: { kind, title, audience, versionId, number: 1 },
+  });
+  return taskId;
+}
+
 /**
  * A new task with its version 1. The caller needs `onboarding.manage`, and
  * `resources.manage` too for a video.
@@ -146,32 +187,49 @@ export async function makeTask(
   }
   const title = requireTitle(task.title);
   const files = await requireFiles(ctx, kind, task.files);
-  const now = Date.now();
   const createdBy = access.user._id;
-  const taskId = await ctx.db.insert("onboardingTasks", {
+  return saveTask(ctx, {
     kind,
     title,
     audience,
     active: true,
     createdBy,
-    updatedAt: now,
-  });
-  const versionId = await ctx.db.insert("onboardingVersions", {
-    ...files,
-    taskId,
-    number: 1,
-    title,
-    createdBy,
-    createdAt: now,
-  });
-  await ctx.db.patch(taskId, { currentVersion: versionId });
-  await writeAudit(ctx, {
+    files,
     actorId: createdBy,
-    action: "onboarding.task.created",
-    recordId: taskId,
-    after: { kind, title, audience, versionId, number: 1 },
   });
-  return taskId;
+}
+
+/** SHA-256 of the IRS's blank Form W-9, revision March 2024. The same value as
+ * `W9_SHA256` in tax/w9-form.ts, which comes with the form itself and can't be
+ * imported here. */
+const BLANK_W9_SHA256 =
+  "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53";
+
+/** The one W-9 task, for contractors and out of use, or the one there is
+ * already, unchanged. Its version pins the blank form and never holds an answer.
+ * Only for convex/w9Task.ts: it checks no permission. */
+export async function makeW9Task(
+  ctx: MutationCtx,
+  createdBy: Id<"adminUsers">,
+  file: Version["file"],
+): Promise<{ made: boolean; taskId: Id<"onboardingTasks"> }> {
+  if (file.sha256 !== BLANK_W9_SHA256) {
+    throw new Error("That file isn't the official blank W-9");
+  }
+  if (!(await ctx.db.get(createdBy))) throw new Error("No such account");
+  const kind = "taxform";
+  const tasks = await ctx.db.query("onboardingTasks").collect();
+  const existing = tasks.find((task) => task.kind === kind);
+  if (existing) return { made: false, taskId: existing._id };
+  const taskId = await saveTask(ctx, {
+    kind,
+    title: "W-9",
+    audience: "contractor",
+    active: false,
+    createdBy,
+    files: await requireFiles(ctx, kind, { bucket: "signing", file }),
+  });
+  return { made: true, taskId };
 }
 
 /**
@@ -255,6 +313,9 @@ export async function markReplaced(
   if (oldId === newId) throw new Error("A document can't replace itself");
   if (old.kind === "video" || replacement.kind === "video") {
     throw new Error("Only a document can replace a document");
+  }
+  if (old.kind === "taxform" || replacement.kind === "taxform") {
+    throw new Error("The W-9 is never replaced, and replaces nothing");
   }
   if (old.active) {
     throw new ConvexError("Retire the old document before you replace it.");
