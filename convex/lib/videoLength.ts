@@ -65,6 +65,8 @@ const UNSUPPORTED = new Set(
 );
 /** Names of the first part that players take for a picture, not a video. */
 const PICTURES = ["jp2 ", "jpx ", "jxl "];
+/** A file with this name near its start is not a kind of video this can judge. */
+const OTHER_KIND = { start: code("mhlr"), end: code("MPEG") };
 
 /** What a track may say it holds. `other` is text, times and data that players
  * don't show as pictures or play. */
@@ -123,6 +125,14 @@ async function measure(read: ReadBytes, size: number): Promise<number> {
     return new DataView(got.buffer, got.byteOffset, got.byteLength);
   };
   first = await bytes(0, Math.min(FIRST_READ, size));
+  for (let at = 0; at + 8 <= first.byteLength; at++) {
+    if (
+      first.getUint32(at) === OTHER_KIND.start &&
+      first.getUint32(at + 4) === OTHER_KIND.end
+    ) {
+      refuse("unsupported");
+    }
+  }
 
   let index: Span | undefined;
   const media: Span[] = [];
@@ -225,7 +235,10 @@ function movieMs(moov: Box, media: Span[]): number {
   if (placedBoxes(moov, rows) !== opened) refuse("damaged");
   if (pictures !== 1 || sounds > 1) refuse("unsupported");
   // A track of text, say, can't set a length far past what plays.
-  if ([tableMs, playedMs].some((ms) => Math.abs(movie.ms - ms) > SLACK_MS)) {
+  if (
+    Math.abs(movie.ms - tableMs) > SLACK_MS ||
+    longestMs - playedMs > SLACK_MS
+  ) {
     refuse("unclear");
   }
   return longestMs;

@@ -237,6 +237,10 @@ describe("the length of an ordinary file", () => {
     ["picture longer", { tracks: [picture(120_000), sound(60_000)] }],
     ["samples in more chunks", { tracks: [picture(120_000, { chunks: 4 })] }],
     [
+      "64-bit places of two chunks",
+      { wide: true, tracks: [picture(120_000, { places: [0, 2000] })] },
+    ],
+    [
       "chunks with different numbers of samples",
       {
         tracks: [
@@ -633,6 +637,35 @@ describe("headers that don't agree with the table", () => {
       [2, late],
     ];
     const file = mp4({ tracks: [{ stts: [[4, 30_000]], ctts }] });
+    expect(await measure(file)).toEqual(expected);
+  });
+
+  // The movie header lies between the pictures and the text.
+  const text = (ms: number, more: Track = {}): Track => ({
+    kind: "text",
+    stts: [[1, ms]],
+    ...more,
+  });
+  test.each<[string, (ms: number) => Track]>([
+    ["table", (ms) => text(ms)],
+    ["mdhd", (ms) => text(120_300, { headerMs: ms })],
+    ["tkhd", (ms) => text(120_300, { trackMs: ms })],
+    ["elst", (ms) => text(120_300, { edits: [[ms, 0, NORMAL_SPEED]] })],
+  ])("a track of text with a longer %s than the pictures", async (_, track) => {
+    const file = (ms: number) =>
+      mp4({ movieMs: 120_300, tracks: [picture(120_000), track(ms)] });
+    expect(await measure(file(120_500))).toEqual({ lengthMs: 120_500 });
+    expect(await measure(file(120_501))).toEqual({ reason: "unclear" });
+  });
+
+  test.each([
+    [120_400, { lengthMs: 120_400 }],
+    [120_401, { reason: "unclear" }],
+  ])("text of %i ms and a shorter mvhd", async (ms, expected) => {
+    const file = mp4({
+      movieMs: 119_900,
+      tracks: [picture(120_000), text(ms)],
+    });
     expect(await measure(file)).toEqual(expected);
   });
 
@@ -1280,6 +1313,38 @@ describe("files it refuses", () => {
     const small = mp4({ tracks: [picture(120_000)] });
     for (let size = 1; size < small.length; size += 7) {
       expect(await measure(small.slice(0, size))).toHaveProperty("reason");
+    }
+  });
+});
+
+describe("the name mhlrMPEG near the start", () => {
+  const files: [string, (word: string) => Uint8Array][] = [
+    ["in the index", (word) => mp4({ inIndex: box("udta", name(word)) })],
+    [
+      "in a data track",
+      (word) => {
+        const holds = stsd(described("mett", name(word)));
+        const data = picture(120_000, { kind: "meta", holds });
+        return mp4({ tracks: [picture(120_000), data] });
+      },
+    ],
+    ["after the index", (word) => join(mp4(), box("free", name(`-${word}`)))],
+  ];
+
+  test.each(files)("%s", async (_, file) => {
+    expect(await measure(file("mhlrMPEG"))).toEqual({ reason: "unsupported" });
+    expect(await measure(file("mhlrMPEH"))).toEqual(TWO_MINUTES);
+    expect(await measure(file("mhlsMPEG"))).toEqual(TWO_MINUTES);
+  });
+
+  test("counts up to the end of the first read", async () => {
+    const until = 256 * 1024 - mp4().length - 8;
+    for (const [at, answer] of [
+      [until - 8, { reason: "unsupported" }],
+      [until - 7, TWO_MINUTES],
+    ] as const) {
+      const free = box("free", new Uint8Array(at), name("mhlrMPEG"));
+      expect(await measure(join(mp4(), free))).toEqual(answer);
     }
   });
 });
