@@ -4899,6 +4899,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   outline-offset: 2px;
 }
 
+/* Every control of the player is as easy to hit, on a wide screen too. */
+.adm .adm-required-video .tsws-btn {
+  min-height: var(--adm-target);
+}
+
 .adm-file {
   width: 100%;
   min-height: 44px;
