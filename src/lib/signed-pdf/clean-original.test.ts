@@ -592,6 +592,8 @@ describe("cleanOriginal", () => {
       linked(`${LINK} /Dest (Sample)`),
       twoIndexes("/Encrypt 7 0 R"),
       twoIndexes("/Prev 0"),
+      objects({ 4: page(6, "/Rotate 45") }),
+      linked(`${LINK} /Dest [0 /Fit]`),
     ].map((original, i) => [i + 1, original] as const),
   )("refuses an original it can't copy safely (%i)", async (_, original) => {
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
