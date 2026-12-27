@@ -1,6 +1,6 @@
 # The signed PDF
 
-How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. Nothing calls it yet, and signing is off.
+How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. Nothing calls `cleanOriginal` or `finishSignedPdf` yet, and signing is off. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
 
 1. `cleanOriginal` (`clean-original.ts`) makes a new PDF with the original's pages.
 2. The owner reads and approves that cleaned file.
@@ -25,9 +25,13 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 - 4 MB, for the original and for the cleaned file.
 - 150 pages.
-- No password, no limits on printing or copying, no form fields, comments, scripts, layers or attached files, and pages of a plain size, 1 to 14,400 points (200 inches) a side. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number of at most 2,000 characters.
+- No password, no limits on printing or copying, no form fields, comments, scripts, layers or attached files, and pages of a plain size, 1 to 14,400 points (200 inches) a side. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number. An address or number may have at most 20 blanks before its `https://`, `mailto:` or `tel:` and at most 2,000 characters after it.
+- 64 KB for one text in the file, such as the words that describe a link.
+- Fonts, pictures, colors, patterns and masks need the settings that `drawn-values.ts` lists, each of the kind listed there.
 
-Some less usual papers are refused too, such as one with a link to a place whose name is written as a text.
+Some less usual papers are refused too, such as one with a link to a place whose name is written as a text, or one whose page is stored in several parts that don't start or end with a blank.
+
+A link ends where its page ends. One that has no area on the page is left out of the cleaned file.
 
 Saving the paper as a new PDF from the program it was written in, without those parts, usually helps.
 
@@ -35,4 +39,5 @@ Saving the paper as a new PDF from the program it was written in, without those 
 
 - `pdf-reader.ts` reads the original. pdf-lib only gets the new file.
 - A key in a page, in a link or in the paper's catalog refuses the file unless it is on one of the two lists for that kind, kept or left out, at the top of `clean-original.ts`. Add a key only when it is known what it does.
+- `drawn-values.ts` has a table of the settings that decide how something is drawn, with what each may be, one of the settings that have to be there, and one of what a certain kind takes less of. A key in none of them is copied as it is. A new line gets its good and bad values in `drawn-values.test.ts`.
 - The tests build their own small PDFs. A real paper never goes into the repo.

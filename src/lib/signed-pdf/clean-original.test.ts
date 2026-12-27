@@ -588,7 +588,7 @@ describe("cleanOriginal", () => {
   const shown = (data: Buffer, keys: string) =>
     objects({ 6: packed(data, `/DecodeParms <<${keys}>>`) });
   const masked = (form: string) =>
-    draws("<</ExtGState <</G <</SMask <</G 8 0 R>>>>>>>>", form);
+    draws("<</ExtGState <</G <</SMask <</S /Alpha /G 8 0 R>>>>>>>>", form);
   const FORM = "/Subtype /Form /BBox [0 0 50 50]";
   const spaced = (one: number, two: number) =>
     font(`/Sample 8${" ".repeat(one)}0${" ".repeat(two)}R`, "1");
@@ -596,6 +596,20 @@ describe("cleanOriginal", () => {
     const name = (_: unknown, i: number) => `/${"A".repeat(94)}${i + 1000}`;
     return font(`/Sample [${Array.from({ length: count }, name).join(" ")}]`);
   };
+
+  /** The second page made of these parts. */
+  const joined = (...parts: string[]) => {
+    const all = parts.map((part, i) => [20 + i, stream(part)] as const);
+    const list = all.map(([n]) => `${n} 0 R`).join(" ");
+    return objects({
+      4: page(6).replace("6 0 R", `[${list}]`),
+      ...Object.fromEntries(all),
+    });
+  };
+  const MASK = "<</ExtGState <</G <</SMask <</G 8 0 R /S /Luminosity>>>>>>>>";
+  const PICTURE = "/Subtype /Image /Width 1 /Height 1";
+  const TINT = "/FunctionType 2 /Domain [0 1] /N 1";
+  const BLEND = `/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 9 9] /Function <<${TINT}>>`;
 
   it.each(
     [
@@ -696,6 +710,44 @@ describe("cleanOriginal", () => {
       spaced(1, 21),
       write({ index: "stream" }).replace("/Predictor 12", "/Predictor 16"),
       named(647),
+      ...["EmbeddedFile", "Filespec", "Action"].map((type) =>
+        font(`/Sample <</Type /${type}>>`),
+      ),
+      objects({ 1: catalog("/Lang /Sample") }),
+      objects({ 1: catalog("/Lang 8 0 R"), 8: stream("en") }),
+      joined("0 0 9", "", "9 re"),
+      linked("/Subtype /Link /Rect [10 10 50]"),
+      linked("/Subtype /Link /Rect [10 10 50 (50)]"),
+      linked(`${LINK} /Contents /Sample`),
+      linked(`${LINK} /QuadPoints /Sample`),
+      linked(`${LINK} /QuadPoints [${"10 ".repeat(7)} /Sample]`),
+      font("/Sample /"),
+      write({ index: "stream" }).replace(
+        /\/DecodeParms (<<.*?>>)/,
+        "/DecodeParms [$1]",
+      ),
+      kept("1", "/Filter [/DCTDecode] /DecodeParms <<>>"),
+      kept("1", "/Filter [/DCTDecode] /DecodeParms [<<>> <<>>]"),
+      font("/Sample <</LW (1)>>"),
+      font("/Sample <</LW 8 0 R>>"),
+      font("/Sample <</ColorSpace [/Sample [[[1]]]]>>"),
+      kept("1", "/Width 0"),
+      kept("1", `${PICTURE} /BitsPerComponent 8`),
+      draws("<</XObject <</F 8 0 R>>>>", stream("")),
+      draws("<</XObject <</F 8 0 R>>>>", "<</Subtype /Form>>"),
+      draws("<</Pattern <</F 8 0 R>>>>", stream("", FORM)),
+      draws("<</Shading <</F 8 0 R>>>>", "<<>>"),
+      draws("<</Shading <</F 8 0 R>>>>", `<<${BLEND.replace("2", "4")}>>`),
+      draws("<</Shading <</F 8 0 R>>>>", `<<${BLEND.replace("2", "3")}>>`),
+      kept("1", `${PICTURE} /BitsPerComponent 12`),
+      draws("<</ColorSpace <</F 8 0 R>>>>", "(Sample)"),
+      draws("<</ColorSpace 8 0 R /Font 8 0 R>>", "<<>>"),
+      draws(MASK.replace("/Luminosity", "/Sample"), stream("", FORM)),
+      objects({ 4: page(6, "/Group <<>>") }),
+      objects({ 4: page(6, "/Group <</S /Sample>>") }),
+      font("/Sample <</FontFile3 8 0 R>>", stream("1", "/Subtype /Sample")),
+      font("/Subtype /Type1 /Encoding 8 0 R", stream("1")),
+      font("/CharProcs <</a 8 0 R>>", stream("1", "/Filter /DCTDecode")),
     ].map((original, i) => [i + 1, original] as const),
   )("refuses an original it can't copy safely (%i)", async (_, original) => {
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
@@ -740,6 +792,155 @@ describe("cleanOriginal", () => {
     ],
   ])("takes %s", async (_, original) => {
     expect((await clean(original)).pages).toBe(2);
+  });
+
+  // What is taken, then nearly the same, which isn't.
+  const blanks = (count: number) =>
+    action(`/S /URI /URI (${" ".repeat(count)}https://example.com)`);
+  const settings = (filter: string) =>
+    objects({
+      6: packed("n", "/DecodeParms [<<>>]").replace("/FlateDecode", filter),
+    });
+  const names = (state: string) =>
+    draws(
+      `<</Font <</LW 7 0 R /Resources 7 0 R>> /ColorSpace <</SMask /DeviceGray>> /Properties <</Width <<>>>> /ExtGState <</LW <<${state}>>>>>>`,
+    );
+  it.each([
+    [
+      "a mask by how light it is",
+      draws(MASK, stream("", FORM)),
+      draws(MASK.replace("/S /Luminosity", ""), stream("", FORM)),
+    ],
+    [
+      "parts with a blank between them",
+      joined("0 0 9", "", " 9 re", "\nn"),
+      joined("0 0 9", "9 re"),
+    ],
+    [
+      "a link around some words",
+      linked(`${LINK} /Contents (Sample) /QuadPoints [${"10 ".repeat(16)}]`),
+      linked(`${LINK} /Contents (Sample) /QuadPoints [${"10 ".repeat(15)}]`),
+    ],
+    ["an address after 20 blanks", blanks(20), blanks(21)],
+    [
+      "a text of 64 KB",
+      font(`/Sample (${"x".repeat(64 * 1024 - 2)})`),
+      font(`/Sample (${"x".repeat(64 * 1024 - 1)})`),
+    ],
+    [
+      "a text of 64 KB in pairs of digits",
+      font(`/Sample <${"41".repeat(32 * 1024 - 1)}>`),
+      font(`/Sample <${"41".repeat(32 * 1024)}>`),
+    ],
+    [
+      "values in objects of their own",
+      font("/Sample <</LW 8 0 R>>", "1.5"),
+      font("/Sample <</LW 8 0 R>>", "/Sample"),
+    ],
+    [
+      "a list of settings",
+      settings("[/FlateDecode]"),
+      settings("/FlateDecode"),
+    ],
+    [
+      "a picture of one color",
+      kept("1", `${PICTURE} /ImageMask true`),
+      kept("1", `${PICTURE} /ImageMask false`),
+    ],
+    [
+      "a picture that says its own colors",
+      kept("1", `${PICTURE} /Filter /JPXDecode`),
+      kept("1", `${PICTURE} /Filter /DCTDecode`),
+    ],
+    [
+      "a font file of its own kind",
+      font("/Sample <</FontFile3 8 0 R>>", stream("1", "/Subtype /Type1C")),
+      font("/Sample <</FontFile3 8 0 R>>", stream("1")),
+    ],
+    [
+      "a small drawing named N",
+      font("/CharProcs <</N 8 0 R>>", stream("1")),
+      font("/CharProcs <</N 8 0 R>>", "<<>>"),
+    ],
+    ["names that mean something else elsewhere", names(""), names("/LW ()")],
+  ])("takes %s, but not nearly that", async (_, taken, refused) => {
+    expect((await clean(taken)).pages).toBe(2);
+    await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("keeps the values of a paper with fonts, a mask, a picture and patterns", async () => {
+    const colors = `[/Separation /Sample /DeviceGray <<${TINT} /C0 [1] /C1 [0]>>]`;
+    const four =
+      "/Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8 /Encode [0 1]";
+    const resources = `<<
+      /Font <</F 7 0 R /T 10 0 R /C 13 0 R>>
+      /ExtGState <</G <</Type /ExtGState /ca .5 /CA 1 /BM /Multiply /LW 2 /SMask <</Type /Mask /S /Luminosity /G 8 0 R /BC [0]>>>>>>
+      /XObject <</I 16 0 R /M 8 0 R>>
+      /Pattern <</P 18 0 R /B 19 0 R>>
+      /Shading <</S 20 0 R>>
+      /ColorSpace <</S ${colors} /I [/Indexed /DeviceRGB 1 <000000FF0000>]>>
+      /Properties <</P <</Lang (en-US)>>>> /ProcSet [/PDF /Text]>>`;
+    const rich: Objects = {
+      4: page(6, "/Group <</S /Transparency /CS /DeviceRGB /I true>>").replace(
+        "<</Font <</F 7 0 R>>>>",
+        "9 0 R",
+      ),
+      6: stream(
+        "BT /F 12 Tf 50 200 Td (Page 2) Tj /T 20 Tf (aa) Tj /C 12 Tf <0001> Tj ET q 80 0 0 80 40 40 cm /I Do Q /G gs /Pattern cs /P scn 150 40 60 60 re f /B scn 220 40 60 60 re f /S cs .5 scn 150 120 60 60 re f q 40 300 200 60 re W n /S sh Q",
+      ),
+      7: "<</Type /Font /Subtype /TrueType /BaseFont /Helvetica /FirstChar 32 /LastChar 33 /Widths [278 278.5] /FontDescriptor 12 0 R /Encoding <</Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [32 /space /exclam]>>>>",
+      8: stream(
+        "0 g 0 0 300 400 re f 1 g 0 0 300 250 re f",
+        "/Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 300 400] /Matrix [1 0 0 1 0 0] /Group <</S /Transparency /CS /DeviceGray>> /Resources <<>>",
+      ),
+      9: resources,
+      10: "<</Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs <</a 11 0 R>> /Encoding <</Differences [97 /a]>> /FirstChar 97 /LastChar 97 /Widths [1000] /Resources <<>>>>",
+      11: stream("1000 0 0 0 750 750 d1 0 0 750 750 re f"),
+      12: "<</Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-166 -225 1000 931] /ItalicAngle 0 /Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 /MissingWidth 278>>",
+      13: "<</Type /Font /Subtype /Type0 /BaseFont /Sample /Encoding /Identity-H /DescendantFonts [14 0 R] /ToUnicode 15 0 R>>",
+      14: "<</Type /Font /Subtype /CIDFontType2 /BaseFont /Sample /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /DW 1000 /W [0 [500 600] 7 9 500] /CIDToGIDMap /Identity /FontDescriptor 12 0 R>>",
+      15: stream("1 begincodespacerange <0000> <FFFF> endcodespacerange"),
+      16: stream(
+        "\x00\xff\x00\x00\x00\xff",
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Interpolate false /SMask 17 0 R",
+      ),
+      17: stream(
+        "\xff\x80",
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [0 1]",
+      ),
+      18: stream(
+        "1 0 0 rg 0 0 5 5 re f",
+        "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources <<>>",
+      ),
+      19: "<</PatternType 2 /Shading 20 0 R /Matrix [1 0 0 1 0 0]>>",
+      20: "<</ShadingType 2 /ColorSpace /DeviceGray /Coords [40 0 280 0] /Extend [true false] /Function 21 0 R>>",
+      21: `<</FunctionType 3 /Domain [0 1] /Bounds [.5] /Encode [0 1 0 1] /Functions [<<${TINT} /C0 [0] /C1 [1]>> 22 0 R]>>`,
+      22: stream("\x00\xff", `/FunctionType 0 ${four}`),
+    };
+    const text = await cleanText(objects(rich));
+    for (const [n, body] of Object.entries(rich)) {
+      // Without the numbers of other objects, which are new, and the blanks.
+      const same = (one: string) =>
+        one.replace(/\d+ 0 R/g, "").replace(/\s+/g, "");
+      if (Number(n) > 4) expect(same(text)).toContain(same(body).slice(0, 80));
+    }
+    // The same paper with one value of another kind is refused.
+    for (const [n, from, to] of [
+      [7, "278.5", "/Sample"],
+      [8, "/S /Transparency", "/S /Sample"],
+      [9, "/ca .5", "/ca 5"],
+      [10, "/FirstChar 97", ""],
+      [12, "/StemV 88", "/StemV true"],
+      [14, "[500 600]", "[500 ()]"],
+      [16, "/BitsPerComponent 8", "/BitsPerComponent 9"],
+      [18, "/XStep 10", "/XStep 0"],
+      [20, "[40 0 280 0]", "[40 0 280]"],
+      [22, "/Size [2]", ""],
+    ] as const) {
+      const other = { ...rich, [n]: rich[n]?.replace(from, to) ?? "" };
+      expect(other[n]).not.toBe(rich[n]);
+      await expect(clean(objects(other)), from).rejects.toThrow(SignedPdfError);
+    }
   });
 
   it("takes a page of the largest size", async () => {
@@ -858,6 +1059,44 @@ describe("cleanOriginal", () => {
     expect(text).not.toMatch(/Sample|OutputIntents|TrimBox|UserUnit/);
   });
 
+  it("ends a link where the page ends", async () => {
+    const text = await cleanText(
+      linked("/Subtype /Link /Rect [200 -10 1000 50]"),
+    );
+    expect(text).toContain("/Rect [200 0 300 50]");
+  });
+
+  it("puts the corners of a link in order", async () => {
+    const text = await cleanText(linked("/Subtype /Link /Rect [50 9 10 5]"));
+    expect(text).toContain("/Rect [10 5 50 9]");
+  });
+
+  it.each(["310 10 350 50", "10 -50 50 0", "10 10 10 50", "10 10 50 10"])(
+    "leaves out a link that has no area on the page: %s",
+    async (corners) => {
+      const link = `/Subtype /Link /Rect [${corners}]`;
+      expect(await cleanText(linked(link))).not.toContain("/Annots");
+      await expect(clean(linked(`${link} /F 2`))).rejects.toThrow(
+        SignedPdfError,
+      );
+    },
+  );
+
+  it("looks at a large picture that 150 pages each list", async () => {
+    const own = page(5).replace(
+      "<</Font <</F 7 0 R>>>>",
+      "<</XObject <</P 8 0 R>>>>",
+    );
+    const all = Array.from({ length: 150 }, (_, i) => [100 + i, own]);
+    const listed = (bits: number) => {
+      const keys = `${PICTURE} /BitsPerComponent ${bits} /ColorSpace /DeviceGray`;
+      const picture = stream("1".repeat(300_000), keys);
+      return many(150, "", { ...Object.fromEntries(all), 8: picture });
+    };
+    expect((await clean(listed(8))).pages).toBe(150);
+    await expect(clean(listed(12))).rejects.toThrow(SignedPdfError);
+  });
+
   it("gives a link no frame", async () => {
     const text = await cleanText(
       linked(`${LINK} /Border [0 0 9] /BS <</W 9>> /C [1 0 0] /F 0`),
@@ -880,6 +1119,6 @@ describe("cleanOriginal", () => {
 
 /** A small file whose font has a text of this length, packed. */
 function large(length: number) {
-  const font = `<</Type /Font /Sample (${"x".repeat(length)})>>`;
+  const font = `<</Type /Font /Sample [${`(${"x".repeat(60_000)})`.repeat(Math.ceil(length / 60_000))}]>>`;
   return write({ index: "packed", objects: { 7: font } });
 }

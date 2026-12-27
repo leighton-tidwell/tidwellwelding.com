@@ -34,6 +34,8 @@ const MAX_NAME = 128;
 /** And how long all of them may be together: pdf-lib never forgets a name. */
 const MAX_LETTERS = 64_000;
 const MAX_DEPTH = 50;
+/** How long one text may be, as the file spells it. */
+const MAX_TEXT = 64 * 1024;
 
 // PDF's white space is these six, and a word ends at one of them or a bracket.
 const S = "[\\x00\\t\\n\\f\\r ]";
@@ -122,8 +124,20 @@ export class PdfReader {
     return value;
   }
 
+  /** Whether each way of packing has its own settings, in the same place. */
+  isPackedOneWay(dict: Dict): boolean {
+    const [ways, how] = ["/Filter", "/DecodeParms"].map((key) =>
+      this.resolve(dict.get(key)),
+    );
+    if (!ways || !how) return true;
+    return Array.isArray(ways) && Array.isArray(how)
+      ? ways.length === how.length
+      : !Array.isArray(ways) && !Array.isArray(how);
+  }
+
   /** What a stream holds once it is unpacked. */
   unpack({ dict, data }: Stream): string {
+    must(this.isPackedOneWay(dict));
     const only = (key: string) => {
       const value = this.resolve(dict.get(key));
       must(!Array.isArray(value) || value.length === 1);
@@ -183,11 +197,13 @@ export class PdfReader {
     if (name) {
       const plain = plainName(name[0]);
       if (!this.names.has(plain)) this.letters += plain.length;
-      must(plain.length <= MAX_NAME && this.letters <= MAX_LETTERS);
+      must(plain.length > 1 && plain.length <= MAX_NAME);
+      must(this.letters <= MAX_LETTERS);
       must(this.names.add(plain).size <= MAX_NAMES);
       return plain;
     }
     const atom = this.take(from, ATOM);
+    must((atom?.[0].length ?? 0) <= MAX_TEXT);
     if (atom) return atom[0];
     if (this.take(from, /\(/y)) return this.textFrom(from);
     const list: Value[] = [];
@@ -218,7 +234,7 @@ export class PdfReader {
     const start = from.at - 1;
     for (let open = 1; open > 0; ) {
       const part = this.take(from, /[^()\\]+|\\[\s\S]|[()]/y)?.[0];
-      must(part);
+      must(part && from.at - start <= MAX_TEXT);
       if (part === "(") open += 1;
       if (part === ")") open -= 1;
     }
