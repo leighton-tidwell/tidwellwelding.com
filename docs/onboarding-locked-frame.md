@@ -24,7 +24,38 @@ change is decided by the server, on every call.
   `time.own`. It is on the list, not on a task's page.
 
 The page inside keeps its state when `locked` changes: a task that is open keeps
-its typed text and the focus.
+its typed text and the focus. If the focus was in the menu, the frame or the clock,
+which come and go, it moves to the page title.
+
+## When the last task ends
+
+`locked` turning `false` while the list or a task is on screen, with no task left
+open, shows "You're all set" in its place
+(`src/app/admin/locked-finished.tsx`), and the normal menu comes back around it.
+
+- The words say whether the person did the last task or somebody else closed it,
+  and whether they are still clocked in. Ending a task clocks nobody in or out.
+- The row of blocks is there only when the person did every task of the round,
+  and there was more than one.
+- The button goes to Time, or for an account without Time to the screen the admin
+  opens on for them.
+- It is shown once. It is gone after any other screen, and after a reload.
+- A task with a page of its own (`TASK_PAGES`) keeps that page, so it can show its
+  own end. The opening is only said to a screen reader there.
+
+If tasks are still open when `locked` turns `false`, the normal list shows, also
+once those end.
+
+## When a new task closes the console
+
+On any other screen the list takes its place, with a note over it: "You have a new
+required task. Finish it and the rest of the admin opens again." If something typed
+was lost with that screen, it adds "What you were typing was not saved." What was
+already being sent is not called lost. On the list or a task nothing moves, and
+only a screen reader hears "You have a new required task." The note does show when
+the console had just opened there, over "You're all set".
+
+`src/app/admin/use-lock-change.ts` holds both turns.
 
 ## The clock
 

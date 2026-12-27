@@ -8,8 +8,10 @@ import { api } from "../../../convex/_generated/api";
 import { formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import { LockedClock } from "./locked-clock";
+import { Finished, useFinished } from "./locked-finished";
 import { OnboardingState, type PersonState } from "./onboarding-state";
 import {
+  type Back,
   countOf,
   EmptyState,
   LoadingState,
@@ -23,7 +25,7 @@ export type Task = FunctionReturnType<
 >["tasks"][number];
 type Misfit = NonNullable<Task["misfit"]>;
 
-const isOpen = (task: Task) => task.state === "open";
+export const isOpen = (task: Task) => task.state === "open";
 /** Ended by someone in another way than by doing it here. */
 const isClosed = (task: Task) => !isOpen(task) && task.state !== "done";
 
@@ -103,9 +105,8 @@ function startOf(task: Task): string {
 }
 
 /** The tasks given since the person last had none open, in the order given.
- * None when nothing is open. */
-function currentRound(tasks: Task[]): Task[] {
-  if (!tasks.some(isOpen)) return [];
+ * With nothing open now, the ones they finished last. */
+export function currentRound(tasks: Task[]): Task[] {
   let round: Task[] = [];
   let lastEnd = 0;
   for (const task of tasks) {
@@ -199,6 +200,8 @@ type ListProps = {
   locked: boolean;
   /** They have hours of their own, so a running shift can be ended here. */
   hasClock: boolean;
+  /** The console has just opened: where to go once nothing is left to do. */
+  opened: { next: Back | undefined } | null;
   onOpen: (id: Task["assignmentId"]) => void;
 };
 
@@ -213,8 +216,17 @@ export const RequiredTasks = (props: ListProps) => (
   </ScreenBoundary>
 );
 
-function List({ token, closesTasks, locked, hasClock, onOpen }: ListProps) {
-  const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
+function List({
+  token,
+  closesTasks,
+  locked,
+  hasClock,
+  opened,
+  onOpen,
+}: ListProps) {
+  const mine = useQuery(api.onboarding.mine, { token });
+  const tasks = mine?.tasks;
+  const finished = useFinished(opened !== null, tasks?.some(isOpen));
   const justClosed = useJustClosed(tasks);
   const online = useSyncExternalStore(
     watchConnection,
@@ -249,6 +261,9 @@ function List({ token, closesTasks, locked, hasClock, onOpen }: ListProps) {
       <EmptyState title="You have no required tasks right now." />
     ) : null;
 
+  if (finished && opened && mine) {
+    return <Finished {...mine} round={round} next={opened.next} />;
+  }
   return (
     <>
       <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
