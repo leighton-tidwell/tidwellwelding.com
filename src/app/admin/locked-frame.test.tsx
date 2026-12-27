@@ -27,10 +27,13 @@ type Sent = {
 const server = vi.hoisted(() => ({
   me: {} as Record<string, unknown>,
   tasks: undefined as unknown[] | undefined,
-  open: null as object | null,
+  /** Undefined while the clock still loads. */
+  open: null as object | null | undefined,
   clockedIn: false,
   /** Queries that throw. */
   broken: new Set<string>(),
+  /** Calls on their way, as Convex counts them. */
+  inflight: 0,
   asked: new Set<string>(),
   sent: [] as unknown[],
 }));
@@ -47,7 +50,9 @@ vi.mock("convex/react", () => ({
         server.tasks && { clockedIn: server.clockedIn, tasks: server.tasks }
       );
     }
-    if (name === "timeClock:myDay") return { open: server.open };
+    if (name === "timeClock:myDay") {
+      return server.open === undefined ? undefined : { open: server.open };
+    }
     if (name === "people:myProfile") {
       return { name: "Pat", phone: null, email: "pat@example.test" };
     }
@@ -58,7 +63,9 @@ vi.mock("convex/react", () => ({
     new Promise((done, refuse) => {
       server.sent.push({ name: getFunctionName(fn), args, done, refuse });
     }),
-  useConvexConnectionState: () => ({ inflightMutations: 0 }),
+  useConvexConnectionState: () => ({
+    inflightMutations: server.inflight,
+  }),
 }));
 
 const task = (id: string, fields: Partial<Task> = {}): Task => ({
@@ -137,6 +144,7 @@ beforeEach(() => {
   server.open = null;
   server.clockedIn = false;
   server.broken.clear();
+  server.inflight = 0;
   server.asked.clear();
   server.sent = [];
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
@@ -235,6 +243,16 @@ describe("the frame", () => {
     fireEvent.click(skip);
     expect(title()).toHaveFocus();
     expect(window.location.hash).toBe("");
+  });
+
+  test("its first link goes to the page while a task still loads", () => {
+    server.tasks = undefined;
+    open("?screen=task&id=a");
+    const main = screen.getByRole("main");
+    fireEvent.click(screen.getByRole("link", { name: "Skip to your tasks" }));
+    expect(main).toHaveFocus();
+    act(() => button("Sign out").focus());
+    expect(main).not.toHaveAttribute("tabindex");
   });
 
   test("Sign out asks about what was typed, and so does the list", () => {
@@ -359,11 +377,23 @@ describe("the clock", () => {
         ) & Node.DOCUMENT_POSITION_PRECEDING,
       );
     expect(listFirst()).toBe(false);
+    const card = clock();
     wide = true;
     act(() => {
       window.dispatchEvent(new Event("resize"));
     });
     expect(listFirst()).toBe(true);
+    expect(clock()).toBe(card);
+  });
+
+  test("a shift that ends elsewhere is read out", () => {
+    server.open = on("shop");
+    const page = open();
+    server.open = null;
+    change(page);
+    const [line, spoken] = screen.getAllByText("You're clocked out.");
+    expect(line).toBeVisible();
+    expect(spoken?.closest("[aria-live]")).toBeInTheDocument();
   });
 
   test("two presses send one clock out, and the words get the focus", async () => {
@@ -401,14 +431,19 @@ describe("the clock", () => {
   test("a slow one says to keep the page open, and is not sent again", async () => {
     vi.useFakeTimers();
     server.open = on("shop");
+    server.inflight = 1;
     open();
     fireEvent.click(button("Clock out"));
     const words = "Not saved yet. Keep this page open.";
     expect(screen.queryByText(words)).toBeNull();
     await act(async () => vi.advanceTimersByTime(2_000));
+    // Once: the console's own notice leaves it to the clock.
     expect(screen.getByText(words)).toBeVisible();
     await act(async () => vi.advanceTimersByTime(600_000));
     expect(sent()).toHaveLength(1);
+    await act(async () => sent()[0]?.done("shift-1"));
+    await act(async () => vi.advanceTimersByTime(2_000));
+    expect(screen.getByText("Adding your location.")).toBeVisible();
   });
 
   test("a refusal says why, and it can be pressed again", async () => {
@@ -468,6 +503,16 @@ describe("the clock", () => {
     expect(screen.getByText(words)).toBeVisible();
     await act(async () => sent()[0]?.done("shift-1"));
     expect(screen.queryByText(words)).toBeNull();
+    await act(async () => vi.advanceTimersByTime(2_000));
+    expect(screen.getByText("Adding your location.")).toBeVisible();
+
+    server.open = undefined;
+    server.broken.clear();
+    fireEvent.click(button("Try again"));
+    expect(screen.queryByText("You're clocked out.")).toBeNull();
+    server.open = null;
+    change(page);
+    expect(screen.getByText("You're clocked out.")).toBeVisible();
   });
 
   test("one still being saved when the list is left says so if it fails", async () => {
@@ -475,9 +520,9 @@ describe("the clock", () => {
     open();
     fireEvent.click(button("Clock out"));
     fireEvent.click(screen.getByRole("link", { name: /Task a/ }));
-    await act(async () => sent()[0]?.refuse(new ConvexError("Not now.")));
+    await act(async () => sent()[0]?.refuse(new Error("no answer")));
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
-      "Your time clock change was not saved. Not now.",
+      /^Your time clock change was not saved\..* Open your required tasks/,
     );
   });
 });

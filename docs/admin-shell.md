@@ -181,7 +181,7 @@ The structure:
   `mayOpen` lets everyone signed in open it, and it lights nothing in the nav.
   Your required tasks (`screen=tasks`) opens for everybody and is in no section.
   Somebody [held at them](onboarding-locked-frame.md) gets that list at every
-  other address, the profile too, without those words. Parts of a
+  address but a task's own (`screen=task`), the profile too, without those words. Parts of a
   link that its screen does not use, such as a filter it does not have, go from
   the address.
   A quote request's status is free text, so that list waits for its requests and
@@ -511,6 +511,9 @@ onto the marketing pages.
 - **Desktop:** the same element is a full-height sidebar. In a short window its
   sections scroll and the account button at its foot stays. With no room for
   two sections, all of the sidebar scrolls.
+- **While somebody is held at their required tasks**, the bar holds only "Shop
+  admin" and Sign out, and the sidebar only the shop's name, "Required tasks"
+  and Sign out ([the frame](onboarding-locked-frame.md)).
 - **Account menu:** the initials on a phone, and the whole foot of the sidebar on
   a desktop, are one button (`account-menu.tsx`). It opens a card with the
   person's name and role, Profile, Settings for those who hold `settings.shop`,
@@ -572,7 +575,8 @@ account, not the reader: the console's copy names the business's state and
 never says "you".
 
 Someone with open required tasks has a card over that first screen, or over the
-empty state, that leads to Your required tasks.
+empty state, that leads to Your required tasks. Somebody held at them gets the
+list itself instead, whatever their role opens on.
 
 ## Rules the styles keep
 

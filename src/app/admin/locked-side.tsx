@@ -29,9 +29,18 @@ export function LockedSide({
           focusScreenHeading();
           // A list that didn't load has no heading, only Try again.
           const page = document.getElementById("adm-main");
-          if (!page?.contains(document.activeElement)) {
-            page?.querySelector("button")?.focus();
-          }
+          if (!page || page.contains(document.activeElement)) return;
+          page.querySelector("button")?.focus();
+          if (page.contains(document.activeElement)) return;
+          // Still loading. Only for now: with it, a click on any text would
+          // give the page the focus.
+          page.tabIndex = -1;
+          page.focus();
+          page.addEventListener(
+            "blur",
+            () => page.removeAttribute("tabindex"),
+            { once: true },
+          );
         }}
       >
         Skip to your tasks

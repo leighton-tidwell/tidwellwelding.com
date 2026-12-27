@@ -41,6 +41,7 @@ const MovedContext = createContext(false);
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
  * suite. Profile, Settings and Sign out are in the account menu, at any width.
+ * While `locked`, `LockedSide` takes the place of all of it.
  */
 export function AdminShell({
   workspace,

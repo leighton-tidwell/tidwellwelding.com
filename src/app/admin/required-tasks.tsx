@@ -209,7 +209,12 @@ type ListProps = {
 export const RequiredTasks = (props: ListProps) => (
   <ScreenBoundary
     below={
-      props.locked && props.hasClock && <LockedClock token={props.token} />
+      props.locked &&
+      props.hasClock && (
+        <div className="ob-below">
+          <LockedClock token={props.token} />
+        </div>
+      )
     }
   >
     <List {...props} />
