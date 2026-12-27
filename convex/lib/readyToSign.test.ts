@@ -341,6 +341,17 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   await expect(s.sign()).rejects.toThrow(refusal);
 });
 
+test("a version whose file has a key alone: refused, and no signature is saved", async () => {
+  const s = await start();
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.set(s.versionId, { file: { key: s.file.key } });
+  // The whole wording: the next check would refuse it too, in other words.
+  const refusal = { data: "This document can't be signed here." };
+  await expect(s.ready()).rejects.toMatchObject(refusal);
+  await expect(s.sign()).rejects.toMatchObject(refusal);
+  expect(await s.records()).toEqual([]);
+});
+
 test("no work type: a document for contractors can be signed, but not by an owner or developer", async () => {
   const s = await start();
   await expect(s.ready()).resolves.toBeTruthy();
