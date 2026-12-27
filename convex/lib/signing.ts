@@ -9,9 +9,9 @@ import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
 /**
  * Signing a document: the switch, the password check, the consent wording, what
  * must be true before a signature, the evidence of who signed, and saving it all.
- * `confirmPassword` (convex/signing.ts) is the only public function that uses
- * this: it saves the password check that `passwordCheckedAt` reads. Nothing can
- * sign yet.
+ * Two public functions use this: `open` (convex/papers.ts) gives somebody their
+ * document, and `confirmPassword` (convex/signing.ts) saves the password check
+ * that `passwordCheckedAt` reads. Nothing can sign yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -77,6 +77,59 @@ async function requireFits(
       ? "Your work type isn't set yet. A developer can set it."
       : "This document isn't meant for your work type. HR or the owner can close this task.",
   );
+}
+
+const CANT_SIGN_HERE = "This document can't be signed here.";
+export const FILE_CHANGED = "The document's file has changed. Tell the office.";
+
+/** What signing this assignment's version means, or an error: its task is a
+ * document to sign, it fits their work type, and it has its signVersions row. */
+async function requireSignVersion(
+  ctx: Ctx,
+  person: Doc<"adminUsers">,
+  assignment: Doc<"onboardingAssignments">,
+  version: Doc<"onboardingVersions">,
+): Promise<Doc<"signVersions">> {
+  const task = await ctx.db.get(version.taskId);
+  if (task?._id !== assignment.taskId || task.kind !== "sign") {
+    throw new ConvexError(CANT_SIGN_HERE);
+  }
+  await requireFits(ctx, person, version._id);
+  const signVersion = await ctx.db
+    .query("signVersions")
+    .withIndex("by_version", (q) => q.eq("versionId", version._id))
+    .unique();
+  if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
+  return signVersion;
+}
+
+/**
+ * The document the caller may open, or an error: it is their own open task to
+ * sign, fits their work type, and can be signed here. Works while locked and
+ * while signing is off. It doesn't look at the file. The session holds the
+ * token's hash, so it must never leave the server.
+ */
+export async function requirePaper(
+  ctx: Ctx,
+  token: string,
+  assignmentId: Id<"onboardingAssignments">,
+): Promise<{
+  session: Doc<"adminSessions">;
+  assignment: Doc<"onboardingAssignments">;
+  version: Doc<"onboardingVersions">;
+  signVersion: Doc<"signVersions">;
+}> {
+  const { access, assignment, version } = await ownOpenAssignment(
+    ctx,
+    token,
+    assignmentId,
+    "sign",
+  );
+  const session = await findSession(ctx, token);
+  if (!session) throw new Error("The session was there a moment ago");
+  const { user } = access;
+  const signVersion = await requireSignVersion(ctx, user, assignment, version);
+  return { session, assignment, version, signVersion };
 }
 
 /** The newest release of the assignment's own version to this session, or an
@@ -209,8 +262,6 @@ export type ReadyToSign = {
   typedName: string;
 };
 
-const CANT_SIGN_HERE = "This document can't be signed here.";
-
 /**
  * Everything that must be true at the moment somebody signs, or an error. Gives
  * back the rows it read and saves nothing, so call it in the mutation that saves
@@ -244,20 +295,14 @@ export async function requireReadyToSign(
     throw new ConvexError("Signing here is off. Ask the office for paper.");
   }
 
-  const task = await ctx.db.get(version.taskId);
-  if (task?._id !== assignment.taskId || task.kind !== "sign") {
-    throw new ConvexError(CANT_SIGN_HERE);
-  }
-  await requireFits(ctx, person, version._id);
-  const signVersion = await ctx.db
-    .query("signVersions")
-    .withIndex("by_version", (q) => q.eq("versionId", version._id))
-    .unique();
-  if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
+  const signVersion = await requireSignVersion(
+    ctx,
+    person,
+    assignment,
+    version,
+  );
   const { sha256 } = version.file;
-  if (server.storedSha256 !== sha256) {
-    throw new ConvexError("The document's file has changed. Tell the office.");
-  }
+  if (server.storedSha256 !== sha256) throw new ConvexError(FILE_CHANGED);
   if (browser.shownSha256 !== sha256) {
     throw new ConvexError("That isn't the document you have to sign.");
   }

@@ -150,8 +150,10 @@ describe("nothing can turn signing on", () => {
     // Only these: one that gave out the switch's row would let other code
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
+      "FILE_CHANGED",
       "passwordCheckedAt",
       "requireOpened",
+      "requirePaper",
       "requireReadyToSign",
       "requireTypedName",
       "saveConsent",
@@ -167,12 +169,23 @@ describe("nothing can turn signing on", () => {
 });
 
 describe("signVersions and signOpens", () => {
-  test("no code writes them", () => {
+  test("only `open` in papers.ts adds an opening, and nothing else writes them", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signVersions")).toEqual(allowed);
-    expect(filesNaming("signOpens")).toEqual(allowed);
+    const opening = ["../papers.ts", ...allowed];
+    expect(filesNaming("signOpens")).toEqual(opening);
+    const papers = sources["../papers.ts"] ?? "";
+    expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
+      '.insert("signOpens", {',
+    ]);
+  });
+
+  test("nothing adds a finished file yet, and only the cleanup looks for one", () => {
+    const naming = filesNaming("signFiles");
+    expect(naming).toEqual(["../schema.ts", "../uploads.ts"]);
+    expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
   test("they hold these fields only: no token, its hash, key or fingerprint", () => {
