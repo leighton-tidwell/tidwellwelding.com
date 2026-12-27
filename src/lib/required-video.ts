@@ -30,6 +30,8 @@ const AHEAD_ALLOWANCE_MS = 5_000;
 const NEAR_END_MS = 1_000;
 /** Closer than this past the furthest point goes back without a word. */
 const QUIET_MS = 1_000;
+/** Closer than this past the saved point, a place needs no other one first. */
+const SMALL_STEP_MS = 1_000;
 /** Only for rounding. With more, small jumps would add up. */
 const ROUND_MS = 1;
 /** How much more than there was time for the browser can have as played at any
@@ -119,6 +121,8 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   /** The furthest point: as the server has it, and as played here. */
   savedMs: furthestMs,
   reachedMs: furthestMs,
+  /** The place that was saved last. The server gives time from there. */
+  lastMs: furthestMs,
   atMs: furthestMs,
   /** Since the last report or jump: where it began, when, and how far it got. */
   fromMs: furthestMs,
@@ -418,6 +422,15 @@ function leaving(s: WatchState, placeMs: number) {
   s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
+/** Whether the place a jump left can stay out: it would only take the time of
+ * one more trip. After a step back the server still needs it, to give time from
+ * there. */
+function needless(s: WatchState, leaveMs: number) {
+  const placeMs = placeOf(s);
+  if (leaveMs > placeMs) return false;
+  return leaveMs <= s.lastMs || placeMs <= s.savedMs + SMALL_STEP_MS;
+}
+
 /** Sends the next report, if there is one to send. One at a time: a new place
  * only goes once the place it left is saved. */
 function report(s: WatchState, now: number, out: Command[]) {
@@ -425,8 +438,7 @@ function report(s: WatchState, now: number, out: Command[]) {
   const every = atEnd(s) ? END_REPORT_EVERY_MS : REPORT_EVERY_MS;
   const inTime = (atEnd(s) || !s.paused) && now - s.reportedAt >= every;
   if (!s.due && s.capMs === null && !inTime) return;
-  // A place the server has already would only take the time of one more trip.
-  if (s.leaveMs !== null && s.leaveMs <= s.savedMs) s.leaveMs = null;
+  if (s.leaveMs !== null && needless(s, s.leaveMs)) s.leaveMs = null;
   const placeMs = s.leaveMs ?? placeOf(s);
   const call = calling(s, placeMs);
   mark(s, now);
@@ -456,6 +468,7 @@ function answered(s: WatchState, to: Reported, out: Command[]) {
   s.call = null;
   adopt(s, to);
   if (to.state === "elsewhere") return stop(s, "elsewhere", out);
+  if (to.state === "saved") s.lastMs = call?.placeMs ?? s.lastMs;
   if (to.state !== "ahead" || call?.placeMs == null) return;
   // Every place that is sent was played, so the server is behind. Not its limit
   // itself: that would lose the time of this trip.

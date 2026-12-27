@@ -352,7 +352,6 @@ describe("skipping", () => {
       const page = watch();
       page.play();
       page.pass(3 * SECOND);
-      page.server = page.says("repeat");
       page.pause();
       // The wait doesn't pay for it.
       page.pass(MINUTE);
@@ -655,7 +654,6 @@ describe("skipping", () => {
     const page = watch();
     page.play();
     page.pass(3 * SECOND);
-    page.server = page.says("repeat");
     page.pause();
     page.moveTo(3 * SECOND + 1);
     const sent = page.places().length;
@@ -1340,13 +1338,12 @@ describe("reports", () => {
 
   test("also when the furthest place was left last", () => {
     const page = watch();
-    page.server = page.says("repeat");
     page.play();
     page.pass(9 * SECOND);
     page.moveTo(SECOND);
     page.pass(2 * SECOND);
     page.server = () => null;
-    page.moveTo(4 * SECOND);
+    page.pause();
     page.moveTo(8 * SECOND);
     page.moveTo(5 * SECOND);
     page.server = page.saves;
@@ -1369,6 +1366,40 @@ describe("reports", () => {
     expect(left).toBe(8 * SECOND);
     expect(rest).toHaveLength(2);
     expect(rest[1]).toBe(6 * SECOND);
+    // After a step back the server gives time from there, so then it does.
+    // Each part: from where, for how long.
+    const kept = (roundTrip: number, ...parts: [number, number][]) => {
+      const far = farAway(roundTrip * SECOND);
+      far.play();
+      for (const [from, seconds] of parts) {
+        if (from > 0) far.moveTo(from * SECOND);
+        far.pass(seconds * SECOND);
+      }
+      return far.leave() / SECOND;
+    };
+    expect(kept(2, [0, 12], [10, 5], [12, 2.5])).toBe(15);
+    const four = kept(4, [0, 19], [9, 4.5], [19, 20.5], [10, 7.5]);
+    expect(four).toBe(38);
+    const back = [
+      [0, 15],
+      [10, 8],
+      [8, 7],
+      [5, 5.5],
+    ] as [number, number][];
+    expect(kept(10, ...back, [18, 5.5], [13.5, 1.5])).toBe(22.5);
+  });
+
+  test("little is lost by short steps back, five times", () => {
+    const page = farAway(300);
+    page.play();
+    page.pass(20 * SECOND);
+    for (let i = 0; i < 5; i++) {
+      page.moveTo(page.video.atMs - 10 * SECOND);
+      page.pass(500);
+      page.moveTo(page.video.atMs + 9.5 * SECOND);
+      page.pass(2 * SECOND);
+    }
+    expect(page.leave()).toBeGreaterThan(page.played() - SECOND);
   });
 
   test("a pause just before the furthest point is not a step back", () => {
@@ -2094,6 +2125,12 @@ describe("leaving the page", () => {
       page.moveTo(18 * SECOND);
     };
     expect(leave(10 * SECOND, twice)).toEqual([21.5 * SECOND]);
+    // Not yet past every place that was left: the furthest one goes.
+    const between = (page: Page) => {
+      page.moveTo(5 * SECOND);
+      page.pass(17 * SECOND);
+    };
+    expect(leave(4 * SECOND, between, SECOND)).toEqual([22 * SECOND]);
     // Nor is it held back when there was time for all of it.
     expect(leave(10 * SECOND, undefined, 8 * SECOND)).toEqual([28 * SECOND]);
     // No more than the server takes, when it is far behind.
