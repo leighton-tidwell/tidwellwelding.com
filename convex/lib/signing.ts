@@ -11,6 +11,9 @@ import {
   workTypeOf,
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
+import { signingIsOn } from "./signSwitches";
+
+export { signingIsOn };
 
 /**
  * Signing a document: the switch, the password check, the consent wording, what
@@ -21,12 +24,6 @@ import type { PinnedFile } from "./onboardingCatalog";
  */
 
 type Ctx = Pick<QueryCtx, "db">;
-
-/** Off unless the one row says true. */
-export async function signingIsOn(ctx: Ctx): Promise<boolean> {
-  const settings = await ctx.db.query("signSettings").unique();
-  return settings?.signingOn === true;
-}
 
 const CHECK_LASTS_MS = 10 * 60 * 1000;
 

@@ -12,6 +12,7 @@ import {
   isInTeam,
   openAssignments,
   requireAccess,
+  requireAccessEvenLocked,
   requireSession,
   requireWidest,
   statusOf,
@@ -526,7 +527,7 @@ export const clockOut = mutation({
   args: { token: v.string(), location: v.optional(punchLocationValidator) },
   returns: v.id("shifts"),
   handler: async (ctx, { token, location }) => {
-    const { user } = await requireAccess(ctx, token, "time.own");
+    const { user } = await requireAccessEvenLocked(ctx, token, "time.own");
     const shift = await openShiftOf(ctx, user._id);
     if (!shift) refuse("Not clocked in.");
     const now = Date.now();
@@ -554,7 +555,7 @@ export const addPunchLocation = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, shiftId, punch, location }) => {
-    const { user } = await requireAccess(ctx, token, "time.own");
+    const { user } = await requireAccessEvenLocked(ctx, token, "time.own");
     const shift = await ctx.db.get(shiftId);
     if (shift?.userId !== user._id) refuse("That is not your shift.");
     const field = punch === "in" ? "clockInLocation" : "clockOutLocation";
@@ -578,7 +579,7 @@ export const addPunchLocation = mutation({
 export const myDay = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const { user } = await requireAccess(ctx, token, "time.own");
+    const { user } = await requireAccessEvenLocked(ctx, token, "time.own");
     const now = Date.now();
     const shift = await openShiftOf(ctx, user._id);
     const open = shift ? await openEntryOf(ctx, shift._id) : null;
