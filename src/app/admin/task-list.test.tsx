@@ -312,3 +312,97 @@ describe("stop and bring back", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
+
+describe("rename", () => {
+  const box = () => screen.getByRole<HTMLInputElement>("textbox");
+  const retype = async (title: string) => {
+    await userEvent.clear(box());
+    await userEvent.type(box(), title);
+  };
+
+  test("only a video in use can be renamed", async () => {
+    show([task({ active: false }), paper(), paper({ kind: "acknowledge" })]);
+    expect(screen.queryByText("Rename")).toBeNull();
+    cleanup();
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveValue("Ladders");
+    screen.getByLabelText(/^Title/);
+  });
+
+  test("it sends what was typed, then closes with the new title", async () => {
+    const it = task({ title: "Ladders" });
+    server.answer = async () => {
+      server.tasks = [{ ...it, title: "Ladder safety" }];
+    };
+    const page = show([it]);
+    await open("Ladders");
+    await press("Rename");
+    await retype("Ladder safety");
+    await press("Save");
+    await act(async () => page.rerender(<AdminConsole />));
+    expect(server.sent).toEqual([
+      [
+        "onboarding:renameTask",
+        { token: "the-token", taskId: it.taskId, title: "Ladder safety" },
+      ],
+    ]);
+    expect(groups()).toEqual([["Videos", "Ladder safety Video, 2 minutes"]]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  test("a refusal shows the server's words and keeps what was typed", async () => {
+    server.answer = async () => {
+      throw new ConvexError("Enter a title.");
+    };
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await retype("???");
+    await press("Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a title.",
+    );
+    expect(box()).toHaveValue("???");
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveAccessibleDescription("Enter a title.");
+    expect(groups()).toEqual([["Videos", "Ladders Video, 2 minutes"]]);
+  });
+
+  test("Cancel sends nothing, and asks first once something was typed", async () => {
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await press("Cancel");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+    await press("Rename");
+    await retype("Other");
+    await press("Cancel");
+    question();
+    expect(box()).toHaveValue("Other");
+    expect(server.sent).toEqual([]);
+  });
+
+  test("while it saves, it can't be sent twice or cancelled", async () => {
+    let finish = () => {};
+    server.answer = () =>
+      new Promise((done) => {
+        finish = done;
+      });
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await retype("Other");
+    await press("Save");
+    await press("Saving…");
+    await press("Cancel");
+    expect(box()).toHaveValue("Other");
+    expect(server.sent).toHaveLength(1);
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+});

@@ -2,11 +2,11 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useId, useRef, useState } from "react";
-import { Button, Icon } from "@/components/ds";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button, Icon, Input } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ask, recheckQuestions } from "./ask";
-import { cannotFocus } from "./focus";
+import { cannotFocus, closeAndFocus } from "./focus";
 import { lengthOf } from "./required-tasks";
 import {
   type Back,
@@ -15,6 +15,7 @@ import {
   LoadingState,
   PageHeader,
 } from "./shell";
+import { useUnsavedChanges } from "./unsaved-changes";
 import { useWork } from "./use-work";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
@@ -136,8 +137,10 @@ function TaskRow({
   const { taskId, title, active, replacement } = task;
   const retire = useMutation(api.onboarding.retireTask);
   const unretire = useMutation(api.onboarding.unretireTask);
-  const { busy, error, run } = useWork();
+  const { busy, error, setError, run } = useWork();
+  const [renaming, setRenaming] = useState(false);
   const titleId = useId();
+  const buttonsId = useId();
   const here = useRef(false);
   // A question goes with its row, or it would stay open over another screen.
   useEffect(() => {
@@ -205,8 +208,29 @@ function TaskRow({
         <p>
           {title} was replaced by {replacement.title}.
         </p>
+      ) : renaming ? (
+        <RenameForm
+          token={token}
+          task={task}
+          onClose={() => closeAndFocus(() => setRenaming(false), buttonsId)}
+        />
       ) : (
-        <div className="admin-actions admin-actions--flush">
+        <div className="admin-actions admin-actions--flush" id={buttonsId}>
+          {active && task.kind === "video" && (
+            <Button
+              variant="secondary"
+              harmless
+              ariaDisabled={busy}
+              ariaDescribedBy={titleId}
+              onClick={() => {
+                if (busy) return;
+                setError("");
+                setRenaming(true);
+              }}
+            >
+              Rename
+            </Button>
+          )}
           <Button
             variant="secondary"
             harmless
@@ -239,5 +263,77 @@ function TaskRow({
       </summary>
       <div className="ob-task-open">{rest}</div>
     </details>
+  );
+}
+
+function RenameForm({
+  token,
+  task: { taskId, title },
+  onClose,
+}: {
+  token: string;
+  task: Task;
+  onClose: () => void;
+}) {
+  const rename = useMutation(api.onboarding.renameTask);
+  const [typed, setTyped] = useState(title);
+  const { busy, error, run } = useWork();
+  const form = useUnsavedChanges({ same: typed === title });
+  const boxId = useId();
+  const toBox = useCallback(
+    () => document.getElementById(boxId)?.focus(),
+    [boxId],
+  );
+  useEffect(toBox, [toBox]);
+
+  const save = async () => {
+    if (busy) return;
+    const saved = await form.sendEdits(() =>
+      run(
+        () => rename({ token, taskId, title: typed }),
+        "The title was not saved. Try again.",
+      ),
+    );
+    if (saved) onClose();
+    else toBox();
+  };
+
+  return (
+    <form
+      className="ob-rename"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <Input
+        id={boxId}
+        label="Title"
+        required
+        value={typed}
+        error={error}
+        onChange={(value) => {
+          form.markEdited();
+          setTyped(value);
+        }}
+      />
+      <div className="admin-actions admin-actions--flush">
+        <Button type="submit" ariaBusy={busy}>
+          {busy ? "Saving…" : "Save"}
+        </Button>
+        <Button
+          variant="secondary"
+          harmless
+          ariaDisabled={busy}
+          onClick={() => {
+            // While it saves there is nothing left to cancel.
+            if (!busy) form.leaveForm(onClose);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

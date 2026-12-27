@@ -2986,11 +2986,9 @@ test.describe("signing out", () => {
   });
 });
 
-// @live: nothing makes a task yet, so one is imported, which only the local
-// stack allows.
-test("a video is stopped and brought back", { tag: "@live" }, async ({
-  page,
-}) => {
+/** Nothing makes a task yet, so one is imported, which only the local stack
+ * allows. Gives its title. */
+function importVideoTask(): string {
   const title = uniqueName("Ladder safety");
   const createdBy = convexRun("auth:createAdminUser", {
     email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
@@ -3003,7 +3001,13 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
     ["convex", "import", "--table", "onboardingTasks", "--append", file],
     { cwd: path.join(__dirname, "..", "..") },
   );
+  return title;
+}
 
+test("a video is stopped and brought back", { tag: "@live" }, async ({
+  page,
+}) => {
+  const title = importVideoTask();
   await signIn(page);
   await page.getByRole("link", { name: "People", exact: true }).click();
   await page.getByRole("link", { name: "Tasks and documents" }).click();
@@ -3029,4 +3033,31 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   await expect(summary).toContainText("It is in use again.");
   await page.reload();
   await expect(summary).toBeVisible();
+});
+
+test("a video is renamed", { tag: "@live" }, async ({ page }) => {
+  const title = importVideoTask();
+  const renamed = `${title}, new`;
+  await signIn(page);
+  await page.goto("/admin?screen=task-list");
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  const rename = row.getByRole("button", { name: "Rename" });
+  const box = row.getByLabel("Title");
+  const save = row.getByRole("button", { name: "Save" });
+
+  await row.locator("summary").click();
+  await rename.click();
+  await expect(box).toBeFocused();
+  await box.fill("???");
+  await save.click();
+  await expect(row.getByRole("alert")).toHaveText("Enter a title.");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("???");
+
+  await box.fill(renamed);
+  await box.press("Enter");
+  await expect(rename).toBeFocused();
+  await expect(row.locator("summary")).toContainText(renamed);
+  await page.reload();
+  await expect(row.locator("summary")).toContainText(renamed);
 });

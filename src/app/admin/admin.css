@@ -4975,6 +4975,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   }
 }
 
+.ob-rename {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
 .ob-unused > summary {
   display: flex;
   align-items: center;
