@@ -9,8 +9,9 @@ import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
 /**
  * Signing a document: the switch, the password check, the consent wording, what
  * must be true before a signature, the evidence of who signed, and saving it all.
- * No public function uses this yet. `confirmPassword` (convex/signing.ts) only
- * saves the password check that `passwordCheckedAt` reads. Nothing can sign yet.
+ * `confirmPassword` (convex/signing.ts) is the only public function that uses
+ * this: it saves the password check that `passwordCheckedAt` reads. Nothing can
+ * sign yet.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -24,29 +25,104 @@ export async function signingIsOn(ctx: Ctx): Promise<boolean> {
 const CHECK_LASTS_MS = 10 * 60 * 1000;
 
 /**
- * When this session last gave the right password (convex/signing.ts), or null
- * if that no longer counts: it was over 10 minutes ago, or not after the current
- * password was set. Exactly 10 minutes still counts. A check dated later than now
- * is skipped. The caller finds both rows and checks that the session is live.
+ * When the right password was given for this release of a document
+ * (convex/signing.ts), or null if that doesn't count. Only the session's newest
+ * check for any document can count, so an older one never does, even if it would
+ * match. It has to be for this very release, later than when the current password
+ * was set, and at most 10 minutes old: exactly 10 still counts. A check for no
+ * document, or dated later than now, is skipped. The caller finds the signer and
+ * their newest release, and checks that the session is live.
  */
 export async function passwordCheckedAt(
   ctx: Ctx,
   signer: Pick<Doc<"adminUsers">, "_id" | "passwordSetAt">,
-  session: Pick<Doc<"adminSessions">, "_id">,
+  release: Doc<"signOpens">,
 ): Promise<number | null> {
   const { passwordSetAt } = signer;
   const now = Date.now();
+  // Of two in the same millisecond, the one added last comes first.
   const check = await ctx.db
     .query("signChecks")
     .withIndex("by_session", (q) =>
-      q.eq("sessionId", session._id).lte("checkedAt", now),
+      q
+        .eq("sessionId", release.sessionId)
+        .gte("checkedAt", now - CHECK_LASTS_MS)
+        .lte("checkedAt", now),
+    )
+    .order("desc")
+    .filter((q) => q.neq(q.field("assignmentId"), undefined))
+    .first();
+  if (!check || passwordSetAt === undefined) return null;
+  const { checkedAt } = check;
+  const counts =
+    check.userId === signer._id &&
+    check.assignmentId === release.assignmentId &&
+    check.releaseId === release._id &&
+    checkedAt >= release.releasedAt &&
+    checkedAt > passwordSetAt;
+  return counts ? checkedAt : null;
+}
+
+/** Refuses a document that isn't for this person's work type, as saved on the
+ * account. With none saved, only a document for both passes. */
+async function requireFits(
+  ctx: Ctx,
+  person: Doc<"adminUsers">,
+  versionId: Id<"onboardingVersions">,
+): Promise<void> {
+  const fit = await documentFits(ctx, versionId, person.workType);
+  if (fit.fits) return;
+  throw new ConvexError(
+    fit.cause === "workTypeNotSet"
+      ? "Your work type isn't set yet. A developer can set it."
+      : "This document isn't meant for your work type. HR or the owner can close this task.",
+  );
+}
+
+/** The newest release of the assignment's own version to this session, or an
+ * error. One dated later than now doesn't count. Of two in the same millisecond,
+ * it is the one added last. */
+async function newestRelease(
+  ctx: Ctx,
+  session: Doc<"adminSessions">,
+  assignment: Doc<"onboardingAssignments">,
+): Promise<Doc<"signOpens">> {
+  const release = await ctx.db
+    .query("signOpens")
+    .withIndex("by_release", (q) =>
+      q
+        .eq("sessionId", session._id)
+        .eq("userId", assignment.userId)
+        .eq("assignmentId", assignment._id)
+        .eq("versionId", assignment.versionId)
+        .lte("releasedAt", Date.now()),
     )
     .order("desc")
     .first();
-  if (check?.userId !== signer._id || passwordSetAt === undefined) return null;
-  const { checkedAt } = check;
-  const counts = checkedAt > passwordSetAt && now - checkedAt <= CHECK_LASTS_MS;
-  return counts ? checkedAt : null;
+  if (!release) throw new ConvexError("Open the document first.");
+  return release;
+}
+
+/**
+ * The newest release of a document the caller may give their password for, or an
+ * error: it is their own open task to sign, fits their work type, and was opened
+ * in this session. Works while locked and while signing is off.
+ */
+export async function requireOpened(
+  ctx: Ctx,
+  token: string,
+  assignmentId: Id<"onboardingAssignments">,
+): Promise<Doc<"signOpens">> {
+  const { access, assignment } = await ownOpenAssignment(
+    ctx,
+    token,
+    assignmentId,
+    "sign",
+  );
+  const session = await findSession(ctx, token);
+  if (!session) throw new Error("The session was there a moment ago");
+  await requireFits(ctx, access.user, assignment.versionId);
+  return await newestRelease(ctx, session, assignment);
 }
 
 /**
@@ -172,14 +248,7 @@ export async function requireReadyToSign(
   if (task?._id !== assignment.taskId || task.kind !== "sign") {
     throw new ConvexError(CANT_SIGN_HERE);
   }
-  const fit = await documentFits(ctx, version._id, person.workType);
-  if (!fit.fits) {
-    throw new ConvexError(
-      fit.cause === "workTypeNotSet"
-        ? "Your work type isn't set yet. A developer can set it."
-        : "This document isn't meant for your work type. HR or the owner can close this task.",
-    );
-  }
+  await requireFits(ctx, person, version._id);
   const signVersion = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
@@ -192,21 +261,8 @@ export async function requireReadyToSign(
   if (browser.shownSha256 !== sha256) {
     throw new ConvexError("That isn't the document you have to sign.");
   }
-  const release = await ctx.db
-    .query("signOpens")
-    .withIndex("by_release", (q) =>
-      q
-        .eq("sessionId", session._id)
-        .eq("userId", person._id)
-        .eq("assignmentId", assignment._id)
-        .eq("versionId", version._id)
-        .lte("releasedAt", Date.now()),
-    )
-    .order("desc")
-    .first();
-  if (!release) throw new ConvexError("Open the document first.");
-
-  const checkedAt = await passwordCheckedAt(ctx, person, session);
+  const release = await newestRelease(ctx, session, assignment);
+  const checkedAt = await passwordCheckedAt(ctx, person, release);
   if (checkedAt === null) throw new ConvexError("Give your password again.");
   const consent = await ctx.db.get(server.currentConsentId);
   if (!consent) throw new Error("The current consent has no row");

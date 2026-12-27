@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { query } from "./_generated/server";
 import { requireAccess, requireWidest } from "./lib/access";
 import { archivableValidator } from "./lib/archive";
 import {
@@ -12,6 +11,7 @@ import { JOB_READ, READ_NEEDS } from "./lib/permissions";
 import { termsChanged } from "./lib/proposalTerms";
 import { reasonShown, wentWith } from "./lib/putAway";
 import { reasonValidator } from "./lib/reason";
+import { query } from "./lib/server";
 import { milestonesChanged } from "./proposalMath";
 
 /** What was done to one record, by whom and why, read from auditLog for the
