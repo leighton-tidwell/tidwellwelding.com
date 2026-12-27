@@ -322,9 +322,9 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // One screen uses these: a person's own list. Tasks and versions are made in
-  // lib/onboardingCatalog.ts: saving a video in Resources makes them, and no
-  // public function makes one for a document yet.
+  // Two screens use these: a person's own list, and Tasks and documents. Tasks
+  // and versions are made in lib/onboardingCatalog.ts: saving a video in
+  // Resources makes them, and no public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
@@ -341,8 +341,8 @@ export default defineSchema({
     /** Who a document is for. Never changes after the task is made. Only a
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
-    /** False: retired. Can't be assigned or given out from a usual list until
-     * brought back. */
+    /** False: retired, or the W-9 not yet brought into use. Can't be assigned or
+     * given out from a usual list until brought back or into use. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */
@@ -467,10 +467,13 @@ export default defineSchema({
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
 
-  // Whether people may sign documents here. One row at most. No row, or anything
-  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  // Whether people may sign documents here, and W-9s. One row at most. No row, or
+  // anything but true, means off. Nothing writes it yet.
+  // convex/lib/signSwitches.ts reads it.
   signSettings: defineTable({
     signingOn: v.boolean(),
+    /** A W-9 also needs signingOn. */
+    w9On: v.optional(v.boolean()),
     updatedBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),
