@@ -323,7 +323,7 @@ describe("the length of an ordinary file", () => {
       120_500,
     ],
     [
-      "in fewer rows than there are pictures",
+      "in a table that stops before the last picture",
       [
         [2, 0],
         [1100, 1000],

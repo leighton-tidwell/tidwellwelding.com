@@ -208,7 +208,7 @@ function movieMs(moov: Box, media: Span[]): number {
   }
   if (placedBoxes(moov, rows) !== opened) refuse("damaged");
   if (pictures !== 1 || sounds > 1) refuse("unsupported");
-  // A track of text, say, can't make it longer than what plays.
+  // A track of text, say, can't set a length far past what plays.
   if ([tableMs, playedMs].some((ms) => Math.abs(movie.ms - ms) > SLACK_MS)) {
     refuse("unclear");
   }
@@ -271,7 +271,8 @@ function sampleCount(
     const row = 8 + run * 12;
     const next = run + 1 < runCount ? u32(runs, row + 12) : chunks + 1;
     const each = u32(runs, row + 4);
-    // More than one description of the samples is one this can't judge.
+    // Samples that use a description other than the first are ones this can't
+    // judge.
     if (u32(runs, row + 8) !== 1) refuse("unsupported");
     if (u32(runs, row) !== chunk || next <= chunk || next > chunks + 1) {
       refuse("damaged");
@@ -299,7 +300,8 @@ function sampleCount(
 }
 
 /** How long the samples last together, from the table a player follows, and when
- * the first one starts and the last one shown ends. `ctts` moves each. */
+ * the first one starts and the last one shown starts and ends. `ctts` moves
+ * each. */
 function timeTable(stts: Box, ctts: Box | undefined, samples: number) {
   const runs = rowsOf(stts, 8);
   const shifts = ctts ? rowsOf(ctts, 8) : 0;
