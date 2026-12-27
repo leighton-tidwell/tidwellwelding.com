@@ -245,6 +245,7 @@ test.describe("access control", () => {
     for (const [address, sent] of [
       [ADMIN_URL, ["same-origin"]],
       ["/admin/set-password", ["same-origin"]],
+      ["/admin/w9", ["same-origin"]],
       ["/contact", []],
     ] as const) {
       const response = await request.get(address, { timeout: 60_000 });
@@ -3035,11 +3036,11 @@ test.describe("signing out", () => {
     await page.reload();
     await expect
       .poll(() =>
-        page.evaluate(() =>
-          window.sessionStorage.getItem("tsws_admin_session"),
+        page.evaluate(
+          () => window.sessionStorage.getItem("tsws_admin_session") !== null,
         ),
       )
-      .toBeNull();
+      .toBe(false);
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
