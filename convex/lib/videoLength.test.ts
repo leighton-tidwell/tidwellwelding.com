@@ -35,6 +35,16 @@ const START = 0xffffffff;
 /** The bytes of "trak", read as a number. */
 const NAMED = 0x7472616b;
 
+/** Decoder settings, from rows of [number, how many bits it takes]. */
+const settings = (...rows: [number, number][]) => {
+  const bits = rows.map(([n, size]) => n.toString(2).padStart(size, "0"));
+  return (bits.join("").match(/.{1,8}/g) ?? []).map((byte) =>
+    Number.parseInt(byte.padEnd(8, "0"), 2),
+  );
+};
+/** Plain AAC (kind 2) at 48,000 a second (rate 3), in stereo. */
+const PLAIN = settings([2, 5], [3, 4], [2, 4], [0, 3]);
+
 /** What `esds` says about sound: 0x40 is AAC. */
 const esds = (
   more: {
@@ -42,13 +52,21 @@ const esds = (
     flags?: number;
     sizeBytes?: number;
     tags?: number[];
+    /** The decoder settings. None leaves that part out. */
+    aac?: number[];
+    /** The size it gives for them. */
+    aacSize?: number;
   } = {},
 ) => {
   const { is = 0x40, flags = 0, sizeBytes = 1, tags = [3, 4] } = more;
+  const { aac = PLAIN, aacSize = aac.length } = more;
   const [outer = 0, inner = 0] = tags;
-  const size = [...Array(sizeBytes - 1).fill(0x80), 20];
-  const bytes = [0, 0, 0, 0, outer, ...size, 0, 1, flags, inner, ...size, is];
-  return box("esds", Uint8Array.from([...bytes, ...Array(13).fill(0)]));
+  const sized = (size: number) => [...Array(sizeBytes - 1).fill(0x80), size];
+  const last = aac.length || aacSize ? [5, ...sized(aacSize), ...aac] : [];
+  const decoder = [is, ...Array(12).fill(0), ...last];
+  const inside = [0, 1, flags, inner, ...sized(decoder.length), ...decoder];
+  const bytes = [0, 0, 0, 0, outer, ...sized(inside.length), ...inside];
+  return box("esds", Uint8Array.from(bytes));
 };
 const described = (type: string, ...more: Uint8Array[]) =>
   box(type, new Uint8Array(type === "mp4a" ? 28 : 78), ...more);
@@ -912,6 +930,116 @@ describe("what a track holds", () => {
     const extra = box("udta", esds());
     const file = mp4({ tracks: [picture(120_000, { extra })] });
     expect(await measure(file)).toEqual({ reason: "damaged" });
+  });
+});
+
+describe("sound with decoder settings", () => {
+  const CHANNELS: [number, number] = [2, 4];
+  const REST: [number, number] = [0, 3];
+  /** A track of `frames` frames, with a table of `ms` milliseconds. */
+  const movie = (frames: number, ms: number, details: Uint8Array) => {
+    const holds = stsd(described("mp4a", details));
+    const stts = [
+      [frames - 1, 1],
+      [1, ms - frames + 1],
+    ];
+    return mp4({ tracks: [picture(ms), sound(ms, { stts, holds })] });
+  };
+
+  test.each<[string, number, number[]]>([
+    ["plain", 48_000 / 1024, PLAIN],
+    [
+      "with 960 samples in a frame",
+      48_000 / 960,
+      settings([2, 5], [3, 4], CHANNELS, [1, 1], [0, 2]),
+    ],
+    [
+      "with its rate written out",
+      50_000 / 1024,
+      settings([2, 5], [15, 4], [50_000, 24], CHANNELS, REST),
+    ],
+    [
+      "HE-AAC, by the rate before doubling",
+      24_000 / 1024,
+      settings([5, 5], [6, 4], CHANNELS, [3, 4], [2, 5], REST),
+    ],
+    [
+      "HE-AAC with both rates written out",
+      25_000 / 1024,
+      settings(
+        ...([[5, 5], [15, 4], [25_000, 24], CHANNELS] as [number, number][]),
+        ...([[15, 4], [50_000, 24], [2, 5], REST] as [number, number][]),
+      ),
+    ],
+    [
+      "HE-AAC version 2",
+      24_000 / 1024,
+      settings([29, 5], [6, 4], [1, 4], [3, 4], [2, 5], REST),
+    ],
+  ])("%s: up to 500 ms past its table", async (_, perSecond, aac) => {
+    const under = Math.floor(perSecond * 60.5);
+    const file = (frames: number) => movie(frames, 60_000, esds({ aac }));
+    expect(await measure(file(under))).toEqual({ lengthMs: 60_000 });
+    expect(await measure(file(under + 1))).toEqual({ reason: "unclear" });
+  });
+
+  // For 12 seconds of sound. The first four have the settings and time scale
+  // that ffmpeg and Apple's encoder write; the last two are made up.
+  test.each<[string, number[], number, number, number]>([
+    ["48,000", [0x11, 0x88, 0x56, 0xe5, 0], 48_000, 1024, 564],
+    ["44,100", [0x12, 0x08, 0x56, 0xe5, 0], 44_100, 1024, 518],
+    ["22,050", [0x13, 0x88, 0x56, 0xe5, 0], 22_050, 1024, 260],
+    [
+      "HE-AAC, not named first",
+      [0x13, 0x08, 0x56, 0xe5, 0x98],
+      48_000,
+      2048,
+      285,
+    ],
+    ["HE-AAC, named first", [0x2b, 0x09, 0x88, 0], 48_000, 2048, 285],
+    ["HE-AAC, not named", [0x13, 0x08], 24_000, 1024, 285],
+  ])("a usual file: %s", async (_, aac, scale, each, frames) => {
+    const holds = stsd(described("mp4a", esds({ aac })));
+    const track = { scale, stts: [[frames, each]], holds };
+    const ms = (frames * each * 1000) / scale;
+    const file = mp4({ tracks: [picture(12_000), sound(0, track)] });
+    expect(await measure(file)).toEqual({ lengthMs: Math.ceil(ms) });
+  });
+
+  test.each<[string, string, Parameters<typeof esds>[0]]>([
+    ["no settings", "unclear", { aac: [] }],
+    ["empty settings", "unclear", { aac: [], aacSize: 0, sizeBytes: 2 }],
+    ["settings of one byte", "unclear", { aac: PLAIN.slice(0, 1) }],
+    ["settings that are cut off", "damaged", { aacSize: 3 }],
+    ...[0, 6, 23, 31].map((kind): [string, string, { aac: number[] }] => [
+      `kind ${kind}`,
+      "unclear",
+      { aac: settings([kind, 5], [3, 4], CHANNELS, REST, [0, 16]) },
+    ]),
+    [
+      "HE-AAC on a kind it doesn't know",
+      "unclear",
+      { aac: settings([5, 5], [6, 4], CHANNELS, [3, 4], [22, 5], [0, 10]) },
+    ],
+    [
+      "a rate without a meaning",
+      "unclear",
+      { aac: settings([2, 5], [13, 4], CHANNELS, REST) },
+    ],
+    [
+      "a rate of 0, written out",
+      "unclear",
+      { aac: settings([2, 5], [15, 4], [0, 24], CHANNELS, REST) },
+    ],
+  ])("%s: %s", async (_, reason, more) => {
+    const file = movie(1000, 120_000, esds(more));
+    expect(await measure(file)).toEqual({ reason });
+  });
+
+  test("another part where the settings belong", async () => {
+    const details = join(esds({ aac: [] }), u32(0x06010200));
+    const file = movie(1000, 120_000, details);
+    expect(await measure(file)).toEqual({ reason: "unclear" });
   });
 });
 

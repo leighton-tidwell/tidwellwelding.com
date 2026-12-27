@@ -3,7 +3,10 @@ import { RESOURCE_FILES } from "./resources";
 /**
  * How long an MP4 video plays, worked out from the file itself. Pure: the
  * caller reads the bytes. The length is the longest that the tables of the
- * tracks and the headers give, and they have to agree.
+ * tracks and the headers give. Each track's headers have to agree with its own
+ * table, and the movie's header with the longest track. A sound track's length
+ * also comes from its decoder settings, and its table has to cover that. All of
+ * this comes from the file's index: the sound itself isn't decoded.
  */
 
 /** The shortest and longest a video can be, in milliseconds. */
@@ -82,6 +85,14 @@ const HOLDS = {
 };
 /** The number `esds` has for AAC. */
 const AAC = 0x40;
+/** The kinds of AAC with 1024 samples in a frame, or 960 with a flag. */
+const AAC_KINDS = [1, 2, 3, 4];
+/** HE-AAC: one of the kinds above, with a doubled rate that is named apart. */
+const HE_AAC_KINDS = [5, 29];
+const AAC_RATES = [
+  96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000,
+  12_000, 11_025, 8000, 7350,
+];
 
 class Refused extends Error {
   constructor(readonly reason: VideoLengthReason) {
@@ -202,7 +213,7 @@ function movieMs(moov: Box, media: Span[]): number {
     }
 
     const kind = u32(need(children(mdia, ["hdlr"]).found.hdlr), 8);
-    checkHolds(need(tables.stsd), kind);
+    const frameMs = checkHolds(need(tables.stsd), kind);
     if (kind === code("soun")) opened += 1; // Its one `esds`.
     if (kind === code("vide")) pictures += 1;
     if (kind === code("soun")) sounds += 1;
@@ -231,6 +242,7 @@ function movieMs(moov: Box, media: Span[]): number {
     ) {
       refuse("unclear");
     }
+    if (samples * frameMs - trackMs > SLACK_MS) refuse("unclear");
     tableMs = Math.max(tableMs, trackMs);
     if (kind === code("vide") || kind === code("soun")) {
       playedMs = Math.max(playedMs, trackMs);
@@ -290,8 +302,9 @@ function children<Name extends string>(parent: Box, names: readonly Name[]) {
   return { found, tracks, count };
 }
 
-/** A track has one description, of something this can judge, and sound is AAC. */
-function checkHolds(stsd: Box, kind: number) {
+/** A track has one description, of something this can judge, and sound is AAC.
+ * Gives how long a frame of sound lasts, and 0 for a track without sound. */
+function checkHolds(stsd: Box, kind: number): number {
   const { view, at, end } = stsd;
   if (u32(stsd, 4) !== 1) refuse("unsupported");
   const { type, size } = header(view, at + 8, end - at - 8);
@@ -299,29 +312,66 @@ function checkHolds(stsd: Box, kind: number) {
   const names =
     HOLDS[sound ? "sound" : kind === code("vide") ? "pictures" : "other"];
   if (!names.includes(type)) refuse("unsupported");
-  if (!sound) return;
+  if (!sound) return 0;
   // How deep `esds` lies differs per program.
   let i = at + 16;
   const stop = at + 8 + size;
   while (i + 4 <= stop && view.getUint32(i) !== code("esds")) i++;
-  if (i + 4 > stop || !isAac({ view, at: i + 4, end: stop })) {
-    refuse("unsupported");
-  }
+  if (i + 4 > stop) refuse("unsupported");
+  return aacFrameMs({ view, at: i + 4, end: stop });
 }
 
-function isAac({ view, at, end }: Box): boolean {
+/** How long a frame of AAC lasts, from the decoder settings in `esds`. */
+function aacFrameMs({ view, at, end }: Box): number {
   at += 4;
   const byte = () => (at < end ? view.getUint8(at++) : refuse("damaged"));
+  /** The size of the part with this tag, if that is the one that comes next. */
   const opens = (tag: number) => {
-    if (byte() !== tag) return false;
-    // Its size takes one to four bytes.
-    for (let i = 0; i < 4 && byte() & 0x80; i++);
-    return true;
+    if (byte() !== tag) return undefined;
+    let size = 0;
+    // It takes one to four bytes.
+    for (let i = 0; i < 4; i++) {
+      const next = byte();
+      size = size * 128 + (next & 0x7f);
+      if (next < 0x80) break;
+    }
+    return size;
   };
-  if (!opens(3)) return false;
+  if (opens(3) === undefined) refuse("unsupported");
   at += 2;
   // More fields could follow these flags.
-  return (byte() & 0xe0) === 0 && opens(4) && byte() === AAC;
+  if ((byte() & 0xe0) !== 0) refuse("unsupported");
+  if (opens(4) === undefined || byte() !== AAC) refuse("unsupported");
+  at += 12;
+  if (at === end) refuse("unclear");
+  const size = opens(5) ?? refuse("unclear");
+  if (at + size > end) refuse("damaged");
+
+  let bit = at * 8;
+  const stop = bit + size * 8;
+  const bits = (count: number) => {
+    if (bit + count > stop) refuse("unclear");
+    let number = 0;
+    for (const last = bit + count; bit < last; bit++) {
+      const one = (view.getUint8(bit >> 3) >> (7 - (bit & 7))) & 1;
+      number = number * 2 + one;
+    }
+    return number;
+  };
+  const rate = () => {
+    const place = bits(4);
+    return place === 15 ? bits(24) : AAC_RATES[place];
+  };
+  // 31 stands for a longer number. Those kinds aren't ones this knows.
+  let kind = bits(5);
+  const perSecond = rate();
+  bits(4); // Channels.
+  if (HE_AAC_KINDS.includes(kind)) {
+    rate();
+    kind = bits(5);
+  }
+  if (!AAC_KINDS.includes(kind) || !perSecond) refuse("unclear");
+  return ((bits(1) ? 960 : 1024) * 1000) / perSecond;
 }
 
 /** The samples of a track. All of them have to lie in the media parts. */
