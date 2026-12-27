@@ -14,7 +14,7 @@ import {
 } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
 import { outranks } from "./permissions";
-import { refusePrivateNumbers } from "./privateNumbers";
+import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 
 /**
  * What people tell HR about their onboarding tasks: sending it, who sees it and
@@ -49,7 +49,7 @@ function requireText(
   if (kind === "question" && !/[\p{L}\p{N}]/u.test(drawn)) {
     throw new ConvexError("Type your question.");
   }
-  refusePrivateNumbers(said);
+  refusePrivateNumbersAndNineDigits(said);
   return drawn ? said : undefined;
 }
 
