@@ -24,6 +24,7 @@ import {
   isInTeam,
   requireAccess,
   requireSession,
+  requireSessionEvenLocked,
   roleOf,
   statusOf,
 } from "./lib/access";
@@ -44,6 +45,7 @@ import {
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
@@ -297,7 +299,7 @@ async function requireSubordinate(
 export const me = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
     return {
       id: access.user._id,
@@ -307,7 +309,20 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+      /** Whether open tasks lock the console for them. Nothing does yet. */
+      locked: false as boolean,
     };
+  },
+});
+
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
   },
 });
 
@@ -635,6 +650,8 @@ export const updateMyProfile = mutation({
         ? user.phone
         : requirePhone(args.phone, user.phone),
     );
+    if (name === user.name && phone === user.phone) return;
+    await limitProfileSave(ctx, user._id);
     if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
