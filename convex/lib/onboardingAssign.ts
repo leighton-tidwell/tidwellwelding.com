@@ -20,8 +20,9 @@ import { outranks } from "./permissions";
 /**
  * Giving a person onboarding tasks, starting a video, and what the list of
  * somebody's tasks shows. Nothing here returns a reason, a refusal, a sign that
- * there is one, or anything about a file. The public functions are in
- * ../onboarding.ts.
+ * there is one, or anything about a file. Only the error of a refused start
+ * tells whether the files are still waiting or one failed. The public functions
+ * are in ../onboarding.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -263,7 +264,7 @@ export const ownTaskValidator = v.object({
   assignmentId: v.id("onboardingAssignments"),
   kind: taskKindValidator,
   /** Of the version they do: a later rename doesn't change it. An open video of
-   * a resource they haven't started has those of its version of now. */
+   * a resource they haven't started has the title of the newest version. */
   title: v.string(),
   state: assignmentStateValidator,
   givenAt: v.number(),

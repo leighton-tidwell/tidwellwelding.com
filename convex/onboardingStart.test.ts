@@ -306,6 +306,20 @@ describe("the version a person does", () => {
     await refused(() => start(assignmentId), NOT_OPEN);
   });
 
+  test("a video that was waived before its start keeps the version it was given with", async () => {
+    const { id, version } = await newVideo();
+    const assignmentId = await give(version, {
+      state: "waived",
+      ended: { by: hr.id, at: 2, reason: "Example reason" },
+    });
+    await readAll(await update(id));
+
+    expect(await mine()).toMatchObject([
+      { state: "waived", title: "Clocking in", seconds: 57 },
+    ]);
+    await refused(() => start(assignmentId), NOT_OPEN);
+  });
+
   test("a new video and new captions come from one version, before and after the start", async () => {
     const both: Part[] = ["file", "captions"];
     const { id, version } = await newVideo(both);

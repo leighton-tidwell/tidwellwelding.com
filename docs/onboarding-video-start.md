@@ -12,7 +12,7 @@ A video in Resources gets a new version each time its name, video, captions or c
 - **From the first start on**, it stays on that version: the same name, video, captions and cover. A newer version changes nothing for them, also after they finish.
 - **A task that was watched before there was a start time** counts as started, also when nothing was watched yet but the player was opened. It stays on the version it has. `isStarted` (`convex/lib/onboardingAssign.ts`) is the only place that decides this.
 
-A document, and a video that isn't in Resources, keep the version they were given with. Such a video can't be started.
+A document, and a video that isn't in Resources, keep the version they were given with. `onboarding.start` refuses both.
 
 ## `onboarding.start`
 
@@ -20,7 +20,7 @@ The page calls it with the assignment when the person starts the task. It answer
 
 - It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that will still let a person in once open tasks lock the console.
 - The first start saves the version and the server's time (`startedAt`) together, and writes `onboarding.started` to `auditLog`, with the person and the ids of the assignment, task and version.
-- A later start gives the same version, checks no files and saves nothing. So the page can call it each time.
+- While the task is open, a later start gives the same version, checks no files and saves nothing. So the page can call it each time until the task has ended.
 - Opening or reading the list starts nothing.
 - After it, the player calls `onboardingVideos.start`, which refuses a task that isn't started.
 

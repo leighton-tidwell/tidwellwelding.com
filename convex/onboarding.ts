@@ -185,10 +185,10 @@ export const mine = query({
   },
 });
 
-/** Starts the caller's own open video task, and gives the version they do from
- * then on: a later one doesn't change it. The first start is refused until the
- * server has read the files of the newest version. Works while locked. Playing
- * the video is `onboardingVideos.start`. */
+/** Starts the caller's own open task of a video in Resources, and gives the
+ * version they do from then on: a later one doesn't change it. The first start
+ * is refused until the server has read the files of the newest version. Works
+ * while locked. Playing the video is `onboardingVideos.start`. */
 export const start = mutation({
   args: { token: v.string(), assignmentId: v.id("onboardingAssignments") },
   returns: v.object({ versionId: v.id("onboardingVersions") }),
