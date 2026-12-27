@@ -1914,6 +1914,31 @@ test.describe("resources", () => {
   });
 });
 
+test.describe("inviting someone", () => {
+  // An owner's invite is the one that needs no work type.
+  test("sends the invite, lists the person and empties the form", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const invited = uniqueName("Invited");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill(invited);
+    await page
+      .getByRole("textbox", { name: "Email", exact: true })
+      .fill(`${invited.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
+    await page
+      .getByRole("combobox", { name: "Role", exact: true })
+      .selectOption({ label: "Owner" });
+    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(
+      page.getByRole("link", { name: new RegExp(invited) }),
+    ).toBeVisible({ timeout: 15_000 });
+    // The list shows them before the email is on its way.
+    await expect(name).toHaveValue("", { timeout: 15_000 });
+  });
+});
+
 test.describe("time clock", () => {
   // The site's Permissions-Policy header names geolocation. If it ever stopped
   // allowing this origin, punches would still work but lose their place.
@@ -1959,23 +1984,12 @@ test.describe("time clock", () => {
     await signIn(page);
     // Its own person and job: CI's stack has no demo staff.
     const worker = uniqueName("Welder");
-    await page.getByRole("link", { name: "People", exact: true }).click();
-    await page.getByRole("textbox", { name: "Name", exact: true }).fill(worker);
-    await page
-      .getByRole("textbox", { name: "Email", exact: true })
-      .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
-    await page
-      .getByRole("combobox", { name: "Role", exact: true })
-      .selectOption({ label: "Employee" });
-    await page.getByRole("button", { name: "Send invite" }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(worker) }),
-    ).toBeVisible({ timeout: 15_000 });
-    // The list shows them before the email is on its way, and leaving the form
-    // that early asks first.
-    await expect(
-      page.getByRole("textbox", { name: "Name", exact: true }),
-    ).toHaveValue("", { timeout: 15_000 });
+    const email = `${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`;
+    convexRun("auth:createAdminUser", {
+      email,
+      role: "employee",
+      name: worker,
+    });
     const title = uniqueName("Stair");
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Hours"), title);
