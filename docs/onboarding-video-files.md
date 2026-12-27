@@ -32,7 +32,7 @@ the `?` changes nothing. A piece is at most 8 MiB (`READ_BYTES`).
 
 Every answer has `Cache-Control: private, no-store` and
 `X-Content-Type-Options: nosniff`. A ticket is used up by its first good try,
-also when the answer is then `412`, `416` or `503`.
+also when the site then gives no piece, whatever the status.
 
 The local bucket (`make dev`) answers `503`, not `416`, for a piece that starts
 past the end.
