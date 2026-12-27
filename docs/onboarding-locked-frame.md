@@ -38,7 +38,7 @@ open, shows "You're all set" in its place
 - The row of blocks is there only when the person did every task of the round,
   and there was more than one.
 - The button goes to Time, or for an account without Time to the screen the admin
-  opens on for them.
+  opens on for them. With no section open to them there is no button.
 - It is shown once. It is gone after any other screen, and after a reload.
 - A task with a page of its own (`TASK_PAGES`) keeps that page, so it can show its
   own end. The opening is only said to a screen reader there.
@@ -50,10 +50,12 @@ once those end.
 
 On any other screen the list takes its place, with a note over it: "You have a new
 required task. Finish it and the rest of the admin opens again." If something typed
-was lost with that screen, it adds "What you were typing was not saved." What was
-already being sent is not called lost. On the list or a task nothing moves, and
-only a screen reader hears "You have a new required task." The note does show when
-the console had just opened there, over "You're all set".
+was lost with that screen, also a reason it asked for, it adds "What you
+were typing was not saved." What was already being sent is not called lost, except
+a file still uploading: closing its form stops it. On the list or a task that
+screen stays, and only a screen reader hears "You have a new required task." The
+note does show there if the console had opened on that same screen just before,
+such as over "You're all set".
 
 `src/app/admin/use-lock-change.ts` holds both turns.
 

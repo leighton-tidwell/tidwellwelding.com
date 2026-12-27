@@ -33,3 +33,6 @@ video: RequiredVideoTask,
 - It never opens for a task with a `misfit`. That shows the list's line and state.
 - A kind without a line shows the task's line, its state and "This task can't be
   opened here yet. Need help? Ask the office."
+- Right after the console opens with no task left, a task without its own page
+  shows "You're all set" instead: see
+  [the locked frame](onboarding-locked-frame.md).

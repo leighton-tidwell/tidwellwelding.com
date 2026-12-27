@@ -13,6 +13,8 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AdminConsole from "./admin-console";
+import { ask, dropQuestions } from "./ask";
+import { NO_DRAFT } from "./reason-form";
 import { TASK_PAGES } from "./required-task";
 import type { Task } from "./required-tasks";
 import { startSession, useUnsavedChanges } from "./unsaved-changes";
@@ -30,6 +32,18 @@ const server = vi.hoisted(() => ({
   /** Undefined while the clock still loads. */
   open: null as object | null | undefined,
   clockedIn: false,
+  /** What archiving a job takes along: nothing. */
+  preview: {
+    label: "TSWS-J-010127",
+    archived: false,
+    plan: {
+      records: [],
+      blockers: [],
+      clockedIn: [],
+      unpaidCents: 0,
+      seen: "1",
+    },
+  },
   /** Queries that throw. */
   broken: new Set<string>(),
   /** Calls on their way, as Convex counts them. */
@@ -56,6 +70,7 @@ vi.mock("convex/react", () => ({
     if (name === "people:myProfile") {
       return { name: "Pat", phone: null, email: "pat@example.test" };
     }
+    if (name === "archive:preview") return server.preview;
     return undefined;
   },
   useAction: () => async () => null,
@@ -151,6 +166,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A notice stays until it is read, also for the next test.
+  act(dropQuestions);
+  while (screen.queryByRole("alertdialog")) fireEvent.click(button("OK"));
   cleanup();
   startSession();
   window.sessionStorage.clear();
@@ -584,6 +602,17 @@ describe("when the last task ends", () => {
     expect(sent()).toEqual([]);
   });
 
+  test("a clock out refused after the opening names where to do it again", async () => {
+    server.open = on("shop");
+    const page = open();
+    fireEvent.click(button("Clock out"));
+    finish(page);
+    await act(async () => sent()[0]?.refuse(new Error("no answer")));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Open your required tasks or Time and try again.",
+    );
+  });
+
   test("without Time, the button goes to the admin", () => {
     server.me = { ...server.me, permissions: ["jobs.read.all"] };
     const page = open();
@@ -701,5 +730,51 @@ describe("when a new task closes the console", () => {
     change(page, { locked: true });
     expect(title()).toHaveTextContent(TITLE);
     expect(screen.getByText(`${NEW} ${AGAIN}${lost}`)).toBeVisible();
+  });
+
+  test("tasks that had all ended before don't make it say they are done", () => {
+    const page = open("?screen=time");
+    server.tasks = [task("a", { state: "done", closedAt: 1 })];
+    change(page, { locked: true });
+    expect(screen.getByText(`${NEW} ${AGAIN}`)).toBeVisible();
+    expect(screen.queryByText("You're all set")).toBeNull();
+  });
+
+  /** A question over a screen that asks why. */
+  const askWhy = () =>
+    ask({
+      text: "Why?",
+      yes: "Archive",
+      no: "Cancel",
+      why: {
+        kind: "pick",
+        noun: "quote",
+        fallback: "Not archived.",
+        draft: { current: NO_DRAFT },
+        send: () => new Promise(() => {}),
+      },
+    });
+
+  test.each([
+    ["in a question", "given", " What you were typing was not saved."],
+    ["in a question", "being saved", ""],
+    ["on its own screen", "given", " What you were typing was not saved."],
+    ["on its own screen", "being saved", ""],
+  ])("a reason %s that is %s", async (where, stage, lost) => {
+    server.me = {
+      ...server.me,
+      permissions: ["jobs.read.all", "jobs.write"],
+    };
+    const inQuestion = where === "in a question";
+    const page = open(inQuestion ? "" : "?screen=archiveJob&id=j1");
+    if (inQuestion) act(askWhy);
+    fireEvent.change(screen.getByLabelText(/^Reason/), {
+      target: { value: "duplicate" },
+    });
+    if (stage === "being saved") {
+      await act(async () => fireEvent.click(button("Archive")));
+    }
+    change(page, { locked: true });
+    expect(screen.getByText(`${NEW} ${AGAIN}${lost}`)).toBeInTheDocument();
   });
 });

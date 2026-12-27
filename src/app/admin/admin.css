@@ -3211,7 +3211,7 @@
   display: grid;
   justify-items: center;
   gap: var(--adm-space-4);
-  padding: var(--adm-space-8) var(--adm-space-5);
+  padding: var(--adm-space-7) var(--adm-space-5) 40px;
   text-align: center;
 }
 
@@ -3230,6 +3230,10 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.ob-finished .adm-head__meta {
+  margin-top: var(--adm-space-3);
 }
 
 /* The state's own icon stands in a circle on the left. Its words go under the

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { focusScreenHeading } from "./focus";
 import type { View } from "./links";
+import { losesReason } from "./reason-form";
 import { losesEdits } from "./unsaved-changes";
 
 /** Said when a new task closes the rest of the console. */
@@ -49,7 +50,7 @@ export function useLockChange(
     setChange({
       visit,
       silent: onTasks && change?.visit !== visit,
-      lost: !onTasks && losesEdits(),
+      lost: !onTasks && (losesEdits() || losesReason()),
       hadFocus:
         document.activeElement?.closest(".adm-side, .locked-clock") != null,
     });
