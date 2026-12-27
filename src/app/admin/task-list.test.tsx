@@ -193,7 +193,9 @@ describe("the list", () => {
   test("with no tasks it says when there will be some", () => {
     show([]);
     screen.getByText("No tasks yet");
-    screen.getByText("Videos show here once someone is given one.");
+    screen.getByText(
+      "Videos show here once they are saved in Resources. One that was already there shows after its next save.",
+    );
   });
 
   test("while it loads it doesn't say there are none", () => {
@@ -244,16 +246,16 @@ describe("stop and bring back", () => {
   });
 
   test.each<[string, Task, string]>([
-    ["a video", task({ active: false }), "from their page."],
+    ["a video", task({ active: false }), ""],
     [
       "a document",
       paper({ active: false }),
-      "from their page. Its last edition can be given to people again from now on.",
+      " Its last edition can be given to people again from now on.",
     ],
     [
       "a document with a known edition",
       paper({ active: false, edition: "1.0" }),
-      "from their page. Its last edition, 1.0, can be given to people again from now on.",
+      " Its last edition, 1.0, can be given to people again from now on.",
     ],
   ])("bring back asks first and sends it: %s", async (_, it, end) => {
     moves(it);
@@ -261,9 +263,7 @@ describe("stop and bring back", () => {
     await open("No longer in use");
     await press("Bring it back");
     expect(words(question())).toContain(`Use "${it.title}" again?`);
-    expect(more()).toBe(
-      `Usual lists may still hold it. New invites on them give it again. People who are here or already invited get nothing by this. Give it to them ${end}`,
-    );
+    expect(more()).toBe(`This gives it to nobody by itself.${end}`);
     await answer("Bring it back");
     expect(server.sent).toEqual([
       ["onboarding:unretireTask", { token: "the-token", taskId: it.taskId }],

@@ -3031,8 +3031,7 @@ test.describe("signing out", () => {
   });
 });
 
-// @live: nothing makes a task yet, so one is imported, which only the local
-// stack allows.
+// @live: imports its task to skip a video upload; only the local stack allows it.
 test("a video is stopped and brought back", { tag: "@live" }, async ({
   page,
 }) => {

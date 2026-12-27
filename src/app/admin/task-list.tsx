@@ -43,8 +43,7 @@ function whoFor({ kind, audience }: Task): string | null {
 }
 
 function whatBringingBackDoes({ kind, edition }: Task): string {
-  const words =
-    "Usual lists may still hold it. New invites on them give it again. People who are here or already invited get nothing by this. Give it to them from their page.";
+  const words = "This gives it to nobody by itself.";
   if (kind === "video") return words;
   const last =
     edition === null ? "Its last edition" : `Its last edition, ${edition},`;
@@ -96,7 +95,8 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
         <LoadingState rows={5} />
       ) : tasks.length === 0 ? (
         <EmptyState title="No tasks yet">
-          Videos show here once someone is given one.
+          Videos show here once they are saved in Resources. One that was
+          already there shows after its next save.
         </EmptyState>
       ) : (
         <div className="adm-stack ob-task-groups">

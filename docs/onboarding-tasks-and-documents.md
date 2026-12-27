@@ -5,6 +5,9 @@ can be put on someone's list, stop using one, and bring it back. It is in
 `src/app/admin/task-list.tsx`. What the server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
+Saving a video in Resources puts it here; one from before that shows after its
+next save. A video can't be given to anyone yet.
+
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`, and
   so does the link to it on People. It belongs to the People section, so it
   also needs `users.read`; its way back leads there. Anyone else gets their
@@ -29,5 +32,5 @@ can be put on someone's list, stop using one, and bring it back. It is in
   the row that is in use again, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
-Not here yet: renaming a video, publishing a document, and which usual lists
-hold a task.
+Not here yet: publishing a document, and which usual lists hold a task. A video
+in Resources is renamed there.
