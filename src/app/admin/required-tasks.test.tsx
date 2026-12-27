@@ -104,6 +104,10 @@ describe("the list", () => {
     ["Video. 1 minute left Started", { seconds: 97, secondsLeft: 60 }],
     ["Video. 2 minutes left Started", { seconds: 300, secondsLeft: 97 }],
     ["Read and sign To do", { kind: "sign" }],
+    [
+      "Fill in and sign. About 10 minutes, in one go To do",
+      { kind: "taxform" },
+    ],
     ["Open it, then sign that you received it To do", { kind: "acknowledge" }],
   ])("an open one reads: %s", (words, fields) => {
     show([task({ title: "It", ...fields })]);
@@ -117,6 +121,10 @@ describe("the list", () => {
       { state: "done", kind: "acknowledge" },
     ],
     ["Read and sign Agreed and signed", { state: "done", kind: "sign" }],
+    [
+      "Fill in and sign. About 10 minutes, in one go Signed",
+      { state: "done", kind: "taxform" },
+    ],
     ...(["waived", "paper", "declined"] as const).map(
       (state): [string, Partial<Task>] => [
         "Read and sign Closed by Hana Example, Dec 3, 2026",
