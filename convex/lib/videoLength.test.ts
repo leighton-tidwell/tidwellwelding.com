@@ -35,6 +35,31 @@ const START = 0xffffffff;
 /** The bytes of "trak", read as a number. */
 const NAMED = 0x7472616b;
 
+/** What `esds` says about sound: 0x40 is AAC. */
+const esds = (
+  more: {
+    is?: number;
+    flags?: number;
+    sizeBytes?: number;
+    tags?: number[];
+  } = {},
+) => {
+  const { is = 0x40, flags = 0, sizeBytes = 1, tags = [3, 4] } = more;
+  const [outer = 0, inner = 0] = tags;
+  const size = [...Array(sizeBytes - 1).fill(0x80), 20];
+  const bytes = [0, 0, 0, 0, outer, ...size, 0, 1, flags, inner, ...size, is];
+  return box("esds", Uint8Array.from([...bytes, ...Array(13).fill(0)]));
+};
+const described = (type: string, ...more: Uint8Array[]) =>
+  box(type, new Uint8Array(type === "mp4a" ? 28 : 78), ...more);
+const stsd = (...descriptions: Uint8Array[]) =>
+  box("stsd", u32(0, descriptions.length), ...descriptions);
+const HOLDS: { [kind: string]: Uint8Array } = {
+  vide: stsd(described("avc1", box("avcC", u32(0)))),
+  soun: stsd(described("mp4a", esds())),
+  text: stsd(described("text")),
+};
+
 type Track = {
   kind?: string;
   scale?: number;
@@ -46,6 +71,8 @@ type Track = {
   stsc?: number[][];
   samples?: number;
   sizes?: number[];
+  /** The size of every sample, when `sizes` has none. */
+  everySize?: number;
   chunks?: number;
   /** How far each chunk lies after the start of the media. */
   places?: number[];
@@ -53,6 +80,8 @@ type Track = {
   trackMs?: number;
   /** Rows of [length in ms, where it starts in the track, speed]. */
   edits?: number[][];
+  /** Its description, when not the usual one for its kind. */
+  holds?: Uint8Array;
   extra?: Uint8Array;
 };
 type Movie = {
@@ -116,6 +145,7 @@ function trak(track: Track, v1: boolean, chunkAt: number, wide: boolean) {
         "minf",
         box(
           "stbl",
+          track.holds ?? HOLDS[track.kind ?? "vide"] ?? u32(),
           box("stts", u32(0, stts.length, ...stts.flat())),
           ...(ctts
             ? [
@@ -127,7 +157,7 @@ function trak(track: Track, v1: boolean, chunkAt: number, wide: boolean) {
             : []),
           track.sizes
             ? box("stsz", u32(0, 0, track.sizes.length, ...track.sizes))
-            : box("stsz", u32(0, 1, samples)),
+            : box("stsz", u32(0, track.everySize ?? 1, samples)),
           box("stsc", u32(0, stsc.length, ...stsc.flat())),
           wide
             ? box(
@@ -272,8 +302,76 @@ describe("the length of an ordinary file", () => {
       "each sample with its own size",
       { tracks: [picture(120_000, { sizes: Array(1200).fill(3) })] },
     ],
+    [
+      "pictures moved later, with a skip as long",
+      {
+        v1: true,
+        tracks: [
+          picture(120_000, {
+            ctts: [[1200, 2000]],
+            edits: [[120_000, 2000, NORMAL_SPEED]],
+          }),
+        ],
+      },
+    ],
+    [
+      "two names in one track",
+      {
+        tracks: [
+          picture(120_000, {
+            extra: box("hdlr", u32(0), name("dhlrurl "), u32(0, 0, 0)),
+          }),
+          sound(120_000),
+        ],
+      },
+    ],
   ])("%s", async (_, movie) => {
     expect(await measure(mp4(movie))).toEqual(TWO_MINUTES);
+  });
+
+  test.each(["avc1", "avc3", "hvc1", "hev1"])("%s pictures", async (type) => {
+    const holds = stsd(described(type));
+    const file = mp4({ tracks: [picture(120_000, { holds })] });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+
+  test.each<[string, Uint8Array]>([
+    ["with sizes of 4 bytes", esds({ sizeBytes: 4 })],
+    ["with a priority", esds({ flags: 0x1f })],
+    [
+      "described one box deeper",
+      box("wave", box("frma", name("mp4a")), esds()),
+    ],
+  ])("AAC sound %s", async (_, more) => {
+    const holds = stsd(described("mp4a", more));
+    const file = mp4({ tracks: [picture(120_000), sound(120_000, { holds })] });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+
+  test.each([
+    ["text", "text"],
+    ["sbtl", "tx3g"],
+    ["tmcd", "tmcd"],
+    ["meta", "mebx"],
+    ["meta", "gpmd"],
+    ["meta", "fdsc"],
+  ])("a track of %s with %s", async (kind, type) => {
+    const data = picture(120_000, { kind, holds: stsd(described(type)) });
+    const file = mp4({ tracks: [picture(120_000), data] });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
+  });
+
+  test("counts an empty start in the movie's own time scale", async () => {
+    const edits = [
+      [900, START, NORMAL_SPEED],
+      [240_000, 0, NORMAL_SPEED],
+    ];
+    const file = mp4({
+      movieScale: 2000,
+      movieMs: 240_000,
+      tracks: [picture(120_000, { edits, trackMs: 240_000 })],
+    });
+    expect(await measure(file)).toEqual({ lengthMs: 120_450 });
   });
 
   test("other parts next to the index and media", async () => {
@@ -625,6 +723,135 @@ describe("headers that don't agree with the table", () => {
   );
 });
 
+describe("a first picture that isn't at the start", () => {
+  test.each([
+    [500, { lengthMs: 120_500 }],
+    [501, { reason: "unclear" }],
+  ])("%i ms late", async (late, expected) => {
+    const track = { ctts: [[1200, late]], headerMs: 120_300, trackMs: 120_300 };
+    const file = mp4({ movieMs: 120_300, tracks: [picture(120_000, track)] });
+    expect(await measure(file)).toEqual(expected);
+  });
+
+  test.each([
+    [-600, TWO_MINUTES],
+    [-601, { reason: "unclear" }],
+  ])("the second one, moved by %i ms", async (shift, expected) => {
+    const ctts = [
+      [1, 0],
+      [1, shift],
+      [1198, 0],
+    ];
+    const file = mp4({ tracks: [picture(120_000, { ctts, cttsVersion: V1 })] });
+    expect(await measure(file)).toEqual(expected);
+  });
+
+  test("a version 0 edit list that starts below zero", async () => {
+    // As a number above zero, it would be where the first picture is.
+    const track = {
+      scale: 30_000_000,
+      stts: [[1200, 3_000_000]],
+      ctts: [[1200, 0x7fffffff]],
+      edits: [[120_000, 0x80000000, NORMAL_SPEED]],
+    };
+    expect(await measure(mp4({ tracks: [track] }))).toEqual({
+      reason: "unclear",
+    });
+  });
+});
+
+describe("what a track holds", () => {
+  const avc1 = described("avc1");
+  const aac = described("mp4a", esds());
+  const wfex = box("wfex", new Uint8Array(18));
+  const cutOff = box("esds", esds().slice(8, 15));
+
+  test.each<[string, string, string, Uint8Array]>([
+    ["pictures without a description", "damaged", "vide", box("free")],
+    ["pictures with no description in it", "unsupported", "vide", stsd()],
+    ["two descriptions", "unsupported", "vide", stsd(avc1, avc1)],
+    ["other pictures", "unsupported", "vide", stsd(described("mp4v"))],
+    ["pictures described as sound", "unsupported", "vide", stsd(aac)],
+    [
+      "pictures described as text",
+      "unsupported",
+      "vide",
+      stsd(described("text")),
+    ],
+    [
+      "pictures with a sound box",
+      "damaged",
+      "vide",
+      stsd(described("avc1", esds())),
+    ],
+    [
+      "pictures with another sound box",
+      "unsupported",
+      "vide",
+      stsd(described("avc1", wfex)),
+    ],
+    ["sound described as pictures", "unsupported", "soun", stsd(avc1)],
+    ["other sound", "unsupported", "soun", stsd(described("alac", esds()))],
+    ["sound without details", "unsupported", "soun", stsd(described("mp4a"))],
+    [
+      "sound other than AAC",
+      "unsupported",
+      "soun",
+      stsd(described("mp4a", esds({ is: 0x6b }))),
+    ],
+    [
+      "sound with details twice",
+      "damaged",
+      "soun",
+      stsd(described("mp4a", esds(), esds())),
+    ],
+    [
+      "sound with details that are cut off",
+      "damaged",
+      "soun",
+      stsd(described("mp4a", cutOff)),
+    ],
+    ...[0x20, 0x40, 0x80].map((flags): [string, string, string, Uint8Array] => [
+      `sound with more fields (${flags})`,
+      "unsupported",
+      "soun",
+      stsd(described("mp4a", esds({ flags }))),
+    ]),
+    ...[
+      [4, 4],
+      [3, 5],
+    ].map((tags): [string, string, string, Uint8Array] => [
+      `sound details in another order (${tags})`,
+      "unsupported",
+      "soun",
+      stsd(described("mp4a", esds({ tags }))),
+    ]),
+    ["text described as sound", "unsupported", "text", stsd(aac)],
+    ["text described as pictures", "unsupported", "text", stsd(avc1)],
+    ["an unknown kind of data", "unsupported", "meta", stsd(described("abcd"))],
+    [
+      "a description larger than its box",
+      "damaged",
+      "vide",
+      box("stsd", u32(0, 1, 100), name("avc1")),
+    ],
+  ])("%s: %s", async (_, reason, kind, holds) => {
+    const others = [picture(120_000), sound(120_000)].filter(
+      (one) => (one.kind ?? "vide") !== kind,
+    );
+    const track = picture(120_000, { kind, holds });
+    expect(await measure(mp4({ tracks: [...others, track] }))).toEqual({
+      reason,
+    });
+  });
+
+  test("sound details in another place", async () => {
+    const extra = box("udta", esds());
+    const file = mp4({ tracks: [picture(120_000, { extra })] });
+    expect(await measure(file)).toEqual({ reason: "damaged" });
+  });
+});
+
 describe("the shortest and longest length", () => {
   test.each([
     [9_999, { reason: "tooShort" }],
@@ -700,6 +927,28 @@ describe("files it refuses", () => {
       "samples past the end of the media",
       "damaged",
       mp4({ tracks: [picture(120_000, { sizes: Array(1200).fill(4) })] }),
+    ],
+    [
+      "samples of one size, past the end of the media",
+      "damaged",
+      mp4({ tracks: [picture(120_000, { everySize: 4 })] }),
+    ],
+    [
+      "larger samples in the second chunk, past the end of the media",
+      "damaged",
+      mp4({
+        tracks: [
+          picture(120_000, {
+            chunks: 2,
+            sizes: [...Array(600).fill(1), ...Array(600).fill(7)],
+          }),
+        ],
+      }),
+    ],
+    [
+      "an index that ends in a header that is too short",
+      "damaged",
+      join(FTYP, mdat, box("moov", box("mvhd", u32(0)))),
     ],
     ["time scale 0 in mvhd", "damaged", mp4({ movieScale: 0 })],
     [
@@ -1024,6 +1273,16 @@ describe("the reading itself", () => {
       expect(await videoLength(read, file.length)).toEqual({
         reason: "badAnswer",
       });
+    }
+  });
+
+  test("bytes that lie further on in a larger buffer", async () => {
+    const free = box("free", new Uint8Array(300 * 1024));
+    for (const file of [mp4(), mp4({ inIndex: free })]) {
+      const larger = join(new Uint8Array(100), file);
+      const read = async (start: number, end: number) =>
+        larger.subarray(100 + start, 100 + end);
+      expect(await videoLength(read, file.length)).toEqual(TWO_MINUTES);
     }
   });
 

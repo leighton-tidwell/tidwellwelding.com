@@ -52,17 +52,27 @@ const INSIDE = {
   edts: ["elst"],
   mdia: ["mdhd", "minf"],
   minf: ["stbl"],
-  stbl: ["stts", "ctts", "stsz", "stsc", "stco", "co64"],
+  stbl: ["stsd", "stts", "ctts", "stsz", "stsc", "stco", "co64"],
 } as const;
 
 const code = (type: string) =>
   [...type].reduce((all, char) => all * 256 + char.charCodeAt(0), 0);
-const PLACED = new Set(Object.values(INSIDE).flat().map(code));
+const PLACED = new Set([...Object.values(INSIDE).flat(), "esds"].map(code));
 const UNSUPPORTED = new Set(
-  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat"].map(code),
+  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex"].map(code),
 );
 /** Names of the first part that players take for a picture, not a video. */
 const PICTURES = ["jp2 ", "jpx ", "jxl "];
+
+/** What a track may say it holds. `other` is text, times and data that players
+ * don't show as pictures or play. */
+const HOLDS = {
+  pictures: ["avc1", "avc3", "hvc1", "hev1"],
+  sound: ["mp4a"],
+  other: ["text", "tx3g", "tmcd", "mebx", "gpmd", "fdsc"],
+};
+/** The number `esds` has for AAC. */
+const AAC = 0x40;
 
 class Refused extends Error {
   constructor(readonly reason: VideoLengthReason) {
@@ -170,9 +180,13 @@ function movieMs(moov: Box, media: Span[]): number {
     const inMedia = open(mdia, "mdia").found;
     const stbl = need(open(need(inMedia.minf), "minf").found.stbl);
     const tables = open(stbl, "stbl").found;
-    for (const table of Object.values(tables)) rows.set(table.at, table.end);
+    for (const [name, table] of Object.entries(tables)) {
+      if (name !== "stsd") rows.set(table.at, table.end);
+    }
 
     const kind = u32(need(children(mdia, ["hdlr"]).found.hdlr), 8);
+    checkHolds(need(tables.stsd), kind);
+    if (kind === code("soun")) opened += 1; // Its one `esds`.
     if (kind === code("vide")) pictures += 1;
     if (kind === code("soun")) sounds += 1;
     // Only pictures are stored in another order than shown.
@@ -248,6 +262,40 @@ function children<Name extends string>(parent: Box, names: readonly Name[]) {
     at += size;
   }
   return { found, tracks, count };
+}
+
+/** A track has one description, of something this can judge, and sound is AAC. */
+function checkHolds(stsd: Box, kind: number) {
+  const { view, at, end } = stsd;
+  if (u32(stsd, 4) !== 1) refuse("unsupported");
+  const { type, size } = header(view, at + 8, end - at - 8);
+  const sound = kind === code("soun");
+  const names =
+    HOLDS[sound ? "sound" : kind === code("vide") ? "pictures" : "other"];
+  if (!names.includes(type)) refuse("unsupported");
+  if (!sound) return;
+  // How deep `esds` lies differs per program.
+  let i = at + 16;
+  const stop = at + 8 + size;
+  while (i + 4 <= stop && view.getUint32(i) !== code("esds")) i++;
+  if (i + 4 > stop || !isAac({ view, at: i + 4, end: stop })) {
+    refuse("unsupported");
+  }
+}
+
+function isAac({ view, at, end }: Box): boolean {
+  at += 4;
+  const byte = () => (at < end ? view.getUint8(at++) : refuse("damaged"));
+  const opens = (tag: number) => {
+    if (byte() !== tag) return false;
+    // Its size takes one to four bytes.
+    for (let i = 0; i < 4 && byte() & 0x80; i++);
+    return true;
+  };
+  if (!opens(3)) return false;
+  at += 2;
+  // More fields could follow these flags.
+  return (byte() & 0xe0) === 0 && opens(4) && byte() === AAC;
 }
 
 /** The samples of a track. All of them have to lie in the media parts. */
@@ -361,10 +409,13 @@ function editList(elst: Box) {
   const part = rowAt(rows - 1);
   const wait = rows === 2 ? rowAt(0) : undefined;
   if (part.empty || wait?.empty === false) refuse("unclear");
+  const skipped = either(elst, part.at + word, part.at + word);
+  // Players read it as a time before the start.
+  if (!version(elst) && skipped > MAX_INT) refuse("unclear");
   return {
     wait: wait ? either(elst, wait.at, wait.at) : 0,
     play: either(elst, part.at, part.at),
-    skipped: either(elst, part.at + word, part.at + word),
+    skipped,
   };
 }
 
