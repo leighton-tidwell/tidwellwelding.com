@@ -76,7 +76,11 @@ describe("refuseDraft", () => {
     // The glob leaves out this file itself.
     expect(naming(/refuseDraft/)).toEqual(["./consent.ts"]);
     // Nor can another file reach it without its name, through the whole module.
+    // The scripts put in the test wording and check the real one before a deploy.
     expect(naming(/(lib|["'`]\.{1,2})\/consent(\.js|\.ts)?["'`]/)).toEqual([
+      "../../scripts/check-consent-wording.mjs",
+      "../../scripts/consent-wording.test.ts",
+      "../../scripts/test-wording.mjs",
       "../_generated/api.d.ts",
       "../signing.ts",
     ]);

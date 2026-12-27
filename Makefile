@@ -35,18 +35,20 @@ install: ## Install dependencies from the lockfile, plus the e2e browser
 # Whatever touches a local setup first checks that this folder owns it. The check
 # is written out in each command, joined with &&: a prerequisite would run once
 # and miss what `up` changed, and a variable could be blanked on the command line.
+# The pushes run inside test-wording.mjs, which puts the TEST WORDING into
+# consent.ts and takes it out again. `exec`, so that make waits for that.
 up: ## Start Convex and the API fakes in Docker, then push the functions
 	node scripts/check-stack-owner.mjs --start && docker compose up -d --wait
-	node scripts/check-stack-owner.mjs --port && pnpm exec convex deploy -y --codegen disable --typecheck disable
+	node scripts/check-stack-owner.mjs --port && exec node scripts/test-wording.mjs pnpm exec convex deploy -y --codegen disable --typecheck disable
 	node scripts/check-stack-owner.mjs --port && pnpm exec convex env set --force --from-file local/convex.env
 	@# Per worktree, so it can't live in local/convex.env: invite links point here.
 	node scripts/check-stack-owner.mjs --port && pnpm exec convex env set ADMIN_SITE_URL http://localhost:$(WEB_PORT)
 
 dev: up ## Run the whole stack with hot reload (prints the web URL)
 	@mkdir -p .logs
-	node scripts/check-stack-owner.mjs --port || exit 1; trap 'kill 0' EXIT; \
+	node scripts/check-stack-owner.mjs --port && exec node scripts/test-wording.mjs $(SHELL) -c 'trap "kill 0" EXIT; \
 	  pnpm exec convex dev --typecheck disable > .logs/convex-dev.log 2>&1 & \
-	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log
+	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log'
 
 down: ## Stop the local stack; data is kept
 	@# Still no record after the check means there is nothing here to stop.

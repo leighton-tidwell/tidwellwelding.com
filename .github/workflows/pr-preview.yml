@@ -89,6 +89,16 @@ jobs:
       - name: Unit and integration tests
         run: make test
 
+      # Only in this checkout, and only after the tests. A PR from before the
+      # script builds without it.
+      - name: Put in the test consent wording
+        run: |
+          if [ -f scripts/test-wording.mjs ]; then
+            node scripts/test-wording.mjs --keep
+          else
+            echo "::notice::This PR has no scripts/test-wording.mjs, so the preview has no test consent wording."
+          fi
+
       # Creates (or updates) an isolated Convex backend named for this PR, then
       # builds the Worker with that preview deployment's URL injected — so the
       # preview never reads or writes production data.

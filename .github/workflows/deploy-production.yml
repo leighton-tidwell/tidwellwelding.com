@@ -9,6 +9,10 @@ name: Deploy production
 # that same deployment's URL into the build, so the backend and the client
 # bundle cannot disagree. scripts/assert-production-convex-url.mjs is the
 # backstop if they ever do.
+#
+# scripts/check-consent-wording.mjs stops the deploy unless the consent wording is
+# the reviewed one. A PR with a new wording also changes the version and SHA-256
+# in that script.
 on:
   push:
     branches: [main]
@@ -69,6 +73,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # Before the first step that holds a live key, and without one itself.
+      - name: Check that the consent wording is the reviewed one
+        run: node scripts/check-consent-wording.mjs
 
       # Convex refuses a push while a stored row doesn't match the schema, and
       # prints that row. A sign-in from before tokens were stored as a hash holds
