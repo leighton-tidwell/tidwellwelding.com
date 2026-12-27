@@ -64,6 +64,9 @@ const task = (fields: Fields = {}): Task => ({
 const paper = (fields: Fields = {}) =>
   task({ kind: "sign", seconds: null, audience: "both", ...fields });
 
+const w9 = (fields: Fields = {}) =>
+  paper({ kind: "taxform", title: "W-9", audience: "contractor", ...fields });
+
 const as = (...permissions: string[]) => {
   server.me = { id: "me", name: "Pat Example", role: "admin", permissions };
 };
@@ -153,13 +156,21 @@ describe("the list", () => {
       task({ title: "C" }),
       task({ title: "D", active: false }),
       paper({ title: "E", kind: "acknowledge" }),
+      w9({ active: false }),
     ]);
     expect(groups()).toEqual([
       ["Videos", "C Video, 2 minutes"],
-      ["Documents", "B Read and sign · Both", "E Read and sign · Both"],
+      [
+        "Documents",
+        "B Read and sign · Both",
+        "E Open it, then sign that you received it · Both",
+      ],
+      ["Not in use yet", "W-9 Fill in and sign · Contractors only"],
       ["No longer in use", "A Read and sign · Both", "D Video, 2 minutes"],
     ]);
-    expect(document.querySelector(".ob-unused")).not.toHaveAttribute("open");
+    const unused = document.querySelector(".ob-unused");
+    expect(unused).not.toHaveAttribute("open");
+    expect(words(unused?.querySelector("summary"))).toBe("No longer in use2");
   });
 
   test.each<[string, Task]>([
@@ -173,9 +184,28 @@ describe("the list", () => {
       "Read and sign · We can't tell who this is for.",
       paper({ audience: null }),
     ],
+    [
+      "Open it, then sign that you received it, edition 1.0 · Both",
+      paper({ kind: "acknowledge", edition: "1.0" }),
+    ],
+    ["Fill in and sign · Contractors only", w9()],
   ])("a row reads: %s", (line, it) => {
     show([{ ...it, title: "It" }]);
     expect(groups()[0]?.[1]).toBe(`It ${line}`);
+  });
+
+  test("a W-9 in use can't be stopped, and says so", async () => {
+    show([w9()]);
+    expect(groups()).toEqual([
+      ["Documents", "W-9 Fill in and sign · Contractors only"],
+    ]);
+    await open("W-9");
+    expect(
+      screen.getByText("The W-9 can't be taken out of use."),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("main")).queryByRole("button", { name: /using/ }),
+    ).toBeNull();
   });
 
   test("only a video without a length says it can't be finished", () => {
@@ -272,6 +302,54 @@ describe("stop and bring back", () => {
     expect(words(document.activeElement)).toContain(it.title);
     expect(words(document.activeElement)).toContain("It is in use again.");
   });
+
+  test("starting a W-9 asks first, then sends it, and the focus follows", async () => {
+    const it = w9({ active: false });
+    moves(it);
+    show([it]);
+    expect(screen.queryByText("No longer in use")).toBeNull();
+    await press("Start using it");
+    expect(words(question())).toContain('Start using "W-9"?');
+    expect(more()).toBe(
+      "This gives it to nobody by itself. Once it is in use, it can't be taken out of use again.",
+    );
+    await answer("Not now");
+    expect(server.sent).toEqual([]);
+    await press("Start using it");
+    await answer("Start using it");
+    expect(server.sent).toEqual([
+      ["onboarding:unretireTask", { token: "the-token", taskId: it.taskId }],
+    ]);
+    expect(groups()).toEqual([
+      ["Documents", "W-9 Fill in and sign · Contractors only It is in use."],
+    ]);
+    expect(document.activeElement?.tagName).toBe("SUMMARY");
+    expect(words(document.activeElement)).toContain("W-9");
+  });
+
+  test.each([
+    [
+      "the server's words",
+      new ConvexError("W-9s can't be signed right now. Tell the owner."),
+      "W-9s can't be signed right now. Tell the owner.",
+    ],
+    ["no answer", new Error("down"), "It is still not in use. Try again."],
+  ])(
+    "a W-9 that can't be started stays, and says why: %s",
+    async (_, failure, why) => {
+      server.answer = async () => {
+        throw failure;
+      };
+      show([w9({ active: false })]);
+      await press("Start using it");
+      await answer("Start using it");
+      expect(await screen.findByRole("alert")).toHaveTextContent(why);
+      expect(groups()).toEqual([
+        ["Not in use yet", "W-9 Fill in and sign · Contractors only"],
+      ]);
+      screen.getByRole("button", { name: "Start using it" });
+    },
+  );
 
   test("once someone else stops it, it isn't called in use again", async () => {
     const it = task({ title: "Ladders", active: false });

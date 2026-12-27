@@ -26,15 +26,23 @@ const FOR = {
   both: "Both",
 };
 
+const TO_DO = {
+  acknowledge: "Open it, then sign that you received it",
+  sign: "Read and sign",
+  taxform: "Fill in and sign",
+};
+
 /** What the server doesn't know is left out, never guessed. */
 function kindOf({ kind, seconds, edition }: Task): string {
   if (kind === "video") {
     return seconds === null ? "Video" : `Video, ${lengthOf(seconds)}`;
   }
-  return edition === null
-    ? "Read and sign"
-    : `Read and sign, edition ${edition}`;
+  return edition === null ? TO_DO[kind] : `${TO_DO[kind]}, edition ${edition}`;
 }
+
+/** The server never lets one that is in use be stopped, so one that isn't in
+ * use never was. */
+const isW9 = ({ kind }: Task) => kind === "taxform";
 
 /** A video says it only when the server does. */
 function whoFor({ kind, audience }: Task): string | null {
@@ -78,10 +86,14 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
     </ul>
   );
   const used = tasks?.filter((t) => t.active) ?? [];
-  const unused = tasks?.filter((t) => !t.active) ?? [];
+  const unused = tasks?.filter((t) => !t.active && !isW9(t)) ?? [];
   const groups = [
     { name: "Videos", group: used.filter((t) => t.kind === "video") },
     { name: "Documents", group: used.filter((t) => t.kind !== "video") },
+    {
+      name: "Not in use yet",
+      group: tasks?.filter((t) => !t.active && isW9(t)) ?? [],
+    },
   ].filter(({ group }) => group.length > 0);
 
   return (
@@ -158,9 +170,17 @@ function TaskRow({
         fallback: "It is still in use. Try again.",
       }
     : {
-        text: `Use "${title}" again?`,
-        more: whatBringingBackDoes(task),
-        yes: "Bring it back",
+        ...(isW9(task)
+          ? {
+              text: `Start using "${title}"?`,
+              more: "This gives it to nobody by itself. Once it is in use, it can't be taken out of use again.",
+              yes: "Start using it",
+            }
+          : {
+              text: `Use "${title}" again?`,
+              more: whatBringingBackDoes(task),
+              yes: "Bring it back",
+            }),
         no: "Not now",
         send: unretire,
         fallback: "It is still not in use. Try again.",
@@ -185,7 +205,9 @@ function TaskRow({
       <span className="admin-row__meta">
         <Dotted parts={[kindOf(task), whoFor(task)]} />
       </span>
-      {isBack && active && <span> It is in use again.</span>}
+      {isBack && active && (
+        <span> {isW9(task) ? "It is in use." : "It is in use again."}</span>
+      )}
     </span>
   );
   const rest = (
@@ -205,6 +227,8 @@ function TaskRow({
         <p>
           {title} was replaced by {replacement.title}.
         </p>
+      ) : active && isW9(task) ? (
+        <p>The W-9 can't be taken out of use.</p>
       ) : (
         <div className="admin-actions admin-actions--flush">
           <Button
