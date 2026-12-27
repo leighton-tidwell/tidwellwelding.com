@@ -8,7 +8,9 @@ import { shownName } from "./names";
 import {
   assignmentStateValidator,
   documentFits,
+  type MessageKind,
   type Misfit,
+  messageKindValidator,
   misfitValidator,
   taskKindValidator,
   workTypeOf,
@@ -229,6 +231,15 @@ export const ownTaskValidator = v.object({
   secondsLeft: v.union(v.number(), v.null()),
   /** Always `null` until somebody can be asked to sign again. */
   askedAgain: v.null(),
+  /** What the person told HR about an open task, one for each kind: the newest
+   * that isn't handled, or else the newest. */
+  sent: v.array(
+    v.object({
+      kind: messageKindValidator,
+      at: v.number(),
+      handled: v.boolean(),
+    }),
+  ),
 });
 
 export const personTaskValidator = v.object({
@@ -288,6 +299,23 @@ async function secondsOf(ctx: Ctx, assignment: Assignment) {
   };
 }
 
+/** Never the text, or who handled it. */
+async function sentOf(ctx: Ctx, assignment: Assignment) {
+  if (assignment.state !== "open") return [];
+  const rows = await ctx.db
+    .query("onboardingMessages")
+    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignment._id))
+    .collect();
+  // Oldest first within a kind, so a later one takes the place of an earlier.
+  const shown = new Map<MessageKind, { at: number; handled: boolean }>();
+  for (const { kind, at, handledAt } of rows) {
+    const handled = handledAt !== undefined;
+    if (handled && shown.get(kind)?.handled === false) continue;
+    shown.set(kind, { at, handled });
+  }
+  return [...shown].map(([kind, message]) => ({ kind, ...message }));
+}
+
 export async function ownTasks(ctx: Ctx, person: Person) {
   const rows = await assignmentsOf(ctx, person._id);
   return Promise.all(
@@ -295,6 +323,7 @@ export async function ownTasks(ctx: Ctx, person: Person) {
       ...(await shownOf(ctx, person, row)),
       ...(await secondsOf(ctx, row)),
       askedAgain: null,
+      sent: await sentOf(ctx, row),
     })),
   );
 }

@@ -21,6 +21,7 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `people.signedIn`                                                           | Whether the session still counts. Answers `null` or refuses, and changes nothing |
 | `auth.logout`                                                               | Signing out                                                                      |
 | `onboarding.mine`                                                           | Their own tasks                                                                  |
+| `onboardingMessages.send`                                                   | Telling HR about their own open task                                             |
 | `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
