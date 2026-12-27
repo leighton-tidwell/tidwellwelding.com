@@ -1,4 +1,5 @@
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PART_BYTES } from "../../../../convex/lib/resources";
@@ -89,6 +90,7 @@ beforeEach(() => {
     "resources:beginUpload": true,
     "resources:finishUpload": true,
     "resources:looseFiles": [],
+    "people:signedIn": null,
   };
 });
 
@@ -267,7 +269,7 @@ test("the sign-in for files is out of reach of scripts and other sites", async (
   }
 
   h.later = [];
-  h.answers["resources:looseFiles"] = new Error("Not signed in");
+  h.answers["people:signedIn"] = new ConvexError("Not signed in.");
   const over = await session(renew, SIGNED_IN);
   expect(over.status).toBe(404);
   expect(over.headers.get("Set-Cookie")).toBeNull();
@@ -283,11 +285,39 @@ test("files that nothing needs are deleted, then forgotten", async () => {
   ];
   h.answers["resources:looseFiles"] = () => due.shift();
   await renew(new Request(SITE, { method: "POST", headers: SIGNED_IN }));
+  // The answer doesn't wait for it.
+  expect(h.called).toEqual(["people:signedIn"]);
   for (const work of h.later) await work();
   expect([...h.files.keys()]).toEqual(["k1"]);
   expect(h.asked).toEqual([
+    { token: TOKEN },
     { token: TOKEN, gone: [] },
     { token: TOKEN, gone: ["l1"] },
     { token: TOKEN, gone: ["l2"] },
   ]);
 });
+
+test.each([
+  ["has none to delete", [], []],
+  ["may not delete any", new ConvexError("Not signed in."), []],
+  [
+    "can't be told which",
+    new Error(`Server Error for ${TOKEN}`),
+    [["[resources] asking which files to delete failed"]],
+  ],
+])(
+  "someone who %s still gets the sign-in for files",
+  async (_, says, logged) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.answers["resources:looseFiles"] = says;
+    const answer = await renew(
+      new Request(SITE, { method: "POST", headers: SIGNED_IN }),
+    );
+    expect(answer.headers.get("Set-Cookie")).toContain(TOKEN);
+    for (const work of h.later) await work();
+    expect(h.called).toEqual(["people:signedIn", "resources:looseFiles"]);
+    expect([...h.files.keys()]).toEqual(["k1"]);
+    expect(log.mock.calls).toEqual(logged);
+    log.mockRestore();
+  },
+);
