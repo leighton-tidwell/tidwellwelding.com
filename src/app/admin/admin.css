@@ -4965,6 +4965,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 .ob-task-open {
   display: grid;
   gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
   padding: var(--adm-space-3) var(--adm-space-4) var(--adm-space-4);
 }
 
