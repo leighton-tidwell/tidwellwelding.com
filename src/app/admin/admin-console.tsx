@@ -55,6 +55,7 @@ import {
 } from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
+import { TaskList } from "./task-list";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
@@ -248,6 +249,7 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
+  if (view.name === "task-list" && !can("onboarding.manage")) return false;
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
@@ -491,8 +493,16 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
+          onOpenTasks={
+            can("onboarding.manage")
+              ? () => go({ name: "task-list" })
+              : undefined
+          }
           {...filtered("people")}
         />
+      )}
+      {view?.name === "task-list" && (
+        <TaskList token={token} back={{ ...back("people"), label: "People" }} />
       )}
       {view?.name === "time" && (
         <TimeClock

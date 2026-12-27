@@ -60,7 +60,7 @@ const State = ({ task }: { task: Task }) => (
   <OnboardingState viewer="person" state={stateOf(task)} />
 );
 
-const lengthOf = (seconds: number) =>
+export const lengthOf = (seconds: number) =>
   seconds < 60
     ? "less than a minute"
     : countOf(Math.ceil(seconds / 60), "minute");
