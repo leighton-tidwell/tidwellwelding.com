@@ -50,7 +50,7 @@ function whatBringingBackDoes({ kind, edition }: Task): string {
   return `${words} ${last} can be given to people again from now on.`;
 }
 
-/** Every video and document that can be given, for who may manage them. */
+/** Every video and document for onboarding, for who may manage them. */
 export function TaskList({ token, back }: { token: string; back: Back }) {
   const tasks = useQuery(api.onboarding.tasks, { token });
   const [moved, setMoved] = useState<Moved>();
@@ -88,7 +88,7 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
     <>
       <PageHeader
         title="Tasks and documents"
-        meta="Everything you can put on someone's list."
+        meta="Every video and document for onboarding."
         back={back}
       />
       {tasks === undefined ? (
@@ -195,6 +195,9 @@ function TaskRow({
           We could not read how long this video is. People can watch it, but it
           can't be finished until that is fixed.
         </p>
+      )}
+      {active && task.kind === "video" && (
+        <p>Change its name or its files in Resources.</p>
       )}
       {error && (
         <p className="admin-gate__error" role="alert">

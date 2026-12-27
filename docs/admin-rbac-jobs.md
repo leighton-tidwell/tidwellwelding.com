@@ -15,7 +15,7 @@ Fixed roles, defined in code (`convex/lib/permissions.ts`). A role is a named se
 
 | Role      | Who                      | Sees and does                                                                                                                                                  |
 | --------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Developer | Leighton                 | Everything, plus system tools. Super admin. Only a developer can grant this role.                                                                              |
+| Developer | Leighton                 | Everything except tax forms (`taxforms.read`, Owner only), plus system tools. Super admin. Only a developer can grant this role.                               |
 | Owner     | Eric                     | Everything in the business, including all money: quote pricing, invoices, payments, wages.                                                                     |
 | HR        | Office / people admin    | People: create, invite, deactivate, set role (up to HR), set supervisors, wages, every timesheet and its edits; resources (add, edit, delete). No job dollars. |
 | Manager   | Crew lead                | Jobs they manage or that their reports are on; assign their reports; see and approve their reports' time. No dollars or wages.                                 |
@@ -25,9 +25,9 @@ Money is its own permission (`financials.read` / `financials.write`). Only Owner
 
 ### Permissions
 
-`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `system.developer`.
+`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `taxforms.read`, `system.developer`.
 
-`onboarding.manage` is held by HR, Owner and Developer. It is for the list of onboarding tasks, for seeing and giving the tasks of people below you (a developer: anyone) and your own, and for closing a task of somebody below you, never your own. No screen uses this permission yet. Your own tasks have one, which needs no permission (see Required onboarding).
+`onboarding.manage` is held by HR, Owner and Developer. It is for the list of onboarding tasks, for seeing and giving the tasks of people below you (a developer: anyone) and your own, and for closing a task of somebody below you, never your own. The list has a screen, Tasks and documents (docs/onboarding-tasks-and-documents.md). Other people's tasks have none yet. Your own have one, which needs no permission (see Required onboarding).
 
 ### Per-user overrides
 
@@ -36,7 +36,7 @@ Yes, this is still proper RBAC: roles carry the defaults and a small, audited se
 - An override is a **grant** or a **deny** of one permission for one user, with a required reason, who set it, and an optional expiry.
 - Deny beats grant; the effective set is `role ∪ grants − denies`.
 - You can only grant a permission you hold yourself, and only to someone below you.
-- `system.developer` and `roles.assign` above HR are never grantable by override. Neither is `time.edit.all` for a worker or an account with no role: workers never change recorded time. A grant saved earlier has no effect and can be removed, and a role change into or out of such a role removes it, so it never starts to work later.
+- `system.developer`, `taxforms.read` and `roles.assign` above HR are never grantable by override. Neither is `time.edit.all` for a worker or an account with no role: workers never change recorded time. A grant saved earlier has no effect and can be removed, and a role change into or out of such a role removes it, so it never starts to work later.
 - Overrides show on the person's page under People, so nobody has hidden powers.
 
 ### Scope
@@ -124,7 +124,7 @@ Records point at their customer, contact and job. Lines, prices and PO are copie
 
 ## Required onboarding
 
-Being built. The tables, the permission, the rules, the list of tasks, the check on watching a video, giving tasks by hand, closing somebody's task and the two lists of a person's tasks are in. One screen uses them, a person's own list, and a card leads to it. Saving a video in Resources makes its task. Nothing else makes one so far, and a video can't be given yet, so there is nothing to give and nothing is locked.
+Being built. The tables, the permission, the rules, the list of tasks, the check on watching a video, giving tasks by hand, closing somebody's task and the two lists of a person's tasks are in. Two screens use them: a person's own list, which a card leads to, and Tasks and documents, for who has both `onboarding.manage` and `users.read`. Saving a video in Resources makes its task. Nothing else makes one so far, and a video can't be given yet, so there is nothing to give and nothing is locked.
 
 - A **task** (`onboardingTasks`) is a video to watch, or a document to acknowledge or sign. Each change of its file, or of a document's title, makes a new **version** (`onboardingVersions`), which is never changed. It holds the file's hash and size, except for a video in Resources (see the next point). `onboardingDefaults` lists the tasks for each role and work type. An **assignment** (`onboardingAssignments`) is one person and one version, fixed when it is assigned. Only for a video in Resources will it be the current version of when it was given until the person starts it, and fixed by their first start. Nothing does that yet: `onboardingVideos.start` doesn't change the version, and such a video can't be given. `isStarted` and `isRequired` (`convex/lib/onboardingAssign.ts`) are the only two places that read its `startedAt` and `required`, both optional and written by nothing yet: it is started with a `startedAt` or a row of watching, and required unless `required` is `false`.
 - **The task of a video in Resources.** Such a video has one task, which points at it (`resourceId`). `saveResourceTask` (`convex/lib/onboardingCatalog.ts`) keeps it up to date in the same save as the resource, in `resources.create` and `resources.update`.
