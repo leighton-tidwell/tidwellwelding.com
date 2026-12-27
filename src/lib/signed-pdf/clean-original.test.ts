@@ -590,6 +590,8 @@ describe("cleanOriginal", () => {
   const masked = (form: string) =>
     draws("<</ExtGState <</G <</SMask <</S /Alpha /G 8 0 R>>>>>>>>", form);
   const FORM = "/Subtype /Form /BBox [0 0 50 50]";
+  const GLASS = "/Group <</S /Transparency>>";
+  const LIGHT = `${FORM} /Group <</S /Transparency /CS /DeviceGray>>`;
   const spaced = (one: number, two: number) =>
     font(`/Sample 8${" ".repeat(one)}0${" ".repeat(two)}R`, "1");
   const named = (count: number) => {
@@ -703,7 +705,7 @@ describe("cleanOriginal", () => {
       draws("<</Properties <</F 8 0 R>>>>", stream("")),
       draws("<</XObject 8 0 R /Font 8 0 R>>", "<</F []>>"),
       font("/Resources <</Font <</F []>>>>"),
-      masked(stream("", "/BBox [0 0 50 50]")),
+      masked(stream("", `/BBox [0 0 50 50] ${GLASS}`)),
       masked("<</Subtype /Form>>"),
       masked("null"),
       spaced(21, 1),
@@ -730,7 +732,7 @@ describe("cleanOriginal", () => {
       kept("1", "/Filter [/DCTDecode] /DecodeParms [<<>> <<>>]"),
       font("/Sample <</LW (1)>>"),
       font("/Sample <</LW 8 0 R>>"),
-      font("/Sample <</ColorSpace [/Sample [[[1]]]]>>"),
+      font("/Sample <</ColorSpace [/Sample [[[[1]]]]]>>"),
       kept("1", "/Width 0"),
       kept("1", `${PICTURE} /BitsPerComponent 8`),
       draws("<</XObject <</F 8 0 R>>>>", stream("")),
@@ -742,7 +744,7 @@ describe("cleanOriginal", () => {
       kept("1", `${PICTURE} /BitsPerComponent 12`),
       draws("<</ColorSpace <</F 8 0 R>>>>", "(Sample)"),
       draws("<</ColorSpace 8 0 R /Font 8 0 R>>", "<<>>"),
-      draws(MASK.replace("/Luminosity", "/Sample"), stream("", FORM)),
+      draws(MASK.replace("/Luminosity", "/Sample"), stream("", LIGHT)),
       objects({ 4: page(6, "/Group <<>>") }),
       objects({ 4: page(6, "/Group <</S /Sample>>") }),
       font("/Sample <</FontFile3 8 0 R>>", stream("1", "/Subtype /Sample")),
@@ -772,12 +774,11 @@ describe("cleanOriginal", () => {
   });
 
   it.each([
-    ["a mask that is a form", masked(stream("", FORM))],
+    ["a mask that is a form", masked(stream("", `${FORM} ${GLASS}`))],
     [
       "a form in the resources",
       draws("<</XObject <</F 8 0 R>>>>", stream("", FORM)),
     ],
-    ["a state with a font", draws("<</ExtGState <</G <</Font [7 0 R 9]>>>>>>")],
     ["a part as it is", kept("1", "/DecodeParms <</Predictor 1>>")],
     ["a part in rows", kept("1", "/DecodeParms <</Predictor 2>>")],
     ["a part in rows of a kind", kept("1", "/DecodeParms <</Predictor 15>>")],
@@ -808,8 +809,8 @@ describe("cleanOriginal", () => {
   it.each([
     [
       "a mask by how light it is",
-      draws(MASK, stream("", FORM)),
-      draws(MASK.replace("/S /Luminosity", ""), stream("", FORM)),
+      draws(MASK, stream("", LIGHT)),
+      draws(MASK.replace("/S /Luminosity", ""), stream("", LIGHT)),
     ],
     [
       "parts with a blank between them",
@@ -818,7 +819,9 @@ describe("cleanOriginal", () => {
     ],
     [
       "a link around some words",
-      linked(`${LINK} /Contents (Sample) /QuadPoints [${"10 ".repeat(16)}]`),
+      linked(
+        `${LINK} /Contents (Sample) /QuadPoints [${"10 40 40 40 10 20 40 20 ".repeat(2)}]`,
+      ),
       linked(`${LINK} /Contents (Sample) /QuadPoints [${"10 ".repeat(15)}]`),
     ],
     ["an address after 20 blanks", blanks(20), blanks(21)],
@@ -866,6 +869,250 @@ describe("cleanOriginal", () => {
   ])("takes %s, but not nearly that", async (_, taken, refused) => {
     expect((await clean(taken)).pages).toBe(2);
     await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+  });
+
+  /** The second page with a picture of 1 by 1, and one more object. */
+  const pictured = (keys: string, ninth = "null") =>
+    objects({
+      4: page(6).replace("<</Font <</F 7 0 R>>>>", "<</XObject <</F 8 0 R>>>>"),
+      8: stream("1", `${PICTURE} ${keys}`),
+      9: ninth,
+    });
+  const state = (keys: string) => draws(`<</ExtGState <</G <<${keys}>>>>>>`);
+  /** The second page with these colors, and a profile of so many. */
+  const colored = (space: string, n = "3") =>
+    draws(`<</ColorSpace <</S ${space}>>>>`, stream("1", `/N ${n}`));
+  const GRAY = "/BitsPerComponent 8 /ColorSpace /DeviceGray";
+  const RGB = "/BitsPerComponent 8 /ColorSpace /DeviceRGB";
+  const TINTED = `<<${TINT}>>`;
+  const TWO = `/BitsPerComponent 8 /ColorSpace [/DeviceN [/Sample /Other] /DeviceGray ${TINTED}]`;
+  const light = (color: string, group = "/S /Transparency /CS /DeviceGray") =>
+    draws(
+      MASK.replace("/G 8", `${color} /G 8`),
+      stream("", `${FORM} /Group <<${group}>>`),
+    );
+  it.each([
+    ["a state with a width", state("/LW 9"), state("/Font [7 0 R 9]")],
+    [
+      "a state with a mask",
+      masked(stream("", LIGHT)),
+      draws("<</ExtGState <</G <</SMask 8 0 R>>>>>>", stream("1")),
+    ],
+    [
+      "a mask with a group",
+      masked(stream("", `${FORM} ${GLASS}`)),
+      masked(stream("", FORM)),
+    ],
+    [
+      "a mask by how light its colors are",
+      light(""),
+      light("", "/S /Transparency"),
+    ],
+    ["a mask with one color behind it", light("/BC [0]"), light("/BC [0 0 0]")],
+    [
+      "a mask in three colors",
+      light("/BC [0 0 0]", "/S /Transparency /CS /DeviceRGB"),
+      light("", "/S /Transparency /CS /Pattern"),
+    ],
+    [
+      "a group with colors",
+      objects({ 4: page(6, "/Group <</S /Transparency /CS /DeviceCMYK>>") }),
+      objects({ 4: page(6, "/Group <</S /Transparency /CS /Sample>>") }),
+    ],
+    [
+      "a picture behind a picture of one color",
+      pictured(
+        `${GRAY} /Mask 9 0 R`,
+        stream("1", `${PICTURE} /ImageMask true`),
+      ),
+      pictured(`${GRAY} /Mask 9 0 R`, stream("1", `${PICTURE} ${GRAY}`)),
+    ],
+    [
+      "a picture behind one that says what it is",
+      pictured(
+        `${GRAY} /Mask 9 0 R`,
+        stream("1", `${PICTURE} /ImageMask true`),
+      ),
+      pictured(
+        `${GRAY} /Mask 9 0 R`,
+        stream("1", "/Width 1 /Height 1 /ImageMask true"),
+      ),
+    ],
+    [
+      "a picture behind a gray one",
+      pictured(`${RGB} /SMask 9 0 R`, stream("1", `${PICTURE} ${GRAY}`)),
+      pictured(`${RGB} /SMask 9 0 R`, stream("1", `${PICTURE} ${RGB}`)),
+    ],
+    [
+      "a picture that says it has no mask",
+      pictured(`${GRAY} /SMask /None`),
+      pictured(
+        `${GRAY} /SMask <</S /Alpha /G 9 0 R>>`,
+        stream("", `${FORM} ${GLASS}`),
+      ),
+    ],
+    [
+      "a picture turned from dark to light",
+      pictured(`${GRAY} /Decode [1 0]`),
+      pictured(`${GRAY} /Decode [0 1 0 1]`),
+    ],
+    [
+      "a picture with a range for each color",
+      pictured(`${RGB} /Decode [0 1 0 1 1 0]`),
+      pictured(`${RGB} /Decode [0 1 0 1 1 1]`),
+    ],
+    [
+      "a picture of one color, turned around",
+      pictured("/ImageMask true /Decode [1 0]"),
+      pictured("/ImageMask true /Filter /JPXDecode"),
+    ],
+    [
+      "a picture of one color with a plain range",
+      pictured("/ImageMask true /Decode [1.0 0]"),
+      pictured("/ImageMask true /Decode [1 0.5]"),
+    ],
+    [
+      "a picture of one color with one range",
+      pictured("/ImageMask true /Decode [0 1]"),
+      pictured("/ImageMask true /Decode [0 1 0 1]"),
+    ],
+    [
+      "a picture in two named colors",
+      pictured(`${TWO} /Decode [0 1 0 1]`),
+      pictured(`${TWO} /Decode [0 1]`),
+    ],
+    [
+      "a picture behind another picture",
+      pictured(`${RGB} /SMask 9 0 R`, stream("11", `${PICTURE} ${GRAY}`)),
+      pictured(`${RGB} /SMask 9 0 R`, stream("11", `${FORM} ${GRAY}`)),
+    ],
+    [
+      "a picture of one color without colors",
+      pictured("/ImageMask true /BitsPerComponent 1"),
+      pictured("/ImageMask true /BitsPerComponent 1 /ColorSpace /DeviceGray"),
+    ],
+    [
+      "a picture without one of its colors",
+      pictured(`${RGB} /Mask [0 255 0 255 0 255]`),
+      pictured(`${RGB} /Mask [0 255]`),
+    ],
+    [
+      "a picture without its lightest color",
+      pictured(`${GRAY} /Mask [255 255]`),
+      pictured(`${GRAY} /Mask [255 256]`),
+    ],
+    [
+      "a picture of 70 million dots",
+      kept("1", `/Subtype /Image /Width 10000 /Height 7000 ${GRAY}`),
+      kept("1", `/Subtype /Image /Width 10000 /Height 7001 ${GRAY}`),
+    ],
+    [
+      "a picture with colors",
+      pictured(GRAY),
+      pictured("/BitsPerComponent 8 /ColorSpace /Pattern"),
+    ],
+    [
+      "a font with a width for each letter",
+      font("/FirstChar 32 /LastChar 33 /Widths [278 278]"),
+      font("/FirstChar 32 /LastChar 33 /Widths [278]"),
+    ],
+    [
+      "a list of 256 colors",
+      colored("[/Indexed /DeviceRGB 255 (Sample)]"),
+      colored("[/Indexed /DeviceRGB 256 (Sample)]"),
+    ],
+    [
+      "a list of gray colors",
+      colored("[/Indexed /DeviceGray 1 <00FF>]"),
+      colored("[/Indexed /Pattern 1 <00FF>]"),
+    ],
+    [
+      "a list of colors with its table",
+      colored("[/Indexed [/ICCBased 8 0 R] 1 <000000FFFFFF>]"),
+      colored("[/Indexed [/ICCBased 8 0 R] 1]"),
+    ],
+    [
+      "a named color",
+      colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
+      colored(`[/Separation /Sample /Pattern ${TINTED}]`),
+    ],
+    [
+      "a named color with its function",
+      colored(`[/DeviceN [/Sample /Other] /DeviceGray ${TINTED}]`),
+      colored("[/DeviceN [/Sample /Other] /DeviceGray]"),
+    ],
+    [
+      "colors of a known kind",
+      colored("[/Pattern]"),
+      colored(`[/Sample /Sample /DeviceGray ${TINTED}]`),
+    ],
+    [
+      "gray with its white",
+      colored("[/CalGray <</WhitePoint [0.9 1 1]>>]"),
+      colored("[/CalGray <<>>]"),
+    ],
+    [
+      "measured colors with their white",
+      colored("[/Lab <</WhitePoint [0.9 1 1]>>]"),
+      colored("[/Lab <</Range [0 1 0 1]>>]"),
+    ],
+    [
+      "a profile of four colors",
+      colored("[/ICCBased 8 0 R]", "4"),
+      colored("[/ICCBased 8 0 R]", "2"),
+    ],
+    [
+      "a profile with as many other colors",
+      colored("[/ICCBased 8 0 R]", "3 /Alternate /DeviceRGB"),
+      colored("[/ICCBased 8 0 R]", "3 /Alternate /DeviceGray"),
+    ],
+    [
+      "a profile that stands on its own",
+      colored(
+        "[/ICCBased 8 0 R]",
+        "3 /Alternate [/Lab <</WhitePoint [1 1 1]>>]",
+      ),
+      colored("[/ICCBased 8 0 R]", "3 /Alternate [/ICCBased 8 0 R]"),
+    ],
+    [
+      "colors that run into each other",
+      draws("<</Shading <</F 8 0 R>>>>", `<<${BLEND}>>`),
+      draws(
+        "<</Shading <</F 8 0 R>>>>",
+        `<<${BLEND.replace("/DeviceGray", "/Sample")}>>`,
+      ),
+    ],
+  ])("takes %s, but not when the parts differ", async (_, taken, refused) => {
+    expect((await clean(taken)).pages).toBe(2);
+    await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+  });
+
+  it("takes a pattern in a list of named colors with a profile", async () => {
+    const named = `[/Separation /Sample [/ICCBased 8 0 R] ${TINTED}]`;
+    const original = colored(`[/Pattern [/Indexed ${named} 1 <00FF>]]`);
+    expect((await clean(original)).pages).toBe(2);
+  });
+
+  it("takes the strength of each ink", async () => {
+    const inks = "/Solidities <</K .5 /Sample 1>>";
+    expect(await cleanText(font(`/Sample <<${inks}>>`))).toContain(inks);
+  });
+
+  it("takes a number with 40 decimals", async () => {
+    const number = (count: number) => font(`/Sample 0.${"1".repeat(count)}`);
+    expect(await cleanText(number(40))).toContain(`0.${"1".repeat(40)}`);
+    await expect(clean(number(41))).rejects.toThrow(SignedPdfError);
+  });
+
+  it("takes 150 pages that share a long profile", async () => {
+    const original = many(
+      150,
+      "/Group <</S /Transparency /CS [/ICCBased 8 0 R]>>",
+      {
+        8: stream("1".repeat(300_000), "/N 3"),
+      },
+    );
+    expect((await clean(original)).pages).toBe(150);
   });
 
   it("keeps the values of a paper with fonts, a mask, a picture and patterns", async () => {
@@ -1006,6 +1253,29 @@ describe("cleanOriginal", () => {
     await expect(
       clean(original.replaceAll("/Contents 5 0 R", "/Contents 8 0 R")),
     ).rejects.toThrow(SignedPdfError);
+    const list = (part: string) => `[${`${part} `.repeat(300)}]`;
+    const colors = page(5).replace("/Font <</F 7", "/ColorSpace <</F 8");
+    const shared = write({
+      objects: {
+        3: colors,
+        8: `[/Pattern ${"9 0 R ".repeat(300)}]`,
+        9: list("10 0 R"),
+        10: list("1"),
+      },
+    });
+    await expect(clean(shared)).rejects.toThrow(SignedPdfError);
+    const font = "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths";
+    const fonts = Array.from(
+      { length: 1500 },
+      (_, i) => `/F${i} ${font} 8 0 R>>`,
+    );
+    const widths = write({
+      objects: {
+        3: page(5).replace("/F 7 0 R", fonts.join(" ")),
+        8: `[${"1 ".repeat(20_000)}]`,
+      },
+    });
+    await expect(clean(widths)).rejects.toThrow(SignedPdfError);
   });
 
   it("takes 150 pages that share a long list of fonts", async () => {
@@ -1081,6 +1351,25 @@ describe("cleanOriginal", () => {
       );
     },
   );
+
+  it("ends the parts of a link where its box ends", async () => {
+    const parts = (list: string) =>
+      cleanText(linked(`${LINK} /QuadPoints [${list}]`));
+    const [cut, inside, beside, above] = [
+      "0 60 60 60 0 5 60 5",
+      "11 20.50 40 20.50 11 12 40 12",
+      "60 20 90 20 60 12 90 12",
+      "11 90 40 90 11 60 40 60",
+    ];
+    expect(await parts(`${cut} ${beside} ${inside} ${above}`)).toContain(
+      `/QuadPoints [10 50 50 50 10 10 50 10 ${inside}]`,
+    );
+    // Without a part in its box, there is nothing to click on.
+    expect(await parts(`${beside} ${above}`)).not.toContain("/Annots");
+    const whole = await parts("");
+    expect(whole).toContain("/Rect [10 10 50 50]");
+    expect(whole).not.toContain("/QuadPoints");
+  });
 
   it("looks at a large picture that 150 pages each list", async () => {
     const own = page(5).replace(

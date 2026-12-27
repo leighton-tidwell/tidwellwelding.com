@@ -1,5 +1,6 @@
 // What a value may look like, once it is described: a number, a name, true and
-// false as they are spelled, a text as (), a list with a blank after each part.
+// false as they are spelled, a text as (), a dictionary as dict and a stream as
+// stream, each with its type if it has one, a list with a blank after each part.
 // Each fits in one way only, so a long list is checked quickly.
 const N = "[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)";
 const NAME = "/[^ ]+";
@@ -7,7 +8,7 @@ const FUNCTION = "(?:dict/FunctionType[23]|stream/FunctionType[0234])";
 const list = (part: string, count = "+") => `\\[ (?:${part} )${count}\\]`;
 const either = (...ways: string[]) => `(?:${ways.join("|")})`;
 
-/** Each key that decides how something is drawn, and all that it may be. */
+/** Keys that decide how something is drawn, and all that each may be. */
 const KINDS: Record<string, string> = {
   // How things are painted.
   "ca CA": "(?:0|1|0?\\.\\d+|1\\.0*)",
@@ -31,6 +32,7 @@ const KINDS: Record<string, string> = {
     list(either(NAME, FUNCTION)),
   ),
   HT: either(NAME, "dict", "stream"),
+  Font: "(?!)", // Fonts are for text, not for settings: this fits nothing.
   // Pictures, forms, patterns, shadings and functions.
   "Width Height Columns": "[1-9]\\d*",
   "BitsPerCoordinate BitsPerSample": "(?:1|2|4|8|12|16|24|32)",
@@ -117,7 +119,7 @@ const NARROWER: Record<string, Record<string, string | undefined>> = {
   "/FunctionType 3": { Domain: TWO },
 };
 
-/** Whether every value that decides how this is drawn is there and of its kind. */
+/** Whether the values that these tables know are there and of their kind. */
 export function isDrawnOneWay(
   keys: string[],
   describe: (key: string) => string,

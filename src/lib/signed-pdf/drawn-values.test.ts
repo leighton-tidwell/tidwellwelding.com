@@ -179,6 +179,12 @@ describe("isDrawnOneWay", () => {
     }
   });
 
+  it("takes no font among the settings", () => {
+    expect(drawn([["/LW", "9"]])).toBe(true);
+    expect(drawn([["/Font", "[ dict 9 ]"]])).toBe(false);
+    expect(drawn([["/Font", "dict"]])).toBe(false);
+  });
+
   it.each(NEEDED)("asks for all that %s %s needs", (key, value, needed) => {
     const all = split(needed).map((one): [string, string] => {
       const [name = "", ...rest] = one.split(" ");
