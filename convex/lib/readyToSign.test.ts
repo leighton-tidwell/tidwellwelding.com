@@ -214,16 +214,6 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
   },
-  "Your work type isn't set yet.": {
-    "an owner with no work type": (s) =>
-      s.set(s.userId, { role: "owner", workType: undefined }),
-    "a developer with no work type, and a document for contractors": async (
-      s,
-    ) => {
-      await s.set(s.userId, { role: "developer", workType: undefined });
-      await s.set(s.taskId, { audience: "contractor" });
-    },
-  },
   "This document can't be signed here.": {
     "only another version has its signVersions row": (s) =>
       s.set(s.signVersion, { versionId: s.otherVersion }),
@@ -351,10 +341,22 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   await expect(s.sign()).rejects.toThrow(refusal);
 });
 
-test("no work type: a document for contractors can be signed", async () => {
+test("no work type: a document for contractors can be signed, but not by an owner or developer", async () => {
   const s = await start();
+  await expect(s.ready()).resolves.toBeTruthy();
   await s.set(s.userId, { workType: undefined });
-  await s.set(s.taskId, { audience: "contractor" });
+  const notSet = "Your work type isn't set yet.";
+  for (const role of ["owner", "developer"] as const) {
+    await s.set(s.userId, { role });
+    for (const audience of ["employee", "contractor"] as const) {
+      await s.set(s.taskId, { audience });
+      await expect(s.ready(), `${role}, ${audience}`).rejects.toThrow(notSet);
+      await expect(s.sign(), `${role}, ${audience}`).rejects.toThrow(notSet);
+    }
+  }
+  expect(await s.records()).toEqual([]);
+  // The document is for contractors now.
+  await s.set(s.userId, { role: "employee" });
   await expect(s.ready()).resolves.toBeTruthy();
   await s.sign();
   expect(await s.records()).toHaveLength(1);
