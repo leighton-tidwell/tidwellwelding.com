@@ -44,6 +44,7 @@ import type * as lib_mergeLines from "../lib/mergeLines.js";
 import type * as lib_milestones from "../lib/milestones.js";
 import type * as lib_names from "../lib/names.js";
 import type * as lib_onboarding from "../lib/onboarding.js";
+import type * as lib_onboardingAssign from "../lib/onboardingAssign.js";
 import type * as lib_onboardingCatalog from "../lib/onboardingCatalog.js";
 import type * as lib_overview from "../lib/overview.js";
 import type * as lib_payRate from "../lib/payRate.js";
@@ -130,6 +131,7 @@ declare const fullApi: ApiFromModules<{
   "lib/milestones": typeof lib_milestones;
   "lib/names": typeof lib_names;
   "lib/onboarding": typeof lib_onboarding;
+  "lib/onboardingAssign": typeof lib_onboardingAssign;
   "lib/onboardingCatalog": typeof lib_onboardingCatalog;
   "lib/overview": typeof lib_overview;
   "lib/payRate": typeof lib_payRate;
