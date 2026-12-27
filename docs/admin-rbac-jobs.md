@@ -27,7 +27,7 @@ Money is its own permission (`financials.read` / `financials.write`). Only Owner
 
 `users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `system.developer`.
 
-`onboarding.manage` is held by HR, Owner and Developer. It is for the list of onboarding tasks, and for seeing and giving the tasks of people below you (a developer: anyone) and your own. Other people's tasks show on their page in People (docs/onboarding-person-tasks.md). The list has no screen yet. Your own have one, which needs no permission (see Required onboarding).
+`onboarding.manage` is held by HR, Owner and Developer. It is for the list of onboarding tasks, and for seeing and giving the tasks of people below you (a developer: anyone) and your own. Other people's tasks show on their page in People (docs/onboarding-person-tasks.md). The list has no screen yet. Your own tasks have one, which needs no permission (see Required onboarding).
 
 ### Per-user overrides
 
