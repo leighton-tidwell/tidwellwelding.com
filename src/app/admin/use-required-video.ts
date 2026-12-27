@@ -21,6 +21,8 @@ const TICK_MS = 250;
 /** How long "Try again" waits for new access to the files. */
 const RENEW_WAIT_MS = 10_000;
 const BLOCKED_FOR_MS = 5_000;
+/** How long the next move waits for one that doesn't get there. */
+const MOVE_WAIT_MS = 3_000;
 /** The rules go on this far before the furthest point too. */
 export const LEAD_MS = 250;
 
@@ -92,8 +94,8 @@ function drive(
   let unseen = false;
   /** Asked to go on past the furthest point. */
   let askedAt = -Infinity;
-  /** The video was moved and didn't say "seeking" yet. */
-  let moving = false;
+  /** The video was moved then, and isn't there yet. */
+  let movedAt: number | null = null;
   /** Where it goes after that. */
   let nextMs: number | null = null;
   let soon: ReturnType<typeof setTimeout> | undefined;
@@ -130,7 +132,7 @@ function drive(
       broken: broken && !renewing,
       renewing,
       blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
-      atMs: state && !free ? state.atMs : video.currentTime * 1000,
+      atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
       watchedMs: phase === "finished" ? lengthMs : rules && furthestMs,
       lengthMs,
@@ -149,16 +151,26 @@ function drive(
     show();
   }
 
-  /** The video moves once per step. A move that comes before the video began
-   * the last one waits for that. */
+  /** The video moves once per step. A move that comes before the last one ended
+   * waits for that, and one to where it already is isn't made. */
   function go(toMs: number) {
-    if (moving) {
+    if (movedAt !== null) {
       nextMs = toMs;
       return;
     }
-    // Without a file there is no "seeking".
-    moving = video.readyState > 0;
+    if (Math.abs(video.currentTime * 1000 - toMs) < 1) return;
+    // Without a file it only remembers the place.
+    if (video.readyState > 0) movedAt = performance.now();
     video.currentTime = toMs / 1000;
+  }
+  /** Before each look, and not on "seeked": that one can stay away. */
+  function goOn() {
+    if (movedAt === null) return;
+    if (video.seeking && performance.now() - movedAt < MOVE_WAIT_MS) return;
+    const toMs = nextMs;
+    movedAt = null;
+    nextMs = null;
+    if (toMs !== null) go(toMs);
   }
 
   function carryOut(command: Command) {
@@ -192,7 +204,10 @@ function drive(
   /** Nothing counts before the server answered, so nothing plays. */
   const tooEarly = () => !state && !closed;
 
-  const tick = () => send({ type: "tick", ...look() });
+  const tick = () => {
+    goOn();
+    send({ type: "tick", ...look() });
+  };
 
   function hide() {
     send({ type: "video", ...look() });
@@ -203,6 +218,7 @@ function drive(
 
   function afterEvent() {
     soon = undefined;
+    goOn();
     // Before the rules look.
     if (tooEarly()) video.pause();
     if (unseen) hide();
@@ -237,10 +253,9 @@ function drive(
       // It would still say that it plays.
       video.pause();
     }
-    if (type === "seeking" || type === "emptied") {
-      moving = false;
-      // A file that loads again begins at its own place.
-      if (type === "seeking" && nextMs !== null) go(nextMs);
+    // A file that loads again begins at its own place.
+    if (type === "emptied") {
+      movedAt = null;
       nextMs = null;
     }
     // Nobody sees it, so it must not start here and end what plays in another
@@ -279,7 +294,7 @@ function drive(
 
   /** Only to what was watched, so the rules never have to bring it back. */
   function moveTo(toMs: number) {
-    if (tooEarly() || !video.readyState) return;
+    if (tooEarly() || broken || renewing || !video.readyState) return;
     const { phase, furthestMs } = current();
     const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
     const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
@@ -289,11 +304,12 @@ function drive(
   }
   /** The video plays on where it is. */
   function notYet() {
+    if (tooEarly()) return;
     askedAt = performance.now();
     show();
   }
 
-  /** From here on nothing was watched. */
+  /** At the furthest point, or up to half a second before it. */
   const atFurthest = () => placeMs() >= current().furthestMs - 2 * LEAD_MS;
 
   return {
@@ -301,8 +317,9 @@ function drive(
     notYet,
     atFurthest,
     moveBy(byMs: number) {
-      if (byMs > 0 && atFurthest()) notYet();
-      else moveTo(placeMs() + byMs);
+      const toMs = placeMs() + byMs;
+      if (toMs > current().furthestMs) notYet();
+      if (byMs < 0 || !atFurthest()) moveTo(toMs);
     },
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {

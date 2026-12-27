@@ -45,6 +45,8 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
   const { shown, player } = useRequiredVideo(video, { token, assignmentId });
   /** Seconds, while the slider is held. */
   const [held, setHeld] = useState<number | null>(null);
+  /** A finger is on the slider, and may still scroll the page. */
+  const unsure = useRef(false);
   const { phase, paused, broken, blocked, furthestMs, watchedMs, lengthMs } =
     shown;
   const toStart = phase === null || phase === "ready";
@@ -66,26 +68,58 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
     (input: HTMLInputElement) => {
       /** Whether the video goes there when it is let go. */
       let goes = false;
-      input.oninput = () => {
-        goes = true;
-      };
-      // Once, when it is let go. React's onChange also comes while it is held.
-      input.onchange = () => {
-        if (goes) player.current?.moveTo(Number(input.value) * 1000);
+      let to = 0;
+      let from = { x: 0, y: 0 };
+      /** Pulled as far as it goes. That point moves on while the video plays. */
+      let toEnd = false;
+      const letGo = () => {
+        if (goes) player.current?.moveTo(toEnd ? Infinity : to * 1000);
+        goes = false;
+        unsure.current = false;
         setHeld(null);
       };
+      /** Past the dot's place at the end. The slider is half a dot longer than
+       * the line on both sides. */
+      const isPast = (x: number) => {
+        const { left, right } = input.getBoundingClientRect();
+        const line = input.parentElement?.getBoundingClientRect();
+        return x > right - ((line?.left ?? left) - left);
+      };
+      input.onpointerdown = ({ pointerType, clientX: x, clientY: y }) => {
+        from = { x, y };
+        goes = false;
+        toEnd = false;
+        unsure.current = pointerType === "touch";
+      };
+      input.oninput = () => {
+        goes = true;
+        to = Number(input.value);
+        toEnd = to >= Number(input.max);
+      };
+      input.onpointermove = ({ clientX: x, clientY: y }) => {
+        // No `input` comes when the dot is at the end already.
+        toEnd = isPast(x);
+        const sideways = Math.abs(x - from.x) > Math.abs(y - from.y);
+        if (!unsure.current || !sideways) return;
+        unsure.current = false;
+        if (goes) setHeld(to);
+      };
+      // Once, when it is let go. React's onChange also comes while it is held.
+      input.onchange = letGo;
       // Before `change`, which doesn't come when it is let go where it was.
       input.onpointerup = ({ clientX }) => {
-        if (clientX > input.getBoundingClientRect().right) {
+        if (toEnd || isPast(clientX)) {
           player.current?.notYet();
           if (player.current?.atFurthest()) goes = false;
         }
+        // Not shown yet, so for the browser it never moved.
+        if (unsure.current) letGo();
         setTimeout(() => setHeld(null));
       };
       // The finger scrolls the page.
       input.onpointercancel = () => {
         goes = false;
-        setHeld(null);
+        letGo();
       };
       // It can go while it is held.
       return () => setHeld(null);
@@ -197,7 +231,9 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
                   max={furthestMs / 1000}
                   step="any"
                   value={place}
-                  onChange={(event) => setHeld(Number(event.target.value))}
+                  onChange={({ target }) => {
+                    if (!unsure.current) setHeld(Number(target.value));
+                  }}
                 />
               )}
             </div>

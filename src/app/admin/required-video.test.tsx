@@ -142,6 +142,8 @@ const player = {
   loadMs: 100,
   /** Where the file ends, whatever length was measured. */
   endMs: LENGTH_MS,
+  /** What a move does: goes well, says nothing, or never gets there. */
+  move: "ends" as "ends" | "says nothing" | "never ends",
 };
 type Film = {
   at: number;
@@ -242,8 +244,9 @@ const FAKES: Record<string, PropertyDescriptor> = {
       film.at = Math.min(Math.max(to * 1000, 0), player.endMs);
       // Without a file it only remembers the place.
       if (!film.ready) return;
-      film.seeking = true;
-      say(this, "seeking", "seeked", "timeupdate");
+      film.seeking = player.move !== "says nothing";
+      if (player.move === "never ends") say(this, "seeking");
+      if (player.move === "ends") say(this, "seeking", "seeked", "timeupdate");
     },
   },
   play: {
@@ -321,7 +324,12 @@ beforeEach(() => {
   hidden = false;
   player.playing.clear();
   player.log = [];
-  Object.assign(player, { reachable: true, loadMs: 100, endMs: LENGTH_MS });
+  Object.assign(player, {
+    reachable: true,
+    loadMs: 100,
+    endMs: LENGTH_MS,
+    move: "ends",
+  });
   server = fakeServer();
 });
 afterEach(() => {
@@ -1293,6 +1301,191 @@ describe("the watched line and going back", () => {
     await wait(1000);
     expect(seeks()).toHaveLength(2);
     expect(count("load")).toBe(0);
+  });
+
+  test("Back pressed on at the start asks for the start once", async () => {
+    await playAndLook(12_000);
+    press("Back 10 seconds");
+    await wait(50);
+    press("Back 10 seconds");
+    // Every press comes while the video still moves there.
+    act(() => {
+      for (let i = 0; i < 10; i++) {
+        if (filmOf(theVideo()).seeking) key("ArrowLeft");
+        vi.advanceTimersToNextTimer();
+      }
+    });
+    expect(seeks()).toEqual(["seek 2", "seek 0"]);
+    await wait(1000);
+    expect(seeks()).toHaveLength(2);
+    expect(atMs()).toBeLessThan(1500);
+    expect(theVideo().paused).toBe(false);
+  });
+
+  test("a move waits until the one before it has ended", async () => {
+    await playAndLook(12_000);
+    const meanwhile: string[] = [];
+    theVideo().addEventListener(
+      "seeking",
+      () => {
+        key("ArrowLeft");
+        meanwhile.push(...seeks());
+      },
+      { once: true },
+    );
+    key("ArrowLeft");
+    await wait(50);
+    expect(meanwhile).toEqual(["seek 2"]);
+    expect(seeks()).toEqual(["seek 2", "seek 0"]);
+  });
+
+  test.each([
+    ["says nothing", 300],
+    ["never ends", 3300],
+  ] as const)("a move that %s doesn't stop the next one", async (move, ms) => {
+    await playAndLook(12_000);
+    press("Pause");
+    await wait(100);
+    player.log = [];
+    player.move = move;
+    slideTo("5");
+    slideTo("3");
+    expect(seeks()).toEqual(["seek 5"]);
+    player.move = "ends";
+    await wait(ms);
+    expect(seeks()).toEqual(["seek 5", "seek 3"]);
+    slideTo("4");
+    await wait(ms);
+    expect(seeks()).toEqual(["seek 5", "seek 3", "seek 4"]);
+    expect(count("load")).toBe(0);
+  });
+
+  test("it never goes closer to the furthest point than the rules allow", async () => {
+    server.taskOf(FIRST).furthestMs = 5000.6;
+    await openPage();
+    await wait(300);
+    player.log = [];
+    key("ArrowLeft");
+    await wait(300);
+    key("ArrowRight");
+    await wait(300);
+    expect(seeks()).toEqual(["seek 0", "seek 4.75"]);
+  });
+
+  test("Right from further back that asks for more goes as far as it can, with the note", async () => {
+    await playAndLook(12_000);
+    key("ArrowLeft");
+    await wait(1000);
+    player.log = [];
+    key("ArrowRight");
+    expect(note()).toHaveTextContent(YET);
+    await wait(100);
+    expect(seeks()).toEqual([expect.stringMatching(/^seek 11\.[67]/)]);
+  });
+
+  test("the slider pulled past its end says why not, also when the video has got there since", async () => {
+    await playAndLook(12_000);
+    const box = vi.spyOn(slider(), "getBoundingClientRect");
+    box.mockReturnValue(new DOMRect(0, 0, 100, 20));
+    fireEvent.pointerDown(slider(), { clientX: 100 });
+    fireEvent.pointerMove(slider(), { clientX: 106 });
+    box.mockReturnValue(new DOMRect(0, 0, 120, 20));
+    fireEvent.pointerUp(slider(), { clientX: 106 });
+    fireEvent.change(slider());
+    expect(note()).toHaveTextContent(YET);
+    expect(seeks()).toEqual([]);
+  });
+
+  test("Right shows the note only once the server has answered", async () => {
+    server.reached = false;
+    await openPage();
+    key("ArrowRight");
+    expect(note()).toBeEmptyDOMElement();
+    const task = server.taskOf(FIRST);
+    server.reached = true;
+    for (const open of [false, true]) {
+      task.open = open;
+      server.changed();
+      expect(note()).toBeEmptyDOMElement();
+    }
+    key("ArrowRight");
+    expect(note()).toHaveTextContent(YET);
+  });
+
+  test("Back leaves the place as it is when the video didn't load", async () => {
+    await playAndLook(12_000);
+    player.reachable = false;
+    act(() => theVideo().load());
+    await wait(300);
+    // The browser can have a part of the file from before.
+    filmOf(theVideo()).ready = 1;
+    player.log = [];
+    const place = time()?.textContent;
+    press("Back 10 seconds");
+    key("ArrowLeft");
+    await wait(300);
+    expect(seeks()).toEqual([]);
+    expect(time()).toHaveTextContent(place ?? "");
+  });
+
+  test.each([
+    ["at its end", "99", 0],
+    ["just past the dot's place there", "11.9", 110],
+  ])("the slider let go %s says why not", async (_, value, clientX) => {
+    await playAndLook(12_000);
+    // The line begins at 8, so that point is at 108.
+    vi.spyOn(slider(), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 116, 44),
+    );
+    vi.spyOn(
+      slider().parentElement as HTMLElement,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(8, 0, 184, 44));
+    fireEvent.input(slider(), { target: { value } });
+    await wait(3000);
+    fireEvent.pointerUp(slider(), { clientX });
+    fireEvent.change(slider());
+    expect(note()).toHaveTextContent(YET);
+    await wait(300);
+    expect(seeks()).toEqual([]);
+  });
+
+  const finger = (at: object) => ({ pointerType: "touch", ...at });
+  test("nothing moves while a finger scrolls the page from the slider", async () => {
+    await playAndLook(12_000);
+    press("Pause");
+    await wait(300);
+    const place = slider().value;
+    fireEvent.pointerDown(slider(), finger({ clientX: 50, clientY: 50 }));
+    fireEvent.input(slider(), { target: { value: "3" } });
+    fireEvent.pointerMove(slider(), finger({ clientX: 52, clientY: 60 }));
+    expect(slider()).toHaveValue(place);
+    expect(time()).toHaveTextContent("0:12 of 0:20");
+    fireEvent.pointerCancel(slider());
+    await wait(300);
+    expect(slider()).toHaveValue(place);
+    expect(seeks()).toEqual([]);
+  });
+
+  test("the dot follows a finger that goes sideways, and a tap goes there too", async () => {
+    await playAndLook(12_000);
+    fireEvent.pointerDown(slider(), finger({ clientX: 50, clientY: 50 }));
+    fireEvent.input(slider(), { target: { value: "6" } });
+    fireEvent.pointerMove(slider(), finger({ clientX: 56, clientY: 52 }));
+    expect(slider()).toHaveValue("6");
+    fireEvent.input(slider(), { target: { value: "4" } });
+    expect(time()).toHaveTextContent("0:04 of 0:20");
+    fireEvent.pointerUp(slider(), finger({ clientX: 0 }));
+    fireEvent.change(slider());
+    expect(seeks()).toEqual(["seek 4"]);
+    await wait(300);
+    fireEvent.pointerDown(slider(), finger({ clientX: 50, clientY: 50 }));
+    fireEvent.input(slider(), { target: { value: "3" } });
+    fireEvent.pointerUp(slider(), finger({ clientX: 0 }));
+    // Some browsers say this too.
+    fireEvent.change(slider());
+    await wait(300);
+    expect(seeks()).toEqual(["seek 4", "seek 3"]);
   });
 
   test("right after a move to the watched point, the right arrow says why not", async () => {
