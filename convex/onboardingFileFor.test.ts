@@ -129,10 +129,18 @@ test("a video opens only from its start, also one with just a row of watching", 
   const { task, files } = await newVideo();
   const id = await give(task, { startedAt: undefined });
   expect(await keysOf(id)).toEqual([undefined, undefined, undefined]);
-  await t.mutation(api.onboardingVideos.start, {
-    token: me.token,
-    assignmentId: id,
-  });
+  await t.run((ctx) =>
+    ctx.db.insert("onboardingWatches", {
+      assignmentId: id,
+      userId: me.id,
+      playing: false,
+      furthestMs: 0,
+      play: 1,
+      report: 1,
+      positionMs: 0,
+      reportedAt: 1,
+    }),
+  );
   expect(await keysOf(id)).toEqual(keysIn(files));
 });
 
