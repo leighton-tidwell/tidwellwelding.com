@@ -2,8 +2,8 @@ import { RESOURCE_FILES } from "./resources";
 
 /**
  * How long an MP4 video plays, worked out from the file itself. Pure: the
- * caller reads the bytes. The length is the longest that the tables of pictures
- * and sound and the headers give, and they have to agree.
+ * caller reads the bytes. The length is the longest that the tables of the
+ * tracks and the headers give, and they have to agree.
  */
 
 /** The shortest and longest a video can be, in milliseconds. */
@@ -59,7 +59,9 @@ const code = (type: string) =>
   [...type].reduce((all, char) => all * 256 + char.charCodeAt(0), 0);
 const PLACED = new Set([...Object.values(INSIDE).flat(), "esds"].map(code));
 const UNSUPPORTED = new Set(
-  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex"].map(code),
+  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex", "rmra"].map(
+    code,
+  ),
 );
 /** Names of the first part that players take for a picture, not a video. */
 const PICTURES = ["jp2 ", "jpx ", "jxl "];
@@ -69,7 +71,7 @@ const PICTURES = ["jp2 ", "jpx ", "jxl "];
 const HOLDS = {
   pictures: ["avc1", "avc3", "hvc1", "hev1"],
   sound: ["mp4a"],
-  other: ["text", "tx3g", "tmcd", "mebx", "gpmd", "fdsc"],
+  other: ["text", "tx3g", "tmcd", "mebx", "mett", "gpmd", "fdsc"],
 };
 /** The number `esds` has for AAC. */
 const AAC = 0x40;

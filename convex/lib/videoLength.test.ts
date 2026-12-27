@@ -353,6 +353,7 @@ describe("the length of an ordinary file", () => {
     ["sbtl", "tx3g"],
     ["tmcd", "tmcd"],
     ["meta", "mebx"],
+    ["meta", "mett"],
     ["meta", "gpmd"],
     ["meta", "fdsc"],
   ])("a track of %s with %s", async (kind, type) => {
@@ -764,7 +765,7 @@ describe("what a track holds", () => {
   const avc1 = described("avc1");
   const aac = described("mp4a", esds());
   const wfex = box("wfex", new Uint8Array(18));
-  const cutOff = box("esds", esds().slice(8, 15));
+  const cutOff = (bytes: number) => box("esds", esds().slice(8, 8 + bytes));
 
   test.each<[string, string, string, Uint8Array]>([
     ["pictures without a description", "damaged", "vide", box("free")],
@@ -805,11 +806,23 @@ describe("what a track holds", () => {
       "soun",
       stsd(described("mp4a", esds(), esds())),
     ],
-    [
-      "sound with details that are cut off",
+    ...[7, 11].map((bytes): [string, string, string, Uint8Array] => [
+      `sound with details that are cut off after ${bytes} bytes`,
       "damaged",
       "soun",
-      stsd(described("mp4a", cutOff)),
+      stsd(described("mp4a", cutOff(bytes))),
+    ]),
+    [
+      "sound with a size of 5 bytes in its details",
+      "unsupported",
+      "soun",
+      stsd(described("mp4a", esds({ sizeBytes: 5 }))),
+    ],
+    [
+      "sound with its details after the description",
+      "unsupported",
+      "soun",
+      box("stsd", u32(0, 1), described("mp4a"), esds()),
     ],
     ...[0x20, 0x40, 0x80].map((flags): [string, string, string, Uint8Array] => [
       `sound with more fields (${flags})`,
@@ -1108,6 +1121,26 @@ describe("files it refuses", () => {
       "a fragment named in the index",
       "unsupported",
       mp4({ inIndex: box("moof") }),
+    ],
+    [
+      "a list of movies named in the index",
+      "unsupported",
+      mp4({ inIndex: box("rmra") }),
+    ],
+    [
+      "a chunk without samples",
+      "damaged",
+      mp4({
+        tracks: [
+          picture(120_000, {
+            chunks: 2,
+            stsc: [
+              [1, 0, 1],
+              [2, 1200, 1],
+            ],
+          }),
+        ],
+      }),
     ],
     [
       "samples with description 0",
