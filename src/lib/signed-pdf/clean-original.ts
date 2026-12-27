@@ -5,10 +5,12 @@ import {
   type SignatureFacts,
   sha256Hex,
 } from "./finish-signed-pdf";
+import { FitsTogether } from "./fits-together";
 import {
   type Dict,
   dictOf,
   must,
+  once,
   PdfReader,
   Ref,
   Stream,
@@ -99,6 +101,8 @@ class Copy {
   private readonly waiting: { ref: Ref; role: Role }[] = [];
   private readonly parts = new Set<string>();
   private readonly listed = new Set<string>();
+  private readonly spellings = new Map<string, string>();
+  private readonly fits: FitsTogether;
   private readonly bodies: string[] = [];
   private dests: Dict = new Map();
   private names: Dict = new Map();
@@ -106,6 +110,7 @@ class Copy {
 
   constructor(file: string) {
     this.pdf = new PdfReader(file);
+    this.fits = new FitsTogether(this.pdf);
   }
 
   /** The new file: the catalog, the list of pages, the pages, all the rest. */
@@ -252,15 +257,34 @@ class Copy {
     const rect = this.inside([left, low, right, top], media);
     kept.set("/Rect", rect);
     spelled(this.pdf.resolve(link.get("/Contents")) ?? "()", TEXT);
-    const corners = this.pdf.resolve(link.get("/QuadPoints")) ?? [];
-    must(Array.isArray(corners) && corners.length % 8 === 0);
-    this.numberList(corners, corners.length);
     const target = this.target(link);
     if (Number(rect[0]) >= Number(rect[2])) return [];
     if (Number(rect[1]) >= Number(rect[3])) return [];
+    const parts = [this.pdf.resolve(link.get("/QuadPoints")) ?? []];
+    if (parts.flat().length > 0) {
+      const corners = this.corners(parts[0], rect);
+      if (corners.length === 0) return [];
+      kept.set("/QuadPoints", corners);
+    } else kept.delete("/QuadPoints"); // Without parts, its box is the link.
     return [
       `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${this.text(kept).slice(2, -2)}${target}>>`,
     ];
+  }
+
+  /** The parts of a link, four corners each, as far as they are in its box. */
+  private corners(value: Value | undefined, box: string[]): string[] {
+    const list = this.pdf.resolve(value);
+    must(Array.isArray(list) && list.length % 8 === 0);
+    const sides = this.numberList(list, list.length).map((side, i) => {
+      const three = [side, box[i % 2] ?? side, box[(i % 2) + 2] ?? side];
+      return three.sort((a, b) => Number(a) - Number(b))[1] ?? side;
+    });
+    // Without a width or a height, nothing of a part is in the box.
+    const isFlat = (at: number) =>
+      [2, 4, 6].every((i) => Number(sides[at + i]) === Number(sides[at]));
+    return sides.filter(
+      (_, i) => !isFlat(i - (i % 8)) && !isFlat(i - (i % 8) + 1),
+    );
   }
 
   /** Where a link goes: a page of this file, or an address. */
@@ -310,8 +334,14 @@ class Copy {
 
   /** A value in the way that the list of kinds spells it. */
   private described(value: Value | undefined, depth = 0): string {
+    return once(this.spellings, `${depth}`, value, () =>
+      this.describedHere(value, depth),
+    );
+  }
+
+  private describedHere(value: Value | undefined, depth: number): string {
     const one = this.pdf.resolve(value);
-    must(one && depth < 4);
+    must(one && depth < 5);
     const dict = one instanceof Stream ? one.dict : one;
     if (dict instanceof Map) {
       const type = [...dict.keys()].find((key) => TYPE.test(key));
@@ -339,6 +369,7 @@ class Copy {
         const own = what instanceof Stream ? what.dict.get("/Subtype") : "";
         must(key !== "/XObject" || own === "/Image" || own === "/Form");
         must(isDrawnOneWay([key], () => this.described(what)));
+        if (key === "/ColorSpace") this.fits.colors(part);
       }
       return "list";
     }
@@ -349,10 +380,13 @@ class Copy {
     }
     if (role) return "";
     if (key === "/Resources") return "resources";
-    return key === "/CharProcs" || key === "/Colorants" ? "list" : "";
+    return ["/CharProcs", "/Colorants", "/Solidities"].includes(key)
+      ? "list"
+      : "";
   }
 
-  /** Fonts, their small drawings and soft masks, as far as other parts matter. */
+  /** Fonts, their small drawings, pictures, groups and soft masks, as far as
+   * other parts matter. */
   private together(value: Dict) {
     const { pdf } = this;
     const mask = pdf.resolve(value.get("/SMask"));
@@ -360,6 +394,7 @@ class Copy {
       spelled(pdf.resolve(mask.get("/S")), /^\/(Alpha|Luminosity)$/);
       const form = pdf.resolve(mask.get("/G"));
       must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+      this.fits.softMask(mask, form.dict);
     }
     if (
       value.get("/Subtype") === "/Image" &&
@@ -370,6 +405,10 @@ class Copy {
     }
     const group = pdf.resolve(value.get("/Group"));
     if (group instanceof Map) spelled(group.get("/S"), /^\/Transparency$/);
+    if (group instanceof Map && group.has("/CS")) {
+      this.fits.colors(group.get("/CS"));
+    }
+    this.fits.check(value);
     must(FONT_FILES.filter((key) => value.has(key)).length < 2);
     const font = pdf.resolve(value.get("/FontFile3"));
     if (font instanceof Stream) spelled(font.dict.get("/Subtype"), FONT_FILE_3);
@@ -449,10 +488,11 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
 
 /**
  * A new PDF with every page of the original, for finishSignedPdf. The new file
- * is the one to read, approve and sign, not the original. Text, links and the
- * language stay; the title, bookmarks, page labels, marks for screen readers,
- * frames around links and print-shop page sizes are left out. The same input
- * always gives the same bytes. All it refuses ends in the same SignedPdfError.
+ * is the one to read, approve and sign, not the original. Text, the language
+ * and links with an area on the page stay; the title, bookmarks, page labels,
+ * marks for screen readers, frames around links and print-shop page sizes are
+ * left out. The same input always gives the same bytes. All it refuses ends in
+ * the same SignedPdfError.
  */
 export async function cleanOriginal(
   original: Uint8Array,

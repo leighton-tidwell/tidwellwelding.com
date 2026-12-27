@@ -49,7 +49,7 @@ const REFERENCE = new RegExp(
 const HEADER = new RegExp(`(\\d{1,9})${S}+(\\d{1,5})${S}+obj${WORD_END}`, "y");
 const NAME = /\/[^\0\t\n\f\r ()<>[\]{}/%]{0,400}(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
 const ATOM = new RegExp(
-  `(?:[+-]?(?:\\d{1,20}(?:\\.\\d{0,20})?|\\.\\d{1,20})|true|false|null)${WORD_END}|<[\\dA-Fa-f\\x00\\t\\n\\f\\r ]*>`,
+  `(?:[+-]?(?:\\d{1,20}(?:\\.\\d{0,40})?|\\.\\d{1,40})|true|false|null)${WORD_END}|<[\\dA-Fa-f\\x00\\t\\n\\f\\r ]*>`,
   "y",
 );
 const END = new RegExp(`startxref${S}+(\\d{1,10})${S}+%%EOF${S}*$`);
@@ -67,6 +67,20 @@ export function spelled(value: Value | undefined, how: RegExp): string {
 
 export function whole(value: Value | undefined): number {
   return Number(spelled(value, /^\d{1,10}$/));
+}
+
+/** Reads a part once: a part with a number can be used on every page. */
+export function once<T>(
+  known: Map<string, T>,
+  how: string,
+  value: Value | undefined,
+  read: () => T,
+): T {
+  if (!(value instanceof Ref)) return read();
+  const id = `${how} ${value.n} ${value.generation}`;
+  const found = known.get(id) ?? read();
+  known.set(id, found);
+  return found;
 }
 
 export function dictOf(value: Value | undefined): Dict {
