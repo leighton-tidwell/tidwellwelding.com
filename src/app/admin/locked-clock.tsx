@@ -5,7 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ScreenBoundary } from "./shell";
+import { usePunchPending } from "./unsaved-changes";
 import { usePunch } from "./use-punch";
+import { useSlow } from "./use-slow";
+
+const SLOW = <p>Not saved yet. Keep this page open.</p>;
 
 function Clock({ token }: { token: string }) {
   const day = useQuery(api.timeClock.myDay, { token });
@@ -92,7 +96,7 @@ function Clock({ token }: { token: string }) {
       {/* Always here, so a screen reader hears what appears in it. */}
       <div className="time-punch__saving" aria-live="polite">
         {said ? <p className="admin-sr-only">{said}</p> : null}
-        {punch.slow ? <p>Not saved yet. Keep this page open.</p> : null}
+        {punch.slow ? SLOW : null}
         {busy && punch.tooEarly ? (
           <p>Your last change is still being saved. Try again after that.</p>
         ) : null}
@@ -108,10 +112,20 @@ function Clock({ token }: { token: string }) {
   );
 }
 
+/** For a punch on its way while the clock itself can't be read. */
+const SlowPunch = () => (
+  <div className="time-punch__saving" aria-live="polite">
+    {useSlow(usePunchPending()) ? SLOW : null}
+  </div>
+);
+
 /** What is left of the time clock while the console is locked: a way to end a
  * shift that is running. */
 export const LockedClock = ({ token }: { token: string }) => (
-  <ScreenBoundary says="We can't see if you're clocked in.">
+  <ScreenBoundary
+    says="We can't see if you're clocked in."
+    below={<SlowPunch />}
+  >
     <Clock token={token} />
   </ScreenBoundary>
 );

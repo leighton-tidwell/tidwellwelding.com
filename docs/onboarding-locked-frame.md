@@ -42,7 +42,8 @@ There is no way to clock in, start a break or pick a job. If the list itself
 doesn't load, the clock stays under the error.
 
 It sends punches as the Time screen does, with the same code (`use-punch.ts`):
-one at a time, with the location added afterwards. After two seconds it says "Not
-saved yet. Keep this page open.", also with no connection. Convex holds the press
-and sends it by itself, so nobody has to press again. A refusal shows the
-server's reason after "Not clocked out." or "Not switched."
+one at a time, with the location added afterwards. After two seconds it says
+"Not saved yet. Keep this page open.", also with no connection or under a clock
+that can't be read. Convex holds the press and sends it by itself, so nobody has
+to press again. A refusal shows the server's reason after "Not clocked out." or
+"Not switched."

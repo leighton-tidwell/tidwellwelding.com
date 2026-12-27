@@ -585,7 +585,14 @@ export class ScreenBoundary extends Component<
       const { what = "This screen", quiet, says, below } = this.props;
       if (quiet) return null;
       const retry = () => this.setState({ failed: false });
-      if (says) return <ErrorState title={says} onRetry={retry} />;
+      if (says) {
+        return (
+          <>
+            <ErrorState title={says} onRetry={retry} />
+            {below}
+          </>
+        );
+      }
       return (
         <>
           <ErrorState title={`${what} didn't load`} onRetry={retry}>

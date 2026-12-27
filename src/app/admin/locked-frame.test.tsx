@@ -444,6 +444,25 @@ describe("the clock", () => {
     expect(button("Clock out")).toBeVisible();
   });
 
+  test("a slow one says so too when the clock can't be read", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.open = on("shop");
+    const page = open();
+    fireEvent.click(button("Clock out"));
+    server.broken.add("timeClock:myDay");
+    change(page);
+    const words = "Not saved yet. Keep this page open.";
+    expect(screen.queryByText(words)).toBeNull();
+    await act(async () => vi.advanceTimersByTime(2_000));
+    expect(
+      screen.getByText("We can't see if you're clocked in."),
+    ).toBeVisible();
+    expect(screen.getByText(words)).toBeVisible();
+    await act(async () => sent()[0]?.done("shift-1"));
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
   test("one still being saved when the list is left says so if it fails", async () => {
     server.open = on("shop");
     open();
