@@ -13,16 +13,9 @@ import { declaredArgs, query } from "./lib/server";
 const STILL_TO_CHANGE = [
   "chat",
   "estimate",
-  "invoicePdfAction",
-  "invoicePdfData",
-  "invoices",
-  "jobs",
   "market",
   "onboarding",
   "onboardingVideos",
-  "overview",
-  "packingSlipPdfAction",
-  "packingSlips",
   "people",
   "quotes",
   "resources",
@@ -30,7 +23,7 @@ const STILL_TO_CHANGE = [
   "timeClock",
   "uploads",
 ];
-const HOW_MANY = 18;
+const HOW_MANY = 11;
 
 type Modules = Record<string, Record<string, unknown>>;
 type Registered = Partial<
