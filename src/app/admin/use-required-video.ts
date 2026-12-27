@@ -20,6 +20,13 @@ type Report = FunctionArgs<typeof api.onboardingVideos.report>;
 const TICK_MS = 250;
 /** How long "Try again" waits for new access to the files. */
 const RENEW_WAIT_MS = 10_000;
+const BLOCKED_FOR_MS = 5_000;
+/** How long the next move waits for one that doesn't get there. */
+const MOVE_WAIT_MS = 3_000;
+/** How long the video stays where a move ended before the next one. */
+const REST_MS = 250;
+/** The rules go on this far before the furthest point too. */
+export const LEAD_MS = 250;
 
 const MEDIA_EVENTS =
   "abort canplay canplaythrough durationchange emptied ended error loadeddata loadedmetadata loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate volumechange waiting".split(
@@ -34,9 +41,25 @@ const NOTHING = {
   broken: false,
   /** After "Try again", until it loads again. */
   renewing: false,
+  /** "You can't jump ahead the first time." */
+  blocked: false,
+  atMs: 0,
+  /** How far somebody can move around. */
+  furthestMs: 0,
+  /** How much was watched. Null while it isn't known, as for one that was
+   * closed before the page opened. */
+  watchedMs: null as number | null,
+  /** 0 while it isn't known. */
+  lengthMs: 0,
+  /** Whether the server knows the length. Without it, it can't be finished. */
+  measured: false,
 };
 
 type Shown = typeof NOTHING;
+
+/** The rules leave these alone, so somebody can move around freely. */
+const isFree = (phase: Shown["phase"]) =>
+  phase === "finished" || phase === "closed";
 
 /** The page is going, and its open connection goes with it, together with what
  * is on the way. The browser still finishes this request after the page. */
@@ -71,6 +94,14 @@ function drive(
   let away = document.hidden;
   /** It began to play while away. */
   let unseen = false;
+  /** Asked to go on past the furthest point. */
+  let askedAt = -Infinity;
+  /** The video was moved then, and isn't ready for the next move yet. */
+  let movedAt: number | null = null;
+  /** Where it goes after that. */
+  let nextMs: number | null = null;
+  /** Runs from when the last move ended. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
@@ -90,16 +121,29 @@ function drive(
     rate: video.playbackRate,
   });
 
-  function show() {
-    const unopened = closed ? "closed" : null;
-    const phase = state ? view(state, performance.now()).phase : unopened;
-    tell({
+  function current(): Shown {
+    const now = performance.now();
+    const rules = state && view(state, now);
+    const phase = rules?.phase ?? (closed ? "closed" : null);
+    const free = isFree(phase);
+    const { duration } = video;
+    const fileMs = Number.isFinite(duration) ? duration * 1000 : 0;
+    const lengthMs = rules?.lengthMs ?? fileMs;
+    const furthestMs = rules?.furthestMs ?? 0;
+    return {
       phase,
       paused: video.paused,
       broken: broken && !renewing,
       renewing,
-    });
+      blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
+      atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
+      furthestMs: free ? lengthMs : furthestMs,
+      watchedMs: phase === "finished" ? lengthMs : rules && furthestMs,
+      lengthMs,
+      measured: !!rules?.lengthMs,
+    };
   }
+  const show = () => tell(current());
 
   function send(event: Event) {
     if (signal.aborted) return;
@@ -111,8 +155,41 @@ function drive(
     show();
   }
 
+  /** The video moves once per step. A move that comes before the last one ended,
+   * or right after, waits. One to where it already is isn't made. */
+  function go(toMs: number) {
+    if (movedAt !== null) {
+      nextMs = toMs;
+      return;
+    }
+    if (Math.abs(video.currentTime * 1000 - toMs) < 1) return;
+    // Without a file it only remembers the place.
+    if (video.readyState > 0) movedAt = performance.now();
+    video.currentTime = toMs / 1000;
+  }
+  /** Before the look of a tick or after an event, and not on "seeked": that one
+   * can stay away. */
+  function goOn() {
+    if (movedAt === null || resting) return;
+    if (!video.seeking) resting = setTimeout(goNext, REST_MS);
+    else if (nextMs !== null && performance.now() - movedAt >= MOVE_WAIT_MS) {
+      goNext();
+    }
+  }
+  function goNext() {
+    const toMs = nextMs;
+    forgetMoves();
+    if (toMs !== null) go(toMs);
+  }
+  function forgetMoves() {
+    clearTimeout(resting);
+    resting = undefined;
+    movedAt = null;
+    nextMs = null;
+  }
+
   function carryOut(command: Command) {
-    if (command.do === "seek") video.currentTime = command.toMs / 1000;
+    if (command.do === "seek") go(command.toMs);
     else if (command.do === "load") video.load();
     else if (command.do === "pause") video.pause();
     else if (command.do === "normalSpeed") video.playbackRate = 1;
@@ -142,7 +219,10 @@ function drive(
   /** Nothing counts before the server answered, so nothing plays. */
   const tooEarly = () => !state && !closed;
 
-  const tick = () => send({ type: "tick", ...look() });
+  const tick = () => {
+    goOn();
+    send({ type: "tick", ...look() });
+  };
 
   function hide() {
     send({ type: "video", ...look() });
@@ -153,6 +233,7 @@ function drive(
 
   function afterEvent() {
     soon = undefined;
+    goOn();
     // Before the rules look.
     if (tooEarly()) video.pause();
     if (unseen) hide();
@@ -187,6 +268,8 @@ function drive(
       // It would still say that it plays.
       video.pause();
     }
+    // A file that loads again begins at its own place.
+    if (type === "emptied") forgetMoves();
     // Nobody sees it, so it must not start here and end what plays in another
     // tab. At once: a hidden page can wait long for its timers.
     if (away && !video.paused) {
@@ -219,7 +302,39 @@ function drive(
   show();
   hear();
 
+  const placeMs = () => nextMs ?? video.currentTime * 1000;
+
+  const noVideo = () => tooEarly() || broken || renewing;
+
+  /** Only to what was watched, so the rules never have to bring it back. */
+  function moveTo(toMs: number) {
+    if (noVideo() || !video.readyState) return;
+    const { phase, furthestMs } = current();
+    const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
+    const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
+    go(atMs);
+    // The rules hear of it in a moment.
+    tell({ ...current(), atMs });
+  }
+  /** The video plays on where it is. */
+  function notYet() {
+    if (noVideo()) return;
+    askedAt = performance.now();
+    show();
+  }
+
+  /** At the furthest point, or up to half a second before it. */
+  const atFurthest = () => placeMs() >= current().furthestMs - 2 * LEAD_MS;
+
   return {
+    moveTo,
+    notYet,
+    atFurthest,
+    moveBy(byMs: number) {
+      const toMs = placeMs() + byMs;
+      if (toMs > current().furthestMs) notYet();
+      if (byMs < 0 || !atFurthest()) moveTo(toMs);
+    },
     /** Only from the person's own press. What stops it, the next look tells. */
     play() {
       // Without a file it would say that it plays.
@@ -251,16 +366,14 @@ function drive(
       clearInterval(ticking);
       clearTimeout(soon);
       clearTimeout(waiting);
+      forgetMoves();
       unwatch();
     },
   };
 }
 
 const same = (a: Shown, b: Shown) =>
-  a.phase === b.phase &&
-  a.paused === b.paused &&
-  a.broken === b.broken &&
-  a.renewing === b.renewing;
+  (Object.keys(a) as (keyof Shown)[]).every((key) => a[key] === b[key]);
 
 /** What to show for a required video, and what somebody can do with it. */
 export function useRequiredVideo(
