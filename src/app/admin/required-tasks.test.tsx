@@ -50,6 +50,7 @@ const task = (fields: Partial<Task> = {}): Task => ({
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
+  sent: [],
   ...fields,
 });
 const closed = (fields: Partial<Task> = {}) =>

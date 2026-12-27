@@ -643,9 +643,10 @@ describe("the caller's own tasks", () => {
     secondsLeft: null,
     misfit: null,
     askedAgain: null,
+    sent: [],
   };
 
-  test("exactly eleven fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly twelve fields, in the order given, ended ones too, and reading writes nothing", async () => {
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
       await make("Film"),
@@ -1059,7 +1060,7 @@ describe("one person's tasks, for whoever may give them", () => {
       const own = (await mine(me.token)).tasks;
       expect(own.map((x) => x.misfit)).toEqual([null, "wrongWorkType"]);
       expect((await forPerson(me.id, me.token)).tasks).toEqual(
-        own.map(({ seconds, secondsLeft, askedAgain, ...both }, i) => ({
+        own.map(({ seconds, secondsLeft, askedAgain, sent, ...both }, i) => ({
           ...both,
           taskId: [film, form][i],
           edition: null,

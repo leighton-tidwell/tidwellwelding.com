@@ -433,6 +433,95 @@ describe("after a refusal", () => {
   });
 });
 
+describe("after I don't want to sign", () => {
+  const WONT_SIGN =
+    "Only the owner can close this one, because they said they don't want to sign it.";
+  const say = (
+    assignmentId: AssignmentId,
+    kind: "broken" | "wontSign" = "wontSign",
+  ) =>
+    t.mutation(api.onboardingMessages.send, {
+      token: worker.token,
+      assignmentId,
+      kind,
+    });
+  /** Marks everything they sent as handled, saved by hand. */
+  const handleAll = () =>
+    t.run(async (ctx) => {
+      for (const { _id } of await ctx.db
+        .query("onboardingMessages")
+        .collect()) {
+        await ctx.db.patch(_id, { handledAt: 9, handledBy: by.hr.id });
+      }
+    });
+
+  test("only the owner can close it, also once the message was handled", async () => {
+    const id = await give(await make());
+    await say(id);
+    await refused(() => close(by.hr.token, id), WONT_SIGN);
+    await handleAll();
+    await refused(() => close(by.hr.token, id), WONT_SIGN);
+    await refused(() => close(by.developer.token, id), WONT_SIGN);
+    expect(await answer(by.hr.token, id)).toEqual({
+      may: false,
+      cause: "ownerDecides",
+      why: "wontSign",
+      at: expect.any(Number),
+    });
+    await close(by.owner.token, id);
+    expect(await assignment(id)).toMatchObject({ state: "waived" });
+  });
+
+  test("the person can still sign", async () => {
+    const id = await give(await make());
+    await say(id);
+    await sign(id);
+    expect(await assignment(id)).toMatchObject({ state: "done" });
+  });
+
+  test.each([false, true])(
+    "it still counts when the task is given again, in a newer version too (handled: %s)",
+    async (handled) => {
+      const taskId = await make();
+      const first = await give(taskId);
+      await say(first);
+      if (handled) await handleAll();
+      await close(by.owner.token, first);
+      const second = await give(taskId);
+      await refused(() => close(by.hr.token, second), WONT_SIGN);
+      await sign(second);
+      await publish(taskId);
+      const third = await give(taskId);
+      await refused(() => close(by.hr.token, third), WONT_SIGN);
+      expect(await answer(by.hr.token, third)).toMatchObject({
+        why: "wontSignEarlier",
+      });
+      await close(by.owner.token, third);
+    },
+  );
+
+  test("a recorded refusal is named before it", async () => {
+    const id = await give(await make());
+    await say(id);
+    await refuse(id, 60);
+    expect(await answer(by.hr.token, id)).toMatchObject({
+      why: "refused",
+      at: 60,
+    });
+  });
+
+  test("other messages, other tasks and other people's change nothing", async () => {
+    const taskId = await make();
+    const theirs = await give(taskId, await account({ role: "employee" }));
+    const [id, other] = [await give(taskId), await give(await make())];
+    await say(id, "broken");
+    await say(other);
+    await close(by.hr.token, id);
+    await close(by.hr.token, theirs);
+    await refused(() => close(by.hr.token, other), WONT_SIGN);
+  });
+});
+
 test("the rule's answer is what closing then really does", async () => {
   const no = (cause: "own" | "rank"): MayClose => ({ may: false, cause });
   const yes: MayClose = { may: true };
@@ -550,6 +639,7 @@ describe("the reason", () => {
         seconds: null,
         secondsLeft: null,
         askedAgain: null,
+        sent: [],
       },
     ]);
     expect(JSON.stringify(shown)).not.toContain(REASON);

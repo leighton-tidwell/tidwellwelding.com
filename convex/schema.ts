@@ -7,6 +7,7 @@ import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   assignmentStateValidator,
   audienceValidator,
+  messageKindValidator,
   taskKindValidator,
   workTypeValidator,
 } from "./lib/onboarding";
@@ -260,7 +261,8 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person, finished or closed.
+  // version, given to a person, finished or closed, and every message sent about
+  // one.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -422,6 +424,24 @@ export default defineSchema({
   })
     .index("by_user_state", ["userId", "state"])
     .index("by_user_task", ["userId", "taskId"]),
+
+  // What somebody told HR about an open task of theirs. It never changes the
+  // task, and only convex/lib/onboardingMessages.ts writes it. Nothing edits or
+  // deletes one: who may close the task depends on it (lib/onboardingClose.ts).
+  onboardingMessages: defineTable({
+    userId: v.id("adminUsers"),
+    assignmentId: v.id("onboardingAssignments"),
+    kind: messageKindValidator,
+    /** Plain text, at most 500 characters. A question always has one. */
+    text: v.optional(v.string()),
+    at: v.number(),
+    /** Set together, once. */
+    handledAt: v.optional(v.number()),
+    handledBy: v.optional(v.id("adminUsers")),
+  })
+    .index("by_assignment", ["assignmentId", "kind", "at"])
+    .index("by_user", ["userId", "at"])
+    .index("by_handled", ["handledAt", "at"]),
 
   // How far somebody got in an assigned video, at most one row for each
   // assignment. Only convex/onboardingVideos.ts writes it.
