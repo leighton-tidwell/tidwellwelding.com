@@ -45,6 +45,14 @@ export const assignmentStateValidator = v.union(
   v.literal("waived"),
 );
 
+/** What somebody can tell HR about a task of theirs. */
+export const messageKindValidator = v.union(
+  v.literal("broken"),
+  v.literal("question"),
+  v.literal("wontSign"),
+);
+export type MessageKind = typeof messageKindValidator.type;
+
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
 /** The assignment's own version: nothing was given or signed before it was
@@ -254,28 +262,29 @@ async function requireOwnOpen(
   ctx: Pick<QueryCtx, "db">,
   access: Access,
   assignmentId: Id<"onboardingAssignments">,
-  kind: TaskKind,
+  kind?: TaskKind,
 ): Promise<Assignment> {
   const assignment = await ctx.db.get(assignmentId);
   if (
     !assignment ||
     assignment.userId !== access.user._id ||
     assignment.state !== "open" ||
-    assignment.kind !== kind
+    (kind && assignment.kind !== kind)
   ) {
     throw new ConvexError(NOT_OPEN);
   }
   return assignment;
 }
 
-/** The caller's own open assignment of this kind, or an error. The same error
- * for one that is someone else's, finished, or never there. Works while
- * locked. For a document, call `documentFits` too: this doesn't. */
+/** The caller's own open assignment of this kind (without one: of any kind), or
+ * an error. The same error for one that is someone else's, finished, or never
+ * there. Works while locked. For a document, call `documentFits` too: this
+ * doesn't. */
 export async function ownOpenAssignment(
   ctx: Pick<QueryCtx, "db">,
   token: string,
   assignmentId: Id<"onboardingAssignments">,
-  kind: TaskKind,
+  kind?: TaskKind,
 ): Promise<{
   access: Access;
   assignment: Assignment;
