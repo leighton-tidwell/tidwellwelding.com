@@ -11,6 +11,7 @@ import {
   type Misfit,
   misfitValidator,
   taskKindValidator,
+  workTypeOf,
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
@@ -120,7 +121,7 @@ export async function assignVersion(
   }
   const versionId = task.currentVersion;
   if (!versionId) throw new Error(`No current version for task ${taskId}`);
-  const fit = await documentFits(ctx, versionId, person.workType);
+  const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
 
   const last = (await assignmentsOf(ctx, personId)).at(-1);
@@ -225,7 +226,7 @@ async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
   const { _id, versionId, kind, state, finishedAt, ended } = assignment;
   const fit =
     kind !== "video" && state === "open"
-      ? await documentFits(ctx, versionId, person.workType)
+      ? await documentFits(ctx, versionId, workTypeOf(person))
       : null;
   return {
     assignmentId: _id,
