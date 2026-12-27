@@ -46,6 +46,7 @@ try {
     format: "esm",
     platform: "browser",
     conditions: ["convex", "module"],
+    define: { "process.env.NODE_ENV": '"production"' },
     logLevel: "silent",
   });
   const code = Buffer.from(outputFiles[0].contents).toString("base64");

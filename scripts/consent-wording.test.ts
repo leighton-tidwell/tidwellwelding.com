@@ -79,6 +79,14 @@ describe("the production check", () => {
         ),
     ],
     [
+      "another text once it is deployed",
+      () =>
+        writeFileSync(
+          file,
+          `${committed}\nif (process.env.NODE_ENV === "production") CURRENT.wording = "Another";`,
+        ),
+    ],
+    [
       "the right text shown, but another one to sign",
       () =>
         writeFileSync(
@@ -86,6 +94,17 @@ describe("the production check", () => {
           changed(
             "function checkedWording(): Promise<Wording> {",
             'function checkedWording() {\n  return await withSha256({ version: "1", wording: "Another" });',
+          ),
+        ),
+    ],
+    [
+      "another text given with the reviewed SHA-256",
+      () =>
+        writeFileSync(
+          file,
+          changed(
+            "function currentWording(): Promise<Wording> {",
+            'function currentWording() {\n  return { ...(await withSha256(CURRENT)), wording: "Another" };',
           ),
         ),
     ],
@@ -155,6 +174,11 @@ describe("the test wording", () => {
     expect(read()).toBe(`${committed}// before\n// during\n`);
   });
 
+  test("is taken out when the command deletes .logs", () => {
+    expect(put("rm", "-r", path.join(copy, ".logs")).status).toBe(0);
+    expect(read()).toBe(committed);
+  });
+
   /** A run that goes on until it is stopped. */
   async function start() {
     const args = ["scripts/test-wording.mjs", "sleep", "50"];
@@ -207,12 +231,22 @@ describe("where the scripts run", () => {
     const install = steps.findIndex((s) => s.includes("pnpm install"));
     expect(install).toBeGreaterThan(0);
     expect(at).toBeGreaterThan(install);
-    // Nothing that could skip it or let the job go on without it.
+    // The step has no condition, env or shell of its own.
     expect(steps[at]).not.toMatch(/^ {8}(if|env|continue-on-error|shell):/m);
     expect(steps.slice(0, at + 1).join()).not.toMatch(
       /secrets\.|convex (deploy|run)|wrangler/,
     );
-    expect(steps.slice(at + 1).join()).toMatch(/npx convex deploy/);
+    const later = steps.slice(at + 1).join();
+    expect(later).toMatch(/npx convex deploy/);
+    // A step with one of these also runs after a failed check.
+    expect(later).not.toMatch(/\bif:.*(always|failure|cancelled)\(/);
+  });
+
+  test("build:cf starts with the check", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(scripts["build:cf"]).toMatch(
+      /^node scripts\/check-consent-wording\.mjs && /,
+    );
   });
 
   test("the preview puts the test wording in after the tests, before its deploy", () => {

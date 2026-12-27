@@ -11,6 +11,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -90,6 +91,7 @@ function putIn() {
 
 /** Whether another run still needs it. One that was killed doesn't count. */
 const neededByOthers = () =>
+  existsSync(runs) &&
   readdirSync(runs).some((pid) => {
     if (!/^\d+$/.test(pid) || pid === `${process.pid}`) return false;
     const ps = spawnSync("ps", ["-p", pid, "-o", "command="]);
@@ -110,7 +112,7 @@ if (command === "--keep") {
   console.log("[test-wording] This checkout now has the TEST WORDING.");
 } else {
   let child;
-  // Taken out only when the command has stopped, or `convex dev` could still push.
+  // Taken out only when the command has stopped: `convex dev` pushes each change.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => child.kill(signal));
   }

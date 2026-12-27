@@ -37,6 +37,9 @@ install: ## Install dependencies from the lockfile, plus the e2e browser
 # and miss what `up` changed, and a variable could be blanked on the command line.
 # The pushes run inside test-wording.mjs, which puts the TEST WORDING into
 # consent.ts and takes it out again. `exec`, so that make waits for that.
+# Both use the local backend, so they run without a deploy key.
+up dev: export CONVEX_DEPLOY_KEY :=
+up dev: export CONVEX_DEPLOYMENT_TOKEN :=
 up: ## Start Convex and the API fakes in Docker, then push the functions
 	node scripts/check-stack-owner.mjs --start && docker compose up -d --wait
 	node scripts/check-stack-owner.mjs --port && exec node scripts/test-wording.mjs pnpm exec convex deploy -y --codegen disable --typecheck disable

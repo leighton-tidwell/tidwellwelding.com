@@ -74,7 +74,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Before the first step that holds a live key, and without one itself.
+      # After the install and before the first step that has a key.
       - name: Check that the consent wording is the reviewed one
         run: node scripts/check-consent-wording.mjs
 

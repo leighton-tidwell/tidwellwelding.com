@@ -366,6 +366,24 @@ describe("this folder's own local setup", () => {
     expect(make(setup, "-i screenshot").calls).toEqual([]);
   });
 
+  // `set -m` gives `dev` a process group of its own for its `kill 0`.
+  test.each([
+    ["up", "convex env"],
+    ["dev", "next dev"],
+  ])("make %s runs everything without a deploy key", (target, last) => {
+    const pnpm =
+      '#!/bin/sh\necho "$2 $3 [$CONVEX_DEPLOY_KEY$CONVEX_DEPLOYMENT_TOKEN]" >> "$FAKE/calls"\n';
+    writeFileSync(path.join(tmp, "bin/pnpm"), pnpm);
+    const { calls } = shell(
+      {},
+      `set -m; export CONVEX_DEPLOY_KEY=made-up CONVEX_DEPLOYMENT_TOKEN=made-up
+       make ${target} SLOT=95 & wait`,
+    );
+    expect(calls).toContain("convex deploy []");
+    expect(calls).toContain(`${last} []`);
+    expect(calls.join()).not.toContain("made-up");
+  });
+
   test("nothing is pushed when another setup holds the port", () => {
     const run = make({ portTaken: true }, "up");
     expect(run).toMatchObject({ ok: false, calls: [UP], pushed: false });
