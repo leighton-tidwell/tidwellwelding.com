@@ -225,7 +225,7 @@ describe("signRecords and signCorrections", () => {
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
   });
 
-  // Until the check asks for the work type as `workTypeOf` gives it.
+  // Until there is a public function for it.
   test("no Convex function can sign", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);

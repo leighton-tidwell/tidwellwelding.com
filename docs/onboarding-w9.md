@@ -9,3 +9,7 @@ Being built. One required task, of kind `taxform`, asks a contractor to fill in 
 - **Changing it.** `makeTask`, `addVersion` and `markReplaced` refuse this kind, and `renameTask` refuses it like any document. `unretireTask` brings it into use only while both switches are on. Once in use, it can't be retired: turning W-9s off stops it instead.
 - **Giving it** goes through `onboarding.assign`, like any task. Somebody who has it open is skipped, also while a switch is off. Otherwise, while a switch is off, the call is refused and nothing else in it is given either. It is refused too for an employee, for somebody whose work type isn't set, and for somebody who already signed one: they will update it instead. After it was waived, it can be given again.
 - **Ending it.** It ends as `done` or `waived`, never as signed on paper or declined. `finishAssignment` marks it done only while both switches are on. A task that is already open stays open when a switch goes off.
+
+## Who may see tax forms
+
+The permission `taxforms.read` belongs to the Owner role only: a developer doesn't have it, no override can grant it to anyone, and nothing uses it yet.
