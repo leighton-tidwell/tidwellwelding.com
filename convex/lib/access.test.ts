@@ -122,6 +122,7 @@ test("only these functions work for a locked person", () => {
     "people.me",
     "people.signedIn",
     "signing.confirmPassword",
+    "signing.currentConsent",
     "timeClock.addPunchLocation",
     "timeClock.clockOut",
     "timeClock.myDay",

@@ -23,6 +23,7 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `onboarding.mine`                                                           | Their own tasks                                                                  |
 | `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
+| `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
