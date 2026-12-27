@@ -6,7 +6,12 @@ import { EMAIL } from "../src/lib/business";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
-import { type Permission, ROLES, type Role } from "./lib/permissions";
+import {
+  NO_ROLE_MESSAGE,
+  type Permission,
+  ROLES,
+  type Role,
+} from "./lib/permissions";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -997,6 +1002,42 @@ describe("whether the console is locked", () => {
     await set({ role: "employee" });
     expect((await me(token))?.locked).toBe(false);
   });
+});
+
+test("asking whether a session counts gives nothing and changes nothing", async () => {
+  const t = setup();
+  const { id, token } = await person(t, "employee");
+  const everything = () =>
+    t.run(async (ctx) => {
+      const names = Object.keys(schema.tables) as TableNames[];
+      const rows = names.map((name) => ctx.db.query(name).collect());
+      return (await Promise.all(rows)).flat();
+    });
+  const signedIn = async (session = token) => {
+    const before = await everything();
+    const answer = await t
+      .query(api.people.signedIn, { token: session })
+      .catch((error: ConvexError<string>) => error.data);
+    expect(await everything()).toEqual(before);
+    return answer;
+  };
+  const set = (fields: Partial<Doc<"adminUsers">>) =>
+    t.run((ctx) => ctx.db.patch(id, fields));
+
+  expect(await signedIn()).toBeNull();
+  expect(await signedIn("0".repeat(64))).toBe("Not signed in.");
+  await set({ status: "deactivated" });
+  expect(await signedIn()).toBe("Not signed in.");
+  await set({ status: "active", role: undefined });
+  expect(await signedIn()).toBe(NO_ROLE_MESSAGE);
+  await set({ role: "employee" });
+  expect(await signedIn()).toBeNull();
+  await t.run(async (ctx) => {
+    for (const session of await ctx.db.query("adminSessions").collect()) {
+      await ctx.db.patch(session._id, { expiresAt: Date.now() });
+    }
+  });
+  expect(await signedIn()).toBe("Not signed in.");
 });
 
 describe("your own profile", () => {

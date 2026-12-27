@@ -314,6 +314,17 @@ export const me = query({
   },
 });
 
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
+  },
+});
+
 /** The signed-in person's own details. Null without a session, like `me`. Of
  * anyone else it gives only the supervisor's name. */
 export const myProfile = query({
