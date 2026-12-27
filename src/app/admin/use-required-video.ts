@@ -23,8 +23,10 @@ const RENEW_WAIT_MS = 10_000;
 const BLOCKED_FOR_MS = 5_000;
 /** How long the next move waits for one that doesn't get there. */
 const MOVE_WAIT_MS = 3_000;
-/** How long the video stays where a move ended before the next one. */
+/** How long the next move waits after one that ended. */
 const REST_MS = 250;
+/** "Checking…" is enough until here. */
+const CHECKING_MS = 2_000;
 /** The rules go on this far before the furthest point too. */
 export const LEAD_MS = 250;
 
@@ -43,6 +45,8 @@ const NOTHING = {
   renewing: false,
   /** "You can't jump ahead the first time." */
   blocked: false,
+  /** At the end, and the server takes a while to say that it is finished. */
+  almost: false,
   atMs: 0,
   /** How far somebody can move around. */
   furthestMs: 0,
@@ -107,28 +111,43 @@ function drive(
   const listening = new AbortController();
   const { signal } = listening;
 
+  /** 0 while it isn't known. */
+  const fileMs = () =>
+    Number.isFinite(video.duration) ? video.duration * 1000 : 0;
+
+  /** By the place: "ended" and its pause can come too early, too late or not at
+   * all. */
+  const isEnd = (atMs: number) =>
+    atMs >= Math.min(fileMs() || Infinity, state?.lengthMs ?? Infinity);
+  const atEnd = () => isEnd(video.currentTime * 1000);
+  /** After the rules: they bring a jump to the end back, and it plays on. */
+  function stopAtEnd() {
+    if (!video.paused && nextMs === null && atEnd()) video.pause();
+  }
+
   /** The place first: what is played can only be ahead of it then. */
-  const look = () => ({
-    atMs: video.currentTime * 1000,
-    played: Array.from(
-      { length: video.played.length },
-      (_, i) =>
-        [video.played.start(i) * 1000, video.played.end(i) * 1000] as const,
-    ),
-    paused: video.paused,
-    seeking: video.seeking,
-    ended: video.ended,
-    rate: video.playbackRate,
-  });
+  function look() {
+    const atMs = video.currentTime * 1000;
+    return {
+      atMs,
+      played: Array.from(
+        { length: video.played.length },
+        (_, i) =>
+          [video.played.start(i) * 1000, video.played.end(i) * 1000] as const,
+      ),
+      paused: video.paused,
+      seeking: video.seeking,
+      ended: video.ended || isEnd(atMs),
+      rate: video.playbackRate,
+    };
+  }
 
   function current(): Shown {
     const now = performance.now();
     const rules = state && view(state, now);
     const phase = rules?.phase ?? (closed ? "closed" : null);
     const free = isFree(phase);
-    const { duration } = video;
-    const fileMs = Number.isFinite(duration) ? duration * 1000 : 0;
-    const lengthMs = rules?.lengthMs ?? fileMs;
+    const lengthMs = rules?.lengthMs ?? fileMs();
     const furthestMs = rules?.furthestMs ?? 0;
     return {
       phase,
@@ -136,6 +155,7 @@ function drive(
       broken: broken && !renewing,
       renewing,
       blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
+      almost: now - (state?.endSince ?? now) >= CHECKING_MS,
       atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
       watchedMs: phase === "finished" ? lengthMs : rules && furthestMs,
@@ -162,7 +182,11 @@ function drive(
       nextMs = toMs;
       return;
     }
-    if (Math.abs(video.currentTime * 1000 - toMs) < 1) return;
+    if (Math.abs(video.currentTime * 1000 - toMs) < 1) {
+      // It is still on its way there, so the next one waits for it too.
+      if (video.seeking) movedAt = performance.now();
+      return;
+    }
     // Without a file it only remembers the place.
     if (video.readyState > 0) movedAt = performance.now();
     video.currentTime = toMs / 1000;
@@ -222,6 +246,7 @@ function drive(
   const tick = () => {
     goOn();
     send({ type: "tick", ...look() });
+    stopAtEnd();
   };
 
   function hide() {
@@ -239,6 +264,7 @@ function drive(
     if (unseen) hide();
     else send({ type: "video", ...look() });
     unseen = false;
+    stopAtEnd();
   }
 
   const watch = convex.watchQuery(api.onboardingVideos.get, task);
@@ -304,11 +330,11 @@ function drive(
 
   const placeMs = () => nextMs ?? video.currentTime * 1000;
 
-  const noVideo = () => tooEarly() || broken || renewing;
+  const noVideo = () => tooEarly() || broken || renewing || !video.readyState;
 
   /** Only to what was watched, so the rules never have to bring it back. */
   function moveTo(toMs: number) {
-    if (noVideo() || !video.readyState) return;
+    if (noVideo()) return;
     const { phase, furthestMs } = current();
     const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
     const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
@@ -339,6 +365,13 @@ function drive(
     play() {
       // Without a file it would say that it plays.
       if (tooEarly() || renewing || !video.src || video.error) return;
+      const { phase, measured } = current();
+      if (phase === "ending" || atEnd()) {
+        // Until the server says that it is finished, the place stays.
+        if (measured && !isFree(phase)) return;
+        forgetMoves();
+        video.currentTime = 0;
+      }
       video.play().catch(() => {});
     },
     pause: () => video.pause(),
