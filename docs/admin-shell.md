@@ -512,8 +512,8 @@ onto the marketing pages.
   sections scroll and the account button at its foot stays. With no room for
   two sections, all of the sidebar scrolls.
 - **While somebody is held at their required tasks**, the bar holds only "Shop
-  admin" and Sign out, and the sidebar only the shop's name, "Required tasks"
-  and Sign out ([the frame](onboarding-locked-frame.md)).
+  admin" and Sign out, and the sidebar only the shop's name over "Shop admin",
+  "Required tasks" and Sign out ([the frame](onboarding-locked-frame.md)).
 - **Account menu:** the initials on a phone, and the whole foot of the sidebar on
   a desktop, are one button (`account-menu.tsx`). It opens a card with the
   person's name and role, Profile, Settings for those who hold `settings.shop`,

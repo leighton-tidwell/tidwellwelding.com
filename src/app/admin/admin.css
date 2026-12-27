@@ -5131,7 +5131,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 }
 
 /* Narrow enough for both to share a row of the 320 side part. While one says
- * "Clocking out…", the other's words take two lines, so neither moves down. */
+ * "Clocking out…", the words of both can take two lines, so neither moves down. */
 .locked-clock__actions .tsws-btn--md {
   flex: auto;
   padding: 0 var(--adm-space-3);
