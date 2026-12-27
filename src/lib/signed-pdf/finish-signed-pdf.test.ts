@@ -345,7 +345,7 @@ describe("finishSignedPdf", () => {
     expect(await readRows(await finish(facts, original), 2)).toEqual([
       ["Document", "Sample Safety and Health Program"],
       ["Revision", "Edition 1, January 2026"],
-      ["SHA-256 of the original", sha256(original)],
+      ["SHA-256 of the approved file", sha256(original)],
       ["Received or agreed", "Received"],
       ["Statement", "I received this program.", "I know who to ask about it."],
       ["Blank 1", "Trade"],

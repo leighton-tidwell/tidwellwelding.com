@@ -104,7 +104,8 @@ export class FitsTogether {
     }
   }
 
-  /** A mask by how light a form is needs to know the form's colors. */
+  /** The form of a mask needs a group. A mask by how light it is also needs the
+   * group's colors. */
   softMask(mask: Dict, form: Dict) {
     const group = dictOf(this.pdf.resolve(form.get("/Group")));
     if (this.pdf.resolve(mask.get("/S")) === "/Alpha") return;

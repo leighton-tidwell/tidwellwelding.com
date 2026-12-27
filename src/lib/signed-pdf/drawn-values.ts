@@ -119,7 +119,8 @@ const NARROWER: Record<string, Record<string, string | undefined>> = {
   "/FunctionType 3": { Domain: TWO },
 };
 
-/** Whether the values that these tables know are there and of their kind. */
+/** Whether the values that these tables know are of their kind, and whether what
+ * a kind needs is there. */
 export function isDrawnOneWay(
   keys: string[],
   describe: (key: string) => string,

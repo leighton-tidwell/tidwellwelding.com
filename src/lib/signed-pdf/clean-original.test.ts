@@ -222,7 +222,7 @@ describe("cleanOriginal", () => {
     expect((await readPdf(finished)).getPageCount()).toBe(3);
     const rows = await readRows(finished, 2);
     expect(rows[0]).toEqual(["Document", FACTS.document]);
-    expect(rows).toContainEqual(["SHA-256 of the original", sha256]);
+    expect(rows).toContainEqual(["SHA-256 of the approved file", sha256]);
   });
 
   it("keeps how a page is cropped and turned, also when its list says so", async () => {
@@ -321,6 +321,17 @@ describe("cleanOriginal", () => {
   );
 
   const go = "/Dest [4 0 R /XYZ 0 100 null]";
+  /** A link the way Apple's PDFKit saves it, and what draws it. */
+  const redrawn = (
+    link: string,
+    drawing = packed("q Q", "/Subtype /Form /BBox [0 0 0 0]"),
+    look = "/N 8 0 R",
+  ) =>
+    linked(
+      `${LINK} /DA (/Helvetica 12 Tf 0 g) /BS <</W 0>> /AP 9 0 R ${link}`,
+      { objects: { 8: drawing, 9: `<<${look}>>` } },
+    );
+  const twice = `${go} /A <</S /GoTo /D [4 0 R /XYZ 0 100 null]>>`;
   it.each<[string, string, string]>([
     ["to a page", linked(`${LINK} ${go}`), go],
     [
@@ -352,10 +363,41 @@ describe("cleanOriginal", () => {
       linked(`${LINK} /A <</S /URI /URI ( https://example.com/)>>`),
       "/A <</S /URI /URI ( https://example.com/)>>",
     ],
+    ["to a page that it names twice", linked(`${LINK} ${twice}`), go],
+    ["to a page, saved by PDFKit", redrawn(twice), go],
+    [
+      "to a website, saved by PDFKit",
+      redrawn("/A <</S /URI /URI (https://example.com/)>>"),
+      "/A <</S /URI /URI (https://example.com/)>>",
+    ],
   ])("keeps a link %s", async (_, original, want) => {
     const text = await cleanText(original);
     expect(text).toContain(`/Rect [10 10 50 50]${want.replace(/^/, " ")}>>`);
     expect(text).not.toContain("Sample");
+  });
+
+  it("takes a link with an empty drawing, and no other", async () => {
+    const box = (sides: string) => `/Subtype /Form /BBox [${sides}]`;
+    const empty = stream("q\nQ\n", box("0 0 0 0"));
+    expect((await clean(redrawn(go, empty))).pages).toBe(2);
+    for (const refused of [
+      redrawn(go, stream("q Q", box("0 0 9 0"))),
+      redrawn(go, stream("q Q", box("0 0 0"))),
+      redrawn(go, stream("q Q", "/BBox [0 0 0 0]")),
+      redrawn(go, stream("q 0 0 9 9 re f Q", box("0 0 0 0"))),
+      redrawn(go, stream("qQ", box("0 0 0 0"))),
+      redrawn(go, stream("q Q 0 0 9 9 re f", box("0 0 0 0"))),
+      redrawn(go, `<<${box("0 0 0 0")}>>`),
+      redrawn(go, empty, "/N 8 0 R /D 8 0 R"),
+      redrawn(go, empty, "/N <</On 8 0 R>>"),
+      redrawn(go, empty, ""),
+      linked(`${LINK} ${twice.replace(go, "").replace("GoTo", "GoToR")}`),
+      linked(`${LINK} ${twice.replace("100", "200")}`),
+      linked(`${LINK} ${twice.replace("4 0 R", "3 0 R")}`),
+      linked(`${LINK} ${go} /A <</S /URI /URI (https://example.com/)>>`),
+    ]) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
   });
 
   it("keeps a link that goes nowhere without a target", async () => {
@@ -758,6 +800,21 @@ describe("cleanOriginal", () => {
   it("keeps a part with a size of its own", async () => {
     const keys = "/Subtype /Form /BBox [0 0 50 50] /Matrix [1 0 0 1 0 0]";
     expect(await cleanText(kept("1", keys))).toContain(keys);
+    const pattern =
+      "/PatternType 1 /PaintType 1 /TilingType 1 /XStep 10 /YStep 10 /Resources <<>> /BBox [0 0 50 50]";
+    expect((await clean(kept("1", pattern))).pages).toBe(2);
+    for (const refused of [
+      kept("1", pattern.replace("50 50", "50")),
+      kept("1", `${pattern} /Matrix [1 0 0 1 0]`),
+      kept("1", `${pattern} /Filter /LZWDecode`),
+      kept("1", `${PICTURE} /ColorSpace /DeviceGray`),
+      draws(
+        "<</XObject <</F 8 0 R>> /Shading <</F 8 0 R>>>>",
+        stream("", FORM),
+      ),
+    ]) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
   });
 
   it("ends the visible part of a page where the page ends", async () => {
@@ -802,6 +859,45 @@ describe("cleanOriginal", () => {
     objects({
       6: packed("n", "/DecodeParms [<<>>]").replace("/FlateDecode", filter),
     });
+  it("takes each way that a part can be packed", async () => {
+    const page = (data: string | Buffer, keys: string) =>
+      objects({
+        6: packed(data, keys).replace("/FlateDecode", "[/FlateDecode]"),
+      });
+    const rows = (more = "", kind = 0) =>
+      page(
+        Buffer.from([0, 32, 0, 110, kind, 32]),
+        `/DecodeParms [<</Predictor 12 /Columns 1 ${more}>>]`,
+      );
+    const ways =
+      "LZWDecode ASCII85Decode ASCIIHexDecode RunLengthDecode DCTDecode CCITTFaxDecode JBIG2Decode";
+    const kinds = ["CIDFontType0C", "OpenType"];
+    for (const taken of [
+      page("n", "/DecodeParms [null]"),
+      rows(),
+      rows("", 2),
+      ...ways.split(" ").map((way) => kept("1", `/Filter /${way}`)),
+      ...kinds.map((kind) =>
+        font("/Sample <</FontFile3 8 0 R>>", stream("1", `/Subtype /${kind}`)),
+      ),
+    ]) {
+      expect((await clean(taken)).pages).toBe(2);
+    }
+    const others = "FFilter FDecodeParms Ref CS D W H BPC I";
+    for (const refused of [
+      page("n", "/DecodeParms [1]"),
+      page("n", "").replace("[/FlateDecode]", "[/FlateDecode /FlateDecode]"),
+      page("n", "").replace("/FlateDecode", "/LZWDecode"),
+      rows("/Colors 1"),
+      rows("/BitsPerComponent 8"),
+      rows("", 1),
+      rows("", 3),
+      ...others.split(" ").map((key) => kept("1", `/${key} 1`)),
+    ]) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
+  });
+
   const names = (state: string) =>
     draws(
       `<</Font <</LW 7 0 R /Resources 7 0 R>> /ColorSpace <</SMask /DeviceGray>> /Properties <</Width <<>>>> /ExtGState <</LW <<${state}>>>>>>`,
@@ -814,7 +910,7 @@ describe("cleanOriginal", () => {
     ],
     [
       "parts with a blank between them",
-      joined("0 0 9", "", " 9 re", "\nn"),
+      joined("0 0 9", "", " 9 re ", "", "n"),
       joined("0 0 9", "9 re"),
     ],
     [
@@ -1197,6 +1293,18 @@ describe("cleanOriginal", () => {
 
   it("takes a table that names a stream as its second index", async () => {
     expect((await clean(twoIndexes(""))).pages).toBe(2);
+    // A place in the middle of a number isn't the place of an object.
+    const original = objects({ 17: ORDINARY[7] ?? "" });
+    const place = (at: number) => String(at).padStart(10, "0");
+    const [seven, seventeen] = [7, 17].map(
+      (n) => original.indexOf(`\n${n} 0 obj`) + 1,
+    );
+    const moved = original.replace(
+      `\n7 1\n${place(seven ?? 0)}`,
+      `\n7 1\n${place((seventeen ?? 0) + 1)}`,
+    );
+    expect(moved).not.toBe(original);
+    await expect(clean(moved)).rejects.toThrow(SignedPdfError);
   });
 
   it("takes a name of 127 characters", async () => {
@@ -1218,6 +1326,10 @@ describe("cleanOriginal", () => {
       .replace(/(7 1\n\d{10}) 00000/, "$1 00001");
     const text = await cleanText(original);
     expect(text).toContain(`0 obj\n${ORDINARY[7]}\nendobj`);
+    // An object that is only the number of another one.
+    await expect(clean(font("/Sample 8 0 R", "7 0 R"))).rejects.toThrow(
+      SignedPdfError,
+    );
   });
 
   /** Cleans a paper as if its finished file had these pages. */
@@ -1245,14 +1357,19 @@ describe("cleanOriginal", () => {
   it("refuses when a page of the finished file has another text", async () => {
     const list = pages("3 0 R 4 0 R 8 0 R", 3);
     await expect(finishedAs(list, "Page 3")).rejects.toThrow(SignedPdfError);
+    // The same text, but on another page than the paper's own.
+    const swapped = pages("8 0 R 4 0 R 3 0 R", 3);
+    await expect(finishedAs(swapped)).rejects.toThrow(SignedPdfError);
   });
 
   it("stops when many pages share a long list of parts", async () => {
-    const parts = `[${"9 0 R ".repeat(1000)}]`;
-    const original = many(150, "", { 8: parts, 9: stream("") });
-    await expect(
-      clean(original.replaceAll("/Contents 5 0 R", "/Contents 8 0 R")),
-    ).rejects.toThrow(SignedPdfError);
+    const parts = (count: number) =>
+      many(150, "", { 8: `[${"9 0 R ".repeat(count)}]`, 9: stream("") });
+    const sharing = (count: number) =>
+      clean(parts(count).replaceAll("/Contents 5 0 R", "/Contents 8 0 R"));
+    expect((await sharing(100)).pages).toBe(150);
+    await expect(sharing(250)).rejects.toThrow(SignedPdfError);
+    await expect(sharing(1000)).rejects.toThrow(SignedPdfError);
     const list = (part: string) => `[${`${part} `.repeat(300)}]`;
     const colors = page(5).replace("/Font <</F 7", "/ColorSpace <</F 8");
     const shared = write({
@@ -1312,6 +1429,16 @@ describe("cleanOriginal", () => {
       ),
     });
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
+    // Also when the links have no area on the page, so none is written.
+    const beside = (count: number) =>
+      linked(`${LINK}>> ${"8 0 R ".repeat(count)}<<${LINK}`, {
+        objects: {
+          8: "<</Subtype /Link /Rect [310 10 350 50] /Dest /Sample>>",
+          1: catalog(`/Dests <</Sample [4 0 R /XYZ (${"x".repeat(60_000)})]>>`),
+        },
+      });
+    expect((await clean(beside(60))).pages).toBe(2);
+    await expect(clean(beside(80))).rejects.toThrow(SignedPdfError);
   });
 
   it("leaves out what only other programs use", async () => {
