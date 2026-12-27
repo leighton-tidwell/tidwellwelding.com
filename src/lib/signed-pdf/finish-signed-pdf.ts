@@ -144,11 +144,12 @@ async function readOriginal(bytes: Uint8Array) {
 
 /**
  * The finished PDF: the original byte for byte, then the signature pages, added
- * the way PDF itself lets a file grow. The same input always gives the same
- * bytes, so a second try can be compared with the first: no clock, nothing
- * random. Meant only for files that cleanOriginal made. Throws a SignedPdfError
- * when the original isn't the expected file, is encrypted, or fails the checks
- * above.
+ * the way PDF itself lets a file grow. "The original" here is the approved file
+ * that cleanOriginal made, and this is meant only for those. The same input
+ * always gives the same bytes, so a second try can be compared with the first:
+ * no clock, nothing random. Throws a SignedPdfError when the original isn't the
+ * expected file, is encrypted, or fails the checks above, and when a fact can't
+ * be printed (see whyNotPrintable).
  */
 export async function finishSignedPdf(
   original: Uint8Array,

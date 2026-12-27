@@ -283,7 +283,8 @@ class Copy {
   }
 }
 
-/** Finishes the new file on trial: every page is still there with all it shows. */
+/** Finishes the new file on trial: every page is still there, in order, with the
+ * same contents. */
 async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
   const finished = await finishSignedPdf(bytes, sha256, TRIAL);
   const pages = (await PDFDocument.load(finished)).getPages();
