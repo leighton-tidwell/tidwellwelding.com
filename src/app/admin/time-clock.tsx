@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { Infer } from "convex/values";
 import {
   Fragment,
   type ReactNode,
@@ -25,7 +24,6 @@ import {
 } from "../../../convex/lib/dates";
 import { isPayRate } from "../../../convex/lib/payRate";
 import type { Permission } from "../../../convex/lib/permissions";
-import type { punchLocationValidator } from "../../../convex/lib/punchLocation";
 import {
   nextWeekStart,
   SHOP_TIME_ZONE,
@@ -33,29 +31,17 @@ import {
   shopWeekStart,
   weekLabel,
 } from "../../../convex/lib/timesheet";
-import { ask, isAsking } from "./ask";
 import { BarColumns, ChartCard, Headline, NoChart } from "./charts";
 import DateField, { useDateGate } from "./date-field";
-import { failureText } from "./failure-text";
 import { formatClock, formatDay, hoursAndMinutes, unbroken } from "./figures";
 import { useFocusOnOpen } from "./focus";
 import { monogram } from "./monogram";
 import type { Me } from "./people";
 import { ReasonInput, reasonProblem, TIMESHEET_READERS } from "./reason-form";
 import { EmptyState, LoadingState, PageHeader, StatStrip } from "./shell";
-import {
-  currentSession,
-  leaveSafely,
-  sessionEnded,
-  signOutWaits,
-  trackLocation,
-  trackPunch,
-  useLocationPending,
-  usePunchPending,
-  useUnsavedChanges,
-} from "./unsaved-changes";
+import { leaveSafely, useUnsavedChanges } from "./unsaved-changes";
 import { useMinuteTick } from "./use-minute-tick";
-import { useSlow } from "./use-slow";
+import { usePunch } from "./use-punch";
 import { useWork } from "./use-work";
 
 /**
@@ -90,9 +76,6 @@ function endTime(startedAt: number, endedAt: number): string {
 
 /** When something still going on began: with the day too, unless it is today. */
 const since = (startedAt: number) => endTime(Date.now(), startedAt);
-
-/** A location read longer than this before its punch was saved is read again. */
-const STALE_LOCATION_MS = 60_000;
 
 const BEFORE = "before clock change";
 const AFTER = "after clock change";
@@ -168,156 +151,37 @@ export default function TimeClock({
   );
 }
 
-type PunchLocation = Infer<typeof punchLocationValidator>;
-
-/**
- * Where the device is right now, for a punch. Never throws: a denied prompt,
- * no signal or an old browser becomes a reason, and the punch goes ahead.
- */
-function currentLocation(): Promise<PunchLocation> {
-  if (typeof navigator === "undefined" || !navigator.geolocation) {
-    return Promise.resolve({ ok: false, reason: "Location not supported" });
-  }
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        resolve({
-          ok: true,
-          lat: coords.latitude,
-          lng: coords.longitude,
-          accuracyM: Math.round(coords.accuracy),
-        }),
-      (err) =>
-        resolve({
-          ok: false,
-          reason:
-            err.code === err.PERMISSION_DENIED
-              ? "Location permission denied"
-              : err.code === err.TIMEOUT
-                ? "Location timed out"
-                : "Location unavailable",
-        }),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
-    );
-  });
-}
-
 function PunchCard({ token }: { token: string }) {
   const day = useQuery(api.timeClock.myDay, { token });
   const jobs = useQuery(api.timeClock.myJobs, { token });
   const clockIn = useMutation(api.timeClock.clockIn);
   const clockOut = useMutation(api.timeClock.clockOut);
   const switchTo = useMutation(api.timeClock.switchTo);
-  const addLocation = useMutation(api.timeClock.addPunchLocation);
-  const [error, setError] = useState("");
-  // Shared, so coming back to this screen can't offer a waiting punch again.
-  const busy = usePunchPending();
-  const slow = useSlow(busy);
-  const locating = useSlow(useLocationPending());
   // A pick that differs from the default below: the job ("" for shop time) to
   // clock in to, switch to, or go back to from a break. Cleared once a punch
   // used it.
   const [pick, setPick] = useState<string | null>(null);
-  // Something was pressed that could not be done: a punch while the last one
-  // was still being saved, or a switch to what they are already on.
-  const [tooEarly, setTooEarly] = useState(false);
+  // A switch to what they are already on was pressed.
   const [samePick, setSamePick] = useState(false);
-  const onScreen = useRef(false);
-  useEffect(() => {
-    onScreen.current = true;
-    return () => {
-      onScreen.current = false;
-    };
-  }, []);
   useMinuteTick();
-
-  // The button that was pressed gives way to others once its punch is saved.
-  // The focus then goes to the line that says what the punch did, so a second
-  // Enter can't start a break right after the clock in.
-  const status = useRef<HTMLParagraphElement>(null);
-  const punched = useRef(false);
-  const now = day?.open ? `${day.open.kind} ${day.open.since}` : "out";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `now` is what says that the buttons changed.
-  useEffect(() => {
-    if (punched.current && document.activeElement === document.body) {
-      status.current?.focus();
-    }
-    punched.current = false;
-  }, [now]);
-
-  const act = async (fn: () => Promise<unknown>) => {
-    // The buttons keep the focus while a punch is sent, so they can be pressed.
-    if (busy) {
-      setTooEarly(true);
-      return;
-    }
-    setTooEarly(false);
-    setSamePick(false);
-    setError("");
-    punched.current = true;
-    const mine = currentSession();
-    let covered = false;
-    try {
-      await trackPunch(async () => {
-        try {
-          await fn();
-        } catch (err) {
-          // Before the recheck that follows can drop a question.
-          covered = isAsking();
-          throw err;
-        }
-      });
-      // One made while this was being saved is for the next punch.
-      setPick((now) => (now === pick ? null : now));
-    } catch (err) {
-      punched.current = false;
-      setError(failureText(err));
-      // The card is gone or behind a question, so its error text could go
-      // unseen. The next person to sign in on this tab is not told about it,
-      // and Sign out tells it itself while it waits.
-      if (
-        (covered || !onScreen.current) &&
-        mine === currentSession() &&
-        !signOutWaits()
-      ) {
-        const next = onScreen.current
-          ? "Try again."
-          : "Open Time and try again.";
-        const afterwards =
-          "A time clock change was not saved. Open Time to check.";
-        ask({
-          // Whoever reads it after a sign-out may be somebody else.
-          text: sessionEnded()
-            ? afterwards
-            : `Your time clock change was not saved. ${failureText(err, next)}`,
-          yes: "OK",
-          afterwards,
-        });
-      }
-    }
-  };
-
-  /** Clocks in or out. The punch is sent at once, because a phone may be put
-   * away before its location arrives; the location is added when it does. */
-  const punchWithLocation = (
-    punch: "in" | "out",
-    send: () => Promise<Id<"shifts">>,
-  ) =>
-    act(async () => {
-      const mine = currentSession();
-      const tapped = Date.now();
-      const atTap = currentLocation();
-      const shiftId = await send();
-      // Signed out meanwhile: the server would refuse the location.
-      if (sessionEnded() || mine !== currentSession()) return;
-      // The time counts from now. After a long wait for a connection, where the
-      // phone was at the tap says nothing about that time.
-      const where =
-        Date.now() - tapped > STALE_LOCATION_MS ? currentLocation() : atTap;
-      void trackLocation(mine, where, (location) =>
-        addLocation({ token, shiftId, punch, location }),
-      );
-    });
+  const {
+    busy,
+    slow,
+    locating,
+    tooEarly,
+    error,
+    status,
+    act,
+    punchWithLocation,
+  } = usePunch({
+    token,
+    // What says that the buttons changed.
+    now: day?.open ? `${day.open.kind} ${day.open.since}` : "out",
+    place: "Time",
+    onSend: () => setSamePick(false),
+    // One made while this was being saved is for the next punch.
+    onSaved: () => setPick((now) => (now === pick ? null : now)),
+  });
 
   if (day === undefined || jobs === undefined) return <LoadingState />;
   const open = day.open;
