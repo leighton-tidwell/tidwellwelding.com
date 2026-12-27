@@ -6,6 +6,17 @@ export type Call = Extract<Command, { call: number }>;
 /** About how often a browser says where a video is. */
 export const TICK_MS = 250;
 
+/** Parts that touch are one. */
+function join(parts: [number, number][], from: number, to: number) {
+  const joins = parts.filter(([a, b]) => a <= to && b >= from);
+  const part: [number, number] = [
+    Math.min(from, ...joins.map(([a]) => a)),
+    Math.max(to, ...joins.map(([, b]) => b)),
+  ];
+  const rest = parts.filter((other) => !joins.includes(other));
+  return [...rest, part].sort(([a], [b]) => a - b);
+}
+
 /**
  * A made-up page with a video element: it passes in what happens and carries
  * out what comes back, as the real page has to. Nothing waits for real time,
@@ -27,8 +38,8 @@ export function fakePage(
   /** Like `video.played`: the parts it played since the file loaded. */
   let parts: [number, number][] = [];
   let loading = false;
-  /** The furthest place the video got to by playing on from there. */
-  let playedMs = got.furthestMs;
+  /** What really played, also before the file loaded again. */
+  let seen: [number, number][] = [[0, got.furthestMs]];
   /** Every start and report, in the order they were sent. */
   const calls: Call[] = [];
 
@@ -88,18 +99,12 @@ export function fakePage(
     if (video.paused || stalled) return;
     const from = video.atMs;
     video.atMs = Math.min(from + ms * video.rate, fileMs);
-    if (from <= playedMs) playedMs = Math.max(playedMs, video.atMs);
+    seen = join(seen, from, video.atMs);
     record(from, video.atMs);
   }
-  /** The browser has this as played. Parts that touch are one. */
+  /** The browser has this as played. */
   function record(from: number, to: number) {
-    const joins = parts.filter(([a, b]) => a <= to && b >= from);
-    const part: [number, number] = [
-      Math.min(from, ...joins.map(([a]) => a)),
-      Math.max(to, ...joins.map(([, b]) => b)),
-    ];
-    parts = [...parts.filter((other) => !joins.includes(other)), part];
-    parts.sort(([a], [b]) => a - b);
+    parts = join(parts, from, to);
   }
   function tick(ms = TICK_MS) {
     unheard(ms);
@@ -136,7 +141,8 @@ export function fakePage(
     stall(on: boolean) {
       stalled = on;
     },
-    played: () => playedMs,
+    /** How far it really played without a gap. */
+    played: () => seen[0]?.[1] ?? 0,
     shown: () => view(state, now),
     reports: () => calls.filter((call) => call.do === "report"),
   };

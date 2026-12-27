@@ -383,14 +383,16 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
   s.recordMs = lengthOf(video);
   const wrong = s.spareMs < 0;
   for (const [from, to] of wrong ? [] : video.played) {
-    if (from <= s.reachedMs + ROUND_MS) s.reachedMs = Math.max(s.reachedMs, to);
+    if (from <= s.reachedMs) s.reachedMs = Math.max(s.reachedMs, to);
   }
   // It may have played on before it jumped.
   const { fromMs, fromAt } = s;
   const farMs = s.reachedMs > before ? s.reachedMs : s.farMs;
   s.ended = video.ended;
   if (at > s.reachedMs + ROUND_MS) {
-    if (at > s.reachedMs + QUIET_MS) s.blockedAt = now;
+    // It played on from just past the furthest point: nobody jumped.
+    const jumped = wrong || !playedOn(video, s.reachedMs);
+    if (jumped && at > s.reachedMs + QUIET_MS) s.blockedAt = now;
     seek(s, now, out);
   } else {
     s.atMs = at;
@@ -420,9 +422,9 @@ function leaving(s: WatchState, placeMs: number) {
   s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
-/** Whether the place a jump left can stay out: the server has it, and it would
- * only take the time of one more trip. When the video is before it now, it goes
- * out all the same. */
+/** Whether the place a jump left can stay out: the server has it, and sending
+ * it would mostly just take one more trip. When the video is before it now, it
+ * goes out all the same. */
 function needless(s: WatchState, leaveMs: number) {
   return leaveMs <= placeOf(s) && leaveMs <= s.savedMs;
 }

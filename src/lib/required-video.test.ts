@@ -84,6 +84,9 @@ function farAway(oneWay: (now: number) => number) {
   let now = 0;
   let sent = 0;
   let gone = false;
+  /** Busy: what comes in has to wait, and it tells nothing. */
+  let busy = false;
+  const waiting: Event[] = [];
   /** One way of the line: everything on it arrives in the order it was sent. */
   const line = () => {
     let at = 0;
@@ -116,7 +119,8 @@ function farAway(oneWay: (now: number) => number) {
     toPage(() => answered({ type: "reported", call: call.call, answer }));
   }
   function answered(event: Event) {
-    if (!gone) page.emit(event);
+    if (busy) waiting.push(event);
+    else if (!gone) page.emit(event);
   }
   function send() {
     for (; sent < page.calls.length; sent++) {
@@ -135,11 +139,18 @@ function farAway(oneWay: (now: number) => number) {
           coming.splice(coming.indexOf(next), 1);
           next.run();
         }
-        if (now % TICK_MS === 0 && !gone) {
+        if (now % TICK_MS === 0 && !gone && !busy) {
           page.tell();
           page.early();
         }
       }
+    },
+    busy(ms: number) {
+      busy = true;
+      this.pass(ms);
+      busy = false;
+      for (const event of waiting.splice(0)) page.emit(event);
+      page.tell();
     },
     /** What was sent still gets there. No answer does. */
     leave() {
@@ -678,14 +689,58 @@ describe("skipping", () => {
   });
 
   test("a place rounded to just past what was played is not a jump", () => {
-    const page = watch({ furthestMs: 5 * SECOND });
-    const video = { type: "video", paused: true, seeking: false } as const;
-    const rest = { ...video, ended: false, rate: 1 };
-    page.video.atMs = 5000.6;
-    page.emit({ ...rest, atMs: 5000.6, played: [] });
+    const page = watch({ furthestMs: 5 * SECOND, lengthMs: 9 * SECOND });
+    page.moveTo(5000.6);
+    // Rounding alone doesn't send it back.
     expect(page.video.atMs).toBe(5000.6);
-    page.emit({ ...rest, atMs: 6000, played: [[5000.6, 6000]] });
-    expect(page.shown().furthestMs).toBe(6000);
+    page.play();
+    page.tick();
+    // On purpose 5000 now, and not 5250.6: only parts that join move it. It
+    // plays on from just before, and nobody did anything wrong.
+    expect(page.shown()).toMatchObject({ furthestMs: 5000, blocked: false });
+    expect(page.video.atMs).toBe(5 * SECOND - LEAD);
+    page.pass(2 * TICK_MS);
+    expect(page.shown().furthestMs).toBe(5250.6);
+    page.pass(5 * SECOND);
+    expect(page.shown().phase).toBe("finished");
+  });
+
+  test("playing from 0.96 ms begins at the start again, and finishes", () => {
+    const page = watch({ lengthMs: 9 * SECOND });
+    page.moveTo(0.9635022096335888);
+    page.play();
+    page.tick();
+    expect(page.shown()).toMatchObject({ furthestMs: 0, blocked: false });
+    expect(page.video.atMs).toBe(0);
+    page.pass(9 * SECOND);
+    expect(page.shown().phase).toBe("finished");
+  });
+
+  test("the furthest point is what played, also in parts of a millisecond", () => {
+    let seed = 1;
+    /** Between 0 and 1, the same ones on every run. */
+    const next = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    let unplayedMs = 0;
+    for (let session = 0; session < 200; session++) {
+      const page = watch({ furthestMs: next() < 0.5 ? 0 : next() * 9000 });
+      for (let i = 0; i < 12; i++) {
+        const { furthestMs } = page.shown();
+        const to = next() < 0.7 ? furthestMs + next() * 1.5 : next() * 9000;
+        page.moveTo(to);
+        if (next() < 0.7) page.play();
+        else page.pause();
+        for (let ticks = next() * 8; ticks > 0; ticks--) {
+          page.tick(next() * TICK_MS);
+          page.answer();
+          const { furthestMs: nowMs } = page.shown();
+          unplayedMs = Math.max(unplayedMs, nowMs - page.played());
+        }
+      }
+    }
+    expect(unplayedMs).toBe(0);
   });
 
   test("moving on bit by bit while paused earns nothing", () => {
@@ -1411,6 +1466,19 @@ describe("reports", () => {
       [5, 5.5],
     ] as [number, number][];
     expect(kept(10, ...back, [18, 5.5], [13.5, 1.5])).toBe(22.5);
+  });
+
+  test("two jumps back to the start, and then a busy page, keep the most", () => {
+    const page = farAway(() => 500);
+    page.play();
+    page.pass(SECOND);
+    page.moveTo(0);
+    page.pass(SECOND);
+    page.moveTo(0);
+    page.busy(4 * SECOND);
+    page.pass(SECOND);
+    expect(page.played()).toBe(5 * SECOND);
+    expect(page.leave()).toBe(5 * SECOND);
   });
 
   test("a slow line that gets faster: what a jump sends once can cost", () => {
