@@ -26,6 +26,9 @@ const pinnedFile = v.object({
   sha256: v.string(),
   bytes: v.number(),
 });
+/** Only a resource's version has a key alone: the file is the resource's own.
+ * `requireFiles` in lib/onboardingCatalog.ts refuses any other without both. */
+const versionFile = v.union(pinnedFile, v.object({ key: v.string() }));
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -214,7 +217,7 @@ export default defineSchema({
     phone: v.optional(v.string()),
     title: v.optional(v.string()),
     hiredAt: v.optional(v.number()),
-    // Missing means nobody has said yet. Never guessed.
+    // Missing means nobody has said yet. `workTypeOf` says what counts then.
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
@@ -260,7 +263,7 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person or finished.
+  // version, given to a person, finished or closed.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -319,8 +322,9 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // One screen uses these: a person's own list. Tasks and versions are made in
-  // lib/onboardingCatalog.ts, which no public function does yet.
+  // Two screens use these: a person's own list, and Tasks and documents. Tasks
+  // and versions are made in lib/onboardingCatalog.ts: saving a video in
+  // Resources makes them, and no public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
@@ -331,11 +335,14 @@ export default defineSchema({
     /** Never changes after the task is made. */
     kind: taskKindValidator,
     title: v.string(),
+    /** The video in Resources this task points at, at most one task for each.
+     * Only `saveResourceTask` sets it, and it never changes. */
+    resourceId: v.optional(v.id("resources")),
     /** Who a document is for. Never changes after the task is made. Only a
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
     /** False: retired. Can't be assigned or given out from a usual list until
-     * brought back. */
+     * brought back. The W-9 is never retired. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */
@@ -344,10 +351,10 @@ export default defineSchema({
     currentVersion: v.optional(v.id("onboardingVersions")),
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
-  }),
+  }).index("by_resource", ["resourceId"]),
 
   // What a task was at one moment. Never patched, and the only row that pins a
-  // document's or a video's bytes.
+  // document's bytes.
   onboardingVersions: defineTable({
     taskId: v.id("onboardingTasks"),
     /** 1, 2, 3... */
@@ -355,10 +362,10 @@ export default defineSchema({
     title: v.string(),
     /** Videos are in resources, documents in signing. */
     bucket: v.union(v.literal("resources"), v.literal("signing")),
-    file: pinnedFile,
+    file: versionFile,
     // The rest is for videos only.
-    captions: v.optional(pinnedFile),
-    cover: v.optional(pinnedFile),
+    captions: v.optional(versionFile),
+    cover: v.optional(versionFile),
     /** What a browser said, not proof of how long it is. */
     seconds: v.optional(v.number()),
     /** Where it came from. That row may be gone later. */
@@ -377,17 +384,26 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
-  // One person has to do one version of one task. Only an open one can change,
-  // once, through endAssignment (lib/onboarding.ts).
+  // One person has to do one version of one task. Only an open one can change. A
+  // refusal can be recorded while it is open, so the row can change more than
+  // once. It ends once, through endAssignment (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
-    /** Fixed when assigned. */
+    /** For a resource's task: the current one when it was given, until the
+     * person starts it, and fixed by their first start. Nothing changes it at
+     * a start yet. For every other task: fixed when assigned. */
     versionId: v.id("onboardingVersions"),
     kind: taskKindValidator,
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
+    /** Server time of the first start. Read only by `isStarted`
+     * (lib/onboardingAssign.ts): a video can be started without it. */
+    startedAt: v.optional(v.number()),
+    /** Missing means required. Read only by `isRequired`
+     * (lib/onboardingAssign.ts). */
+    required: v.optional(v.boolean()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
@@ -451,10 +467,13 @@ export default defineSchema({
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
 
-  // Whether people may sign documents here. One row at most. No row, or anything
-  // but true, means off. Nothing writes it yet. convex/lib/signing.ts reads it.
+  // Whether people may sign documents here, and W-9s. One row at most. No row, or
+  // anything but true, means off. Nothing writes it yet.
+  // convex/lib/signSwitches.ts reads it.
   signSettings: defineTable({
     signingOn: v.boolean(),
+    /** A W-9 also needs signingOn. */
+    w9On: v.optional(v.boolean()),
     updatedBy: v.id("adminUsers"),
     updatedAt: v.number(),
   }),

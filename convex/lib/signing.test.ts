@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
+import * as signSwitches from "./signSwitches";
 
 const { saveConsent, signerEvidence, signingIsOn } = signing;
 
@@ -132,7 +133,7 @@ const filesNaming = (word: string) =>
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
-    const allowed = ["../schema.ts", "./signing.ts"];
+    const allowed = ["../schema.ts", "./signSwitches.ts"];
     expect(filesNaming("signSettings")).toEqual(allowed);
     // A replace with a pattern is one on text.
     const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
@@ -144,6 +145,7 @@ describe("nothing can turn signing on", () => {
       ?.replace('ctx.db.insert("signConsents", ', "")
       .replace('ctx.db.insert("signRecords", ', "");
     expect(rest).not.toMatch(write);
+    expect(sources["./signSwitches.ts"]).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
@@ -159,7 +161,16 @@ describe("nothing can turn signing on", () => {
       "signerEvidence",
       "signingIsOn",
     ]);
-    for (const [name, exported] of Object.entries(signing)) {
+    expect(Object.keys(signSwitches).sort()).toEqual([
+      "requireW9CanBeSigned",
+      "signingIsOn",
+      "w9CanBeSigned",
+      "w9IsOn",
+    ]);
+    for (const [name, exported] of Object.entries({
+      ...signing,
+      ...signSwitches,
+    })) {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }
@@ -214,7 +225,7 @@ describe("signRecords and signCorrections", () => {
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
   });
 
-  // Until the check asks for the work type as `workTypeOf` gives it.
+  // Until there is a public function for it.
   test("no Convex function can sign", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
@@ -358,6 +369,16 @@ describe("saveConsent", () => {
       saveConsent(ctx, "test-1", WORDING, "0".repeat(64)),
     );
     expect(await rows(t)).toEqual([first]);
+
+    // Exactly as given: spaces at the edges, how an accent is stored, and a
+    // version that differs only by a space.
+    const wording = ` ${WORDING.normalize("NFD")}\n`;
+    await t.run((ctx) => saveConsent(ctx, "test-1 ", wording));
+    // Also from `shasum -a 256`.
+    const sha256 =
+      "c106c444abed2fe1cd5b5a5599cdcd2792bddf4c83905b2f7986bda2156d2df5";
+    const other = { ...first, version: "test-1 ", wording, sha256 };
+    expect(await rows(t)).toEqual([first, other]);
   });
 
   test("the same version and wording again gives the first row and adds none", async () => {

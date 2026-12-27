@@ -16,6 +16,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
+import { saveResourceTask } from "./lib/onboardingCatalog";
 import { ROLE_LABELS, roleValidator } from "./lib/permissions";
 import {
   fileRefusal,
@@ -500,6 +501,7 @@ export const create = mutation({
       recordId: id,
       after: { kind, ...forAudit(fields) },
     });
+    await saveResourceTask(ctx, user._id, id);
     return id;
   },
 });
@@ -538,6 +540,7 @@ export const update = mutation({
       before: forAudit(old),
       after: forAudit(fields),
     });
+    await saveResourceTask(ctx, user._id, id);
     return null;
   },
 });
