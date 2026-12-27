@@ -11,12 +11,15 @@ import {
 import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { cannotFocus } from "./focus";
 import { ErrorState } from "./shell";
 import { LEAD_MS, useRequiredVideo } from "./use-required-video";
 
 const BACK_MS = 10_000;
 /** "Trying again…" can be read, also when it fails at once. */
 const TRYING_MS = 700;
+/** How long the first answers may take before it says that something is wrong. */
+const LATE_MS = 10_000;
 
 type Props = {
   token: string;
@@ -27,8 +30,12 @@ type Props = {
   /** The measured length, only for a task that is finished. For an open one the
    * page may have a length that nobody measured. */
   finishedSeconds?: number | null;
-  /** Asks again for access to the files. */
-  renew: () => Promise<void>;
+  /** Asks again for access to the files, and resolves to whether it got it. */
+  renew: () => Promise<boolean>;
+  /** Whether that failed the last time. */
+  failed?: boolean;
+  /** "Start video" was pressed just before the player came on the page. */
+  pressed?: boolean;
 };
 
 const POINTS: [IconName, string][] = [
@@ -71,12 +78,31 @@ function Player(props: Props) {
   /** A finger is on the slider, and may still scroll the page. */
   const unsure = useRef(false);
   const { phase, paused, blocked, furthestMs, watchedMs, lengthMs } = shown;
-  const toStart = phase === null || phase === "ready";
-  const broken =
-    shown.broken || (shown.renewed && !shown.renewing && !files.video);
-  const unready = !phase || broken || shown.renewing || !files.video;
+  const toStart = phase === "ready" || (!phase && !props.finishedSeconds);
+  const unanswered = !phase || !files.video;
+  const waiting = unanswered || shown.fileComes;
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting || shown.renewing) return;
+    const timer = setTimeout(() => setLate(true), LATE_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [waiting, shown.renewing]);
+  const missing =
+    (late && waiting) || (!files.video && (props.failed || shown.renewed));
+  const broken = shown.broken ?? (missing && !shown.renewing ? "load" : null);
+  const unready = unanswered || !!broken || shown.renewing;
+  const settled = broken && broken !== "unsure";
   const done = phase === "finished" || !!props.finishedSeconds;
   const over = phase === "finished" || phase === "closed";
+  /** Somebody can watch a finished one again. Any other that is over only says
+   * so. */
+  const canWatch = done || !over;
+  /** Until everything has come, or it is known that it doesn't. */
+  const loadsAgain =
+    canWatch && (shown.renewing || (shown.renewed && !settled));
   /** Nobody can press Play then: the server still has to answer. */
   const ending = phase === "ending" && !shown.short;
   const showsLeft =
@@ -87,8 +113,7 @@ function Player(props: Props) {
     !shown.short &&
     // Else it would push the message about the file down.
     !broken &&
-    !shown.renewing &&
-    !shown.renewed;
+    !loadsAgain;
 
   const length = Math.round(lengthMs / 1000);
   const secondsOf = (ms: number) =>
@@ -170,6 +195,16 @@ function Player(props: Props) {
     playButton.current?.focus();
     player.current?.play();
   };
+  /** The press that brought the player here. Its button is gone. */
+  const pressed = useRef(props.pressed);
+  useEffect(() => {
+    if (!pressed.current) return;
+    if (cannotFocus(document.activeElement)) playButton.current?.focus();
+    if (unready) return;
+    pressed.current = false;
+    // Only while the browser still counts it as a press. Else they press again.
+    if (navigator.userActivation?.isActive) player.current?.play();
+  }, [unready, player]);
   /** A message can go while the focus is on its button. */
   const keepFocus = useCallback(
     (message: HTMLDivElement) => () => {
@@ -177,7 +212,13 @@ function Player(props: Props) {
     },
     [],
   );
+  const goOn = () => {
+    // It can fail at once, and then the same message is back.
+    if (shown.stopped === "lost" && !unready) setTrying(true);
+    start();
+  };
   const tryAgain = () => {
+    pressed.current = false;
     setTrying(true);
     // Its own button goes away.
     box.current?.querySelector("button")?.focus();
@@ -205,7 +246,7 @@ function Player(props: Props) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for the fields of a form
     <div
-      className="adm-split adm-required-video"
+      className="adm-split adm-split--alone adm-required-video"
       ref={box}
       role="group"
       aria-label={`${title}, video`}
@@ -227,17 +268,7 @@ function Player(props: Props) {
               disablePictureInPicture
               disableRemotePlayback
             />
-            {toStart && (
-              <button
-                type="button"
-                className="ob-player__button ob-player__start"
-                aria-label="Start video"
-                aria-disabled={unready}
-                onClick={start}
-              >
-                <Icon name="play" size={28} />
-              </button>
-            )}
+            {toStart && <StartOnPicture unready={unready} onClick={start} />}
           </div>
           <div className="ob-player__bar">
             {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: only says why it can't go there, as the right arrow key does */}
@@ -323,7 +354,7 @@ function Player(props: Props) {
               <Blocked />
             </div>
             <div role="status">
-              {trying || shown.renewing ? (
+              {trying || loadsAgain ? (
                 <Note icon="clock" title="Trying again…" />
               ) : over ? (
                 <Over done={done} refusal={shown.refusal} />
@@ -331,7 +362,7 @@ function Player(props: Props) {
                 <Ending {...shown} />
               ) : shown.stopped ? (
                 <div ref={keepFocus}>
-                  <Stopped {...shown} unready={unready} onGoOn={start} />
+                  <Stopped {...shown} unready={unready} onGoOn={goOn} />
                 </div>
               ) : shown.short ? (
                 <Note icon="circle-alert" title="This video ends too early.">
@@ -344,17 +375,7 @@ function Player(props: Props) {
           </div>
           {toStart && (
             <>
-              <ul
-                className="ob-player__points"
-                style={{ visibility: blocked ? "hidden" : undefined }}
-              >
-                {POINTS.map(([icon, text]) => (
-                  <li key={text}>
-                    <Icon name={icon} size={20} />
-                    {text}
-                  </li>
-                ))}
-              </ul>
+              <Points hidden={blocked} />
               <Button
                 block
                 harmless
@@ -373,17 +394,52 @@ function Player(props: Props) {
             </div>
           )}
         </div>
-        {/* Somebody can watch a finished one again. Any other that is over only
-            says so. */}
-        {broken && !trying && (done || !over) && (
-          <ErrorState title="This video didn't load." onRetry={tryAgain}>
-            Check the connection, then try again.
-          </ErrorState>
+        {settled && !trying && canWatch && (
+          <div ref={keepFocus}>
+            {broken === "load" ? (
+              <ErrorState title="This video didn't load." onRetry={tryAgain}>
+                Check the connection, then try again.
+              </ErrorState>
+            ) : (
+              <ErrorState title="This video can't be played.">
+                Need help? Ask the office.
+              </ErrorState>
+            )}
+          </div>
         )}
       </div>
     </div>
   );
 }
+
+export const StartOnPicture = (props: {
+  unready: boolean;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    className="ob-player__button ob-player__start"
+    aria-label="Start video"
+    aria-disabled={props.unready}
+    onClick={props.onClick}
+  >
+    <Icon name="play" size={28} />
+  </button>
+);
+
+export const Points = ({ hidden = false }) => (
+  <ul
+    className="ob-player__points"
+    style={{ visibility: hidden ? "hidden" : undefined }}
+  >
+    {POINTS.map(([icon, text]) => (
+      <li key={text}>
+        <Icon name={icon} size={20} />
+        {text}
+      </li>
+    ))}
+  </ul>
+);
 
 const Blocked = () => (
   <Note icon="clock" title="You can't jump ahead the first time.">
@@ -458,7 +514,11 @@ function Stopped(props: {
   );
 }
 
-function Note(props: { icon: IconName; title: string; children?: ReactNode }) {
+export function Note(props: {
+  icon: IconName;
+  title: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="ob-note">
       <Icon name={props.icon} size={20} />

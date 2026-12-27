@@ -19,8 +19,8 @@ const asSignedIn = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** Addresses of resource files, which work in this browser while the person is
  * signed in: undefined until the server knows who that is. `failed` is whether
- * it could not be told. `renewals` counts how often it was: what did not load
- * before the last one may load now. */
+ * it could not be told, and `renew` resolves to whether it was. `renewals` counts
+ * how often it was: what did not load before the last one may load now. */
 export function useResourceFiles(token: string) {
   const [renewals, setRenewals] = useState(0);
   const [tab, setTab] = useState<string>();
@@ -34,9 +34,10 @@ export function useResourceFiles(token: string) {
       .then((response) => (response.ok ? response.json() : null))
       .catch(() => null);
     setFailed(!answer);
-    if (!answer) return;
+    if (!answer) return false;
     setTab(answer.tab);
     setRenewals((now) => now + 1);
+    return true;
   }, [token]);
 
   useEffect(() => {
@@ -64,7 +65,14 @@ export function useResourceFiles(token: string) {
     tab
       ? `/admin/resources/${id}/${part}?${new URLSearchParams({ v: version, tab })}`
       : undefined;
-  return { addressOf, failed, renew, renewals };
+
+  /** The same for a video task the person has started. The server knows which
+   * version they were given. */
+  const taskAddressOf = (id: string, part: "file" | "captions" | "cover") =>
+    tab
+      ? `/admin/resources/task/${id}/${part}?${new URLSearchParams({ tab })}`
+      : undefined;
+  return { addressOf, taskAddressOf, failed, renew, renewals };
 }
 
 /** Signing out: this sign-in opens no more files in this browser. If the server
