@@ -1507,6 +1507,41 @@ test.describe("jobs", () => {
     }
   });
 
+  test("scrolling the page shows the invite's Work type, then its button", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    const form = page.getByRole("form", { name: "Invite someone" });
+    await expect(form.getByRole("group", { name: "Work type" })).toBeVisible();
+    for (const height of [900, 720]) {
+      await page.setViewportSize({ width: 1280, height });
+      // What comes fully into sight, uncovered, when only the page scrolls.
+      const seen = await form.evaluate((form) => {
+        const parts = new Map([
+          ["Work type", form.querySelector("fieldset")!],
+          ["Send invite", form.querySelector("[type=submit]")!],
+        ]);
+        const inSight = (part: Element) => {
+          const { x, width, top, bottom } = part.getBoundingClientRect();
+          return [top + 1, (top + bottom) / 2, bottom - 1].every((y) =>
+            part.contains(document.elementFromPoint(x + width / 2, y)),
+          );
+        };
+        const seen: string[] = [];
+        const end = document.documentElement.scrollHeight;
+        for (let top = 0; top <= end; top += 10) {
+          window.scrollTo({ top, behavior: "instant" });
+          for (const [name, part] of parts) {
+            if (!seen.includes(name) && inSight(part)) seen.push(name);
+          }
+        }
+        return seen;
+      });
+      expect.soft(seen, `1280x${height}`).toEqual(["Work type", "Send invite"]);
+    }
+  });
+
   test("a new person's boxes are evenly spaced in the form to start a job", async ({
     page,
   }) => {
