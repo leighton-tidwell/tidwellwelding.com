@@ -90,6 +90,8 @@ beforeEach(() => {
     mkdirSync(path.join(folder, "local"), { recursive: true });
     cpSync("Makefile", path.join(folder, "Makefile"));
     cpSync("scripts", path.join(folder, "scripts"), { recursive: true });
+    // `make up` changes a file in here while it pushes.
+    cpSync("convex/lib", path.join(folder, "convex/lib"), { recursive: true });
     writeFileSync(
       path.join(folder, "local/seed.mjs"),
       `import { appendFileSync } from "node:fs";
