@@ -318,11 +318,16 @@ function Screens({
 
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
-  const refused = picked !== null && !mayOpen(picked, sections, can);
-  const first = opening && HOME_OF[opening];
-  const asked = picked && !refused ? picked : first;
-  const view = asked ? asSeen(asked, can) : null;
   const closesTasks = me.role === "owner" || me.role === "developer";
+  // Only the server says so. Someone who closes tasks is never held up by them.
+  const locked = me.locked === true && !closesTasks;
+  const held = locked && picked?.name !== "tasks" && picked?.name !== "task";
+  const refused = !locked && picked !== null && !mayOpen(picked, sections, can);
+  const first: View | null | undefined = held
+    ? { name: "tasks" }
+    : opening && HOME_OF[opening];
+  const asked = picked && !refused && !held ? picked : first;
+  const view = asked ? asSeen(asked, can) : null;
   // One person opens inside Time, which stays the first screen. In People they
   // get their own page in place of the list, and that isn't.
   const onFirst =
@@ -400,6 +405,11 @@ function Screens({
             ? `${view.name}:${view.id}`
             : view.name
       }
+      locked={locked}
+      ownTimeWords={
+        view?.name === "time" ||
+        (locked && view?.name === "tasks" && can("time.own"))
+      }
       news={
         <p
           className={
@@ -415,13 +425,15 @@ function Screens({
         </p>
       }
     >
-      {onFirst && (
+      {onFirst && !locked && (
         <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
       )}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
           closesTasks={closesTasks}
+          locked={locked}
+          hasClock={can("time.own")}
           onOpen={(id) => go({ name: "task", id })}
         />
       )}

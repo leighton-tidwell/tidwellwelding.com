@@ -974,6 +974,70 @@
   }
 }
 
+/* While the console is locked: no drawer, so on a phone the bar holds only its
+ * name and Sign out. */
+.adm-skip {
+  position: absolute;
+  z-index: 50;
+  top: var(--adm-space-1);
+  left: var(--adm-space-2);
+  display: flex;
+  align-items: center;
+  min-height: var(--adm-target);
+  padding: 0 var(--adm-space-4);
+  background: var(--adm-surface);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-control);
+  color: var(--adm-ink);
+}
+
+.adm-skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+@media (max-width: 899.98px) {
+  .adm-side--locked .adm-ws {
+    padding-left: var(--adm-space-2);
+  }
+
+  .adm-side--locked :is(.adm-nav, .adm-ws__name) {
+    display: none;
+  }
+
+  .adm-side--locked .adm-ws__sub {
+    display: block;
+    font-size: var(--adm-text-body);
+    font-weight: var(--adm-weight-medium);
+    color: var(--adm-ink);
+  }
+
+  .adm-side__out {
+    flex: none;
+    justify-content: center;
+    width: var(--adm-target);
+    padding: 0;
+  }
+
+  /* The button's name, for a screen reader. */
+  .adm-side__out .adm-nav__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 900px) {
+  .adm-side--locked {
+    padding-bottom: var(--adm-space-2);
+  }
+
+  .adm-side--locked .adm-nav__item {
+    flex: none;
+    height: var(--adm-target);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .adm-nav,
   .adm-app--menu .adm-nav {
@@ -4986,4 +5050,61 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .adm-missing {
   color: var(--adm-ink-2);
+}
+
+/* The time clock over someone's required tasks (locked-clock.tsx). */
+.locked-clock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--adm-space-3);
+  margin: 0;
+  padding: 14px var(--adm-space-4);
+}
+
+.locked-clock :is(p, .time-punch__saving) {
+  margin: 0;
+}
+
+.locked-clock .time-punch__saving:empty {
+  margin-top: calc(-1 * var(--adm-space-3));
+}
+
+/* Under the box that says the clock can't be read. */
+.locked-clock__slow:empty {
+  margin-top: 0;
+}
+
+.locked-clock__slow p {
+  margin-top: var(--adm-space-3);
+}
+
+/* The clock under a list that didn't load. */
+.ob-below {
+  margin-top: var(--adm-space-3);
+}
+
+.locked-clock__line {
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.locked-clock__actions {
+  display: flex;
+  gap: var(--adm-space-2);
+  max-width: 360px;
+}
+
+/* Narrow enough for both to share a row of the 320 side part. While one says
+ * "Clocking out…", the words of both can take two lines, so neither moves down. */
+.locked-clock__actions .tsws-btn--md {
+  flex: auto;
+  padding: 0 var(--adm-space-3);
+  line-height: var(--adm-leading-tight);
+  white-space: normal;
+}
+
+@media (max-width: 359.98px) {
+  .locked-clock__actions {
+    flex-direction: column;
+  }
 }

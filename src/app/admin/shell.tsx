@@ -21,6 +21,7 @@ import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
 import { keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
+import { LockedSide } from "./locked-side";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
 import { nameTab } from "./tab-name";
@@ -40,6 +41,7 @@ const MovedContext = createContext(false);
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
  * suite. Profile, Settings and Sign out are in the account menu, at any width.
+ * While `locked`, `LockedSide` takes the place of all of it.
  */
 export function AdminShell({
   workspace,
@@ -52,6 +54,8 @@ export function AdminShell({
   moved,
   visit,
   screenKey,
+  locked = false,
+  ownTimeWords = current === "time",
   news,
   children,
 }: {
@@ -73,6 +77,10 @@ export function AdminShell({
   /** Changes whenever the screen does, so a failed screen recovers on
    * navigation rather than staying stuck on its error. */
   screenKey: string;
+  /** While it is, the sidebar holds only the way to the tasks and Sign out. */
+  locked?: boolean;
+  /** This screen says itself when a punch or its location is slow. */
+  ownTimeWords?: boolean;
   /** Over every screen, and kept while they change: a screen reader reads out
    * words that come into it, but not a region that arrives with its words. */
   news?: ReactNode;
@@ -98,6 +106,8 @@ export function AdminShell({
     setVisited(visit);
     if (panel === "account") setPanel(null);
   }
+  // Its buttons go, and the page behind it must not stay inert.
+  if (locked && panel) setPanel(null);
 
   const closePanel = useCallback(() => {
     setPanel(null);
@@ -156,7 +166,17 @@ export function AdminShell({
 
   return (
     <div className={menuOpen ? "adm adm-app adm-app--menu" : "adm adm-app"}>
-      <header className="adm-side">
+      <Side
+        locked={
+          locked && (
+            <LockedSide
+              workspace={workspace}
+              onNavigate={onNavigate}
+              onSignOut={onSignOut}
+            />
+          )
+        }
+      >
         <button
           ref={menuButton}
           type="button"
@@ -251,7 +271,7 @@ export function AdminShell({
           onOpen={(to) => fromAccount(() => onNavigate(to))}
           onSignOut={() => fromAccount(onSignOut)}
         />
-      </header>
+      </Side>
       {panel ? (
         <button
           type="button"
@@ -262,6 +282,7 @@ export function AdminShell({
         />
       ) : null}
       <main
+        id="adm-main"
         className="adm-main"
         inert={panel !== null}
         // A browser leaves a tall box as it is when part of it can be seen, so
@@ -275,7 +296,7 @@ export function AdminShell({
             keepFocusInView();
         }}
       >
-        <SlowSave onTime={current === "time"} />
+        <SlowSave onTime={ownTimeWords} />
         <ScreenTitle
           key={`title ${screenKey}`}
           name={sections.find(({ id }) => id === current)?.label}
@@ -286,6 +307,21 @@ export function AdminShell({
         </MovedContext>
       </main>
     </div>
+  );
+}
+
+/** The page beside it stays as it is when `locked` takes the place of the rest. */
+function Side({
+  locked,
+  children,
+}: {
+  locked: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <header className={locked ? "adm-side adm-side--locked" : "adm-side"}>
+      {locked || children}
+    </header>
   );
 }
 
@@ -522,10 +558,17 @@ export function ErrorState({
  * A query that throws (a dropped connection, an expired session) used to take
  * the whole console down to a blank page. This keeps the nav on screen and
  * offers a retry instead. Around `what` is only a part of a screen, it keeps
- * the rest of the screen too. A `quiet` part just goes away.
+ * the rest of the screen too. A `quiet` part just goes away. `says` replaces
+ * the words, and `below` is what stays under them.
  */
 export class ScreenBoundary extends Component<
-  { what?: string; quiet?: boolean; children: ReactNode },
+  {
+    what?: string;
+    quiet?: boolean;
+    says?: string;
+    below?: ReactNode;
+    children: ReactNode;
+  },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -540,15 +583,26 @@ export class ScreenBoundary extends Component<
 
   render() {
     if (this.state.failed) {
-      if (this.props.quiet) return null;
+      const { what = "This screen", quiet, says, below } = this.props;
+      if (quiet) return null;
+      const retry = () => this.setState({ failed: false });
+      if (says) {
+        return (
+          <>
+            <ErrorState title={says} onRetry={retry} />
+            {below}
+          </>
+        );
+      }
       return (
-        <ErrorState
-          title={`${this.props.what ?? "This screen"} didn't load`}
-          onRetry={() => this.setState({ failed: false })}
-        >
-          Check the connection, then try again. If you came from a link, part of
-          it may be missing. Signing out and back in clears an expired session.
-        </ErrorState>
+        <>
+          <ErrorState title={`${what} didn't load`} onRetry={retry}>
+            Check the connection, then try again. If you came from a link, part
+            of it may be missing. Signing out and back in clears an expired
+            session.
+          </ErrorState>
+          {below}
+        </>
       );
     }
     return this.props.children;
