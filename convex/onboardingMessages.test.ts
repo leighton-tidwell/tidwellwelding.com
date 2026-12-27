@@ -203,6 +203,11 @@ describe("sending a message", () => {
         "Keep the message to 500 characters or fewer.",
       );
     }
+    // The length goes first, also with a number in the text.
+    await refused(
+      () => send(id, "question", `123-45-6789 ${"x".repeat(500)}`),
+      "Keep the message to 500 characters or fewer.",
+    );
     await send(id, "question", ` ${"x".repeat(500)} `);
     expect((await stored()).messages[0]?.text).toBe("x".repeat(500));
   });
@@ -212,7 +217,12 @@ describe("sending a message", () => {
       vi.spyOn(console, name).mockImplementation(() => {}),
     );
     const id = await give();
-    for (const number of ["123-45-6789", "12-3456789", "4111 1111 1111 1111"]) {
+    for (const number of [
+      "123-45-6789",
+      "12-3456789",
+      "123456789",
+      "4111 1111 1111 1111",
+    ]) {
       for (const kind of KINDS) {
         const call = () => send(id, kind, `Mine is ${number}, right?`);
         await refused(call, NUMBER);
@@ -224,7 +234,11 @@ describe("sending a message", () => {
       );
     }
     for (const log of logs) log.mockRestore();
-    await send(id, "question", "Order 123456789, call 555-010-1234?");
+    for (const text of ["123456789", "123456789 is it", "It is 123456789"]) {
+      await refused(() => send(id, "question", text), NUMBER);
+    }
+    expect((await stored()).messages).toEqual([]);
+    await send(id, "question", "Order 12345678, call 5550101234?");
     expect((await stored()).messages).toHaveLength(1);
   });
 

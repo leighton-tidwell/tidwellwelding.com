@@ -4,7 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { limitOnboardingMessage } from "../rateLimits";
 import { writeAudit } from "./audit";
 import { type MessageKind, ownOpenAssignment } from "./onboarding";
-import { refusePrivateNumbers } from "./privateNumbers";
+import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 
 /**
  * What people tell HR about their onboarding tasks. The public function is in
@@ -32,7 +32,7 @@ function requireText(
   if (kind === "question" && !/[\p{L}\p{N}]/u.test(drawn)) {
     throw new ConvexError("Type your question.");
   }
-  refusePrivateNumbers(said);
+  refusePrivateNumbersAndNineDigits(said);
   return drawn ? said : undefined;
 }
 

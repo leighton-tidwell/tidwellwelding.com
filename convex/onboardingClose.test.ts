@@ -510,6 +510,19 @@ describe("after I don't want to sign", () => {
     });
   });
 
+  test("a refusal from before is named before it too", async () => {
+    const taskId = await make();
+    const first = await give(taskId);
+    await refuse(first, 60);
+    await sign(first);
+    const id = await give(taskId);
+    await say(id);
+    expect(await answer(by.hr.token, id)).toMatchObject({
+      why: "refusedEarlier",
+      at: 60,
+    });
+  });
+
   test("other messages, other tasks and other people's change nothing", async () => {
     const taskId = await make();
     const theirs = await give(taskId, await account({ role: "employee" }));

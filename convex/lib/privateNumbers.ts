@@ -12,6 +12,8 @@ const FOUND =
 const SOCIAL = /(?<!\d)\d{3}[ -]\d{2}[ -]\d{4}(?!\d)/;
 /** 2-7 digits. */
 const TAX = /(?<!\d)\d{2}-\d{7}(?!\d)/;
+/** Either of them without its dashes. A longer number is no match. */
+const NINE_DIGITS = /(?<!\d)\d{9}(?!\d)/;
 
 const YEAR = String.raw`(?:19|20)\d{2}`;
 const DATE = String.raw`${YEAR}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-(?:${YEAR}|\d{2})`;
@@ -102,4 +104,10 @@ export function hasPrivateNumber(text: string): boolean {
 /** For text that is about to be saved. */
 export function refusePrivateNumbers(text: string): void {
   if (hasPrivateNumber(text)) throw new ConvexError(FOUND);
+}
+
+/** The same, and nine digits in a row are refused too. */
+export function refusePrivateNumbersAndNineDigits(text: string): void {
+  refusePrivateNumbers(text);
+  if (NINE_DIGITS.test(plain(text))) throw new ConvexError(FOUND);
 }
