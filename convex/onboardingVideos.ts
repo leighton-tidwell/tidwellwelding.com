@@ -46,7 +46,7 @@ function limitOf(watch: Watch, now: number): number {
   );
 }
 
-const watchOf = (
+export const watchOf = (
   ctx: Pick<QueryCtx, "db">,
   assignmentId: Id<"onboardingAssignments">,
 ) =>
@@ -66,7 +66,7 @@ const lengthRowOf = (
 
 /** The measured length, or null. Never `onboardingVersions.seconds`, which a
  * browser made up. */
-async function lengthOf(
+export async function lengthOf(
   ctx: Pick<QueryCtx, "db">,
   versionId: Id<"onboardingVersions">,
 ): Promise<number | null> {

@@ -90,8 +90,19 @@ try {
     [...vitest(baseDir, [...onMainFiles], "main-before").keys()].map(testName),
   );
 
-  for (const f of changed) cpSync(path.join(root, f), path.join(baseDir, f));
+  const copyToBase = (f) => cpSync(path.join(root, f), path.join(baseDir, f));
+  changed.forEach(copyToBase);
   const onMain = vitest(baseDir, changed, "main-after");
+  // Main's config doesn't run tests in a folder that is new here. Only those
+  // files run again with this branch's config: for all files, a setup file that
+  // main doesn't have would make every test fail there.
+  const ran = new Set([...onMain.keys()].map((key) => key.split(" > ")[0]));
+  const notRun = changed.filter((f) => !ran.has(f));
+  if (notRun.length > 0) {
+    copyToBase("vitest.config.mts");
+    const again = vitest(baseDir, notRun, "main-new-folder");
+    for (const [name, status] of again) onMain.set(name, status);
+  }
   const onBranch = vitest(root, changed, "branch");
 
   const fresh = [...onBranch.keys()].filter(

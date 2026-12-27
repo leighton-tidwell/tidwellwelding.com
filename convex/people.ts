@@ -44,6 +44,7 @@ import {
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
@@ -52,7 +53,7 @@ import { hasResources } from "./resources";
  * this file applies them to rows.
  */
 
-const MAX_NAME = 100;
+export const MAX_NAME = 100;
 
 /** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
  * most five typed units become one, such as a two-unit alpha and three accents. */
@@ -635,6 +636,8 @@ export const updateMyProfile = mutation({
         ? user.phone
         : requirePhone(args.phone, user.phone),
     );
+    if (name === user.name && phone === user.phone) return;
+    await limitProfileSave(ctx, user._id);
     if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);

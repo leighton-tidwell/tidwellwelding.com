@@ -1,11 +1,5 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { formatMoney } from "./invoiceMath";
 import { requireAccess } from "./lib/access";
 import {
@@ -58,12 +52,13 @@ import { linesToStore } from "./lib/mergeLines";
 import { assertMilestoneStillFits, milestoneBill } from "./lib/milestones";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
-import { inRange, QUANTITY_LIMITS } from "./lib/quantity";
+import { assertCanCopy } from "./lib/quantity";
 import {
   refuseUnusedReason,
   requireReason,
   TAKES_NO_REASON,
 } from "./lib/reason";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 import { assertNoteFits, INVOICE_NOTES } from "./noteLines";
 
 /** Start a draft invoice. Eric bills due-on-receipt, so the due date starts as
@@ -207,6 +202,7 @@ export const createFromQuote = mutation({
       }
     }
     await loadCustomer(ctx, quote.customerId);
+    assertCanCopy(quote.lineItems, { making: "Invoice", from: "quote" });
 
     const id = await insertInvoice(ctx, user._id, {
       customerId: quote.customerId,
@@ -347,14 +343,7 @@ export const createFromPackingSlip = mutation({
       ],
     };
     await assertNotBilledTwice(ctx, bill);
-    // One saved before quantities had a limit. The page numbers its lines the
-    // same way.
-    const wrong = slip.lineItems.findIndex(({ qty }) => !inRange(qty));
-    if (wrong !== -1) {
-      throw new ConvexError(
-        `Invoice not made. The quantity on line ${wrong + 1} can't be used. It must be 0, or ${QUANTITY_LIMITS}. Someone who can edit this packing slip has to correct it first.`,
-      );
-    }
+    assertCanCopy(slip.lineItems, { making: "Invoice", from: "packing slip" });
     if (billed) {
       await ctx.db.patch(billed._id, {
         fromPackingSlipId: source ?? undefined,
