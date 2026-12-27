@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -56,7 +56,9 @@ beforeEach(async () => {
     developer: await person(t, "developer"),
   };
   worker = await person(t, "employee");
+  vi.stubEnv("ADMIN_OWNER_ID", by.owner.id);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 const account = (fields: Partial<Doc<"adminUsers">>) =>
   t.run((ctx) =>
@@ -316,8 +318,88 @@ const mayEnd = (token: string, id: AssignmentId) =>
   });
 
 describe("after a refusal", () => {
-  test("only an owner decides", () => {
-    expect(ROLES.filter(mayDecideRefusal)).toEqual(["owner"]);
+  test("only an owner decides", async () => {
+    // The same account each time, and it is the one in the setting.
+    const user = await t.run((ctx) => ctx.db.get(by.owner.id));
+    if (!user) throw new Error("No such account");
+    expect(ROLES.filter((role) => mayDecideRefusal({ user, role }))).toEqual([
+      "owner",
+    ]);
+  });
+
+  /** A second owner, set up through the invite link. */
+  const secondOwner = async (): Promise<Signed> => {
+    const email = "second-owner@example.com";
+    const password = "a-long-enough-password";
+    const { userId, link } = await t.mutation(internal.people.prepareInvite, {
+      token: by.developer.token,
+      email,
+      name: "Second Owner",
+      role: "owner",
+    });
+    const invite = new URL(link).searchParams.get("token") ?? "";
+    await t.mutation(api.auth.setPassword, { token: invite, password });
+    const { token } = await t.mutation(api.auth.login, { email, password });
+    if (!token) throw new Error("Not signed in");
+    return { id: userId, token };
+  };
+  /** Two open tasks: one refused, one refused the time before. */
+  const refusedTasks = async () => {
+    const [now, taskId] = [await give(await make()), await make()];
+    await refuse(now);
+    const first = await give(taskId);
+    await refuse(first);
+    await sign(first);
+    return [
+      { id: now, why: "refused" },
+      { id: await give(taskId), why: "refusedEarlier" },
+    ];
+  };
+  /** Neither the rule, the helper nor closing lets them, and nothing is saved. */
+  const cannotClose = async (token: string, id: AssignmentId, why: string) => {
+    const before = await stored();
+    expect(await answer(token, id)).toEqual({
+      may: false,
+      cause: "ownerDecides",
+      why,
+      at: 5,
+    });
+    expect(await stored()).toEqual(before);
+    await refused(() => mayEnd(token, id), OWNER_DECIDES);
+    await refused(() => close(token, id), OWNER_DECIDES);
+  };
+
+  test("another owner can't close it, and the one in the setting can", async () => {
+    const other = await secondOwner();
+    for (const { id, why } of await refusedTasks()) {
+      await cannotClose(other.token, id, why);
+      expect(await answer(by.owner.token, id)).toEqual({ may: true });
+      await mayEnd(by.owner.token, id);
+      await close(by.owner.token, id);
+      expect(await assignment(id)).toMatchObject({ state: "waived" });
+    }
+    // One that was never refused is still any owner's to close.
+    const plain = await give(await make());
+    await close(other.token, plain);
+    expect(await assignment(plain)).toMatchObject({ state: "waived" });
+  });
+
+  test.each<[string, () => string | undefined]>([
+    ["missing", () => undefined],
+    ["empty", () => ""],
+    ["the owner's email address", () => "owner@example.com"],
+    ["a developer's id", () => by.developer.id],
+  ])("nobody can close it while the setting is %s", async (_, value) => {
+    vi.stubEnv("ADMIN_OWNER_ID", value());
+    for (const { id, why } of await refusedTasks()) {
+      for (const role of MANAGERS) await cannotClose(by[role].token, id, why);
+    }
+    // Everything else about closing stays as it was.
+    for (const role of MANAGERS) {
+      const plain = await give(await make());
+      await close(by[role].token, plain);
+      expect(await assignment(plain)).toMatchObject({ state: "waived" });
+    }
   });
 
   test("HR and a developer can't close it, and the owner can", async () => {
