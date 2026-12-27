@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # tidwellwelding.com
 
-Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` starts the production deploy, which waits for the owner's approval in GitHub Actions when the `production` environment requires it. The change isn't live until that run is green.
+Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` deploys production.
 
 ## Commands
 
@@ -18,7 +18,7 @@ Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` s
 
 `make dev` runs the full stack locally in Docker with seed data and fakes for the paid APIs; see `docs/local-stack.md`. A broken `make dev` is a blocking bug.
 
-PR previews are opt-in and never automatic: the `deploy-environment` label builds one, and "Run workflow" on **PR preview** rebuilds it. Pushes don't. Each is seeded and has its own Convex backend. `docs/previews.md` covers how to build one and log in.
+Online PR previews are paused: no label or workflow builds one. Test on the local stack instead. `docs/previews.md` says how, and lists every deploy key.
 
 ## Rules
 

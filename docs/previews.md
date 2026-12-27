@@ -1,50 +1,44 @@
 # PR previews
 
-A preview is a throwaway copy of the site for one PR: its own Worker, `tidwellwelding-pr-N.<account>.workers.dev`, and its own isolated Convex deployment, `pr-N`. It never reads or writes production data. Preview Workers live in their own Cloudflare account, apart from the live site. All previews share one bucket in that account for the files of Resources, `tidwell-resources-preview`, which holds only test files and deletes them after 30 days; `scripts/preview-config.mjs` swaps it in. `.github/workflows/pr-preview.yml` builds it; GitHub Actions is the only thing that deploys.
+Online previews are paused. No label or workflow builds one, and the `deploy-environment` label does nothing. Test on the local stack instead.
 
-## Make one
+## Test a PR on your machine
 
-Previews are opt-in, and nothing builds one automatically.
+Check out the branch, then run these in its folder. [local-stack.md](local-stack.md) explains the stack, its ports and its data.
 
-- **First build:** add the `deploy-environment` label to the PR.
-- **Rebuild:** Actions → **PR preview** → **Run workflow**, and enter the PR number. Or run `gh workflow run pr-preview.yml -f pr=N`. Starting a preview this way also adds the label.
-- **Pushes do not rebuild it.** The PR comment names the commit the preview shows. Rebuild when you want the latest.
-- **Teardown:** closing or merging the PR, or removing the label, deletes the Worker. If the teardown run fails, the Worker may still be up and the PR comment is not updated. Re-run the job, or delete the Worker in the preview Cloudflare account.
+1. `make install` installs the dependencies and the test browser.
+2. `make dev` starts the whole site and prints its URL. Leave it running.
+3. `make seed`, in a second terminal, loads the accounts and the demo data.
+4. Open `/admin` at that URL and sign in as `owner@tidwellwelding.test` with `local-only-password`. The other roles have accounts too, with the same password.
 
-Only branches in this repo get previews. The build holds deploy secrets, so it refuses a PR from a fork.
+- **On a phone size, or as another role:** `make screenshot URL=/admin ADMIN=1 AS=employee VIEWPORT=phone` saves a picture of a page.
+- **Every check that CI runs:** `make ci`. `make e2e` runs only the browser tests.
+- **What the data covers:** the top of `local/seed-data.mjs` lists it. When a feature adds a state, add it to the seed in the same PR.
+- **What is made up:** chat, the estimator and email answer with fixed replies, and nothing is sent.
 
-## Log in
+If `make seed` says that the owner can't sign in, or `make dev` stops with "Schema validation failed", run `make reset`. It wipes the local data and seeds again.
 
-The workflow posts the preview URL on the PR. Then:
+## Keys
 
-1. Open `<preview-url>/admin?key=<PREVIEW_ADMIN_KEY>`. Without the key, `/admin` is a 404, just as in production. The key is the same on every preview, so bookmark it.
-2. Sign in as `owner@tidwellwelding.test` with `PREVIEW_OWNER_PASSWORD`.
+GitHub Actions secrets. GitHub never shows a value again after it's set.
 
-Both values are GitHub Actions secrets, and GitHub never shows a secret again after it's set. Keep the real values in the password manager.
+| Key                          | Where it lives           | What uses it                                                                                   |
+| ---------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `PROD_CONVEX_DEPLOY_KEY`     | Environment `production` | The `deploy` job of `deploy-production.yml`: checks sign-ins, deploys Convex and assigns roles |
+| `PROD_CLOUDFLARE_API_TOKEN`  | Environment `production` | The same job: deploys the Worker                                                               |
+| `PROD_CLOUDFLARE_ACCOUNT_ID` | Environment `production` | The same job: says which Cloudflare account                                                    |
+| `CONVEX_PREVIEW_DEPLOY_KEY`  | Repository secret        | Nothing while previews are paused. It creates and seeds the `pr-N` Convex deployments          |
+| `PREVIEW_ADMIN_KEY`          | Repository secret        | Nothing while previews are paused. It is the `?key=` that opens `/admin` on a preview          |
+| `PREVIEW_OWNER_PASSWORD`     | Repository secret        | Nothing while previews are paused. It is the password of the seeded owner on a preview         |
 
-## What's in it
+The `deploy` job stops before it changes anything if one of the three `PROD_` keys is missing. It also stops if its commit is no longer the newest one on `main`; the run for the newest commit deploys.
 
-The first build seeds the preview with `local/seed.mjs`, the same script as `make seed` locally. It loads the owner account and the demo data in `local/seed-data.mjs`: customers, invoices, quote requests and packing slips that cover every state the admin console can show. The top of that file lists what's covered. When a feature adds a state, add it to the seed in the same PR. A rebuild finds the owner and skips seeding, so it adds no duplicate rows. It still checks that the owner can sign in. After a deploy, the workflow waits until the preview answers from the new build 20 times in a row, then starts the e2e run. Each build's e2e run also adds its own `e2e-*` accounts, with a random password per run, and test rows.
+## What stays in the repo
 
-The preview has no AI or email keys, so chat, the estimator and outgoing email don't work there.
+`scripts/preview-config.mjs` writes the Worker config of a preview, and `make seed-preview` seeds its Convex backend. No workflow runs them now.
 
-## Secrets
-
-| Secret                                                          | What it does                                                                                                                               |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CONVEX_PREVIEW_DEPLOY_KEY`                                     | Creates and seeds the `pr-N` Convex deployments. It can't reach production.                                                                |
-| `CLOUDFLARE_PREVIEW_API_TOKEN`, `CLOUDFLARE_PREVIEW_ACCOUNT_ID` | Deploy and delete the preview Worker in the preview account. The token needs no R2 access: binding the shared bucket takes no right on it. |
-| `PREVIEW_ADMIN_KEY`                                             | The `?key=` that opens `/admin` on every preview.                                                                                          |
-| `PREVIEW_OWNER_PASSWORD`                                        | The seeded owner's password on every preview.                                                                                              |
-
-These are repository secrets, and none of them reaches the live site. The live keys exist only in the GitHub environment `production`, under `PROD_` names, and only the `deploy` job of `deploy-production.yml` uses them. Never name that environment in a preview workflow, and never reuse a live key or password as a preview secret.
-
-The preview password is a secret, not the committed local one, because the repo is public. The `?key=` gate covers only the `/admin` page. The preview's Convex URL is in its public JavaScript, so anyone who finds a preview can call `auth:login` directly. With a committed password, any preview would be open to anyone who read the repo.
-
-**Changing the password, or a seed that stopped partway:** the owner already exists, so the next build skips seeding, finds the owner can't sign in, and fails with a message saying so. To reset it, delete the `pr-N` deployment in the Convex dashboard and run the workflow again. That gives a fresh, reseeded backend.
-
-**"Schema validation failed" on a rebuild:** the preview was seeded under an older schema than the branch now has. Reset it the same way. Convex prints the row it refuses, and this log is public, so delete the `pr-N` deployment **before** you rebuild a preview first built from code without #123: its sign-ins may still hold the token.
+If `make seed-preview` says that the owner can't sign in, delete that `pr-N` deployment in the Convex dashboard and make a new one.
 
 ## Cloudflare Workers Builds stays off
 
-This workflow is the only thing that builds previews, and `deploy-production.yml` is the only thing that deploys production. Cloudflare's own Git integration (Workers Builds) used to do both on every push: it uploaded a preview of the production Worker for every branch, wired to the production database, and deployed production a second time on every merge. It is disconnected from the `tidwellwelding` Worker. Don't reconnect it.
+`deploy-production.yml` is the only thing that deploys production. Cloudflare's own Git integration (Workers Builds) used to do that too, on every merge, and it uploaded a version of the production Worker for every branch. It is disconnected from the `tidwellwelding` Worker. Don't reconnect it.

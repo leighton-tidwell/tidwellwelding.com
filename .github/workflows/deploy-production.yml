@@ -20,12 +20,12 @@ on:
 #           Convex and Worker steps would leave the backend and the site on
 #           different commits. A deploy queued behind a running one is
 #           replaced by a newer one.
-# When the `production` environment requires approval, each deploy also waits
-# for the owner. GitHub doesn't document how that wait affects the queue, so
-# approve only the newest run and reject older ones, or the site may go back to
-# an older version.
+# Both run only on main, and deploy goes on only for its newest commit. So when
+# two merges come close together, the older run can end red: the newer one
+# deploys.
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # make ci adds the e2e suite and its Docker stack
     concurrency:
@@ -55,21 +55,21 @@ jobs:
 
   deploy:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Holds the live secrets and says which branch may use them. Only this job
-    # names it.
+    # The live keys are in this environment. docs/previews.md lists every key.
     environment: production
-    cache-mode: none # this job holds the live secrets, so it installs fresh
+    cache-mode: none # installs fresh
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     permissions:
       contents: read
     steps:
-      # First, so a missing secret stops the deploy before Convex or the Worker
-      # changes. The PROD_ names exist nowhere else, so nothing can stand in.
-      - name: Check the live secrets are set
+      # First, so a missing key stops the deploy before Convex or the Worker
+      # changes. It prints names only.
+      - name: Check the live keys are set
         env:
           PROD_CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
           PROD_CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
@@ -94,6 +94,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Here and not in verify, because this job can be run again on its own.
+      - name: Stop unless this is the newest commit on main
+        run: |
+          set -euo pipefail
+          newest=$(git ls-remote origin refs/heads/main | awk '$2 == "refs/heads/main" {print $1}')
+          if [ -z "$newest" ] || [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::Not the newest commit on main, or main could not be read."
+            exit 1
+          fi
+
       # Convex refuses a push while a stored row doesn't match the schema, and
       # prints that row. A sign-in from before tokens were stored as a hash holds
       # the token, and this log is public, so stop before the push if one is left.
@@ -101,7 +111,7 @@ jobs:
       # so it also stops when that code can't answer. It prints fixed text only.
       - name: Check that every stored sign-in is a hash
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: |
           if left=$(npx convex run auth:sessionsWithoutHash 2>/dev/null) && [ "$left" = "0" ]; then
             echo "Every stored sign-in is a hash."
