@@ -87,8 +87,10 @@ export class FitsTogether {
     if (isMask || space) this.count(part, "/Decode", 2 * n);
     const decode = this.numbers(part, "/Decode") ?? [];
     must(decode.every((to, i) => i % 2 === 0 || to !== decode[i - 1]));
+    must(!isMask || /^(0,1|1,0)?$/.test(decode.join()));
     const mask = at("/Mask");
     if (mask instanceof Stream) {
+      must(mask.dict.get("/Subtype") === "/Image");
       must(this.pdf.resolve(mask.dict.get("/ImageMask")) === "true");
     } else {
       const most = 2 ** Number(at("/BitsPerComponent") ?? 16);

@@ -334,9 +334,12 @@ class Copy {
 
   /** A value in the way that the list of kinds spells it. */
   private described(value: Value | undefined, depth = 0): string {
-    return once(this.spellings, `${depth}`, value, () =>
+    const text = once(this.spellings, `${depth}`, value, () =>
       this.describedHere(value, depth),
     );
+    // Every use of a shared part counts toward the work limit.
+    if (value instanceof Ref) this.pdf.spend(text.length);
+    return text;
   }
 
   private describedHere(value: Value | undefined, depth: number): string {

@@ -188,7 +188,7 @@ export class PdfReader {
     return plain.toString("latin1");
   }
 
-  private spend(cost: number) {
+  spend(cost: number) {
     this.left -= cost;
     must(this.left > 0);
   }

@@ -928,6 +928,17 @@ describe("cleanOriginal", () => {
       pictured(`${GRAY} /Mask 9 0 R`, stream("1", `${PICTURE} ${GRAY}`)),
     ],
     [
+      "a picture behind one that says what it is",
+      pictured(
+        `${GRAY} /Mask 9 0 R`,
+        stream("1", `${PICTURE} /ImageMask true`),
+      ),
+      pictured(
+        `${GRAY} /Mask 9 0 R`,
+        stream("1", "/Width 1 /Height 1 /ImageMask true"),
+      ),
+    ],
+    [
       "a picture behind a gray one",
       pictured(`${RGB} /SMask 9 0 R`, stream("1", `${PICTURE} ${GRAY}`)),
       pictured(`${RGB} /SMask 9 0 R`, stream("1", `${PICTURE} ${RGB}`)),
@@ -954,6 +965,11 @@ describe("cleanOriginal", () => {
       "a picture of one color, turned around",
       pictured("/ImageMask true /Decode [1 0]"),
       pictured("/ImageMask true /Filter /JPXDecode"),
+    ],
+    [
+      "a picture of one color with a plain range",
+      pictured("/ImageMask true /Decode [1.0 0]"),
+      pictured("/ImageMask true /Decode [1 0.5]"),
     ],
     [
       "a picture of one color with one range",
@@ -1237,6 +1253,29 @@ describe("cleanOriginal", () => {
     await expect(
       clean(original.replaceAll("/Contents 5 0 R", "/Contents 8 0 R")),
     ).rejects.toThrow(SignedPdfError);
+    const list = (part: string) => `[${`${part} `.repeat(300)}]`;
+    const colors = page(5).replace("/Font <</F 7", "/ColorSpace <</F 8");
+    const shared = write({
+      objects: {
+        3: colors,
+        8: list("9 0 R").replace("[", "[/Pattern "),
+        9: list("10 0 R"),
+        10: list("1"),
+      },
+    });
+    await expect(clean(shared)).rejects.toThrow(SignedPdfError);
+    const font = "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths";
+    const fonts = Array.from(
+      { length: 1500 },
+      (_, i) => `/F${i} ${font} 8 0 R>>`,
+    );
+    const widths = write({
+      objects: {
+        3: page(5).replace("/F 7 0 R", fonts.join(" ")),
+        8: `[${"1 ".repeat(20_000)}]`,
+      },
+    });
+    await expect(clean(widths)).rejects.toThrow(SignedPdfError);
   });
 
   it("takes 150 pages that share a long list of fonts", async () => {
