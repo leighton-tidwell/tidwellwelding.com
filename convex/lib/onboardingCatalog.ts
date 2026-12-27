@@ -92,8 +92,8 @@ export const isVideoGone = async (
 ): Promise<boolean> =>
   resourceId !== undefined && (await ctx.db.get(resourceId)) === null;
 
-/** False for a retired task. Deleting a video retires its task, but didn't
- * always, so one whose video is gone is retired whatever its row says. */
+/** False for a retired task, and for one whose video is gone from Resources,
+ * whatever its row says. */
 export const isInUse = async (
   ctx: Pick<QueryCtx, "db">,
   task: Pick<Doc<"onboardingTasks">, "active" | "resourceId">,
