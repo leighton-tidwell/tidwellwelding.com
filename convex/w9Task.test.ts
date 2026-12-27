@@ -71,11 +71,10 @@ const turn = (to: Switches | null) =>
 
 const make = (file = BLANK, createdBy = owner.id) =>
   t.mutation(internal.w9Task.make, { createdBy, file });
-/** The W-9 task, in use, with both switches on. */
-async function inUse(): Promise<TaskId> {
+/** The W-9 task, with both switches on. */
+async function withBothOn(): Promise<TaskId> {
   const { taskId } = await make();
   await turn(ON);
-  await use(taskId);
   return taskId;
 }
 const makePage = (title = "Page", kind: TaskKind = "sign") =>
@@ -169,36 +168,40 @@ describe("making the W-9 task", () => {
     expect(make9).not.toHaveProperty("isPublic");
   });
 
-  test("one for contractors, out of use, with the blank form as its version", async () => {
-    const { made, taskId } = await make();
-    expect(made).toBe(true);
-    const { tasks, versions, audit } = await stored();
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({
-      _id: taskId,
-      kind: "taxform",
-      title: "W-9",
-      audience: "contractor",
-      active: false,
-      createdBy: owner.id,
-      currentVersion: versions[0]?._id,
-    });
-    expect(versions).toHaveLength(1);
-    expect(versions[0]).toMatchObject({
-      taskId,
-      number: 1,
-      bucket: "signing",
-      file: BLANK,
-    });
-    expect(audit).toMatchObject([
-      { action: "onboarding.task.created", recordId: taskId },
-    ]);
-    expect(audit[0]).not.toHaveProperty("actorId");
-    expect(JSON.stringify(audit)).not.toContain(BLANK.key);
-  });
+  test.each(EVERY)(
+    "one for contractors, active, with the blank form as its version, with %s",
+    async (_, to) => {
+      await turn(to);
+      const { made, taskId } = await make();
+      expect(made).toBe(true);
+      const { tasks, versions, audit } = await stored();
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({
+        _id: taskId,
+        kind: "taxform",
+        title: "W-9",
+        audience: "contractor",
+        active: true,
+        createdBy: owner.id,
+        currentVersion: versions[0]?._id,
+      });
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject({
+        taskId,
+        number: 1,
+        bucket: "signing",
+        file: BLANK,
+      });
+      expect(audit).toMatchObject([
+        { action: "onboarding.task.created", recordId: taskId },
+      ]);
+      expect(audit[0]).not.toHaveProperty("actorId");
+      expect(JSON.stringify(audit)).not.toContain(BLANK.key);
+    },
+  );
 
   test.each(EVERY)("a second run changes nothing with %s", async (_, to) => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await turn(to);
     const before = await stored();
     const other = { ...BLANK, key: "made-up/other" };
@@ -228,7 +231,7 @@ describe("making the W-9 task", () => {
 test.each(EVERY)(
   "the owner can't make or change one with %s",
   async (_, to) => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await turn(to);
     const page = await makePage();
     await retire(page);
@@ -288,31 +291,17 @@ test.each(EVERY)(
   },
 );
 
-describe("bringing it into use", () => {
-  test.each(OFF)("refused with %s", async (_, switches) => {
-    const { taskId } = await make();
-    await turn(switches);
-    await refused(() => use(taskId), NOT_NOW);
-  });
-
-  test("works with both on, and then it can't be retired, whatever the switches", async () => {
-    const taskId = await inUse();
-    expect((await stored()).tasks).toMatchObject([{ active: true }]);
-    for (const switches of [ON, ...OFF.map(([, off]) => off)]) {
-      await turn(switches);
-      await refused(
-        () => retire(taskId),
-        "The W-9 can't be taken out of use. Turn W-9s off in Settings instead.",
-      );
-    }
-  });
+test.each(EVERY)("it can't be removed with %s", async (_, to) => {
+  const { taskId } = await make();
+  await turn(to);
+  await refused(() => retire(taskId), "The W-9 can't be removed.");
 });
 
 describe("giving it", () => {
   test.each(OFF)(
     "refused with %s, and nothing else in the call is given",
     async (_, switches) => {
-      const taskId = await inUse();
+      const taskId = await withBothOn();
       const page = await makePage();
       await turn(switches);
       await refused(() => assign(page, taskId), NOT_GIVEN);
@@ -327,14 +316,21 @@ describe("giving it", () => {
     },
   );
 
-  test.each(EVERY)("refused while out of use, with %s", async (_, to) => {
-    const { taskId } = await make();
-    await turn(to);
-    await refused(() => assign(taskId), "W-9 is no longer in use. Untick it.");
-  });
+  test.each(OFF)(
+    "a new one can't be given with %s, nor by asking to bring it back",
+    async (_, switches) => {
+      await turn(switches);
+      const { taskId } = await make();
+      await refused(() => assign(taskId), NOT_GIVEN);
+      const before = await stored();
+      await use(taskId);
+      expect(await stored()).toEqual(before);
+      await refused(() => assign(taskId), NOT_GIVEN);
+    },
+  );
 
   test.each(EVERY)("only a contractor can get it, with %s", async (_, to) => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await turn(to);
     await setWorker({ workType: "employee" });
     const employee =
@@ -349,7 +345,7 @@ describe("giving it", () => {
   test.each(["owner", "developer"] as const)(
     "the %s can't get it without a work type",
     async (role) => {
-      const taskId = await inUse();
+      const taskId = await withBothOn();
       // A developer may give tasks to anyone, so only the work type is in the way.
       const developer = await person(t, "developer");
       const userId = (role === "owner" ? owner : developer).id;
@@ -366,7 +362,7 @@ describe("giving it", () => {
   );
 
   test("given to a contractor with both on", async () => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     expect(await assign(taskId)).toEqual({ given: 1 });
     expect(await onlyAssignment()).toMatchObject({
       userId: worker.id,
@@ -377,7 +373,7 @@ describe("giving it", () => {
   });
 
   test.each(EVERY)("one that is open is skipped, with %s", async (_, to) => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await assign(taskId);
     const before = await stored();
     await turn(to);
@@ -386,7 +382,7 @@ describe("giving it", () => {
   });
 
   test.each(EVERY)("refused once they signed one, with %s", async (_, to) => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await assign(taskId);
     await finish((await onlyAssignment())._id);
     await turn(to);
@@ -397,7 +393,7 @@ describe("giving it", () => {
   });
 
   test("given again after it was closed by hand", async () => {
-    const taskId = await inUse();
+    const taskId = await withBothOn();
     await assign(taskId);
     const { _id } = await onlyAssignment();
     await t.mutation(api.onboarding.closeTask, {
@@ -414,7 +410,7 @@ describe("ending it", () => {
   test.each(OFF)(
     "can't be finished with %s, and stays open",
     async (_, switches) => {
-      await assign(await inUse());
+      await assign(await withBothOn());
       const { _id } = await onlyAssignment();
       await turn(switches);
       await refused(() => finish(_id), NOT_NOW);
@@ -423,7 +419,7 @@ describe("ending it", () => {
   );
 
   test("our own code finishes it with both on, once", async () => {
-    await assign(await inUse());
+    await assign(await withBothOn());
     const { _id } = await onlyAssignment();
     await finish(_id);
     expect(await onlyAssignment()).toMatchObject({
@@ -438,7 +434,7 @@ describe("ending it", () => {
   });
 
   test("never on paper and never by refusing to sign", async () => {
-    await assign(await inUse());
+    await assign(await withBothOn());
     const assignment = await onlyAssignment();
     const version = (await stored()).versions[0] as Doc<"onboardingVersions">;
     const by = owner.id;

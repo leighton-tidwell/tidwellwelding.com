@@ -1,8 +1,8 @@
 # Tasks and documents
 
-The page where the people who run onboarding see every video and document that
-can be put on someone's list, stop using one, and bring it back. It is in
-`src/app/admin/task-list.tsx`. What the server does is in
+The page where the people who run onboarding see every video and document for
+it, stop using one, and bring it back. It is in `src/app/admin/task-list.tsx`.
+What the server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
 Saving a video in Resources puts it here; one from before that shows after its
@@ -15,21 +15,28 @@ next save. A video can't be given to anyone yet.
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.
-- **What a row says.** The title; "Video" with its length, or "Read and sign"
-  with the document's edition; and who a document is for. Both kinds of document
-  say "Read and sign" here. What the server doesn't know is left out,
+- **What a row says.** The title; "Video" with its length, or what someone does
+  with the document, with its edition; and who a document is for. A document to
+  agree to says "Read and sign", one to receive "Open it, then sign that you
+  received it", and the W-9 "Fill in and sign".
+  What the server doesn't know is left out,
   except who a document is for: then the row says that we can't tell. A video
   whose length is missing says, once opened, that it can't be finished. This is
   the length a browser gave (`onboardingVersions.seconds`), not the measured one
   that finishing needs, so a row with a length doesn't prove that the video can
-  be finished. The server gives no edition yet, so no row has one.
+  be finished. The server gives no edition yet, so no row has one. A video in
+  use says, once opened, that its name and files are changed in Resources.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first, and the
   question goes away with its row.
+- **The W-9** is a plain row under Documents, for contractors only, once
+  [its task is made](onboarding-w9.md). There is nothing to open and no button,
+  and the server refuses to remove it. The row doesn't say whether a W-9 can be
+  given or signed.
 - **A replaced document** can't be brought back. Its row names the newest one in
   its place.
 - **After a change** the row moves to its other group. The focus goes with it: to
-  the row that is in use again, or to "No longer in use". A refusal shows the
+  the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
 Not here yet: publishing a document, and which usual lists hold a task. A video

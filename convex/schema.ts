@@ -322,9 +322,9 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // One screen uses these: a person's own list. Tasks and versions are made in
-  // lib/onboardingCatalog.ts: saving a video in Resources makes them, and no
-  // public function makes one for a document yet.
+  // Two screens use these: a person's own list, and Tasks and documents. Tasks
+  // and versions are made in lib/onboardingCatalog.ts: saving a video in
+  // Resources makes them, and no public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted. A database can still hold rows of a table that was here,
@@ -341,8 +341,8 @@ export default defineSchema({
     /** Who a document is for. Never changes after the task is made. Only a
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
-    /** False: retired, or the W-9 not yet brought into use. Can't be assigned or
-     * given out from a usual list until brought back or into use. */
+    /** False: retired. Can't be assigned or given out from a usual list until
+     * brought back. The W-9 is never retired. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */

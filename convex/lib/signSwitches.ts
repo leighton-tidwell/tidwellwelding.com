@@ -21,9 +21,8 @@ export async function w9IsOn(ctx: Ctx): Promise<boolean> {
   return (await switches(ctx))?.w9On === true;
 }
 
-/** Whether a W-9 can be signed now: both switches are on. Bringing the W-9 task
- * into use, giving it and finishing it ask this, in the same mutation that acts
- * on the answer. */
+/** Whether a W-9 can be signed now: both switches are on. Giving the W-9 task
+ * and finishing it ask this, in the same mutation that acts on the answer. */
 export async function w9CanBeSigned(ctx: Ctx): Promise<boolean> {
   return (await signingIsOn(ctx)) && (await w9IsOn(ctx));
 }

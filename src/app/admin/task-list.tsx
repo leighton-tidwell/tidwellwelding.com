@@ -26,14 +26,18 @@ const FOR = {
   both: "Both",
 };
 
+const TO_DO = {
+  acknowledge: "Open it, then sign that you received it",
+  sign: "Read and sign",
+  taxform: "Fill in and sign",
+};
+
 /** What the server doesn't know is left out, never guessed. */
 function kindOf({ kind, seconds, edition }: Task): string {
   if (kind === "video") {
     return seconds === null ? "Video" : `Video, ${lengthOf(seconds)}`;
   }
-  return edition === null
-    ? "Read and sign"
-    : `Read and sign, edition ${edition}`;
+  return edition === null ? TO_DO[kind] : `${TO_DO[kind]}, edition ${edition}`;
 }
 
 /** A video says it only when the server does. */
@@ -50,7 +54,7 @@ function whatBringingBackDoes({ kind, edition }: Task): string {
   return `${words} ${last} can be given to people again from now on.`;
 }
 
-/** Every video and document that can be given, for who may manage them. */
+/** Every video and document for onboarding, for who may manage them. */
 export function TaskList({ token, back }: { token: string; back: Back }) {
   const tasks = useQuery(api.onboarding.tasks, { token });
   const [moved, setMoved] = useState<Moved>();
@@ -88,7 +92,7 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
     <>
       <PageHeader
         title="Tasks and documents"
-        meta="Everything you can put on someone's list."
+        meta="Every video and document for onboarding."
         back={back}
       />
       {tasks === undefined ? (
@@ -196,6 +200,9 @@ function TaskRow({
           can't be finished until that is fixed.
         </p>
       )}
+      {active && task.kind === "video" && (
+        <p>Change its name or its files in Resources.</p>
+      )}
       {error && (
         <p className="admin-gate__error" role="alert">
           {error}
@@ -223,6 +230,8 @@ function TaskRow({
     </>
   );
 
+  // Always there, for contractors: nothing to change, so nothing to open.
+  if (task.kind === "taxform") return <div className="admin-row">{name}</div>;
   if (!active) {
     return (
       <div className="ob-task-open">
