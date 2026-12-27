@@ -10,6 +10,7 @@ import {
   ownOpenAssignment,
   workTypeOf,
 } from "./onboarding";
+import type { PinnedFile } from "./onboardingCatalog";
 
 /**
  * Signing a document: the switch, the password check, the consent wording, what
@@ -205,7 +206,7 @@ export type ReadyToSign = {
   /** With the token's hash. */
   session: Doc<"adminSessions">;
   assignment: Doc<"onboardingAssignments">;
-  version: Doc<"onboardingVersions">;
+  version: Doc<"onboardingVersions"> & { file: PinnedFile };
   signVersion: Doc<"signVersions">;
   consent: Doc<"signConsents">;
   passwordCheckedAt: number;
@@ -258,7 +259,10 @@ export async function requireReadyToSign(
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
     .unique();
   if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
-  const { sha256 } = version.file;
+  const { file } = version;
+  // Only a resource's version has a file without one, and nobody signs a video.
+  if (!("sha256" in file)) throw new ConvexError(CANT_SIGN_HERE);
+  const { sha256 } = file;
   if (server.storedSha256 !== sha256) {
     throw new ConvexError("The document's file has changed. Tell the office.");
   }
@@ -278,7 +282,7 @@ export async function requireReadyToSign(
     person,
     session,
     assignment,
-    version,
+    version: { ...version, file },
     signVersion,
     consent,
     passwordCheckedAt: checkedAt,

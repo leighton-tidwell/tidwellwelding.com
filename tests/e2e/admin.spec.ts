@@ -238,6 +238,26 @@ test.describe("access control", () => {
     await expect(accountButton(page)).toHaveCount(0);
   });
 
+  test("admin pages send one opener policy, public pages none", async ({
+    request,
+  }) => {
+    for (const [address, sent] of [
+      [ADMIN_URL, ["same-origin"]],
+      ["/admin/set-password", ["same-origin"]],
+      ["/contact", []],
+    ] as const) {
+      const response = await request.get(address, { timeout: 60_000 });
+      expect(response.status(), address).toBe(200);
+      const policies = response
+        .headersArray()
+        .filter(
+          ({ name }) => name.toLowerCase() === "cross-origin-opener-policy",
+        )
+        .map(({ value }) => value);
+      expect(policies, address).toEqual(sent);
+    }
+  });
+
   test("a wrong password is rejected and does not sign anyone in", async ({
     page,
   }) => {
