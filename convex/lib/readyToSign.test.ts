@@ -212,8 +212,6 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
   "This document isn't meant for your work type.": {
     "work type changed": (s) => s.set(s.userId, { workType: "contractor" }),
     "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
-  },
-  "Your work type isn't set yet.": {
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
   },
   "This document can't be signed here.": {
@@ -341,6 +339,27 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   await change(s);
   await expect(s.ready()).rejects.toThrow(refusal);
   await expect(s.sign()).rejects.toThrow(refusal);
+});
+
+test("no work type: a document for contractors can be signed, but not by an owner or developer", async () => {
+  const s = await start();
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.set(s.userId, { workType: undefined });
+  const notSet = "Your work type isn't set yet.";
+  for (const role of ["owner", "developer"] as const) {
+    await s.set(s.userId, { role });
+    for (const audience of ["employee", "contractor"] as const) {
+      await s.set(s.taskId, { audience });
+      await expect(s.ready(), `${role}, ${audience}`).rejects.toThrow(notSet);
+      await expect(s.sign(), `${role}, ${audience}`).rejects.toThrow(notSet);
+    }
+  }
+  expect(await s.records()).toEqual([]);
+  // The document is for contractors now.
+  await s.set(s.userId, { role: "employee" });
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.sign();
+  expect(await s.records()).toHaveLength(1);
 });
 
 test("a password check dated later than now doesn't hide a good one", async () => {

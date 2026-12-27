@@ -209,6 +209,22 @@ const notOpen = "That task is not open for you.";
 const notMeant =
   "This document isn't meant for your work type. HR or the owner can close this task.";
 const notOpened = "Open the document first.";
+
+/** The document is refused with the right and a wrong password: nothing
+ * compared or saved. */
+async function documentRefused(s: Start, refusal: string) {
+  const hashing = vi.spyOn(crypto.subtle, "deriveBits");
+  // Without what a second person's sign-in in the same test added.
+  hashing.mockClear();
+  for (const password of [PASSWORD, WRONG]) {
+    await expect(s.confirmDocument(password)).rejects.toMatchObject({
+      data: refusal,
+    });
+  }
+  expect(hashing).not.toHaveBeenCalled();
+  expect(await s.checks()).toEqual([]);
+}
+
 test.each<[string, string, Change]>([
   ["is gone", notOpen, (s, db) => db.delete(s.assignmentId)],
   [
@@ -243,7 +259,7 @@ test.each<[string, string, Change]>([
   ],
   [
     "needs a work type, and none is set",
-    "Your work type isn't set yet. A developer can set it.",
+    notMeant,
     (s, db) => db.patch(s.taskId, { audience: "employee" }),
   ],
   ["was never opened", notOpened, (s, db) => db.delete(s.release._id)],
@@ -277,17 +293,34 @@ test.each<[string, string, Change]>([
   async (_, refusal, change) => {
     const s = await start();
     await s.t.run((ctx) => change(s, ctx.db));
-    const hashing = vi.spyOn(crypto.subtle, "deriveBits");
-    for (const password of [PASSWORD, WRONG]) {
-      await expect(s.confirmDocument(password)).rejects.toMatchObject({
-        data: refusal,
-      });
-    }
-    expect(hashing).not.toHaveBeenCalled();
-    expect(await s.checks()).toEqual([]);
+    await documentRefused(s, refusal);
     await useUpBoth(s);
   },
 );
+
+test("a document for contractors: somebody with no work type can give their password for it, but not an owner or developer", async () => {
+  const { t, id, taskId, checks, confirmDocument } = await start();
+  await t.run((ctx) => ctx.db.patch(taskId, { audience: "contractor" }));
+  const user = await t.run((ctx) => ctx.db.get(id));
+  expect(user?.workType).toBeUndefined();
+  expect(await confirmDocument()).toEqual({ ok: true });
+  expect(await checks()).toHaveLength(1);
+  const withRole = async (role: "owner" | "developer") => {
+    const s = await start();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.id, { role });
+      await ctx.db.patch(s.taskId, { audience: "contractor" });
+    });
+    return s;
+  };
+  const notSet = "Your work type isn't set yet. A developer can set it.";
+  const owner = await withRole("owner");
+  await documentRefused(owner, notSet);
+  await useUpBoth(owner);
+  const developer = await withRole("developer");
+  await documentRefused(developer, notSet);
+  await useUpBoth(developer);
+});
 
 test("a check counts for that session only", async () => {
   const { t, id, confirmDocument, login, checkedAt, sessions } = await start();
