@@ -521,6 +521,8 @@ describe("from start to done", () => {
 
 describe("at the end", () => {
   const said = () => screen.getByRole("status");
+  const finishedOne = (seconds: number | null) =>
+    cloneElement(one(), { finishedSeconds: seconds });
   /** The browser would play on for long, and it says nothing about the end. */
   const soundGoesOn = () => {
     player.soundMs = 30_000;
@@ -571,6 +573,62 @@ describe("at the end", () => {
     expect(theVideo().paused).toBe(false);
   });
 
+  test("one that was finished before stops at its measured end, also when the file is longer", async () => {
+    server.taskOf(FIRST).open = false;
+    player.endMs = LENGTH_MS + 10_000;
+    await openPage(finishedOne(LENGTH_MS / 1000));
+    expect(document.body).toHaveTextContent("0:00 of 0:20");
+    expect(screen.getByRole("slider")).toHaveAttribute("max", "20");
+    for (const _ of ["first", "again"]) {
+      press("Play");
+      await wait(LENGTH_MS - 500);
+      expect(theVideo().paused).toBe(false);
+      await wait(1000);
+      expect(theVideo().paused).toBe(true);
+      expect(atMs()).toBeGreaterThanOrEqual(LENGTH_MS);
+      expect(atMs()).toBeLessThanOrEqual(LENGTH_MS + 300);
+      expect(document.body).toHaveTextContent("0:20 of 0:20");
+    }
+    expect(server.calls).toEqual([]);
+  });
+
+  test("one that was finished before plays the whole file until its measured length is known", async () => {
+    server.taskOf(FIRST).open = false;
+    player.endMs = LENGTH_MS + 10_000;
+    const { rerender } = await openPage(finishedOne(null));
+    press("Play");
+    await wait(LENGTH_MS + 5000);
+    expect(theVideo().paused).toBe(false);
+    expect(document.body).toHaveTextContent("0:25 of 0:30");
+    rerender(finishedOne(LENGTH_MS / 1000));
+    await wait(500);
+    expect(theVideo().paused).toBe(true);
+    press("Play");
+    await wait(LENGTH_MS - 500);
+    expect(theVideo().paused).toBe(false);
+    await wait(1000);
+    expect(theVideo().paused).toBe(true);
+    expect(document.body).toHaveTextContent("0:20 of 0:20");
+  });
+
+  test("a length from the page changes nothing for a task that was open, also once it is finished", async () => {
+    player.endMs = LENGTH_MS + 10_000;
+    const { rerender } = await openPage(finishedOne(5));
+    press("Start video");
+    await wait(6000);
+    expect(theVideo().paused).toBe(false);
+    expect(document.body).toHaveTextContent("0:06 of 0:20");
+    await wait(LENGTH_MS - 5000);
+    expect(theVideo().paused).toBe(true);
+    expect(server.reports().at(-1)?.args.positionMs).toBe(LENGTH_MS);
+    expect(said()).toHaveTextContent("Done.");
+    rerender(finishedOne(LENGTH_MS / 1000));
+    await wait(1000);
+    expect(said()).toHaveTextContent("Done.");
+    expect(server.starts()).toHaveLength(1);
+    expect(server.watchers.size).toBe(1);
+  });
+
   test("it stops at the measured end of a file that is longer", async () => {
     player.endMs = LENGTH_MS + 10_000;
     await startAndPlay(LENGTH_MS + 1000);
@@ -580,7 +638,7 @@ describe("at the end", () => {
     expect(said()).toHaveTextContent("Done.");
   });
 
-  test("until the server says Done it says so, and Play leaves the place", async () => {
+  test("until the server says Done the page says it is checking, and Play leaves the place", async () => {
     server.finishes = false;
     player.endMs = LENGTH_MS - 200;
     soundGoesOn();
@@ -607,6 +665,38 @@ describe("at the end", () => {
     press("Play");
     await wait(500);
     expect(atMs()).toBeLessThanOrEqual(500);
+  });
+
+  test("Play while a move waits goes by the place it moves to", async () => {
+    server.taskOf(FIRST).open = false;
+    await openPage();
+    for (const [first, then, fromMs] of [
+      ["20", "5", 5000],
+      ["5", "20", 0],
+    ] as const) {
+      for (const value of [first, then]) {
+        fireEvent.input(screen.getByRole("slider"), { target: { value } });
+        fireEvent.change(screen.getByRole("slider"));
+      }
+      press("Play");
+      await wait(1000);
+      expect(theVideo().paused).toBe(false);
+      expect(atMs()).toBeGreaterThan(fromMs);
+      expect(atMs()).toBeLessThanOrEqual(fromMs + 1000);
+      press("Pause");
+    }
+  });
+
+  test("while nobody measured the length it stops at the end of the file, and Play begins at the start", async () => {
+    Object.assign(server, { lengthMs: null, finishes: false });
+    soundGoesOn();
+    await startAndPlay(LENGTH_MS + 500);
+    expect(theVideo().paused).toBe(true);
+    expect(atMs()).toBe(LENGTH_MS);
+    press("Play");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(atMs()).toBeLessThanOrEqual(1000);
   });
 
   test("the place stays when the answer never comes", async () => {

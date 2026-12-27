@@ -15,6 +15,9 @@ type Props = {
   title: string;
   /** Addresses, each undefined when there is none (yet). */
   files: { video?: string; cover?: string };
+  /** The measured length, only for a task that is finished. For an open one the
+   * page may have a length that nobody measured. */
+  finishedSeconds?: number | null;
   /** Asks again for access to the files. */
   renew: () => Promise<void>;
 };
@@ -38,11 +41,16 @@ export function RequiredVideo(props: Props) {
   return <Player key={props.assignmentId} {...props} />;
 }
 
-function Player({ token, assignmentId, title, files, renew }: Props) {
+function Player(props: Props) {
+  const { token, assignmentId, title, files, renew } = props;
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
-  const { shown, player } = useRequiredVideo(video, { token, assignmentId });
+  const { shown, player } = useRequiredVideo(
+    video,
+    { token, assignmentId },
+    props.finishedSeconds ?? null,
+  );
   /** Seconds, while the slider is held. */
   const [held, setHeld] = useState<number | null>(null);
   /** A finger is on the slider, and may still scroll the page. */
