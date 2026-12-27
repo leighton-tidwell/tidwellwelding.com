@@ -29,7 +29,9 @@ const MISFIT_STATE: Record<Misfit, PersonState> = {
   notMarked: { kind: "to-do" },
 };
 
-function stateOf(task: Task): PersonState {
+export function stateOf(
+  task: Omit<Task, "seconds" | "askedAgain">,
+): PersonState {
   switch (task.state) {
     case "open":
       if (task.misfit) return MISFIT_STATE[task.misfit];
