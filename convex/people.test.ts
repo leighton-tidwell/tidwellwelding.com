@@ -7,6 +7,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
 import { type Permission, ROLES, type Role } from "./lib/permissions";
+import { rateLimiter } from "./rateLimits";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -538,6 +539,47 @@ describe("a grant saved before the rules forbade it", () => {
       { action: "override.remove", before: { permission: "time.edit.all" } },
       { action: "user.role", before: "employee", after: "manager" },
     ]);
+  });
+});
+
+describe("tax forms", () => {
+  test("only the owner's account has the permission, and no one can be given it", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    const holds = async ({ token }: { token: string }) =>
+      (await t.query(api.people.me, { token }))?.permissions.includes(
+        "taxforms.read",
+      );
+    expect(await holds(owner)).toBe(true);
+    expect(await holds(developer)).toBe(false);
+    expect(await holds(hr)).toBe(false);
+
+    for (const { token } of [owner, developer]) {
+      await refused(
+        t.mutation(api.people.setOverride, {
+          token,
+          userId: hr.id,
+          permission: "taxforms.read",
+          effect: "grant",
+          reason: "Asked for it",
+        }),
+        "never granted",
+      );
+    }
+    // Nor does a grant that is there anyway do anything.
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "taxforms.read",
+        effect: "grant",
+        reason: "Put there directly",
+        grantedBy: owner.id,
+        createdAt: Date.now(),
+      }),
+    );
+    expect(await holds(hr)).toBe(false);
   });
 });
 
@@ -1178,6 +1220,10 @@ describe("your own profile", () => {
       // Also with each accent typed as a mark of its own.
       for (const typed of [name, name.normalize("NFD")]) {
         await store(t, id, { name: "Sam Doe" });
+        // More saves than an hour allows, so each starts at none.
+        await t.run((ctx) =>
+          rateLimiter.reset(ctx, "profileSavePerPerson", { key: id }),
+        );
         await save(typed);
         expect((await row(t, id))?.name).toBe(name);
       }
@@ -1421,6 +1467,86 @@ describe("your own profile", () => {
     const filled = [await row(t, id), await audits(t, id)];
     await save({ name: "Sam Doe", phone: `${PHONE} ` });
     expect([await row(t, id), await audits(t, id)]).toStrictEqual(filled);
+  });
+
+  describe("at most 20 changes an hour", () => {
+    // The clock stands still, so a slow run can't reach the next hour.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    type Fields = { name?: string; phone?: string };
+    const save = (t: T, token: string, fields: Fields) =>
+      t.mutation(api.people.updateMyProfile, { token, ...fields });
+    const phoneNo = (i: number) => `817-555-01${String(i).padStart(2, "0")}`;
+    /** Makes `count` saves that each change something. */
+    const change = async (t: T, token: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        await save(t, token, { phone: phoneNo(i) });
+      }
+    };
+    /** The refusal is plain text, so the page can't tie it to a box. */
+    const refusedForNow = async (t: T, token: string, fields: Fields) => {
+      const err = await save(t, token, fields).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConvexError);
+      expect((err as ConvexError<string>).data).toBe(
+        "You've changed your profile many times. Try again in an hour.",
+      );
+    };
+
+    test("the 20th is saved; the 21st saves and records nothing, until an hour later", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      await change(t, token, 19);
+      // Changing both at once is one save.
+      await save(t, token, { name: "Sam Doe", phone: PHONE });
+      expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
+
+      const full = [await row(t, id), await audits(t, id)];
+      const name = "Sam Roe";
+      const phone = "817-555-0199";
+      // A new sign-in is still the same person.
+      for (const used of [token, await login(t, "employee@example.com")]) {
+        await refusedForNow(t, used, { name });
+        await refusedForNow(t, used, { phone });
+        await refusedForNow(t, used, { name, phone });
+      }
+      expect([await row(t, id), await audits(t, id)]).toStrictEqual(full);
+
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      await save(t, token, { name, phone });
+      expect(await row(t, id)).toMatchObject({ name, phone });
+      await change(t, token, 19);
+      await refusedForNow(t, token, { name: "Sam Doe" });
+    });
+
+    test("one person at the limit doesn't stop another", async () => {
+      const t = setup();
+      const busy = await person(t, "manager");
+      const { id, token } = await person(t, "employee");
+      await change(t, busy.token, 20);
+      await refusedForNow(t, busy.token, { phone: PHONE });
+      await change(t, token, 20);
+      expect((await row(t, id))?.phone).toBe(phoneNo(19));
+    });
+
+    test("saves that change nothing, or are refused for a box, don't count", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      const same = { name: "Sam Doe", phone: PHONE };
+      await store(t, id, same);
+      for (let i = 0; i < 21; i++) {
+        await save(t, token, same);
+        await refusedBox(save(t, token, { name: "123" }), "name", "letters");
+      }
+      await change(t, token, 20);
+      await refusedForNow(t, token, same);
+      // At the limit, a save that changes nothing still goes through.
+      await save(t, token, { phone: phoneNo(19) });
+    });
   });
 
   test("any field but the name and phone is refused", async () => {

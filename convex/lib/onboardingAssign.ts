@@ -11,13 +11,14 @@ import {
   type Misfit,
   misfitValidator,
   taskKindValidator,
+  workTypeOf,
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 
 /**
- * Giving a person onboarding tasks, and what the list of somebody's tasks
- * shows. Nothing here returns a reason, a refusal, a sign that there is one, or
+ * Giving a person onboarding tasks, and what the two lists of somebody's tasks
+ * show. Nothing here returns a reason, a refusal, a sign that there is one, or
  * anything about a file. The public functions are in ../onboarding.ts.
  */
 
@@ -35,7 +36,7 @@ export const maySeeTasksOf = (access: Access, person: Person): boolean =>
 
 /** The person, or the same refusal for no permission, somebody the caller may
  * not see and nobody at all, so that it tells nothing about who exists. */
-async function requireTasksOf(
+export async function requireTasksOf(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
@@ -48,13 +49,16 @@ async function requireTasksOf(
   return person;
 }
 
+export const canBeGiven = (person: Person): boolean =>
+  statusOf(person) !== "deactivated";
+
 async function requireMayGive(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
   const person = await requireTasksOf(ctx, access, personId);
-  if (statusOf(person) === "deactivated") {
+  if (!canBeGiven(person)) {
     throw new ConvexError("This account is off. Tasks can't be added.");
   }
   return person;
@@ -71,6 +75,20 @@ async function assignmentsOf(
     .collect();
   return rows.sort((a, b) => a.order - b.order);
 }
+
+/** Whether the person has started it. A video from before `startedAt` has only
+ * the row that `onboardingVideos.start` makes. */
+export async function isStarted(
+  ctx: Ctx,
+  { _id, startedAt }: Pick<Assignment, "_id" | "startedAt">,
+): Promise<boolean> {
+  return startedAt !== undefined || (await watchOf(ctx, _id)) !== null;
+}
+
+/** Whether the person has to do it. */
+export const isRequired = ({
+  required,
+}: Pick<Assignment, "required">): boolean => required !== false;
 
 /** In any version. */
 async function isOpenFor(
@@ -100,7 +118,7 @@ function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
 
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
- * with nothing checked. */
+ * with nothing checked. Refuses every video for now. */
 export async function assignVersion(
   ctx: MutationCtx,
   access: Access,
@@ -109,6 +127,9 @@ export async function assignVersion(
 ): Promise<Assignment> {
   const person = await requireMayGive(ctx, access, personId);
   const task = await requireTask(ctx, taskId);
+  if (task.kind === "video") {
+    throw new ConvexError("Videos can't be given yet. Untick them.");
+  }
   if (await isOpenFor(ctx, personId, taskId)) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
@@ -117,7 +138,7 @@ export async function assignVersion(
   }
   const versionId = task.currentVersion;
   if (!versionId) throw new Error(`No current version for task ${taskId}`);
-  const fit = await documentFits(ctx, versionId, person.workType);
+  const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
 
   const last = (await assignmentsOf(ctx, personId)).at(-1);
@@ -170,7 +191,8 @@ export async function assignTasks(
   return given;
 }
 
-export const ownTaskValidator = v.object({
+/** What both lists show of an assignment. */
+const sharedFields = {
   assignmentId: v.id("onboardingAssignments"),
   kind: taskKindValidator,
   /** Of the version they were given: a later rename doesn't change it. */
@@ -182,12 +204,25 @@ export const ownTaskValidator = v.object({
   closedBy: v.union(v.string(), v.null()),
   /** Why an open document doesn't fit the person's work type of now. */
   misfit: v.union(misfitValidator, v.null()),
+};
+
+export const ownTaskValidator = v.object({
+  ...sharedFields,
   /** For showing only: it can be the length a browser gave. */
   seconds: v.union(v.number(), v.null()),
   /** Of an open video that was started and has a measured length. */
   secondsLeft: v.union(v.number(), v.null()),
   /** Always `null` until somebody can be asked to sign again. */
   askedAgain: v.null(),
+});
+
+export const personTaskValidator = v.object({
+  ...sharedFields,
+  taskId: v.id("onboardingTasks"),
+  /** The label on a document. Always `null` until signing gives it. */
+  edition: v.null(),
+  /** `null` on the caller's own page. */
+  givenBy: v.union(v.string(), v.null()),
 });
 
 async function nameOf(
@@ -208,7 +243,7 @@ async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
   const { _id, versionId, kind, state, finishedAt, ended } = assignment;
   const fit =
     kind !== "video" && state === "open"
-      ? await documentFits(ctx, versionId, person.workType)
+      ? await documentFits(ctx, versionId, workTypeOf(person))
       : null;
   return {
     assignmentId: _id,
@@ -245,6 +280,19 @@ export async function ownTasks(ctx: Ctx, person: Person) {
       ...(await shownOf(ctx, person, row)),
       ...(await secondsOf(ctx, row)),
       askedAgain: null,
+    })),
+  );
+}
+
+export async function personTasks(ctx: Ctx, access: Access, person: Person) {
+  const isOwn = person._id === access.user._id;
+  const rows = await assignmentsOf(ctx, person._id);
+  return Promise.all(
+    rows.map(async (row) => ({
+      ...(await shownOf(ctx, person, row)),
+      taskId: row.taskId,
+      edition: null,
+      givenBy: isOwn ? null : await nameOf(ctx, row.assignedBy),
     })),
   );
 }

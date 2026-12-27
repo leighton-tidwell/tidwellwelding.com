@@ -450,8 +450,9 @@ The structure:
   hire date, or "Not set". It asks the server only for
   `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
   says whose details it wants. A save sends only the boxes that changed; the
-  same phone number with other punctuation is no change. A refusal names its box
-  (`field`), and shows under it with what was typed still there.
+  same phone number with other punctuation is no change. A refused name or
+  phone names its box (`field`) and shows under it. Any other refusal, such as
+  too many changes in an hour, shows above Save changes. What was typed stays.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
