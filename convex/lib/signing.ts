@@ -4,7 +4,13 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
 import { requireSessionEvenLocked } from "./access";
-import { documentFits, HIDDEN, ownOpenAssignment } from "./onboarding";
+import {
+  documentFits,
+  HIDDEN,
+  ownOpenAssignment,
+  workTypeOf,
+} from "./onboarding";
+import type { PinnedFile } from "./onboardingCatalog";
 
 /**
  * Signing a document: the switch, the password check, the consent wording, what
@@ -63,14 +69,15 @@ export async function passwordCheckedAt(
   return counts ? checkedAt : null;
 }
 
-/** Refuses a document that isn't for this person's work type, as saved on the
- * account. With none saved, only a document for both passes. */
+/** Refuses a document that isn't for this person's work type, as `workTypeOf`
+ * gives it. For an owner or developer with none, only a document for both
+ * passes. */
 async function requireFits(
   ctx: Ctx,
   person: Doc<"adminUsers">,
   versionId: Id<"onboardingVersions">,
 ): Promise<void> {
-  const fit = await documentFits(ctx, versionId, person.workType);
+  const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (fit.fits) return;
   throw new ConvexError(
     fit.cause === "workTypeNotSet"
@@ -199,7 +206,7 @@ export type ReadyToSign = {
   /** With the token's hash. */
   session: Doc<"adminSessions">;
   assignment: Doc<"onboardingAssignments">;
-  version: Doc<"onboardingVersions">;
+  version: Doc<"onboardingVersions"> & { file: PinnedFile };
   signVersion: Doc<"signVersions">;
   consent: Doc<"signConsents">;
   passwordCheckedAt: number;
@@ -221,9 +228,7 @@ const CANT_SIGN_HERE = "This document can't be signed here.";
  * The answer holds the hashes of the password and the session's token, so it
  * must never leave the server.
  *
- * It goes by the work type saved on the account. With none saved, only a document
- * for both passes. Before any Convex function calls this or `saveSignature`, it has
- * to ask `workTypeOf` instead, which isn't built yet.
+ * Whether the document fits goes by the work type `workTypeOf` gives.
  */
 export async function requireReadyToSign(
   ctx: Ctx,
@@ -254,7 +259,10 @@ export async function requireReadyToSign(
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
     .unique();
   if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
-  const { sha256 } = version.file;
+  const { file } = version;
+  // Only a resource's version has a file without one, and nobody signs a video.
+  if (!("sha256" in file)) throw new ConvexError(CANT_SIGN_HERE);
+  const { sha256 } = file;
   if (server.storedSha256 !== sha256) {
     throw new ConvexError("The document's file has changed. Tell the office.");
   }
@@ -274,7 +282,7 @@ export async function requireReadyToSign(
     person,
     session,
     assignment,
-    version,
+    version: { ...version, file },
     signVersion,
     consent,
     passwordCheckedAt: checkedAt,

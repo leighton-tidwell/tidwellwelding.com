@@ -547,6 +547,47 @@ describe("a grant saved before the rules forbade it", () => {
   });
 });
 
+describe("tax forms", () => {
+  test("only the owner's account has the permission, and no one can be given it", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    const holds = async ({ token }: { token: string }) =>
+      (await t.query(api.people.me, { token }))?.permissions.includes(
+        "taxforms.read",
+      );
+    expect(await holds(owner)).toBe(true);
+    expect(await holds(developer)).toBe(false);
+    expect(await holds(hr)).toBe(false);
+
+    for (const { token } of [owner, developer]) {
+      await refused(
+        t.mutation(api.people.setOverride, {
+          token,
+          userId: hr.id,
+          permission: "taxforms.read",
+          effect: "grant",
+          reason: "Asked for it",
+        }),
+        "never granted",
+      );
+    }
+    // Nor does a grant that is there anyway do anything.
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "taxforms.read",
+        effect: "grant",
+        reason: "Put there directly",
+        grantedBy: owner.id,
+        createdAt: Date.now(),
+      }),
+    );
+    expect(await holds(hr)).toBe(false);
+  });
+});
+
 describe("names", () => {
   test("the owner names their own account and people below them, and the audit log keeps it", async () => {
     const t = setup();
