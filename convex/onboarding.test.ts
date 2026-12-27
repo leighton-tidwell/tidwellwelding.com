@@ -475,6 +475,8 @@ describe("a document that took another's place", () => {
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\(/g, [catalog]],
       [/\bmakeW9Task\(/g, [catalog, "./w9Task.ts"]],
+      // Where it is made, then the two above that call it.
+      [/\bsaveTask\(/g, [catalog, catalog, catalog]],
       [/\baddVersion\(/g, [catalog]],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
       [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],

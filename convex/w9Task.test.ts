@@ -6,6 +6,7 @@ import {
   endAssignment,
   finishAssignment,
   ownOpenAssignment,
+  type TaskKind,
 } from "./lib/onboarding";
 import { assignVersion } from "./lib/onboardingAssign";
 import {
@@ -43,6 +44,8 @@ const OFF: [string, Switches | null][] = [
   ["signing on, W-9s never set", { signingOn: true }],
 ];
 const ON: Switches = { signingOn: true, w9On: true };
+/** For what is the same whatever the switches say. */
+const EVERY: typeof OFF = [...OFF, ["both on", ON]];
 
 let t: T;
 let owner: { id: Id<"adminUsers">; token: string };
@@ -75,13 +78,13 @@ async function inUse(): Promise<TaskId> {
   await use(taskId);
   return taskId;
 }
-const makePage = (title = "Page") =>
+const makePage = (title = "Page", kind: TaskKind = "sign") =>
   t.run(async (ctx) =>
     makeTask(ctx, await requireSession(ctx, owner.token), {
-      kind: "sign",
+      kind,
       title,
-      audience: "both",
-      files: PAGE,
+      audience: kind === "video" ? undefined : "both",
+      files: kind === "video" ? { ...PAGE, bucket: "resources" } : PAGE,
     }),
   );
 
@@ -95,15 +98,18 @@ const assign = (...taskIds: TaskId[]) =>
     userId: worker.id,
     taskIds,
   });
-const finish = (assignmentId: Id<"onboardingAssignments">) =>
+const finish = (
+  assignmentId: Id<"onboardingAssignments">,
+  kind: TaskKind = "taxform",
+) =>
   t.run(async (ctx) => {
     const { access, assignment } = await ownOpenAssignment(
       ctx,
       worker.token,
       assignmentId,
-      "taxform",
+      kind,
     );
-    await finishAssignment(ctx, access, assignment, "taxform");
+    await finishAssignment(ctx, access, assignment, kind);
   });
 
 const stored = () =>
@@ -191,87 +197,96 @@ describe("making the W-9 task", () => {
     expect(JSON.stringify(audit)).not.toContain(BLANK.key);
   });
 
-  test("a second run changes nothing and says so, once in use too", async () => {
+  test.each(EVERY)("a second run changes nothing with %s", async (_, to) => {
     const taskId = await inUse();
+    await turn(to);
     const before = await stored();
     const other = { ...BLANK, key: "made-up/other" };
     expect(await make(other)).toEqual({ made: false, taskId });
     expect(await stored()).toEqual(before);
   });
 
-  test("another file, a file with no size and no such account are refused", async () => {
-    const wrong = { ...BLANK, sha256: "a".repeat(64) };
-    await expect(make(wrong)).rejects.toThrow("isn't the official blank W-9");
-    await expect(make({ ...BLANK, bytes: 0 })).rejects.toThrow("pinned file");
-    const gone = (await person(t, "hr")).id;
-    await t.run((ctx) => ctx.db.delete(gone));
-    await expect(make(BLANK, gone)).rejects.toThrow("No such account");
-    await refused(
-      () => make({ ...BLANK, title: "Mine" } as typeof BLANK),
-      ARGS_REFUSED,
-    );
-    expect((await stored()).tasks).toEqual([]);
-  });
+  test.each(EVERY)(
+    "a wrong file or account is refused with %s",
+    async (_, to) => {
+      await turn(to);
+      const wrong = { ...BLANK, sha256: "a".repeat(64) };
+      await expect(make(wrong)).rejects.toThrow("isn't the official blank W-9");
+      await expect(make({ ...BLANK, bytes: 0 })).rejects.toThrow("pinned file");
+      const gone = (await person(t, "hr")).id;
+      await t.run((ctx) => ctx.db.delete(gone));
+      await expect(make(BLANK, gone)).rejects.toThrow("No such account");
+      await refused(
+        () => make({ ...BLANK, title: "Mine" } as typeof BLANK),
+        ARGS_REFUSED,
+      );
+      expect((await stored()).tasks).toEqual([]);
+    },
+  );
 });
 
-test("the owner can't make, rename, version or replace one", async () => {
-  const taskId = await inUse();
-  const page = await makePage();
-  await retire(page);
-  const other = await makePage("Other");
-  const asOwner = (
-    act: (
-      ...by: [
-        Parameters<typeof makeTask>[0],
-        Awaited<ReturnType<typeof requireSession>>,
-      ]
-    ) => Promise<unknown>,
-  ) =>
-    t.run(async (ctx) => {
-      await act(ctx, await requireSession(ctx, owner.token));
-    });
-  const files: TaskFiles = { bucket: "signing", file: BLANK };
-  const title = "Mine";
-  const no = "The W-9 can't be made or changed here.";
-  await refused(
-    () =>
-      asOwner((ctx, access) =>
-        makeTask(ctx, access, {
-          kind: "taxform",
+test.each(EVERY)(
+  "the owner can't make or change one with %s",
+  async (_, to) => {
+    const taskId = await inUse();
+    await turn(to);
+    const page = await makePage();
+    await retire(page);
+    const other = await makePage("Other");
+    const asOwner = (
+      act: (
+        ...by: [
+          Parameters<typeof makeTask>[0],
+          Awaited<ReturnType<typeof requireSession>>,
+        ]
+      ) => Promise<unknown>,
+    ) =>
+      t.run(async (ctx) => {
+        await act(ctx, await requireSession(ctx, owner.token));
+      });
+    const files: TaskFiles = { bucket: "signing", file: BLANK };
+    const title = "Mine";
+    const no = "The W-9 can't be made or changed here.";
+    await refused(
+      () =>
+        asOwner((ctx, access) =>
+          makeTask(ctx, access, {
+            kind: "taxform",
+            title,
+            audience: "both",
+            files,
+          }),
+        ),
+      no,
+    );
+    await refused(
+      () =>
+        asOwner((ctx, access) =>
+          addVersion(ctx, access, taskId, { title, files }),
+        ),
+      no,
+    );
+    await refused(
+      () =>
+        t.mutation(api.onboarding.renameTask, {
+          token: owner.token,
+          taskId,
           title,
-          audience: "both",
-          files,
         }),
-      ),
-    no,
-  );
-  await refused(
-    () =>
-      asOwner((ctx, access) =>
-        addVersion(ctx, access, taskId, { title, files }),
-      ),
-    no,
-  );
-  await refused(
-    () =>
-      t.mutation(api.onboarding.renameTask, {
-        token: owner.token,
-        taskId,
-        title,
-      }),
-    "A document's title changes only when a new version is published.",
-  );
-  for (const [from, to] of [
-    [page, taskId],
-    [taskId, other],
-  ] as const) {
-    const before = await stored();
-    await expect(
-      asOwner((ctx, access) => markReplaced(ctx, access, from, to)),
-    ).rejects.toThrow("The W-9 is never replaced");
-    expect(await stored()).toEqual(before);
-  }
-});
+      "A document's title changes only when a new version is published.",
+    );
+    for (const [from, to] of [
+      [page, taskId],
+      [taskId, other],
+    ] as const) {
+      const before = await stored();
+      await expect(
+        asOwner((ctx, access) => markReplaced(ctx, access, from, to)),
+      ).rejects.toThrow("The W-9 is never replaced");
+      expect(await stored()).toEqual(before);
+    }
+  },
+);
 
 describe("bringing it into use", () => {
   test.each(OFF)("refused with %s", async (_, switches) => {
@@ -290,15 +305,6 @@ describe("bringing it into use", () => {
         "The W-9 can't be taken out of use. Turn W-9s off in Settings instead.",
       );
     }
-  });
-
-  test("another document comes and goes with both off", async () => {
-    await make();
-    const page = await makePage();
-    await retire(page);
-    await use(page);
-    const { tasks } = await stored();
-    expect(tasks.find(({ _id }) => _id === page)?.active).toBe(true);
   });
 });
 
@@ -321,20 +327,30 @@ describe("giving it", () => {
     },
   );
 
-  test("refused while it is out of use, with both on", async () => {
+  test.each(EVERY)("refused while out of use, with %s", async (_, to) => {
     const { taskId } = await make();
-    await turn(ON);
+    await turn(to);
     await refused(() => assign(taskId), "W-9 is no longer in use. Untick it.");
   });
 
-  test("refused for an employee, and given to a contractor", async () => {
+  test.each(EVERY)("only a contractor can get it, with %s", async (_, to) => {
     const taskId = await inUse();
-    await setWorker({ workType: "employee" });
-    await refused(
-      () => assign(taskId),
-      "W-9 is for contractors only. Untick it, or change the work type.",
-    );
-    await setWorker({ workType: "contractor" });
+    await turn(to);
+    const misfits = [
+      [
+        "employee",
+        "W-9 is for contractors only. Untick it, or change the work type.",
+      ],
+      [undefined, "Set the work type first to give W-9, or untick it."],
+    ] as const;
+    for (const [workType, message] of misfits) {
+      await setWorker({ workType });
+      await refused(() => assign(taskId), to === ON ? message : NOT_GIVEN);
+    }
+  });
+
+  test("given to a contractor with both on", async () => {
+    const taskId = await inUse();
     expect(await assign(taskId)).toEqual({ given: 1 });
     expect(await onlyAssignment()).toMatchObject({
       userId: worker.id,
@@ -344,28 +360,24 @@ describe("giving it", () => {
     });
   });
 
-  test("one that is open is skipped, also when it can't be given now", async () => {
+  test.each(EVERY)("one that is open is skipped, with %s", async (_, to) => {
     const taskId = await inUse();
     await assign(taskId);
     const before = await stored();
-    for (const switches of [ON, null]) {
-      await turn(switches);
-      expect(await assign(taskId)).toEqual({ given: 0 });
-    }
+    await turn(to);
+    expect(await assign(taskId)).toEqual({ given: 0 });
     expect(await stored()).toEqual(before);
   });
 
-  test("refused once they signed one, also when it can't be given now", async () => {
+  test.each(EVERY)("refused once they signed one, with %s", async (_, to) => {
     const taskId = await inUse();
     await assign(taskId);
     await finish((await onlyAssignment())._id);
-    for (const switches of [ON, null]) {
-      await turn(switches);
-      await refused(
-        () => assign(taskId),
-        "Pat Example already signed a W-9. They can use Update my W-9.",
-      );
-    }
+    await turn(to);
+    await refused(
+      () => assign(taskId),
+      "Pat Example already signed a W-9. They can use Update my W-9.",
+    );
   });
 
   test("given again after it was closed by hand", async () => {
@@ -423,3 +435,50 @@ describe("ending it", () => {
     expect(endAssignment(assignment, waived, Date.now()).state).toBe("waived");
   });
 });
+
+describe.each(["video", "acknowledge", "sign"] as const)(
+  "a task to %s is as before",
+  (kind) => {
+    /** By hand for a video, so this doesn't lean on how videos are given. */
+    const give = async (taskId: TaskId) => {
+      if (kind !== "video") return assign(taskId);
+      await t.run(async (ctx) => {
+        const task = await ctx.db.get(taskId);
+        await ctx.db.insert("onboardingAssignments", {
+          userId: worker.id,
+          taskId,
+          versionId: task?.currentVersion as Id<"onboardingVersions">,
+          kind,
+          order: 1,
+          assignedBy: owner.id,
+          assignedAt: 1,
+          state: "open",
+        });
+      });
+    };
+
+    test.each(EVERY)("made, changed, given and done with %s", async (_, to) => {
+      await turn(to);
+      const taskId = await makePage("Page", kind);
+      await t.run(async (ctx) => {
+        const access = await requireSession(ctx, owner.token);
+        const files: TaskFiles =
+          kind === "video" ? { ...PAGE, bucket: "resources" } : PAGE;
+        await addVersion(ctx, access, taskId, { title: "Page 2", files });
+      });
+      await retire(taskId);
+      expect((await stored()).tasks).toMatchObject([{ active: false }]);
+      await use(taskId);
+      expect((await stored()).tasks).toMatchObject([
+        { kind, title: "Page 2", active: true },
+      ]);
+      await give(taskId);
+      await finish((await onlyAssignment())._id, kind);
+      expect((await onlyAssignment()).state).toBe("done");
+      // Done once is no reason to refuse it again. Only a W-9 has that rule.
+      await give(taskId);
+      const states = (await stored()).assignments.map(({ state }) => state);
+      expect(states).toEqual(["done", "open"]);
+    });
+  },
+);
