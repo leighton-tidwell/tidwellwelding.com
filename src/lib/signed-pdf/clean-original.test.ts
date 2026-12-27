@@ -1258,7 +1258,7 @@ describe("cleanOriginal", () => {
     const shared = write({
       objects: {
         3: colors,
-        8: list("9 0 R").replace("[", "[/Pattern "),
+        8: `[/Pattern ${"9 0 R ".repeat(300)}]`,
         9: list("10 0 R"),
         10: list("1"),
       },

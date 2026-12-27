@@ -337,7 +337,7 @@ class Copy {
     const text = once(this.spellings, `${depth}`, value, () =>
       this.describedHere(value, depth),
     );
-    // Every use of a shared part counts toward the work limit.
+    // A shared part is read once, but its length counts each time it is asked for here.
     if (value instanceof Ref) this.pdf.spend(text.length);
     return text;
   }
