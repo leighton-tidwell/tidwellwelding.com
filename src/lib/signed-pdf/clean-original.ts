@@ -11,6 +11,7 @@ import {
   PdfReader,
   Ref,
   Stream,
+  spelled,
   type Value,
   whole,
 } from "./pdf-reader";
@@ -36,15 +37,19 @@ const LINK_LEFT_OUT = keys(
   "Type Subtype A Dest P StructParent M NM Border BS C H F",
 );
 const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
+/** The lists in resources. In the first kind, each part is a dictionary. */
+const DICTIONARY_LISTS = keys("Font ExtGState Properties");
+const OTHER_LISTS = keys("XObject ColorSpace Pattern Shading");
 /** These run, load or show something that isn't always on the page. */
-const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage");
+const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys("Page Pages Catalog OCG OCMD ObjStm XRef");
 /** On a stream: what is kept outside the file, and what has a longer name. */
 const REFUSED_STREAM_KEYS = keys(
   "F FFilter FDecodeParms Ref DP CS D W H IM BPC I Subtype2 PS",
 );
 const FONT_FILES = keys("FontFile FontFile2 FontFile3");
-const ADDRESS = /^\( *(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()])*\)$/i;
+const ADDRESS =
+  /^\( *(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()]){0,2000}\)$/i;
 const NUMBER = /^[-+]?(\d{1,6}(\.\d*)?|\.\d+)$/;
 const FILTERS = keys(
   "FlateDecode LZWDecode ASCII85Decode ASCIIHexDecode RunLengthDecode DCTDecode CCITTFaxDecode JBIG2Decode JPXDecode",
@@ -72,6 +77,8 @@ function pick(dict: Dict, kept: string[], leftOut: string[]): Dict {
   return new Map([...dict].filter(([key]) => kept.includes(key)));
 }
 
+const idOf = ({ n, generation }: Ref) => `${n} ${generation}`;
+
 /** Copies what the pages show into a new file, each object once. */
 class Copy {
   readonly contents: string[] = [];
@@ -80,6 +87,8 @@ class Copy {
   private readonly seen = new Set<number>();
   private readonly numbers = new Map<string, number>();
   private readonly waiting: Ref[] = [];
+  private readonly checked = new Set<string>();
+  private readonly parts = new Set<string>();
   private readonly bodies: string[] = [];
   private dests: Dict = new Map();
   private names: Dict = new Map();
@@ -109,7 +118,13 @@ class Copy {
       `<</Type /Pages /Count ${pages.length} /Kids [${kids}]>>`,
       ...pages.map(({ page }) => this.page(page)),
     );
-    for (const ref of waiting) bodies.push(this.object(pdf.read(ref)));
+    const dictionaries = new Set<string>();
+    for (const ref of waiting) {
+      const value = pdf.read(ref);
+      if (value instanceof Map) dictionaries.add(idOf(ref));
+      bodies.push(this.object(value));
+    }
+    for (const part of this.parts) must(dictionaries.has(part));
 
     let file = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
     let index = `xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n`;
@@ -158,8 +173,7 @@ class Copy {
     const own = pick(page, PAGE_KEPT, PAGE_LEFT_OUT);
     const none: Value = new Map();
     const kept: Dict = new Map([["/Resources", none], ...own]);
-    const turned = String(pdf.resolve(page.get("/Rotate")) ?? 0);
-    must(/^(0|90|180|270)$/.test(turned));
+    spelled(pdf.resolve(page.get("/Rotate")) ?? "0", /^(0|90|180|270)$/);
     must(Number(pdf.resolve(page.get("/UserUnit")) ?? 1) === 1);
     const media = this.box(page.get("/MediaBox"));
     kept.set("/MediaBox", media);
@@ -187,8 +201,7 @@ class Copy {
   private numberList(value: Value | undefined, count: number): string[] {
     const list = this.pdf.resolve(value);
     must(Array.isArray(list) && list.length === count);
-    must(list.every((one) => typeof one === "string" && NUMBER.test(one)));
-    return list.map(String);
+    return list.map((one) => spelled(one, NUMBER));
   }
 
   /** Left, low, right and top, as far as they are inside the outer box. */
@@ -198,12 +211,14 @@ class Copy {
       return (i < 2 ? past > 0 : past < 0) ? (outer[i] ?? side) : side;
     });
     const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = box.map(Number);
-    must(x1 < x2 && y1 < y2);
+    must([x2 - x1, y2 - y1].every((side) => side >= 1 && side <= 14_400));
     return box;
   }
 
   private link(link: Dict): string {
     must(link.get("/Subtype") === "/Link");
+    const marks = whole(this.pdf.resolve(link.get("/F")) ?? "0");
+    must((marks & 34) === 0); // 2 and 32: it isn't on the screen.
     const kept = this.text(pick(link, LINK_KEPT, LINK_LEFT_OUT)).slice(2, -2);
     return `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${kept}${this.target(link)}>>`;
   }
@@ -216,8 +231,7 @@ class Copy {
       const action = dictOf(pdf.resolve(link.get("/A")));
       must(!to && pick(action, keys("S D URI"), ["/Type"]).size === 2);
       if (action.get("/S") === "/URI") {
-        const address = String(pdf.resolve(action.get("/URI")));
-        must(ADDRESS.test(address));
+        const address = spelled(pdf.resolve(action.get("/URI")), ADDRESS);
         return ` /A <</S /URI /URI ${this.text(address)}>>`;
       }
       must(action.get("/S") === "/GoTo");
@@ -242,7 +256,7 @@ class Copy {
     must(!REFUSED_STREAM_KEYS.some((key) => dict.has(key)));
     must(dict.get("/Subtype") !== "/PS");
     const filter = this.pdf.resolve(dict.get("/Filter")) ?? [];
-    must([filter].flat().every((one) => FILTERS.includes(String(one))));
+    must([filter].flat().every((one) => FILTERS.some((name) => name === one)));
     if (dict.get("/Subtype") === "/Form" || dict.has("/PatternType")) {
       this.numberList(dict.get("/BBox"), 4);
       if (dict.has("/Matrix")) this.numberList(dict.get("/Matrix"), 6);
@@ -250,6 +264,29 @@ class Copy {
     }
     const kept = new Map(dict).set("/Length", String(data.length));
     return `${this.text(kept)}\nstream\n${data}\nendstream`;
+  }
+
+  /** Resources, their lists and some parts have to be dictionaries, and a list's
+   * keys are names that the paper chose. Looks at each list once, and leaves a
+   * part to be checked when it is copied: it can be long. */
+  private look(
+    value: Value | undefined,
+    as: "resources" | "dictionaries" | "list",
+  ) {
+    const id = value instanceof Ref ? `${idOf(value)} ${as}` : "";
+    if (!value || this.checked.has(id)) return;
+    if (id) this.checked.add(id);
+    for (const [key, one] of dictOf(this.pdf.resolve(value))) {
+      if (as === "resources") {
+        if (DICTIONARY_LISTS.includes(key)) this.look(one, "dictionaries");
+        if (OTHER_LISTS.includes(key)) this.look(one, "list");
+      } else {
+        must(!LEFT_OUT_EVERYWHERE.includes(key));
+        if (as === "list") continue;
+        if (one instanceof Ref) this.parts.add(idOf(one));
+        else dictOf(one);
+      }
+    }
   }
 
   private text(value: Value): string {
@@ -261,9 +298,18 @@ class Copy {
     }
     if (value instanceof Map) {
       must(!REFUSED_KEYS.some((key) => value.has(key)));
-      const [type, kind] = [value.get("/Type"), value.get("/Subtype")];
-      must(!(type instanceof Ref || kind instanceof Ref));
-      must(!REFUSED_TYPES.includes(String(type)));
+      must(!REFUSED_TYPES.includes(spelled(value.get("/Type") ?? "/", /^\//)));
+      spelled(value.get("/Subtype") ?? "/", /^\//);
+      const predictor = this.pdf.resolve(value.get("/Predictor")) ?? "1";
+      spelled(predictor, /^([12]|1[0-5])$/);
+      this.look(value.get("/Resources"), "resources");
+      this.look(value.get("/CharProcs"), "list");
+      this.look(value.get("/Colorants"), "list");
+      const mask = this.pdf.resolve(value.get("/SMask"));
+      if (mask instanceof Map) {
+        const form = this.pdf.resolve(mask.get("/G"));
+        must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+      }
       must(FONT_FILES.filter((key) => value.has(key)).length < 2);
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
@@ -272,7 +318,7 @@ class Copy {
       return `<<${kept.join(" ")}>>`;
     }
     must(value instanceof Ref);
-    const old = `${value.n} ${value.generation}`;
+    const old = idOf(value);
     let n = this.numbers.get(old);
     if (n === undefined) {
       this.waiting.push(value);
@@ -306,9 +352,9 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
 /**
  * A new PDF with every page of the original, for finishSignedPdf. The new file
  * is the one to read, approve and sign, not the original. Text, links and the
- * language stay; the title, bookmarks, page labels, marks for screen readers and
- * frames around links are left out. The same input always gives the same bytes.
- * What it refuses, it refuses with one and the same SignedPdfError.
+ * language stay; the title, bookmarks, page labels, marks for screen readers,
+ * frames around links and print-shop page sizes are left out. The same input
+ * always gives the same bytes. All it refuses ends in the same SignedPdfError.
  */
 export async function cleanOriginal(
   original: Uint8Array,

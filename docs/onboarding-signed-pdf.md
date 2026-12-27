@@ -12,6 +12,7 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 - Every page, in the same order, with its text, fonts, pictures and links. A link to a place that the paper lists by name becomes a link to that page. The language of the paper stays.
 - The title, bookmarks, page labels, marks for screen readers and frames around links are left out.
+- The page sizes for a print shop (TrimBox, BleedBox and ArtBox) are left out too. The page itself keeps its size.
 - The same original always gives the same bytes.
 
 ## What it doesn't check
@@ -24,7 +25,7 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 - 4 MB, for the original and for the cleaned file.
 - 150 pages.
-- No password, no limits on printing or copying, no form fields, comments, scripts, layers or attached files, and pages of a plain size. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number.
+- No password, no limits on printing or copying, no form fields, comments, scripts, layers or attached files, and pages of a plain size, 1 to 14,400 points (200 inches) a side. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number of at most 2,000 characters.
 
 Some less usual papers are refused too, such as one with a link to a place whose name is written as a text.
 

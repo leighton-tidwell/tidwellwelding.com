@@ -25,18 +25,25 @@ type Row =
 
 /** What reading one file may cost, about a character each, however often its
  * parts point at each other. */
-const WORK = 64_000_000;
+const WORK = 32_000_000;
 const COST_OF_VALUE = 200;
 const COST_OF_STEP = 10;
-/** How many different names one file may use. */
+/** How many different names one file may use, and how long each may be. */
 const MAX_NAMES = 5000;
+const MAX_NAME = 128;
+/** And how long all of them may be together: pdf-lib never forgets a name. */
+const MAX_LETTERS = 64_000;
 const MAX_DEPTH = 50;
 
 // PDF's white space is these six, and a word ends at one of them or a bracket.
 const S = "[\\x00\\t\\n\\f\\r ]";
 const WORD_END = "(?![^\\x00\\t\\n\\f\\r ()<>[\\]{}/%])";
 const GAP = new RegExp(`(?:${S}+|%[^\\r\\n]*)*`, "y");
-const REFERENCE = new RegExp(`(\\d{1,9})${S}+(\\d{1,5})${S}+R${WORD_END}`, "y");
+// Few blanks: a try that fails costs little, so it may not read much either.
+const REFERENCE = new RegExp(
+  `(\\d{1,9})${S}{1,20}(\\d{1,5})${S}{1,20}R${WORD_END}`,
+  "y",
+);
 const HEADER = new RegExp(`(\\d{1,9})${S}+(\\d{1,5})${S}+obj${WORD_END}`, "y");
 const NAME = /\/[^\0\t\n\f\r ()<>[\]{}/%]{0,400}(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
 const ATOM = new RegExp(
@@ -50,9 +57,14 @@ export function must(ok: unknown): asserts ok {
   if (!ok) throw new Error("Not a PDF this can read");
 }
 
+/** A single value, spelled as it should be. A list or an object never is. */
+export function spelled(value: Value | undefined, how: RegExp): string {
+  must(typeof value === "string" && how.test(value));
+  return value;
+}
+
 export function whole(value: Value | undefined): number {
-  must(typeof value === "string" && /^\d{1,10}$/.test(value));
-  return Number(value);
+  return Number(spelled(value, /^\d{1,10}$/));
 }
 
 export function dictOf(value: Value | undefined): Dict {
@@ -83,6 +95,7 @@ function plainName(raw: string): string {
 export class PdfReader {
   readonly root: Ref;
   private left = WORK;
+  private letters = 0;
   private readonly names = new Set<string>();
   private readonly rows = new Map<number, Row>();
   private readonly groups = new Map<
@@ -130,7 +143,8 @@ export class PdfReader {
     // Each row starts with 0 (as it is) or 2 (the difference with the row above).
     const columns = whole(how.get("/Columns") ?? "1");
     const rows = unpacked.length / (columns + 1);
-    must(predictor >= 10 && Number.isInteger(rows));
+    must(predictor >= 10 && predictor <= 15);
+    must(columns > 0 && Number.isInteger(rows));
     must(!how.has("/Colors") && !how.has("/BitsPerComponent"));
     const plain = Buffer.alloc(rows * columns);
     let isSum = false;
@@ -168,6 +182,8 @@ export class PdfReader {
     const name = this.take(from, NAME);
     if (name) {
       const plain = plainName(name[0]);
+      if (!this.names.has(plain)) this.letters += plain.length;
+      must(plain.length <= MAX_NAME && this.letters <= MAX_LETTERS);
       must(this.names.add(plain).size <= MAX_NAMES);
       return plain;
     }

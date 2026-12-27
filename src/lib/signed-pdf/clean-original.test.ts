@@ -26,6 +26,8 @@ type Save = {
   size?: number;
   /** "packed" is a stream too, and most objects are kept inside another one. */
   index?: "table" | "stream" | "packed";
+  /** The number that the stream around an object gives it, if not its own. */
+  named?: Record<number, number>;
 };
 
 const page = (contents: number, more = "") =>
@@ -57,7 +59,7 @@ function write(...saves: Save[]): string {
   let highest = 0;
   let start = 0;
   saves.forEach((save, i) => {
-    const { unlisted = "", keys = "", index = "table" } = save;
+    const { unlisted = "", keys = "", index = "table", named = {} } = save;
     const objects = { ...(i === 0 ? ORDINARY : {}), ...save.objects };
     const all = Object.entries(objects).map(([n, body]) => [+n, body] as const);
     highest = Math.max(highest, ...all.map(([n]) => n));
@@ -78,7 +80,7 @@ function write(...saves: Save[]): string {
       let [head, bodies] = ["", ""];
       inside.forEach(([n, body], place) => {
         rows.push([n, 2, group, place]);
-        head += `${n} ${bodies.length} `;
+        head += `${named[n] ?? n} ${bodies.length} `;
         bodies += `${body} `;
       });
       const about = `/Type /ObjStm /N ${inside.length} /First ${head.length}`;
@@ -419,6 +421,22 @@ describe("cleanOriginal", () => {
       "has an index that names another object",
       write({}).replace("\n4 0 obj", "\n8 0 obj"),
     ],
+    [
+      "has an index that names another object, with streams",
+      write({ index: "packed", named: { 7: 9 } }),
+    ],
+    [
+      "has a font of another generation",
+      objects({ 4: page(6).replace("7 0 R", "7 1 R") }),
+    ],
+    [
+      "has a font that names another generation",
+      write({}).replace("\n7 0 obj", "\n7 1 obj"),
+    ],
+    [
+      "has an index row with another generation",
+      write({}).replace(/(7 1\n\d{10}) 00000/, "$1 00001"),
+    ],
     ["has a catalog without a type", objects({ 1: "<</Pages 2 0 R>>" })],
     [
       "has its list of pages in the catalog",
@@ -561,6 +579,24 @@ describe("cleanOriginal", () => {
       4: page(6, more).replace(/\/MediaBox \[.*?\]/, `/MediaBox ${box}`),
     });
 
+  /** The second page with these resources, and one more object. */
+  const draws = (resources: string, eighth = "null") =>
+    objects({
+      4: page(6).replace("<</Font <</F 7 0 R>>>>", resources),
+      8: eighth,
+    });
+  const shown = (data: Buffer, keys: string) =>
+    objects({ 6: packed(data, `/DecodeParms <<${keys}>>`) });
+  const masked = (form: string) =>
+    draws("<</ExtGState <</G <</SMask <</G 8 0 R>>>>>>>>", form);
+  const FORM = "/Subtype /Form /BBox [0 0 50 50]";
+  const spaced = (one: number, two: number) =>
+    font(`/Sample 8${" ".repeat(one)}0${" ".repeat(two)}R`, "1");
+  const named = (count: number) => {
+    const name = (_: unknown, i: number) => `/${"A".repeat(94)}${i + 1000}`;
+    return font(`/Sample [${Array.from({ length: count }, name).join(" ")}]`);
+  };
+
   it.each(
     [
       kept("8 0 null", "/Type /ObjStm /N 1 /First 4"),
@@ -594,6 +630,72 @@ describe("cleanOriginal", () => {
       twoIndexes("/Prev 0"),
       objects({ 4: page(6, "/Rotate 45") }),
       linked(`${LINK} /Dest [0 /Fit]`),
+      linked(`${LINK} /F 2`),
+      linked(`${LINK} /F 36`),
+      action(`/S /URI /URI (tel:${"1".repeat(2001)})`),
+      objects({ 4: page(6).replace("/F 7 0 R", "/AF 7 0 R") }),
+      objects({
+        4: page(6).replace("<</F 7 0 R>>", "8 0 R"),
+        8: "<</AF 7 0 R>>",
+      }),
+      draws("<</XObject <</Metadata 8 0 R>>>>", "<<>>"),
+      draws("<</ColorSpace <</AF 8 0 R>>>>", "<<>>"),
+      draws("<</ExtGState <</PieceInfo 8 0 R>>>>", "<<>>"),
+      draws("<</Pattern <</AF 8 0 R>>>>", "<<>>"),
+      draws("<</Shading <</AF 8 0 R>>>>", "<<>>"),
+      draws("<</Properties <</AF 8 0 R>>>>", "<<>>"),
+      font("/CharProcs <</AF 8 0 R>>", "<<>>"),
+      font("/Colorants <</AF 8 0 R>>", "<<>>"),
+      font("/Sample <</VE []>>"),
+      font("/Sample <</OCGs []>>"),
+      font("/Sample <</EF <<>>>>"),
+      font("/Sample <</Type (Sample)>>"),
+      font("/Sample <</Subtype (Form)>>"),
+      font("/Sample <</Subtype [/Form]>>"),
+      font(`/Sample /${"A".repeat(128)}`),
+      font(`/Sample /${"\xe9".repeat(43)}`),
+      font(`/${"A".repeat(128)} 1`),
+      kept("1", "/Filter [[/FlateDecode]]"),
+      objects({ 4: page(6, "/Rotate [90]") }),
+      sized("[0 0 0.9 400]"),
+      sized("[0 0 300 0.9]"),
+      sized("[0 0 14401 400]"),
+      sized("[0 0 300 400]", "/CropBox [10 0 10.5 400]"),
+      ...["/Other", "(OCMD)", "<4F434D44>", "1"].flatMap((type) => [
+        font(`/Sample <</Type ${type} /VE []>>`),
+        font(`/Sample <</Type ${type} /OCGs []>>`),
+      ]),
+      ...["(Sample)", "<4F434D44>", "1", "[/Sample]"].flatMap((kind) => [
+        font(`/Sample <</Type ${kind}>>`),
+        font(`/Sample <</Subtype ${kind}>>`),
+        kept("1", `/Subtype ${kind}`),
+      ]),
+      action("/S /URI /URI [(https://example.com)]"),
+      ...["0", "3", "9", "16", "[12]", "(12)"].map((predictor) =>
+        kept("1", `/DecodeParms <</Predictor ${predictor}>>`),
+      ),
+      kept("1", "/DecodeParms [<</Predictor 16>>]"),
+      shown(Buffer.from([0, 1]), "/Predictor 16"),
+      shown(Buffer.from([0, 0]), "/Predictor 12 /Columns 0"),
+      draws("[]"),
+      draws("8 0 R", stream("")),
+      draws("<</Font []>>"),
+      draws("<</Font 8 0 R>>", stream("")),
+      draws("<</XObject 8 0 R>>", "[]"),
+      draws("<</Font <</F []>>>>"),
+      draws("<</Font <</F 8 0 R>>>>", stream("")),
+      draws("<</Font <</F 8 0 R>>>>", "[]"),
+      draws("<</ExtGState <</F 8 0 R>>>>", stream("")),
+      draws("<</Properties <</F 8 0 R>>>>", stream("")),
+      draws("<</XObject 8 0 R /Font 8 0 R>>", "<</F []>>"),
+      font("/Resources <</Font <</F []>>>>"),
+      masked(stream("", "/BBox [0 0 50 50]")),
+      masked("<</Subtype /Form>>"),
+      masked("null"),
+      spaced(21, 1),
+      spaced(1, 21),
+      write({ index: "stream" }).replace("/Predictor 12", "/Predictor 16"),
+      named(647),
     ].map((original, i) => [i + 1, original] as const),
   )("refuses an original it can't copy safely (%i)", async (_, original) => {
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
@@ -617,21 +719,65 @@ describe("cleanOriginal", () => {
     });
   });
 
+  it.each([
+    ["a mask that is a form", masked(stream("", FORM))],
+    [
+      "a form in the resources",
+      draws("<</XObject <</F 8 0 R>>>>", stream("", FORM)),
+    ],
+    ["a state with a font", draws("<</ExtGState <</G <</Font [7 0 R 9]>>>>>>")],
+    ["a part as it is", kept("1", "/DecodeParms <</Predictor 1>>")],
+    ["a part in rows", kept("1", "/DecodeParms <</Predictor 2>>")],
+    ["a part in rows of a kind", kept("1", "/DecodeParms <</Predictor 15>>")],
+    ["20 blanks in a row", spaced(20, 20)],
+    ["many names", named(640)],
+    [
+      "one name many times",
+      draws(
+        "<</Properties <</P 8 0 R>>>>",
+        `<</List [${"/Sample ".repeat(10_000)}]>>`,
+      ),
+    ],
+  ])("takes %s", async (_, original) => {
+    expect((await clean(original)).pages).toBe(2);
+  });
+
+  it("takes a page of the largest size", async () => {
+    const text = await cleanText(sized("[0 0 14400 14400]"));
+    expect(text).toContain("/MediaBox [0 0 14400 14400]");
+  });
+
   it("takes a table that names a stream as its second index", async () => {
     expect((await clean(twoIndexes(""))).pages).toBe(2);
   });
 
-  it("takes a name of 400 characters", async () => {
-    const name = `/${"A".repeat(400)}`;
+  it("takes a name of 127 characters", async () => {
+    const name = `/${"A".repeat(127)}`;
     expect(await cleanText(font(`/Sample ${name}`))).toContain(name);
   });
 
+  it("takes an address of 2,000 characters", async () => {
+    const address = `(tel:${"1".repeat(2000)})`;
+    expect(await cleanText(action(`/S /URI /URI ${address}`))).toContain(
+      address,
+    );
+  });
+
+  it("takes a font of a later generation", async () => {
+    const original = write({})
+      .replaceAll("7 0 R", "7 1 R")
+      .replace("\n7 0 obj", "\n7 1 obj")
+      .replace(/(7 1\n\d{10}) 00000/, "$1 00001");
+    const text = await cleanText(original);
+    expect(text).toContain(`0 obj\n${ORDINARY[7]}\nendobj`);
+  });
+
   /** Cleans a paper as if its finished file had these pages. */
-  const finishedAs = (list: string) => {
+  const finishedAs = (list: string, second = "Page 2") => {
     const four = page(6).replace("6 0 R", "[6 0 R]");
     const three = page(5).replace("5 0 R", "[5 0 R]");
     const finished = write({
-      objects: { 2: list, 3: three, 4: four, 8: three },
+      objects: { 2: list, 3: three, 4: four, 6: shows(second), 8: three },
     });
     vi.mocked(finishSignedPdf).mockResolvedValueOnce(bytesOf(finished));
     return clean(write({}));
@@ -648,6 +794,11 @@ describe("cleanOriginal", () => {
     await expect(finishedAs(list)).rejects.toThrow(SignedPdfError);
   });
 
+  it("refuses when a page of the finished file has another text", async () => {
+    const list = pages("3 0 R 4 0 R 8 0 R", 3);
+    await expect(finishedAs(list, "Page 3")).rejects.toThrow(SignedPdfError);
+  });
+
   it("stops when many pages share a long list of parts", async () => {
     const parts = `[${"9 0 R ".repeat(1000)}]`;
     const original = many(150, "", { 8: parts, 9: stream("") });
@@ -656,11 +807,27 @@ describe("cleanOriginal", () => {
     ).rejects.toThrow(SignedPdfError);
   });
 
+  it("takes 150 pages that share a long list of fonts", async () => {
+    const fonts = Array.from({ length: 2000 }, (_, i) => `/F${i} 7 0 R`);
+    const list = "<</F 7 0 R>>";
+    const original = many(150, "", { 8: `<<${fonts.join(" ")}>>` });
+    const shared = original.replaceAll(list, "8 0 R".padEnd(list.length));
+    expect((await clean(shared)).pages).toBe(150);
+  });
+
+  it("takes 150 pages that each name the same long font", async () => {
+    const widths = "500 ".repeat(90_000);
+    const original = many(150, "", {
+      7: `<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths [${widths}]>>`,
+    });
+    expect((await clean(original)).pages).toBe(150);
+  });
+
   it("stops at 4 MB when many links share a long address", async () => {
     const original = many(150, "/Annots 8 0 R", {
       8: `[${"9 0 R ".repeat(400)}]`,
       9: `<<${LINK} /A <</S /URI /URI 10 0 R>>>>`,
-      10: `(https://example.com/${"x".repeat(10_000)})`,
+      10: `(https://example.com/${"x".repeat(1900)})`,
     });
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
   });
@@ -693,7 +860,7 @@ describe("cleanOriginal", () => {
 
   it("gives a link no frame", async () => {
     const text = await cleanText(
-      linked(`${LINK} /Border [0 0 9] /BS <</W 9>> /C [1 0 0] /F 2`),
+      linked(`${LINK} /Border [0 0 9] /BS <</W 9>> /C [1 0 0] /F 0`),
     );
     expect(text).toContain(
       "<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] /Rect [10 10 50 50]>>",
