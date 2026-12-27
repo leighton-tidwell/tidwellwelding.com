@@ -32,6 +32,7 @@ import type * as lib_archive from "../lib/archive.js";
 import type * as lib_archiveAll from "../lib/archiveAll.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_boxes from "../lib/boxes.js";
+import type * as lib_consent from "../lib/consent.js";
 import type * as lib_customers from "../lib/customers.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_documentNumbers from "../lib/documentNumbers.js";
@@ -116,6 +117,7 @@ declare const fullApi: ApiFromModules<{
   "lib/archiveAll": typeof lib_archiveAll;
   "lib/audit": typeof lib_audit;
   "lib/boxes": typeof lib_boxes;
+  "lib/consent": typeof lib_consent;
   "lib/customers": typeof lib_customers;
   "lib/dates": typeof lib_dates;
   "lib/documentNumbers": typeof lib_documentNumbers;
