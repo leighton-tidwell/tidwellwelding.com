@@ -164,6 +164,29 @@ test("a permission a worker may never be granted can still be denied", async () 
   ).toHaveRole("status");
 });
 
+test("the owner is not offered tax forms as something to grant", async () => {
+  const user = userEvent.setup();
+  h.people = [
+    { ...account, id: "pat", email: "pat@example.com", role: "hr" },
+    { ...account, id: "new", email: "new@example.com", role: null },
+  ];
+  const me = { ...ME, permissions: [...ME.permissions, "taxforms.read"] } as Me;
+  render(<People token="t" me={me} />);
+  for (const email of [/pat@example.com/, /new@example.com/]) {
+    await user.click(screen.getByRole("link", { name: email }));
+    const offered = () =>
+      within(screen.getByLabelText(/^Permission/)).queryByRole("option", {
+        name: "See tax forms",
+      });
+    expect(offered()).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/^Effect/), "deny");
+    expect(offered()).not.toBeNull();
+    // Nothing is left unsaved, so the page can be left.
+    await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
+    await user.click(screen.getByRole("link", { name: "All people" }));
+  }
+});
+
 test("stepping through the roles changes nothing until the button is pressed", async () => {
   const user = userEvent.setup();
   render(<People token="t" me={ME} />);
