@@ -83,6 +83,14 @@ type Track = {
   /** Its description, when not the usual one for its kind. */
   holds?: Uint8Array;
   extra?: Uint8Array;
+  /** Puts the parts of `mdia` in another order, or adds to them. */
+  media?: (
+    mdhd: Uint8Array,
+    hdlr: Uint8Array,
+    minf: Uint8Array,
+  ) => Uint8Array[];
+  beforeTables?: Uint8Array;
+  atEnd?: Uint8Array;
 };
 type Movie = {
   tracks?: Track[];
@@ -92,6 +100,8 @@ type Movie = {
   indexLast?: boolean;
   wide?: boolean;
   inIndex?: Uint8Array;
+  beforeHeader?: Uint8Array;
+  beforeTracks?: Uint8Array;
   chunkAt?: number;
 };
 
@@ -127,49 +137,46 @@ function trak(track: Track, v1: boolean, chunkAt: number, wide: boolean) {
     const start = from === START ? u32(START, START) : u64(from);
     return join(u64(length), start, u32(speed));
   });
+  const mdhd = box(
+    "mdhd",
+    times(v1, scale, ((track.headerMs ?? ms) * scale) / 1000),
+    u32(0),
+  );
+  const hdlr = box("hdlr", u32(0, 0), name(track.kind ?? "vide"), u32(0, 0, 0));
+  const minf = box(
+    "minf",
+    track.beforeTables ?? u32(),
+    box(
+      "stbl",
+      track.holds ?? HOLDS[track.kind ?? "vide"] ?? u32(),
+      box("stts", u32(0, stts.length, ...stts.flat())),
+      ...(ctts
+        ? [
+            box(
+              "ctts",
+              u32(track.cttsVersion ?? 0, ctts.length, ...ctts.flat()),
+            ),
+          ]
+        : []),
+      track.sizes
+        ? box("stsz", u32(0, 0, track.sizes.length, ...track.sizes))
+        : box("stsz", u32(0, track.everySize ?? 1, samples)),
+      box("stsc", u32(0, stsc.length, ...stsc.flat())),
+      wide
+        ? box("co64", u32(0, chunks), ...places.map((at) => u64(chunkAt + at)))
+        : box("stco", u32(0, chunks, ...places.map((at) => chunkAt + at))),
+      track.extra ?? u32(),
+    ),
+  );
+  const media = track.media ?? ((...parts) => parts);
   return box(
     "trak",
     box("tkhd", tkhd),
     ...(edits
       ? [box("edts", box("elst", u32(v1 ? V1 : 0, edits.length), ...rows))]
       : []),
-    box(
-      "mdia",
-      box(
-        "mdhd",
-        times(v1, scale, ((track.headerMs ?? ms) * scale) / 1000),
-        u32(0),
-      ),
-      box("hdlr", u32(0, 0), name(track.kind ?? "vide"), u32(0, 0, 0)),
-      box(
-        "minf",
-        box(
-          "stbl",
-          track.holds ?? HOLDS[track.kind ?? "vide"] ?? u32(),
-          box("stts", u32(0, stts.length, ...stts.flat())),
-          ...(ctts
-            ? [
-                box(
-                  "ctts",
-                  u32(track.cttsVersion ?? 0, ctts.length, ...ctts.flat()),
-                ),
-              ]
-            : []),
-          track.sizes
-            ? box("stsz", u32(0, 0, track.sizes.length, ...track.sizes))
-            : box("stsz", u32(0, track.everySize ?? 1, samples)),
-          box("stsc", u32(0, stsc.length, ...stsc.flat())),
-          wide
-            ? box(
-                "co64",
-                u32(0, chunks),
-                ...places.map((at) => u64(chunkAt + at)),
-              )
-            : box("stco", u32(0, chunks, ...places.map((at) => chunkAt + at))),
-          track.extra ?? u32(),
-        ),
-      ),
-    ),
+    box("mdia", ...media(mdhd, hdlr, minf)),
+    track.atEnd ?? u32(),
   );
 }
 
@@ -182,6 +189,8 @@ function mp4({
   wide = false,
   indexLast = false,
   inIndex = u32(),
+  beforeHeader = u32(),
+  beforeTracks = u32(),
   ...movie
 }: Movie = {}) {
   const longest = Math.max(
@@ -191,10 +200,12 @@ function mp4({
   const index = (at: number) =>
     box(
       "moov",
+      beforeHeader,
       box(
         "mvhd",
         times(v1, movie.movieScale ?? MOVIE_SCALE, movie.movieMs ?? longest),
       ),
+      beforeTracks,
       ...tracks.map((one) => trak(one, v1, movie.chunkAt ?? at, wide)),
       inIndex,
     );
@@ -390,6 +401,12 @@ describe("the length of an ordinary file", () => {
     const file = mp4({ tracks: [picture(120_000, { places })] });
     expect(await measure(file)).toEqual({ reason: "damaged" });
     expect(await measure(join(file, box("mdat", MEDIA)))).toEqual(TWO_MINUTES);
+  });
+
+  test("a last sample that ends where the media does", async () => {
+    const sizes = [MEDIA.length - 1199, ...Array(1199).fill(1)];
+    const file = mp4({ tracks: [picture(120_000, { sizes })] });
+    expect(await measure(file)).toEqual(TWO_MINUTES);
   });
 
   test("a file just inside the limits on reading", async () => {
@@ -1314,6 +1331,60 @@ describe("files it refuses", () => {
     for (let size = 1; size < small.length; size += 7) {
       expect(await measure(small.slice(0, size))).toHaveProperty("reason");
     }
+  });
+});
+
+describe("a list of titles and covers", () => {
+  const data = box("data", u32(13, 0), new Uint8Array(20));
+  const LIST = box("ilst", box("covr", data));
+  // Its entries can have a number instead of a name.
+  const NUMBERED = box("ilst", join(u32(data.length + 8, 1), data));
+  const both = (more: Track): Movie => ({
+    tracks: [picture(120_000, more), sound(120_000, more)],
+  });
+
+  test.each<[string, Movie]>([
+    ["at the end of a track", both({ atEnd: LIST })],
+    ["after the tables", both({ extra: LIST })],
+    [
+      "before hdlr, at the end of mdia",
+      both({ media: (mdhd, hdlr, minf) => [mdhd, minf, LIST, hdlr] }),
+    ],
+    ["before the movie header", { beforeHeader: LIST }],
+    ["before the tracks", { beforeTracks: LIST }],
+    ["after the tracks", { inIndex: LIST }],
+  ])("%s", async (_, movie) => {
+    expect(await measure(mp4(movie))).toEqual(TWO_MINUTES);
+  });
+
+  test.each<[string, Track]>([
+    ["before mdhd", { media: (mdhd, hdlr, minf) => [hdlr, minf, LIST, mdhd] }],
+    [
+      "with a number, before mdhd",
+      { media: (mdhd, hdlr, minf) => [hdlr, minf, NUMBERED, mdhd] },
+    ],
+    ["before minf", { media: (mdhd, hdlr, minf) => [mdhd, hdlr, LIST, minf] }],
+    ["before the tables", { beforeTables: LIST }],
+  ])("%s is refused", async (_, more) => {
+    const refused = { reason: "unsupported" };
+    expect(await measure(mp4(both(more)))).toEqual(refused);
+    const second = [picture(120_000), sound(120_000, more)];
+    expect(await measure(mp4({ tracks: second }))).toEqual(refused);
+  });
+});
+
+describe("a list of still pictures", () => {
+  const STILLS = box("iinf", u32(0));
+
+  test.each<[string, Movie]>([
+    ["in the index", { inIndex: STILLS }],
+    ["in a track", { tracks: [picture(120_000, { beforeTables: STILLS })] }],
+    [
+      "at the end of a track",
+      { tracks: [picture(120_000, { atEnd: STILLS })] },
+    ],
+  ])("%s", async (_, movie) => {
+    expect(await measure(mp4(movie))).toEqual({ reason: "unsupported" });
   });
 });
 

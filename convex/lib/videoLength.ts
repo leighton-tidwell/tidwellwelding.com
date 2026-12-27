@@ -59,10 +59,15 @@ const code = (type: string) =>
   [...type].reduce((all, char) => all * 256 + char.charCodeAt(0), 0);
 const PLACED = new Set([...Object.values(INSIDE).flat(), "esds"].map(code));
 const UNSUPPORTED = new Set(
-  ["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex", "rmra"].map(
-    code,
-  ),
+  [
+    ...["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex", "rmra"],
+    // Still pictures.
+    "iinf",
+  ].map(code),
 );
+/** A list of titles and covers. In a track it has to come after the boxes that
+ * matter. */
+const LIST = code("ilst");
 /** Names of the first part that players take for a picture, not a video. */
 const PICTURES = ["jp2 ", "jpx ", "jxl "];
 /** A file with this name near its start is not a kind of video this can judge. */
@@ -248,12 +253,18 @@ function movieMs(moov: Box, media: Span[]): number {
  * says where tables start and end: any number can be in there. */
 function placedBoxes({ view, at, end }: Box, rows: Map<number, number>) {
   let count = 0;
+  let listed = false;
   for (let i = at + 4; i + 4 <= end; i++) {
     i = rows.get(i) ?? i;
     if (i + 4 > end) break;
     const type = view.getUint32(i);
     if (UNSUPPORTED.has(type)) refuse("unsupported");
-    if (PLACED.has(type)) count += 1;
+    if (type === LIST) listed = true;
+    if (!PLACED.has(type)) continue;
+    count += 1;
+    // The movie's own list may come before its header and its tracks.
+    if (type === code("trak")) listed = false;
+    else if (listed && type !== code("mvhd")) refuse("unsupported");
   }
   return count;
 }
