@@ -1,6 +1,12 @@
 "use client";
 
-import { type KeyboardEvent, useCallback, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -55,12 +61,14 @@ function Player(props: Props) {
   const [held, setHeld] = useState<number | null>(null);
   /** A finger is on the slider, and may still scroll the page. */
   const unsure = useRef(false);
-  const { phase, paused, broken, blocked, furthestMs, watchedMs, lengthMs } =
-    shown;
+  const { phase, paused, blocked, furthestMs, watchedMs, lengthMs } = shown;
   const toStart = phase === null || phase === "ready";
-  const showsLeft =
-    shown.measured && !toStart && phase !== "finished" && phase !== "closed";
+  const broken =
+    shown.broken || (shown.renewed && !shown.renewing && !files.video);
   const unready = !phase || broken || shown.renewing || !files.video;
+  const over = phase === "finished" || phase === "closed";
+  const showsLeft =
+    shown.measured && !toStart && !over && !shown.stopped && !shown.short;
 
   const length = Math.round(lengthMs / 1000);
   const secondsOf = (ms: number) =>
@@ -135,7 +143,8 @@ function Player(props: Props) {
     [player],
   );
 
-  /** Its button goes away, so the focus moves first. */
+  /** Its button goes away, so the focus moves first. Also goes on after it
+   * stopped. */
   const start = () => {
     if (unready) return;
     playButton.current?.focus();
@@ -286,15 +295,21 @@ function Player(props: Props) {
               <Blocked />
             </div>
             <div role="status">
-              {phase === "ending" ? (
+              {over ? (
+                <Over
+                  done={phase === "finished" || !!props.finishedSeconds}
+                  refusal={shown.refusal}
+                />
+              ) : shown.stopped ? (
+                !unready && <Stopped {...shown} onGoOn={start} />
+              ) : phase === "ending" ? (
                 <Ending {...shown} />
+              ) : shown.short ? (
+                <Note icon="circle-alert" title="This video ends too early.">
+                  <p>It can't be marked done yet. Need help? Ask the office.</p>
+                </Note>
               ) : (
                 blocked && <Blocked />
-              )}
-              {phase === "finished" && (
-                <Note icon="circle-check" title="Done. This one is finished.">
-                  You can watch it again any time.
-                </Note>
               )}
             </div>
           </div>
@@ -341,7 +356,7 @@ function Player(props: Props) {
 
 const Blocked = () => (
   <Note icon="clock" title="You can't jump ahead the first time.">
-    Once you've watched it all, you can move around freely.
+    <p>Once you've watched it all, you can move around freely.</p>
   </Note>
 );
 
@@ -349,19 +364,74 @@ const Blocked = () => (
 const Ending = ({ almost }: { almost: boolean }) =>
   almost ? (
     <Note icon="clock" title="Almost there.">
-      Keep this page open a moment.
+      <p>Keep this page open a moment.</p>
     </Note>
   ) : (
     <Note icon="clock" title="Checking…" />
   );
 
-function Note(props: { icon: IconName; title: string; children?: string }) {
+const Over = (props: { done: boolean; refusal: string | null }) =>
+  props.done ? (
+    <Note icon="circle-check" title="Done. This one is finished.">
+      <p>You can watch it again any time.</p>
+    </Note>
+  ) : props.refusal ? (
+    <Note icon="circle-alert" title={props.refusal}>
+      <p>This video isn't saving your time.</p>
+    </Note>
+  ) : (
+    <Note icon="circle-check" title="This task no longer has to be done." />
+  );
+
+/** Nothing is saved any more, so it doesn't play on until somebody says so. */
+function Stopped(props: {
+  stopped: "elsewhere" | "lost" | null;
+  offline: boolean;
+  savedMs: number;
+  onGoOn: () => void;
+}) {
+  const elsewhere = props.stopped === "elsewhere";
+  const saved = Math.floor((props.savedMs + LEAD_MS) / 1000);
+  const place = elsewhere
+    ? "Your place is kept."
+    : `Your place is kept at ${clock(saved)}.`;
+  const kept = saved > 0 ? place : "Nothing is saved yet.";
+  return (
+    <Note
+      icon="circle-alert"
+      title={
+        elsewhere
+          ? "Another video or window is playing."
+          : props.offline
+            ? "You're offline."
+            : "We didn't get an answer."
+      }
+    >
+      <p>This video stopped saving your time.</p>
+      <p>
+        {elsewhere
+          ? `Only one required video counts at a time. ${kept}`
+          : `${kept} Check the connection, then try again.`}
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="ob-note__button"
+        onClick={props.onGoOn}
+      >
+        {elsewhere ? "Watch it here" : "Try again"}
+      </Button>
+    </Note>
+  );
+}
+
+function Note(props: { icon: IconName; title: string; children?: ReactNode }) {
   return (
     <div className="ob-note">
       <Icon name={props.icon} size={20} />
       <div>
         <strong>{props.title}</strong>
-        {props.children && <p>{props.children}</p>}
+        {props.children}
       </div>
     </div>
   );

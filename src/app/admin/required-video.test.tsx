@@ -24,6 +24,7 @@ vi.mock("convex/react", async (actual) => ({
 
 const LENGTH_MS = 20_000;
 const FIRST = "task1" as Id<"onboardingAssignments">;
+const NOT_OPEN = "That task is not open for you.";
 
 type Args = {
   assignmentId: string;
@@ -58,6 +59,10 @@ function fakeServer() {
     reached: true,
     /** `get` itself goes wrong. */
     faulty: false,
+    /** Why it says no to everything. */
+    refusal: "",
+    /** How often the page asked for `get`. */
+    asked: 0,
     lengthMs: LENGTH_MS,
     /** Whether calls arrive and are answered. */
     answers: true,
@@ -74,13 +79,15 @@ function fakeServer() {
   const get = (id: string) => {
     if (server.faulty) throw new Error("Server Error");
     if (!server.reached) return undefined;
+    if (server.refusal) throw new ConvexError(server.refusal);
     const { open, play, furthestMs } = taskOf(id);
-    if (!open) throw new ConvexError("That task is not open.");
+    if (!open) throw new ConvexError(NOT_OPEN);
     return { play, furthestMs, lengthMs: server.lengthMs };
   };
   const answer = ({ name, args }: Call) => {
     const task = taskOf(args.assignmentId);
-    if (!task.open) throw new ConvexError("That task is not open.");
+    if (server.refusal) throw new ConvexError(server.refusal);
+    if (!task.open) throw new ConvexError(NOT_OPEN);
     if (name === "start") {
       task.play += 1;
       task.report = 0;
@@ -109,6 +116,8 @@ function fakeServer() {
     url: "https://made-up.test",
     watchQuery: (_: unknown, { assignmentId }: Args) => ({
       onUpdate: (tell: () => void) => {
+        // Another listener for the same query doesn't ask the server again.
+        if (!watchers.size) server.asked += 1;
         watchers.add(tell);
         return () => watchers.delete(tell);
       },
@@ -150,6 +159,8 @@ const player = {
   /** After a move that comes this soon after the last one ended, `played` goes
    * on with the time and not with the place. */
   tooSoonMs: 0,
+  /** After a move the browser says a place this much before the one asked. */
+  hairMs: 0,
 };
 type Film = {
   at: number;
@@ -210,6 +221,8 @@ function loadFile(video: HTMLMediaElement) {
     astray: null,
   });
   say(video, "emptied", "loadstart");
+  // Without an address nothing comes, not even an error.
+  if (!video.getAttribute("src")) return;
   setTimeout(() => {
     if (player.reachable) {
       filmOf(video).ready = 4;
@@ -261,7 +274,8 @@ const FAKES: Record<string, PropertyDescriptor> = {
     set(this: HTMLMediaElement, to: number) {
       player.log.push(`seek ${to}`);
       const film = filmOf(this);
-      film.at = Math.min(Math.max(to * 1000, 0), player.endMs);
+      const atMs = Math.min(to * 1000, player.endMs) - player.hairMs;
+      film.at = Math.max(atMs, 0);
       // Without a file it only remembers the place.
       if (!film.ready) return;
       const tooSoon = performance.now() - film.endedAt < player.tooSoonMs;
@@ -361,6 +375,7 @@ beforeEach(() => {
     soundMs: 0,
     move: "ends",
     tooSoonMs: 0,
+    hairMs: 0,
   });
   server = fakeServer();
 });
@@ -404,6 +419,16 @@ const one = (id = FIRST, token = "t1") => (
     renew={renew}
   />
 );
+/** What the page says while it is still to be finished. */
+const LEFT = /\d sec left|It marks itself done at the end\./;
+/** The calls get lost from here on. */
+const lose = () =>
+  vi
+    .spyOn(h.client as { mutation: () => Promise<unknown> }, "mutation")
+    .mockImplementation(async () => {
+      player.log.push("lost");
+      throw new Error("Server Error");
+    });
 /** As the whole console has it. */
 function Guarded() {
   useDoubleClickGuard();
@@ -482,7 +507,10 @@ describe("from start to done", () => {
     expect(button("Pause")).toBeVisible();
     expect(server.calls).toEqual([]);
     // Closed can also be ended by somebody.
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^This task no longer has to be done\.$/,
+    );
+    expect(within(screen.getByRole("status")).queryByRole("button")).toBeNull();
     hidePage(true);
     expect(theVideo().paused).toBe(true);
   });
@@ -490,6 +518,8 @@ describe("from start to done", () => {
   test("can't start before it has the file's address", async () => {
     const page = one();
     const { rerender } = await openPage(cloneElement(page, { files: {} }));
+    // They may still come.
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
     press("Start video");
     await wait(500);
@@ -627,6 +657,32 @@ describe("at the end", () => {
     expect(said()).toHaveTextContent("Done.");
     expect(server.starts()).toHaveLength(1);
     expect(server.watchers.size).toBe(1);
+
+    // Nor while nobody measured it.
+    cleanup();
+    player.endMs = LENGTH_MS;
+    server = fakeServer();
+    Object.assign(server, { lengthMs: null, finishes: false });
+    await openPage(finishedOne(5));
+    press("Start video");
+    await wait(6000);
+    expect(theVideo().paused).toBe(false);
+    expect(document.body).toHaveTextContent("0:06 of 0:20");
+  });
+
+  test("Play begins at the start after a move to the end, also when the browser says a hair less", async () => {
+    server.taskOf(FIRST).open = false;
+    player.hairMs = 0.001;
+    await openPage(finishedOne(LENGTH_MS / 1000));
+    fireEvent.input(screen.getByRole("slider"), { target: { value: "20" } });
+    fireEvent.change(screen.getByRole("slider"));
+    await wait(1000);
+    expect(atMs()).toBe(LENGTH_MS - 0.001);
+    press("Play");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(atMs()).toBeGreaterThan(500);
+    expect(atMs()).toBeLessThanOrEqual(1000);
   });
 
   test("it stops at the measured end of a file that is longer", async () => {
@@ -693,6 +749,7 @@ describe("at the end", () => {
     await startAndPlay(LENGTH_MS + 500);
     expect(theVideo().paused).toBe(true);
     expect(atMs()).toBe(LENGTH_MS);
+    expect(said()).toBeEmptyDOMElement();
     press("Play");
     await wait(1000);
     expect(theVideo().paused).toBe(false);
@@ -705,12 +762,12 @@ describe("at the end", () => {
     await wait(3000);
     press("Play");
     await wait(40_000);
-    press("Play");
-    await wait(1000);
     expect(seeks()).toEqual([]);
     expect(atMs()).toBe(LENGTH_MS);
     expect(theVideo().paused).toBe(true);
     expect(said()).not.toHaveTextContent("Done.");
+    expect(said()).toHaveTextContent("We didn't get an answer.");
+    expect(document.body).not.toHaveTextContent(LEFT);
   });
 });
 
@@ -1752,10 +1809,13 @@ describe("the watched line and going back", () => {
     expect(note()).toBeEmptyDOMElement();
     const task = server.taskOf(FIRST);
     server.reached = true;
-    for (const open of [false, true]) {
+    for (const [open, says] of [
+      [false, "This task no longer has to be done."],
+      [true, ""],
+    ] as const) {
       task.open = open;
       server.changed();
-      expect(note()).toBeEmptyDOMElement();
+      expect(note().textContent).toBe(says);
     }
     key("ArrowRight");
     expect(note()).toHaveTextContent(YET);
@@ -2249,7 +2309,7 @@ describe("the watched line and going back", () => {
     server.changed();
     await wait(100);
     expect(shows()).toEqual(before);
-    expect(note()).toBeEmptyDOMElement();
+    expect(note()).toHaveTextContent(/^This task no longer has to be done\.$/);
     // Nothing counts any more, so somebody can move around.
     slideTo("15");
     await wait(100);
@@ -2342,6 +2402,271 @@ describe("the watched line and going back", () => {
   );
 });
 
+describe("when saving stops", () => {
+  const said = () => screen.getByRole("status");
+  const lines = () => [
+    said().querySelector("strong")?.textContent,
+    ...Array.from(said().querySelectorAll("p"), (line) => line.textContent),
+  ];
+  const played = () =>
+    player.log.filter((entry) => /^(load|start|lost|play|seek)/.test(entry));
+  /** Somebody goes on in another tab. */
+  const takeOver = () => {
+    server.taskOf(FIRST).play += 1;
+    server.changed();
+  };
+  let calls: ReturnType<typeof lose> | undefined;
+  /** The report of a pause gets lost, and all after it. */
+  const loseFromHere = () => {
+    calls = lose();
+    press("Pause");
+  };
+  afterEach(() => calls?.mockRestore());
+  const watchTo = async (savedMs: number) => {
+    server.taskOf(FIRST).furthestMs = savedMs;
+    await startAndPlay(3000);
+    expect(document.body).toHaveTextContent(LEFT);
+  };
+
+  test.each([
+    [
+      "another tab goes on",
+      9000,
+      takeOver,
+      "Another video or window is playing.",
+      "Only one required video counts at a time. Your place is kept.",
+      "Watch it here",
+    ],
+    [
+      "another tab goes on before anything is saved",
+      0,
+      takeOver,
+      "Another video or window is playing.",
+      "Only one required video counts at a time. Nothing is saved yet.",
+      "Watch it here",
+    ],
+    [
+      "a call gets lost",
+      8900,
+      loseFromHere,
+      "We didn't get an answer.",
+      "Your place is kept at 0:09. Check the connection, then try again.",
+      "Try again",
+    ],
+    [
+      "a call gets lost before anything is saved",
+      0,
+      loseFromHere,
+      "We didn't get an answer.",
+      "Nothing is saved yet. Check the connection, then try again.",
+      "Try again",
+    ],
+  ])(
+    "when %s it says so, waits, and one press goes on from the saved place",
+    async (_, savedMs, stop, title, then, name) => {
+      for (const goOn of [name, "Play"]) {
+        await watchTo(savedMs);
+        stop();
+        await wait(300);
+        const says = [title, "This video stopped saving your time.", then];
+        expect(lines()).toEqual(says);
+        player.log = [];
+        // The calls would arrive again.
+        calls?.mockRestore();
+        await wait(10_000);
+        expect(theVideo().paused).toBe(true);
+        expect(lines()).toEqual(says);
+        expect(document.body).not.toHaveTextContent(LEFT);
+        expect(played()).toEqual([]);
+
+        button(goOn).focus();
+        press(goOn);
+        await wait(1000);
+        expect(button("Pause")).toHaveFocus();
+        expect(played()).toEqual([
+          "load",
+          "start",
+          "play",
+          `seek ${Math.max(savedMs - 250, 0) / 1000}`,
+        ]);
+        expect(theVideo().paused).toBe(false);
+        expect(atMs()).toBeGreaterThan(savedMs + 250);
+        expect(atMs()).toBeLessThanOrEqual(savedMs + 1000);
+        expect(said()).toBeEmptyDOMElement();
+        expect(document.body).toHaveTextContent(LEFT);
+        await wait(LENGTH_MS);
+        expect(lines()[0]).toBe("Done. This one is finished.");
+        cleanup();
+        server = fakeServer();
+      }
+    },
+  );
+
+  test("the message stays while the calls still get lost, and until the server answers", async () => {
+    await watchTo(9000);
+    loseFromHere();
+    await wait(300);
+    const before = lines();
+    for (const name of ["Try again", "Play"]) {
+      press(name);
+      expect(lines()).toEqual(before);
+      await wait(1000);
+      expect(lines()).toEqual(before);
+      expect(document.body).not.toHaveTextContent(LEFT);
+      expect(theVideo().paused).toBe(true);
+    }
+    calls?.mockRestore();
+    server.answers = false;
+    press("Try again");
+    await wait(1000);
+    expect(lines()).toEqual(before);
+    expect(document.body).not.toHaveTextContent(LEFT);
+    await act(async () => server.held.splice(0).forEach((go) => void go()));
+    expect(said()).toBeEmptyDOMElement();
+    expect(document.body).toHaveTextContent(LEFT);
+  });
+
+  test("it says offline only when the browser does", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await watchTo(9000);
+    expect(said()).toBeEmptyDOMElement();
+    loseFromHere();
+    await wait(300);
+    expect(lines()[0]).toBe("You're offline.");
+    onLine.mockReturnValue(true);
+    await wait(300);
+    expect(lines()[0]).toBe("We didn't get an answer.");
+    onLine.mockRestore();
+  });
+
+  test("the calls get lost at the very end: it says so, and goes on to Done", async () => {
+    await startAndPlay(LENGTH_MS - 1500);
+    const calls = lose();
+    await wait(3000);
+    expect(atMs()).toBe(LENGTH_MS);
+    expect(lines()[0]).toBe("We didn't get an answer.");
+    expect(document.body).not.toHaveTextContent(LEFT);
+    calls.mockRestore();
+    press("Play");
+    await wait(LENGTH_MS + 1000);
+    expect(lines()[0]).toBe("Done. This one is finished.");
+  });
+
+  test("a file that doesn't load comes first, then why saving stopped", async () => {
+    await watchTo(9000);
+    takeOver();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(300);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This video didn't load.",
+    );
+    expect(said()).toBeEmptyDOMElement();
+    expect(document.body).not.toHaveTextContent(LEFT);
+    player.reachable = true;
+    press("Try again");
+    await wait(300);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lines()[0]).toBe("Another video or window is playing.");
+    press("Watch it here");
+    await wait(1000);
+    expect(button("Pause")).toBeVisible();
+  });
+
+  test("Try again that brings no file says that it didn't load", async () => {
+    const { rerender } = await openPage();
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    renew.mockImplementationOnce(async () => {
+      rerender(cloneElement(one(), { files: {} }));
+    });
+    press("Try again");
+    await wait(300);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This video didn't load.",
+    );
+    player.reachable = true;
+    renew.mockImplementationOnce(async () => {
+      await new Promise((done) => setTimeout(done, 1000));
+      rerender(one());
+    });
+    press("Try again");
+    await wait(500);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await wait(1000);
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    press("Start video");
+    await wait(1000);
+    expect(button("Pause")).toBeVisible();
+    rerender(cloneElement(one(), { files: {} }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("any other no shows the server's own words, not that it no longer has to be done", async () => {
+    const refuse = (why: string) => {
+      server.refusal = why;
+      server.changed();
+    };
+    const says = (why: string) => [why, "This video isn't saving your time."];
+    refuse("Not signed in.");
+    await openPage();
+    expect(lines()).toEqual(says("Not signed in."));
+    cleanup();
+    refuse("");
+    await watchTo(9000);
+    refuse("This account has no role yet.");
+    await wait(300);
+    expect(lines()).toEqual(says("This account has no role yet."));
+    expect(document.body).not.toHaveTextContent(LEFT);
+    expect(theVideo().paused).toBe(true);
+    refuse("");
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    expect(lines()).toEqual(["This task no longer has to be done."]);
+  });
+
+  test("one that is finished in another tab is Done once the page knows it", async () => {
+    const { rerender } = await openPage();
+    press("Start video");
+    await wait(3000);
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await wait(100);
+    expect(lines()).toEqual(["This task no longer has to be done."]);
+    rerender(cloneElement(one(), { finishedSeconds: LENGTH_MS / 1000 }));
+    expect(lines()).toEqual([
+      "Done. This one is finished.",
+      "You can watch it again any time.",
+    ]);
+  });
+
+  test("a file that ends well before the measured length says so, and Play begins again", async () => {
+    player.endMs = LENGTH_MS - 5000;
+    await startAndPlay(LENGTH_MS - 4000);
+    expect(lines()).toEqual([
+      "This video ends too early.",
+      "It can't be marked done yet. Need help? Ask the office.",
+    ]);
+    expect(document.body).not.toHaveTextContent(LEFT);
+    press("Play");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(atMs()).toBeGreaterThan(500);
+    expect(atMs()).toBeLessThanOrEqual(1000);
+    expect(said()).toBeEmptyDOMElement();
+    expect(server.taskOf(FIRST).open).toBe(true);
+    cleanup();
+    // Watched to the end before it was measured, and the file isn't here yet.
+    server.taskOf(FIRST).furthestMs = LENGTH_MS;
+    render(one());
+    await wait(100);
+    expect(said()).toBeEmptyDOMElement();
+  });
+});
+
 describe("around it", () => {
   test("it starts once under React's double mount, and leaves nothing behind", async () => {
     const { unmount } = await openPage(<StrictMode>{one()}</StrictMode>);
@@ -2388,6 +2713,32 @@ describe("around it", () => {
     press("Start video");
     await wait(500);
     expect(server.starts()).toHaveLength(1);
+  });
+
+  test("a fault of the server at first says so, and Try again asks it anew", async () => {
+    server.faulty = true;
+    await openPage();
+    const alert = () => screen.queryByRole("alert");
+    expect(alert()).toHaveTextContent("This video didn't load.");
+    press("Try again");
+    await wait(100);
+    expect(server.asked).toBe(2);
+    expect(server.watchers.size).toBe(1);
+    server.changed();
+    expect(alert()).toHaveTextContent("This video didn't load.");
+    press("Try again");
+    await wait(100);
+    expect(server.asked).toBe(3);
+    server.faulty = false;
+    server.changed();
+    expect(alert()).toBeNull();
+    press("Start video");
+    await wait(1000);
+    // While it plays the calls tell.
+    server.faulty = true;
+    server.changed();
+    expect(alert()).toBeNull();
+    expect(button("Pause")).toBeVisible();
   });
 
   test("coming back goes on from the place the server has", async () => {
@@ -2482,8 +2833,9 @@ describe("around it", () => {
   test("a call the server refuses closes it, and one that got lost doesn't", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const [error, starts] of [
-      [new ConvexError("That task is not open."), 1],
-      [new Error("Server Error"), 1],
+      [new ConvexError(NOT_OPEN), 1],
+      // Play asks once more.
+      [new Error("Server Error"), 2],
     ] as const) {
       await openPage();
       const call = vi

@@ -13,6 +13,7 @@ import {
   type WatchState,
 } from "@/lib/required-video";
 import { api } from "../../../convex/_generated/api";
+import { failureText } from "./failure-text";
 
 type Task = FunctionArgs<typeof api.onboardingVideos.get>;
 type Report = FunctionArgs<typeof api.onboardingVideos.report>;
@@ -27,6 +28,8 @@ const MOVE_WAIT_MS = 3_000;
 const REST_MS = 250;
 /** "Checking…" is enough until here. */
 const CHECKING_MS = 2_000;
+/** What the server says of a task that is finished, or closed by somebody. */
+const NOT_OPEN = "That task is not open for you.";
 /** The rules go on this far before the furthest point too. */
 export const LEAD_MS = 250;
 
@@ -39,20 +42,32 @@ const NOTHING = {
   /** Null until the server answered. */
   phase: null as ReturnType<typeof view>["phase"] | null,
   paused: true,
-  /** The file didn't load. */
+  /** The file didn't load, or the server had no answer at first. */
   broken: false,
   /** After "Try again", until it loads again. */
   renewing: false,
+  /** "Try again" is over, whatever came of it. */
+  renewed: false,
+  /** Why nothing is saved any more, until the server answers a new start. */
+  stopped: null as "elsewhere" | "lost" | null,
+  offline: false,
+  /** The server's own words when it said no, and not because the task is no
+   * longer open. */
+  refusal: null as string | null,
   /** "You can't jump ahead the first time." */
   blocked: false,
   /** At the end, and the server takes a while to say that it is finished. */
   almost: false,
+  /** At the end of a file that is shorter than the server measured. */
+  short: false,
   atMs: 0,
   /** How far somebody can move around. */
   furthestMs: 0,
   /** How much was watched. Null while it isn't known, as for one that was
    * closed before the page opened. */
   watchedMs: null as number | null,
+  /** From where it goes on after it stopped. */
+  savedMs: 0,
   /** 0 while it isn't known. */
   lengthMs: 0,
   /** Whether the server knows the length. Without it, it can't be finished. */
@@ -92,8 +107,13 @@ function drive(
   let state: WatchState | null = null;
   /** The first answer was a no, as it is for a task that is finished. */
   let closed = false;
+  /** The first answer was a fault. It isn't asked again by itself. */
+  let unknown = false;
+  let refusal: string | null = null;
   let broken = !!video.error;
   let renewing = false;
+  let renewed = false;
+  let stopped: Shown["stopped"] = null;
   /** The report that has no answer yet. */
   let unanswered: Report | null = null;
   let away = document.hidden;
@@ -122,9 +142,9 @@ function drive(
     state ? state.lengthMs : closed ? finishedMs() : null;
 
   /** By the place: "ended" and its pause can come too early, too late or not at
-   * all. */
+   * all. A browser can say a place a hair before the one it was given. */
   const isEnd = (atMs: number) =>
-    atMs >= Math.min(fileMs() || Infinity, measuredMs() ?? Infinity);
+    atMs + 1 >= Math.min(fileMs() || Infinity, measuredMs() ?? Infinity);
   const atEnd = () => isEnd(video.currentTime * 1000);
   /** After the rules: they bring a jump to the end back, and it plays on. */
   function stopAtEnd() {
@@ -155,18 +175,30 @@ function drive(
     const free = isFree(phase);
     const lengthMs = measuredMs() ?? fileMs();
     const furthestMs = rules?.furthestMs ?? 0;
+    const measured = !!rules?.lengthMs;
     return {
       phase,
       paused: video.paused,
-      broken: broken && !renewing,
+      broken: (broken || (unknown && !state)) && !renewing,
       renewing,
+      renewed,
+      stopped,
+      offline: !navigator.onLine,
+      refusal: phase === "closed" ? refusal : null,
       blocked: !free && (!!rules?.blocked || now - askedAt < BLOCKED_FOR_MS),
       almost: now - (state?.endSince ?? now) >= CHECKING_MS,
+      short:
+        measured &&
+        phase !== "ending" &&
+        fileMs() > 0 &&
+        fileMs() + 1 < lengthMs &&
+        isEnd(state?.atMs ?? 0),
       atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
       watchedMs: phase === "finished" ? lengthMs : rules && furthestMs,
+      savedMs: rules?.savedMs ?? 0,
       lengthMs,
-      measured: !!rules?.lengthMs,
+      measured,
     };
   }
   const show = () => tell(current());
@@ -177,6 +209,9 @@ function drive(
       const next = step(state, event, performance.now());
       state = next.state;
       for (const command of next.commands) carryOut(command);
+      const { phase, play } = state;
+      if (phase === "elsewhere" || phase === "lost") stopped = phase;
+      else if (play !== null) stopped = null;
     }
     show();
   }
@@ -242,9 +277,13 @@ function drive(
   }
 
   const wait = <A>(call: number, sent: Promise<A>, done: (answer: A) => void) =>
-    void sent.then(done, (error: unknown) =>
-      send({ type: "failed", call, refused: error instanceof ConvexError }),
-    );
+    void sent.then(done, (error: unknown) => fail(call, error));
+
+  function fail(call: number | null, error: unknown) {
+    const refused = error instanceof ConvexError;
+    if (refused) refusal = error.data === NOT_OPEN ? null : failureText(error);
+    send({ type: "failed", call, refused });
+  }
 
   /** Nothing counts before the server answered, so nothing plays. */
   const tooEarly = () => !state && !closed;
@@ -279,9 +318,9 @@ function drive(
     try {
       answer = watch.localQueryResult();
     } catch (error) {
-      const refused = error instanceof ConvexError;
-      closed = refused;
-      return send({ type: "failed", call: null, refused });
+      closed = error instanceof ConvexError;
+      unknown = !closed;
+      return fail(null, error);
     }
     if (!answer) return;
     if (state) return send({ type: "got", answer });
@@ -293,6 +332,7 @@ function drive(
   function onMedia({ type }: { type: string }) {
     if (type === "loadedmetadata") {
       broken = false;
+      renewed = false;
       send({ type: "loaded" });
     }
     if (type === "error") {
@@ -328,7 +368,7 @@ function drive(
   window.addEventListener("pageshow", onPage, { signal });
   window.addEventListener("pagehide", onLeave, { signal });
   const ticking = setInterval(tick, TICK_MS);
-  const unwatch = watch.onUpdate(hear);
+  let unwatch = watch.onUpdate(hear);
   // Nothing is known yet, whoever watched here before. An answer that is
   // already here is no update.
   show();
@@ -371,10 +411,14 @@ function drive(
     play() {
       // Without a file it would say that it plays.
       if (tooEarly() || renewing || !video.src || video.error) return;
-      const { phase, measured } = current();
-      if (phase === "ending" || isEnd(placeMs())) {
-        // Until the server says that it is finished, the place stays.
-        if (measured && !isFree(phase)) return;
+      const { phase, measured, short } = current();
+      if (phase === "elsewhere" || phase === "lost") {
+        // Loads the file anew, and goes on from the saved place.
+        send({ type: "again" });
+      } else if (phase === "ending" || isEnd(placeMs())) {
+        // Until the server says that it is finished, the place stays. The end
+        // of a file that is too short says nothing.
+        if (measured && !isFree(phase) && !short) return;
         forgetMoves();
         video.currentTime = 0;
       }
@@ -385,6 +429,11 @@ function drive(
     async loadAgain(renew: () => Promise<void>) {
       renewing = true;
       show();
+      if (unknown && !state) {
+        // Asks the server anew.
+        unwatch();
+        unwatch = watch.onUpdate(hear);
+      }
       const longEnough = new Promise<void>((done) => {
         waiting = setTimeout(done, RENEW_WAIT_MS);
       });
@@ -392,6 +441,7 @@ function drive(
       clearTimeout(waiting);
       if (signal.aborted) return;
       renewing = false;
+      renewed = true;
       // The browser may be loading a new address by now. Without one it loads
       // too: the old one may still work, and if not, the error brings the
       // message back.

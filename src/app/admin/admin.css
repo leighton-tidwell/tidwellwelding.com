@@ -4872,6 +4872,10 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   color: var(--adm-ink-2);
 }
 
+.ob-note__button {
+  margin-top: var(--adm-space-3);
+}
+
 /* How much of something is done. */
 .ob-line {
   height: 6px;
