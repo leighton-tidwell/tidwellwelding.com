@@ -509,7 +509,7 @@ test("a work type is chosen, then saved, and never guessed", async () => {
       args: { token: "t", userId: "eli", workType: "contractor" },
     },
   ]);
-  expect(screen.getByText("Saved. Nothing else changed.")).toHaveRole("status");
+  expect(screen.getByText("Work type saved.")).toHaveRole("status");
 });
 
 test("a work type not saved yet outlasts a refusal, leaving and somebody else's change", async () => {
@@ -541,6 +541,30 @@ test("a work type put back or saved leaves nothing unsaved, and follows somebody
   change({ workType: "contractor" });
   expect(choice(/Contractor/)).toBeChecked();
   expect(hasUnsaved()).toBe(false);
+});
+
+test.each([
+  ["goes through is kept as a choice", true],
+  ["is refused leaves nothing unsaved", false],
+])("the old work type picked back while a save %s", async (_, saves) => {
+  let answer = () => {};
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      answer = saves
+        ? resolve
+        : () => reject(new ConvexError("Not below you."));
+    });
+  const { user, save, change } = await openEli({ workType: "employee" });
+  await user.click(choice(/Contractor/));
+  await save();
+  await user.click(choice(/On payroll/));
+  await act(async () => answer());
+  expect(choice(/On payroll/)).toBeChecked();
+
+  // Now stored: by this save, or by somebody else after the refusal.
+  change({ workType: "contractor" });
+  expect(choice(saves ? /On payroll/ : /Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(saves);
 });
 
 test("a refused invite brings the server's words into view and keeps the choice", async () => {

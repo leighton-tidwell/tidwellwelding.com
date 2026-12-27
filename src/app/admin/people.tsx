@@ -386,7 +386,7 @@ function InviteCard({
 
   return (
     <form
-      className="admin-card adm-split__side"
+      className="admin-card adm-split__side adm-split__side--in-page"
       aria-labelledby="invite-person"
       noValidate
       onSubmit={send}
@@ -657,7 +657,7 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
         const saved = await sendEdits(() =>
           run(
             () => setWorkType({ token, userId: person.id, workType: next }),
-            "Saved. Nothing else changed.",
+            "Work type saved.",
             undefined,
             "The work type was not changed. Try again.",
           ),
@@ -674,7 +674,7 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
             Work type
           </h2>
         }
-        hint={`This records how they work for the shop. It doesn't change their role, access, pay or tasks.${person.workType ? "" : " It isn't set yet."}`}
+        hint={`This records how they work for the shop and decides which documents they can be given. It doesn't change their role, access or pay.${person.workType ? "" : " It isn't set yet."}`}
         error={boxError(gate, problem)}
         value={next ?? ""}
         onChange={(to) => {

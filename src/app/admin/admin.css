@@ -1487,6 +1487,14 @@
     overflow-y: auto;
   }
 
+  /* The invite scrolls with the page instead: it is taller than most windows,
+   * and what it sends must not sit out of sight inside the panel. */
+  .adm-split__side--in-page {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
   .adm-split__main {
     grid-column: 1;
     grid-row: 1;
