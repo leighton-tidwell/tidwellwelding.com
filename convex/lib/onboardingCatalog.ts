@@ -225,8 +225,8 @@ export async function makeTask(
 }
 
 /** SHA-256 of the IRS's blank Form W-9, revision March 2024. `W9_SHA256` in
- * tax/w9-form.ts, which isn't merged yet, has to be the same value. Nothing in
- * tax/ may be imported here. */
+ * tax/w9-form.ts has to be the same value. Nothing in tax/ may be imported
+ * here. */
 const BLANK_W9_SHA256 =
   "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53";
 

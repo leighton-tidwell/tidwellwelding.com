@@ -400,8 +400,12 @@ describe("giving it", () => {
     const taskId = await inUse();
     await assign(taskId);
     const { _id } = await onlyAssignment();
-    const ended = { by: owner.id, at: 2, reason: "Example reason" };
-    await t.run((ctx) => ctx.db.patch(_id, { state: "waived", ended }));
+    await t.mutation(api.onboarding.closeTask, {
+      token: owner.token,
+      assignmentId: _id,
+      reason: "Example reason",
+    });
+    expect(await onlyAssignment()).toMatchObject({ state: "waived" });
     expect(await assign(taskId)).toEqual({ given: 1 });
   });
 });
