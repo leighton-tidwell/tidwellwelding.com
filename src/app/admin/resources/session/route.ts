@@ -42,7 +42,7 @@ export function DELETE(request: Request) {
   return answer;
 }
 
-/** Files to delete: none for someone the database refuses them. */
+/** Files to delete: none if the database refuses, or if asking it fails. */
 const looseFiles = (token: string, gone: Id<"looseFiles">[]) =>
   fetchMutation(api.resources.looseFiles, { token, gone }).catch((error) => {
     if (!(error instanceof ConvexError)) {

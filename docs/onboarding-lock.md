@@ -21,14 +21,14 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `people.signedIn`                                                           | Whether the session still counts. Answers `null` or refuses, and changes nothing |
 | `auth.logout`                                                               | Signing out                                                                      |
 | `onboarding.mine`                                                           | Their own tasks                                                                  |
-| `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Watching the video of their own open task                                        |
+| `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
 `requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`) use one too. No call reaches them yet.
 
-A test in `convex/lib/access.test.ts` reads this list from the code. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test and to this page.
+A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
 
 Every other call that needs a session uses the first kind of gate, so the lock will stop it, `timeClock.clockIn` for example.
 
@@ -36,4 +36,4 @@ Every other call that needs a session uses the first kind of gate, so the lock w
 
 `POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.fileFor`.
 
-`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
+`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
