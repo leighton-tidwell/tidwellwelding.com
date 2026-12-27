@@ -3035,11 +3035,11 @@ test.describe("signing out", () => {
     await page.reload();
     await expect
       .poll(() =>
-        page.evaluate(() =>
-          window.sessionStorage.getItem("tsws_admin_session"),
+        page.evaluate(
+          () => window.sessionStorage.getItem("tsws_admin_session") !== null,
         ),
       )
-      .toBeNull();
+      .toBe(false);
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
