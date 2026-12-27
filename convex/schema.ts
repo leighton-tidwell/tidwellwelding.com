@@ -175,6 +175,9 @@ export default defineSchema({
     /** Whether open onboarding tasks will lock the console. No row, or anything
      * but true, means off. Nothing reads or sets it yet. */
     onboardingLock: v.optional(v.boolean()),
+    /** Which day it is in Texas, as "YYYY-MM-DD" (convex/onboardingDay.ts).
+     * Nothing reads it yet. */
+    onboardingDay: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
