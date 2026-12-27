@@ -31,6 +31,11 @@ test.each([
   "4000 0000 0004 2012-12-26",
   "1234 4000 0000 0004 2012 - 12-26",
   "3000 000006 2012 - 12-26",
+  "3056 9309 0259 04 - 12-26",
+  "3056 - 9309 - 0259 - 04-12-26",
+  // Next to a number in brackets.
+  "(555) 4111 1111 1111 1111",
+  "4111111111111111(555) 010-1234",
 ])("refuses %s, alone and inside a sentence", (number) => {
   for (const text of [number, `Theirs is ${number}, on file`, `(${number})`]) {
     expect(hasPrivateNumber(text), text).toBe(true);
@@ -69,6 +74,12 @@ test.each([
   "Job 2161 2026-06-18 - 2026-08-16",
   "Order 81722 2026-09-12 - signed on paper",
   "Signed - 2026-12-24 81701",
+  "Order 81000 - 2026-12-10",
+  "Done in shift 1 - 2026-12-10 - 2026-12-10",
+  "81700 - 2026-12-13",
+  "2026-12-10 - 81700",
+  "(512) 555-0100 - 2026-04-14",
+  "2022 2023 2028-03-19",
 ])("lets through %s", (text) => {
   expect(hasPrivateNumber(text)).toBe(false);
   expect(() => refusePrivateNumbers(text)).not.toThrow();
@@ -89,7 +100,10 @@ test("no two dates, phone numbers or ZIP codes after each other are taken for a 
     all.push(`2026-12-${i}`, `12-${i}-2026`, `555-010-12${i}`, `12345-67${i}`);
   }
   const taken = all
-    .flatMap((one) => all.map((other) => `${one} ${other}`))
+    .flatMap((one) =>
+      all.map((other) => [`${one} ${other}`, `${one} - ${other}`]),
+    )
+    .flat()
     .filter(hasPrivateNumber);
   expect(taken).toEqual([]);
 });
@@ -100,6 +114,19 @@ test("no range of dates next to a short number is taken for a card", () => {
     for (let i = 10; i < 29; i++) {
       for (let j = 10; j < 29; j++) {
         const text = `Shift ${shift} 2026-12-${i} - 2026-12-${j}`;
+        if (hasPrivateNumber(text)) taken.push(text);
+      }
+    }
+  }
+  expect(taken).toEqual([]);
+});
+
+test("no order number with a dash and a date is taken for a card", () => {
+  const taken: string[] = [];
+  for (let order = 81000; order < 81100; order++) {
+    for (let i = 10; i < 29; i++) {
+      const date = `2026-12-${i}`;
+      for (const text of [`${order} - ${date}`, `${date} - ${order}`]) {
         if (hasPrivateNumber(text)) taken.push(text);
       }
     }

@@ -1,10 +1,10 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { internalQuery, type QueryCtx } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { assertNotArchived } from "./lib/archive";
 import { addressee, jobOf } from "./lib/customers";
 import { quoteNoun } from "./lib/proposals";
+import { internalQuery, type QueryCtx } from "./lib/server";
 
 /**
  * Database access for quote, proposal and invoice PDFs. Kept out of

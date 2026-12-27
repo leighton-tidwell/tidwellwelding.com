@@ -18,15 +18,17 @@ const DATE = String.raw`${YEAR}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-(?:${YEAR}|\d{2}
 const PHONE = String.raw`(?:1[ -]?)?\d{3}[ -]?\d{3}[ -]?\d{4}`;
 const ZIP = String.raw`\d{5}-\d{4}`;
 const ONE_EVERYDAY = new RegExp(`^(?:${DATE}|${YEAR}|${PHONE}|${ZIP})$`);
-/** A date, or more with a hyphen between them, also next to other numbers. */
+/** A date, or more with a hyphen between them, also next to other numbers. Not
+ * one that a hyphen without spaces joins to another number. */
 const LONE_DATE = new RegExp(
   String.raw`(?<!\d|\d-)(?:${DATE})(?:-(?:${DATE}))*(?!\d|-\d)`,
   "g",
 );
-/** Groups as on a card that can end in a year: 4-4-4-4 or 4-6-4 digits. Looks
- * ahead, so that one is also found right after another group. */
+/** Groups as on a card whose last one can be part of a date: 4-4-4-4 or 4-6-4
+ * digits, and 4-4-4 with 1 or 2 more, unless a year is first. Looks ahead, so
+ * that one is also found right after another group. */
 const CARD_GROUPS =
-  /(?<!\d)(?=(\d{4}[ -](?:\d{4}[ -]\d{4}|\d{6})[ -]\d{4})(?!\d))/g;
+  /(?<!\d)(?=(\d{4}[ -](?:\d{4}[ -]\d{4}|\d{6})[ -]\d{4}|(?!19|20)(?:\d{4}[ -]){3}\d\d?)(?!\d))/g;
 
 /** Whether a run is nothing but dates, years, phone numbers and
  * ZIP+4 codes. Two or more after each other can have a card's length. Not one
@@ -51,7 +53,10 @@ const plain = (text: string): string =>
     .normalize("NFKC")
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .replace(/\s+/g, " ")
-    .replace(/ ?[\p{Pd}\u2212][ \p{Pd}\u2212]*/gu, "-");
+    .replace(/[\p{Pd}\u2212]+/gu, "-");
+
+/** Without the spaces around a dash. */
+const joined = (text: string): string => text.replace(/ ?-[ -]*/g, "-");
 
 /** The check digit every card number ends in (Luhn). */
 function passesCardCheck(digits: string): boolean {
@@ -82,13 +87,15 @@ function hasCard(run: string): boolean {
 }
 
 export function hasPrivateNumber(text: string): boolean {
-  const line = plain(text);
+  const spaced = plain(text);
+  const line = joined(spaced);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
-  // First, because a card can end in what looks like the year of a date.
+  // First, because the end of a card can look like part of a date.
   if ([...line.matchAll(CARD_GROUPS)].some(([, card = ""]) => hasCard(card))) {
     return true;
   }
-  const rest = line.replace(LONE_DATE, "x");
+  // Dates before the spaces go, which tell them from a number beside them.
+  const rest = joined(spaced.replace(LONE_DATE, "x"));
   return (rest.match(/\d(?:[ -]?\d)*/g) ?? []).some(hasCard);
 }
 

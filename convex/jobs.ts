@@ -1,12 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
-import {
   type Access,
   inScope,
   isInTeam,
@@ -39,6 +33,7 @@ import { shownName } from "./lib/names";
 import { JOB_READ, type Permission } from "./lib/permissions";
 import { quoteNoun } from "./lib/proposals";
 import { putAway } from "./lib/putAway";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 import { moveOffJob, runningOnJob } from "./timeClock";
 
 /**

@@ -133,10 +133,13 @@ function readFrom(node: Node): Node | undefined {
  * own code and in each sample (`sample-0.ts` and on). It goes by type and not by
  * name: whatever a person's row could be passed as counts, and whatever has a
  * person's `_id`, so a part or a copy of one and an `any` too. A row of another
- * table and what a function takes don't. Not found, so for the reviewer to see:
- * a name worked out while running, a pattern inside another one that is
- * assigned, a cast to another shape, a copy without `_id` that has more than a
- * person has, and a whole person passed on.
+ * table doesn't, nor does what a function takes: only the direct arguments of a
+ * `handler` that is an arrow function. Not found, so for the reviewer to see: a
+ * name worked out while running or kept in a constant, an `in` check, a pattern
+ * inside another one that is assigned, one assigned in a `for` loop,
+ * `{ ["workType"]: x }`, a `q.field` kept in a variable, a cast to another
+ * shape, a copy without `_id` that has more than a person has, and a whole
+ * person passed on.
  */
 function reads(samples: string[]): Read[] {
   const inHere = (file: string) => path.join(here, file);
