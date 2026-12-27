@@ -3194,9 +3194,10 @@ li + li > .ob-row {
   margin-top: var(--adm-space-3);
 }
 
-/* Its link covers the whole card. A button that moved when pressed would take
- * the cover away before the release. */
-.adm .ob-row__start > a {
+/* Its link covers the whole card. A button that lifts or presses in would shrink
+ * the cover to itself mid-click, so this one stays still; the long selector
+ * outranks the lift on hover. */
+.adm .ob-row--now .ob-row__start > .tsws-btn--primary {
   position: static;
   transform: none;
 }
