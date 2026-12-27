@@ -126,7 +126,14 @@ describe("who gets there", () => {
     await waitFor(() => expect(heading()).toBe("People"));
   });
 
-  test("without the permission there is no link and no page", () => {
+  test("only the permission gives the link and the page", () => {
+    show([task()], "?screen=people");
+    expect(screen.getByText("Tasks and documents")).toBeTruthy();
+    cleanup();
+    show([task()]);
+    expect(heading()).toBe("Tasks and documents");
+    cleanup();
+    server.asked = [];
     as("users.read");
     show([task()], "?screen=people");
     expect(heading()).toBe("People");

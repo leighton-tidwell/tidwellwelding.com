@@ -12,8 +12,9 @@ can be put on someone's list, stop using one, and bring it back. It is in
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.
-- **What a row says.** The title, the kind with a video's length or a document's
-  edition, and who a document is for. What the server doesn't know is left out,
+- **What a row says.** The title; "Video" with its length, or "Read and sign"
+  with the document's edition; and who a document is for. Both kinds of document
+  say "Read and sign" here. What the server doesn't know is left out,
   except who a document is for: then the row says that we can't tell. A video
   whose length is missing says, once opened, that it can't be finished. This is
   the length a browser gave (`onboardingVersions.seconds`), not the measured one
