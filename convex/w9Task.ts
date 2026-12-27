@@ -3,9 +3,9 @@ import { makeW9Task } from "./lib/onboardingCatalog";
 import { internalMutation } from "./lib/server";
 
 /**
- * Makes the one W-9 task, out of use. Run by hand, once, after the official
- * blank form is stored in the signing bucket, which isn't set up yet. If there
- * is one already, nothing changes and `made` is false.
+ * Makes the one W-9 task. Run by hand, once, after the official blank form is
+ * stored in the signing bucket, which isn't set up yet. If there is one
+ * already, nothing changes and `made` is false.
  */
 export const make = internalMutation({
   args: {
