@@ -1,14 +1,15 @@
 /**
  * What a signature page says: every text in its order, one fingerprint over all
  * of them, and the limits they keep to. Convex mutations load this file too, so
- * it has no storage, clock, font or PDF package, and takes no text or time zone
- * from the runtime, which can differ between two of them.
+ * it doesn't read stored data or the clock, loads no font or PDF package, and
+ * takes no text or time zone from the runtime, which can differ between two of
+ * them.
  */
 
 /**
  * Goes up with any change to the fields, their order, their labels, the font,
  * any text this file writes or changes itself, such as a time or "no name", or
- * how the page is drawn. A layout that a saved record uses stays in the code.
+ * how the page is drawn. Keep the code of every layout that saved records have.
  */
 const LAYOUT_VERSION = 1;
 
