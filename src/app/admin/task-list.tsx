@@ -15,11 +15,14 @@ import {
   LoadingState,
   PageHeader,
 } from "./shell";
-import { useUnsavedChanges } from "./unsaved-changes";
-import { useWork } from "./use-work";
+import { SAVED_BEFORE, useBoxes } from "./use-boxes";
+import { useClearedOnceSaved, useWork } from "./use-work";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 type Moved = Pick<Task, "taskId" | "active">;
+
+/** What the server allows (convex/lib/onboardingCatalog.ts). */
+export const MAX_TITLE = 120;
 
 const FOR = {
   employee: "Employees only",
@@ -212,7 +215,11 @@ function TaskRow({
         <RenameForm
           token={token}
           task={task}
-          onClose={() => closeAndFocus(() => setRenaming(false), buttonsId)}
+          onClose={(takesFocus) => {
+            const close = () => setRenaming(false);
+            if (takesFocus) closeAndFocus(close, buttonsId);
+            else close();
+          }}
         />
       ) : (
         <div className="admin-actions admin-actions--flush" id={buttonsId}>
@@ -273,12 +280,15 @@ function RenameForm({
 }: {
   token: string;
   task: Task;
-  onClose: () => void;
+  onClose: (takesFocus: boolean) => void;
 }) {
   const rename = useMutation(api.onboarding.renameTask);
-  const [typed, setTyped] = useState(title);
-  const { busy, error, run } = useWork();
-  const form = useUnsavedChanges({ same: typed === title });
+  const { form, set, save: saveBoxes, saved, leaveForm } = useBoxes({ title });
+  const { busy, error, setError, run } = useWork();
+  useClearedOnceSaved(saved, setError);
+  const [said, setSaid] = useState("");
+  const over = form.title.trim().length - MAX_TITLE;
+  const at = useRef<HTMLFormElement>(null);
   const boxId = useId();
   const toBox = useCallback(
     () => document.getElementById(boxId)?.focus(),
@@ -288,19 +298,30 @@ function RenameForm({
 
   const save = async () => {
     if (busy) return;
-    const saved = await form.sendEdits(() =>
-      run(
-        () => rename({ token, taskId, title: typed }),
-        "The title was not saved. Try again.",
-      ),
-    );
-    if (saved) onClose();
-    else toBox();
+    // Sent anyway, it could put back a title that somebody else has changed.
+    if (saved) return onClose(true);
+    setSaid("");
+    let all = false;
+    const done = await run(async () => {
+      all = await saveBoxes(({ title: typed = title }) =>
+        rename({ token, taskId, title: typed }),
+      );
+    }, "The title was not saved. Try again.");
+    // By now they can be typing in another row.
+    const focus = document.activeElement;
+    const isHere = cannotFocus(focus) || at.current?.contains(focus) === true;
+    if (all) return onClose(isHere);
+    if (done) return setSaid(SAVED_BEFORE);
+    // The reason is in the row, which can be closed by now.
+    const row = at.current?.closest("details");
+    if (row) row.open = true;
+    if (isHere) toBox();
   };
 
   return (
     <form
       className="ob-rename"
+      ref={at}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -311,12 +332,26 @@ function RenameForm({
         id={boxId}
         label="Title"
         required
-        value={typed}
+        value={form.title}
         error={error}
         onChange={(value) => {
-          form.markEdited();
-          setTyped(value);
+          set("title", value);
+          setSaid("");
         }}
+        under={
+          <>
+            {over > 0 && (
+              <p className="admin-note" aria-hidden="true">
+                {over === 1 ? "1 character" : `${over} characters`} too many.
+                The most is {MAX_TITLE}.
+              </p>
+            )}
+            {/* Without the number, or it would be read out at every letter. */}
+            <span className="admin-sr-only" role="status">
+              {over > 0 && `Too long. The most is ${MAX_TITLE} characters.`}
+            </span>
+          </>
+        }
       />
       <div className="admin-actions admin-actions--flush">
         <Button type="submit" ariaBusy={busy}>
@@ -328,12 +363,15 @@ function RenameForm({
           ariaDisabled={busy}
           onClick={() => {
             // While it saves there is nothing left to cancel.
-            if (!busy) form.leaveForm(onClose);
+            if (!busy) leaveForm(() => onClose(true));
           }}
         >
           Cancel
         </Button>
       </div>
+      <p className={said ? "admin-note" : "admin-sr-only"} role="status">
+        {said}
+      </p>
     </form>
   );
 }

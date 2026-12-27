@@ -21,16 +21,23 @@ It is in `src/app/admin/task-list.tsx`. What the server does is in
   the length a browser gave (`onboardingVersions.seconds`), not the measured one
   that finishing needs, so a row with a length doesn't prove that the video can
   be finished. The server gives no edition yet, so no row has one.
-- **Rename** is there for a video in use. A document's title changes only when a
-  new edition is published. A refusal shows the server's own words under the
-  box, and what was typed stays. Cancel asks first once something was typed.
+- **Rename** is there for a video in use. It changes the title for the people who
+  run onboarding only. Whoever is given the video sees the title of the version
+  they got, which a rename doesn't change, also when they get it afterwards. A
+  document's title changes only when a new edition is published. A refusal shows
+  the server's own words under the box, and what was typed stays. The box says at
+  once when a title is too long. Cancel asks first once something was typed.
+  Save with nothing changed closes the box and sends nothing. What was typed
+  while a save ran stays in the box, which then says so.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first, and the
   question goes away with its row.
 - **A replaced document** can't be brought back. Its row names the newest one in
   its place.
-- **After a change** the row moves to its other group. The focus goes with it: to
-  the row that is in use again, or to "No longer in use". A refusal shows the
-  server's own words above the buttons, and nothing moves.
+- **After stopping or bringing back** the row moves to its other group. The focus
+  goes with it: to the row that is in use again, or to "No longer in use". A
+  refusal shows the server's own words above the buttons, and nothing moves.
+  After a rename the row stays in its group, and the focus goes back to Rename,
+  unless the person has gone on to something else.
 
 Not here yet: publishing a document, and which usual lists hold a task.

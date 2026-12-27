@@ -12,7 +12,9 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
+import { requireTitle } from "../../../convex/lib/onboardingCatalog";
 import AdminConsole from "./admin-console";
+import { MAX_TITLE } from "./task-list";
 import { startSession } from "./unsaved-changes";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
@@ -400,9 +402,132 @@ describe("rename", () => {
     await press("Save");
     await press("Saving…");
     await press("Cancel");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(box()).toHaveValue("Other");
     expect(server.sent).toHaveLength(1);
     await act(async () => finish());
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+
+  const held = () => {
+    const save = { finish: () => {}, refuse: (_: Error) => {} };
+    server.answer = () =>
+      new Promise((done, fail) => {
+        save.finish = done;
+        save.refuse = fail;
+      });
+    return save;
+  };
+
+  test("what is typed while it saves stays, and it says so", async () => {
+    const save = held();
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await retype("Ladder safety");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(box(), " 2026");
+    await act(async () => save.finish());
+    expect(server.sent).toHaveLength(1);
+    expect(box()).toHaveValue("Ladder safety 2026");
+    screen.getByText(/^Saved, but not what you typed after that/);
+  });
+
+  describe("while they type in another row", () => {
+    const boxes = () => screen.getAllByRole<HTMLInputElement>("textbox");
+    const renameIn = async ({ taskId, title }: Task) => {
+      await open(title);
+      const row = document.getElementById(taskId) as HTMLElement;
+      await enter(within(row).getByRole("button", { name: "Rename" }));
+    };
+    const typeInBoth = async () => {
+      const save = held();
+      const [first, second] = [
+        task({ title: "Ladders" }),
+        task({ title: "Welding" }),
+      ];
+      show([first, second]);
+      await renameIn(first);
+      await retype("Ladder safety");
+      await userEvent.keyboard("{Enter}");
+      await renameIn(second);
+      await userEvent.keyboard(" ba");
+      return save;
+    };
+
+    test("a save leaves the focus there", async () => {
+      const save = await typeInBoth();
+      await act(async () => save.finish());
+      await userEvent.keyboard("sics");
+      expect(boxes().map(({ value }) => value)).toEqual(["Welding basics"]);
+    });
+
+    test("a refusal leaves the focus there", async () => {
+      const save = await typeInBoth();
+      await act(async () => save.refuse(new ConvexError("Enter a title.")));
+      await userEvent.keyboard("sics");
+      expect(boxes().map(({ value }) => value)).toEqual([
+        "Ladder safety",
+        "Welding basics",
+      ]);
+      screen.getByText("Enter a title.");
+    });
+  });
+
+  test("Save with nothing typed doesn't undo somebody else's rename", async () => {
+    const it = task({ title: "Ladders" });
+    const page = show([it]);
+    await open("Ladders");
+    await press("Rename");
+    server.tasks = [{ ...it, title: "Ladder safety" }];
+    await act(async () => page.rerender(<AdminConsole />));
+    expect(box()).toHaveValue("Ladder safety");
+    await press("Save");
+    expect(server.sent).toEqual([]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  test("a space at the end is nothing to lose", async () => {
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await userEvent.type(box(), " ");
+    await press("Cancel");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  test("a refusal opens the row again if it was closed meanwhile", async () => {
+    const save = held();
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await retype("???");
+    await userEvent.keyboard("{Enter}");
+    await open("Ladders");
+    expect(box()).not.toBeVisible();
+    await act(async () => save.refuse(new ConvexError("Enter a title.")));
+    expect(screen.getByText("Enter a title.")).toBeVisible();
+    expect(box()).toHaveValue("???");
+  });
+
+  test("too long a title is said while they type, at the server's limit", async () => {
+    const longest = "a".repeat(MAX_TITLE);
+    expect(requireTitle(longest)).toBe(longest);
+    expect(() => requireTitle(`${longest}a`)).toThrow(`${MAX_TITLE}`);
+
+    show([task({ title: "Ladders" })]);
+    await open("Ladders");
+    await press("Rename");
+    await userEvent.clear(box());
+    await userEvent.paste(longest);
+    expect(screen.queryByText(/too many/)).toBeNull();
+    await userEvent.type(box(), "b");
+    screen.getByText("1 character too many. The most is 120.");
+    await userEvent.type(box(), "b");
+    screen.getByText("2 characters too many. The most is 120.");
+    expect(box()).toHaveValue(`${longest}bb`);
+    expect(server.sent).toEqual([]);
   });
 });
