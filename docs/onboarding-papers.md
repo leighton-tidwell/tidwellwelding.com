@@ -19,9 +19,9 @@ is stored, so a screen has to show the bytes it gets.
    the opening, and refuses a file over 15 MiB (`MAX_BYTES`), because Convex can't
    answer with more than 16.
 2. `open` reads the file from storage and works out its size and SHA-256.
-3. `release` checks all of step 1 but the count again. If the size and SHA-256 are
-   the ones saved for the version, it adds a `signOpens` row: who, which
-   assignment, which version, which session and when.
+3. `release` checks all of step 1 again, except the count and the 15 MiB limit. If
+   the size and SHA-256 are the ones saved for the version, it adds a `signOpens`
+   row: who, which assignment, which version, which session and when.
 
 Only after that does the file leave the server. A `signOpens` row says that the
 server released the file, not that it arrived or that anybody read it.

@@ -353,7 +353,8 @@ export default defineSchema({
     /** 1, 2, 3... */
     number: v.number(),
     title: v.string(),
-    /** Videos are in resources, documents in signing. */
+    /** "resources" for a video, in that R2 bucket. "signing" for a document,
+     * which is in Convex file storage, not in a bucket. */
     bucket: v.union(v.literal("resources"), v.literal("signing")),
     file: pinnedFile,
     // The rest is for videos only.
