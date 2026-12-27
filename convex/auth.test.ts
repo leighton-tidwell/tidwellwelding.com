@@ -2,7 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { defineSchema } from "convex/server";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import * as auth from "./auth";
 import { requireSession } from "./lib/access";
@@ -23,6 +23,14 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. The limiter's first 15-minute window
+ * starts at a random moment in the last 15 minutes, so with a running clock it
+ * can end between two tries and give all 10 back. */
+function stopClock() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
 }
 
 /** Independent SHA-256 hex, computed in the test so we are not just echoing
@@ -877,6 +885,7 @@ describe("issuePasswordReset (the only escape hatch)", () => {
 
 describe("login rate limiting", () => {
   test("the 11th login attempt for one email is blocked, and the block is per-email", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,
@@ -916,6 +925,7 @@ describe("login rate limiting", () => {
 
 describe("failed login attempts are actually counted", () => {
   test("a wrong-password attempt persists limiter state instead of rolling back", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,

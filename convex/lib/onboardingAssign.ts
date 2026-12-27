@@ -15,6 +15,7 @@ import {
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { outranks } from "./permissions";
+import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
  * Giving a person onboarding tasks, and what the two lists of somebody's tasks
@@ -76,11 +77,26 @@ async function assignmentsOf(
   return rows.sort((a, b) => a.order - b.order);
 }
 
+/** Whether the person has started it. A video from before `startedAt` has only
+ * the row that `onboardingVideos.start` makes. */
+export async function isStarted(
+  ctx: Ctx,
+  { _id, startedAt }: Pick<Assignment, "_id" | "startedAt">,
+): Promise<boolean> {
+  return startedAt !== undefined || (await watchOf(ctx, _id)) !== null;
+}
+
+/** Whether the person has to do it. */
+export const isRequired = ({
+  required,
+}: Pick<Assignment, "required">): boolean => required !== false;
+
 /** In any version. */
-async function isOpenFor(
+async function hasOne(
   ctx: Ctx,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
+  state: "open" | "done",
 ): Promise<boolean> {
   const rows = await ctx.db
     .query("onboardingAssignments")
@@ -88,7 +104,7 @@ async function isOpenFor(
       q.eq("userId", personId).eq("taskId", taskId),
     )
     .collect();
-  return rows.some((row) => row.state === "open");
+  return rows.some((row) => row.state === state);
 }
 
 function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
@@ -104,7 +120,7 @@ function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
 
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
- * with nothing checked. */
+ * with nothing checked. Refuses every video for now. */
 export async function assignVersion(
   ctx: MutationCtx,
   access: Access,
@@ -113,11 +129,26 @@ export async function assignVersion(
 ): Promise<Assignment> {
   const person = await requireMayGive(ctx, access, personId);
   const task = await requireTask(ctx, taskId);
-  if (await isOpenFor(ctx, personId, taskId)) {
+  if (task.kind === "video") {
+    throw new ConvexError("Videos can't be given yet. Untick them.");
+  }
+  if (await hasOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
+  }
+  const isW9 = task.kind === "taxform";
+  if (isW9 && (await hasOne(ctx, personId, taskId, "done"))) {
+    throw new ConvexError(
+      `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
+    );
   }
   if (!task.active) {
     throw new ConvexError(`${task.title} is no longer in use. Untick it.`);
+  }
+  if (isW9) {
+    await requireW9CanBeSigned(
+      ctx,
+      "Nothing was added. The W-9 can't be given right now. Untick it to add the rest, or tell the owner.",
+    );
   }
   const versionId = task.currentVersion;
   if (!versionId) throw new Error(`No current version for task ${taskId}`);
@@ -148,7 +179,8 @@ export async function assignVersion(
 
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
- * nothing twice. One that has ended is given again. Returns how many are new. */
+ * nothing twice. One that has ended is given again, except a signed W-9.
+ * Returns how many are new. */
 export async function assignTasks(
   ctx: MutationCtx,
   access: Access,
@@ -167,7 +199,7 @@ export async function assignTasks(
   let given = 0;
   for (const taskId of taskIds) {
     await requireTask(ctx, taskId);
-    if (await isOpenFor(ctx, personId, taskId)) continue;
+    if (await hasOne(ctx, personId, taskId, "open")) continue;
     await assignVersion(ctx, access, personId, taskId);
     given += 1;
   }

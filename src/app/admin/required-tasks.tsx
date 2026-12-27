@@ -52,6 +52,7 @@ const DONE_STATE: Record<Task["kind"], PersonState> = {
   video: { kind: "watched" },
   acknowledge: { kind: "received" },
   sign: { kind: "agreed" },
+  taxform: { kind: "agreed" },
 };
 
 /** Always the person's own words here, whatever their role. */
@@ -59,7 +60,7 @@ const State = ({ task }: { task: Task }) => (
   <OnboardingState viewer="person" state={stateOf(task)} />
 );
 
-const lengthOf = (seconds: number) =>
+export const lengthOf = (seconds: number) =>
   seconds < 60
     ? "less than a minute"
     : countOf(Math.ceil(seconds / 60), "minute");
@@ -84,6 +85,7 @@ function lineOf(task: Task, closesTasks: boolean): string {
     video: videoLine(task),
     acknowledge: "Open it, then sign that you received it",
     sign: "Read and sign",
+    taxform: "Fill it in and sign",
   };
   return task.misfit ? misfits[task.misfit] : lines[task.kind];
 }

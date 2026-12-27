@@ -5,6 +5,7 @@ import { type Access, requireSessionEvenLocked, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
+import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
  * Required onboarding: the rules for who a document is for, which one took its
@@ -21,6 +22,8 @@ export const taskKindValidator = v.union(
   v.literal("video"),
   v.literal("acknowledge"),
   v.literal("sign"),
+  /** The one W-9 task. `makeW9Task` (onboardingCatalog.ts) makes it. */
+  v.literal("taxform"),
 );
 export type TaskKind = typeof taskKindValidator.type;
 
@@ -157,6 +160,9 @@ export function endAssignment(
   if (assignment.kind === "video" && state !== "waived") {
     throw new ConvexError("A video can only be watched or waived.");
   }
+  if (assignment.kind === "taxform" && state !== "waived") {
+    throw new ConvexError("A W-9 can only be signed here or waived.");
+  }
   if (ending.state === "paper") {
     const signedOn = requirePossibleDay(
       ending.signedOn,
@@ -282,9 +288,10 @@ export async function ownOpenAssignment(
   return { access, assignment, version };
 }
 
-/** Checks again that it is the caller's, open and of this kind, then marks it
- * done with server time and writes the audit row. It does not check any proof:
- * call it last, in the same mutation that checked and stored the proof. */
+/** Checks again that it is the caller's, open and of this kind, and for a W-9
+ * that W-9s can be signed now. Then it marks it done with server time and
+ * writes the audit row. It does not check any proof: call it last, in the same
+ * mutation that checked and stored the proof. */
 export async function finishAssignment(
   ctx: MutationCtx,
   access: Access,
@@ -293,6 +300,7 @@ export async function finishAssignment(
 ): Promise<void> {
   // Read again: the one passed in may be from before it ended.
   const current = await requireOwnOpen(ctx, access, assignment._id, kind);
+  if (kind === "taxform") await requireW9CanBeSigned(ctx);
   await ctx.db.patch(
     current._id,
     endAssignment(current, { state: "done" }, Date.now()),
