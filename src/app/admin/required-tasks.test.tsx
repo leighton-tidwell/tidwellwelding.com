@@ -17,6 +17,8 @@ const server = vi.hoisted(() => ({
   /** Undefined while loading. */
   tasks: undefined as unknown[] | undefined,
   failure: null as Error | null,
+  /** Whose hours Time lists. */
+  team: [] as unknown[],
   asked: [] as unknown[],
 }));
 
@@ -24,6 +26,7 @@ vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(fn);
     if (name === "people:me") return server.me;
+    if (name === "timeClock:team") return server.team;
     if (name !== "onboarding:mine") return undefined;
     server.asked.push(args);
     if (server.failure) throw server.failure;
@@ -86,6 +89,7 @@ beforeEach(() => {
   as("employee");
   server.failure = null;
   server.asked = [];
+  server.team = [];
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
 });
 
@@ -359,6 +363,7 @@ describe("the card on the first screen", () => {
     // No section is open to them, and that is still said.
     expect(screen.getByText(/^No sections are open/)).toBeVisible();
     expect(card()).toHaveAccessibleName(name);
+    expect(card()).toHaveAttribute("href", "/admin?screen=tasks");
     await userEvent.click(card() as HTMLElement);
     expect(title()).toHaveTextContent("Your required tasks");
     expect(title()).toHaveFocus();
@@ -370,8 +375,7 @@ describe("the card on the first screen", () => {
     // Settings isn't open to them, so their first screen shows instead.
     ["employee", "Time", ["?screen=settings"], "?screen=profile"],
     ["manager", "Jobs", ["?screen=jobs"], "?screen=customers"],
-    // One person's hours are inside Time, but not the first screen.
-    ["hr", "Time", ["?screen=time"], "?screen=time&id=somebody"],
+    ["hr", "Time", ["?screen=time"], "?screen=customers"],
     ["owner", "Overview", ["?screen=overview"], "?screen=settings"],
     ["developer", "Jobs", ["?screen=jobs"], "?screen=people"],
   ])(
@@ -387,8 +391,48 @@ describe("the card on the first screen", () => {
       show([task()], other);
       expect(title()).toBeVisible();
       expect(card()).toBeNull();
+      cleanup();
+
+      // With only People open to them, that is the first screen, and a person
+      // there gets a page of their own.
+      as(role, ["users.read"]);
+      show([task()], "?screen=people");
+      expect(card()).toBeVisible();
+      cleanup();
+      show([task()], "?screen=people&id=somebody");
+      expect(window.location.search).toBe("?screen=people&id=somebody");
+      expect(card()).toBeNull();
     },
   );
+
+  test("stays while hr opens and closes a person in Time", async () => {
+    as("hr", [...ROLE_PERMISSIONS.hr]);
+    server.team = [
+      {
+        userId: "eli",
+        name: "Eli Example",
+        now: "out",
+        longOpenShift: false,
+        approval: null,
+        days: [],
+        totals: { workedMinutes: 0, breakMinutes: 0, overtimeMinutes: 0 },
+      },
+    ];
+    const eli = () => screen.getByRole("button", { name: /Eli Example/ });
+    show([task()], "");
+    const before = card();
+    expect(before).toBeVisible();
+    for (const open of ["true", "false"]) {
+      await userEvent.click(eli());
+      expect(eli()).toHaveAttribute("aria-expanded", open);
+      expect(card()).toBe(before);
+    }
+    cleanup();
+
+    show([task()], "?screen=time&id=eli");
+    expect(eli()).toHaveAttribute("aria-expanded", "true");
+    expect(card()).toBeVisible();
+  });
 
   test("is gone with none open, while loading and when it fails", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

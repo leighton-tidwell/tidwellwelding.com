@@ -323,9 +323,10 @@ function Screens({
   const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
   const closesTasks = me.role === "owner" || me.role === "developer";
-  // One person opens inside People and Time, and isn't the first screen.
+  // One person opens inside Time, which stays the first screen. In People they
+  // get their own page in place of the list, and that isn't.
   const onFirst =
-    view?.name === first?.name && !(view && "id" in view && view.id);
+    view?.name === first?.name && !(view?.name === "people" && view.id);
 
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
