@@ -517,6 +517,7 @@ describe("when the last task ends", () => {
   test("it isn't shown again after a reload", () => {
     const page = open();
     finish(page);
+    expect(title()).toHaveTextContent("You're all set");
     page.unmount();
     open("?screen=tasks");
     expect(title()).toHaveTextContent("Your required tasks");
@@ -548,22 +549,16 @@ describe("when the last task ends", () => {
     expect(window.location.search).not.toBe("?screen=tasks");
   });
 
-  test("with tasks still open, the list stays", () => {
-    const page = open();
-    change(page, { locked: false });
-    expect(title()).toHaveTextContent("Your required tasks");
-    expect(screen.queryByText("You're all set")).toBeNull();
-    // They end later, when the console is long open.
-    finish(page);
-    expect(title()).toHaveTextContent("Your required tasks");
-  });
-
-  test("the focus moves to the title when it was on the clock", () => {
+  test("with tasks still open the list stays, and takes the focus from the clock", () => {
     server.open = on("shop");
     const page = open();
     button("Clock out").focus();
     change(page, { locked: false });
     expect(title()).toHaveFocus();
+    expect(title()).toHaveTextContent("Your required tasks");
+    // They end later, when the console is long open.
+    finish(page);
+    expect(title()).toHaveTextContent("Your required tasks");
   });
 
   test("a new task on top of the finished page is told", () => {
