@@ -213,6 +213,24 @@ describe("the list", () => {
     expect(screen.getAllByText(/could not read how long/)).toHaveLength(1);
   });
 
+  test("the header says what the page lists", () => {
+    show([task()]);
+    screen.getByText("Every video and document for onboarding.");
+  });
+
+  test("only a video in use says where its name and files change", () => {
+    show([
+      task({ title: "In use" }),
+      paper(),
+      paper({ kind: "acknowledge" }),
+      task({ active: false }),
+      paper({ active: false, replacement: paper() }),
+    ]);
+    const line = screen.getByText("Change its name or its files in Resources.");
+    expect(line.closest("li")).toHaveTextContent("In use");
+    expect(line.querySelector("a")).toBeNull();
+  });
+
   test("a replaced document says by what, and can't come back", () => {
     const next = paper({ title: "New rules" });
     show([paper({ title: "Old rules", active: false, replacement: next })]);
