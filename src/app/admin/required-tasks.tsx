@@ -3,10 +3,18 @@
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState, useSyncExternalStore } from "react";
+import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { formatDay } from "./figures";
+import { ScreenLink } from "./links";
 import { OnboardingState, type PersonState } from "./onboarding-state";
-import { countOf, EmptyState, LoadingState, PageHeader } from "./shell";
+import {
+  countOf,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  ScreenBoundary,
+} from "./shell";
 
 type Task = FunctionReturnType<typeof api.onboarding.mine>["tasks"][number];
 type Misfit = NonNullable<Task["misfit"]>;
@@ -195,3 +203,34 @@ export function RequiredTasks({
     </>
   );
 }
+
+type CardProps = { token: string; onOpen: () => void };
+
+function Card({ token, onOpen }: CardProps) {
+  const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
+  const open = tasks?.filter(isOpen).length ?? 0;
+  if (open === 0) return null;
+  return (
+    <div className="admin-list ob-card">
+      <ScreenLink className="admin-row" to={{ name: "tasks" }} onOpen={onOpen}>
+        <span className="admin-row__main">
+          <span className="admin-row__title">
+            You have {countOf(open, "required task")}
+          </span>{" "}
+          <span className="admin-row__meta">
+            See your {open === 1 ? "task" : "tasks"}
+          </span>
+        </span>
+        <Icon name="chevron-right" className="admin-row__chev" />
+      </ScreenLink>
+    </div>
+  );
+}
+
+/** Over a person's first screen while they have open tasks. When it fails it
+ * isn't there: the screen under it matters more. */
+export const RequiredTasksCard = (props: CardProps) => (
+  <ScreenBoundary quiet>
+    <Card {...props} />
+  </ScreenBoundary>
+);

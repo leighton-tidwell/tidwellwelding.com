@@ -1,10 +1,12 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
-import type { Role } from "../../../convex/lib/permissions";
+import { ROLE_PERMISSIONS, type Role } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
+import { SECTION_OF } from "./links";
 import { startSession } from "./unsaved-changes";
 
 type Own = FunctionReturnType<typeof api.onboarding.mine>["tasks"][number];
@@ -15,6 +17,8 @@ const server = vi.hoisted(() => ({
   /** Undefined while loading. */
   tasks: undefined as unknown[] | undefined,
   failure: null as Error | null,
+  /** Whose hours Time lists. */
+  team: [] as unknown[],
   asked: [] as unknown[],
 }));
 
@@ -22,6 +26,7 @@ vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(fn);
     if (name === "people:me") return server.me;
+    if (name === "timeClock:team") return server.team;
     if (name !== "onboarding:mine") return undefined;
     server.asked.push(args);
     if (server.failure) throw server.failure;
@@ -77,6 +82,7 @@ beforeEach(() => {
   as("employee");
   server.failure = null;
   server.asked = [];
+  server.team = [];
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
 });
 
@@ -142,10 +148,10 @@ describe("the list", () => {
     ],
     ["notMarked", "This document can't be opened yet.", HR_CAN, "To do"],
   ])("%s says why, and who can help", (misfit, why, ask, state) => {
-    for (const role of ["employee", "owner", "developer"] as const) {
+    for (const role of ["employee", "hr", "owner", "developer"] as const) {
       as(role);
       show([task({ title: "It", kind: "sign", misfit })]);
-      const help = role === "employee" ? ask : "";
+      const help = role === "employee" || role === "hr" ? ask : "";
       expect(rows(), role).toEqual([`It ${why}${help} ${state}`]);
       cleanup();
     }
@@ -180,6 +186,10 @@ describe("the list", () => {
       expect(screen.queryByText(/can't open|No sections are open/)).toBeNull();
       cleanup();
     }
+    const forEverybody = Object.entries(SECTION_OF)
+      .filter(([, section]) => section === null)
+      .map(([name]) => name);
+    expect(forEverybody).toEqual(["tasks"]);
   });
 
   test("the title takes the focus when the screen opens from another one", () => {
@@ -209,6 +219,19 @@ describe("the list", () => {
     show([...old, task({ givenAt: day(3) })]);
     expect(rows()).toHaveLength(4);
     expect(screen.getByText("1 left of 4")).toBeVisible();
+    cleanup();
+
+    // One is open all along, and another one ended before the new one came.
+    show([
+      task({ title: "Open" }),
+      task({ title: "Ended", state: "done", closedAt: day(2) }),
+      task({ title: "New", givenAt: day(3) }),
+    ]);
+    expect(rows()).toEqual([
+      "Open Video To do",
+      "Ended Video Done",
+      "New Video To do",
+    ]);
   });
 
   test("shows the progress in words, and in blocks that aren't read out", () => {
@@ -226,7 +249,8 @@ describe("the list", () => {
 
   test("one closed while it is open changes in place and is said once, the last one too", () => {
     const [a, b] = [task({ title: "A" }), task({ title: "B" })];
-    const { rerender } = show([a, b]);
+    const c = task({ title: "C" });
+    const { rerender } = show([a, b, c]);
     const now = (tasks: Task[]) => {
       server.tasks = tasks;
       server.me = { ...(server.me as object) };
@@ -243,16 +267,19 @@ describe("the list", () => {
       closedBy: "Hana",
     } as const;
 
-    now([{ ...a, ...end }, b]);
+    // Finished by the person, on another screen.
+    const finished = { ...c, state: "done", closedAt: day(2) } as const;
+    now([a, b, finished]);
+    expect(rows()).toEqual(["A Video To do", "B Video To do", "C Video Done"]);
+    expect(said()).toEqual([]);
+    now([{ ...a, ...end }, b, finished]);
     expect(rows()).toEqual([
       "A Video Closed by Hana, Dec 3, 2026",
       "B Video To do",
+      "C Video Done",
     ]);
     expect(said()).toEqual(["A is closed: Closed by Hana, Dec 3, 2026."]);
-    now([
-      { ...a, ...end },
-      { ...b, ...end },
-    ]);
+    now([{ ...a, ...end }, { ...b, ...end }, finished]);
     expect(said()).toEqual(["B is closed: Closed by Hana, Dec 3, 2026."]);
     expect(
       screen.getByText("You have no required tasks right now."),
@@ -278,5 +305,108 @@ describe("the list", () => {
     show([]);
     expect(screen.getByText("This screen didn't load")).toBeVisible();
     expect(screen.getByRole("button", { name: /^Account/ })).toBeVisible();
+  });
+});
+
+describe("the card on the first screen", () => {
+  const card = () => screen.queryByRole("link", { name: /^You have/ });
+
+  test.each([
+    [1, "You have 1 required task See your task"],
+    [3, "You have 3 required tasks See your tasks"],
+  ])("with %i open it counts them and opens the list", async (n, name) => {
+    show([closed(), ...Array.from({ length: n }, () => task())], "");
+    // No section is open to them, and that is still said.
+    expect(screen.getByText(/^No sections are open/)).toBeVisible();
+    expect(card()).toHaveAccessibleName(name);
+    expect(card()).toHaveAttribute("href", "/admin?screen=tasks");
+    await userEvent.click(card() as HTMLElement);
+    expect(title()).toHaveTextContent("Your required tasks");
+    expect(title()).toHaveFocus();
+    expect(window.location.search).toBe("?screen=tasks");
+    expect(card()).toBeNull();
+  });
+
+  test.each<[Role, string, string[], string]>([
+    // Settings isn't open to them, so their first screen shows instead.
+    ["employee", "Time", ["?screen=settings"], "?screen=profile"],
+    ["manager", "Jobs", ["?screen=jobs"], "?screen=customers"],
+    ["hr", "Time", ["?screen=time"], "?screen=customers"],
+    ["owner", "Overview", ["?screen=overview"], "?screen=settings"],
+    ["developer", "Jobs", ["?screen=jobs"], "?screen=people"],
+  ])(
+    "is over the first screen of %s, and no other",
+    (role, first, ways, other) => {
+      as(role, [...ROLE_PERMISSIONS[role]]);
+      for (const search of ["", ...ways]) {
+        show([task()], search);
+        expect(title()).toHaveTextContent(first);
+        expect(card()).toBeVisible();
+        cleanup();
+      }
+      show([task()], other);
+      expect(title()).toBeVisible();
+      expect(card()).toBeNull();
+      cleanup();
+
+      // With only People open to them, that is the first screen, and a person
+      // there gets a page of their own.
+      as(role, ["users.read"]);
+      show([task()], "?screen=people");
+      expect(card()).toBeVisible();
+      cleanup();
+      show([task()], "?screen=people&id=somebody");
+      expect(window.location.search).toBe("?screen=people&id=somebody");
+      expect(card()).toBeNull();
+    },
+  );
+
+  test("stays while hr opens and closes a person in Time", async () => {
+    as("hr", [...ROLE_PERMISSIONS.hr]);
+    server.team = [
+      {
+        userId: "eli",
+        name: "Eli Example",
+        now: "out",
+        longOpenShift: false,
+        approval: null,
+        days: [],
+        totals: { workedMinutes: 0, breakMinutes: 0, overtimeMinutes: 0 },
+      },
+    ];
+    const eli = () => screen.getByRole("button", { name: /Eli Example/ });
+    show([task()], "");
+    const before = card();
+    expect(before).toBeVisible();
+    for (const open of ["true", "false"]) {
+      await userEvent.click(eli());
+      expect(eli()).toHaveAttribute("aria-expanded", open);
+      expect(card()).toBe(before);
+    }
+    cleanup();
+
+    show([task()], "?screen=time&id=eli");
+    expect(eli()).toHaveAttribute("aria-expanded", "true");
+    expect(card()).toBeVisible();
+  });
+
+  test("is gone with none open, while loading and when it fails", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [tasks, failure] of [
+      [[closed()], null],
+      [undefined, null],
+      [[task()], new Error("no connection")],
+    ] as const) {
+      server.failure = null;
+      show([task()], "");
+      expect(card()).toBeVisible();
+      cleanup();
+      server.failure = failure;
+      show(tasks && [...tasks], "");
+      expect(card()).toBeNull();
+      expect(screen.getByText(/^No sections are open/)).toBeVisible();
+      expect(screen.queryByText(/didn't load/)).toBeNull();
+      cleanup();
+    }
   });
 });

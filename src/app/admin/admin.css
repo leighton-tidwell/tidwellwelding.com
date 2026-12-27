@@ -3110,6 +3110,10 @@
 
 /* ================================================ required tasks ======= */
 
+.ob-card {
+  margin-bottom: var(--adm-space-5);
+}
+
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
@@ -3649,6 +3653,11 @@ html:has(.adm-side) {
 .admin-card__title + .admin-fields,
 .admin-summary > .admin-fields {
   margin-top: 0;
+}
+
+/* A form's boxes carry on into a second block, as far apart as within one. */
+.admin-fields + .admin-grid-2 {
+  margin-top: var(--adm-space-4);
 }
 
 .admin-field {
