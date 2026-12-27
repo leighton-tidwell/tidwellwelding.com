@@ -10,8 +10,9 @@ Somebody can tell HR that a task of theirs is broken, ask a question about it, o
 - The text is optional, except for a question. It is trimmed, plain text and at most 500 characters. A longer one is refused, never cut.
 - Text with a number that looks like a Social Security, tax or card number is refused, by the same check as the reason for closing a task (`refusePrivateNumbers`). The error doesn't repeat the number.
 - A person can send 10 of each kind an hour, in all their sessions together. The same kind and text for the same task, while the first isn't handled, saves nothing and gives no error.
+- At most 3 of one kind about one task can wait to be handled. Another one is refused until somebody marks one of them handled. The other kinds and the person's other tasks have their own 3, so the first "I don't want to sign" about a task is never refused for this.
 
-A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. No function edits or deletes a message.
+A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. Marking it handled is the only change to a message, and no function deletes one.
 
 ## What HR sees
 

@@ -283,19 +283,23 @@ describe("sending a message", () => {
   });
 
   test("ten an hour of one kind, for the person and not the session", async () => {
-    const [id, other] = [await give(), await give("acknowledge")];
+    // Two for each task: only so many of a kind can wait about one.
+    const tasks: AssignmentId[] = [];
+    for (let n = 0; n < 5; n++) tasks.push(await give());
+    const [id] = tasks as [AssignmentId];
     const second = await t.mutation(api.auth.login, {
       email: "employee@example.com",
       password: "a-long-enough-password",
     });
     if (!second.ok || !second.token) throw new Error("No second session");
     for (let n = 0; n < 10; n++) {
-      await send(n % 2 ? id : other, "broken", `Number ${n}`);
+      const task = tasks[n % 5] ?? id;
+      await send(task, "broken", `Number ${n}`);
       // A double press doesn't count.
-      await send(n % 2 ? id : other, "broken", `Number ${n}`);
+      await send(task, "broken", `Number ${n}`);
     }
     for (const token of [worker.token, second.token]) {
-      for (const task of [id, other]) {
+      for (const task of tasks) {
         await refused(
           () => send(task, "broken", "One more", token),
           "You've sent this kind of message 10 times in the last hour. Wait a while, then try again. The other kinds still work.",
@@ -306,6 +310,32 @@ describe("sending a message", () => {
     await send(id, "question", TEXT);
     await send(await give("sign", hr.id), "broken", TEXT, hr.token);
     expect((await stored()).messages).toHaveLength(13);
+  });
+
+  test("only three of one kind about one task wait to be handled", async () => {
+    const id = await give();
+    const full =
+      "You already have 3 messages of this kind waiting about this task. You can send another once someone has dealt with one.";
+    for (const kind of ["broken", "question"] as const) {
+      for (let n = 0; n < 3; n++) await send(id, kind, `Number ${n}`);
+      await refused(() => send(id, kind, "One more"), full);
+    }
+    // A double press is still no error.
+    await send(id, "broken", "Number 0");
+    expect((await stored()).messages).toHaveLength(6);
+
+    // Another kind and another task aren't held up.
+    await send(id, "wontSign");
+    await send(await give(), "broken", "One more");
+    for (const text of ["No", "Still no"]) await send(id, "wontSign", text);
+    await refused(() => send(id, "wontSign", "One more"), full);
+
+    // One handled makes room for one.
+    const [first] = (await stored()).messages;
+    if (!first) throw new Error("No message");
+    await handle(hr.token, first._id);
+    await send(id, "broken", "One more");
+    await refused(() => send(id, "broken", "And another"), full);
   });
 
   test("a signed-out person can't send", async () => {

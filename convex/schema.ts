@@ -426,8 +426,9 @@ export default defineSchema({
     .index("by_user_task", ["userId", "taskId"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
-  // task, and only convex/lib/onboardingMessages.ts writes it. Nothing edits or
-  // deletes one: who may close the task depends on it (lib/onboardingClose.ts).
+  // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
+  // handled is the only change, and nothing deletes one: who may close the task
+  // depends on it (lib/onboardingClose.ts).
   onboardingMessages: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
