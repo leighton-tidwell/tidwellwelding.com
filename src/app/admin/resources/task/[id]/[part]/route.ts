@@ -1,0 +1,54 @@
+import { fetchQuery } from "convex/nextjs";
+import type { NextRequest } from "next/server";
+import { api } from "../../../../../../../convex/_generated/api";
+import { bucket, cookieTokenOf, notFound, sendFile } from "../../../server";
+
+/**
+ * A file of a video task that whoever is signed in has started. The database
+ * decides that on every request, so for every piece of a video, and says which
+ * file it has to be. Another file under the same name is never sent.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string; part: string }> },
+) {
+  const { id, part } = await params;
+  const token = cookieTokenOf(request);
+  if (!token) return notFound();
+  const found = await fetchQuery(api.onboarding.fileFor, { token, id, part });
+  if (!found) return notFound();
+  const { key, type, name, etag, size } = found;
+  // An empty etag would be no condition at all.
+  if (!etag || !size) return cantOpen(id);
+  try {
+    const answer = await sendFile(
+      request,
+      { type, name, size },
+      async (range) => {
+        const file = await bucket().get(key, {
+          range,
+          onlyIf: { etagMatches: etag },
+        });
+        // Another file comes without a body.
+        const body = file && "body" in file ? file.body : null;
+        if (file?.size === size) return body;
+        await body?.cancel();
+        return null;
+      },
+    );
+    return answer ?? cantOpen(id);
+  } catch {
+    // Not the bucket's own words: they may name the file.
+    return cantOpen(id);
+  }
+}
+
+/** They may open it, but the file isn't there as it was saved. Not a 404, so
+ * that a player can say so. */
+function cantOpen(id: string) {
+  console.error(`[onboarding] a file can't be opened: assignment ${id}`);
+  return new Response("This file can't be opened.", {
+    status: 500,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}

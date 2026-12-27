@@ -10,6 +10,7 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
+  isStarted,
   ownTasks,
   ownTaskValidator,
 } from "./lib/onboardingAssign";
@@ -18,14 +19,15 @@ import {
   requireTask,
   requireTitle,
 } from "./lib/onboardingCatalog";
+import { RESOURCE_FILES } from "./lib/resources";
 import { openShiftOf } from "./timeClock";
 
 /**
  * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, and the caller's own tasks. Nothing here takes or returns
- * where a file is kept, its size or its fingerprint. Tasks and versions are made
- * in lib/onboardingCatalog.ts: a video's when it is saved in Resources, and no
- * public function makes one for a document yet.
+ * tasks to a person, and the caller's own tasks. Nothing here takes where a file
+ * is kept, its size or its fingerprint, and only `fileFor` returns any of it.
+ * Tasks and versions are made in lib/onboardingCatalog.ts: a video's when it is
+ * saved in Resources, and no public function makes one for a document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -179,6 +181,53 @@ export const mine = query({
     return {
       clockedIn: (await openShiftOf(ctx, user._id)) !== null,
       tasks: await ownTasks(ctx, user),
+    };
+  },
+});
+
+/** The parts of a video, as the addresses of files name them. */
+const VIDEO_PARTS = [
+  { part: "file", type: RESOURCE_FILES.video.type },
+  { part: "captions", type: RESOURCE_FILES.captions.type },
+  { part: "cover", type: RESOURCE_FILES.cover.type },
+] as const;
+
+const storedFile = { key: v.string(), type: v.string(), name: v.string() };
+
+/** A file of the caller's own video task from Resources, once they have started
+ * it: the one in their version, whatever the resource has now. For the site's
+ * server (src/app/admin/resources/task), which asks on every request.
+ *
+ * `null` means no access, or no such part, and never says which. With `etag`
+ * and `size` null the file hasn't been read, so it can't be opened. */
+export const fileFor = query({
+  // Any text, so that a wrong address gets `null` too.
+  args: { token: v.string(), id: v.string(), part: v.string() },
+  returns: v.union(
+    v.object({ ...storedFile, etag: v.string(), size: v.number() }),
+    v.object({ ...storedFile, etag: v.null(), size: v.null() }),
+    v.null(),
+  ),
+  handler: async (ctx, { token, id, part }) => {
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
+    const assignmentId = ctx.db.normalizeId("onboardingAssignments", id);
+    const assignment = assignmentId && (await ctx.db.get(assignmentId));
+    if (!access || assignment?.userId !== access.user._id) return null;
+    if (assignment.state !== "open" && assignment.state !== "done") return null;
+    const task = await ctx.db.get(assignment.taskId);
+    if (task?.kind !== "video" || !task.resourceId) return null;
+    if (!(await isStarted(ctx, assignment))) return null;
+    const version = await ctx.db.get(assignment.versionId);
+    const asked = VIDEO_PARTS.find((known) => known.part === part);
+    const file = asked && version?.[asked.part];
+    if (!file) return null;
+    return {
+      key: file.key,
+      type: asked.type,
+      name: version.title,
+      // Nothing reads the files yet.
+      etag: null,
+      size: null,
     };
   },
 });

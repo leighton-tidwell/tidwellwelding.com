@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type { R2Bucket, R2ObjectBody } from "@cloudflare/workers-types";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import type { NextRequest } from "next/server";
 
 declare global {
   interface CloudflareEnv {
@@ -22,6 +23,10 @@ export const tabOf = (token: string) =>
  * doesn't stop a video in another. */
 export const cookieName = (tab: string) => `tsws_files_${tab}`;
 
+/** The sign-in in the cookie of the tab that a file's address names. */
+export const cookieTokenOf = ({ nextUrl, cookies }: NextRequest) =>
+  cookies.get(cookieName(nextUrl.searchParams.get("tab") ?? ""))?.value;
+
 /** The sign-in a request brings in its header, which no other site can make a
  * browser send. */
 export const tokenOf = (request: Request) =>
@@ -35,3 +40,44 @@ export const notFound = () =>
     status: 404,
     headers: { "Cache-Control": "no-store" },
   });
+
+/** Answers with a file of `size` bytes, or the piece of it that was asked for.
+ * `read` gets those bytes, and is asked once at most. Null when it has none. */
+export async function sendFile(
+  request: Request,
+  { type, name, size }: { type: string; name: string; size: number },
+  read: (range: {
+    offset: number;
+    length: number;
+  }) => Promise<R2ObjectBody["body"] | null | undefined>,
+): Promise<Response | null> {
+  const headers = new Headers({
+    "Accept-Ranges": "bytes",
+    // Ours, never what the upload called itself.
+    "Content-Type": type,
+    "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+    // Neither a browser nor Cloudflare keeps a copy.
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+
+  // A phone asks for a video in pieces. Any other way to ask, such as for two
+  // pieces at once, gets the whole file, which is allowed.
+  const range = request.headers.get("Range") ?? "";
+  const piece = /^bytes=(\d+)-(\d*)$/.exec(range);
+  const start = Number(piece?.[1] ?? 0);
+  if (piece && start >= size) {
+    headers.set("Content-Range", `bytes */${size}`);
+    return new Response(null, { status: 416, headers });
+  }
+  const end = Math.min(Number(piece?.[2] || Infinity), size - 1);
+  const inOrder = piece !== null && end >= start;
+  const [offset, length] = inOrder ? [start, end - start + 1] : [0, size];
+  const bytes = await read({ offset, length });
+  if (!bytes) return null;
+  headers.set("Content-Length", String(length));
+  if (inOrder) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+  // Cloudflare's own type for the same stream.
+  const body = bytes as unknown as ReadableStream;
+  return new Response(body, { status: inOrder ? 206 : 200, headers });
+}
