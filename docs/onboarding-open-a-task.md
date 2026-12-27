@@ -26,7 +26,10 @@ video: RequiredVideoTask,
   page asks for itself, by `task.assignmentId`.
 - Its headings start at `h2`.
 - It stays on screen when its task goes from open to ended, so it shows its own
-  end. It also opens for a task that had ended before.
+  end. It also opens for a task that had ended before. A query that only
+  answers for an open task, such as `onboardingVideos.get`, throws after that
+  and takes the whole screen with it: pass it `"skip"` unless `task.state` is
+  `"open"`.
 - It never opens for a task with a `misfit`. That shows the list's line and state.
 - A kind without a line shows the task's line, its state and "This task can't be
   opened here yet. Need help? Ask the office."

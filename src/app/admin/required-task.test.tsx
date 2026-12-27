@@ -65,6 +65,10 @@ function FakePage(props: { token: string; task: Task }) {
 const page = () => screen.queryByRole("button", { name: /pressed/ });
 
 beforeEach(() => {
+  // Real pages too: a test brings its own.
+  for (const kind of ["video", "sign", "acknowledge"] as const) {
+    delete TASK_PAGES[kind];
+  }
   server.me = { id: "me", name: "Pat", role: "employee", permissions: [] };
   server.failure = null;
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
@@ -74,9 +78,6 @@ afterEach(() => {
   cleanup();
   startSession();
   window.sessionStorage.clear();
-  for (const kind of ["video", "sign", "acknowledge"] as const) {
-    delete TASK_PAGES[kind];
-  }
   vi.restoreAllMocks();
 });
 
