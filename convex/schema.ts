@@ -367,6 +367,27 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_task", ["taskId", "number"]),
 
+  // Lets the site read one piece of a version's file, once
+  // (docs/onboarding-video-files.md). Nothing makes these yet.
+  fileReadTickets: defineTable({
+    /** SHA-256 of the ticket. The ticket itself is never stored. */
+    hash: v.string(),
+    endsAt: v.number(),
+    versionId: v.id("onboardingVersions"),
+    part: v.union(v.literal("file"), v.literal("captions"), v.literal("cover")),
+    /** The first and last byte of the piece. */
+    first: v.number(),
+    last: v.number(),
+    /** What the file's etag has to be, without quotes. None for the first read
+     * of a file. */
+    etag: v.optional(v.string()),
+    /** Which run, and which attempt in it, the piece is for. */
+    run: v.number(),
+    attempt: v.number(),
+  })
+    .index("by_hash", ["hash"])
+    .index("by_version_part", ["versionId", "part"]),
+
   // What a new person gets, at most one row for each role and work type. No row
   // means nothing.
   onboardingDefaults: defineTable({
