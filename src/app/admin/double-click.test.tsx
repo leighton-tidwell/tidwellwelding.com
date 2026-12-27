@@ -20,9 +20,11 @@ function Buttons({ onPress }: { onPress: (label: string) => void }) {
       sections={[]}
       homes={{}}
       current={undefined}
+      person={{ name: null, role: "Owner" }}
       onNavigate={vi.fn()}
       onSignOut={vi.fn()}
       moved={false}
+      visit={0}
       screenKey="invoice"
     >
       {["Make invoice", "Make packing slip"].map((label) => (

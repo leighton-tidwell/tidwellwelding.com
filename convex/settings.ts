@@ -1,11 +1,4 @@
 import { ConvexError, v } from "convex/values";
-import {
-  internalMutation,
-  internalQuery,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
 import { requireAccess, requireWidest } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { assertSeen, keysOf } from "./lib/boxes";
@@ -20,6 +13,13 @@ import {
   termsToStore,
   termsValidator,
 } from "./lib/proposalTerms";
+import {
+  internalMutation,
+  internalQuery,
+  mutation,
+  type QueryCtx,
+  query,
+} from "./lib/server";
 import { MILESTONE_MAX } from "./proposalMath";
 
 /** Settings the shop owner controls. Stored in the database rather than code

@@ -14,7 +14,8 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
@@ -100,6 +101,19 @@ async function addStaff(
   ).toBeVisible();
   await setup.close();
   return { email, password };
+}
+
+/** Its words are "Account", and on a computer the person's name and role too. */
+const accountButton = (page: Page) =>
+  page.getByRole("button", { name: /^Account/ });
+
+/** Opens the account menu and picks one of its rows. */
+async function pickFromAccount(
+  page: Page,
+  name: "Profile" | "Settings" | "Sign out",
+) {
+  await accountButton(page).click();
+  await page.locator("#adm-account").getByText(name, { exact: true }).click();
 }
 
 /** Next.js injects its own role="alert" route announcer, so scope to ours. */
@@ -222,7 +236,27 @@ test.describe("access control", () => {
     await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(
       0,
     );
-    await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    await expect(accountButton(page)).toHaveCount(0);
+  });
+
+  test("admin pages send one opener policy, public pages none", async ({
+    request,
+  }) => {
+    for (const [address, sent] of [
+      [ADMIN_URL, ["same-origin"]],
+      ["/admin/set-password", ["same-origin"]],
+      ["/contact", []],
+    ] as const) {
+      const response = await request.get(address, { timeout: 60_000 });
+      expect(response.status(), address).toBe(200);
+      const policies = response
+        .headersArray()
+        .filter(
+          ({ name }) => name.toLowerCase() === "cross-origin-opener-policy",
+        )
+        .map(({ value }) => value);
+      expect(policies, address).toEqual(sent);
+    }
   });
 
   test("a wrong password is rejected and does not sign anyone in", async ({
@@ -1473,6 +1507,66 @@ test.describe("jobs", () => {
     }
   });
 
+  test("scrolling the page shows the invite's Work type, then its button", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    const form = page.getByRole("form", { name: "Invite someone" });
+    await expect(form.getByRole("group", { name: "Work type" })).toBeVisible();
+    for (const height of [900, 720]) {
+      await page.setViewportSize({ width: 1280, height });
+      // What comes fully into sight, uncovered, when only the page scrolls.
+      const seen = await form.evaluate((form) => {
+        const parts = new Map([
+          ["Work type", form.querySelector("fieldset")!],
+          ["Send invite", form.querySelector("[type=submit]")!],
+        ]);
+        const inSight = (part: Element) => {
+          const { x, width, top, bottom } = part.getBoundingClientRect();
+          return [top + 1, (top + bottom) / 2, bottom - 1].every((y) =>
+            part.contains(document.elementFromPoint(x + width / 2, y)),
+          );
+        };
+        const seen: string[] = [];
+        const end = document.documentElement.scrollHeight;
+        for (let top = 0; top <= end; top += 10) {
+          window.scrollTo({ top, behavior: "instant" });
+          for (const [name, part] of parts) {
+            if (!seen.includes(name) && inSight(part)) seen.push(name);
+          }
+        }
+        return seen;
+      });
+      expect.soft(seen, `1280x${height}`).toEqual(["Work type", "Send invite"]);
+    }
+  });
+
+  test("a new person's boxes are evenly spaced in the form to start a job", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await jobsLoaded(page);
+    const form = page.getByRole("form", { name: "Start a job" });
+    await form
+      .getByLabel("Company or individual?")
+      .selectOption({ label: "An individual" });
+    await form
+      .getByRole("combobox", { name: "Person", exact: true })
+      .selectOption({ label: "Add a new person" });
+    await expect(form.getByLabel("Email")).toBeVisible();
+
+    // Person, Name, Address, Email and Phone: the space between each two.
+    const gaps = await form.locator(".tsws-field").evaluateAll((fields) => {
+      const boxes = fields.slice(-5).map((f) => f.getBoundingClientRect());
+      return boxes
+        .slice(1)
+        .map((box, i) => Math.round(box.top - boxes[i]!.bottom));
+    });
+    expect(gaps).toEqual([16, 16, 16, 16]);
+  });
+
   test("a half-typed date is refused in the app's own words", async ({
     page,
   }) => {
@@ -1516,7 +1610,7 @@ test.describe("jobs", () => {
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await pickFromAccount(page, "Settings");
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1 }),
     ).toBeFocused();
@@ -1541,7 +1635,7 @@ test.describe("jobs", () => {
     await saveChanges(page);
 
     // The defaults change, and this proposal does not.
-    await page.getByRole("link", { name: "Settings" }).click();
+    await pickFromAccount(page, "Settings");
     await late.fill("Something else.", { timeout: 15_000 });
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByText("Settings saved.")).toBeVisible();
@@ -2035,6 +2129,312 @@ test.describe("time clock", () => {
   });
 });
 
+test.describe("the account menu in the sidebar", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  const card = (page: Page) => page.locator("#adm-account");
+  const heading = (page: Page) => page.locator("h1.admin-title");
+  const sections = (page: Page) =>
+    page.getByRole("navigation", { name: "Sections" });
+  const box = async (part: Locator) => {
+    const { x, y, width, height } = (await part.boundingBox())!;
+    return { x, y, width, height, bottom: y + height };
+  };
+
+  test("one button at the foot opens it, wherever it is pressed", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const account = accountButton(page);
+    const out = page.getByRole("button", { name: "Sign out" });
+    // This owner was made without a name.
+    await expect(account).toHaveAccessibleName("Account No name yet Owner");
+    await expect(out).toHaveCount(0);
+    await expect(sections(page).getByText("Admin")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+    await expect(sections(page).getByRole("link").last()).toHaveText(
+      "Resources",
+    );
+
+    for (const [width, colorScheme] of [
+      [1440, "light"],
+      [1440, "dark"],
+      [900, "light"],
+      [900, "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height: 900 });
+      expect(await box(account)).toMatchObject({ width: 231, height: 44 });
+      const overview = sections(page).getByRole("link", { name: "Overview" });
+      expect((await box(overview)).height).toBe(40);
+
+      for (const part of [
+        ".adm-face",
+        ".adm-account__name",
+        ".adm-account__gear",
+      ]) {
+        await account.locator(part).click();
+        await expect(out).toHaveCount(1);
+        await page.keyboard.press("Escape");
+        await expect(card(page)).toHaveCount(0);
+        await expect(account).toBeFocused();
+      }
+
+      // Tab goes on from the button through the rows, and skips the page.
+      await account.press("Enter");
+      const profile = card(page).getByRole("link", { name: "Profile" });
+      const settings = card(page).getByRole("link", { name: "Settings" });
+      await expect(profile).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(out).toBeFocused();
+      for (const row of await card(page).locator(".adm-nav__item").all())
+        expect((await box(row)).height).toBeGreaterThanOrEqual(44);
+
+      // The sections behind it do not show through.
+      const covered = await card(page).evaluate((menu) => {
+        const { left, top, width, height } = menu.getBoundingClientRect();
+        return Array.from({ length: 200 }, (_, i) =>
+          document.elementFromPoint(
+            left + width * (((i % 10) + 0.5) / 10),
+            top + height * ((Math.floor(i / 10) + 0.5) / 20),
+          ),
+        ).every((el) => menu.contains(el));
+      });
+      expect(covered).toBe(true);
+
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, `${width} ${colorScheme}`).toEqual([]);
+      await account.click();
+      await expect(card(page)).toHaveCount(0);
+      await expect(account).toBeFocused();
+    }
+  });
+
+  test("a press beside it only closes it, and a section takes one press", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await sections(page).getByRole("link", { name: "People" }).click();
+    await expect(heading(page)).toHaveText("People");
+    const account = accountButton(page);
+
+    // On a person in the list, on the page's very top, and on the shop's name.
+    const person = page.getByRole("main").getByRole("link").first();
+    await expect(person).toBeVisible({ timeout: 15_000 });
+    const target = await box(person);
+    const shop = await box(page.locator(".adm-ws"));
+    for (const [x, y] of [
+      [target.x + target.width / 2, target.y + target.height / 2],
+      [700, 5],
+      [shop.x + 100, shop.y + 10],
+    ] as const) {
+      await account.click();
+      await expect(card(page)).toBeVisible();
+      await page.mouse.click(x, y);
+      await expect(card(page)).toHaveCount(0);
+      await expect(account).toBeFocused();
+      await expect(heading(page)).toHaveText("People");
+    }
+
+    await account.click();
+    await sections(page).getByRole("link", { name: "Jobs" }).click();
+    await expect(heading(page)).toHaveText("Jobs");
+    await expect(heading(page)).toBeFocused();
+    await expect(card(page)).toHaveCount(0);
+
+    await account.click();
+    await page.goBack();
+    await expect(heading(page)).toHaveText("People");
+    await expect(card(page)).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
+
+    // Either page is marked on the button and in the menu, and no section is.
+    const mark = () =>
+      account.evaluate((el) => getComputedStyle(el, "::after").width);
+    expect(await mark()).toBe("auto");
+    for (const name of ["Profile", "Settings"] as const) {
+      await pickFromAccount(page, name);
+      await expect(heading(page)).toHaveText(name);
+      await expect(heading(page)).toBeFocused();
+      expect(await mark()).toBe("2px");
+      await expect(page.locator('nav [aria-current="page"]')).toHaveCount(0);
+      await account.click();
+      const row = card(page).getByRole("link", { name });
+      await expect(row).toHaveAttribute("aria-current", "page");
+      await expect(row).toBeFocused();
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("Tab closes it on a section, from either end", async ({ page }) => {
+    await signIn(page);
+    const account = accountButton(page);
+    const links = sections(page).getByRole("link");
+
+    await account.press("Enter");
+    await expect(card(page).getByRole("link").first()).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(account).toBeFocused();
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press("Shift+Tab");
+    await expect(links.last()).toBeFocused();
+    await expect(card(page)).toHaveCount(0);
+
+    // Past the last row, Tab leaves the page and comes in again at its start.
+    await account.press("Enter");
+    const out = card(page).getByRole("button", { name: "Sign out" });
+    await out.focus();
+    await expect(async () => {
+      await page.keyboard.press("Tab");
+      await expect(links.first()).toBeFocused({ timeout: 250 });
+    }).toPass({ timeout: 5_000 });
+    await expect(card(page)).toHaveCount(0);
+  });
+
+  test("the page stays where it is when it opens and closes", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const account = accountButton(page);
+    const { x, y, width, height } = await box(account);
+    const press = () => page.mouse.click(x + width / 2, y + height / 2);
+    const at = () => page.evaluate(() => window.scrollY);
+
+    for (const from of [0, 200]) {
+      for (const [how, open, close] of [
+        ["mouse", press, press],
+        ["mouse, beside it", press, () => page.mouse.click(700, 5)],
+        ["Enter", () => page.keyboard.press("Enter"), null],
+        ["Space", () => page.keyboard.press("Space"), null],
+      ] as const) {
+        // Nothing here may scroll by itself, as a locator's click would.
+        await account.evaluate(
+          (button, [top, keys]) => {
+            if (keys) button.focus({ preventScroll: true });
+            else button.blur();
+            window.scrollTo(0, top as number);
+          },
+          [from, close === null] as const,
+        );
+        await expect.poll(at).toBe(from);
+        await open();
+        await expect(card(page).getByRole("link").first()).toBeFocused();
+        expect(await at(), `${how}, open`).toBe(from);
+        await (close ?? (() => page.keyboard.press("Escape")))();
+        await expect(card(page)).toHaveCount(0);
+        await expect(account).toBeFocused();
+        expect(await at(), `${how}, closed`).toBe(from);
+      }
+    }
+  });
+
+  test("a short window keeps the button and the whole menu in view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const last = sections(page).getByRole("link", { name: "Resources" });
+    for (const height of [480, 320]) {
+      await page.setViewportSize({ width: 932, height });
+      await last.focus();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect((await box(last)).bottom).toBeLessThanOrEqual(
+        (await box(accountButton(page))).y,
+      );
+      await expect(accountButton(page)).toBeInViewport({ ratio: 1 });
+      await accountButton(page).click();
+      expect((await box(card(page))).y).toBeGreaterThanOrEqual(8);
+      const out = card(page).getByRole("button", { name: "Sign out" });
+      await expect(out).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(accountButton(page)).toBeFocused();
+      // The page did not move to make room under the button.
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    }
+    // With no room for that, all of the sidebar scrolls to the button.
+    await page.setViewportSize({ width: 932, height: 200 });
+    await last.focus();
+    await accountButton(page).focus();
+    await expect(accountButton(page)).toBeInViewport({ ratio: 1 });
+  });
+
+  test("a no to losing changes gives the focus back", async ({ page }) => {
+    await signIn(page);
+    await sections(page).getByRole("link", { name: "Customers" }).click();
+    const company = page.getByLabel("Company name");
+    await company.fill("Half typed");
+    const jobs = sections(page).getByRole("link", { name: "Jobs" });
+    for (const [part, back] of [
+      [card(page).getByText("Profile"), accountButton(page)],
+      [card(page).getByText("Settings"), accountButton(page)],
+      [card(page).getByText("Sign out"), accountButton(page)],
+      [jobs, jobs],
+    ] as const) {
+      await accountButton(page).click();
+      await part.click();
+      await keepEditing(page);
+      await expect(card(page)).toHaveCount(0);
+      await expect(back).toBeFocused();
+      await expect(company).toHaveValue("Half typed");
+    }
+  });
+
+  test("a manager has no Settings in it, and a long name gets three lines", async ({
+    page,
+    context,
+  }) => {
+    const long = `Maximiliana ${"Testerman-Longfellow ".repeat(5)}`
+      .slice(0, 100)
+      .trim();
+    const { email, password } = await addStaff(context, "manager", long);
+    await page.goto(ADMIN_URL);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const account = accountButton(page);
+    await expect(account).toHaveAccessibleName(`Account MT ${long} Manager`, {
+      timeout: 20_000,
+    });
+    const results = await new AxeBuilder({ page })
+      .options({ rules: { "label-content-name-mismatch": { enabled: true } } })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+
+    // Three lines of the name, then dots, with the face and gear by the first.
+    const parts = async () => {
+      const button = await box(account);
+      const middle = async (part: string) => {
+        const { y, height } = await box(account.locator(part));
+        return Math.round(y + height / 2 - button.y);
+      };
+      return {
+        height: Math.round(button.height),
+        face: await middle(".adm-face"),
+        gear: await middle(".adm-account__gear"),
+      };
+    };
+    const tall = await parts();
+    expect(tall.height).toBeGreaterThan(70);
+    expect(tall.height).toBeLessThanOrEqual(78);
+    expect(tall).toMatchObject({ face: 22, gear: 22 });
+
+    // All of it is in the menu.
+    await account.click();
+    const name = card(page).getByText(long, { exact: true });
+    await expect(name).toBeInViewport({ ratio: 1 });
+    expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(
+      0,
+    );
+    const rows = card(page).getByRole("link");
+    await expect(rows).toHaveText(["Profile"]);
+    await expect(rows).toBeFocused();
+  });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -2069,6 +2469,212 @@ test.describe("on a phone", () => {
       page.getByRole("heading", { name: "Customers" }),
     ).toBeVisible();
     await expect(customers).toBeHidden();
+  });
+
+  test("the account menu has what left the bar and the drawer", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const account = page.getByRole("button", { name: "Account", exact: true });
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const card = page.locator("#adm-account");
+    const out = page.getByRole("button", { name: "Sign out" });
+    const profile = page.getByRole("link", { name: "Profile", exact: true });
+    const settings = page.getByRole("link", { name: "Settings", exact: true });
+    const heading = page.locator("h1.admin-title");
+
+    for (const [width, colorScheme] of [
+      [390, "light"],
+      [390, "dark"],
+      [320, "light"],
+      [320, "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 844 });
+      await expect(out).toHaveCount(0);
+      const button = (await account.boundingBox())!;
+      expect([button.width, button.height]).toEqual([44, 44]);
+
+      await menu.click();
+      await expect(page.getByRole("link", { name: "Time" })).toBeVisible();
+      await expect(settings).toHaveCount(0);
+      await expect(page.getByText("Admin", { exact: true })).toBeHidden();
+
+      // One closes the other. In the menu, Tab goes through what it shows.
+      await account.click();
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await expect(profile).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(settings).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(out).toBeFocused();
+      const box = (await card.boundingBox())!;
+      expect(box.width).toBe(288);
+      expect(width - box.x - box.width).toBe(8);
+      for (const row of await card.locator(".adm-nav__item").all())
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, `${width} ${colorScheme}`).toEqual([]);
+
+      // The shop's name does nothing here. Then beside the card, on the page
+      // behind it, which stays where it was.
+      await page.locator(".adm-ws").click();
+      await expect(card).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 200));
+      await page.mouse.click(10, 700);
+      await expect(card).toHaveCount(0);
+      await expect(account).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    }
+
+    await account.click();
+    await settings.click();
+    await expect(heading).toHaveText("Settings");
+    await expect(heading).toBeFocused();
+    // The drawer starts on a section it shows, although this page is in none.
+    await menu.click();
+    await expect(page.getByRole("link", { name: "Overview" })).toBeFocused();
+    await account.click();
+    await expect(settings).toBeFocused();
+    await page.goBack();
+    await expect(heading).toHaveText("Overview");
+    await expect(card).toHaveCount(0);
+    await expect(heading).toBeFocused();
+  });
+
+  test("the account menu closes when the window crosses 900, either way", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const out = page.getByRole("button", { name: "Sign out" });
+    const heading = page.locator("h1.admin-title");
+    for (const width of [900, 899]) {
+      await accountButton(page).click();
+      await expect(out).toHaveCount(1);
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.locator("#adm-account")).toHaveCount(0);
+      await expect(heading).toBeFocused();
+      await expect(out).toHaveCount(0);
+      await expect(accountButton(page)).toHaveCount(1);
+      // The page can be used again.
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: "Quotes" })
+        .click();
+      await expect(heading).toHaveText("Quotes");
+      await page.goBack();
+      await expect(heading).toHaveText("Overview");
+    }
+  });
+
+  test("a long name and a sideways phone leave Sign out in reach", async ({
+    page,
+    context,
+  }) => {
+    const name = `Maximiliana ${"Featherstonehaugh".repeat(6)}`.slice(0, 100);
+    const { email, password } = await addStaff(context, "hr", name);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(ADMIN_URL, { timeout: 60_000 });
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const account = page.getByRole("button", { name: "Account MF" });
+    await account.click({ timeout: 20_000 });
+    const card = page.getByRole("group", { name });
+    await expect(card).toBeInViewport({ ratio: 1 });
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+      0,
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    // The settings are not theirs to change.
+    await expect(card.getByRole("link")).toHaveText(["Profile"]);
+    await expect(card.getByRole("link")).toBeFocused();
+    // Only someone with a name has initials to check.
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 640 });
+      const results = await new AxeBuilder({ page })
+        .options({
+          rules: { "label-content-name-mismatch": { enabled: true } },
+        })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, `${width}`).toEqual([]);
+    }
+
+    await page.setViewportSize({ width: 568, height: 230 });
+    const out = card.getByRole("button", { name: "Sign out" });
+    await expect(out).not.toBeInViewport({ ratio: 0.9 });
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await out.scrollIntoViewIfNeeded();
+    await expect(out).toBeInViewport({ ratio: 0.99 });
+    await out.click();
+    await expect(
+      page.getByRole("heading", { name: "Shop admin" }),
+    ).toBeVisible();
+  });
+
+  test("someone without a name gives one on Profile, and the menu shows it", async ({
+    page,
+    context,
+  }) => {
+    const { email, password } = await addStaff(context, "manager");
+    await page.goto(ADMIN_URL, { timeout: 60_000 });
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const card = page.locator("#adm-account");
+    await accountButton(page).click({ timeout: 20_000 });
+    await expect(card).toContainText("No name yet");
+    await card.getByRole("link", { name: "Profile" }).click();
+    await expect(page.locator("h1.admin-title")).toBeFocused();
+    const name = page.getByLabel("Full name");
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect(name).toHaveAccessibleDescription(/^No name yet\./);
+
+    await page.getByLabel("Phone").fill("316-555-0143");
+    await save.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Enter your name\./);
+
+    // The server's reasons are long, and all of each one can be read.
+    const why = page.locator("#profile-name-error");
+    for (const [typed, reason] of [
+      ["Нелл", /Use letters from A to Z.* accounts to set it\./],
+      ["Admin", /That name is taken.* accounts to set it\./],
+    ] as const) {
+      await name.fill(typed);
+      await save.click();
+      await expect(name).toHaveAccessibleDescription(reason);
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(why).toBeInViewport({ ratio: 1 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, typed).toEqual([]);
+    }
+
+    const mine = `Nell Example ${Date.now()}`;
+    await name.fill(mine);
+    await save.click();
+    await expect(page.getByText("Details saved.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Account NE", exact: true }),
+    ).toBeVisible();
+    await accountButton(page).click();
+    await expect(card).toContainText(mine);
+    await page.reload();
+    await expect(name).toHaveValue(mine, { timeout: 20_000 });
+    await expect(page.getByLabel("Phone")).toHaveValue("(316) 555-0143");
   });
 
   test("the editor is usable and the balance stays visible", async ({
@@ -2163,7 +2769,8 @@ test.describe("on a phone", () => {
   test("the terms in Settings fit the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signIn(page);
-    await openSection(page, "Settings");
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     const own = page.locator("label", { hasText: "Write my own terms" });
     await expect(own).toBeVisible({ timeout: 15_000 });
     expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -2399,7 +3006,7 @@ test.describe("signing out", () => {
     page,
   }) => {
     await signIn(page);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await pickFromAccount(page, "Sign out");
 
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
@@ -2446,7 +3053,7 @@ test.describe("signing out", () => {
     await expect(heading).toHaveText("Time clock");
     await page.getByRole("link", { name: "Customers" }).click();
     await expect(heading).toHaveText("Customers");
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await pickFromAccount(page, "Sign out");
     cachedSessionToken = null;
 
     await page.getByLabel("Email").fill(email);
@@ -2454,7 +3061,51 @@ test.describe("signing out", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(heading).toHaveText("Jobs", { timeout: 20_000 });
     await page.goBack();
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(accountButton(page)).toBeVisible();
     await expect(heading).toHaveText("Jobs");
   });
+});
+
+// @live: imports its task to skip a video upload; only the local stack allows it.
+test("a video is stopped and brought back", { tag: "@live" }, async ({
+  page,
+}) => {
+  const title = uniqueName("Ladder safety");
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
+  });
+  const file = test.info().outputPath("task.jsonl");
+  const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
+  writeFileSync(file, JSON.stringify(task));
+  execFileSync(
+    "npx",
+    ["convex", "import", "--table", "onboardingTasks", "--append", file],
+    { cwd: path.join(__dirname, "..", "..") },
+  );
+
+  await signIn(page);
+  await page.getByRole("link", { name: "People", exact: true }).click();
+  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  const heading = page.locator("h1.admin-title");
+  await expect(heading).toHaveText("Tasks and documents");
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  const summary = row.locator("summary");
+  const question = page.getByRole("alertdialog");
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+
+  await summary.click();
+  await row.getByRole("button", { name: "Stop using it" }).click();
+  await expect(question).toContainText(`Stop using "${title}"?`);
+  await question.getByRole("button", { name: "Stop using it" }).click();
+  await expect(unused).toBeFocused();
+  await expect(row).toBeHidden();
+
+  await unused.press("Enter");
+  await row.getByRole("button", { name: "Bring it back" }).click();
+  await expect(question).toContainText(`Use "${title}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
+  await page.reload();
+  await expect(summary).toBeVisible();
 });

@@ -9,19 +9,26 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
+import type { Role } from "../../../convex/lib/permissions";
 import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
-import { hasUnsaved, leaveSafely } from "./unsaved-changes";
+import {
+  hasUnsaved,
+  leaveSafely,
+  signOutSafely,
+  startSession,
+} from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
   /** How long the server takes over a change. */
-  answer: async () => {},
+  answer: async (): Promise<void> => {},
 }));
 /** The screen, with whose page is open kept the way the console keeps it. */
 function People({ token, me }: { token: string; me: Me }) {
@@ -55,6 +62,7 @@ vi.mock("convex/react", () => {
   const send = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
     h.sent.push({ name: getFunctionName(fn), args });
     await h.answer();
+    return { emailed: true };
   };
   return { useQuery: () => h.people, useMutation: send, useAction: send };
 });
@@ -64,6 +72,7 @@ const account = {
   title: null,
   status: "active",
   supervisorId: null,
+  workType: null,
   linkExpiresAt: null,
   overrides: [],
 };
@@ -87,7 +96,10 @@ beforeEach(() => {
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
   ];
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  startSession();
+});
 
 test("you can fill in the name missing on your own account", async () => {
   const user = userEvent.setup();
@@ -150,6 +162,29 @@ test("a permission a worker may never be granted can still be denied", async () 
   expect(
     screen.getByText(/“Edit everyone's time” can only be denied/),
   ).toHaveRole("status");
+});
+
+test("the owner is not offered tax forms as something to grant", async () => {
+  const user = userEvent.setup();
+  h.people = [
+    { ...account, id: "pat", email: "pat@example.com", role: "hr" },
+    { ...account, id: "new", email: "new@example.com", role: null },
+  ];
+  const me = { ...ME, permissions: [...ME.permissions, "taxforms.read"] } as Me;
+  render(<People token="t" me={me} />);
+  for (const email of [/pat@example.com/, /new@example.com/]) {
+    await user.click(screen.getByRole("link", { name: email }));
+    const offered = () =>
+      within(screen.getByLabelText(/^Permission/)).queryByRole("option", {
+        name: "See tax forms",
+      });
+    expect(offered()).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/^Effect/), "deny");
+    expect(offered()).not.toBeNull();
+    // Nothing is left unsaved, so the page can be left.
+    await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
+    await user.click(screen.getByRole("link", { name: "All people" }));
+  }
 });
 
 test("stepping through the roles changes nothing until the button is pressed", async () => {
@@ -262,6 +297,76 @@ test("two quick presses on Send invite send one", async () => {
   expect(h.sent).toHaveLength(1);
 });
 
+test.each([
+  [
+    "whose answer is lost makes no claim about it",
+    new Error("Connection lost while action was in flight"),
+    "We can't tell if everything was saved.",
+  ],
+  [
+    "that is refused was not saved",
+    new ConvexError("They already have an account."),
+    "Your changes were not saved.",
+  ],
+])("with Sign out waiting, an invite %s", async (_, err, says) => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Questions />
+      <People token="t" me={ME} />
+    </>,
+  );
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  let fail = () => {};
+  h.answer = () =>
+    new Promise((_, reject) => {
+      fail = () => reject(err);
+    });
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Your changes are still being sent/,
+  );
+  await act(async () => fail());
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    `${says} Sign out anyway?`,
+  );
+  expect(leave).not.toHaveBeenCalled();
+  // One yes is enough, though the form still holds what was typed.
+  await user.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("Sign out waits for Deactivate too, pressed while a name is saved", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Questions />
+      <People token="t" me={ME} />
+    </>,
+  );
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const ends: ((err?: Error) => void)[] = [];
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      ends.push((err) => (err ? reject(err) : resolve()));
+    });
+  await user.type(screen.getByLabelText(/^Full name/), "Eli Park");
+  await user.click(screen.getByRole("button", { name: "Save name" }));
+  await user.click(screen.getByRole("button", { name: "Deactivate" }));
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => ends[0]?.());
+  expect(leave).not.toHaveBeenCalled();
+  await act(async () => ends[1]?.(new ConvexError("They run a job.")));
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
+});
+
 test("giving someone your own role says so where it can still be read", async () => {
   const manager = { ...ME, role: "manager" } as Me;
   const page = () => (
@@ -346,4 +451,235 @@ test("going back to the old role while a save fails leaves nothing unsaved", asy
   expect(role).toHaveValue("employee");
   expect(role).toBeValid();
   expect(hasUnsaved()).toBe(false);
+});
+
+const SAVE = "Save work type";
+/** Eli's page. `change` is somebody else's, made while it is open. */
+const openEli = async (person: object, me: object = {}) => {
+  const page = () => (
+    <>
+      <People token="t" me={{ ...ME, ...me } as Me} />
+      <Questions />
+    </>
+  );
+  const store = (to: object) => {
+    h.people = h.people.map((p, i) => (i === 1 ? { ...p, ...to } : p));
+  };
+  store(person);
+  const user = userEvent.setup();
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  const save = () => user.click(screen.getByRole("button", { name: SAVE }));
+  const change = (to: object) => {
+    store(to);
+    rerender(page());
+  };
+  return { user, save, change };
+};
+const shown = () =>
+  screen.getByText("Work type", { selector: "dt" }).nextElementSibling;
+const choice = (name: RegExp) => screen.getByRole("radio", { name });
+
+test.each([
+  ["employee", "On payroll"],
+  ["contractor", "Contractor"],
+  [null, "Not set"],
+])(
+  "a work type of %s reads as %s, also without the right to set it",
+  async (workType, words) => {
+    await openEli({ workType }, { role: "hr", permissions: ["users.read"] });
+    expect(shown()).toHaveTextContent(words);
+    expect(screen.queryByRole("button", { name: SAVE })).toBeNull();
+  },
+);
+
+test.each(["owner", "developer"])(
+  "a page of role %s with no work type only says Not set",
+  async (role) => {
+    await openEli({ role }, { role: "developer" });
+    expect(shown()).toHaveTextContent(/^Not set$/);
+    expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+    expect(h.sent).toEqual([]);
+  },
+);
+
+test("the work type card is only there for people below you", async () => {
+  const { change } = await openEli({ status: "deactivated" });
+  expect(screen.getByRole("button", { name: SAVE })).toBeInTheDocument();
+  change({ role: "owner" });
+  expect(screen.queryByRole("button", { name: SAVE })).toBeNull();
+  cleanup();
+  await openMe();
+  expect(shown()).toHaveTextContent("Not set");
+  expect(screen.queryByRole("button", { name: SAVE })).toBeNull();
+});
+
+test("a work type is chosen, then saved, and never guessed", async () => {
+  const { user, save } = await openEli({});
+  const group = screen.getByRole("group", { name: "Work type" });
+  expect(group).toHaveAccessibleDescription(/It isn't set yet\.$/);
+  expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+  await save();
+  expect(group).toHaveFocus();
+  expect(group).toHaveAccessibleDescription(/^Choose Contractor or On payroll/);
+  expect(h.sent).toEqual([]);
+
+  await user.click(choice(/Contractor/));
+  await save();
+  expect(h.sent).toEqual([
+    {
+      name: "people:setWorkType",
+      args: { token: "t", userId: "eli", workType: "contractor" },
+    },
+  ]);
+  expect(screen.getByText("Work type saved.")).toHaveRole("status");
+});
+
+test("a work type not saved yet outlasts a refusal, leaving and somebody else's change", async () => {
+  h.answer = () => Promise.reject(new ConvexError("Not below you."));
+  const { user, save, change } = await openEli({});
+  await user.click(choice(/Contractor/));
+  await save();
+  expect(screen.getByRole("alert")).toHaveTextContent("Not below you.");
+  await user.click(screen.getByRole("link", { name: "All people" }));
+  await user.click(screen.getByRole("button", { name: "Keep editing" }));
+  change({ workType: "employee" });
+  expect(shown()).toHaveTextContent("On payroll");
+  expect(choice(/Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(true);
+});
+
+test("a work type put back or saved leaves nothing unsaved, and follows somebody else's change", async () => {
+  const { user, save, change } = await openEli({ workType: "employee" });
+  await user.click(choice(/Contractor/));
+  await user.click(choice(/On payroll/));
+  expect(hasUnsaved()).toBe(false);
+  change({ workType: "contractor" });
+  expect(choice(/Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(false);
+
+  await user.click(choice(/On payroll/));
+  await save();
+  change({ workType: "employee" });
+  change({ workType: "contractor" });
+  expect(choice(/Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(false);
+});
+
+test.each([
+  ["goes through is kept as a choice", true],
+  ["is refused leaves nothing unsaved", false],
+])("the old work type picked back while a save %s", async (_, saves) => {
+  let answer = () => {};
+  h.answer = () =>
+    new Promise((resolve, reject) => {
+      answer = saves
+        ? resolve
+        : () => reject(new ConvexError("Not below you."));
+    });
+  const { user, save, change } = await openEli({ workType: "employee" });
+  await user.click(choice(/Contractor/));
+  await save();
+  await user.click(choice(/On payroll/));
+  await act(async () => answer());
+  expect(choice(/On payroll/)).toBeChecked();
+
+  // Now stored: by this save, or by somebody else after the refusal.
+  change({ workType: "contractor" });
+  expect(choice(saves ? /On payroll/ : /Contractor/)).toBeChecked();
+  expect(hasUnsaved()).toBe(saves);
+});
+
+test("a refused invite brings the server's words into view and keeps the choice", async () => {
+  h.answer = () => Promise.reject(new ConvexError("Already has an account."));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  const user = userEvent.setup();
+  render(<People token="t" me={ME} />);
+  await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+  await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+  await user.click(choice(/Contractor/));
+  scrolled.mockClear();
+  await user.click(screen.getByRole("button", { name: "Send invite" }));
+  const said = screen.getByRole("alert");
+  expect(said).toHaveTextContent("Already has an account.");
+  expect(scrolled.mock.contexts.at(-1)).toContainElement(said);
+  expect(choice(/Contractor/)).toBeChecked();
+});
+
+/** Which is chosen in the invite: Contractor, On payroll. */
+const radios = () =>
+  screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).checked);
+const CONTRACTOR = [true, false];
+const PAYROLL = [false, true];
+const NEITHER = [false, false];
+const openInvite = (role: Role) => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <People token="t" me={{ ...ME, role } as Me} />
+      <Questions />
+    </>,
+  );
+  const as = (to: Role) =>
+    user.selectOptions(screen.getByRole("combobox", { name: "Role" }), to);
+  /** What the server gets. */
+  const send = async () => {
+    await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+    await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+    await user.click(screen.getByRole("button", { name: "Send invite" }));
+    return h.sent.at(-1)?.args;
+  };
+  return { user, as, send };
+};
+const clearChoice = () =>
+  screen.queryByRole("button", { name: "Clear choice" });
+
+test("an invite sends Contractor unless On payroll is picked", async () => {
+  const { user, send } = openInvite("owner");
+  expect(screen.getAllByRole("radio")[0]).toBe(choice(/Contractor/));
+  expect(radios()).toEqual(CONTRACTOR);
+  expect(hasUnsaved()).toBe(false);
+  expect(await send()).toHaveProperty("workType", "contractor");
+
+  await user.click(choice(/On payroll/));
+  expect(hasUnsaved()).toBe(true);
+  expect(clearChoice()).toBeNull();
+  expect(await send()).toHaveProperty("workType", "employee");
+  expect(radios()).toEqual(CONTRACTOR);
+  expect(hasUnsaved()).toBe(false);
+});
+
+test.each(["owner", "developer"] as const)(
+  "the work type in an invite for the role %s may stay empty",
+  async (role) => {
+    const { user, as, send } = openInvite("developer");
+    await as(role);
+    expect(radios()).toEqual(NEITHER);
+    expect(await send()).not.toHaveProperty("workType");
+    expect(radios()).toEqual(CONTRACTOR);
+
+    await as(role);
+    await user.click(choice(/Contractor/));
+    expect(await send()).toHaveProperty("workType", "contractor");
+
+    await as(role);
+    await user.click(choice(/On payroll/));
+    await user.click(clearChoice() as HTMLElement);
+    expect(screen.getByRole("group", { name: "Work type" })).toHaveFocus();
+    expect(await send()).not.toHaveProperty("workType");
+  },
+);
+
+test("the work type in an invite follows the role", async () => {
+  const { user, as } = openInvite("developer");
+  await user.click(choice(/On payroll/));
+  await as("manager");
+  expect(radios()).toEqual(PAYROLL);
+  await as("owner");
+  expect(radios()).toEqual(NEITHER);
+  await user.click(choice(/On payroll/));
+  await as("developer");
+  expect(radios()).toEqual(PAYROLL);
+  await as("hr");
+  expect(radios()).toEqual(CONTRACTOR);
 });

@@ -1,3 +1,4 @@
+import { makeFunctionReference } from "convex/server";
 import { beforeEach, describe, expect, test } from "vitest";
 import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
@@ -13,11 +14,12 @@ import {
   addVersion,
   makeTask,
   markReplaced,
+  saveResourceTask,
   type TaskFiles,
 } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
 import * as onboarding from "./onboarding";
-import { person, setup, type T } from "./testing.setup";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
@@ -136,13 +138,41 @@ function langOf(file: string) {
   return file.endsWith(".tsx") ? "tsx" : "ts";
 }
 
+type Node = Record<string, unknown> & { start: number; end: number };
+
+/** Shows `visit` each part of the code, from the outside in. */
+function eachNode(source: string, file: string, visit: (node: Node) => void) {
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    visit(value as Node);
+    Object.values(value).forEach(walk);
+  };
+  walk(parseAst(source, { lang: langOf(file) }));
+}
+
+/** Each call of a member `insert` that isn't written as `insert("table"`, the
+ * one form a search for a table's name finds. Not found, so for the reviewer to
+ * see: an `insert` in a wrapper of its own, and one taken off the database first
+ * and called by itself. */
+function unnamedInserts(source: string, file = "code.ts"): string[] {
+  const found: Node[] = [];
+  eachNode(source, file, (node) => {
+    if (node.type !== "CallExpression") return;
+    const property = (node.callee as Node).property as Node | undefined;
+    if ((property?.name ?? property?.value) !== "insert") return;
+    const [table = node] = node.arguments as Node[];
+    const call = source.slice(property?.start, table.end);
+    if (!/^insert\(\s*"\w+"$/.test(call)) found.push(node);
+  });
+  return found.map(({ start, end }) => source.slice(start, end));
+}
+
 /** Each place in the code that puts `audience` or `replacedBy` in an object, or
  * sets it on one, by that name: the usual ways to write one. Not found, so for
  * the reviewer to see: a name worked out while running, another task's row
  * spread into a patch, an argument saved as it came, and an assignment through a
  * cast or a pattern. */
 function written(source: string, file = "code.ts"): string[] {
-  type Node = Record<string, unknown> & { start: number; end: number };
   const isEither = (key: unknown) => {
     const { name, value, quasis } = key as Node;
     const [text] = (quasis as { value: { cooked: string } }[]) ?? [];
@@ -151,9 +181,7 @@ function written(source: string, file = "code.ts"): string[] {
     );
   };
   const found: Node[] = [];
-  const walk = (value: unknown) => {
-    if (!value || typeof value !== "object") return;
-    const node = value as Node;
+  eachNode(source, file, (node) => {
     if (node.type === "ObjectExpression") {
       const properties = node.properties as Node[];
       found.push(...properties.filter((p) => p.key && isEither(p.key)));
@@ -162,9 +190,7 @@ function written(source: string, file = "code.ts"): string[] {
       const { property } = node.left as Node;
       if (property && isEither(property)) found.push(node);
     }
-    Object.values(node).forEach(walk);
-  };
-  walk(parseAst(source, { lang: langOf(file) }));
+  });
   return found.map(({ start, end }) => source.slice(start, end));
 }
 
@@ -466,23 +492,55 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Finishing a copy is here for videos. For documents, only the slice that
-  // publishes them adds its mutation.
-  test("no other code links two documents or makes a task or version yet", () => {
+  // Only the slice that publishes a document adds its mutation.
+  test("only saving a resource and the W-9's own function make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
+    const resources = "./resources.ts";
+    const w9Task = "./w9Task.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
-      [/\bmakeTask\(/g, [catalog, "./onboardingCopies.ts"]],
-      [/\baddVersion\(/g, [catalog, "./onboardingCopies.ts"]],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog]],
-      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog]],
+      [/\bmakeTask\b(?!`)/g, [catalog]],
+      // Its import in w9Task.ts, then `make`.
+      [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
+      // Where it is made, then the two above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
+      [/\baddVersion\b(?!`)/g, [catalog]],
+      // Its import in resources.ts, then `create` and `update`.
+      [
+        /\bsaveResourceTask\b(?!`)/g,
+        [catalog, resources, resources, resources],
+      ],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog]],
+      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog, catalog]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
-      // One entry for each time: where it is made, where a finished copy calls
-      // it, or where a row is saved (a version by both makeTask and addVersion).
+      // One entry for each time: where it is made or used, or where a row is
+      // saved (a task by saveTask and saveResourceTask, a version by addVersion
+      // too).
       expect(found, String(name)).toEqual(files);
+    }
+
+    // An insert written any other way would not be found above.
+    const unnamed = Object.entries(sources).flatMap(([file, source]) =>
+      unnamedInserts(source, file).map((code) => `${file} ${code}`),
+    );
+    expect(unnamed).toEqual([]);
+    for (const [code, isFound] of [
+      ['ctx.db.insert("onboardingTasks", row)', false],
+      ["ctx.db.insert(table, row)", true],
+      ["ctx.db.insert(`onboardingTasks`, row)", true],
+      ['ctx.db.insert("onboardingTasks" as Table, row)', true],
+      ['ctx.db["insert"](table, row)', true],
+      ["ctx.db?.insert(table, row)", true],
+      ['ctx.db["insert"]("onboardingTasks", row)', true],
+      ['ctx.db.insert<"onboardingTasks">("onboardingTasks", row)', true],
+      ['ctx.db.insert?.("onboardingTasks", row)', true],
+      ['ctx.db.insert(/* a task */ "onboardingTasks", row)', true],
+      ["insert(table, row)", false],
+    ] as const) {
+      expect(unnamedInserts(code), code).toEqual(isFound ? [code] : []);
     }
 
     // Nor does any write who a document is for or what took its place without
@@ -494,16 +552,18 @@ describe("a document that took another's place", () => {
       written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
-      // `makeTask` and `markReplaced`: the row, then the audit log.
+      // Saving a task: the row, then the audit log.
       "./lib/onboardingCatalog.ts audience",
       "./lib/onboardingCatalog.ts audience",
+      // What `makeTask` and `makeW9Task` have saved.
+      "./lib/onboardingCatalog.ts audience",
+      './lib/onboardingCatalog.ts audience: "contractor"',
+      // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
-      // A video from a copy is for everybody.
-      "./onboardingCopies.ts audience: undefined",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
     ]);
@@ -1217,14 +1277,90 @@ test("no public function takes or returns a file's key, size or hash", () => {
   for (const fn of functions.filter((f) => f.isPublic)) {
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
-    expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
+    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
     );
     // They can show who a document is for, never set it.
-    expect(fn.exportArgs()).not.toMatch(/"audience"/);
+    expect(argsOf(fn)).not.toMatch(/"audience"/);
   }
   // The helpers that do take them can't be called from outside.
-  for (const helper of [makeTask, addVersion, markReplaced]) {
+  for (const helper of [makeTask, addVersion, markReplaced, saveResourceTask]) {
     expect(helper).not.toHaveProperty("isPublic");
   }
 });
+
+describe("every public function Convex deploys", () => {
+  type Registered = {
+    isPublic?: boolean;
+    exportArgs: () => string;
+    exportReturns: () => string;
+  };
+  const modules = import.meta.glob<Record<string, Registered>>(
+    [
+      "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      "!./**/*.*.ts",
+      "!./_generated/**",
+    ],
+    { eager: true },
+  );
+  const matching = (test: (fn: Registered, file: string) => boolean) =>
+    Object.entries(modules).flatMap(([file, exported]) =>
+      Object.entries(exported)
+        .filter(([, fn]) => fn?.isPublic && test(fn, file))
+        .map(([name]) => `${file} ${name}`),
+    );
+  const ofOnboarding = (file: string) => file.startsWith("./onboarding");
+
+  test("none takes a file's hash or stored size, and none of onboarding a key", () => {
+    expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
+    expect(
+      matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
+    ).toEqual([]);
+    // An upload of a resource does announce its size.
+    expect(
+      matching(
+        (fn, file) =>
+          ofOnboarding(file) &&
+          /"(any|key|from|to|size|bucket)"/.test(argsOf(fn)),
+      ),
+    ).toEqual([]);
+  });
+
+  test("none of onboarding returns a key", () => {
+    // "null" is a function that doesn't say what it returns.
+    expect(
+      matching(
+        (fn, file) =>
+          ofOnboarding(file) &&
+          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+            fn.exportReturns(),
+          ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+test.each(["hr", "owner"] as const)(
+  "the old calls that copied a video are gone, for %s too",
+  async (role) => {
+    // Both may manage onboarding and resources, so only that they are gone
+    // stops them.
+    const { token } = role === "hr" ? hr : await person(t, role);
+    const resourceId = await resource();
+    const before = await stored();
+    const file = { sha256: "a".repeat(64), bytes: 1000 };
+    const target = { title: "New" };
+    for (const [name, args] of [
+      ["start", { token, resourceId }],
+      ["finish", { token, resourceId, copyId: "1", file, target }],
+    ] as const) {
+      const call = makeFunctionReference<"mutation">(
+        `onboardingCopies:${name}`,
+      );
+      await expect(t.mutation(call, args), name).rejects.toThrow(
+        "Could not find module",
+      );
+    }
+    expect(await stored()).toEqual(before);
+  },
+);
