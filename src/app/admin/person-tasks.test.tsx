@@ -14,6 +14,7 @@ type Task = FunctionReturnType<
 
 const server = vi.hoisted(() => ({
   people: [] as object[],
+  loading: false,
   canGive: true,
   tasks: [] as object[],
   refusal: null as Error | null,
@@ -25,6 +26,7 @@ vi.mock("convex/react", () => ({
     if (getFunctionName(fn) !== "onboarding:forPerson") return server.people;
     server.asked.push(args);
     if (server.refusal) throw server.refusal;
+    if (server.loading) return undefined;
     return { canGive: server.canGive, tasks: server.tasks };
   },
   useMutation: () => async () => null,
@@ -84,7 +86,12 @@ const rows = () =>
     .map((row) => row.textContent?.replace(/\s+/g, " ").trim());
 
 beforeEach(() => {
-  Object.assign(server, { canGive: true, refusal: null, asked: [] });
+  Object.assign(server, {
+    loading: false,
+    canGive: true,
+    refusal: null,
+    asked: [],
+  });
   server.people = [
     {
       ...account,
@@ -174,6 +181,13 @@ test("a refusal stays in the card and tells nothing", () => {
   expect(alert).toHaveTextContent("This list didn't load");
   expect(card()).not.toHaveTextContent(/Secret|closed|access/);
   expect(screen.getByRole("region", { name: "Overrides" })).toBeVisible();
+});
+
+test("while it loads, the card says so and not that there are no tasks", () => {
+  server.loading = true;
+  open("eli", []);
+  expect(within(card()).getByRole("status")).toHaveTextContent("Loading");
+  expect(card()).not.toHaveTextContent("No onboarding set");
 });
 
 test("no tasks, and an account that is off", () => {

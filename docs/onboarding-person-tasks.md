@@ -21,5 +21,5 @@ task.
   state says who closed it and when, and never the reason.
 - **An account that is off.** The card says that tasks can't be added or signed.
   The list stays.
-- **Your own page.** The list is in the words of Your required tasks. It doesn't
-  say who gave a task, or to close one.
+- **Your own page.** States are worded as on Your required tasks, except that a
+  started video reads To do. It doesn't say who gave a task, or to close one.

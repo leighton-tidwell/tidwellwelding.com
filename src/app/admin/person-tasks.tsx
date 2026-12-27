@@ -19,7 +19,7 @@ type Props = {
 };
 
 const isOpen = (task: Task) => task.state === "open";
-/** For the order only: an ended task can be without the time it ended. */
+/** For the order only. The type allows no time; the server always gives one. */
 const endOf = (task: Task) => task.closedAt ?? task.givenAt;
 
 const MISFIT_LINE: Record<NonNullable<Task["misfit"]>, string> = {
