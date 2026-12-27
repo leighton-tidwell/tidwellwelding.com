@@ -18,13 +18,15 @@ import {
   requireTasksOf,
 } from "./lib/onboardingAssign";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import { closeAssignment } from "./lib/onboardingClose";
 import { openShiftOf } from "./timeClock";
 
 /**
  * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, and the lists of one person's tasks. Nothing here takes or
- * returns where a file is kept, its size or its fingerprint. Tasks and versions
- * are made in lib/onboardingCatalog.ts, and no public function makes one yet.
+ * tasks to a person, closing one of theirs, and the lists of one person's tasks.
+ * Nothing here takes or returns where a file is kept, its size or its
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, and no
+ * public function makes one yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -212,5 +214,21 @@ export const assign = mutation({
   handler: async (ctx, { token, userId, taskIds }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     return { given: await assignTasks(ctx, access, userId, taskIds) };
+  },
+});
+
+/** Takes a task of any kind off the list of somebody below the caller, for good.
+ * That person sees who closed it and when, never the reason. */
+export const closeTask = mutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, assignmentId, reason }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await closeAssignment(ctx, access, assignmentId, reason);
+    return null;
   },
 });
