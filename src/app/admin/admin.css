@@ -5069,6 +5069,20 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   margin-top: calc(-1 * var(--adm-space-3));
 }
 
+/* Under the box that says the clock can't be read. */
+.locked-clock__slow:empty {
+  margin-top: 0;
+}
+
+.locked-clock__slow p {
+  margin-top: var(--adm-space-3);
+}
+
+/* The clock under a list that didn't load. */
+.ob-below {
+  margin-top: var(--adm-space-3);
+}
+
 .locked-clock__line {
   font-weight: var(--adm-weight-medium);
   color: var(--adm-ink);
@@ -5076,15 +5090,17 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .locked-clock__actions {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--adm-space-2);
   max-width: 360px;
 }
 
-/* Narrow enough for both to share a row of the 320 side part. */
+/* Narrow enough for both to share a row of the 320 side part. While one says
+ * "Clocking out…", the other's words take two lines, so neither moves down. */
 .locked-clock__actions .tsws-btn--md {
   flex: auto;
   padding: 0 var(--adm-space-3);
+  line-height: var(--adm-leading-tight);
+  white-space: normal;
 }
 
 @media (max-width: 359.98px) {

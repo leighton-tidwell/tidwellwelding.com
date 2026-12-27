@@ -1,26 +1,35 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ScreenBoundary } from "./shell";
-import { usePunchPending } from "./unsaved-changes";
+import { useLocationPending, usePunchPending } from "./unsaved-changes";
 import { usePunch } from "./use-punch";
 import { useSlow } from "./use-slow";
 
 const SLOW = <p>Not saved yet. Keep this page open.</p>;
+const LOCATING = <p>Adding your location.</p>;
 
-function Clock({ token }: { token: string }) {
+type ClockProps = {
+  token: string;
+  /** They were clocked in here, so they are told that they no longer are. */
+  wasIn: boolean;
+  onIn: () => void;
+};
+
+function Clock({ token, wasIn, onIn }: ClockProps) {
   const day = useQuery(api.timeClock.myDay, { token });
   const clockOut = useMutation(api.timeClock.clockOut);
   const switchTo = useMutation(api.timeClock.switchTo);
   const open = day?.open;
   // Which button the last punch came from.
   const [pressed, setPressed] = useState<"out" | "shop">();
-  // Someone who was clocked in here is told that they no longer are.
-  const [wasIn, setWasIn] = useState(false);
-  if (open && !wasIn) setWasIn(true);
+  const isIn = Boolean(open);
+  useEffect(() => {
+    if (isIn) onIn();
+  }, [isIn, onIn]);
   const punch = usePunch({
     token,
     now: open ? `${open.kind} ${open.since}` : "out",
@@ -34,7 +43,7 @@ function Clock({ token }: { token: string }) {
         job: "You're clocked in on a job",
         break: "You're on a break",
       }[open.kind]
-    : wasIn
+    : day && wasIn
       ? "You're clocked out."
       : "";
   // Read out when it changes, unless it took the focus, which reads it too.
@@ -100,7 +109,7 @@ function Clock({ token }: { token: string }) {
         {busy && punch.tooEarly ? (
           <p>Your last change is still being saved. Try again after that.</p>
         ) : null}
-        {punch.locating ? <p>Adding your location.</p> : null}
+        {punch.locating ? LOCATING : null}
       </div>
       {open && punch.error ? (
         <p className="admin-gate__error" role="alert">
@@ -112,20 +121,27 @@ function Clock({ token }: { token: string }) {
   );
 }
 
-/** For a punch on its way while the clock itself can't be read. */
+/** For a punch or its location on its way while the clock itself can't be
+ * read. */
 const SlowPunch = () => (
-  <div className="time-punch__saving" aria-live="polite">
+  <div className="time-punch__saving locked-clock__slow" aria-live="polite">
     {useSlow(usePunchPending()) ? SLOW : null}
+    {useSlow(useLocationPending()) ? LOCATING : null}
   </div>
 );
 
 /** What is left of the time clock while the console is locked: a way to end a
  * shift that is running. */
-export const LockedClock = ({ token }: { token: string }) => (
-  <ScreenBoundary
-    says="We can't see if you're clocked in."
-    below={<SlowPunch />}
-  >
-    <Clock token={token} />
-  </ScreenBoundary>
-);
+export function LockedClock({ token }: { token: string }) {
+  // Here, so it is still known after the clock couldn't be read for a while.
+  const [wasIn, setWasIn] = useState(false);
+  const onIn = useCallback(() => setWasIn(true), []);
+  return (
+    <ScreenBoundary
+      says="We can't see if you're clocked in."
+      below={<SlowPunch />}
+    >
+      <Clock token={token} wasIn={wasIn} onIn={onIn} />
+    </ScreenBoundary>
+  );
+}

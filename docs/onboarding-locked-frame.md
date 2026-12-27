@@ -38,6 +38,9 @@ Somebody can be clocked in when this starts, so they can still end their shift.
 | not clocked in         | Nothing, or "You're clocked out." when that just happened here |
 | it can't be read       | "We can't see if you're clocked in.", Try again                |
 
+Until `timeClock.myDay` has answered, nothing shows. Once the server's lock is
+there, it will refuse "Switch to shop time" until `timeClock.switchTo` is let in.
+
 There is no way to clock in, start a break or pick a job. If the list itself
 doesn't load, the clock stays under the error.
 

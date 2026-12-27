@@ -7,3 +7,4 @@ Pictures of the local stack with made-up tasks. The server answers `locked: fals
 - `skip-link-1280.png`: after the first Tab.
 - `one-task-320.png`, `short-window-1280x400.png`: a narrow phone and a low window.
 - `clocked-out-390.png`: after "Clock out".
+- `saving-1280.png`: while "Clock out" is being saved. Both buttons stay on one row.
