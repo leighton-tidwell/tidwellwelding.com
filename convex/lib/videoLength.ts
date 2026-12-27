@@ -2,8 +2,8 @@ import { RESOURCE_FILES } from "./resources";
 
 /**
  * How long an MP4 video plays, worked out from the file itself. Pure: the
- * caller reads the bytes. The length comes from the tables of pictures and
- * sound that a player follows, and the headers have to agree with them.
+ * caller reads the bytes. The length is the longest that the tables of pictures
+ * and sound and the headers give, and they have to agree.
  */
 
 /** The shortest and longest a video can be, in milliseconds. */
@@ -34,11 +34,15 @@ const MAX_READ = 10 * KB * KB;
 const MAX_READS = 24;
 const MAX_PARTS = 32;
 const MAX_TRACKS = 16;
+const MAX_FIRST_PART = KB;
+/** Players read a number of 32 bits above this as one below zero. */
+const MAX_INT = 0x7fffffff;
 /** How far two answers about one length may be apart. */
 const SLACK_MS = 500;
 
-/** The parts of a file that can lie next to its index. Players skip the rest of
- * these. Any other part, such as a fragment, is one this can't judge. */
+/** The parts a file may have besides its index (`moov`) and media (`mdat`). They
+ * hold no pictures or sound. Any other part, such as a fragment, is one this
+ * can't judge. */
 const PLAIN_PARTS = ["ftyp", "free", "skip", "wide", "uuid", "pdin"];
 
 /** Where each box that matters belongs. */
@@ -54,9 +58,9 @@ const INSIDE = {
 const code = (type: string) =>
   [...type].reduce((all, char) => all * 256 + char.charCodeAt(0), 0);
 const PLACED = new Set(Object.values(INSIDE).flat().map(code));
-const UNSUPPORTED = new Set(
-  ["mvex", "trex", "moof", "traf", "trun", "stz2", "cmov"].map(code),
-);
+const UNSUPPORTED = new Set(["mvex", "trex", "stz2", "cmov"].map(code));
+/** Names of the first part that players take for a picture, not a video. */
+const PICTURES = ["jp2 ", "jpx ", "jxl "];
 
 class Refused extends Error {
   constructor(readonly reason: VideoLengthReason) {
@@ -115,6 +119,11 @@ async function measure(read: ReadBytes, size: number): Promise<number> {
       refuse("notMp4");
     }
     const box = header(view, 0, size - at);
+    if (parts === 0) {
+      const usual = box.head === 8 && box.size >= 16;
+      if (!usual || box.size > MAX_FIRST_PART) refuse("notMp4");
+      if (PICTURES.includes(typeAt(view, 8))) refuse("notMp4");
+    }
     const span = { start: at + box.head, end: at + box.size };
     if (box.type === "mdat") media.push(span);
     else if (box.type === "moov") {
@@ -136,10 +145,11 @@ async function measure(read: ReadBytes, size: number): Promise<number> {
 
 function movieMs(moov: Box, media: Span[]): number {
   // Every box that matters has to be where it belongs, so none is left out.
-  let left = placedBoxes(moov);
+  let opened = 0;
+  const rows = new Map<number, number>();
   const open = <Parent extends keyof typeof INSIDE>(box: Box, type: Parent) => {
     const inside = children(box, INSIDE[type]);
-    left -= inside.count;
+    opened += inside.count;
     return inside;
   };
 
@@ -156,6 +166,7 @@ function movieMs(moov: Box, media: Span[]): number {
     const inMedia = open(mdia, "mdia").found;
     const stbl = need(open(need(inMedia.minf), "minf").found.stbl);
     const tables = open(stbl, "stbl").found;
+    for (const table of Object.values(tables)) rows.set(table.at, table.end);
 
     const kind = u32(need(children(mdia, ["hdlr"]).found.hdlr), 8);
     if (kind === code("vide")) pictures += 1;
@@ -163,40 +174,44 @@ function movieMs(moov: Box, media: Span[]): number {
 
     const { scale, ms: headerMs } = clock(need(inMedia.mdhd));
     const samples = sampleCount(tables, media);
-    const trackMs = (tableUnits(need(tables.stts), samples) * 1000) / scale;
+    const table = timeTable(need(tables.stts), tables.ctts, samples);
+    const trackMs = (table.units * 1000) / scale;
     const edit = edits && editList(edits);
     const shownMs = [either(need(track.tkhd), 20, 28)]
       .concat(edit ? [edit.play, edit.wait + edit.play] : [])
       .map((units) => (units * 1000) / movie.scale);
     const lengths = [trackMs, headerMs, ...shownMs];
-    // What is skipped at the start, and pictures shown late, only move a track.
+    // The first one shown has to be where the track starts, and the last one has
+    // to end where it ends. Those in between can move far from their place.
     const skipped = edit?.skipped ?? 0;
-    const moved = [skipped, latestShift(tables.ctts) - skipped];
+    const startMs = ((table.first - skipped) * 1000) / scale;
+    const lateMs = ((table.end - skipped - table.units) * 1000) / scale;
+    const waitMs = ((edit?.wait ?? 0) * 1000) / movie.scale;
     if (
       lengths.some((ms) => Math.abs(ms - trackMs) > SLACK_MS) ||
-      moved.some((units) => (Math.abs(units) * 1000) / scale > SLACK_MS)
+      Math.max(Math.abs(startMs), lateMs, waitMs) > SLACK_MS
     ) {
       refuse("unclear");
     }
     tableMs = Math.max(tableMs, trackMs);
     longestMs = Math.max(longestMs, ...lengths);
   }
-  if (left !== 0) refuse("damaged");
+  if (placedBoxes(moov, rows) !== opened) refuse("damaged");
   if (pictures !== 1 || sounds > 1) refuse("unsupported");
   if (Math.abs(movie.ms - tableMs) > SLACK_MS) refuse("unclear");
   return longestMs;
 }
 
-/** How many boxes that matter the index holds, at any depth. */
-function placedBoxes({ view, at, end }: Box): number {
+/** How often the index has the name of a box that matters, at any depth. `rows`
+ * says where tables start and end: any number can be in there. */
+function placedBoxes({ view, at, end }: Box, rows: Map<number, number>) {
   let count = 0;
   for (let i = at + 4; i + 4 <= end; i++) {
+    i = rows.get(i) ?? i;
+    if (i + 4 > end) break;
     const type = view.getUint32(i);
-    if (!PLACED.has(type) && !UNSUPPORTED.has(type)) continue;
-    // In front of a box's name is its size. Other text has none that fits.
-    if (view.getUint32(i - 4) > end - at) continue;
     if (UNSUPPORTED.has(type)) refuse("unsupported");
-    count += 1;
+    if (PLACED.has(type)) count += 1;
   }
   return count;
 }
@@ -268,38 +283,60 @@ function sampleCount(
   return samples;
 }
 
-/** How long the samples last together, from the table a player follows. */
-function tableUnits(stts: Box, samples: number): number {
+/** How long the samples last together, from the table a player follows, and when
+ * the first one starts and the last one shown ends. `ctts` moves each. */
+function timeTable(stts: Box, ctts: Box | undefined, samples: number) {
   const runs = rowsOf(stts, 8);
+  const shifts = ctts ? rowsOf(ctts, 8) : 0;
   let units = 0;
   let seen = 0;
+  let first = Number.POSITIVE_INFINITY;
+  let last = 0;
+  let end = 0;
+  let row = 0;
+  let shift = 0;
+  let shifted = 0;
   for (let run = 0; run < runs; run++) {
-    const count = u32(stts, 8 + run * 8);
     const each = u32(stts, 12 + run * 8);
-    seen += count;
-    units += count * each;
-    // Players read a time above this as one below zero.
-    if (each > 0x7fffffff || !Number.isSafeInteger(units)) refuse("damaged");
+    let left = u32(stts, 8 + run * 8);
+    if (left === 0 || each > MAX_INT) refuse("damaged");
+    seen += left;
+    while (left > 0) {
+      for (; ctts && shifted === 0 && row < shifts; row++) {
+        shifted = u32(ctts, 8 + row * 8);
+        if (shifted > MAX_INT) refuse("damaged");
+        // Below zero in version 0 too: Apple's files have that.
+        shift = u32(ctts, 12 + row * 8) | 0;
+      }
+      if (shifted === 0) {
+        shifted = left;
+        shift = 0;
+      }
+      const count = Math.min(left, shifted);
+      first = Math.min(first, units + shift);
+      const start = units + (count - 1) * each + shift;
+      if (start >= last) {
+        end = Math.max(start === last ? end : 0, start + each);
+        last = start;
+      }
+      units += count * each;
+      if (!Number.isSafeInteger(units)) refuse("damaged");
+      left -= count;
+      shifted -= count;
+    }
   }
-  return seen === samples ? units : refuse("damaged");
-}
-
-/** The most that any picture is shown later than its place in the table. */
-function latestShift(ctts: Box | undefined): number {
-  let latest = 0;
-  for (let run = 0; ctts && run < rowsOf(ctts, 8); run++) {
-    const shift = u32(ctts, 12 + run * 8);
-    latest = Math.max(latest, version(ctts) ? shift | 0 : shift);
-  }
-  return latest;
+  return seen === samples ? { units, first, end } : refuse("damaged");
 }
 
 /** An edit list may hold an empty start, and has one part at normal speed. */
 function editList(elst: Box) {
   const word = version(elst) ? 8 : 4;
-  const rows = rowsOf(elst, word * 2 + 4);
+  const rowBytes = word * 2 + 4;
+  const rows = rowsOf(elst, rowBytes);
+  // The rows it says it has have to fill it.
+  if (elst.at + 8 + rows * rowBytes !== elst.end) refuse("damaged");
   const rowAt = (row: number) => {
-    const at = 8 + row * (word * 2 + 4);
+    const at = 8 + row * rowBytes;
     if (u32(elst, at + word * 2) !== 0x10000) refuse("unclear");
     return { at, empty: u32(elst, at + word) === 0xffffffff };
   };
@@ -317,7 +354,7 @@ function editList(elst: Box) {
 /** The time scale and length in a movie or media header. */
 function clock(box: Box) {
   const scale = u32(box, version(box) ? 20 : 12);
-  if (scale === 0) refuse("damaged");
+  if (scale === 0 || scale > MAX_INT) refuse("damaged");
   return { scale, ms: (either(box, 16, 24) * 1000) / scale };
 }
 
