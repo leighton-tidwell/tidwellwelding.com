@@ -336,18 +336,34 @@ describe("giving it", () => {
   test.each(EVERY)("only a contractor can get it, with %s", async (_, to) => {
     const taskId = await inUse();
     await turn(to);
-    const misfits = [
-      [
-        "employee",
-        "W-9 is for contractors only. Untick it, or change the work type.",
-      ],
-      [undefined, "Set the work type first to give W-9, or untick it."],
-    ] as const;
-    for (const [workType, message] of misfits) {
-      await setWorker({ workType });
-      await refused(() => assign(taskId), to === ON ? message : NOT_GIVEN);
-    }
+    await setWorker({ workType: "employee" });
+    const employee =
+      "W-9 is for contractors only. Untick it, or change the work type.";
+    await refused(() => assign(taskId), to === ON ? employee : NOT_GIVEN);
+    // Somebody without a stored work type counts as a contractor.
+    await setWorker({ workType: undefined });
+    if (to === ON) expect(await assign(taskId)).toEqual({ given: 1 });
+    else await refused(() => assign(taskId), NOT_GIVEN);
   });
+
+  test.each(["owner", "developer"] as const)(
+    "the %s can't get it without a work type",
+    async (role) => {
+      const taskId = await inUse();
+      // A developer may give tasks to anyone, so only the work type is in the way.
+      const developer = await person(t, "developer");
+      const userId = (role === "owner" ? owner : developer).id;
+      const give = () =>
+        t.mutation(api.onboarding.assign, {
+          token: developer.token,
+          userId,
+          taskIds: [taskId],
+        });
+      await refused(give, "Set the work type first to give W-9, or untick it.");
+      await t.run((ctx) => ctx.db.patch(userId, { workType: "contractor" }));
+      expect(await give()).toEqual({ given: 1 });
+    },
+  );
 
   test("given to a contractor with both on", async () => {
     const taskId = await inUse();

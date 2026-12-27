@@ -15,8 +15,8 @@ import { signingIsOn } from "./signSwitches";
 export { signingIsOn };
 
 /**
- * Signing a document: the password check, the consent wording, what must be true
- * before a signature, the evidence of who signed, and saving it all.
+ * Signing a document: the switch, the password check, the consent wording, what
+ * must be true before a signature, the evidence of who signed, and saving it all.
  * `confirmPassword` (convex/signing.ts) is the only public function that uses
  * this: it saves the password check that `passwordCheckedAt` reads. Nothing can
  * sign yet.
