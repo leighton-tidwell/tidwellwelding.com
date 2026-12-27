@@ -42,6 +42,7 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 | `src/components/ds/` | Design-system components                                                                        |
 | `src/lib/`           | Shared helpers and business facts                                                               |
 | `convex/`            | Backend schema and functions, with their tests beside them                                      |
+| `tax/`               | Sealing W-9 files, for the later tax site. Never import it from `src/` or `convex/`             |
 | `tests/e2e/`         | Playwright specs                                                                                |
 | `scripts/`           | Build and deploy guards, PR checks                                                              |
 | `docs/`              | Specs and how-tos. Update them in the same PR as the code.                                      |

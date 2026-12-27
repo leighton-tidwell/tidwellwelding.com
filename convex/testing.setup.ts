@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { Role } from "./lib/permissions";
+import { declaredArgs } from "./lib/server";
 import schema from "./schema";
 
 /** Shared by the backend tests. Convex does not deploy a file with two dots in
@@ -46,6 +47,16 @@ export async function person(
   });
   if (!result.ok || !result.token) throw new Error(`no sign-in for ${email}`);
   return { id, token: result.token };
+}
+
+/** The arguments a function declares, as JSON. For one made by lib/server,
+ * `exportArgs()` says "any" whatever it takes. */
+export function argsOf(fn: {
+  exportArgs: () => string;
+  [declaredArgs]?: unknown;
+}): string {
+  const declared = fn[declaredArgs] as { json: unknown } | undefined;
+  return declared ? JSON.stringify(declared.json) : fn.exportArgs();
 }
 
 type SetAll = FunctionArgs<typeof api.archive.setAll>;
