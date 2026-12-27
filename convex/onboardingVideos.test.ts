@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, internal } from "./_generated/api";
+import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Role } from "./lib/permissions";
 import * as videos from "./onboardingVideos";
@@ -29,6 +29,27 @@ async function wait(t: T, ms: number) {
 }
 
 type Assignment = Doc<"onboardingAssignments">;
+type FileRow = Omit<Doc<"onboardingFiles">, "_id" | "_creationTime" | "key">;
+
+const ready = (lengthMs: number): FileRow => ({
+  state: "ready",
+  etag: "0123456789abcdef",
+  size: 1,
+  lengthMs,
+});
+
+/** Saves what the server read of a version's video, over what was there. */
+const readVideo = (t: T, id: Id<"onboardingVersions">, row: FileRow) =>
+  t.run(async (ctx) => {
+    const version = await ctx.db.get(id);
+    const key = version?.file.key ?? "";
+    const old = await ctx.db
+      .query("onboardingFiles")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .unique();
+    if (old) await ctx.db.delete(old._id);
+    await ctx.db.insert("onboardingFiles", { key, ...row });
+  });
 
 /** An open video task, made and given by somebody else. Its version claims to be
  * one second long, as a browser could have said. */
@@ -62,7 +83,7 @@ async function assign(
       number: 1,
       title: "Example video",
       bucket: kind === "video" ? "resources" : "signing",
-      file: { key: "example-key", sha256: "0".repeat(64), bytes: 1 },
+      file: { key: `example-${taskId}`, sha256: "0".repeat(64), bytes: 1 },
       seconds: 1,
       createdBy: giver,
       createdAt: NOW,
@@ -82,10 +103,7 @@ async function assign(
     return { id, taskId, versionId };
   });
   if (lengthMs !== null && kind === "video") {
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: made.versionId,
-      lengthMs,
-    });
+    await readVideo(t, made.versionId, ready(lengthMs));
   }
   return made;
 }
@@ -95,7 +113,7 @@ const stored = (t: T) =>
   t.run(async (ctx) => ({
     assignments: await ctx.db.query("onboardingAssignments").collect(),
     watches: await ctx.db.query("onboardingWatches").collect(),
-    lengths: await ctx.db.query("onboardingVideoLengths").collect(),
+    files: await ctx.db.query("onboardingFiles").collect(),
     audit: await ctx.db
       .query("auditLog")
       .withIndex("by_action", (q) => q.eq("action", "onboarding.finished"))
@@ -638,40 +656,55 @@ describe("numbers and length", () => {
     expect(await send(SECOND)).toMatchObject({ finished: true });
   });
 
-  test("with no measured length progress is kept but nothing finishes, whatever the browser said", async () => {
-    const { t, me, task, send, lengthMs } = await watching({ lengthMs: null });
-    expect(lengthMs).toBeNull();
-    for (const at of [30, 60]) {
-      await wait(t, 30 * SECOND);
-      expect(await send(at * SECOND)).toEqual({
-        state: "saved",
-        finished: false,
-        furthestMs: at * SECOND,
+  const { etag: _etag, ...noEtag } = ready(MINUTE);
+  const { size: _size, ...noSize } = ready(MINUTE);
+  const { lengthMs: _length, ...noLength } = ready(MINUTE);
+  test.each<[string, FileRow | null]>([
+    ["no row for its video", null],
+    ["a waiting video", { ...ready(MINUTE), state: "waiting" }],
+    ["a failed video", { ...ready(MINUTE), state: "failed" }],
+    ["a video without an etag", noEtag],
+    ["a video without a size", noSize],
+    ["a video without a length", noLength],
+    ["a length of 0", ready(0)],
+    ["a length below 0", ready(-500)],
+    ["a length that isn't whole", ready(0.5)],
+    ["a length without an end", ready(Number.POSITIVE_INFINITY)],
+  ])(
+    "with %s progress is kept but nothing finishes, until it is read",
+    async (_, row) => {
+      // Its version still says one second, which never counts.
+      const { t, me, task, mine, send } = await watching({ lengthMs: null });
+      if (row) await readVideo(t, task.versionId, row);
+      expect(await t.query(api.onboardingVideos.get, mine)).toMatchObject({
         lengthMs: null,
       });
-    }
-    const before = await stored(t);
-    expect(before.assignments).toMatchObject([{ state: "open" }]);
-    expect(before.audit).toEqual([]);
+      for (const at of [30, 60]) {
+        await wait(t, 30 * SECOND);
+        expect(await send(at * SECOND)).toEqual({
+          state: "saved",
+          finished: false,
+          furthestMs: at * SECOND,
+          lengthMs: null,
+        });
+      }
+      const before = await stored(t);
+      expect(before.assignments).toMatchObject([{ state: "open" }]);
+      expect(before.audit).toEqual([]);
 
-    // Once it is measured, what was watched still counts.
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: task.versionId,
-      lengthMs: MINUTE,
-    });
-    const later = await player(t, me.token, task.id);
-    expect((await stored(t)).assignments).toMatchObject([{ state: "open" }]);
-    expect(await later.send(MINUTE)).toMatchObject({ finished: true });
-  });
+      // Once it is read, what was watched still counts.
+      await readVideo(t, task.versionId, ready(MINUTE));
+      const later = await player(t, me.token, task.id);
+      expect((await stored(t)).assignments).toMatchObject([{ state: "open" }]);
+      expect(await later.send(MINUTE)).toMatchObject({ finished: true });
+    },
+  );
 
   test("a resume point from before the length was known is never past the end", async () => {
     const { t, me, mine, task, send } = await watching({ lengthMs: null });
     await wait(t, 30 * SECOND);
     await send(30 * SECOND);
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: task.versionId,
-      lengthMs: 20 * SECOND,
-    });
+    await readVideo(t, task.versionId, ready(20 * SECOND));
     const end = { furthestMs: 20 * SECOND, lengthMs: 20 * SECOND };
     expect(await t.query(api.onboardingVideos.get, mine)).toMatchObject(end);
     const again = await player(t, me.token, task.id);
@@ -679,22 +712,105 @@ describe("numbers and length", () => {
     expect(await again.send(0)).toMatchObject({ finished: true, ...end });
   });
 
-  test("a length is kept once, for a video, and can't be changed", async () => {
-    const t = setup();
-    const me = await person(t, "employee");
-    const video = await assign(t, me.id, { lengthMs: null });
-    const paper = await assign(t, me.id, { kind: "sign" });
-    const set = (versionId: Id<"onboardingVersions">, lengthMs: number) =>
-      t.mutation(internal.onboardingVideos.setLength, { versionId, lengthMs });
-    for (const bad of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      await expect(set(video.versionId, bad)).rejects.toThrow("Not a length");
-    }
-    await expect(set(paper.versionId, MINUTE)).rejects.toThrow("Not a video");
-    await set(video.versionId, MINUTE);
-    await set(video.versionId, MINUTE);
-    await expect(set(video.versionId, SECOND)).rejects.toThrow("another");
-    expect((await stored(t)).lengths).toMatchObject([{ lengthMs: MINUTE }]);
+  test("nothing here takes a length", () => {
+    const taken = Object.entries(videos).map(([name, fn]) => {
+      const { exportArgs } = fn as unknown as { exportArgs: () => string };
+      return [name, Object.keys(JSON.parse(exportArgs()).value).sort()];
+    });
+    const own = ["assignmentId", "token"];
+    expect(Object.fromEntries(taken)).toEqual({
+      get: own,
+      start: own,
+      report: ["assignmentId", "play", "positionMs", "report", "token"],
+    });
   });
+});
+
+describe("the end of a ten-second video", () => {
+  const LENGTH = 10 * SECOND;
+
+  test.each([9, 30])(
+    "a player that stays at the end for %i more seconds finishes it once, on getting there",
+    async (more) => {
+      const { t, send } = await watching({ lengthMs: LENGTH });
+      await wait(t, 5 * SECOND);
+      expect(await send(5 * SECOND)).toMatchObject({ finished: false });
+      await wait(t, 5 * SECOND);
+      expect(await send(LENGTH)).toEqual({
+        state: "saved",
+        finished: true,
+        furthestMs: LENGTH,
+        lengthMs: LENGTH,
+      });
+      const done = await stored(t);
+      expect(done.assignments).toMatchObject([{ state: "done" }]);
+      expect(done.audit).toHaveLength(1);
+      // The task is closed by then, so what is still sent changes nothing.
+      for (let gone = 1; gone <= more; gone++) {
+        await wait(t, gone * SECOND);
+        await expect(send(LENGTH)).rejects.toMatchObject({ data: NOT_OPEN });
+      }
+      expect(await stored(t)).toEqual(done);
+    },
+  );
+
+  test("a player held just before the end finishes only on getting there", async () => {
+    const { t, send } = await watching({ lengthMs: LENGTH });
+    const held = 9 * SECOND - 1;
+    await wait(t, held);
+    for (let gone = 0; gone <= 9; gone++) {
+      expect(await send(held), `${gone}`).toEqual({
+        state: "saved",
+        finished: false,
+        furthestMs: held,
+        lengthMs: LENGTH,
+      });
+      await wait(t, SECOND);
+    }
+    expect((await stored(t)).audit).toEqual([]);
+    expect(await send(LENGTH)).toMatchObject({ finished: true });
+    expect((await stored(t)).audit).toHaveLength(1);
+  });
+
+  test("time that goes by without a further place counts for nothing", async () => {
+    const { t, mine, send } = await watching({ lengthMs: LENGTH });
+    await wait(t, 3 * SECOND);
+    await send(3 * SECOND);
+    const before = await stored(t);
+    await wait(t, 20 * SECOND);
+    const there = { furthestMs: 3 * SECOND, lengthMs: LENGTH };
+    expect(await t.query(api.onboardingVideos.get, mine)).toMatchObject(there);
+    expect(await stored(t)).toEqual(before);
+    expect(await send(3 * SECOND)).toEqual({
+      state: "saved",
+      finished: false,
+      ...there,
+    });
+  });
+
+  test.each([
+    ["at 3 seconds", 3],
+    ["one second after the start", 0],
+  ])(
+    "a player that says it is at the end %s doesn't finish it",
+    async (_, at) => {
+      const { t, send } = await watching({ lengthMs: LENGTH });
+      if (at > 0) {
+        await wait(t, at * SECOND);
+        await send(at * SECOND);
+      }
+      const before = await stored(t);
+      await wait(t, SECOND);
+      expect(await send(LENGTH)).toEqual({
+        state: "ahead",
+        limitMs: (at + 1) * SECOND,
+        furthestMs: at * SECOND,
+        lengthMs: LENGTH,
+      });
+      expect(await stored(t)).toEqual(before);
+      expect(before.assignments).toMatchObject([{ state: "open" }]);
+    },
+  );
 });
 
 describe("only the person themselves", () => {

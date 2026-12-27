@@ -1,8 +1,8 @@
 # Starting a video task
 
-Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about the task of a video in Resources: which version of the video a person does, and when that is fixed.
+Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about the task of a video in Resources: which version of the video a person does, when that is fixed, and how long that video is.
 
-**Nobody can start one yet.** The server doesn't read the files of a video so far, so none counts as ready. A video can't be given to anybody yet either, and no screen calls any of this.
+**Nobody can start or finish one yet.** The server doesn't read the files of a video so far, so none counts as ready and none has a length that counts. A video can't be given to anybody yet either, and no screen calls any of this.
 
 ## Which version a person does
 
@@ -36,6 +36,16 @@ Every file of the version has to be read by the server first: the video, and the
 
 One failed file is enough for the last sentence, also while others wait. `filesStateOf` (`convex/lib/onboardingFiles.ts`) is the only check on this. A start only looks: it doesn't ask for a file to be read. The `etag` is kept without the quotes that a header puts around it.
 
+## How long the video is
+
+The length that counts is the one in the `ready` row of the version's own video, the same row that lets it be started. `lengthOf` (`convex/lib/onboardingFiles.ts`) is the only way to read it, and shares its check with `filesStateOf`. A length that isn't a whole number of milliseconds above 0 counts as missing.
+
+- `onboardingVideos.get`, `start` and `report` and `onboarding.mine` all use it. No function there takes a length, and the one a browser gave (`onboardingVersions.seconds`) never decides whether a video is finished.
+- While that row isn't `ready`, or misses its `etag`, size or length, a video that was started can still be watched and its progress is kept, but it can't be finished. Once the row is `ready`, what was watched counts.
+- Only the video's row matters here. Captions or a cover that are read again don't stop anybody from finishing.
+- Versions with the same video have the same length. A new video has its own row, so somebody who stays on an older version keeps the length of the video they watch.
+- A video is finished by the place the player reports, as far as the server's clock allows that place. What a player has to do is in [Required onboarding](admin-rbac-jobs.md#required-onboarding), under "Watching a video".
+
 ## The person's own list
 
-`onboarding.mine` shows the name and length of the version that counts: the newest one for an open video in Resources that isn't started, and their own for everything else. It never says whether the files are read, or why not.
+`onboarding.mine` shows the name and length of the version that counts: the newest one for an open video in Resources that isn't started, and their own for everything else. While the server has no length, it shows the one a browser gave. It never says whether the files are read, or why not.

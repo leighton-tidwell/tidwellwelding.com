@@ -14,7 +14,7 @@ import {
   taskKindValidator,
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
-import { filesStateOf } from "./onboardingFiles";
+import { filesStateOf, lengthOf } from "./onboardingFiles";
 import { outranks } from "./permissions";
 
 /**
@@ -83,19 +83,6 @@ export const watchOf = (ctx: Ctx, assignmentId: Id<"onboardingAssignments">) =>
     .query("onboardingWatches")
     .withIndex("by_assignment", (q) => q.eq("assignmentId", assignmentId))
     .unique();
-
-/** The measured length, or null. Never `onboardingVersions.seconds`, which a
- * browser made up. */
-export async function lengthOf(
-  ctx: Ctx,
-  versionId: Id<"onboardingVersions">,
-): Promise<number | null> {
-  const row = await ctx.db
-    .query("onboardingVideoLengths")
-    .withIndex("by_version", (q) => q.eq("versionId", versionId))
-    .unique();
-  return row?.lengthMs ?? null;
-}
 
 /** Whether the person has started it. A video from before `startedAt` has only
  * the row that `onboardingVideos.start` makes. */
@@ -332,7 +319,7 @@ async function shownOf(
 /** Not rounded. */
 async function secondsOf(ctx: Ctx, assignment: Assignment, version: Version) {
   if (assignment.kind !== "video") return { seconds: null, secondsLeft: null };
-  const lengthMs = await lengthOf(ctx, version._id);
+  const lengthMs = await lengthOf(ctx, version);
   if (lengthMs === null) {
     return { seconds: version.seconds ?? null, secondsLeft: null };
   }

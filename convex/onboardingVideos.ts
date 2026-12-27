@@ -1,8 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { finishAssignment, ownOpenAssignment } from "./lib/onboarding";
-import { isStarted, lengthOf, watchOf } from "./lib/onboardingAssign";
+import { isStarted, watchOf } from "./lib/onboardingAssign";
+import { lengthOf } from "./lib/onboardingFiles";
 
 /**
  * Watching an assigned video. The player reports where it is, and the server
@@ -74,7 +75,7 @@ export const get = query({
       "video",
     );
     const watch = await watchOf(ctx, assignmentId);
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     return {
       play: watch?.playing ? watch.play : 0,
       furthestMs: resumeAt(watch, lengthMs),
@@ -111,7 +112,7 @@ export const start = mutation({
       )
       .unique();
     if (last) await ctx.db.patch(last._id, { playing: false });
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     const play = (watch?.play ?? 0) + 1;
     const furthestMs = resumeAt(watch, lengthMs);
     const started = {
@@ -181,7 +182,7 @@ export const report = mutation({
     ) {
       throw new ConvexError("That is not a place in the video.");
     }
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     if (lengthMs !== null && args.positionMs > lengthMs + END_TOLERANCE_MS) {
       throw new ConvexError("That is past the end of the video.");
     }
@@ -220,33 +221,5 @@ export const report = mutation({
       furthestMs: Math.max(unchanged.furthestMs, positionMs),
       lengthMs,
     };
-  },
-});
-
-/** Keeps the length the server measured from a version's own file. Nothing
- * calls it yet, so no video can be finished yet. The file never changes, so
- * its length can't either. */
-export const setLength = internalMutation({
-  args: { versionId: v.id("onboardingVersions"), lengthMs: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { versionId, lengthMs }) => {
-    if (!Number.isSafeInteger(lengthMs) || lengthMs <= 0) {
-      throw new Error(`Not a length: ${lengthMs}`);
-    }
-    const version = await ctx.db.get(versionId);
-    const task = version && (await ctx.db.get(version.taskId));
-    if (task?.kind !== "video") throw new Error(`Not a video: ${versionId}`);
-    const known = await lengthOf(ctx, versionId);
-    if (known !== null && known !== lengthMs) {
-      throw new Error(`${versionId} already has another length`);
-    }
-    if (known === null) {
-      await ctx.db.insert("onboardingVideoLengths", {
-        versionId,
-        lengthMs,
-        measuredAt: Date.now(),
-      });
-    }
-    return null;
   },
 });
