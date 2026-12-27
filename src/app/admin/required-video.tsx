@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -14,6 +15,8 @@ import { ErrorState } from "./shell";
 import { LEAD_MS, useRequiredVideo } from "./use-required-video";
 
 const BACK_MS = 10_000;
+/** "Trying again…" can be read, also when it fails at once. */
+const TRYING_MS = 700;
 
 type Props = {
   token: string;
@@ -59,6 +62,12 @@ function Player(props: Props) {
   );
   /** Seconds, while the slider is held. */
   const [held, setHeld] = useState<number | null>(null);
+  const [trying, setTrying] = useState(false);
+  useEffect(() => {
+    if (!trying) return;
+    const read = setTimeout(() => setTrying(false), TRYING_MS);
+    return () => clearTimeout(read);
+  }, [trying]);
   /** A finger is on the slider, and may still scroll the page. */
   const unsure = useRef(false);
   const { phase, paused, blocked, furthestMs, watchedMs, lengthMs } = shown;
@@ -66,9 +75,20 @@ function Player(props: Props) {
   const broken =
     shown.broken || (shown.renewed && !shown.renewing && !files.video);
   const unready = !phase || broken || shown.renewing || !files.video;
+  const done = phase === "finished" || !!props.finishedSeconds;
   const over = phase === "finished" || phase === "closed";
+  /** Nobody can press Play then: the server still has to answer. */
+  const ending = phase === "ending" && !shown.short;
   const showsLeft =
-    shown.measured && !toStart && !over && !shown.stopped && !shown.short;
+    shown.measured &&
+    !toStart &&
+    !over &&
+    !shown.stopped &&
+    !shown.short &&
+    // Else it would push the message about the file down.
+    !broken &&
+    !shown.renewing &&
+    !shown.renewed;
 
   const length = Math.round(lengthMs / 1000);
   const secondsOf = (ms: number) =>
@@ -150,7 +170,15 @@ function Player(props: Props) {
     playButton.current?.focus();
     player.current?.play();
   };
+  /** A message can go while the focus is on its button. */
+  const keepFocus = useCallback(
+    (message: HTMLDivElement) => () => {
+      if (message.contains(document.activeElement)) playButton.current?.focus();
+    },
+    [],
+  );
   const tryAgain = () => {
+    setTrying(true);
     // Its own button goes away.
     box.current?.querySelector("button")?.focus();
     void player.current?.loadAgain(renew);
@@ -259,7 +287,7 @@ function Player(props: Props) {
                 type="button"
                 className="ob-player__button"
                 ref={playButton}
-                aria-disabled={unready || phase === "ending"}
+                aria-disabled={unready || ending}
                 onClick={() =>
                   paused ? player.current?.play() : player.current?.pause()
                 }
@@ -290,20 +318,21 @@ function Player(props: Props) {
         </div>
         <div className="ob-player__under">
           <div className="ob-player__message">
-            {/* Keeps the room, so nothing moves when a message comes. */}
+            {/* Keeps the room for a short message, so nothing moves when one comes. */}
             <div className="ob-player__room" aria-hidden="true">
               <Blocked />
             </div>
             <div role="status">
-              {over ? (
-                <Over
-                  done={phase === "finished" || !!props.finishedSeconds}
-                  refusal={shown.refusal}
-                />
-              ) : shown.stopped ? (
-                !unready && <Stopped {...shown} onGoOn={start} />
-              ) : phase === "ending" ? (
+              {trying || shown.renewing ? (
+                <Note icon="clock" title="Trying again…" />
+              ) : over ? (
+                <Over done={done} refusal={shown.refusal} />
+              ) : broken ? null : ending ? (
                 <Ending {...shown} />
+              ) : shown.stopped ? (
+                <div ref={keepFocus}>
+                  <Stopped {...shown} unready={unready} onGoOn={start} />
+                </div>
               ) : shown.short ? (
                 <Note icon="circle-alert" title="This video ends too early.">
                   <p>It can't be marked done yet. Need help? Ask the office.</p>
@@ -344,7 +373,9 @@ function Player(props: Props) {
             </div>
           )}
         </div>
-        {broken && (
+        {/* Somebody can watch a finished one again. Any other that is over only
+            says so. */}
+        {broken && !trying && (done || !over) && (
           <ErrorState title="This video didn't load." onRetry={tryAgain}>
             Check the connection, then try again.
           </ErrorState>
@@ -388,9 +419,10 @@ function Stopped(props: {
   stopped: "elsewhere" | "lost" | null;
   offline: boolean;
   savedMs: number;
+  unready: boolean;
   onGoOn: () => void;
 }) {
-  const elsewhere = props.stopped === "elsewhere";
+  const elsewhere = props.stopped === "elsewhere" && !props.offline;
   const saved = Math.floor((props.savedMs + LEAD_MS) / 1000);
   const place = elsewhere
     ? "Your place is kept."
@@ -417,6 +449,7 @@ function Stopped(props: {
         variant="secondary"
         size="sm"
         className="ob-note__button"
+        ariaDisabled={props.unready}
         onClick={props.onGoOn}
       >
         {elsewhere ? "Watch it here" : "Try again"}

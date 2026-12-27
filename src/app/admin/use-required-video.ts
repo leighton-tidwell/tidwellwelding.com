@@ -42,11 +42,11 @@ const NOTHING = {
   /** Null until the server answered. */
   phase: null as ReturnType<typeof view>["phase"] | null,
   paused: true,
-  /** The file didn't load, or the server had no answer at first. */
+  /** The file didn't load, or the server's first answer was a fault. */
   broken: false,
-  /** After "Try again", until it loads again. */
+  /** After "Try again", until there is new access to the files. */
   renewing: false,
-  /** "Try again" is over, whatever came of it. */
+  /** "Try again" is over, and no file has loaded yet. */
   renewed: false,
   /** Why nothing is saved any more, until the server answers a new start. */
   stopped: null as "elsewhere" | "lost" | null,
@@ -58,7 +58,8 @@ const NOTHING = {
   blocked: false,
   /** At the end, and the server takes a while to say that it is finished. */
   almost: false,
-  /** At the end of a file that is shorter than the server measured. */
+  /** At the end of a file that is more than about a second (a tenth of a video
+   * under 10 seconds) shorter than the server measured. */
   short: false,
   atMs: 0,
   /** How far somebody can move around. */
@@ -189,9 +190,10 @@ function drive(
       almost: now - (state?.endSince ?? now) >= CHECKING_MS,
       short:
         measured &&
-        phase !== "ending" &&
         fileMs() > 0 &&
-        fileMs() + 1 < lengthMs &&
+        // "ending" is the last second. The server still finishes one that is no
+        // more than a tenth too short.
+        lengthMs - fileMs() > (phase === "ending" ? lengthMs / 10 : 1) &&
         isEnd(state?.atMs ?? 0),
       atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
@@ -413,6 +415,8 @@ function drive(
       if (tooEarly() || renewing || !video.src || video.error) return;
       const { phase, measured, short } = current();
       if (phase === "elsewhere" || phase === "lost") {
+        // The call would wait, and go out long after this press.
+        if (!navigator.onLine) return;
         // Loads the file anew, and goes on from the saved place.
         send({ type: "again" });
       } else if (phase === "ending" || isEnd(placeMs())) {
@@ -441,12 +445,12 @@ function drive(
       clearTimeout(waiting);
       if (signal.aborted) return;
       renewing = false;
-      renewed = true;
       // The browser may be loading a new address by now. Without one it loads
       // too: the old one may still work, and if not, the error brings the
       // message back.
       broken = false;
       if (video.error) video.load();
+      renewed = !video.readyState;
       show();
     },
     stop() {

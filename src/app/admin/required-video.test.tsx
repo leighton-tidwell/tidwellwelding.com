@@ -1000,7 +1000,7 @@ describe("the rules for the page", () => {
       // It can't start while it waits.
       expect(screen.queryByRole("alert")).toBeNull();
       expect(button("Start video")).toHaveAttribute("aria-disabled", "true");
-      await wait(afterMs + 200);
+      await wait(afterMs + 800);
       expect(screen.getByRole("alert")).toHaveTextContent(
         "This video didn't load.",
       );
@@ -1948,7 +1948,7 @@ describe("the watched line and going back", () => {
     act(() => loadFile(theVideo()));
     await wait(200);
     all();
-    expect(note()).toBeEmptyDOMElement();
+    expect(note().textContent).toBe("Trying again…");
     answered();
     await wait(500);
     all();
@@ -2565,7 +2565,7 @@ describe("when saving stops", () => {
     expect(document.body).not.toHaveTextContent(LEFT);
     player.reachable = true;
     press("Try again");
-    await wait(300);
+    await wait(800);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(lines()[0]).toBe("Another video or window is playing.");
     press("Watch it here");
@@ -2582,7 +2582,7 @@ describe("when saving stops", () => {
       rerender(cloneElement(one(), { files: {} }));
     });
     press("Try again");
-    await wait(300);
+    await wait(800);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This video didn't load.",
     );
@@ -2665,6 +2665,186 @@ describe("when saving stops", () => {
     await wait(100);
     expect(said()).toBeEmptyDOMElement();
   });
+
+  test("a file that is too short to finish says so, and one the server can finish doesn't", async () => {
+    // The server takes 4.5 s as the end of the first, and 11 s of the last.
+    for (const [lengthMs, endMs, title] of [
+      [5000, 4600, "Almost there."],
+      [5000, 4100, "This video ends too early."],
+      [12_000, 10_900, "This video ends too early."],
+    ] as const) {
+      cleanup();
+      server = fakeServer();
+      Object.assign(server, { lengthMs, finishes: false });
+      player.endMs = endMs;
+      await startAndPlay(lengthMs + 3000);
+      expect(lines()[0]).toBe(title);
+      const waits = endMs === 4600;
+      expect(button("Play").ariaDisabled).toBe(String(waits));
+      press("Play");
+      await wait(1000);
+      expect(theVideo().paused).toBe(waits);
+    }
+  });
+
+  const breakFile = async () => {
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+  };
+  test("a file that fails is the only message, at the end and after a jump too", async () => {
+    const failsAfter = async (says: string) => {
+      expect(lines()[0]).toBe(says);
+      await breakFile();
+      expect(said()).toBeEmptyDOMElement();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This video didn't load.",
+      );
+      cleanup();
+      server = fakeServer();
+      player.reachable = true;
+    };
+    await startAndPlay(3000);
+    fireEvent.keyDown(theVideo(), { key: "ArrowRight" });
+    await failsAfter("You can't jump ahead the first time.");
+    server.finishes = false;
+    await startAndPlay(LENGTH_MS + 3000);
+    await failsAfter("Almost there.");
+    player.endMs = 15_000;
+    await startAndPlay(16_000);
+    await failsAfter("This video ends too early.");
+  });
+
+  test("each Try again shows that it tries, also when it fails at once", async () => {
+    await watchTo(9000);
+    await breakFile();
+    for (const _ of [1, 2]) {
+      press("Try again");
+      await wait(400);
+      expect(theVideo().error).not.toBeNull();
+      expect(said().textContent).toBe("Trying again…");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await wait(400);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This video didn't load.",
+      );
+      expect(said()).toBeEmptyDOMElement();
+    }
+  });
+
+  test("the message about the file stays where it is when the server answers", async () => {
+    await watchTo(9000);
+    expect(document.body).toHaveTextContent(LEFT);
+    await breakFile();
+    expect(document.body).not.toHaveTextContent(LEFT);
+    Object.assign(player, { reachable: true, loadMs: 1000 });
+    renew.mockImplementationOnce(
+      () => new Promise((done) => setTimeout(done, 2000)),
+    );
+    press("Try again");
+    await wait(1500);
+    expect(said().textContent).toBe("Trying again…");
+    expect(document.body).not.toHaveTextContent(LEFT);
+    // The file loads now, and may still fail.
+    await wait(1000);
+    expect(said()).toBeEmptyDOMElement();
+    expect(document.body).not.toHaveTextContent(LEFT);
+    await wait(1000);
+    expect(document.body).toHaveTextContent(LEFT);
+  });
+
+  test("a file that fails says nothing in a task that is closed or refused, and offers Try again in a finished one", async () => {
+    const { rerender } = await openPage();
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await breakFile();
+    expect(lines()).toEqual(["This task no longer has to be done."]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    server.refusal = "Not signed in.";
+    server.changed();
+    await wait(100);
+    expect(lines()[0]).toBe("Not signed in.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(cloneElement(one(), { finishedSeconds: LENGTH_MS / 1000 }));
+    expect(lines()[0]).toBe("Done. This one is finished.");
+    expect(button("Try again")).toBeVisible();
+  });
+
+  test("offline comes before another tab, and nothing is sent until it is back", async () => {
+    await watchTo(9000);
+    takeOver();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await wait(300);
+    expect(lines()).toEqual([
+      "You're offline.",
+      "This video stopped saving your time.",
+      "Your place is kept at 0:09. Check the connection, then try again.",
+    ]);
+    player.log = [];
+    for (const name of ["Try again", "Play"]) {
+      press(name);
+      await wait(1000);
+      expect(lines()[0]).toBe("You're offline.");
+    }
+    expect(played()).toEqual([]);
+    online.mockReturnValue(true);
+    await wait(300);
+    expect(lines()[0]).toBe("Another video or window is playing.");
+    expect(played()).toEqual([]);
+    press("Watch it here");
+    await wait(1000);
+    expect(said()).toBeEmptyDOMElement();
+    expect(button("Pause")).toBeVisible();
+  });
+
+  test("no Try again that does nothing while the end is being confirmed", async () => {
+    server.taskOf(FIRST).furthestMs = LENGTH_MS - 2000;
+    await openPage();
+    press("Start video");
+    await wait(500);
+    loseFromHere();
+    await wait(300);
+    calls?.mockRestore();
+    server.answers = false;
+    press("Try again");
+    await wait(1000);
+    expect(lines()[0]).toBe("We didn't get an answer.");
+    await wait(4000);
+    expect(lines()[0]).toBe("Almost there.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("without an address it still says why it stopped, and its button waits", async () => {
+    const { rerender } = await openPage();
+    press("Start video");
+    await wait(3000);
+    takeOver();
+    await wait(300);
+    rerender(cloneElement(one(), { files: {} }));
+    expect(lines()[0]).toBe("Another video or window is playing.");
+    expect(button("Watch it here").ariaDisabled).toBe("true");
+    player.log = [];
+    press("Watch it here");
+    await wait(300);
+    expect(played()).toEqual([]);
+  });
+
+  test("the focus goes to Play when its message goes", async () => {
+    await watchTo(9000);
+    loseFromHere();
+    await wait(300);
+    calls?.mockRestore();
+    server.held.length = 0;
+    server.answers = false;
+    press("Try again");
+    await wait(300);
+    button("Try again").focus();
+    server.answers = true;
+    await act(async () => server.held.forEach((arrive) => void arrive()));
+    await wait(300);
+    expect(said()).toBeEmptyDOMElement();
+    expect(button("Pause")).toHaveFocus();
+  });
 });
 
 describe("around it", () => {
@@ -2717,11 +2897,11 @@ describe("around it", () => {
 
   test("a fault of the server at first says so, and Try again asks it anew", async () => {
     server.faulty = true;
-    await openPage();
+    const { rerender } = await openPage();
     const alert = () => screen.queryByRole("alert");
     expect(alert()).toHaveTextContent("This video didn't load.");
     press("Try again");
-    await wait(100);
+    await wait(800);
     expect(server.asked).toBe(2);
     expect(server.watchers.size).toBe(1);
     server.changed();
@@ -2739,6 +2919,9 @@ describe("around it", () => {
     server.changed();
     expect(alert()).toBeNull();
     expect(button("Pause")).toBeVisible();
+    // The file loaded long ago, so a missing address says nothing of it.
+    rerender(cloneElement(one(), { files: {} }));
+    expect(alert()).toBeNull();
   });
 
   test("coming back goes on from the place the server has", async () => {
