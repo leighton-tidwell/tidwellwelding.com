@@ -1,20 +1,32 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
-import { requireAccess } from "./lib/access";
+import { requireAccess, requireSessionEvenLocked } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import {
   audienceValidator,
   newestReplacement,
   taskKindValidator,
 } from "./lib/onboarding";
+import {
+  assignTasks,
+  canBeGiven,
+  ownTasks,
+  ownTaskValidator,
+  personTasks,
+  personTaskValidator,
+  requireTasksOf,
+} from "./lib/onboardingAssign";
 import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import { closeAssignment } from "./lib/onboardingClose";
+import { openShiftOf } from "./timeClock";
 
 /**
- * Required onboarding: the list of tasks, and what a manager may do to it.
+ * Required onboarding: the list of tasks and what a manager may do to it, giving
+ * tasks to a person, closing one of theirs, and the lists of one person's tasks.
  * Nothing here takes or returns where a file is kept, its size or its
- * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, for a
- * video through onboardingCopies.ts.
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts, and no
+ * public function makes one yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -151,4 +163,72 @@ export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
   handler: (ctx, { token, taskId }) => setActive(ctx, token, taskId, true),
+});
+
+/** The caller's own tasks, ended ones too, in the order they were given. Needs
+ * no permission, and is for the caller only, so it works while locked. */
+export const mine = query({
+  args: { token: v.string() },
+  returns: v.object({
+    /** On a break too. */
+    clockedIn: v.boolean(),
+    tasks: v.array(ownTaskValidator),
+  }),
+  handler: async (ctx, { token }) => {
+    const { user } = await requireSessionEvenLocked(ctx, token);
+    return {
+      clockedIn: (await openShiftOf(ctx, user._id)) !== null,
+      tasks: await ownTasks(ctx, user),
+    };
+  },
+});
+
+/** The tasks of one person, ended ones too, in the order they were given, for
+ * whoever may give them tasks. */
+export const forPerson = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  returns: v.object({
+    /** False once deactivated. The list can still be read. */
+    canGive: v.boolean(),
+    tasks: v.array(personTaskValidator),
+  }),
+  handler: async (ctx, { token, userId }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    const person = await requireTasksOf(ctx, access, userId);
+    return {
+      canGive: canBeGiven(person),
+      tasks: await personTasks(ctx, access, person),
+    };
+  },
+});
+
+/** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
+ * ones they already had open. */
+export const assign = mutation({
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    taskIds: v.array(v.id("onboardingTasks")),
+  },
+  returns: v.object({ given: v.number() }),
+  handler: async (ctx, { token, userId, taskIds }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    return { given: await assignTasks(ctx, access, userId, taskIds) };
+  },
+});
+
+/** Takes a task of any kind off the list of somebody below the caller, for good.
+ * That person sees who closed it and when, never the reason. */
+export const closeTask = mutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, assignmentId, reason }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await closeAssignment(ctx, access, assignmentId, reason);
+    return null;
+  },
 });

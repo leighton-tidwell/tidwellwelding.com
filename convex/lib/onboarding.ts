@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, requireSessionEvenLocked } from "./access";
+import { type Access, requireSessionEvenLocked, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
@@ -33,8 +33,14 @@ export type WorkType = typeof workTypeValidator.type;
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 
-/** Where one file of a resource is kept, and the new key its copy goes under. */
-export const copiedFile = v.object({ from: v.string(), to: v.string() });
+/** Only an open one can still change. */
+export const assignmentStateValidator = v.union(
+  v.literal("open"),
+  v.literal("done"),
+  v.literal("paper"),
+  v.literal("declined"),
+  v.literal("waived"),
+);
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
@@ -178,13 +184,30 @@ export function endAssignment(
 
 /** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
  * for. */
-export type Misfit = "wrongWorkType" | "workTypeNotSet" | "notMarked";
+export const misfitValidator = v.union(
+  v.literal("wrongWorkType"),
+  v.literal("workTypeNotSet"),
+  v.literal("notMarked"),
+);
+export type Misfit = typeof misfitValidator.type;
+
+/**
+ * The work type that decides which documents fit somebody: the stored one, or
+ * `contractor` when none is stored. An owner or developer without one has none
+ * here either. Nothing saves or shows this answer. Which other server code may
+ * read the stored one is in workTypeReads.test.ts.
+ */
+export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
+  if (person.workType) return person.workType;
+  const role = roleOf(person);
+  return role === "owner" || role === "developer" ? undefined : "contractor";
+}
 
 /**
  * Whether a version is for somebody of this work type. The only check on who a
- * document is for, so ask it each time one is given, opened or signed, with the
- * work type the person has at that moment. While that isn't set, only a
- * document for both fits. A video always does.
+ * document is for, so ask it each time one is given, opened or signed, with
+ * what `workTypeOf` says of the person at that moment. When that is nothing,
+ * only a document for both fits. A video always does.
  */
 export async function documentFits(
   ctx: Pick<QueryCtx, "db">,

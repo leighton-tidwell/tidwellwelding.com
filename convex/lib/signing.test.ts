@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
 
@@ -138,9 +139,11 @@ describe("nothing can turn signing on", () => {
     for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
       expect(form).toMatch(write);
     }
-    // The one write there, only once, adds a consent wording.
-    const add = 'ctx.db.insert("signConsents", ';
-    expect(sources["./signing.ts"]?.replace(add, "")).not.toMatch(write);
+    // The two writes there, once each, add a consent wording and a signature.
+    const rest = sources["./signing.ts"]
+      ?.replace('ctx.db.insert("signConsents", ', "")
+      .replace('ctx.db.insert("signRecords", ', "");
+    expect(rest).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
@@ -148,7 +151,11 @@ describe("nothing can turn signing on", () => {
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
       "passwordCheckedAt",
+      "requireOpened",
+      "requireReadyToSign",
+      "requireTypedName",
       "saveConsent",
+      "saveSignature",
       "signerEvidence",
       "signingIsOn",
     ]);
@@ -156,6 +163,177 @@ describe("nothing can turn signing on", () => {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }
+  });
+});
+
+describe("signVersions and signOpens", () => {
+  test("no code writes them", () => {
+    // "no backend code writes the switch" holds that signing.ts adds only
+    // consent wording and signatures.
+    const allowed = ["../schema.ts", "./signing.ts"];
+    expect(filesNaming("signVersions")).toEqual(allowed);
+    expect(filesNaming("signOpens")).toEqual(allowed);
+  });
+
+  test("they hold these fields only: no token, its hash, key or fingerprint", () => {
+    const { signVersions, signOpens } = schema.tables;
+    expect(Object.keys(signVersions.validator.fields).sort()).toEqual([
+      "act",
+      "editionDate",
+      "editionLabel",
+      "pages",
+      "statement",
+      "versionId",
+    ]);
+    expect(Object.keys(signOpens.validator.fields).sort()).toEqual([
+      "assignmentId",
+      "releasedAt",
+      "sessionId",
+      "userId",
+      "versionId",
+    ]);
+    expect(signOpens.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+  });
+});
+
+describe("signRecords and signCorrections", () => {
+  // An ID is all it takes to change a row, so naming the table isn't the only
+  // way in. An ID of a signature comes from one of these tables, the field that
+  // points at one, or `saveSignature`. Only signing.ts may name any of them, and
+  // "no backend code writes the switch" holds that it only adds. Whatever calls
+  // saveSignature has to be added here, and must not change a row either.
+  test("no code can get a row's ID to change or remove it", () => {
+    const allowed = ["../schema.ts", "./signing.ts"];
+    for (const name of ["signRecords", "signCorrections", "oldRecordId"]) {
+      expect(filesNaming(name), name).toEqual(allowed);
+    }
+    // schema.ts only says who adds the rows.
+    expect(filesNaming("saveSignature")).toEqual(allowed);
+    expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+  });
+
+  // Until there is a public function for it.
+  test("no Convex function can sign", () => {
+    expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
+    expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
+    expect(filesNaming("saveSignature(")).toEqual(["./signing.ts"]);
+  });
+
+  test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
+    const { signRecords, signCorrections } = schema.tables;
+    expect(Object.keys(signRecords.validator.fields).sort()).toEqual([
+      "accountEmail",
+      "accountName",
+      "act",
+      "assignmentId",
+      "consentVersion",
+      "consentWording",
+      "earlierName",
+      "earlierPasswordOnRecord",
+      "linkSent",
+      "nameChanged",
+      "nameDiffers",
+      "passwordCheckedAt",
+      "passwordSetAt",
+      "passwordSetFrom",
+      "reason",
+      "releasedAt",
+      "replaces",
+      "schemaVersion",
+      "sessionId",
+      "sessionStartedAt",
+      "sha256",
+      "signedAt",
+      "statement",
+      "typedName",
+      "userId",
+      "versionId",
+    ]);
+    expect(signRecords.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+    expect(Object.keys(signCorrections.validator.fields).sort()).toEqual([
+      "askedAt",
+      "askedBy",
+      "assignmentId",
+      "oldRecordId",
+      "reason",
+    ]);
+  });
+
+  test("a version and a signature say received or agreed, and nothing else", () => {
+    const { signVersions, signRecords } = schema.tables;
+    for (const { validator } of [signVersions, signRecords]) {
+      const { act } = validator.fields;
+      expect(act.kind).toBe("union");
+      expect(act.members.map((member) => member.value)).toEqual([
+        "received",
+        "agreed",
+      ]);
+    }
+  });
+});
+
+describe("requireTypedName", () => {
+  const refusal = (name: string) => {
+    try {
+      signing.requireTypedName(name);
+    } catch (error) {
+      return String(error);
+    }
+  };
+  test.each([
+    ["nothing or only spaces", "Type your name.", ["", " \u00a0\u3000 "]],
+    ["no letter", "Type your name.", ["\u0301.", "..."]],
+    [
+      "a control or format character, or a line break",
+      "hidden character",
+      ["Wanda\tE", "Wanda\nE", "W\u2028E", "W\u2029E", "Wanda\u202eE"],
+    ],
+    [
+      "a character that shows as nothing",
+      "hidden character",
+      [
+        "Wanda\u200bE",
+        "Wanda\ufe0f",
+        "Wanda\u3164",
+        "Wanda\uffa0",
+        "Wanda\u115f",
+        "Wanda\u2800",
+        "Wanda\u{1d159}",
+        "Wanda\u{13441}",
+        "Wanda\u{13442}",
+        "Wanda\u{16fe4}",
+        "Wanda\ufffc",
+      ],
+    ],
+    ["over 100 characters", "Keep the name to 100", ["é".repeat(101)]],
+  ])("%s: refused", (_, message, names) => {
+    for (const name of names) {
+      expect(refusal(name), JSON.stringify(name)).toContain(message);
+    }
+  });
+
+  test("a very long name is refused before the slow work", () => {
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const long = `Wanda${"\u0301\u0316".repeat(40_000)}`;
+      expect(refusal(long)).toContain("Keep the name to 100");
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
+  test("real names pass, also with accents typed as their own character", () => {
+    const names = ["Łukasz", "Nguyễn", "O’Neil", "Anne-Marie", " Wanda  E "];
+    names.push("Nguyễn".normalize("NFD"), "e\u0301".repeat(100));
+    names.push("α\u0313\u0300\u0345".repeat(100));
+    // A script without capitals.
+    names.push("王小明");
+    for (const name of names) expect(refusal(name), name).toBeUndefined();
   });
 });
 
