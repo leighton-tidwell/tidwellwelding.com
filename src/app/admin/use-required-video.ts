@@ -23,6 +23,8 @@ const RENEW_WAIT_MS = 10_000;
 const BLOCKED_FOR_MS = 5_000;
 /** How long the next move waits for one that doesn't get there. */
 const MOVE_WAIT_MS = 3_000;
+/** How long the video stays where a move ended before the next one. */
+const REST_MS = 250;
 /** The rules go on this far before the furthest point too. */
 export const LEAD_MS = 250;
 
@@ -94,10 +96,12 @@ function drive(
   let unseen = false;
   /** Asked to go on past the furthest point. */
   let askedAt = -Infinity;
-  /** The video was moved then, and isn't there yet. */
+  /** The video was moved then, and isn't ready for the next move yet. */
   let movedAt: number | null = null;
   /** Where it goes after that. */
   let nextMs: number | null = null;
+  /** Runs from when the last move ended. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
@@ -151,8 +155,8 @@ function drive(
     show();
   }
 
-  /** The video moves once per step. A move that comes before the last one ended
-   * waits for that, and one to where it already is isn't made. */
+  /** The video moves once per step. A move that comes before the last one ended,
+   * or right after, waits. One to where it already is isn't made. */
   function go(toMs: number) {
     if (movedAt !== null) {
       nextMs = toMs;
@@ -163,14 +167,25 @@ function drive(
     if (video.readyState > 0) movedAt = performance.now();
     video.currentTime = toMs / 1000;
   }
-  /** Before each look, and not on "seeked": that one can stay away. */
+  /** Before the look of a tick or after an event, and not on "seeked": that one
+   * can stay away. */
   function goOn() {
-    if (movedAt === null) return;
-    if (video.seeking && performance.now() - movedAt < MOVE_WAIT_MS) return;
+    if (movedAt === null || resting) return;
+    if (!video.seeking) resting = setTimeout(goNext, REST_MS);
+    else if (nextMs !== null && performance.now() - movedAt >= MOVE_WAIT_MS) {
+      goNext();
+    }
+  }
+  function goNext() {
     const toMs = nextMs;
+    forgetMoves();
+    if (toMs !== null) go(toMs);
+  }
+  function forgetMoves() {
+    clearTimeout(resting);
+    resting = undefined;
     movedAt = null;
     nextMs = null;
-    if (toMs !== null) go(toMs);
   }
 
   function carryOut(command: Command) {
@@ -254,10 +269,7 @@ function drive(
       video.pause();
     }
     // A file that loads again begins at its own place.
-    if (type === "emptied") {
-      movedAt = null;
-      nextMs = null;
-    }
+    if (type === "emptied") forgetMoves();
     // Nobody sees it, so it must not start here and end what plays in another
     // tab. At once: a hidden page can wait long for its timers.
     if (away && !video.paused) {
@@ -292,9 +304,11 @@ function drive(
 
   const placeMs = () => nextMs ?? video.currentTime * 1000;
 
+  const noVideo = () => tooEarly() || broken || renewing;
+
   /** Only to what was watched, so the rules never have to bring it back. */
   function moveTo(toMs: number) {
-    if (tooEarly() || broken || renewing || !video.readyState) return;
+    if (noVideo() || !video.readyState) return;
     const { phase, furthestMs } = current();
     const lastMs = furthestMs - (isFree(phase) ? 0 : LEAD_MS);
     const atMs = Math.floor(Math.max(0, Math.min(toMs, lastMs)));
@@ -304,7 +318,7 @@ function drive(
   }
   /** The video plays on where it is. */
   function notYet() {
-    if (tooEarly()) return;
+    if (noVideo()) return;
     askedAt = performance.now();
     show();
   }
@@ -352,6 +366,7 @@ function drive(
       clearInterval(ticking);
       clearTimeout(soon);
       clearTimeout(waiting);
+      forgetMoves();
       unwatch();
     },
   };

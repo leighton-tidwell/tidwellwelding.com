@@ -79,7 +79,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
         setHeld(null);
       };
       /** Past the dot's place at the end. The slider is half a dot longer than
-       * the line on both sides. */
+       * the watched part on both sides. */
       const isPast = (x: number) => {
         const { left, right } = input.getBoundingClientRect();
         const line = input.parentElement?.getBoundingClientRect();
