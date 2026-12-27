@@ -214,7 +214,8 @@ export default defineSchema({
     phone: v.optional(v.string()),
     title: v.optional(v.string()),
     hiredAt: v.optional(v.number()),
-    // Missing means nobody has said yet. Never guessed.
+    // Missing means nobody has said yet. A role change to employee, manager or
+    // hr then fills in contractor (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),

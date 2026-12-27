@@ -1915,7 +1915,7 @@ test.describe("resources", () => {
 });
 
 test.describe("inviting someone", () => {
-  // An owner's invite is the one that needs no work type.
+  // Invited as Owner, because that needs no work type.
   test("sends the invite, lists the person and empties the form", async ({
     page,
   }) => {

@@ -401,7 +401,7 @@ type Link = {
   purpose: "invite" | "reset";
 };
 
-/** The only roles somebody can have with no work type stored. */
+/** The only roles that can be invited or given with no work type stored. */
 const mayLackWorkType = (role: Role) =>
   role === "owner" || role === "developer";
 
@@ -419,7 +419,8 @@ export const prepareInvite = internalMutation({
       const refusal = roleChangeRefusal(actor, null, args.role);
       if (refusal) throw new ConvexError(refusal);
     }
-    // Optional in the arguments, so a page from before the choice reads this.
+    // Optional in the arguments, so a page opened before the form had this
+    // choice gets this message and not a validation error.
     if (!args.workType && !mayLackWorkType(args.role)) {
       throw new ConvexError(
         "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page.",
