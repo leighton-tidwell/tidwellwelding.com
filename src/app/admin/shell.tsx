@@ -30,8 +30,9 @@ import { useSlow } from "./use-slow";
 
 export { monogram };
 
-/** True once the person has moved between screens. The first screen leaves the
- * focus where the browser put it; every later one takes it. */
+/** True once the person has moved between screens, or the console opened or
+ * closed around this one. The first screen leaves the focus where the browser
+ * put it; every later one takes it. */
 const MovedContext = createContext(false);
 
 /**
@@ -70,7 +71,8 @@ export function AdminShell({
   person: Person;
   onNavigate: (to: View) => void;
   onSignOut: () => void;
-  /** Whether this screen was reached from another one, from useScreens. */
+  /** Whether a new title takes the focus: this screen was reached from another
+   * one, or the console opened or closed around it. */
   moved: boolean;
   /** Counts the screens gone to, from useScreens. */
   visit: number;

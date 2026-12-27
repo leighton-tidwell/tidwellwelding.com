@@ -13,6 +13,8 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AdminConsole from "./admin-console";
+import { ask, dropQuestions } from "./ask";
+import { NO_DRAFT } from "./reason-form";
 import { TASK_PAGES } from "./required-task";
 import type { Task } from "./required-tasks";
 import { startSession, useUnsavedChanges } from "./unsaved-changes";
@@ -29,6 +31,19 @@ const server = vi.hoisted(() => ({
   tasks: undefined as unknown[] | undefined,
   /** Undefined while the clock still loads. */
   open: null as object | null | undefined,
+  clockedIn: false,
+  /** What archiving a job takes along: nothing. */
+  preview: {
+    label: "TSWS-J-010127",
+    archived: false,
+    plan: {
+      records: [],
+      blockers: [],
+      clockedIn: [],
+      unpaidCents: 0,
+      seen: "1",
+    },
+  },
   /** Queries that throw. */
   broken: new Set<string>(),
   /** Calls on their way, as Convex counts them. */
@@ -45,11 +60,17 @@ vi.mock("convex/react", () => ({
     if (server.broken.has(name)) throw new Error("no connection");
     if (name === "people:me") return server.me;
     if (name === "onboarding:mine") {
-      return server.tasks && { clockedIn: false, tasks: server.tasks };
+      return (
+        server.tasks && { clockedIn: server.clockedIn, tasks: server.tasks }
+      );
     }
     if (name === "timeClock:myDay") {
       return server.open === undefined ? undefined : { open: server.open };
     }
+    if (name === "people:myProfile") {
+      return { name: "Pat", phone: null, email: "pat@example.test" };
+    }
+    if (name === "archive:preview") return server.preview;
     return undefined;
   },
   useAction: () => async () => null,
@@ -136,6 +157,7 @@ beforeEach(() => {
   };
   server.tasks = [task("a"), task("b")];
   server.open = null;
+  server.clockedIn = false;
   server.broken.clear();
   server.inflight = 0;
   server.asked.clear();
@@ -144,6 +166,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A notice stays until it is read, also for the next test.
+  act(dropQuestions);
+  while (screen.queryByRole("alertdialog")) fireEvent.click(button("OK"));
   cleanup();
   startSession();
   window.sessionStorage.clear();
@@ -517,5 +542,239 @@ describe("the clock", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
       /^Your time clock change was not saved\..* Open your required tasks/,
     );
+  });
+});
+
+describe("when the last task ends", () => {
+  const ended = (state: Task["state"], minute: number): Partial<Task> => ({
+    state,
+    closedAt: Date.UTC(2026, 11, 2, 15, minute),
+  });
+  const finish = (
+    page: ReturnType<typeof render>,
+    tasks = [task("a", ended("done", 1)), task("b", ended("done", 2))],
+  ) => {
+    server.tasks = tasks;
+    change(page, { locked: false });
+  };
+  const DONE =
+    "That was the last one. The rest of the admin is open to you now.";
+  const CLOSED = "Your last task is closed. The rest of the admin is open.";
+
+  test.each(["?screen=tasks", "?screen=task&id=b"])(
+    "/admin%s becomes the finished page, with the title in focus",
+    (search) => {
+      const page = open(search);
+      finish(page);
+      expect(title()).toHaveTextContent("You're all set");
+      expect(title()).toHaveFocus();
+      expect(screen.getByText(DONE)).toBeVisible();
+      expect(screen.getByText("All 2 done")).toBeVisible();
+      expect(frame()).toBeNull();
+      expect(button("Menu")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("link", { name: "Go to Time" }));
+      expect(window.location.search).toMatch(/^\?screen=time/);
+    },
+  );
+
+  test("it isn't shown again after a reload", () => {
+    const page = open();
+    finish(page);
+    expect(title()).toHaveTextContent("You're all set");
+    page.unmount();
+    open("?screen=tasks");
+    expect(title()).toHaveTextContent("Your required tasks");
+    expect(screen.queryByText("You're all set")).toBeNull();
+  });
+
+  test("the last one was closed by somebody else", () => {
+    const page = open();
+    finish(page, [task("a", ended("waived", 5)), task("b", ended("done", 2))]);
+    expect(screen.getByText(CLOSED)).toBeVisible();
+    expect(screen.queryByText(/^All 2/)).toBeNull();
+  });
+
+  test("somebody clocked in is told so", () => {
+    server.clockedIn = true;
+    const page = open();
+    finish(page);
+    expect(screen.getByText(`${DONE} You're still clocked in.`)).toBeVisible();
+    expect(sent()).toEqual([]);
+  });
+
+  test("a clock out refused after the opening names where to do it again", async () => {
+    server.open = on("shop");
+    const page = open();
+    fireEvent.click(button("Clock out"));
+    finish(page);
+    await act(async () => sent()[0]?.refuse(new Error("no answer")));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Open your required tasks or Time and try again.",
+    );
+  });
+
+  test("without Time, the button goes to the admin", () => {
+    server.me = { ...server.me, permissions: ["jobs.read.all"] };
+    const page = open();
+    finish(page);
+    expect(screen.queryByRole("link", { name: "Go to Time" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Go to the admin" }));
+    expect(window.location.search).toMatch(/^\?screen=/);
+    expect(window.location.search).not.toBe("?screen=tasks");
+  });
+
+  test("with tasks still open the list stays, and takes the focus from the clock", () => {
+    server.open = on("shop");
+    const page = open();
+    button("Clock out").focus();
+    change(page, { locked: false });
+    expect(title()).toHaveFocus();
+    expect(title()).toHaveTextContent("Your required tasks");
+    // They end later, when the console is long open.
+    finish(page);
+    expect(title()).toHaveTextContent("Your required tasks");
+  });
+
+  test("a new task on top of the finished page is told", () => {
+    const page = open();
+    finish(page);
+    server.tasks = [task("c")];
+    change(page, { locked: true });
+    expect(title()).toHaveTextContent("One task before the admin opens");
+    expect(title()).toHaveFocus();
+    expect(screen.getByText(/^You have a new required task/)).not.toHaveClass(
+      "admin-sr-only",
+    );
+  });
+
+  test.each([
+    ["done", "All tasks are done. The rest of the admin is open."],
+    ["waived", CLOSED],
+  ] as const)(
+    "a task's own page stays, and it is said (%s)",
+    (state, words) => {
+      TASK_PAGES.video = FakePage;
+      const page = open("?screen=task&id=b");
+      const answer = screen.getByLabelText("Answer");
+      fireEvent.change(answer, { target: { value: "half" } });
+      answer.focus();
+      const status = screen
+        .getAllByRole("status")
+        .find((one) => one.nextElementSibling === answer);
+      expect(status).toBeEmptyDOMElement();
+      finish(page, [task("a", ended("done", 1)), task("b", ended(state, 2))]);
+      expect(status).toHaveTextContent(words);
+      expect(screen.getByLabelText("Answer")).toBe(answer);
+      expect(answer).toHaveValue("half");
+      expect(answer).toHaveFocus();
+    },
+  );
+
+  test("the focus moves to the title when it was in the frame", () => {
+    TASK_PAGES.video = FakePage;
+    const page = open("?screen=task&id=b");
+    screen.getByRole("link", { name: "Required tasks" }).focus();
+    finish(page);
+    expect(title()).toHaveTextContent("Task b");
+    expect(title()).toHaveFocus();
+  });
+});
+
+describe("when a new task closes the console", () => {
+  const NEW = "You have a new required task.";
+  const AGAIN = "Finish it and the rest of the admin opens again.";
+  beforeEach(() => {
+    server.me = { ...server.me, locked: false };
+  });
+
+  test("another page gives way to the list, which says why", () => {
+    const page = open("?screen=time");
+    change(page, { locked: true });
+    expect(title()).toHaveTextContent(TITLE);
+    expect(title()).toHaveFocus();
+    expect(screen.getByText(`${NEW} ${AGAIN}`)).toBeVisible();
+    expect(screen.getByText(`${NEW} ${AGAIN}`)).not.toHaveClass(
+      "admin-sr-only",
+    );
+    fireEvent.click(screen.getByRole("link", { name: /Task a/ }));
+    expect(screen.queryByText(`${NEW} ${AGAIN}`)).toBeNull();
+  });
+
+  test("on the tasks it is only said to a screen reader", () => {
+    const page = open("?screen=tasks");
+    change(page, { locked: true });
+    expect(screen.getByText(NEW)).toHaveClass("admin-sr-only");
+  });
+
+  test("a task page keeps what was typed, and nothing is called lost", () => {
+    TASK_PAGES.video = FakePage;
+    const page = open("?screen=task&id=a");
+    fireEvent.change(screen.getByLabelText("Answer"), {
+      target: { value: "half" },
+    });
+    change(page, { locked: true });
+    expect(screen.getByLabelText("Answer")).toHaveValue("half");
+    expect(screen.getByText(NEW)).toBeInTheDocument();
+    expect(screen.queryByText(/What you were typing/)).toBeNull();
+  });
+
+  test.each([
+    ["typing", " What you were typing was not saved."],
+    ["being saved", ""],
+  ])("a form that goes away while %s", (stage, lost) => {
+    const page = open("?screen=profile");
+    fireEvent.change(screen.getByLabelText(/Full name/), {
+      target: { value: "Pat Doe" },
+    });
+    if (stage === "being saved") fireEvent.click(button("Save changes"));
+    change(page, { locked: true });
+    expect(title()).toHaveTextContent(TITLE);
+    expect(screen.getByText(`${NEW} ${AGAIN}${lost}`)).toBeVisible();
+  });
+
+  test("tasks that had all ended before don't make it say they are done", () => {
+    const page = open("?screen=time");
+    server.tasks = [task("a", { state: "done", closedAt: 1 })];
+    change(page, { locked: true });
+    expect(screen.getByText(`${NEW} ${AGAIN}`)).toBeVisible();
+    expect(screen.queryByText("You're all set")).toBeNull();
+  });
+
+  /** A question over a screen that asks why. */
+  const askWhy = () =>
+    ask({
+      text: "Why?",
+      yes: "Archive",
+      no: "Cancel",
+      why: {
+        kind: "pick",
+        noun: "quote",
+        fallback: "Not archived.",
+        draft: { current: NO_DRAFT },
+        send: () => new Promise(() => {}),
+      },
+    });
+
+  test.each([
+    ["in a question", "given", " What you were typing was not saved."],
+    ["in a question", "being saved", ""],
+    ["on its own screen", "given", " What you were typing was not saved."],
+    ["on its own screen", "being saved", ""],
+  ])("a reason %s that is %s", async (where, stage, lost) => {
+    server.me = {
+      ...server.me,
+      permissions: ["jobs.read.all", "jobs.write"],
+    };
+    const inQuestion = where === "in a question";
+    const page = open(inQuestion ? "" : "?screen=archiveJob&id=j1");
+    if (inQuestion) act(askWhy);
+    fireEvent.change(screen.getByLabelText(/^Reason/), {
+      target: { value: "duplicate" },
+    });
+    if (stage === "being saved") {
+      await act(async () => fireEvent.click(button("Archive")));
+    }
+    change(page, { locked: true });
+    expect(screen.getByText(`${NEW} ${AGAIN}${lost}`)).toBeInTheDocument();
   });
 });

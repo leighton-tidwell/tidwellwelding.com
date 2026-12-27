@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useId, useState } from "react";
+import { type RefObject, useEffect, useId, useState } from "react";
 import { Button, Input, Select } from "@/components/ds";
 import {
   ARCHIVE_REASONS,
@@ -124,6 +124,11 @@ const PICKS = Object.entries(ARCHIVE_REASONS).map(([value, label]) => ({
   label,
 }));
 
+/** The forms on screen with a reason that isn't on its way to the server. */
+const drafted = new Set<symbol>();
+/** Whether a reason somebody typed or picked is lost if every form closes now. */
+export const losesReason = () => drafted.size > 0;
+
 /** The boxes and buttons of such a question (ask.tsx). It stays, with what was
  * typed, until the server has taken the reason. */
 export function ReasonForm({
@@ -148,6 +153,13 @@ export function ReasonForm({
   // A note asked for only since Other was picked has not been tried without.
   const [pickedAt, setPickedAt] = useState(0);
   const { pick, words } = draft;
+  const loses = isDrafted(draft) && !busy;
+  useEffect(() => {
+    if (!loses) return;
+    const form = Symbol("reason");
+    drafted.add(form);
+    return () => void drafted.delete(form);
+  }, [loses]);
   const change = (next: Partial<ReasonDraft>) => {
     why.draft.current = { ...draft, ...next };
     setDraft(why.draft.current);

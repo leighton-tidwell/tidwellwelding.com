@@ -82,6 +82,10 @@ function onTheirWay(only?: symbol): OnTheirWay | "upload" {
   return forms.some((form) => saving.has(form)) ? "some" : "none";
 }
 
+/** Whether something typed is lost for certain if every form closes now. What
+ * is on its way may still be saved. */
+export const losesEdits = () => hasUnsaved() && onTheirWay() !== "all";
+
 const leaveWords = (asked: OnTheirWay | "upload", words = LEAVE) => ({
   ...(asked === "upload" ? LEAVE_UPLOAD : words[asked]),
   no: asked === "none" ? "Keep editing" : "Stay here",

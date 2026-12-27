@@ -33,7 +33,8 @@ function Clock({ token, wasIn, onIn }: ClockProps) {
   const punch = usePunch({
     token,
     now: open ? `${open.kind} ${open.since}` : "out",
-    place: "your required tasks",
+    // The clock is on Time once the console is open again.
+    place: "your required tasks or Time",
   });
   const { busy, status } = punch;
 

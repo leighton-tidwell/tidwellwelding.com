@@ -59,6 +59,7 @@ import { nameTab, useKeepTabName } from "./tab-name";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
+import { lockedWords, useLockChange } from "./use-lock-change";
 import {
   forgetSearches,
   listsBefore,
@@ -333,6 +334,18 @@ function Screens({
   const onFirst =
     view?.name === first?.name && !(view?.name === "people" && view.id);
 
+  const change = useLockChange(locked, visit, picked?.name);
+  const start = sections.some(({ id }) => id === "time")
+    ? { label: "Go to Time", to: HOME_OF.time }
+    : { label: "Go to the admin", to: opening && HOME_OF[opening] };
+  const { label, to } = start;
+  const opened =
+    change && !locked
+      ? { next: to && { label, to, onOpen: () => go(to) } }
+      : null;
+
+  const newTask = change !== null && locked;
+
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
   if (instead && view && !refused && !sameScreen(instead, view))
@@ -395,7 +408,7 @@ function Screens({
       person={{ name: me.name, role: ROLE_LABELS[me.role] }}
       onNavigate={(to) => go(asSeen(to, can))}
       onSignOut={() => signOutSafely(onSignOut)}
-      moved={moved}
+      moved={moved || change !== null}
       visit={visit}
       screenKey={
         view === null
@@ -413,7 +426,7 @@ function Screens({
       news={
         <p
           className={
-            instead || (done.text && !done.quiet)
+            instead || (newTask && !change.silent) || (done.text && !done.quiet)
               ? "adm-archived"
               : "admin-sr-only"
           }
@@ -421,7 +434,9 @@ function Screens({
         >
           {instead
             ? "Your account can't open that page, so this one is shown instead. If you need it, ask an owner or HR."
-            : done.text}
+            : newTask
+              ? lockedWords(change)
+              : done.text}
         </p>
       }
     >
@@ -434,6 +449,7 @@ function Screens({
           closesTasks={closesTasks}
           locked={locked}
           hasClock={can("time.own")}
+          opened={opened}
           onOpen={(id) => go({ name: "task", id })}
         />
       )}
@@ -442,6 +458,7 @@ function Screens({
           token={token}
           id={view.id}
           closesTasks={closesTasks}
+          opened={opened}
           back={{
             label: "Your required tasks",
             to: { name: "tasks" },
