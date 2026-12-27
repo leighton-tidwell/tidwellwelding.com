@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { Button, Icon } from "@/components/ds";
+import { AccountMenu, type Person } from "./account-menu";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
@@ -38,16 +39,18 @@ const MovedContext = createContext(false);
  * same sidebar slides in as a drawer from a menu button in the top bar, so
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
- * suite.
+ * suite. Profile, Settings and Sign out are in the account menu, at any width.
  */
 export function AdminShell({
   workspace,
   sections,
   homes,
   current,
+  person,
   onNavigate,
   onSignOut,
   moved,
+  visit,
   screenKey,
   news,
   children,
@@ -56,12 +59,17 @@ export function AdminShell({
   sections: readonly Section[];
   /** Where each section's item lands. */
   homes: Partial<Record<SectionId, View>>;
-  /** The lit section; none when no section is open to the viewer. */
-  current: SectionId | undefined;
+  /** The lit section, or the profile, which lights none; undefined on a screen
+   * in no section, or when no section is open to the viewer. */
+  current: SectionId | "profile" | undefined;
+  /** Who is signed in. */
+  person: Person;
   onNavigate: (to: View) => void;
   onSignOut: () => void;
   /** Whether this screen was reached from another one, from useScreens. */
   moved: boolean;
+  /** Counts the screens gone to, from useScreens. */
+  visit: number;
   /** Changes whenever the screen does, so a failed screen recovers on
    * navigation rather than staying stuck on its error. */
   screenKey: string;
@@ -70,33 +78,81 @@ export function AdminShell({
   news?: ReactNode;
   children: ReactNode;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  // One at a time: the drawer with the sections, or the account menu.
+  const [panel, setPanel] = useState<"sections" | "account" | null>(null);
+  const menuOpen = panel === "sections";
   const menuButton = useRef<HTMLButtonElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
   const nav = useRef<HTMLElement>(null);
+
+  // The account menu has Settings. It is still a section: some people have no
+  // other, and their console opens on it.
+  const listed = sections.filter(({ id }) => id !== "settings");
 
   useDoubleClickGuard();
 
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    menuButton.current?.focus();
-  }, []);
+  // Back can change the screen under the account menu. Closed in that same
+  // draw, or the new screen's title is still inert when it takes the focus.
+  const [visited, setVisited] = useState(visit);
+  if (visited !== visit) {
+    setVisited(visit);
+    if (panel === "account") setPanel(null);
+  }
 
-  // While the drawer is open: focus starts on the current section, and
-  // Escape closes it. The page behind is inert (below), so Tab stays inside.
+  const closePanel = useCallback(() => {
+    setPanel(null);
+    // The bar is sticky, and a plain focus() takes the page back to the top.
+    (panel === "account" ? accountButton : menuButton).current?.focus({
+      preventScroll: true,
+    });
+  }, [panel]);
+
+  /** Closes the menu first, so that a question about unsaved changes gives the
+   * focus back to its button and not to a row that is gone. */
+  const fromAccount = (choose: () => void) => {
+    closePanel();
+    choose();
+  };
+
+  // While the drawer or the account menu is open, Escape closes it. The page
+  // behind is inert (below), so Tab skips it; on a computer it can still reach
+  // a section, which closes the menu. The menu takes the focus by itself; in
+  // the drawer it starts on the current section.
   useEffect(() => {
-    if (!menuOpen) return;
-    const target =
-      nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
-      nav.current?.querySelector<HTMLElement>("a");
-    target?.focus();
+    if (!panel) return;
+    if (panel === "sections") {
+      const target =
+        nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ??
+        nav.current?.querySelector<HTMLElement>("a") ??
+        menuButton.current;
+      target?.focus();
+    }
     const onKey = (event: KeyboardEvent) => {
-      // A question over the menu closes first, and gives the focus back to it.
+      // A question over it closes first, and gives the focus back to it.
       if (event.key !== "Escape" || isAsking()) return;
-      closeMenu();
+      closePanel();
     };
+    const wide = window.matchMedia("(min-width: 900px)");
+    // The scrim is behind the sidebar, so it misses a click on an empty part.
+    // A section's link closes the menu by itself.
+    const onClick = ({ target }: MouseEvent) => {
+      if (panel !== "account" || !wide.matches) return;
+      if (!(target instanceof Element) || !target.closest(".adm-side")) return;
+      if (!target.closest(".adm-account-area, a")) closePanel();
+    };
+    // Either way, or the account menu would jump to its place in the other
+    // layout.
+    const onResize = () =>
+      setPanel((open) => (open === "account" ? null : open));
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [menuOpen, closeMenu]);
+    document.addEventListener("click", onClick);
+    wide.addEventListener("change", onResize);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("click", onClick);
+      wide.removeEventListener("change", onResize);
+    };
+  }, [panel, closePanel]);
 
   return (
     <div className={menuOpen ? "adm adm-app adm-app--menu" : "adm adm-app"}>
@@ -108,7 +164,7 @@ export function AdminShell({
           aria-label="Menu"
           aria-expanded={menuOpen}
           aria-controls="adm-nav"
-          onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+          onClick={() => (menuOpen ? closePanel() : setPanel("sections"))}
         >
           <Icon name={menuOpen ? "x" : "menu"} size={22} strokeWidth={1.75} />
         </button>
@@ -121,8 +177,16 @@ export function AdminShell({
             <span className="adm-ws__sub">Shop admin</span>
           </span>
         </div>
-        <nav className="adm-nav" id="adm-nav" aria-label="Sections" ref={nav}>
-          {groupSections(sections).map((group) => (
+        <nav
+          className="adm-nav"
+          id="adm-nav"
+          aria-label="Sections"
+          ref={nav}
+          // A section reached with Tab, from either end. The account menu can
+          // cover it.
+          onFocus={() => setPanel((open) => (open === "account" ? null : open))}
+        >
+          {groupSections(listed).map((group) => (
             <div className="adm-nav__group" key={group.id}>
               {group.label && (
                 <p className="adm-nav__heading" aria-hidden="true">
@@ -141,8 +205,16 @@ export function AdminShell({
                         className="adm-nav__item"
                         aria-current={on ? "page" : undefined}
                         onOpen={() => {
+                          // After a question about unsaved changes the focus
+                          // comes back to this link, or to the menu's button
+                          // if the click did not focus the link, as in Safari.
+                          if (panel === "account") {
+                            if (nav.current?.contains(document.activeElement))
+                              setPanel(null);
+                            else closePanel();
+                          }
                           onNavigate(home);
-                          if (menuOpen) closeMenu();
+                          if (menuOpen) closePanel();
                         }}
                       >
                         <Icon
@@ -159,28 +231,39 @@ export function AdminShell({
             </div>
           ))}
         </nav>
-        <button
-          type="button"
-          className="adm-signout"
-          onClick={onSignOut}
-          aria-label="Sign out"
-        >
-          <Icon name="log-out" size={18} strokeWidth={1.75} />
-          <span className="adm-signout__label">Sign out</span>
-        </button>
+        <AccountMenu
+          person={person}
+          settings={
+            sections.some(({ id }) => id === "settings")
+              ? homes.settings
+              : undefined
+          }
+          current={
+            current === "profile" || current === "settings"
+              ? current
+              : undefined
+          }
+          open={panel === "account"}
+          button={accountButton}
+          onToggle={() =>
+            panel === "account" ? closePanel() : setPanel("account")
+          }
+          onOpen={(to) => fromAccount(() => onNavigate(to))}
+          onSignOut={() => fromAccount(onSignOut)}
+        />
       </header>
-      {menuOpen ? (
+      {panel ? (
         <button
           type="button"
-          className="adm-scrim"
+          className={menuOpen ? "adm-scrim" : "adm-scrim adm-scrim--account"}
           aria-label="Close menu"
           tabIndex={-1}
-          onClick={closeMenu}
+          onClick={closePanel}
         />
       ) : null}
       <main
         className="adm-main"
-        inert={menuOpen}
+        inert={panel !== null}
         // A browser leaves a tall box as it is when part of it can be seen, so
         // on a phone the lines typed first could be behind the bar with the
         // total.
@@ -439,10 +522,10 @@ export function ErrorState({
  * A query that throws (a dropped connection, an expired session) used to take
  * the whole console down to a blank page. This keeps the nav on screen and
  * offers a retry instead. Around `what` is only a part of a screen, it keeps
- * the rest of the screen too.
+ * the rest of the screen too. A `quiet` part just goes away.
  */
 export class ScreenBoundary extends Component<
-  { what?: string; children: ReactNode },
+  { what?: string; quiet?: boolean; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -457,6 +540,7 @@ export class ScreenBoundary extends Component<
 
   render() {
     if (this.state.failed) {
+      if (this.props.quiet) return null;
       return (
         <ErrorState
           title={`${this.props.what ?? "This screen"} didn't load`}
