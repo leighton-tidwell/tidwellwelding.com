@@ -2,6 +2,8 @@ import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { writeAudit } from "./lib/audit";
+import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 import {
   internalMutation,
   internalQuery,
@@ -9,20 +11,55 @@ import {
   mutation,
   type QueryCtx,
   query,
-} from "./_generated/server";
-import { writeAudit } from "./lib/audit";
-import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
+} from "./lib/server";
 
-// 10 attempts per 15 minutes per email address.
-const loginLimiter = new RateLimiter(components.rateLimiter, {
+const passwordLimiter = new RateLimiter(components.rateLimiter, {
+  // 10 attempts per 15 minutes per email address.
   adminLogin: { kind: "fixed window", rate: 10, period: 15 * MINUTE },
+  // For someone already signed in, per account: 5 wrong passwords per 15
+  // minutes, and 20 checks per 15 minutes, right or wrong.
+  passwordRecheck: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
+  passwordRecheckTotal: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
 });
 
-/** Counts one try at an account's password. Call it before looking at the
- * password. Every place that takes one shares this limit, so that no second
- * place gives extra guesses. */
+/** Counts one try at signing in. Call it before looking at the password. Anyone
+ * can use these up for any email, so someone already signed in is counted by
+ * recheckPassword instead. */
 export async function countPasswordTry(ctx: MutationCtx, email: string) {
-  return await loginLimiter.limit(ctx, "adminLogin", { key: email });
+  return await passwordLimiter.limit(ctx, "adminLogin", { key: email });
+}
+
+type PasswordRecheck =
+  | { result: "right" | "wrong" }
+  /** Not compared and not counted. `retryAt` is when to try again. */
+  | { result: "limited"; retryAt: number };
+
+/** Checks and counts the password a signed-in person gives again. `user` is the
+ * account their session belongs to, never anything the browser sent. Every call
+ * that asks for the password again uses this, so that all share both limits. A
+ * right password uses one of the 20, none of the 5, and clears neither count.
+ *
+ * It never throws for a wrong password or a limit. The caller must return those
+ * too, not throw: throwing undoes the count. */
+export async function recheckPassword(
+  ctx: MutationCtx,
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<PasswordRecheck> {
+  const key = { key: user._id };
+  // `check` only reads a limit; `limit` uses one up.
+  const reached = [
+    await passwordLimiter.check(ctx, "passwordRecheck", key),
+    await passwordLimiter.check(ctx, "passwordRecheckTotal", key),
+  ].filter((limit) => !limit.ok);
+  if (reached.length > 0) {
+    const wait = Math.max(...reached.map(({ retryAfter }) => retryAfter));
+    return { result: "limited", retryAt: Date.now() + wait };
+  }
+  await passwordLimiter.limit(ctx, "passwordRecheckTotal", key);
+  if (await isCurrentPassword(user, password)) return { result: "right" };
+  await passwordLimiter.limit(ctx, "passwordRecheck", key);
+  return { result: "wrong" };
 }
 
 export const SETUP_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
@@ -353,8 +390,9 @@ function constantTimeEquals(a: string, b: string): boolean {
 }
 
 /** Whether this is the account's password now. It counts nothing: call
- * countPasswordTry first. */
-export async function isCurrentPassword(
+ * countPasswordTry first. For someone signed in, use recheckPassword, which
+ * counts too. */
+async function isCurrentPassword(
   user: Doc<"adminUsers">,
   password: string,
 ): Promise<boolean> {

@@ -16,9 +16,11 @@ const shell = (screenKey: string, children: ReactNode, news?: ReactNode) => (
     sections={SECTIONS}
     homes={{}}
     current="jobs"
+    person={{ name: null, role: "Owner" }}
     onNavigate={() => {}}
     onSignOut={() => {}}
     moved={false}
+    visit={0}
     screenKey={screenKey}
     news={news}
   >

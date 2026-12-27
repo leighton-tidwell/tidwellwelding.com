@@ -120,6 +120,10 @@ const plain = (name: string) =>
 export const searchable = (text: string) =>
   plain(text).normalize("NFD").replace(/\p{M}/gu, "");
 
-/** Whether the name typed to delete a resource is its name. */
-export const isTypedName = (typed: string, name: string): boolean =>
-  plain(typed) === plain(name);
+/** Whether the name typed to delete a resource is its name. It may be longer
+ * than a stored one: one letter can be typed as up to four characters, and
+ * spaces and dashes can repeat. */
+export function isTypedName(typed: string, name: string): boolean {
+  if (typed.length > RESOURCE_MAX.name * 4) return false;
+  return plain(typed) === plain(name);
+}
