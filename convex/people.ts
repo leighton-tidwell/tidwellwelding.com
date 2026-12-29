@@ -21,6 +21,7 @@ import { esc, isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
+  isAdminOwnerId,
   isInTeam,
   requireAccess,
   requireSession,
@@ -571,6 +572,9 @@ export const setActive = mutation({
   handler: async (ctx, { token, userId, active }) => {
     const actor = await requireAccess(ctx, token, "users.manage");
     const target = await requireSubordinate(ctx, actor, userId);
+    if (!active && isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account can't be deactivated here.");
+    }
     const before = statusOf(target);
     const after = active
       ? target.passwordSetAt
@@ -671,6 +675,9 @@ export const setRole = mutation({
     const before = roleOf(target);
     const refusal = roleChangeRefusal(actor, before, role);
     if (refusal) throw new ConvexError(refusal);
+    if (isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account's role can't be changed here.");
+    }
     if (before === role) return;
     await ctx.db.patch(userId, { role });
     await revokeSessions(ctx, userId);
@@ -767,8 +774,13 @@ export const setOverride = mutation({
     ).filter((o) => o.permission === rule.permission);
     for (const o of existing) {
       await assertCanUndo(ctx, actor, roleOf(target), o);
-      await ctx.db.delete(o._id);
     }
+    if (rule.effect === "deny" && isAdminOwnerId(target._id)) {
+      throw new ConvexError(
+        "This account's permissions can't be taken away here.",
+      );
+    }
+    for (const o of existing) await ctx.db.delete(o._id);
     const after = { ...rule, reason, grantedBy: actor.user._id };
     await ctx.db.insert("permissionOverrides", {
       userId,
