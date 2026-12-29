@@ -19,7 +19,7 @@ const START = Date.UTC(2027, 2, 15, 16);
 const TEXT = "A made-up paper. é";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
-const CANT_SIGN = "This document can't be signed here.";
+const CANT_SIGN = "This document can't be signed here. Tell the office.";
 const TOO_MANY =
   "You have opened documents too many times. Try again in 15 minutes.";
 const TOO_MANY_TODAY =

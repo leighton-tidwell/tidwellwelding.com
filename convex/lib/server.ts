@@ -43,7 +43,7 @@ function isPlain(value: unknown): boolean {
 }
 
 /** Convex's IDs are at most 37 characters long. */
-const LONGEST_ID = 64;
+export const LONGEST_ID = 64;
 
 type Lookup = { normalizeId: (table: never, id: string) => unknown };
 /** The same reader, but an ID counts only if the lookup gives back the exact

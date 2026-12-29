@@ -28,6 +28,7 @@ import {
   workTypeOf,
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
+import { LONGEST_ID } from "./server";
 import { signingIsOn } from "./signSwitches";
 
 export { signingIsOn };
@@ -101,7 +102,7 @@ async function requireFits(
   );
 }
 
-const CANT_SIGN_HERE = "This document can't be signed here.";
+const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
@@ -203,6 +204,24 @@ export async function requireOpened(
   return await newestRelease(ctx, session, assignment);
 }
 
+/** The saved row of a consent version, or null if there is none yet. Refused when
+ * that row holds other wording than this one. */
+async function savedConsent(
+  ctx: Ctx,
+  { version, wording }: Pick<Wording, "version" | "wording">,
+): Promise<Doc<"signConsents"> | null> {
+  const saved = await ctx.db
+    .query("signConsents")
+    .withIndex("by_version", (q) => q.eq("version", version))
+    .unique();
+  if (saved && saved.wording !== wording) {
+    throw new ConvexError(
+      "This can't be signed here, because the consent wording isn't the one saved for its version. Nothing was signed. Tell the office.",
+    );
+  }
+  return saved;
+}
+
 /**
  * Saves the consent wording people see, once for each version, and gives the ID
  * of that version's row. A version never gets other wording, not even with one
@@ -217,13 +236,7 @@ export async function saveConsent(
   if (!version.trim() || !wording.trim()) {
     throw new Error("A consent needs its version and its wording");
   }
-  const saved = await ctx.db
-    .query("signConsents")
-    .withIndex("by_version", (q) => q.eq("version", version))
-    .unique();
-  if (saved && saved.wording !== wording) {
-    throw new Error(`Consent version ${version} already has other wording`);
-  }
+  const saved = await savedConsent(ctx, { version, wording });
   if (saved) return saved._id;
   const sha256 = await sha256Hex(wording);
   return await ctx.db.insert("signConsents", { version, wording, sha256 });
@@ -238,8 +251,7 @@ const BLANK = /[\u{1D159}\u{13441}\u{13442}\u{16FE4}\uFFFC]/u;
  * changes nothing in it. */
 export function requireTypedName(typed: string): void {
   const tooLong = `Keep the name to ${MAX_NAME} characters or fewer.`;
-  // Before normalizing, which takes seconds on a very long run of accents. At
-  // most four typed units become one.
+  // Before normalizing: at most four typed units become one.
   if (typed.length > MAX_NAME * 4) throw new ConvexError(tooLong);
   // Without a letter, it could still be all marks or blanks.
   if (!/\p{L}/u.test(typed)) throw new ConvexError("Type your name.");
@@ -358,7 +370,9 @@ async function requireAll(
     throw new ConvexError(FILE_CHANGED);
   }
   if (browser.shownSha256 !== file.sha256) {
-    throw new ConvexError("That isn't the document you have to sign.");
+    throw new ConvexError(
+      "That isn't the document you have to sign. Open it again.",
+    );
   }
   if (
     browser.act !== signVersion.act ||
@@ -630,6 +644,8 @@ export async function prepareSignature(
   | { userId: Id<"adminUsers">; file: PinnedFile; texts: PageTexts }
 > {
   const access = await requireSessionEvenLocked(ctx, asked.token);
+  // Too long to be an ID, so it isn't looked up.
+  if (asked.assignmentId.length > LONGEST_ID) throw new ConvexError(NOT_OPEN);
   const assignmentId = ctx.db.normalizeId(
     "onboardingAssignments",
     asked.assignmentId,
@@ -642,6 +658,7 @@ export async function prepareSignature(
   if (saved) return { signedAt: saved.signedAt };
 
   const consent = await checkedWording();
+  await savedConsent(ctx, consent);
   const browser = { ...asked, assignmentId };
   const ready = await requireAll(ctx, browser, consent, null);
   const { texts } = await forRecord(ctx, ready, consent);

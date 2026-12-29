@@ -7,7 +7,7 @@ import { requireOpened, saveSignature } from "./lib/signing";
 import { queueCopy } from "./signedCopies";
 
 /**
- * The caller gives their own password again, which signing will ask for. With an
+ * The caller gives their own password again, which signing asks for. With an
  * assignment, it is remembered for that document, as last opened in this session.
  * `passwordCheckedAt` (lib/signing.ts) says how long it counts. Without one, it
  * counts for no document. It lets nobody sign by itself.

@@ -485,9 +485,9 @@ describe("signRecords and signCorrections", () => {
       "../papers.ts",
       "../signing.ts",
     ]);
-    // Once in a comment.
-    expect(papers?.match(/recordSignature/g)).toHaveLength(2);
     expect(papers).toContain("internal.signing.recordSignature,");
+    const calls = backend["../papers.ts"]?.match(/recordSignature/g);
+    expect(calls).toHaveLength(1);
     // The checks before it, and the texts, are the ones it uses itself.
     for (const name of ["prepareSignature", "requireOnPages"]) {
       expect(filesNaming(name), name).toEqual(["../papers.ts", "./signing.ts"]);
@@ -685,7 +685,7 @@ describe("saveConsent", () => {
     // Caught inside, so that anything it wrote before would be kept.
     await t.run(async (ctx) => {
       await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
-        "Consent version test-1 already has other wording",
+        "the consent wording isn't the one saved for its version",
       );
     });
     expect(await rows(t)).toEqual([first]);
