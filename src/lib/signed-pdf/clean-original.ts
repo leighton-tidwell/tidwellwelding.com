@@ -45,6 +45,13 @@ const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
 /** The lists in resources. In the first kind, each part is a dictionary. */
 const DICTIONARY_LISTS = keys("Font ExtGState");
 const OTHER_LISTS = keys("XObject ColorSpace Pattern Shading");
+/** Colors that a page uses in place of the plain ones, and how many numbers
+ * make one color of each. */
+const IN_PLACE_OF_PLAIN = new Map([
+  ["/DefaultGray", 1],
+  ["/DefaultRGB", 3],
+  ["/DefaultCMYK", 4],
+]);
 /** More lists with names that the paper chose: small drawings and inks. */
 const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
 /** Resources and lists have keys that the paper chose, or lists inside. Notes
@@ -64,6 +71,8 @@ const FONT_FILE_3 = /^\/(Type1C|CIDFontType0C|OpenType)$/;
 /** A part says by one of these what it is. */
 const TYPE = /^\/(Pattern|Shading|Function)Type$/;
 const TEXT = /^[(<]/;
+/** Colors with a white of their own aren't taken, wherever they stand. */
+const OWN_WHITE = /^\/(CalGray|CalRGB|Lab)$/;
 const BLANK = /^[\0\t\n\f\r ]$/;
 const ADDRESS =
   /^\( {0,20}(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()]){0,2000}\)$/i;
@@ -415,7 +424,9 @@ class Copy {
       if (DICTIONARY_LISTS.includes(key)) return "dictionaries";
       if (key === "/Properties") return "notes";
       if (!OTHER_LISTS.includes(key)) return "";
-      for (const part of dictOf(this.pdf.resolve(one)).values()) {
+      for (const [name, part] of dictOf(this.pdf.resolve(one))) {
+        const count = IN_PLACE_OF_PLAIN.get(name);
+        if (key === "/ColorSpace" && count) this.fits.inPlace(part, count);
         // A picture can be on every page: looking at it once is enough.
         const id = part instanceof Ref ? `${key} ${idOf(part)}` : "";
         if (this.listed.has(id)) continue;
@@ -460,7 +471,7 @@ class Copy {
     const group = pdf.resolve(value.get("/Group"));
     if (group instanceof Map) spelled(group.get("/S"), /^\/Transparency$/);
     if (group instanceof Map && group.has("/CS")) {
-      this.fits.colors(group.get("/CS"));
+      this.fits.group(group);
     }
     this.fits.check(value);
     must(FONT_FILES.filter((key) => value.has(key)).length < 2);
@@ -487,6 +498,9 @@ class Copy {
       return value;
     }
     if (Array.isArray(value)) {
+      if (OWN_WHITE.test(String(this.pdf.resolve(value[0])))) {
+        must(!(this.pdf.resolve(value[1]) instanceof Map)); // Else it's an ink.
+      }
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
     }
     if (value instanceof Map) {
