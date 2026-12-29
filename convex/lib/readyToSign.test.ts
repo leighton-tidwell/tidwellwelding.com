@@ -816,9 +816,11 @@ describe("saveSignature", () => {
   );
 
   const unprintable = (label: string) =>
-    `This can't be signed here, because a text can't be printed: "${label}". Nothing was signed. Tell the office.`;
+    `This can't be signed here, because a text doesn't fit the signature page: "${label}". Nothing was signed. Tell the office.`;
   const OTHER_NAME =
     "The name has a character that can't be printed. Type it without that, or ask the office for paper.";
+  const SPACES =
+    "Type your name instead of pasting it, with one ordinary space between its parts and none before or after.";
   test.each<[string, string, (s: Start) => unknown]>([
     [
       "typed name",
@@ -829,9 +831,30 @@ describe("saveSignature", () => {
     ],
     [
       "typed name's spaces",
-      "Type your name with only one space between its parts.",
+      SPACES,
       (s) => {
         s.browser.typedName = "Wanda  Example";
+      },
+    ],
+    [
+      "typed name's no-break space",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "Wanda\u00a0Example";
+      },
+    ],
+    [
+      "typed name's two spaces before it",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "  Wanda Example";
+      },
+    ],
+    [
+      "typed name's no-break space after it",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "Wanda Example\u00a0";
       },
     ],
     [

@@ -120,15 +120,24 @@ describe("signingIsOn", () => {
   });
 });
 
-/** Every file that could be backend code or the site's, but no tests. */
-const sources = import.meta.glob<string>(
-  [
-    "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
-    "../../src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
-    "!../**/*.test.{ts,tsx}",
-    "!../../src/**/*.test.{ts,tsx}",
-  ],
-  { query: "?raw", import: "default", eager: true },
+/** Every file that could be backend code or the site's, but no tests. The
+ * file's own name says whether it is one, not its folder's. */
+const sources = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(
+      [
+        "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+      ],
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
+    ),
+  ).filter(([file]) => !/\.test\.tsx?$/.test(file)),
 );
 const filesNaming = (word: string) =>
   Object.keys(sources)
@@ -217,11 +226,11 @@ describe("signVersions and signOpens", () => {
 describe("signRecords and signCorrections", () => {
   // An ID is all it takes to change a row, so naming the table isn't the only
   // way in. An ID of a signature comes from one of these tables, the field that
-  // points at one, or `saveSignature`. Only signing.ts may name any of them, and
-  // "no backend code writes the switch" holds that it only adds. Whatever calls
-  // saveSignature has to be added here, and must not change a row either: that
-  // convex/signing.ts doesn't is held by "no code changes or removes a check" in
-  // its own test.
+  // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
+  // ../signing.ts only some, and "no backend code writes the switch" holds that
+  // ./signing.ts only adds. Whatever calls saveSignature has to be added here,
+  // and must not change a row either: that convex/signing.ts doesn't is held by
+  // "no code changes or removes a check" in its own test.
   test("no code can get a row's ID to change or remove it", () => {
     const allowed = ["../schema.ts", "./signing.ts"];
     for (const name of ["signCorrections", "oldRecordId"]) {
@@ -273,6 +282,11 @@ describe("signRecords and signCorrections", () => {
       1,
     );
     expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
+    // Only the ID in its answer.
+    expect(sources["../signing.ts"]?.match(/signRecords/g)).toHaveLength(1);
+    expect(sources["../signing.ts"]).toContain(
+      'recordId: v.id("signRecords"),',
+    );
   });
 
   test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
@@ -745,7 +759,7 @@ describe("signerEvidence: only the audit rows it needs", () => {
 
   const T = Date.UTC(2027, 2, 15, 12);
   const others = (at: number): Row[] =>
-    Array.from({ length: 30 }, () => ({ action: "user.phone", at }));
+    Array.from({ length: 30 }, () => ({ action: "user.workType", at }));
 
   /** What it finds, and how many rows it reads, for an account with a password
    * from T, a task from T + 10, these rows, and others at T. */
