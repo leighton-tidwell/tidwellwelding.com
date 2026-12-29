@@ -9,6 +9,10 @@ name: Deploy production
 # that same deployment's URL into the build, so the backend and the client
 # bundle cannot disagree. scripts/assert-production-convex-url.mjs is the
 # backstop if they ever do.
+#
+# scripts/check-consent-wording.mjs stops the deploy unless the consent wording is
+# the reviewed one. A PR with a new wording also changes the version and SHA-256
+# in that script.
 on:
   push:
     branches: [main]
@@ -93,6 +97,10 @@ jobs:
           node-version-file: .node-version
 
       - run: pnpm install --frozen-lockfile
+
+      # After the install and before the first step that uses a key.
+      - name: Check that the consent wording is the reviewed one
+        run: node scripts/check-consent-wording.mjs
 
       # Here and not in verify, because this job can be run again on its own.
       - name: Stop unless this is the newest commit on main

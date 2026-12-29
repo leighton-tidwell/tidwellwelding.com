@@ -3154,7 +3154,6 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-row.admin-row:hover,
   .ob-tasks div.admin-row:hover {
     background: none;
   }
@@ -3195,20 +3194,23 @@
   position: relative;
   flex-wrap: wrap;
   row-gap: 2px;
-  padding-right: var(--adm-space-4);
+  padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
-  cursor: default;
+}
+
+li + li > .ob-row {
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
 .ob-row > .admin-row__main {
   flex: 1 1 12rem;
 }
 
-.ob-row > .admin-row__main:last-child {
+.ob-row > .admin-row__main + .admin-row__main {
   flex: 0 1 auto;
 }
 
-.ob-row .tsws-icon {
+.ob-row > .admin-row__main .tsws-icon {
   position: absolute;
   top: 18px;
   left: var(--adm-space-4);
@@ -3216,6 +3218,52 @@
   padding: 7px;
   border: 1px solid;
   border-radius: 50%;
+}
+
+.ob-row > .admin-row__chev {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: var(--adm-space-4);
+}
+
+/* The next one: a card of its own, in its place in the list. */
+.ob-row--now {
+  padding-top: var(--adm-space-5);
+  padding-right: var(--adm-space-4);
+  padding-bottom: var(--adm-space-5);
+  border-radius: var(--adm-radius-card);
+  box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+  font-size: 18px;
+}
+
+.ob-row--now > .admin-row__main + .admin-row__main {
+  font-size: var(--adm-text-body);
+}
+
+.ob-row__start {
+  display: grid;
+  flex: 1 0 100%;
+  margin-top: var(--adm-space-3);
+}
+
+/* Its link covers the whole card. A button that lifts or presses in would shrink
+ * the cover to itself mid-click, so this one stays still; the long selector
+ * outranks the lift on hover. */
+.adm .ob-row--now .ob-row__start > .tsws-btn--primary {
+  position: static;
+  transform: none;
+}
+
+.adm .ob-row__start > a::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+@container (min-width: 560px) {
+  .ob-row__start {
+    justify-items: start;
+  }
 }
 
 /* ================================================== line items ========= */

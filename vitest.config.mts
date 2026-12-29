@@ -50,6 +50,14 @@ export default defineConfig({
           include: ["tax/**/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "scripts",
+          environment: "node",
+          include: ["scripts/**/*.test.ts"],
+          testTimeout: 60_000, // each test starts several programs
+        },
+      },
     ],
   },
 });

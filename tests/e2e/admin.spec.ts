@@ -1602,6 +1602,53 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 
+  test("a required task opens from the list, and Back returns to it", async ({
+    page,
+  }) => {
+    // Nobody here has a task, so one is put in the server's answer.
+    const task = {
+      assignmentId: "made-up",
+      kind: "video",
+      title: "How do I clock in and out?",
+      state: "open",
+      givenAt: Date.UTC(2026, 11, 1),
+      closedAt: null,
+      closedBy: null,
+      misfit: null,
+      seconds: 97,
+      secondsLeft: null,
+      askedAgain: null,
+      sent: [],
+    };
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
+        const tasks = `$1[${JSON.stringify(task)}]`;
+        socket.send(String(message).replace(mine, tasks));
+      });
+    });
+    await signIn(page);
+    await page.goto(`${ADMIN_URL}?screen=tasks`);
+    const heading = page.locator("h1.admin-title");
+    const start = page.getByRole("link", {
+      name: `Start video: ${task.title}`,
+    });
+
+    // Anywhere on the card, not only on the button.
+    await page.getByText("Video, 2 minutes").click({ force: true });
+    await expect(heading).toHaveText(task.title);
+    await expect(page).toHaveURL(/\?screen=task&id=made-up$/);
+    await page.goBack();
+    await expect(heading).toHaveText("Your required tasks");
+
+    await start.press("Enter");
+    await expect(heading).toHaveText(task.title);
+    await expect(heading).toBeFocused();
+    await page.getByRole("link", { name: "Your required tasks" }).click();
+    await expect(heading).toHaveText("Your required tasks");
+    await expect(start).toBeVisible();
+  });
+
   test("a new proposal starts with the shop's terms, and prints its own copy", async ({
     page,
   }) => {
