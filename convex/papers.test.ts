@@ -311,3 +311,16 @@ test("only the quote form's files get a link, and only `open` is public", async 
   const open = Object.entries(made).filter(([, fn]) => "isPublic" in fn);
   expect(open.map(([name]) => name)).toEqual(["open"]);
 });
+
+test("only papers.ts calls the two steps of `open`, and it only adds a row", () => {
+  const calling = Object.keys(sources).filter((file) =>
+    /\binternal\b\W+papers\b/.test(sources[file] ?? ""),
+  );
+  expect(calling).toEqual(["./papers.ts"]);
+  const papers = sources["./papers.ts"] ?? "";
+  const rest = papers.replace('ctx.db.insert("signOpens", ', "");
+  expect(rest).not.toMatch(/\b(insert|patch|replace|delete)\b/);
+  // The test backend knows no second spelling of a file's ID, so only this
+  // holds that another one is refused.
+  expect(papers).toContain("if (storageId !== key) throw");
+});
