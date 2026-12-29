@@ -482,16 +482,16 @@ The structure:
 
 ## Pieces
 
-| File                             | What                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
-| `src/app/admin/admin.css`        | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
-| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
-| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                |
-| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                  |
-| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
-| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
+| File                             | What                                                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.                                                                                   |
+| `src/app/admin/admin.css`        | Every console style, built on those tokens, except a few fixed colors, such as those of videos and the required-video player. It re-skins the shared `ds` components inside the console only. |
+| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                                                                                                          |
+| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                                                                                             |
+| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                                                                                               |
+| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states.                                                                              |
+| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                                                                                                          |
+| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                                                                                                   |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak

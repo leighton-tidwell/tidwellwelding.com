@@ -4899,6 +4899,189 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   outline-offset: 2px;
 }
 
+/* Every control of the player is as easy to hit, on a wide screen too. */
+.adm .adm-required-video .tsws-btn {
+  min-height: var(--adm-target);
+}
+
+/* A calm message. Always with an icon and a heading, never colour alone. */
+.ob-note {
+  display: flex;
+  gap: var(--adm-space-3);
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border-radius: var(--adm-radius-panel);
+}
+
+.ob-note strong,
+.ob-player__under strong {
+  font-weight: var(--adm-weight-medium);
+}
+
+.ob-note p {
+  margin: 0;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+/* How much of something is done. */
+.ob-line {
+  height: 6px;
+  overflow: hidden;
+  background: #6a675f;
+  border-radius: var(--adm-radius-pill);
+}
+
+.ob-line span {
+  display: block;
+  height: 100%;
+  background: #fff;
+}
+
+/* The player for a required video. Dark in both themes, like the video. */
+.ob-player {
+  --ob-grip: 16px;
+  overflow: hidden;
+  color: #fff;
+  background: #12110f;
+  border-radius: var(--adm-radius-card);
+  /* A contrast theme would take the line and its dot away. */
+  forced-color-adjust: none;
+}
+
+.ob-player__picture {
+  position: relative;
+  border-radius: 0;
+}
+
+/* Inside, because the player cuts off what is around it. */
+.adm .ob-player :focus-visible {
+  outline-color: #fff;
+  outline-offset: -2px;
+}
+
+.ob-player__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--adm-space-1);
+  min-width: var(--adm-target);
+  min-height: var(--adm-target);
+  padding: 0 var(--adm-space-2);
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  cursor: pointer;
+}
+
+.ob-player__button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.adm .ob-player .ob-player__start {
+  position: absolute;
+  inset: 0;
+  width: 72px;
+  height: 72px;
+  margin: auto;
+  color: #12110f;
+  background: #fff;
+  border-radius: 50%;
+  outline-offset: 2px;
+}
+
+.ob-player__bar {
+  padding: 0 var(--adm-space-3) var(--adm-space-1);
+}
+
+.ob-player__line {
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: var(--adm-target);
+  margin: 0 var(--adm-space-1);
+}
+
+/* Over the watched part, and half a grip wider on both sides: the dot is right
+ * above its place. A press past the dot is one ahead, so it is cut off there. */
+.ob-player__slider {
+  position: absolute;
+  left: calc(var(--ob-grip) / -2);
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: none;
+  clip-path: inset(0 calc(var(--ob-grip) / 2 - 8px) 0 0);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.ob-player__slider::-webkit-slider-thumb {
+  width: var(--ob-grip);
+  height: var(--adm-target);
+  appearance: none;
+  background: radial-gradient(circle, #fff 7px, transparent 8px);
+}
+
+.ob-player__slider::-moz-range-thumb {
+  width: var(--ob-grip);
+  height: var(--adm-target);
+  background: radial-gradient(circle, #fff 7px, transparent 8px);
+  border: 0;
+}
+
+/* As big as a finger. */
+@media (pointer: coarse) {
+  .ob-player {
+    --ob-grip: 44px;
+  }
+}
+
+.ob-player__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--adm-space-2);
+  font-size: var(--adm-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-player__under,
+.ob-player__message,
+.ob-player__points {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-player__message > * {
+  grid-area: 1 / 1;
+}
+
+.ob-player__room {
+  visibility: hidden;
+}
+
+.ob-player__points {
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-player__points li {
+  display: flex;
+  gap: var(--adm-space-3);
+}
+
+/* Before it starts, a message comes over the points: one of them says it. */
+.ob-player__message:has(+ .ob-player__points),
+.ob-player__message + .ob-player__points {
+  grid-area: 1 / 1;
+}
+
 .adm-file {
   width: 100%;
   min-height: 44px;

@@ -1115,6 +1115,23 @@ describe("with the player's own rules (src/lib/required-video.ts)", () => {
     expect((await stored(t)).audit).toHaveLength(1);
   });
 
+  test("leaving during a replay keeps it, with the server far behind", async () => {
+    const { t, mine } = await open();
+    const delay = (call: number) => ({ there: call === 2 ? 14 * SECOND : 100 });
+    const page = await openPage(t, mine, { delay });
+    page.play();
+    await pass(56 * SECOND, page);
+    page.moveTo(42.3 * SECOND);
+    await pass(4.75 * SECOND, page);
+    page.emit({ type: "hidden" });
+    await page.deliver();
+    vi.setSystemTime(Date.now() + 100);
+    await page.deliver();
+    // The page is gone before the answer. All but the time of the trips.
+    expect(page.states.at(-1)).toBe("saved");
+    expect((await stored(t)).watches[0]?.furthestMs).toBe(46.65 * SECOND);
+  });
+
   test.each([
     [3, null],
     [20, null],
