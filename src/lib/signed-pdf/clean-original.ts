@@ -2,6 +2,7 @@ import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { isDrawnOneWay } from "./drawn-values";
 import { finishSignedPdf, sha256Hex } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
+import { MAX_ORIGINAL_BYTES } from "./limits";
 import { FIRST_TIME, LAYOUT_VERSION, type SignatureFacts } from "./page-texts";
 import {
   type Dict,
@@ -17,7 +18,6 @@ import {
 } from "./pdf-reader";
 import { SignedPdfError } from "./signature-page";
 
-const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES = 150;
 const MAX_TREE_DEPTH = 50;
 /** How long all texts in pairs of digits may be together. */
@@ -176,7 +176,7 @@ class Copy {
     bodies.forEach((body, i) => {
       index += `${String(file.length).padStart(10, "0")} 00000 n \n`;
       file += `${i + 1} 0 obj\n${body}\nendobj\n`;
-      must(file.length <= MAX_BYTES);
+      must(file.length <= MAX_ORIGINAL_BYTES);
     });
     return `${file}${index}trailer\n<</Size ${bodies.length + 1} /Root 1 0 R>>\nstartxref\n${file.length}\n%%EOF\n`;
   }
@@ -488,7 +488,7 @@ class Copy {
 
   private text(value: Value, role: Role = "", isStream = false): string {
     this.size += typeof value === "string" ? value.length : 1;
-    must(this.size <= MAX_BYTES); // One value can stand in many places.
+    must(this.size <= MAX_ORIGINAL_BYTES); // One value can stand in many places.
     if (role) must(value instanceof Map || value instanceof Ref);
     if (typeof value === "string") {
       if (value.startsWith("<")) this.digits += value.length;
@@ -572,10 +572,10 @@ export async function cleanOriginal(
   original: Uint8Array,
 ): Promise<{ bytes: Uint8Array; sha256: string; pages: number }> {
   try {
-    must(original.length <= MAX_BYTES);
+    must(original.length <= MAX_ORIGINAL_BYTES);
     const copy = new Copy(Buffer.from(original).toString("latin1"));
     const bytes = new Uint8Array(Buffer.from(copy.write(), "latin1"));
-    must(bytes.length <= MAX_BYTES);
+    must(bytes.length <= MAX_ORIGINAL_BYTES);
     const sha256 = await sha256Hex(bytes);
     await readBack(bytes, sha256, copy.contents);
     return { bytes, sha256, pages: copy.contents.length };

@@ -1,17 +1,26 @@
-# Opening a paper to sign
+# Opening and signing a paper
 
-`papers.open` (`convex/papers.ts`) gives a person the document they have to sign.
-No screen calls it yet, and nothing publishes a document yet, so nobody has one to
-open. It works while signing is off, and for a person who is locked.
+`papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
+have to sign, and sign it. No screen calls them yet, and nothing publishes a document
+yet, so nobody has one to open or sign. Both work for a person who is locked. Opening
+works while signing is off; signing doesn't.
 
-## What it takes and gives
+| Part                                  | Where                                                              |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| Opening and signing, step by step     | `convex/papers.ts`                                                 |
+| What must be true, and the saving     | `convex/lib/signing.ts`                                            |
+| The mutation that saves a signature   | `recordSignature` in `convex/signing.ts`                           |
+| The job that makes the lasting copy   | `convex/signedCopies.ts` and `convex/signedCopyPdf.ts`             |
+| The page's texts, its limits, the PDF | `src/lib/signed-pdf/` ([The signed PDF](onboarding-signed-pdf.md)) |
+
+## Opening: what it takes and gives
 
 It takes the session token and the assignment's ID. It gives the title, received
 or agreed, the statement, the edition's label, how many pages, the file's SHA-256,
 and `file`: the PDF itself, as bytes. It never gives a link or says where the file
 is stored, so a screen has to show the bytes it gets.
 
-## What it checks
+## Opening: what it checks
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
@@ -21,9 +30,9 @@ is stored, so a screen has to show the bytes it gets.
    compares the size of the file in storage with the one saved for the version.
    Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
-3. `release` checks who may open it again. If the size and SHA-256 that `open`
-   worked out are the ones saved for the version, it adds a `signOpens` row: who,
-   which assignment, which version, which session and when.
+3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
+   out are the ones saved for the version, it adds a `signOpens` row: who, which
+   assignment, which version, which session and when.
 
 Only after that does the file leave the server. A `signOpens` row says that the
 server released the file, not that it arrived or that anybody read it.
@@ -35,10 +44,45 @@ changed. Tell the office."
 One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
-both. Whatever publishes a document must refuse one over 4 MiB, the most
-`cleanOriginal` gives. Nobody can open one over 15 MiB, and one just under that
-can be opened but gets no signed copy, because the signature pages make it too
-big.
+both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
+signed, so whatever publishes a document must refuse it too.
+
+## Signing: what it takes and gives
+
+`papers.sign` takes the session token, the assignment's ID and the typed name, and
+says what the person was shown: the file's SHA-256, the consent's version and
+SHA-256, received or agreed, and the statement's SHA-256. It gives only `signedAt`,
+the time of the signature. Signing again gives the time of the first one, also when
+signing is off by now. It doesn't say which of the two it was.
+
+## Signing: what it checks
+
+1. `prepare` checks the session, then looks for the person's own earlier signature.
+   If there is none, `prepareSignature` (`convex/lib/signing.ts`) checks everything
+   that needs neither the file nor the pages: the same checks as when it is saved.
+   Then it counts the try. Last, it compares the size of the file in storage with
+   the one saved for the version. Nothing has read the file by then.
+2. `sign` reads the file from storage and works out its size and SHA-256. They have
+   to be the ones saved for the version.
+3. `sign` checks that every text fits the signature page (`requireOnPages`).
+4. `signing.recordSignature` checks all of it again in the mutation that saves. It
+   alone decides. If anything changed since step 1, or any part of the saving fails,
+   nothing is saved.
+
+One person can try 20 times in a fixed 15-minute window, in all their sessions
+together (`SIGNS`). A refusal in step 1 doesn't count, and neither does signing
+again. A refusal in a later step does.
+
+A document over 4 MiB (`MAX_ORIGINAL_BYTES`) is refused in steps 1 and 4. That is the
+most `cleanOriginal` gives, and leaves room for the signature pages in a copy that can
+be at most 15 MiB.
+
+A refusal says what the person can do. When a text other than the typed name doesn't
+fit the page, it names that text and says to tell the office. That is also what
+somebody gets whose account has a name over 100 characters or an email over 200, from
+before those limits. Every error that isn't one of our own sentences becomes
+"Something went wrong. Open this paper again to see whether it was signed.", because
+it can come after the signature was saved.
 
 ## Where the files are
 
@@ -59,7 +103,8 @@ row within a day of storing the file: until then the file looks abandoned.
 Each signature is meant to get one PDF: the document exactly as it was, with the
 signature pages after it. Signing is off, so there is none yet.
 
-`signing.recordSignature` saves the signature. In the same mutation `queueCopy`
+`papers.sign` calls `signing.recordSignature`, which saves the signature. In the same
+mutation `queueCopy`
 (`convex/signedCopies.ts`) adds a `signCopyJobs` row and plans the first try, so
 either all of it is saved or nothing. A signature that was already there gets no
 second job. The record itself never changes.

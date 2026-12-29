@@ -75,9 +75,9 @@ export const currentConsent = query({
  * checked before the call, takes the consent wording from lib/consent.ts, and works
  * out the page's texts from our own rows and the typed name.
  *
- * Nothing calls it yet. The action that will has to keep the count of tries, read
- * the stored file and check the page's texts first. A new signature gets the job
- * that makes its lasting copy (convex/signedCopies.ts) in this same mutation.
+ * Only `papers.sign` calls it, which keeps the count of tries, reads the stored
+ * file and checks the page's texts first. A new signature gets the job that makes
+ * its lasting copy (convex/signedCopies.ts) in this same mutation.
  */
 export const recordSignature = internalMutation({
   args: {

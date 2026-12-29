@@ -88,6 +88,7 @@ describe("refuseDraft", () => {
     const path = /\/consent(\.js|\.ts)?["'`]/g;
     expect(naming(path)).toEqual([
       "../_generated/api.d.ts",
+      "../papersSign.test.ts",
       "../signing.ts",
       "./readyToSign.test.ts",
       "./signing.ts",
@@ -101,6 +102,10 @@ describe("refuseDraft", () => {
     expect(saving.match(path)).toHaveLength(1);
     expect(saving).toContain('import { checkedWording } from "./consent";');
     // Without arguments: only the wording in consent.ts, with its own mark.
-    expect(saving.match(/checkedWording\(.*/g)).toEqual(["checkedWording();"]);
+    // Before a signature, and again when it is saved.
+    expect(saving.match(/checkedWording\(.*/g)).toEqual([
+      "checkedWording();",
+      "checkedWording();",
+    ]);
   });
 });
