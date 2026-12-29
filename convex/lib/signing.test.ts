@@ -75,7 +75,12 @@ async function start(inviteAgain = false) {
   }
 
   const invitedAt = later();
-  const invite = { email: EMAIL, name: NAME, role: "employee" as const };
+  const invite = {
+    email: EMAIL,
+    name: NAME,
+    role: "employee" as const,
+    workType: "contractor" as const,
+  };
   const { userId: id, link } = await t.mutation(internal.people.prepareInvite, {
     token: owner.token,
     ...invite,

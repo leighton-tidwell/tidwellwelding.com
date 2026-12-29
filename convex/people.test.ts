@@ -371,6 +371,7 @@ describe("invites", () => {
       email: "New.Hire@Example.com",
       name: "New Hire",
       role: "employee",
+      workType: "contractor",
     });
     expect(res.emailed).toBe(true);
 
@@ -453,6 +454,7 @@ describe("invites", () => {
       email: "slow@example.com",
       name: "Slow Reader",
       role: "employee",
+      workType: "contractor",
     });
     const first = lastLinkToken();
     const hire = (await t.query(api.people.list, { token: hr.token })).find(
@@ -882,30 +884,194 @@ describe("work type", () => {
 
   test("an invite records it and audits it, and one without it leaves it not set", async () => {
     const t = setup();
-    const hr = await person(t, "hr");
-    const invite = async (email: string, workType?: WorkType) => {
+    const { token } = await person(t, "owner");
+    const invite = async (email: string, role: Role, workType?: WorkType) => {
       await t.action(api.people.invite, {
-        token: hr.token,
+        token,
         email,
         name: "Sam Doe",
-        role: "employee",
+        role,
         ...(workType && { workType }),
       });
-      const people = await t.query(api.people.list, { token: hr.token });
+      const people = await t.query(api.people.list, { token });
       const hire = people.find((p) => p.email === email)!;
       return { hire, log: await audits(t, hire.id) };
     };
 
-    const contractor = await invite("contractor@example.com", "contractor");
+    const contractor = await invite(
+      "contractor@example.com",
+      "employee",
+      "contractor",
+    );
     expect(contractor.hire.workType).toBe("contractor");
     expect(contractor.log).toMatchObject([
       { action: "user.invite", after: { workType: "contractor" } },
     ]);
 
-    const unsaid = await invite("unsaid@example.com");
+    const unsaid = await invite("unsaid@example.com", "owner");
     expect(unsaid.hire.workType).toBeNull();
     expect(unsaid.log).toHaveLength(1);
     expect(unsaid.log[0]?.after).not.toHaveProperty("workType");
+  });
+
+  const ORDINARY = ["employee", "manager", "hr"] as const;
+  const rowCounts = (t: T) =>
+    t.run(async (ctx) => ({
+      accounts: (await ctx.db.query("adminUsers").collect()).length,
+      links: (await ctx.db.query("setupTokens").collect()).length,
+      audits: (await ctx.db.query("auditLog").collect()).length,
+    }));
+
+  test.each(ORDINARY)(
+    "an invite as %s without one is refused, and leaves no account, link, audit row or email",
+    async (role) => {
+      const t = setup();
+      const { token } = await person(t, "owner");
+      const before = await rowCounts(t);
+      const invite = { token, email: "new@example.com", name: "Sam Doe", role };
+      const answer = await t.action(api.people.invite, invite).catch((e) => e);
+      expect(answer).toBeInstanceOf(ConvexError);
+      expect(answer.data).toBe(
+        "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page.",
+      );
+      expect(await rowCounts(t)).toEqual(before);
+      expect(sdkSendMock).not.toHaveBeenCalled();
+
+      await t.action(api.people.invite, { ...invite, workType: "employee" });
+      expect(await rowCounts(t)).toEqual({
+        accounts: before.accounts + 1,
+        links: before.links + 1,
+        audits: before.audits + 1,
+      });
+      expect(sdkSendMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("only an owner or developer can be invited without one, and a type that is sent is kept for every role", async () => {
+    const t = setup();
+    const { token } = await person(t, "developer");
+    const invite = async (role: Role, workType?: WorkType) => {
+      const email = `${role}-${workType}@example.com`;
+      const args = { token, email, name: "Sam Doe", role, workType };
+      await t.action(api.people.invite, args).catch(() => {});
+      const people = await t.query(api.people.list, { token });
+      const hire = people.find((p) => p.email === email);
+      return hire ? hire.workType : "nobody";
+    };
+    const results: Record<string, unknown[]> = {};
+    for (const role of ROLES) {
+      results[role] = [
+        await invite(role),
+        await invite(role, "contractor"),
+        await invite(role, "employee"),
+      ];
+    }
+    expect(results).toEqual({
+      employee: ["nobody", "contractor", "employee"],
+      manager: ["nobody", "contractor", "employee"],
+      hr: ["nobody", "contractor", "employee"],
+      owner: [null, "contractor", "employee"],
+      developer: [null, "contractor", "employee"],
+    });
+  });
+
+  describe("at a role change", () => {
+    /** Made as `from`, or left without a role. */
+    async function moving(from: Role | null, workType?: WorkType) {
+      const t = setup();
+      const actor = await person(t, "developer");
+      const id = await account(t, from ?? "employee");
+      const role = from ?? undefined;
+      await t.run((ctx) => ctx.db.patch(id, { role, workType }));
+      const made = (await audits(t, id)).length;
+      const to = (next: Role) =>
+        t.mutation(api.people.setRole, {
+          token: actor.token,
+          userId: id,
+          role: next,
+        });
+      const written = async () => (await audits(t, id)).slice(made);
+      return { t, id, actor, to, written };
+    }
+
+    test.each<[Role | null, Role]>([
+      [null, "employee"],
+      [null, "manager"],
+      [null, "hr"],
+      ["owner", "employee"],
+      ["developer", "hr"],
+      ["employee", "manager"],
+      ["hr", "employee"],
+    ])(
+      "from %s to %s, a missing one becomes contractor, with one audit row for each",
+      async (from, next) => {
+        const { t, id, actor, to, written } = await moving(from);
+        await to(next);
+        expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+          role: next,
+          workType: "contractor",
+        });
+        const by = { actorId: actor.id, targetId: id };
+        const rows = [
+          { ...by, action: "user.workType", before: null, after: "contractor" },
+          { ...by, action: "user.role", before: from, after: next },
+        ];
+        expect(await written()).toMatchObject(rows);
+        // The same role again writes nothing.
+        await to(next);
+        expect(await written()).toHaveLength(rows.length);
+      },
+    );
+
+    test("one that is stored stays, the same role again fills in nothing, and neither does becoming owner or developer", async () => {
+      const outcome = async (
+        from: Role | null,
+        next: Role,
+        workType?: WorkType,
+      ) => {
+        const { t, id, to, written } = await moving(from, workType);
+        await to(next);
+        const actions = (await written()).map((row) => row.action);
+        return [await stored(t, id), ...actions];
+      };
+      for (const type of ["employee", "contractor"] as const) {
+        expect(await outcome("employee", "manager", type)).toEqual([
+          type,
+          "user.role",
+        ]);
+        expect(await outcome("manager", "owner", type)).toEqual([
+          type,
+          "user.role",
+        ]);
+        expect(await outcome("owner", "hr", type)).toEqual([type, "user.role"]);
+      }
+      expect(await outcome("employee", "employee")).toEqual([undefined]);
+      for (const top of ["owner", "developer"] as const) {
+        expect(await outcome("manager", top)).toEqual([undefined, "user.role"]);
+        expect(await outcome(null, top)).toEqual([undefined, "user.role"]);
+      }
+      // What it is measured against: here one is filled in.
+      expect(await outcome("employee", "manager")).toEqual([
+        "contractor",
+        "user.workType",
+        "user.role",
+      ]);
+    });
+
+    test("one set before there is a role is stored and outlives the role, and without one it becomes contractor", async () => {
+      const set = await moving(null);
+      await setType(set.t, set.actor.token, set.id, "employee");
+      expect(await stored(set.t, set.id)).toBe("employee");
+      await set.to("manager");
+      expect(await stored(set.t, set.id)).toBe("employee");
+      expect(await changes(set.t, set.id)).toMatchObject([
+        { before: null, after: "employee" },
+      ]);
+
+      const unset = await moving(null);
+      await unset.to("manager");
+      expect(await stored(unset.t, unset.id)).toBe("contractor");
+    });
   });
 
   test("inviting goes with users.invite: seeing people is not enough", async () => {
@@ -919,15 +1085,17 @@ describe("work type", () => {
       effect: "deny",
       reason: "Example",
     });
+    const invite = {
+      token: hr.token,
+      email: "new@example.com",
+      name: "Sam Doe",
+      role: "employee" as const,
+    };
     await refused(
-      t.action(api.people.invite, {
-        token: hr.token,
-        email: "new@example.com",
-        name: "Sam Doe",
-        role: "employee",
-        workType: "contractor",
-      }),
+      t.action(api.people.invite, { ...invite, workType: "contractor" }),
     );
+    // Without a work type too, it is the permission that is named.
+    await refused(t.action(api.people.invite, invite));
     // They still see everyone, and nobody was added or emailed.
     expect(await t.query(api.people.list, { token: hr.token })).toHaveLength(2);
     expect(sdkSendMock).not.toHaveBeenCalled();
@@ -1163,6 +1331,7 @@ describe("your own profile", () => {
       name: "Kim O\u2019Coe",
       email: "new@example.com",
       role: "employee",
+      workType: "contractor",
     });
     const before = [await row(t, id), await audits(t, id)];
     for (const name of [
