@@ -2,8 +2,9 @@ import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
 import { currentWording } from "./lib/consent";
-import { mutation, query } from "./lib/server";
-import { requireOpened } from "./lib/signing";
+import { internalMutation, mutation, query } from "./lib/server";
+import { requireOpened, saveSignature } from "./lib/signing";
+import { queueCopy } from "./signedCopies";
 
 /**
  * The caller gives their own password again, which signing will ask for. With an
@@ -65,5 +66,42 @@ export const currentConsent = query({
   handler: async (ctx, { token }) => {
     await requireSessionEvenLocked(ctx, token);
     return await currentWording();
+  },
+});
+
+/**
+ * Saves one signature and finishes its task, or gives back the caller's own
+ * earlier record of it. `saveSignature` checks everything again here, whatever was
+ * checked before the call, takes the consent wording from lib/consent.ts, and works
+ * out the page's texts from our own rows and the typed name.
+ *
+ * Nothing calls it yet. The action that will has to keep the count of tries, read
+ * the stored file and check the page's texts first. A new signature gets the job
+ * that makes its lasting copy (convex/signedCopies.ts) in this same mutation.
+ */
+export const recordSignature = internalMutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    typedName: v.string(),
+    shownSha256: v.string(),
+    act: v.string(),
+    statementSha256: v.string(),
+    consentVersion: v.string(),
+    consentSha256: v.string(),
+    // From our own server code, never from a browser.
+    storedSha256: v.string(),
+    textsSha256: v.string(),
+  },
+  returns: v.object({
+    recordId: v.id("signRecords"),
+    signedAt: v.number(),
+    created: v.boolean(),
+  }),
+  handler: async (ctx, { storedSha256, textsSha256, ...browser }) => {
+    const server = { storedSha256, textsSha256 };
+    const saved = await saveSignature(ctx, browser, server);
+    if (saved.created) await queueCopy(ctx, saved.recordId, saved.signedAt);
+    return saved;
   },
 });

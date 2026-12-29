@@ -56,18 +56,24 @@ test("the gate for a locked person still asks for a session and the permission",
   expect(await enter()).toBe("Not signed in.");
 });
 
+/** The backend's own code, by file. The file's own name says whether it is a
+ * test, not its folder's. */
+const sources = Object.entries(
+  import.meta.glob<string>(
+    ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../_generated/**"],
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    {
+      query: "?raw",
+      import: "default",
+      eager: true,
+      exhaustive: true,
+    } as { query: "?raw"; import: "default"; eager: true },
+  ),
+).filter(([path]) => !/\.(test|setup)\.tsx?$/.test(path));
+
 /** Every function and constant at the top of a file, with its code. Comments
  * are left out: they may name a gate. */
-const declarations = Object.entries(
-  import.meta.glob<string>(
-    [
-      "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
-      "!../_generated/**",
-      "!../**/*.{test,setup}.{ts,tsx}",
-    ],
-    { query: "?raw", import: "default", eager: true },
-  ),
-).flatMap(([path, source]) =>
+const declarations = sources.flatMap(([path, source]) =>
   source
     .replace(/^\s*\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "")
     .split(
@@ -112,17 +118,23 @@ test("only these functions work for a locked person", () => {
     "lib/access.requireAccessEvenLocked",
     "lib/access.requireSessionEvenLocked",
     "lib/onboarding.ownOpenAssignment",
+    "lib/onboardingMessages.sendMessage",
     "lib/signing.requireOpened",
+    "lib/signing.requirePaper",
     "lib/signing.requireReadyToSign",
     "lib/signing.saveSignature",
     "onboarding.mine",
+    "onboardingMessages.send",
     "onboardingVideos.get",
     "onboardingVideos.report",
     "onboardingVideos.start",
+    "papers.find",
+    "papers.release",
     "people.me",
     "people.signedIn",
     "signing.confirmPassword",
     "signing.currentConsent",
+    "signing.recordSignature",
     "timeClock.addPunchLocation",
     "timeClock.clockOut",
     "timeClock.myDay",

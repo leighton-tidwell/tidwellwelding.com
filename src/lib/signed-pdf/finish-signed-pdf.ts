@@ -10,62 +10,14 @@ import {
   PDFStream,
 } from "pdf-lib";
 import {
-  addSignaturePages,
-  type SignatureLine,
-  SignedPdfError,
-  timeLine,
-} from "./signature-page";
-
-/** What the signature record holds. Times are in milliseconds. A correction's
- * reason has no place here: it must never reach the page. */
-export type SignatureFacts = {
-  document: string;
-  revision: string;
-  act: "received" | "agreed";
-  statement: string;
-  blanks: { label: string; answer: string }[];
-  consent: string;
-  consentVersion: string;
-  typedName: string;
-  /** Empty when the account has no name. */
-  accountName: string;
-  account: string;
-  releasedAt: number;
-  passwordCheckedAt: number;
-  signedAt: number;
-  recordId: string;
-  replacesRecordId?: string;
-};
-
-function signatureLines(facts: SignatureFacts, sha256: string) {
-  const lines: SignatureLine[] = [
-    { label: "Document", text: facts.document },
-    { label: "Revision", text: facts.revision },
-    { label: "SHA-256 of the original", text: sha256 },
-    {
-      label: "Received or agreed",
-      text: { received: "Received", agreed: "Agreed" }[facts.act],
-    },
-    { label: "Statement", text: facts.statement },
-    ...facts.blanks.flatMap(({ label, answer }, i) => [
-      { label: `Blank ${i + 1}`, text: label },
-      { label: `Answer ${i + 1}`, text: answer },
-    ]),
-    { label: "Consent to sign electronically", text: facts.consent },
-    { label: "Consent version", text: facts.consentVersion },
-    { label: "Signed electronically by (typed name)", text: facts.typedName },
-    { label: "Account name", text: facts.accountName.trim() || "no name" },
-    { label: "Account", text: facts.account },
-    timeLine("File released to this session", facts.releasedAt),
-    timeLine("Password checked", facts.passwordCheckedAt),
-    timeLine("Signed (server time)", facts.signedAt),
-    { label: "Record ID", text: facts.recordId },
-  ];
-  if (facts.replacesRecordId !== undefined) {
-    lines.push({ label: "Replaces record", text: facts.replacesRecordId });
-  }
-  return lines;
-}
+  isPageTime,
+  isRecordId,
+  LAYOUT_VERSION,
+  pageRows,
+  pageTexts,
+  type SignatureFacts,
+} from "./page-texts";
+import { addSignaturePages, SignedPdfError } from "./signature-page";
 
 export async function sha256Hex(
   bytes: Uint8Array<ArrayBuffer>,
@@ -147,32 +99,47 @@ async function readOriginal(bytes: Uint8Array) {
  * the way PDF itself lets a file grow. "The original" here is the approved file
  * that cleanOriginal made, and this is meant only for those. The same input
  * always gives the same bytes, so a second try can be compared with the first:
- * no clock, nothing random. Throws a SignedPdfError when the original isn't the
- * expected file, is encrypted, or fails the checks above, and when a fact can't
- * be printed (see whyNotPrintable).
+ * no clock, nothing random. `layoutVersion` is the one the signature was saved
+ * with: the page is drawn that way or not at all. Throws a SignedPdfError when
+ * the original isn't the one the facts name, is encrypted, or fails the checks
+ * above, when this can't draw that layout, when the record's ID or the time it
+ * was signed isn't a real one, and when a text can't be printed (see
+ * whyNotPrintable).
  */
 export async function finishSignedPdf(
   original: Uint8Array,
-  expectedSha256: string,
+  layoutVersion: number | undefined,
   facts: SignatureFacts,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (layoutVersion !== LAYOUT_VERSION) {
+    throw new SignedPdfError("Unknown version of the signature page");
+  }
+  // The stand-ins are for checking texts before there is a record.
+  if (!isRecordId(facts.recordId)) {
+    throw new SignedPdfError("Not a real record ID");
+  }
+  if (typeof facts.signedAt !== "number" || !isPageTime(facts.signedAt)) {
+    throw new SignedPdfError("Not a real time of signing");
+  }
   // Our own copy, so what is checked is what is used.
   const bytes = new Uint8Array(original);
   const sha256 = await sha256Hex(bytes);
-  if (sha256 !== expectedSha256) {
+  if (sha256 !== facts.sha256) {
     throw new SignedPdfError("The original PDF is not the expected file");
   }
   const { pdf, last, isTable, Prev } = await readOriginal(bytes);
-  await addSignaturePages(pdf, facts.recordId, signatureLines(facts, sha256));
+  const { recordId, lines } = pageRows(pageTexts(facts));
+  await addSignaturePages(pdf, recordId, lines);
   await pdf.flush();
 
   const { context, catalog } = pdf;
   const { Root, Info, ID } = context.trailerInfo;
   // The first half names the document for good, the second this version of it.
   const id = PDFHexString.of(
-    (
-      await sha256Hex(new TextEncoder().encode(`${sha256} ${facts.recordId}`))
-    ).slice(0, 32),
+    (await sha256Hex(new TextEncoder().encode(`${sha256} ${recordId}`))).slice(
+      0,
+      32,
+    ),
   );
   let added = "\n"; // A character a byte.
   const index: { n: number; at: number; generation: number }[] = [];

@@ -1,26 +1,17 @@
 import { createHash } from "node:crypto";
 import { PDFDocument, PDFName, type PDFRef, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
+import { finishSignedPdf } from "./finish-signed-pdf";
+import {
+  LAYOUT_VERSION,
+  RECORD_ID_STAND_IN,
+  SIGNED_AT_STAND_IN,
+  type SignatureFacts,
+} from "./page-texts";
 import { drawnText, readPdf, readRows } from "./read-back";
+import { facts } from "./sample-facts";
+import { SignedPdfError } from "./signature-page";
 
-// Every name and document here is made up.
-const FACTS: SignatureFacts = {
-  document: "Sample Safety and Health Program",
-  revision: "Edition 1, January 2026",
-  act: "received",
-  statement: "I received this program.\nI know who to ask about it.",
-  blanks: [{ label: "Trade", answer: "Pipe welder" }],
-  consent: "I agree to sign this electronically.",
-  consentVersion: "sample-v1",
-  typedName: "Robin Sample",
-  accountName: "Robin B. Sample",
-  account: "robin@example.com",
-  releasedAt: Date.UTC(2026, 0, 5, 18, 0, 1),
-  passwordCheckedAt: Date.UTC(2026, 0, 5, 18, 3, 2),
-  signedAt: Date.UTC(2026, 0, 5, 18, 4, 3),
-  recordId: "record-2",
-};
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -39,11 +30,13 @@ async function makeOriginal(useObjectStreams = true) {
 }
 
 async function finish(
-  facts: Partial<SignatureFacts> = {},
+  more: Partial<SignatureFacts> = {},
   original?: Uint8Array,
+  layoutVersion: number | undefined = LAYOUT_VERSION,
 ) {
   const bytes = original ?? (await makeOriginal());
-  return finishSignedPdf(bytes, sha256(bytes), { ...FACTS, ...facts });
+  const all = { ...facts, sha256: sha256(bytes), ...more };
+  return finishSignedPdf(bytes, layoutVersion, all);
 }
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
 
@@ -197,8 +190,6 @@ function pagesByIndex(bytes: Uint8Array) {
     return /\((.*)\) Tj/.exec(objects.get(shown) ?? "")?.[1];
   });
 }
-const row = async (bytes: Uint8Array, label: string) =>
-  (await readRows(bytes, 2)).find(([l]) => l === label)?.slice(1);
 
 afterEach(() => vi.useRealTimers());
 
@@ -273,7 +264,7 @@ describe("finishSignedPdf", () => {
       expect(start.equals(original)).toBe(true);
       expect(finished.length).toBeGreaterThan(original.length);
       expect(pagesByIndex(finished)).toEqual([...pages, undefined]);
-      expect((await readRows(finished, 2))[0]?.[1]).toBe(FACTS.document);
+      expect((await readRows(finished, 2))[0]?.[1]).toBe(facts.title);
     },
   );
 
@@ -334,78 +325,105 @@ describe("finishSignedPdf", () => {
   });
 
   it("stops when the file is not the expected one", async () => {
-    await expect(
-      finishSignedPdf(await makeOriginal(), "0".repeat(64), FACTS),
-    ).rejects.toThrow("The original PDF is not the expected file");
+    await expect(finish({ sha256: "0".repeat(64) })).rejects.toThrow(
+      "The original PDF is not the expected file",
+    );
   });
 
-  it("prints every fact, and never a reason for a correction", async () => {
+  it.each([0, 2, 1.5, Number.NaN, null])(
+    "never draws layout %j as another one",
+    async (version) => {
+      await expect(finish({}, undefined, version as number)).rejects.toThrow(
+        "Unknown version of the signature page",
+      );
+    },
+  );
+
+  it("never draws a layout for a record that names none", async () => {
+    await expect(
+      finishSignedPdf(await makeOriginal(), undefined, facts),
+    ).rejects.toThrow("Unknown version of the signature page");
+  });
+
+  it.each([RECORD_ID_STAND_IN, "", "sample 1", "a".repeat(65)])(
+    "refuses %j, which is no real record ID",
+    async (recordId) => {
+      const error = await finish({ recordId }).catch((e) => e);
+      expect(error).toBeInstanceOf(SignedPdfError);
+      expect(error.message).toBe("Not a real record ID");
+    },
+  );
+
+  it.each([SIGNED_AT_STAND_IN, 0, Number.NaN, Date.UTC(2101, 0, 1)] as const)(
+    "refuses %j, which is no real time of signing",
+    async (signedAt) => {
+      const error = await finish({ signedAt }).catch((e) => e);
+      expect(error).toBeInstanceOf(SignedPdfError);
+      expect(error.message).toBe("Not a real time of signing");
+    },
+  );
+
+  it("prints the texts that were checked before signing, all of them and no more", async () => {
     const original = await makeOriginal();
-    const facts = { replacesRecordId: "record-1", reason: "Invented reason" };
-    expect(await readRows(await finish(facts, original), 2)).toEqual([
-      ["Document", "Sample Safety and Health Program"],
-      ["Revision", "Edition 1, January 2026"],
-      ["SHA-256 of the original", sha256(original)],
-      ["Received or agreed", "Received"],
-      ["Statement", "I received this program.", "I know who to ask about it."],
-      ["Blank 1", "Trade"],
-      ["Answer 1", "Pipe welder"],
+    // A reason must never reach the page.
+    const reason = { reason: "Invented reason" };
+    const statement = "I received this.\nI know who to ask about it.";
+    const finished = await finish({ ...reason, statement }, original);
+    expect(await readRows(finished, 2)).toEqual([
+      ["Document", "Sample paper"],
+      ["Edition", "1.0"],
+      ["Date on the document", "January 2, 2026"],
+      ["SHA-256 of the document's file", sha256(original)],
+      ["Received or agreed", "Agreed"],
+      ["Statement", "I received this.", "I know who to ask about it."],
+      ["Consent to sign electronically", "Sample wording."],
+      ["Version of the consent", "sample-1"],
+      ["Signed electronically by", "Robin Sample"],
+      ["Name on the account", "Robin A. Sample"],
+      ["Email of the account", "robin@example.com"],
       [
-        "Consent to sign electronically",
-        "I agree to sign this electronically.",
-      ],
-      ["Consent version", "sample-v1"],
-      ["Signed electronically by (typed name)", "Robin Sample"],
-      ["Account name", "Robin B. Sample"],
-      ["Account", "robin@example.com"],
-      [
-        "File released to this session",
-        "January 5, 2026, 6:00:01 PM UTC",
-        "January 5, 2026, 12:00:01 PM CST (Central)",
-      ],
-      [
-        "Password checked",
-        "January 5, 2026, 6:03:02 PM UTC",
-        "January 5, 2026, 12:03:02 PM CST (Central)",
+        "The file was released to this session",
+        "January 15, 2026, 6:00:00 PM UTC",
+        "January 15, 2026, 12:00:00 PM CST (Central)",
       ],
       [
-        "Signed (server time)",
-        "January 5, 2026, 6:04:03 PM UTC",
-        "January 5, 2026, 12:04:03 PM CST (Central)",
+        "The password was checked",
+        "January 15, 2026, 6:01:00 PM UTC",
+        "January 15, 2026, 12:01:00 PM CST (Central)",
       ],
-      ["Record ID", "record-2"],
-      ["Replaces record", "record-1"],
+      [
+        "Signed",
+        "January 15, 2026, 6:02:00 PM UTC",
+        "January 15, 2026, 12:02:00 PM CST (Central)",
+      ],
+      ["Replaces the older record", "k57sample0000000000000000000000b"],
+      [
+        "The older record was signed",
+        "July 4, 2025, 12:00:00 PM UTC",
+        "July 4, 2025, 7:00:00 AM CDT (Central)",
+      ],
     ]);
   });
 
-  it("says agreed, and names no older record when there is none", async () => {
-    const bytes = await finish({ act: "agreed" });
-    expect(await row(bytes, "Received or agreed")).toEqual(["Agreed"]);
-    expect(await row(bytes, "Replaces record")).toBeUndefined();
-  });
-
-  it.each(["", "  "])("prints an account name of %j as no name", async (n) => {
-    const bytes = await finish({ accountName: n });
-    expect(await row(bytes, "Account name")).toEqual(["no name"]);
-  });
-
   it.each<[string, Partial<SignatureFacts>]>([
-    ["Consent version", { consentVersion: "" }],
-    ["Account", { account: "" }],
-    ["Answer 1", { blanks: [{ label: "Trade", answer: " " }] }],
-  ])("refuses an empty %s", async (label, facts) => {
-    await expect(finish(facts)).rejects.toThrow(`${label}: empty`);
+    ["Version of the consent", { consentVersion: "" }],
+    ["Email of the account", { accountEmail: "" }],
+    ["Statement", { statement: " " }],
+  ])("refuses an empty %s", async (label, empty) => {
+    await expect(finish(empty)).rejects.toThrow(`${label}: empty`);
   });
 
   it("shows the record ID in small type on the page", async () => {
     const page = (await readPdf(await finish())).getPage(2);
     const small = drawnText(page).filter(({ size }) => size === 7);
-    expect(small.map(({ text }) => text)).toEqual(["Record ID: record-2"]);
+    expect(small.map(({ text }) => text)).toEqual([
+      `Record ID: ${facts.recordId}`,
+    ]);
   });
 
   it("names the field when a name can't be printed", async () => {
     await expect(finish({ typedName: "Robin 漢" })).rejects.toThrow(
-      /^Signed electronically by \(typed name\): has a character/,
+      /^Signed electronically by: has a character/,
     );
   });
 

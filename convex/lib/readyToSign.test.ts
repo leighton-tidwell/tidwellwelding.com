@@ -1,12 +1,20 @@
-import type { WithoutSystemFields } from "convex/server";
+import type { FunctionArgs, WithoutSystemFields } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fingerprint, pageTexts } from "../../src/lib/signed-pdf/page-texts";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import { sha256Hex } from "../auth";
 import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import { requireSession } from "./access";
-import { requireReadyToSign, saveSignature, signerEvidence } from "./signing";
+import { ARGS_REFUSED } from "./server";
+import {
+  requireReadyToSign,
+  saveConsent,
+  saveSignature,
+  signerEvidence,
+} from "./signing";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./access", async (original) => ({
@@ -16,18 +24,66 @@ vi.mock("./access", async (original) => ({
   },
 }));
 
+/** What the tests change in the mocks below. */
+const fake = vi.hoisted(() => ({
+  /** The checked wording. Nothing: the real one, which is a draft. */
+  wording: undefined as { version: string; wording: string } | undefined,
+  /** What `checkedWording` was given, for each call. */
+  given: [] as unknown[][],
+  /** What goes wrong after the record is added. */
+  fails: "" as "" | "record ID" | "time" | "audit line",
+}));
+vi.mock("./consent", async (original) => {
+  const real = await original<typeof import("./consent")>();
+  const checkedWording = async (...given: []) => {
+    fake.given.push(given);
+    if (!fake.wording) return await real.checkedWording(...given);
+    return { ...fake.wording, sha256: await sha256Hex(fake.wording.wording) };
+  };
+  return { ...real, checkedWording };
+});
+vi.mock("./audit", async (original) => {
+  const real = await original<typeof import("./audit")>();
+  const writeAudit: typeof real.writeAudit = async (...args) => {
+    if (fake.fails === "audit line") throw new Error("No audit line");
+    return await real.writeAudit(...args);
+  };
+  return { ...real, writeAudit };
+});
+vi.mock("../../src/lib/signed-pdf/page-texts", async (original) => {
+  const real =
+    await original<typeof import("../../src/lib/signed-pdf/page-texts")>();
+  return {
+    ...real,
+    isRecordId: (id: string) =>
+      fake.fails !== "record ID" && real.isRecordId(id),
+    isPageTime: (ms: number) => fake.fails !== "time" && real.isPageTime(ms),
+  };
+});
+
 const MINUTE = 60 * 1000;
 const START = Date.UTC(2027, 2, 15, 16);
 const SHA = "a".repeat(64);
 const OTHER = "b".repeat(64);
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  // Without a timer the job for the lasting copy is planned but never starts.
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   vi.setSystemTime(START);
+  Object.assign(fake, {
+    wording: { version: "v1", wording: "TEST" },
+    given: [],
+    fails: "",
+  });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+const TABLES = Object.keys(schema.tables) as TableNames[];
+const STATEMENT = "I received the example.";
+type Sent = FunctionArgs<typeof internal.signing.recordSignature>;
 
 /** An employee with everything in place to sign one made-up document. The
  * other person, version, assignment and session are for putting one thing
@@ -101,13 +157,11 @@ async function start() {
   const signVersion = await add("signVersions", {
     versionId,
     act: "received",
-    statement: "I received the example.",
+    statement: STATEMENT,
     editionLabel: "1.0",
     editionDate: START,
     pages: 3,
   });
-  const consent = (name: string) =>
-    add("signConsents", { version: name, wording: "TEST", sha256: OTHER });
   const opened = { userId, assignmentId, versionId, sessionId };
   const releasedAt = START + MINUTE;
   const release = await add("signOpens", { ...opened, releasedAt });
@@ -119,18 +173,82 @@ async function start() {
   const browser = {
     token,
     assignmentId,
-    typedName: " Wanda  Exa\u0301mple ",
+    typedName: " Wanda Exa\u0301mple ",
     shownSha256: SHA,
+    act: "received",
+    statementSha256: await sha256Hex(STATEMENT),
     consentVersion: "v1",
+    consentSha256: await sha256Hex("TEST"),
   };
-  const currentConsentId = await consent("v1");
-  const server = { storedSha256: SHA, currentConsentId };
+  const server = { storedSha256: SHA };
+
+  /** What it gives, with all it saved undone. */
+  const undone = async <R>(work: (ctx: MutationCtx) => Promise<R>) => {
+    const done: R[] = [];
+    const undo = new Error("undo");
+    await t
+      .run(async (ctx) => {
+        done.push(await work(ctx));
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
+    return done[0] as R;
+  };
+  const read = async (ctx: MutationCtx, change: Partial<typeof browser>) => {
+    const { version, wording } = fake.wording ?? { version: "", wording: "" };
+    return await requireReadyToSign(
+      ctx,
+      { ...browser, ...change },
+      { ...server, currentConsentId: await saveConsent(ctx, version, wording) },
+    );
+  };
+  /** The fingerprint of the page's texts, as our server code works it out from
+   * the rows before it calls the mutation. */
+  const texts = (change: Partial<typeof browser> = {}) =>
+    undone(async (ctx) => {
+      const now = await read(ctx, change);
+      const correction = await ctx.db
+        .query("signCorrections")
+        .withIndex("by_assignment", (q) =>
+          q.eq("assignmentId", now.assignment._id),
+        )
+        .unique();
+      const old = correction && (await ctx.db.get(correction.oldRecordId));
+      return await fingerprint(
+        pageTexts({
+          recordId: "stand-in",
+          signedAt: START,
+          title: now.version.title,
+          editionLabel: now.signVersion.editionLabel,
+          editionDate: now.signVersion.editionDate,
+          sha256: SHA,
+          act: now.signVersion.act,
+          statement: now.signVersion.statement,
+          consentWording: now.consent.wording,
+          consentVersion: now.consent.version,
+          typedName: now.typedName,
+          accountName: now.person.name,
+          accountEmail: now.person.email,
+          releasedAt: now.release.releasedAt,
+          passwordCheckedAt: now.passwordCheckedAt,
+          replaces: old
+            ? { recordId: old._id, signedAt: old.signedAt }
+            : undefined,
+        }),
+      );
+    });
+  const send = (sent: Partial<Sent> = {}) =>
+    t.mutation(internal.signing.recordSignature, {
+      ...{ ...browser, ...server, textsSha256: OTHER },
+      ...sent,
+    });
   return {
     t,
     add,
     set,
     drop,
-    consent,
     file,
     opened,
     checked,
@@ -152,10 +270,35 @@ async function start() {
     otherAssignment,
     otherTask,
     hrToken,
-    ready: () => t.run((ctx) => requireReadyToSign(ctx, browser, server)),
-    sign: (change: Partial<typeof browser> = {}) =>
-      t.run((ctx) => saveSignature(ctx, { ...browser, ...change }, server)),
+    ready: () => undone((ctx) => read(ctx, {})),
+    texts,
+    send,
+    /** Where there is nothing to sign, any fingerprint has to do. */
+    sign: async (change: Partial<typeof browser> = {}) =>
+      await send({
+        ...change,
+        textsSha256: await texts(change).catch(() => OTHER),
+      }),
+    /** Every row of every table. */
+    rows: () =>
+      t.run(async (ctx) =>
+        Object.fromEntries(
+          await Promise.all(
+            TABLES.map(async (name) => [
+              name,
+              await ctx.db.query(name).collect(),
+            ]),
+          ),
+        ),
+      ),
     records: () => t.run((ctx) => ctx.db.query("signRecords").collect()),
+    /** The work that was planned, for any time. */
+    planned: () =>
+      t.run(async (ctx) =>
+        (await ctx.db.system.query("_scheduled_functions").collect()).map(
+          ({ name, args }) => ({ name, args }),
+        ),
+      ),
     /** The person gives their password, for this document or for none. */
     confirm: (assignmentId?: Id<"onboardingAssignments">) =>
       t.mutation(api.signing.confirmPassword, {
@@ -167,7 +310,7 @@ type Start = Awaited<ReturnType<typeof start>>;
 
 test("a locked person with everything in place: the rows it read, and the newest release", async () => {
   const s = await start();
-  const { t, browser, server, ready } = s;
+  const { t, browser, ready } = s;
   await expect(
     t.run((ctx) => requireSession(ctx, browser.token)),
   ).rejects.toThrow("Locked.");
@@ -186,7 +329,7 @@ test("a locked person with everything in place: the rows it read, and the newest
     version: row(s.versionId),
     signVersion: row(s.signVersion),
     release: row(newest),
-    consent: row(server.currentConsentId),
+    consent: expect.objectContaining({ version: "v1", wording: "TEST" }),
     passwordCheckedAt: s.checkedAt,
     typedName: browser.typedName,
   });
@@ -221,6 +364,8 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       s.set(s.versionId, { taskId: s.otherTask }),
     "the task isn't one to sign": (s) =>
       s.set(s.taskId, { kind: "acknowledge" }),
+    "the version is a video's": (s) =>
+      s.set(s.taskId, { kind: "video", audience: undefined }),
   },
   "The document's file has changed.": {
     "other SHA-256 in storage": (s) => {
@@ -233,6 +378,18 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "other SHA-256 shown": (s) => {
       s.browser.shownSha256 = OTHER;
     },
+  },
+  "The statement has changed.": {
+    "other statement shown": (s) => {
+      s.browser.statementSha256 = OTHER;
+    },
+    "other statement by now": (s) =>
+      s.set(s.signVersion, { statement: `${STATEMENT} ` }),
+    'agreed shown, not "received"': (s) => {
+      s.browser.act = "agreed";
+    },
+    'agreed by now, not "received"': (s) =>
+      s.set(s.signVersion, { act: "agreed" }),
   },
   "Open the document first.": {
     "never released": (s) => s.drop(s.release),
@@ -292,6 +449,8 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt + 1 }),
     "document opened again, saved after the check with an earlier time": (s) =>
       s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt - 1 }),
+    "document opened twice in the same millisecond": (s) =>
+      s.add("signOpens", { ...s.opened, releasedAt: START + MINUTE }),
     "document opened again in the same millisecond as the check": (s) =>
       s.add("signOpens", { ...s.opened, releasedAt: s.checkedAt }),
     "password then checked for another document, in the same millisecond": (
@@ -305,14 +464,17 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       s.set(s.check, { assignmentId: undefined, releaseId: undefined }),
   },
   "The consent wording has changed.": {
-    "agreed to an older wording": async (s) => {
-      s.server.currentConsentId = await s.consent("v2");
+    "agreed to an older wording": () => {
+      fake.wording = { version: "v2", wording: "TEST" };
+    },
+    "other wording shown for this version": (s) => {
+      s.browser.consentSha256 = OTHER;
     },
     'agreed to "v1 ", not "v1"': (s) => {
       s.browser.consentVersion = "v1 ";
     },
-    'agreed to "v1", not "v1 "': async (s) => {
-      s.server.currentConsentId = await s.consent("v1 ");
+    'agreed to "v1", not "v1 "': () => {
+      fake.wording = { version: "v1 ", wording: "TEST" };
     },
     'agreed to "V1", not "v1"': (s) => {
       s.browser.consentVersion = "V1";
@@ -335,10 +497,13 @@ const cases = Object.entries(wrong).flatMap(([refusal, changes]) =>
 
 test.each(cases)("$what: refused", async ({ refusal, change }) => {
   const s = await start();
-  await expect(s.ready()).resolves.toBeTruthy();
+  // As if it went wrong between our server code's own check and the mutation.
+  const textsSha256 = await s.texts();
   await change(s);
   await expect(s.ready()).rejects.toThrow(refusal);
-  await expect(s.sign()).rejects.toThrow(refusal);
+  const before = await s.rows();
+  await expect(s.send({ ...s.browser, textsSha256 })).rejects.toThrow(refusal);
+  expect(await s.rows()).toEqual(before);
 });
 
 test("a version whose file has a key alone: refused, and no signature is saved", async () => {
@@ -475,12 +640,14 @@ describe("saveSignature", () => {
       user: await ctx.db.get(s.userId),
       session: await ctx.db.get(s.sessionId),
     }));
+    const textsSha256 = await s.texts();
     const answer = await s.sign();
     const [record, ...more] = await s.records();
     expect(more).toEqual([]);
     expect(answer).toEqual({
       recordId: record?._id,
       signedAt: record?.signedAt,
+      created: true,
     });
     // convex-test may add a millisecond for each call.
     expect(Math.floor(answer.signedAt / MINUTE)).toBe(START / MINUTE + 3);
@@ -492,9 +659,11 @@ describe("saveSignature", () => {
       versionId: s.versionId,
       signedAt: expect.any(Number),
       schemaVersion: 1,
+      layoutVersion: 1,
+      textsSha256,
       accountEmail: "employee@example.com",
       accountName: "employee",
-      typedName: " Wanda  Exa\u0301mple ",
+      typedName: " Wanda Exa\u0301mple ",
       sha256: SHA,
       act: "received",
       statement: "I received the example.",
@@ -513,9 +682,7 @@ describe("saveSignature", () => {
     });
 
     // Nor does any other table for signing hold one of these.
-    const tables = (Object.keys(schema.tables) as TableNames[]).filter((name) =>
-      name.startsWith("sign"),
-    );
+    const tables = TABLES.filter((name) => name.startsWith("sign"));
     expect(tables).toContain("signRecords");
     const rows = await s.t.run((ctx) =>
       Promise.all(tables.map((name) => ctx.db.query(name).collect())),
@@ -535,18 +702,382 @@ describe("saveSignature", () => {
   test("signing twice gives the first record, also once finished and switched off", async () => {
     const s = await start();
     const first = await s.sign();
-    const rows = await s.records();
-    vi.setSystemTime(Date.now() + 50 * MINUTE);
-    expect(await s.sign({ typedName: "Otto Sample" })).toEqual(first);
-    await s.set(s.assignmentId, { state: "done", finishedAt: Date.now() });
+    const again = { ...first, created: false };
     await s.set(s.settings, { signingOn: false });
-    expect(await s.sign({ typedName: "" })).toEqual(first);
-    expect(await s.records()).toEqual(rows);
+    const rows = await s.rows();
+    vi.setSystemTime(Date.now() + 50 * MINUTE);
+    expect(await s.sign({ typedName: "Otto Sample" })).toEqual(again);
+    expect(await s.sign({ typedName: "" })).toEqual(again);
+    fake.wording = undefined;
+    expect(await s.sign()).toEqual(again);
+    expect(await s.rows()).toEqual(rows);
+  });
+
+  test("the record, the finished task and one audit line come together, also for two presses at once", async () => {
+    const s = await start();
+    const before = await s.rows();
+    const textsSha256 = await s.texts();
+    const answers = await Promise.all([
+      s.send({ textsSha256 }),
+      s.send({ textsSha256 }),
+    ]);
+    expect(answers.map(({ created }) => created).sort()).toEqual([false, true]);
+    expect(new Set(answers.map(({ recordId }) => recordId)).size).toBe(1);
+    const after = await s.rows();
+    const {
+      signRecords,
+      signConsents,
+      auditLog,
+      onboardingAssignments,
+      signCopyJobs,
+      ...rest
+    } = after;
+    expect(before).toMatchObject(rest);
+    expect(signRecords).toHaveLength(1);
+    // The second press adds no job, and plans none.
+    expect(signCopyJobs).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        recordId: signRecords?.[0]?._id,
+        queuedAt: signRecords?.[0]?.signedAt,
+        tries: 0,
+      },
+    ]);
+    expect(await s.planned()).toEqual([
+      {
+        name: "signedCopies:start",
+        args: [{ jobId: signCopyJobs?.[0]?._id, tries: 0 }],
+      },
+    ]);
+    expect(signConsents).toMatchObject([
+      { version: "v1", wording: "TEST", sha256: s.browser.consentSha256 },
+    ]);
+    const [mine, other] = before.onboardingAssignments ?? [];
+    expect(onboardingAssignments).toEqual([
+      { ...mine, state: "done", finishedAt: expect.any(Number) },
+      other,
+    ]);
+    expect(auditLog?.slice(0, -1)).toEqual(before.auditLog);
+    expect(auditLog?.at(-1)).toMatchObject({
+      actorId: s.userId,
+      action: "onboarding.finished",
+      targetId: s.userId,
+      after: {
+        assignmentId: s.assignmentId,
+        taskId: s.taskId,
+        versionId: s.versionId,
+      },
+    });
+  });
+
+  test.each(["record ID", "time", "audit line"] as const)(
+    "when the %s goes wrong, nothing is kept",
+    async (what) => {
+      const s = await start();
+      const textsSha256 = await s.texts();
+      const before = await s.rows();
+      fake.fails = what;
+      await expect(s.send({ textsSha256 })).rejects.toThrow(
+        what === "audit line"
+          ? "No audit line"
+          : "The record's ID or time doesn't fit the page",
+      );
+      expect(await s.rows()).toEqual(before);
+      fake.fails = "";
+      expect(await s.send({ textsSha256 })).toMatchObject({ created: true });
+    },
+  );
+
+  test("when the job for the lasting copy can't be planned, nothing is kept", async () => {
+    const s = await start();
+    const textsSha256 = await s.texts();
+    const before = await s.rows();
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(() => {
+      throw new Error("Not planned");
+    });
+    await expect(s.send({ textsSha256 })).rejects.toThrow("Not planned");
+    expect(await s.rows()).toEqual(before);
+    timer.mockRestore();
+    expect(await s.send({ textsSha256 })).toMatchObject({ created: true });
+  });
+
+  test("the consent wording is asked for with no arguments, and a draft is refused", async () => {
+    const s = await start();
+    const textsSha256 = await s.texts();
+    const before = await s.rows();
+    fake.wording = undefined;
+    await expect(s.send({ textsSha256 })).rejects.toThrow(
+      "The wording to agree to before signing is still a draft.",
+    );
+    expect(await s.rows()).toEqual(before);
+    expect(fake.given).toEqual([[]]);
+  });
+
+  test("other wording saved for the current version: refused, and nothing is saved", async () => {
+    const s = await start();
+    const textsSha256 = await s.texts();
+    const wording = "TEST, changed";
+    const saved = { version: "v1", wording, sha256: await sha256Hex(wording) };
+    await s.add("signConsents", saved);
+    const before = await s.rows();
+    await expect(s.send({ textsSha256 })).rejects.toThrow(
+      "Consent version v1 already has other wording",
+    );
+    expect(await s.rows()).toEqual(before);
+  });
+
+  test.each<[string, (s: Start) => unknown]>([
+    ["title", (s) => s.set(s.versionId, { title: "Other paper" })],
+    ["edition", (s) => s.set(s.signVersion, { editionLabel: "1.1" })],
+    ["edition's date", (s) => s.set(s.signVersion, { editionDate: 0 })],
+    ["account's name", (s) => s.set(s.userId, { name: "Otto Sample" })],
+    ["account's email", (s) => s.set(s.userId, { email: "o@example.com" })],
+    [
+      "typed name",
+      (s) => {
+        s.browser.typedName = "Otto Sample";
+      },
+    ],
+  ])(
+    "another %s than on the page that was checked: refused, and nothing is saved",
+    async (_, change) => {
+      const s = await start();
+      const textsSha256 = await s.texts();
+      await change(s);
+      const before = await s.rows();
+      const { typedName } = s.browser;
+      await expect(s.send({ typedName, textsSha256 })).rejects.toThrow(
+        "Something changed just now. Try again.",
+      );
+      expect(await s.rows()).toEqual(before);
+      expect(await s.sign()).toMatchObject({ created: true });
+    },
+  );
+
+  const unprintable = (label: string) =>
+    `This can't be signed here, because a text doesn't fit the signature page: "${label}". Nothing was signed. Tell the office.`;
+  const OTHER_NAME =
+    "The name has a character that can't be printed. Type it without that, or ask the office for paper.";
+  const SPACES =
+    "Type your name instead of pasting it, with one ordinary space between its parts and none before or after.";
+  test.each<[string, string, (s: Start) => unknown]>([
+    [
+      "typed name",
+      OTHER_NAME,
+      (s) => {
+        s.browser.typedName = "Wanda 😀";
+      },
+    ],
+    [
+      "typed name's spaces",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "Wanda  Example";
+      },
+    ],
+    [
+      "typed name's no-break space",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "Wanda\u00a0Example";
+      },
+    ],
+    [
+      "typed name's two spaces before it",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "  Wanda Example";
+      },
+    ],
+    [
+      "typed name's no-break space after it",
+      SPACES,
+      (s) => {
+        s.browser.typedName = "Wanda Example\u00a0";
+      },
+    ],
+    [
+      "account's name",
+      unprintable("Name on the account"),
+      (s) => s.set(s.userId, { name: "Wanda 😀" }),
+    ],
+    [
+      "account's email, too long",
+      unprintable("Email of the account"),
+      (s) => s.set(s.userId, { email: "a".repeat(100_001) }),
+    ],
+    [
+      "title",
+      unprintable("Document"),
+      (s) => s.set(s.versionId, { title: "Paper 😀" }),
+    ],
+    [
+      "edition",
+      unprintable("Edition"),
+      (s) => s.set(s.signVersion, { editionLabel: "1 😀" }),
+    ],
+    [
+      "statement",
+      unprintable("Statement"),
+      async (s) => {
+        const statement = "I agree 😀";
+        await s.set(s.signVersion, { statement });
+        s.browser.statementSha256 = await sha256Hex(statement);
+      },
+    ],
+    [
+      "consent wording",
+      unprintable("Consent to sign electronically"),
+      async (s) => {
+        fake.wording = { version: "v1", wording: "TEST 😀" };
+        s.browser.consentSha256 = await sha256Hex(fake.wording.wording);
+      },
+    ],
+    [
+      "consent version",
+      unprintable("Version of the consent"),
+      (s) => {
+        s.browser.consentVersion = "1 😀";
+        fake.wording = { version: "1 😀", wording: "TEST" };
+      },
+    ],
+  ])(
+    "%s that can't be printed: refused without repeating it, and nothing is saved",
+    async (_, refusal, change) => {
+      const s = await start();
+      await change(s);
+      const before = await s.rows();
+      const textsSha256 = await s.texts();
+      await expect(s.send({ ...s.browser, textsSha256 })).rejects.toMatchObject(
+        { data: refusal },
+      );
+      expect(await s.rows()).toEqual(before);
+    },
+  );
+
+  test("100 pages can be signed, and 101 can't", async () => {
+    const s = await start();
+    const signWith = async (lines: number) => {
+      const wording = "a\n".repeat(lines - 1).concat("a");
+      const version = `${lines}`;
+      fake.wording = { version, wording };
+      return await s.sign({
+        consentVersion: version,
+        consentSha256: await sha256Hex(wording),
+      });
+    };
+    const most = 4677; // The next line starts page 101.
+    const before = await s.rows();
+    await expect(signWith(most + 1)).rejects.toMatchObject({
+      data: "This can't be signed here, because the signed copy would be too long. Nothing was signed. Tell the office.",
+    });
+    expect(await s.rows()).toEqual(before);
+    expect(await signWith(most)).toMatchObject({ created: true });
+  });
+
+  test("a typed name that is too long is refused before anything else is done with it", async () => {
+    const s = await start();
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    const normalized = () => normalize.mock.contexts.map(String);
+    const long = "a".repeat(401);
+    const before = await s.rows();
+    await expect(s.sign({ typedName: long })).rejects.toThrow(
+      "Keep the name to 100 characters or fewer.",
+    );
+    expect(await s.rows()).toEqual(before);
+    expect(normalized()).not.toContain(long);
+    await s.sign({ typedName: "a".repeat(100) });
+    expect(normalized()).toContain("a".repeat(100));
+  });
+
+  test("only what it asks for can be passed in, and an ID only as it is", async () => {
+    const s = await start();
+    const { assignmentId, userId } = s;
+    const before = await s.rows();
+    const wrongArgs = {
+      currentConsentId: "a",
+      wording: "TEST",
+      checked: true,
+      signedAt: 1,
+      recordId: "a",
+      replaces: "a",
+      layoutVersion: 1,
+    };
+    for (const [name, value] of Object.entries(wrongArgs)) {
+      const sent = s.send({ [name]: value });
+      await expect(sent, name).rejects.toThrow(ARGS_REFUSED);
+    }
+    for (const id of [`${assignmentId} `, assignmentId.toUpperCase(), userId]) {
+      const sent = s.send({ assignmentId: id as typeof assignmentId });
+      await expect(sent, id).rejects.toThrow(ARGS_REFUSED);
+    }
+    expect(await s.rows()).toEqual(before);
+  });
+
+  test("an agreed document, by an account without a name: the record has none", async () => {
+    const s = await start();
+    const act = "agreed";
+    await s.set(s.signVersion, { act });
+    await s.set(s.userId, { name: "no name" });
+    const textsSha256 = await s.texts({ act });
+    await s.set(s.userId, { name: undefined });
+    // The page prints the same for both.
+    await s.send({ act, textsSha256 });
+    const [record] = await s.records();
+    expect(record).toMatchObject({ act });
+    expect(record).not.toHaveProperty("accountName");
+  });
+
+  test('an account named "no name" keeps that name in the record', async () => {
+    const s = await start();
+    await s.set(s.userId, { name: "no name" });
+    await s.sign();
+    expect(await s.records()).toMatchObject([{ accountName: "no name" }]);
+  });
+
+  test("a task with a refusal on record can still be signed, and keeps it", async () => {
+    const s = await start();
+    const refusal = {
+      by: s.otherUser,
+      at: START,
+      givenOn: START,
+      how: "screen" as const,
+      witness: { name: "Otto Sample" },
+    };
+    await s.set(s.assignmentId, { refusal });
+    await s.sign();
+    const row = await s.t.run((ctx) => ctx.db.get(s.assignmentId));
+    expect(row).toMatchObject({ state: "done", refusal });
+  });
+
+  test("the title and edition are the version's own, also after a newer one", async () => {
+    const s = await start();
+    const textsSha256 = await s.texts();
+    await s.set(s.taskId, { title: "Newer title" });
+    await s.set(s.otherVersion, { title: "Newer title" });
+    await s.add("signVersions", {
+      versionId: s.otherVersion,
+      act: "agreed",
+      statement: "I agree.",
+      editionLabel: "2.0",
+      editionDate: START + MINUTE,
+      pages: 1,
+    });
+    // The page is still the one that was checked, title and edition included.
+    await s.send({ textsSha256 });
+    expect(await s.records()).toMatchObject([
+      { versionId: s.versionId, act: "received", statement: STATEMENT },
+    ]);
   });
 
   test("the first record is only for a live session", async () => {
     const s = await start();
-    await s.sign();
+    const first = await s.sign();
+    await s.set(s.userId, { status: "deactivated" });
+    await expect(s.sign()).rejects.toThrow("Not signed in.");
+    await s.set(s.userId, { status: "active" });
+    expect(await s.sign()).toEqual({ ...first, created: false });
     await s.set(s.sessionId, { expiresAt: Date.now() });
     await expect(s.sign()).rejects.toThrow("Not signed in.");
   });
@@ -617,7 +1148,10 @@ describe("saveSignature", () => {
       return await signerEvidence(ctx, user, session, assignment, "");
     });
     expect(now.earlierPasswordOnRecord).toBe(true);
-    expect(await s.sign({ token: login.token })).toEqual(first);
+    expect(await s.sign({ token: login.token })).toEqual({
+      ...first,
+      created: false,
+    });
     expect(await s.records()).toEqual(before);
   });
 
@@ -628,7 +1162,8 @@ describe("saveSignature", () => {
     expect(await s.records()).toMatchObject([{ _id: recordId }]);
   });
 
-  /** Signs, then gives the other assignment a correction of that record. */
+  /** Signs, then gets the other assignment ready to sign. `correct()` makes that
+   * one a correction of the record. */
   async function askedAgain() {
     const s = await start();
     const { recordId: oldRecordId } = await s.sign();
@@ -648,6 +1183,7 @@ describe("saveSignature", () => {
       });
     return {
       ...s,
+      assignmentId,
       oldRecordId,
       correct,
       again: () => s.sign({ assignmentId }),
@@ -672,10 +1208,42 @@ describe("saveSignature", () => {
     await s.correct();
     await s.set(s.oldRecordId, { versionId: s.otherVersion });
     await s.again();
-    expect(await s.records()).toMatchObject([
-      { ...first, versionId: s.otherVersion },
-      { replaces: s.oldRecordId, reason: "TEST reason" },
-    ]);
+    const [old, second, ...more] = await s.records();
+    expect(more).toEqual([]);
+    expect(old).toEqual({ ...first, versionId: s.otherVersion });
+    expect(second).toMatchObject({
+      replaces: s.oldRecordId,
+      reason: "TEST reason",
+    });
+  });
+
+  test("the job for the copy reads the texts that were signed, also of a correction", async () => {
+    const s = await askedAgain();
+    await s.correct();
+    await s.again();
+    const jobs = (await s.rows()).signCopyJobs ?? [];
+    expect(jobs).toHaveLength(2);
+    for (const { _id: jobId } of jobs) {
+      const read = await s.t.query(internal.signedCopies.load, {
+        jobId: jobId as Id<"signCopyJobs">,
+      });
+      if (!read) throw new Error("nothing read");
+      expect(await fingerprint(pageTexts(read.facts))).toBe(
+        read.facts.textsSha256,
+      );
+    }
+  });
+
+  test("a correction asked for after the page was checked: refused, and nothing is saved", async () => {
+    const s = await askedAgain();
+    const { assignmentId } = s;
+    const textsSha256 = await s.texts({ assignmentId });
+    await s.correct();
+    const before = await s.rows();
+    await expect(s.send({ assignmentId, textsSha256 })).rejects.toThrow(
+      "Something changed just now. Try again.",
+    );
+    expect(await s.rows()).toEqual(before);
   });
 
   test("replaces, reason and evidence can't be passed in", async () => {
@@ -687,7 +1255,14 @@ describe("saveSignature", () => {
       signedAt: 1,
       earlierPasswordOnRecord: true,
     };
-    const { signedAt } = await s.sign(extra as object);
+    const textsSha256 = await s.texts();
+    const { signedAt } = await s.t.run(async (ctx) =>
+      saveSignature(
+        ctx,
+        { ...s.browser, ...(extra as object) },
+        { ...s.server, textsSha256, ...(extra as object) },
+      ),
+    );
     expect(signedAt).not.toBe(extra.signedAt);
     const [record] = await s.records();
     expect(record).toMatchObject({
