@@ -1997,7 +1997,6 @@ test.describe("resources", () => {
 });
 
 test.describe("inviting someone", () => {
-  // Invited as Owner, because that needs no work type.
   test("sends the invite, lists the person and empties the form", async ({
     page,
   }) => {
@@ -2011,7 +2010,7 @@ test.describe("inviting someone", () => {
       .fill(`${invited.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
     await page
       .getByRole("combobox", { name: "Role", exact: true })
-      .selectOption({ label: "Owner" });
+      .selectOption({ label: "Employee" });
     await page.getByRole("button", { name: "Send invite" }).click();
     await expect(
       page.getByRole("link", { name: new RegExp(invited) }),
