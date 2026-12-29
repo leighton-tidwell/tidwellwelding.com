@@ -119,14 +119,20 @@ test("Convex's command goes only to the given database, whatever the shell or an
 
 test("a stopped command has ended before the work after it goes on", async () => {
   const stop = new AbortController();
-  const waits = `process.on("SIGTERM", () => setTimeout(() => {
-    require("node:fs").writeFileSync(process.argv[1], ""); process.exit(1);
-  }, 200)); console.log("ready"); setInterval(() => {}, 1000)`;
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "backup-test-")), "x");
-  const work = run(process.execPath, ["-e", waits, file], {
+  const waits = `const { writeFileSync } = require("node:fs");
+  const [ready, ended] = process.argv.slice(1);
+  process.on("SIGTERM", () => setTimeout(() => {
+    writeFileSync(ended, ""); process.exit(1);
+  }, 200)); writeFileSync(ready, ""); setInterval(() => {}, 1000)`;
+  const dir = mkdtempSync(path.join(tmpdir(), "backup-test-"));
+  const [ready, ended] = ["ready", "ended"].map((name) => path.join(dir, name));
+  const work = run(process.execPath, ["-e", waits, ready!, ended!], {
     signal: stop.signal,
   });
-  setTimeout(() => stop.abort(), 300);
-  await expect(work).rejects.toThrow("ended with");
-  expect(existsSync(file)).toBe(true);
+  const failed = expect(work).rejects.toThrow("ended with");
+  await vi.waitFor(() => expect(existsSync(ready!)).toBe(true), 4000);
+  stop.abort();
+  await failed;
+  expect(existsSync(ended!)).toBe(true);
+  rmSync(dir, { recursive: true });
 });
