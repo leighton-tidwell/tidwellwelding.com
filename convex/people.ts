@@ -21,9 +21,11 @@ import { esc, isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
+  isAdminOwnerId,
   isInTeam,
   requireAccess,
   requireSession,
+  requireSessionEvenLocked,
   roleOf,
   statusOf,
 } from "./lib/access";
@@ -44,6 +46,7 @@ import {
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
@@ -297,7 +300,7 @@ async function requireSubordinate(
 export const me = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
     return {
       id: access.user._id,
@@ -307,7 +310,20 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+      /** Whether open tasks lock the console for them. Nothing does yet. */
+      locked: false as boolean,
     };
+  },
+});
+
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
   },
 });
 
@@ -567,6 +583,9 @@ export const setActive = mutation({
   handler: async (ctx, { token, userId, active }) => {
     const actor = await requireAccess(ctx, token, "users.manage");
     const target = await requireSubordinate(ctx, actor, userId);
+    if (!active && isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account can't be deactivated here.");
+    }
     const before = statusOf(target);
     const after = active
       ? target.passwordSetAt
@@ -646,6 +665,8 @@ export const updateMyProfile = mutation({
         ? user.phone
         : requirePhone(args.phone, user.phone),
     );
+    if (name === user.name && phone === user.phone) return;
+    await limitProfileSave(ctx, user._id);
     if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
@@ -665,6 +686,9 @@ export const setRole = mutation({
     const before = roleOf(target);
     const refusal = roleChangeRefusal(actor, before, role);
     if (refusal) throw new ConvexError(refusal);
+    if (isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account's role can't be changed here.");
+    }
     if (before === role) return;
     if (!target.workType && !mayLackWorkType(role)) {
       const workType = "contractor";
@@ -767,8 +791,13 @@ export const setOverride = mutation({
     ).filter((o) => o.permission === rule.permission);
     for (const o of existing) {
       await assertCanUndo(ctx, actor, roleOf(target), o);
-      await ctx.db.delete(o._id);
     }
+    if (rule.effect === "deny" && isAdminOwnerId(target._id)) {
+      throw new ConvexError(
+        "This account's permissions can't be taken away here.",
+      );
+    }
+    for (const o of existing) await ctx.db.delete(o._id);
     const after = { ...rule, reason, grantedBy: actor.user._id };
     await ctx.db.insert("permissionOverrides", {
       userId,

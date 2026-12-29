@@ -36,6 +36,7 @@ test.each`
   ${{ kind: "received" }}                                | ${"circle-check"}   | ${"Received here"}                         | ${"Received"}
   ${{ kind: "received", refusedOn }}                     | ${"circle-check"}   | ${`Received here ${RECORD}`}               | ${`Received ${RECORD}`}
   ${{ kind: "agreed" }}                                  | ${"pencil"}         | ${"Agreed and signed here"}                | ${"Agreed and signed"}
+  ${{ kind: "w9-signed", on }}                           | ${"pencil"}         | ${`W-9 signed on ${on}`}                   | ${"Signed"}
   ${{ kind: "said-no" }}                                 | ${"pen-off"}        | ${"Said they don't want to sign"}          | ${"You said you do not want to sign"}
   ${{ kind: "refused" }}                                 | ${"pen-off"}        | ${"Refused to sign"}                       | ${"A refusal was recorded"}
   ${{ kind: "closed", by, on }}                          | ${"circle-slash-2"} | ${CLOSED}                                  | ${CLOSED}

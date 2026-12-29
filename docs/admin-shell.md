@@ -215,8 +215,8 @@ The structure:
   customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
-  override forms ask before the nav, Back, Sign out or closing
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor,
+  work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   If somebody else approves the week first, an open correction closes and the page
@@ -243,9 +243,9 @@ The structure:
   who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
-  it. Sending an invite or a sign-in link is not counted. The Time screen
-  has its own words for a punch, and says only "Adding your location." while a
-  location is added. With no connection a change waits only in the open page.
+  it. Sending an invite or a reset link is not counted. The Time screen has its
+  own words for a punch, and says only "Adding your location." while a location
+  is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again for
   someone who may. A quote, proposal, invoice or packing slip says it too when
@@ -450,8 +450,9 @@ The structure:
   hire date, or "Not set". It asks the server only for
   `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
   says whose details it wants. A save sends only the boxes that changed; the
-  same phone number with other punctuation is no change. A refusal names its box
-  (`field`), and shows under it with what was typed still there.
+  same phone number with other punctuation is no change. A refused name or
+  phone names its box (`field`) and shows under it. Any other refusal, such as
+  too many changes in an hour, shows above Save changes. What was typed stays.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
@@ -481,16 +482,16 @@ The structure:
 
 ## Pieces
 
-| File                             | What                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
-| `src/app/admin/admin.css`        | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
-| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
-| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                |
-| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                  |
-| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
-| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
+| File                             | What                                                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.                                                                                   |
+| `src/app/admin/admin.css`        | Every console style, built on those tokens, except a few fixed colors, such as those of videos and the required-video player. It re-skins the shared `ds` components inside the console only. |
+| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                                                                                                          |
+| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                                                                                             |
+| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                                                                                               |
+| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states.                                                                              |
+| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                                                                                                          |
+| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                                                                                                   |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak
@@ -529,7 +530,7 @@ it is open. The current section has
 1. In `nav.ts`, set the section's `ready: true` and list every permission it
    needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
    section only when the viewer holds all of them. Hiding is a convenience:
-   the server checks every call through `requireAccess` regardless. Add the
+   the server checks every call itself regardless. Add the
    role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
    gives them an address, and list any one-record view in `RECORDS`. A view
