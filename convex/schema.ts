@@ -17,6 +17,7 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
+import { signCopyProblem } from "./signedCopies";
 
 /** Whether a signer says they received a document, or that they agree to it. */
 const signAct = v.union(v.literal("received"), v.literal("agreed"));
@@ -604,6 +605,9 @@ export default defineSchema({
     /** Of the signature page these texts were checked for
      * (src/lib/signed-pdf/page-texts.ts). Always there on a new row. */
     layoutVersion: v.optional(v.number()),
+    /** The fingerprint of those texts. Without it no lasting copy is made.
+     * Always there on a new row. */
+    textsSha256: v.optional(v.string()),
     /** The account's as it was then. No name: it had none. */
     accountEmail: v.string(),
     accountName: v.optional(v.string()),
@@ -640,8 +644,9 @@ export default defineSchema({
     reason: v.optional(v.string()),
   }).index("by_user_assignment", ["userId", "assignmentId"]),
 
-  // The finished file of a signature. Rows are only ever added, and nothing adds
-  // one yet. The cleanup in convex/uploads.ts keeps every file named here.
+  // The finished file of a signature, at most one for each. Rows are only ever
+  // added, by `keep` (convex/signedCopies.ts). The cleanup in convex/uploads.ts
+  // keeps every file named here.
   signFiles: defineTable({
     recordId: v.id("signRecords"),
     storageId: v.id("_storage"),
@@ -651,6 +656,20 @@ export default defineSchema({
   })
     .index("by_record", ["recordId"])
     .index("by_storage", ["storageId"]),
+
+  // The work of making that file, one row for each signature, added with it. The
+  // record itself never changes.
+  signCopyJobs: defineTable({
+    recordId: v.id("signRecords"),
+    /** When they signed. */
+    queuedAt: v.number(),
+    /** When the last try began. */
+    startedAt: v.optional(v.number()),
+    tries: v.number(),
+    /** The newest answer since the last try began, also from an older try. */
+    problem: v.optional(signCopyProblem),
+    doneAt: v.optional(v.number()),
+  }).index("by_done_started", ["doneAt", "startedAt"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.

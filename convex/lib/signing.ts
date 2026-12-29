@@ -612,6 +612,7 @@ export async function saveSignature(
     signedAt,
     schemaVersion: 1,
     layoutVersion: texts.layoutVersion,
+    textsSha256: server.textsSha256,
     ...copies,
     ...evidence,
     ...(correction && {

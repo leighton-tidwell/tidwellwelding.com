@@ -139,6 +139,27 @@ const sources = Object.fromEntries(
     ),
   ).filter(([file]) => !/\.test\.tsx?$/.test(file)),
 );
+/** The code that can run in the backend: its own, and src/lib, which it imports.
+ * Without comments, which may use any word. A text that holds a comment's first
+ * characters, such as "image/*", starts none. */
+const backend = Object.fromEntries(
+  Object.entries(sources)
+    .filter(
+      ([file]) =>
+        !/^\.\.\/(\.\.\/src\/(?!lib\/)|_generated\/)|\.setup\.ts$/.test(file),
+    )
+    .map(([file, text]) => [
+      file,
+      text.replace(
+        /("(?:\\.|[^"\\\n])*")|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g,
+        (_, string = "") => string,
+      ),
+    ]),
+);
+const backendWith = (form: RegExp) =>
+  Object.keys(backend)
+    .filter((file) => form.test(backend[file] ?? ""))
+    .sort();
 const filesNaming = (word: string) =>
   Object.keys(sources)
     .filter((file) => sources[file]?.includes(word))
@@ -198,7 +219,12 @@ describe("signVersions and signOpens", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
-    expect(filesNaming("signVersions")).toEqual(allowed);
+    // signedCopies.ts reads one. What it writes is held below.
+    expect(filesNaming("signVersions")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "./signing.ts",
+    ]);
     const opening = ["../papers.ts", ...allowed];
     expect(filesNaming("signOpens")).toEqual(opening);
     const papers = sources["../papers.ts"] ?? "";
@@ -207,10 +233,159 @@ describe("signVersions and signOpens", () => {
     ]);
   });
 
-  test("nothing adds a finished file yet, and only the cleanup looks for one", () => {
-    const naming = filesNaming("signFiles");
-    expect(naming).toEqual(["../schema.ts", "../uploads.ts"]);
+  test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
+    // What signedCopies.ts writes is held by the test after this one.
+    expect(filesNaming("signFiles")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../uploads.ts",
+    ]);
+    const [, keep] =
+      sources["../signedCopies.ts"]?.split("const keep = ") ?? [];
+    // Up to its own end, so a function after it doesn't count as `keep`.
+    expect(keep?.split("\n});")[0]).toContain('insert("signFiles", ');
+    const keeping = Object.keys(sources).filter((file) =>
+      /\bsignedCopies\b\W+keep\b/.test(sources[file] ?? ""),
+    );
+    expect(keeping).toEqual(["../signedCopyPdf.ts"]);
+    // Another file could take `keep` out of the module first, so the files that
+    // name the module are held too.
+    expect(filesNaming("signedCopies")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signedCopyPdf.ts",
+      "../signing.ts",
+    ]);
     expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
+    // The file itself: only the two cleanups there remove one or list them all.
+    // Others add, read and link to files, and say that an ID is a file's.
+    const other =
+      /\bstorage\b(?!\s*\.\s*(get|getUrl|store|generateUploadUrl)\()(?!["'`])|\[\s*["'`]storage["'`]/;
+    expect(backendWith(other)).toEqual(["../uploads.ts"]);
+    // The rest of the site's code too, and with nothing taken out as a comment.
+    const removes =
+      /\bstorage\b\s*(\?\.|\.)\s*delete\b|\bstorage\s*(\?\.)?\s*\[|\bdelete\b[^;]*=[^;]*\bstorage\b|\[\s*["'`]storage["'`]/;
+    const removing = Object.keys(sources).filter((file) =>
+      removes.test(sources[file] ?? ""),
+    );
+    expect(removing).toEqual(["../uploads.ts"]);
+    const named =
+      /(?<!(v\.id\(|Id<|normalizeId\(|\bsystem\.get\()\s*)["'`]_storage["'`]/;
+    expect(backendWith(named)).toEqual(["../uploads.ts"]);
+    expect(sources["../uploads.ts"]?.match(/\bdelete\b\W/g)).toHaveLength(2);
+  });
+
+  test("the job for the lasting copy adds only its own row and the finished file's, changes only its own, and removes nothing", () => {
+    const naming = [
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signedCopyPdf.ts",
+    ];
+    expect(filesNaming("signCopyJobs")).toEqual(naming);
+    const write = /\b(insert|patch|replace|delete)\b|db\[|Object\.values/;
+    let rest = sources["../signedCopies.ts"] ?? "";
+    for (const [form, times] of [
+      ['ctx.db.insert("signCopyJobs", ', 1],
+      ['ctx.db.insert("signFiles", ', 1],
+      ["ctx.db.patch(jobId, ", 3],
+    ] as const) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(times + 1);
+      rest = parts.join("");
+    }
+    expect(rest).not.toMatch(write);
+    expect(sources["../signedCopyPdf.ts"]).not.toMatch(write);
+    // `jobId` has to be a job's ID, never a signature's under that name. It is a
+    // function's own argument, which Convex checks against the validator in the
+    // first line, or the row just added. Every line that names it is here.
+    const jobIds = sources["../signedCopies.ts"]?.match(/.*\bjobId\b.*/g);
+    expect(jobIds?.map((line) => line.trim())).toEqual([
+      'const job = { jobId: v.id("signCopyJobs") };',
+      'const jobId = await ctx.db.insert("signCopyJobs", row);',
+      "jobId,",
+      "handler: async (ctx, { jobId, tries }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, {",
+      "jobId,",
+      "await ctx.scheduler.runAfter(0, internal.signedCopyPdf.make, { jobId });",
+      "handler: async (ctx, { jobId }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "handler: async (ctx, { jobId, ...file }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, { doneAt: madeAt, problem: undefined });",
+      "handler: async (ctx, { jobId, problem }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });",
+      "jobId: _id,",
+    ]);
+    // A helper elsewhere could do it for them, with the ID of the signature they
+    // hold. So these are all the files the two import and the functions they call.
+    const uses = (file: string) => [
+      ...[
+        ...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g),
+      ].map(([, , path]) => path),
+      ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
+    ];
+    expect(uses("../signedCopies.ts")).toEqual([
+      "convex/values",
+      "./_generated/api",
+      "./_generated/dataModel",
+      "./lib/server",
+      "internal",
+      "internal.signedCopies.start",
+      "internal.signedCopies.start",
+      "internal.signedCopyPdf.make",
+      "internal.signedCopies.start",
+    ]);
+    expect(uses("../signedCopyPdf.ts")).toEqual([
+      "convex/values",
+      "../src/lib/signed-pdf/finish-signed-pdf",
+      "../src/lib/signed-pdf/page-texts",
+      "./_generated/api",
+      "./_generated/dataModel",
+      "./lib/server",
+      "./signedCopies",
+      "internal",
+      "internal.signedCopies.load",
+      "internal.signedCopies.keep",
+      "internal.signedCopies.note",
+    ]);
+    // Only the mutation that saves a signature adds a job.
+    const queueing = ["../signedCopies.ts", "../signing.ts"];
+    expect(filesNaming("queueCopy")).toEqual(queueing);
+    expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
+  });
+
+  test("no backend code takes an ID of any table, and the job calls no public function", () => {
+    const general =
+      /\b(TableNames|GenericId|TableNamesInDataModel|keyof\s+DataModel)\b|\bas\s+(any|never|Id)\b|\bany\b(?=\s*[>[\]{,;)=|])/;
+    // It hands a document to react-pdf.
+    expect(backendWith(general)).toEqual(["../pdfLayout.tsx"]);
+    // Bytes for the browser's crypto, and a customer just read by its own ID.
+    expect(backendWith(/\bas\s+unknown\b/)).toEqual(["../auth.ts"]);
+    expect(backendWith(/\bas\s+Doc\b/)).toEqual(["./customers.ts"]);
+    // An estimate, and what a row in the audit log was before and after.
+    const anything = ["../estimate.ts", "../quotes.ts", "../schema.ts"];
+    expect(backendWith(/\bv\s*\.\s*any\b/)).toEqual(anything);
+    for (const file of ["../signedCopies.ts", "../signedCopyPdf.ts"]) {
+      expect(backend[file], file).not.toMatch(/\b(api|anyApi)\b(?!")/);
+    }
+  });
+
+  test("a job holds no name, nothing typed, no file's ID and no error's text", () => {
+    const { fields } = schema.tables.signCopyJobs.validator;
+    expect(Object.keys(fields).sort()).toEqual([
+      "doneAt",
+      "problem",
+      "queuedAt",
+      "recordId",
+      "startedAt",
+      "tries",
+    ]);
+    const kinds = fields.problem.members.map(({ kind }) => kind);
+    expect(new Set(kinds)).toEqual(new Set(["literal"]));
   });
 
   test("they hold these fields only: no token, its hash, key or fingerprint", () => {
@@ -240,10 +415,12 @@ describe("signRecords and signCorrections", () => {
   // An ID is all it takes to change a row, so naming the table isn't the only
   // way in. An ID of a signature comes from one of these tables, the field that
   // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
-  // ../signing.ts only some, and "no backend code writes the switch" holds that
-  // ./signing.ts only adds. Whatever calls saveSignature has to be added here,
-  // and must not change a row either: that convex/signing.ts doesn't is held by
-  // "no code changes or removes a check" in its own test.
+  // ../signing.ts and ../signedCopies.ts only some. "no backend code writes the
+  // switch" holds that ./signing.ts only adds, and "the job for the lasting copy
+  // adds ..." that ../signedCopies.ts changes no signature. Whatever calls
+  // saveSignature has to be added here, and must not change a row either: that
+  // convex/signing.ts doesn't is held by "no code changes or removes a check" in
+  // its own test.
   test("no code can get a row's ID to change or remove it", () => {
     const allowed = ["../schema.ts", "./signing.ts"];
     for (const name of ["signCorrections", "oldRecordId"]) {
@@ -251,13 +428,20 @@ describe("signRecords and signCorrections", () => {
     }
     // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
     const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
-    for (const name of ["signRecords", "saveSignature", "releaseId"]) {
+    for (const name of ["saveSignature", "releaseId"]) {
       expect(filesNaming(name), name).toEqual(withCaller);
     }
+    expect(filesNaming("signRecords")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signing.ts",
+      "./signing.ts",
+    ]);
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
 
     // The fields that hold the ID of a row that may only be added. The files
-    // that name them, or their table, are the ones above.
+    // that name them, or their table, are the ones above, and ../uploads.ts for
+    // signFiles (see below).
     const fields = Object.entries(schema.tables).flatMap(
       ([table, { validator }]) =>
         [...JSON.stringify(validator).matchAll(/"tableName":"(sign\w+)"/g)].map(
@@ -266,13 +450,16 @@ describe("signRecords and signCorrections", () => {
     );
     expect(fields.sort()).toEqual([
       "signChecks to signOpens",
+      "signCopyJobs to signRecords",
       "signCorrections to signRecords",
       "signFiles to signRecords",
       "signRecords to signRecords",
     ]);
 
     // The cleanup reads signFiles, but never the ID of a signature in it.
-    expect(sources["../uploads.ts"]).not.toMatch(/recordId|db\.delete/);
+    expect(sources["../uploads.ts"]).not.toMatch(
+      /recordId|db\.delete|db\[|Object\.values/,
+    );
 
     // A loop over every table would name none of them.
     const path = /\/schema(\.js|\.ts)?["'`]/;
@@ -291,9 +478,7 @@ describe("signRecords and signCorrections", () => {
     const saving = ["../signing.ts", "./signing.ts"];
     expect(filesNaming("saveSignature(")).toEqual(saving);
     expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
-    // The first caller changes this test. It must not go live before the same
-    // mutation also adds the job that makes the lasting copy.
-    // ./signing.ts only says so in a comment.
+    // The first caller changes this test. ./signing.ts only says so in a comment.
     expect(filesNaming("recordSignature")).toEqual(saving);
     expect(sources["./signing.ts"]?.match(/\brecordSignature\b/g)).toHaveLength(
       1,
@@ -333,6 +518,7 @@ describe("signRecords and signCorrections", () => {
       "sha256",
       "signedAt",
       "statement",
+      "textsSha256",
       "typedName",
       "userId",
       "versionId",

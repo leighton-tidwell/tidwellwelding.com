@@ -67,7 +67,8 @@ const SHA = "a".repeat(64);
 const OTHER = "b".repeat(64);
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  // Without a timer the job for the lasting copy is planned but never starts.
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   vi.setSystemTime(START);
   Object.assign(fake, {
     wording: { version: "v1", wording: "TEST" },
@@ -291,6 +292,13 @@ async function start() {
         ),
       ),
     records: () => t.run((ctx) => ctx.db.query("signRecords").collect()),
+    /** The work that was planned, for any time. */
+    planned: () =>
+      t.run(async (ctx) =>
+        (await ctx.db.system.query("_scheduled_functions").collect()).map(
+          ({ name, args }) => ({ name, args }),
+        ),
+      ),
     /** The person gives their password, for this document or for none. */
     confirm: (assignmentId?: Id<"onboardingAssignments">) =>
       t.mutation(api.signing.confirmPassword, {
@@ -632,6 +640,7 @@ describe("saveSignature", () => {
       user: await ctx.db.get(s.userId),
       session: await ctx.db.get(s.sessionId),
     }));
+    const textsSha256 = await s.texts();
     const answer = await s.sign();
     const [record, ...more] = await s.records();
     expect(more).toEqual([]);
@@ -651,6 +660,7 @@ describe("saveSignature", () => {
       signedAt: expect.any(Number),
       schemaVersion: 1,
       layoutVersion: 1,
+      textsSha256,
       accountEmail: "employee@example.com",
       accountName: "employee",
       typedName: " Wanda Exa\u0301mple ",
@@ -719,10 +729,27 @@ describe("saveSignature", () => {
       signConsents,
       auditLog,
       onboardingAssignments,
+      signCopyJobs,
       ...rest
     } = after;
     expect(before).toMatchObject(rest);
     expect(signRecords).toHaveLength(1);
+    // The second press adds no job, and plans none.
+    expect(signCopyJobs).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        recordId: signRecords?.[0]?._id,
+        queuedAt: signRecords?.[0]?.signedAt,
+        tries: 0,
+      },
+    ]);
+    expect(await s.planned()).toEqual([
+      {
+        name: "signedCopies:start",
+        args: [{ jobId: signCopyJobs?.[0]?._id, tries: 0 }],
+      },
+    ]);
     expect(signConsents).toMatchObject([
       { version: "v1", wording: "TEST", sha256: s.browser.consentSha256 },
     ]);
@@ -761,6 +788,19 @@ describe("saveSignature", () => {
       expect(await s.send({ textsSha256 })).toMatchObject({ created: true });
     },
   );
+
+  test("when the job for the lasting copy can't be planned, nothing is kept", async () => {
+    const s = await start();
+    const textsSha256 = await s.texts();
+    const before = await s.rows();
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(() => {
+      throw new Error("Not planned");
+    });
+    await expect(s.send({ textsSha256 })).rejects.toThrow("Not planned");
+    expect(await s.rows()).toEqual(before);
+    timer.mockRestore();
+    expect(await s.send({ textsSha256 })).toMatchObject({ created: true });
+  });
 
   test("the consent wording is asked for with no arguments, and a draft is refused", async () => {
     const s = await start();
@@ -1175,6 +1215,23 @@ describe("saveSignature", () => {
       replaces: s.oldRecordId,
       reason: "TEST reason",
     });
+  });
+
+  test("the job for the copy reads the texts that were signed, also of a correction", async () => {
+    const s = await askedAgain();
+    await s.correct();
+    await s.again();
+    const jobs = (await s.rows()).signCopyJobs ?? [];
+    expect(jobs).toHaveLength(2);
+    for (const { _id: jobId } of jobs) {
+      const read = await s.t.query(internal.signedCopies.load, {
+        jobId: jobId as Id<"signCopyJobs">,
+      });
+      if (!read) throw new Error("nothing read");
+      expect(await fingerprint(pageTexts(read.facts))).toBe(
+        read.facts.textsSha256,
+      );
+    }
   });
 
   test("a correction asked for after the page was checked: refused, and nothing is saved", async () => {

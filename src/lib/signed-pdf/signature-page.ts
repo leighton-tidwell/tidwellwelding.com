@@ -8,7 +8,7 @@ import {
   rgb,
 } from "pdf-lib";
 import { NOTO_SANS_BASE64 } from "./noto-sans";
-import { isPageTime, TEXT_MAX, timeText } from "./page-texts";
+import { FIELDS, TEXT_MAX } from "./page-texts";
 
 /** One labelled fact. Labels are ours, so an error may repeat them. */
 export type SignatureLine = { label: string; text: string };
@@ -66,12 +66,6 @@ export function whyNotPrintable(text: string): NotPrintable | undefined {
   }
 }
 
-/** An instant in milliseconds, in UTC and in shop time, one under the other. */
-export function timeLine(label: string, ms: number): SignatureLine {
-  if (!isPageTime(ms)) throw new SignedPdfError(`${label}: not a valid time`);
-  return { label, text: timeText(ms) };
-}
-
 /** Every character ends up on exactly one line, spaces included. */
 function wrap(text: string, font: PDFFont, width: number, size = SIZE) {
   const fits = (s: string) => font.widthOfTextAtSize(s, size) <= width;
@@ -103,7 +97,7 @@ async function layOut(
   recordId: string,
   lines: SignatureLine[],
 ) {
-  const id = { label: "Record ID", text: recordId };
+  const id = { label: FIELDS.recordId.label, text: recordId };
   for (const { label, text } of [id, ...lines]) {
     if (whyNotPrintable(label)) {
       throw new SignedPdfError("A label can't be printed");
@@ -114,10 +108,10 @@ async function layOut(
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(NOTO_SANS_BASE64, { subset: true });
 
-  const idText = `Record ID: ${compose(recordId)}`;
+  const idText = `${id.label}: ${compose(recordId)}`;
   const idLines = wrap(idText, font, PAGE_WIDTH - 2 * MARGIN, ID_SIZE);
   // It is on every page, so it has to leave room for the lines.
-  if (idLines.length > 10) throw new SignedPdfError("Record ID: too long");
+  if (idLines.length > 10) throw new SignedPdfError(`${id.label}: too long`);
   const firstLineY = TITLE_Y - 20 - idLines.length * ID_LEADING;
 
   const pages: { label?: string; text?: string; y: number }[][] = [[]];
