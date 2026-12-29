@@ -376,3 +376,53 @@ export function buildCustomerEmail(input: QuotePayload): {
     `\n${DISCLAIMER}\n\n(817) 894-6357 · eric@tidwellwelding.com`;
   return { subject, html, text };
 }
+
+export const SIGN_IN_LINK_SUBJECT = "Your TSWS admin sign-in link";
+
+export function buildSignInLinkEmail(to: { name: string; link: string }): {
+  html: string;
+  text: string;
+} {
+  const name = esc(to.name);
+  const link = esc(to.link);
+  const p = (inner: string) =>
+    `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 14px; color: #000000;">${inner}</p>`;
+  const small = (inner: string) =>
+    `<p style="font-size: 13px; line-height: 1.5; margin: 0 0 8px; color: #555555;">${inner}</p>`;
+  const html = wrap(
+    `<div style="display: none; max-height: 0; overflow: hidden;">Keep this email. The link works for 12 hours, and you still need your password.</div>` +
+      `<h2 style="font-size: 20px; margin: 0 0 14px; color: #000000;">Your sign-in link</h2>` +
+      p(`Hi ${name},`) +
+      p(
+        "This link opens the TSWS admin sign-in form with a few more tries. It doesn’t sign you in: you still need your password.",
+      ) +
+      `<p style="margin: 20px 0;"><a href="${link}" style="display: inline-block; padding: 14px 22px; background: #c90314; color: #ffffff; font-size: 16px; line-height: 1.2; font-weight: bold; text-decoration: none; border-radius: 6px;">Open the sign-in form</a></p>` +
+      p(
+        "<strong>Keep this email, even if you didn’t ask for it.</strong> If the sign-in form says there were too many attempts, open this link and sign in there. It works for 12 hours after we sent it, as often as you need.",
+      ) +
+      `<div style="border-top: 1px solid #dddddd; margin-top: 20px; padding-top: 14px;">` +
+      small(
+        "Didn’t ask for it? Nothing about your account has changed. Please don’t mark this email as spam, or the next one may not reach you.",
+      ) +
+      small(
+        "The link is only for you, so please don’t forward this email. It stops working if your password is reset or your role changes.",
+      ) +
+      small(
+        `If the button doesn’t work, copy this address into your browser:<br><a href="${link}" style="color: #c90314; word-break: break-all;">${link}</a>`,
+      ) +
+      `</div>`,
+  );
+  const text = `Hi ${to.name},
+
+This link opens the TSWS admin sign-in form with a few more tries. It doesn't sign you in: you still need your password.
+
+Open the sign-in form:
+${to.link}
+
+Keep this email, even if you didn't ask for it. If the sign-in form says there were too many attempts, open this link and sign in there. It works for 12 hours after we sent it, as often as you need.
+
+Didn't ask for it? Nothing about your account has changed. Please don't mark this email as spam, or the next one may not reach you.
+
+The link is only for you, so please don't forward this email. It stops working if your password is reset or your role changes.`;
+  return { html, text };
+}

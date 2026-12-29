@@ -88,6 +88,7 @@ import type * as resources from "../resources.js";
 import type * as sessions from "../sessions.js";
 import type * as settings from "../settings.js";
 import type * as shopQuotes from "../shopQuotes.js";
+import type * as signInLink from "../signInLink.js";
 import type * as signing from "../signing.js";
 import type * as timeClock from "../timeClock.js";
 import type * as turnstile from "../turnstile.js";
@@ -182,6 +183,7 @@ declare const fullApi: ApiFromModules<{
   sessions: typeof sessions;
   settings: typeof settings;
   shopQuotes: typeof shopQuotes;
+  signInLink: typeof signInLink;
   signing: typeof signing;
   timeClock: typeof timeClock;
   turnstile: typeof turnstile;
