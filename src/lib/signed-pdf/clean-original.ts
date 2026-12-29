@@ -23,6 +23,8 @@ import { SignedPdfError } from "./signature-page";
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES = 150;
 const MAX_TREE_DEPTH = 50;
+/** How long all texts in pairs of digits may be together. */
+const MAX_DIGITS = 512 * 1024;
 
 const keys = (names: string) => names.split(" ").map((name) => `/${name}`);
 // A key that is in neither list of its kind refuses the file.
@@ -41,10 +43,13 @@ const LINK_LEFT_OUT = keys(
 );
 const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
 /** The lists in resources. In the first kind, each part is a dictionary. */
-const DICTIONARY_LISTS = keys("Font ExtGState Properties");
+const DICTIONARY_LISTS = keys("Font ExtGState");
 const OTHER_LISTS = keys("XObject ColorSpace Pattern Shading");
-/** Resources and lists have keys that the paper chose, or lists inside. */
-type Role = "" | "resources" | "dictionaries" | "list";
+/** More lists with names that the paper chose: small drawings and inks. */
+const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
+/** Resources and lists have keys that the paper chose, or lists inside. Notes
+ * say something about a piece of the page: nothing is drawn with them. */
+type Role = "" | "resources" | "dictionaries" | "list" | "notes" | "note";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys(
@@ -89,6 +94,22 @@ function pick(dict: Dict, kept: string[], leftOut: string[]): Dict {
   return new Map([...dict].filter(([key]) => kept.includes(key)));
 }
 
+/** How many different places four corners have, across (0) or up (1). */
+const different = (part: string[], way: number) =>
+  new Set(part.filter((_, i) => i % 2 === way).map(Number)).size;
+
+/** Whether four corners are the ones of a box that isn't turned. */
+function isStraight(part: string[]): boolean {
+  const corners = [0, 2, 4, 6].map((i) =>
+    part
+      .slice(i, i + 2)
+      .map(Number)
+      .join(),
+  );
+  const isBox = different(part, 0) === 2 && different(part, 1) === 2;
+  return isBox && new Set(corners).size === 4;
+}
+
 const idOf = ({ n, generation }: Ref) => `${n} ${generation}`;
 
 /** Copies what the pages show into a new file, each object once. */
@@ -107,6 +128,7 @@ class Copy {
   private dests: Dict = new Map();
   private names: Dict = new Map();
   private size = 0;
+  private digits = 0;
 
   constructor(file: string) {
     this.pdf = new PdfReader(file);
@@ -264,8 +286,9 @@ class Copy {
     const parts = [this.pdf.resolve(link.get("/QuadPoints")) ?? []];
     if (parts.flat().length > 0) {
       const corners = this.corners(parts[0], rect);
-      if (corners.length === 0) return [];
-      kept.set("/QuadPoints", corners);
+      if (corners?.length === 0) return [];
+      if (corners) kept.set("/QuadPoints", corners);
+      else kept.delete("/QuadPoints");
     } else kept.delete("/QuadPoints"); // Without parts, its box is the link.
     return [
       `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${this.text(kept).slice(2, -2)}${target}>>`,
@@ -284,20 +307,27 @@ class Copy {
     spelled(pdf.unpack(form), /^q\s+Q\s*$/);
   }
 
-  /** The parts of a link, four corners each, as far as they are in its box. */
-  private corners(value: Value | undefined, box: string[]): string[] {
+  /** The parts of a link, four corners each, as far as they are in its box.
+   * Undefined if one that isn't a straight box is partly outside: cut, it would
+   * have another shape. */
+  private corners(value: Value | undefined, box: string[]) {
     const list = this.pdf.resolve(value);
     must(Array.isArray(list) && list.length % 8 === 0);
-    const sides = this.numberList(list, list.length).map((side, i) => {
-      const three = [side, box[i % 2] ?? side, box[(i % 2) + 2] ?? side];
-      return three.sort((a, b) => Number(a) - Number(b))[1] ?? side;
-    });
-    // Without a width or a height, nothing of a part is in the box.
-    const isFlat = (at: number) =>
-      [2, 4, 6].every((i) => Number(sides[at + i]) === Number(sides[at]));
-    return sides.filter(
-      (_, i) => !isFlat(i - (i % 8)) && !isFlat(i - (i % 8) + 1),
-    );
+    const sides = this.numberList(list, list.length);
+    const kept: string[] = [];
+    for (let at = 0; at < sides.length; at += 8) {
+      const part = sides.slice(at, at + 8);
+      const cut = part.map((side, i) => {
+        const three = [side, box[i % 2] ?? side, box[(i % 2) + 2] ?? side];
+        return three.sort((a, b) => Number(a) - Number(b))[1] ?? side;
+      });
+      // Without a width or a height, nothing of a part is in the box.
+      if (different(cut, 0) === 1 || different(cut, 1) === 1) continue;
+      const isCut = cut.some((side, i) => Number(side) !== Number(part[i]));
+      if (isCut && !isStraight(part)) return undefined;
+      kept.push(...cut);
+    }
+    return kept;
   }
 
   /** Where a link goes: a page of this file, or an address. */
@@ -383,6 +413,7 @@ class Copy {
   private roleOf(key: string, one: Value, role: Role): Role {
     if (role === "resources") {
       if (DICTIONARY_LISTS.includes(key)) return "dictionaries";
+      if (key === "/Properties") return "notes";
       if (!OTHER_LISTS.includes(key)) return "";
       for (const part of dictOf(this.pdf.resolve(one)).values()) {
         // A picture can be on every page: looking at it once is enough.
@@ -402,11 +433,10 @@ class Copy {
       if (one instanceof Ref) this.parts.add(idOf(one));
       else dictOf(one);
     }
-    if (role) return "";
+    if (role === "notes") return "note";
+    if (role && role !== "note") return "";
     if (key === "/Resources") return "resources";
-    return ["/CharProcs", "/Colorants", "/Solidities"].includes(key)
-      ? "list"
-      : "";
+    return NAMED_BY_PAPER.includes(key) ? "list" : "";
   }
 
   /** Fonts, their small drawings, pictures, groups and soft masks, as far as
@@ -451,7 +481,11 @@ class Copy {
     this.size += typeof value === "string" ? value.length : 1;
     must(this.size <= MAX_BYTES); // One value can stand in many places.
     if (role) must(value instanceof Map || value instanceof Ref);
-    if (typeof value === "string") return value;
+    if (typeof value === "string") {
+      if (value.startsWith("<")) this.digits += value.length;
+      must(this.digits <= MAX_DIGITS);
+      return value;
+    }
     if (Array.isArray(value)) {
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
     }
@@ -468,7 +502,7 @@ class Copy {
         this.together(value);
       }
       // In a list such a key is a name that the paper chose, so it's needed.
-      const isNamed = role === "list" || role === "dictionaries";
+      const isNamed = ["list", "dictionaries", "notes"].includes(role);
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
