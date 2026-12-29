@@ -17,11 +17,13 @@ is stored, so a screen has to show the bytes it gets.
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256 (`requirePaper` in
    `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
-   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16.
+   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
+   compares the size of the file in storage with the one saved for the version.
+   Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
-3. `release` checks all of step 1 again, except the count and the 15 MiB limit. If
-   the size and SHA-256 are the ones saved for the version, it adds a `signOpens`
-   row: who, which assignment, which version, which session and when.
+3. `release` checks who may open it again. If the size and SHA-256 that `open`
+   worked out are the ones saved for the version, it adds a `signOpens` row: who,
+   which assignment, which version, which session and when.
 
 Only after that does the file leave the server. A `signOpens` row says that the
 server released the file, not that it arrived or that anybody read it.
@@ -30,11 +32,13 @@ Somebody else's assignment is refused just like one that was never there. A file
 that is missing or isn't the one saved is refused with "The document's file has
 changed. Tell the office."
 
-One person can open documents 30 times in a fixed 15-minute window, in all their
-sessions together (`OPENS`). A refusal in step 1 doesn't count. Whatever publishes
-a document must refuse one over 4 MiB, the most `cleanOriginal` gives. Nobody can
-open one over 15 MiB, and one just under that can be opened but gets no signed
-copy, because the signature pages make it too big.
+One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
+100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
+sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
+both. Whatever publishes a document must refuse one over 4 MiB, the most
+`cleanOriginal` gives. Nobody can open one over 15 MiB, and one just under that
+can be opened but gets no signed copy, because the signature pages make it too
+big.
 
 ## Where the files are
 
