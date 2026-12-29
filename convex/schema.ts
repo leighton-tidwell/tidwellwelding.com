@@ -264,8 +264,8 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person, finished or closed, and every message sent about
-  // one.
+  // version, given to a person, finished or closed, and every message about one
+  // sent or handled.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -286,6 +286,7 @@ export default defineSchema({
     at: v.number(),
   })
     .index("by_target", ["targetId", "at"])
+    .index("by_target_action", ["targetId", "action", "at"])
     .index("by_record", ["recordId", "at"])
     .index("by_action", ["action", "at"])
     .index("by_at", ["at"]),
@@ -297,6 +298,20 @@ export default defineSchema({
     userId: v.id("adminUsers"),
     expiresAt: v.number(),
     createdAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"]),
+
+  // Sign-in links sent by email (auth:requestSignInLink). A row starts as a
+  // place held for one email. Only the hash of the link's code is stored, so
+  // reading the table does not yield a usable link.
+  signInLinks: defineTable({
+    userId: v.id("adminUsers"),
+    /** Missing until the email is about to be sent, and after a refused one. */
+    tokenHash: v.optional(v.string()),
+    expiresAt: v.number(),
+    /** No other sign-in link is emailed to this account before then. */
+    nextEmailAt: v.number(),
   })
     .index("by_tokenHash", ["tokenHash"])
     .index("by_user", ["userId"]),
@@ -363,7 +378,8 @@ export default defineSchema({
     /** 1, 2, 3... */
     number: v.number(),
     title: v.string(),
-    /** Videos are in resources, documents in signing. */
+    /** "resources" for a video, in that R2 bucket. "signing" for a document,
+     * which is in Convex file storage, not in a bucket. */
     bucket: v.union(v.literal("resources"), v.literal("signing")),
     file: versionFile,
     // The rest is for videos only.
@@ -375,7 +391,11 @@ export default defineSchema({
     resourceId: v.optional(v.id("resources")),
     createdBy: v.id("adminUsers"),
     createdAt: v.number(),
-  }).index("by_task", ["taskId", "number"]),
+  })
+    .index("by_task", ["taskId", "number"])
+    // A document's key is its file's storage ID, so that the cleanup in
+    // convex/uploads.ts can find it here and keep the file.
+    .index("by_file", ["file.key"]),
 
   // Lets the site read one piece of a version's file, once
   // (docs/onboarding-video-files.md). Nothing makes these yet.
@@ -463,8 +483,9 @@ export default defineSchema({
     .index("by_user_task", ["userId", "taskId"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
-  // task, and only convex/lib/onboardingMessages.ts writes it. Nothing edits or
-  // deletes one: who may close the task depends on it (lib/onboardingClose.ts).
+  // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
+  // handled is the only change, and nothing deletes one: who may close the task
+  // depends on it (lib/onboardingClose.ts).
   onboardingMessages: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
@@ -553,7 +574,7 @@ export default defineSchema({
   }).index("by_version", ["versionId"]),
 
   // The server released a document's file to one session. Rows are only ever
-  // added, and nothing adds one yet. It doesn't say that anybody read it.
+  // added, by `open` (convex/papers.ts). It doesn't say that anybody read it.
   signOpens: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
@@ -571,16 +592,18 @@ export default defineSchema({
 
   // One signature, with copies of what it was made under, so that it says the
   // same whatever happens to those rows. At most one for each assignment. Rows
-  // are only ever added, by `saveSignature` (convex/lib/signing.ts), and nothing
-  // calls that yet.
+  // are only ever added, by `saveSignature` (convex/lib/signing.ts).
   signRecords: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
     versionId: v.id("onboardingVersions"),
     /** When they signed, server time. */
     signedAt: v.number(),
-    /** Which fields a row has. Goes up when they change. */
+    /** Which fields a row has. Goes up when they change, once there are rows. */
     schemaVersion: v.literal(1),
+    /** Of the signature page these texts were checked for
+     * (src/lib/signed-pdf/page-texts.ts). Always there on a new row. */
+    layoutVersion: v.optional(v.number()),
     /** The account's as it was then. No name: it had none. */
     accountEmail: v.string(),
     accountName: v.optional(v.string()),
@@ -616,6 +639,18 @@ export default defineSchema({
     replaces: v.optional(v.id("signRecords")),
     reason: v.optional(v.string()),
   }).index("by_user_assignment", ["userId", "assignmentId"]),
+
+  // The finished file of a signature. Rows are only ever added, and nothing adds
+  // one yet. The cleanup in convex/uploads.ts keeps every file named here.
+  signFiles: defineTable({
+    recordId: v.id("signRecords"),
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    bytes: v.number(),
+    madeAt: v.number(),
+  })
+    .index("by_record", ["recordId"])
+    .index("by_storage", ["storageId"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.

@@ -243,9 +243,9 @@ The structure:
   who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
-  it. Sending an invite or a sign-in link is not counted. The Time screen
-  has its own words for a punch, and says only "Adding your location." while a
-  location is added. With no connection a change waits only in the open page.
+  it. Sending an invite or a reset link is not counted. The Time screen has its
+  own words for a punch, and says only "Adding your location." while a location
+  is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again for
   someone who may. A quote, proposal, invoice or packing slip says it too when

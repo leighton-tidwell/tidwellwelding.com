@@ -158,8 +158,8 @@ export class PdfReader {
       return this.resolve(Array.isArray(value) ? value[0] : value);
     };
     const filter = only("/Filter");
-    const how = only("/DecodeParms") ?? new Map();
-    must(how instanceof Map);
+    const settings = only("/DecodeParms") ?? "null";
+    const how: Dict = settings === "null" ? new Map() : dictOf(settings);
     if (filter === undefined) return data;
     must(filter === "/FlateDecode");
     const unpacked = inflateSync(Buffer.from(data, "latin1"), {

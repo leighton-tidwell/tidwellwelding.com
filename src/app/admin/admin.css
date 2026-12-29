@@ -3683,6 +3683,23 @@ html:has(.adm-side) {
   gap: var(--adm-space-4);
 }
 
+/* What the form adds under its fields: an answer, or an offer and its button. */
+.admin-gate__more {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin-top: var(--adm-space-4);
+}
+
+.admin-gate__answer {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+.admin-gate__answer strong {
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
 /* ======================================================= quotes ========= */
 
 .admin-fields {

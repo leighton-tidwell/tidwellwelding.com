@@ -25,10 +25,13 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
+| `papers.open`                                                               | Getting the document of their own open task to sign                              |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
-`requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`) use one too. No call reaches them yet.
+`signing.recordSignature` uses one too, through `requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`). It is internal, and nothing calls it yet.
+
+`papers.open` is an action, so its two internal steps use the gate: `papers.find` and `papers.release`, both through `requirePaper` (`convex/lib/signing.ts`).
 
 A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
 
@@ -38,4 +41,4 @@ Every other call that needs a session uses the first kind of gate, so the lock w
 
 `POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.fileFor`.
 
-`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
+`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
