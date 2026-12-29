@@ -43,16 +43,13 @@ export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
   userId === process.env.ADMIN_OWNER_ID;
 
 /** Whether this is the second account that may run signing (`mayRunSigning`):
- * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. An id
- * that is in both settings is the owner account's, never a second one. */
-export const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+ * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. */
+const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
   user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
-  !isAdminOwnerId(user._id) &&
   roleOf(user) === "developer";
 
-/** Whether People has to leave this account's role, status, permissions and
- * password as they are: nobody can change its role, deactivate it, save a deny
- * for it or send it a reset. */
+/** Whether People has to leave this account's role and permissions as they are:
+ * nobody can change its role or save a deny for it. */
 export const isKeptAccount = (user: Doc<"adminUsers">): boolean =>
   isAdminOwnerId(user._id) || isSigningDeveloper(user);
 
@@ -63,13 +60,25 @@ export function statusOf(
   return user.status ?? (user.passwordSetAt ? "active" : "invited");
 }
 
+/** The account in `ADMIN_OWNER_ID`, only while it is active and an owner. */
+const isSigningOwner = (user: Doc<"adminUsers">): boolean =>
+  isAdminOwnerId(user._id) &&
+  roleOf(user) === "owner" &&
+  statusOf(user) === "active";
+
 /** Whether this account may run signing. Two at most may: the owner account in
  * `ADMIN_OWNER_ID` and the developer account in `ADMIN_SIGNING_DEVELOPER_ID`,
- * each only while it is active and has that role. No permission decides it. */
-export function mayRunSigning(user: Doc<"adminUsers">): boolean {
-  if (statusOf(user) !== "active") return false;
-  const isOwner = roleOf(user) === "owner" && isAdminOwnerId(user._id);
-  return isOwner || isSigningDeveloper(user);
+ * each only while it is active and has that role, and the second only while the
+ * first may. No permission decides it. */
+export async function mayRunSigning(
+  ctx: Ctx,
+  user: Doc<"adminUsers">,
+): Promise<boolean> {
+  if (isSigningOwner(user)) return true;
+  if (!isSigningDeveloper(user) || statusOf(user) !== "active") return false;
+  const id = ctx.db.normalizeId("adminUsers", process.env.ADMIN_OWNER_ID ?? "");
+  const owner = id && (await ctx.db.get(id));
+  return !!owner && isSigningOwner(owner);
 }
 
 export async function permissionsFor(

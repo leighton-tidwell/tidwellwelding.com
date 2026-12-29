@@ -21,9 +21,9 @@ import { esc, isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
+  isAdminOwnerId,
   isInTeam,
   isKeptAccount,
-  isSigningDeveloper,
   requireAccess,
   requireSession,
   requireSessionEvenLocked,
@@ -481,10 +481,6 @@ export const prepareLink = internalMutation({
       throw new ConvexError("You do not have access to that.");
     }
     const purpose = status === "invited" ? "invite" : "reset";
-    // A first link takes nothing away, so that one can go out.
-    if (purpose === "reset" && isKeptAccount(target)) {
-      throw new ConvexError("This account's password can't be reset here.");
-    }
     if (purpose === "reset") await clearCredentials(ctx, userId);
     const secret = await mintSetupToken(ctx, userId, purpose);
     await audit(ctx, actor, `user.${purpose}.send`, userId);
@@ -577,11 +573,8 @@ export const setActive = mutation({
   handler: async (ctx, { token, userId, active }) => {
     const actor = await requireAccess(ctx, token, "users.manage");
     const target = await requireSubordinate(ctx, actor, userId);
-    if (!active && isKeptAccount(target)) {
+    if (!active && isAdminOwnerId(target._id)) {
       throw new ConvexError("This account can't be deactivated here.");
-    }
-    if (active && isSigningDeveloper(target)) {
-      throw new ConvexError("This account can't be reactivated here.");
     }
     const before = statusOf(target);
     const after = active
