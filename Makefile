@@ -64,7 +64,7 @@ claim: ## Take over a local setup whose data is really yours: make claim STACK=t
 seed: ## Load the owner account and demo data covering every admin state
 	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
 
-seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
+seed-preview: ## Seed a PR preview's Convex backend (previews are paused, docs/previews.md): make seed-preview PR=12
 	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
 	env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT SEED_PREVIEW_NAME=pr-$(PR) node local/seed.mjs
 
