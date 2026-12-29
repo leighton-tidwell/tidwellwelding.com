@@ -1,0 +1,164 @@
+/* Only for /admin/w9, which loads none of the admin's own styles. The values
+ * are those of src/app/admin/tokens.css. */
+:root {
+  color-scheme: light dark;
+  --ground: #f5f4f1;
+  --surface: #ffffff;
+  --ink: #1a1917;
+  --ink-2: #5c5953;
+  --edge: rgba(26, 25, 23, 0.5);
+  --accent: #c90314;
+  --accent-ink: #c90314;
+  --danger: #b3261e;
+  accent-color: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #151412;
+    --surface: #1c1b19;
+    --ink: #efede9;
+    --ink-2: #a29e97;
+    --edge: rgba(239, 237, 233, 0.4);
+    --accent: #d40d1e;
+    --accent-ink: #ff6b73;
+    --danger: #ff8a80;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+main {
+  max-width: 40rem;
+  margin: auto;
+  padding: 16px 16px 64px;
+  overflow-wrap: anywhere;
+}
+#test {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--ink);
+  color: var(--ground);
+}
+h1,
+h2 {
+  font-weight: 500;
+  line-height: 1.15;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-size: 1.75rem;
+  font-weight: 400;
+}
+h2 {
+  margin: 48px 0 0;
+  font-size: 1.25rem;
+}
+a {
+  color: var(--accent-ink);
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.box {
+  margin-top: 24px;
+}
+legend,
+.box > label,
+dt {
+  padding: 0;
+  font-weight: 500;
+}
+.hint,
+.error {
+  margin: 4px 0 8px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+.error {
+  color: var(--danger);
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.box > input,
+select {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.box > [aria-invalid] {
+  border-color: var(--danger);
+}
+/* Shown as dots, but not a password box. */
+.dots {
+  -webkit-text-security: disc;
+}
+/* WebKit has no :focus-visible after an arrow key in a group of choices. */
+:focus-visible,
+.option input:focus {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.stop {
+  padding: 16px;
+  border-left: 4px solid var(--danger);
+  background: var(--surface);
+}
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 24px;
+  padding: 8px 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.second {
+  border-color: var(--edge);
+  background: var(--surface);
+  color: var(--ink);
+}
+dl > div {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--edge);
+}
+dd {
+  margin: 0;
+}
+[hidden] {
+  display: none;
+}

@@ -1487,6 +1487,14 @@
     overflow-y: auto;
   }
 
+  /* The invite scrolls with the page instead: it is taller than most windows,
+   * and what it sends must not sit out of sight inside the panel. */
+  .adm-split__side--in-page {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
   .adm-split__main {
     grid-column: 1;
     grid-row: 1;
@@ -2131,6 +2139,49 @@
 
 .adm-radio input:checked {
   box-shadow: inset 0 0 0 6px var(--adm-accent);
+}
+
+/* A few choices, each a card of its own (work-type.tsx). */
+.admin-grid-2 + .adm-choice {
+  margin-top: var(--adm-space-4);
+}
+
+.adm-choice > legend {
+  padding: 0;
+}
+
+/* The other ring would run through the legend. */
+.adm .adm-choice:focus-visible {
+  box-shadow: none;
+}
+
+.adm-choice__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--adm-space-3);
+  margin-block: var(--adm-space-3);
+}
+
+.adm-choice__card {
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+}
+
+.adm-choice__card:has(:checked) {
+  border-color: var(--adm-ink);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink);
+}
+
+.adm-choice__about {
+  display: block;
+}
+
+.adm .adm-choice + .tsws-btn--quiet {
+  min-height: var(--adm-target);
+}
+
+/* Scrolled to, it stops short of the edge. */
+.adm-said {
+  scroll-margin-block: var(--adm-space-4);
 }
 
 .adm-options__sub {
@@ -3103,7 +3154,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-row.admin-row:hover {
+  .ob-row.admin-row:hover,
+  .ob-tasks div.admin-row:hover {
     background: none;
   }
 }
@@ -5125,4 +5177,67 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .adm-missing {
   color: var(--adm-ink-2);
+}
+
+/* The page that lists every task: one column, as wide as a line reads well. */
+.ob-task-groups {
+  max-width: 920px;
+}
+
+.ob-task-groups summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Safari draws its own arrow. */
+.ob-task-groups summary::-webkit-details-marker {
+  display: none;
+}
+
+.ob-tasks > li + li {
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.ob-tasks summary.admin-row {
+  border-bottom: 0;
+}
+
+/* A row with nothing to open. */
+.ob-tasks div.admin-row {
+  cursor: default;
+}
+
+.ob-task-groups details[open] > summary .ob-chev {
+  transform: rotate(90deg);
+}
+
+.ob-task-open {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+  padding: var(--adm-space-3) var(--adm-space-4) var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .ob-task-open {
+    padding-inline: var(--adm-space-5);
+  }
+}
+
+.ob-unused > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+  min-height: 44px;
+}
+
+/* A thumb's height, one under the other. */
+@media (max-width: 639.98px) {
+  .ob-task-open .admin-actions {
+    display: grid;
+  }
+
+  .ob-task-open .tsws-btn {
+    min-height: 44px;
+  }
 }
