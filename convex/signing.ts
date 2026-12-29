@@ -1,8 +1,9 @@
 import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
-import { mutation } from "./lib/server";
-import { requireOpened } from "./lib/signing";
+import { currentWording } from "./lib/consent";
+import { internalMutation, mutation, query } from "./lib/server";
+import { requireOpened, saveSignature } from "./lib/signing";
 
 /**
  * The caller gives their own password again, which signing will ask for. With an
@@ -47,4 +48,55 @@ export const confirmPassword = mutation({
     });
     return { ok: true };
   },
+});
+
+/**
+ * The wording to agree to before signing, for anybody signed in. It has to keep
+ * working for a locked person too, and works while signing is off. It gives a
+ * draft as well, and doesn't say so: `checkedWording` (lib/consent.ts) refuses one.
+ */
+export const currentConsent = query({
+  args: { token: v.string() },
+  returns: v.object({
+    version: v.string(),
+    wording: v.string(),
+    sha256: v.string(),
+  }),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return await currentWording();
+  },
+});
+
+/**
+ * Saves one signature and finishes its task, or gives back the caller's own
+ * earlier record of it. `saveSignature` checks everything again here, whatever was
+ * checked before the call, takes the consent wording from lib/consent.ts, and works
+ * out the page's texts from our own rows and the typed name.
+ *
+ * Nothing calls it yet. The action that will has to keep the count of tries, read
+ * the stored file and check the page's texts first. The job that makes the lasting
+ * copy then has to be added in this same mutation, when `created` is true.
+ */
+export const recordSignature = internalMutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    typedName: v.string(),
+    shownSha256: v.string(),
+    act: v.string(),
+    statementSha256: v.string(),
+    consentVersion: v.string(),
+    consentSha256: v.string(),
+    // From our own server code, never from a browser.
+    storedSha256: v.string(),
+    textsSha256: v.string(),
+  },
+  returns: v.object({
+    recordId: v.id("signRecords"),
+    signedAt: v.number(),
+    created: v.boolean(),
+  }),
+  handler: async (ctx, { storedSha256, textsSha256, ...browser }) =>
+    await saveSignature(ctx, browser, { storedSha256, textsSha256 }),
 });

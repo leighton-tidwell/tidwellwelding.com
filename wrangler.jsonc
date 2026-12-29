@@ -5,8 +5,9 @@
   // SEO P0-1: no indexable duplicate hosts — the only public host is the apex custom domain.
   "workers_dev": false,
   // No separate addresses for uploaded versions. PR previews don't use them: each
-  // is its own Worker (scripts/preview-config.mjs). Keep the line: without it, a
-  // deploy leaves the setting as it was.
+  // is its own Worker (scripts/preview-config.mjs), and online previews are paused
+  // (docs/previews.md). Keep the line: without it, a deploy leaves the setting as
+  // it was.
   "preview_urls": false,
   // Mirrors the dashboard's Observability settings so deploys stay consistent.
   "observability": {
@@ -36,9 +37,10 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // Files of the Resources screen. Never give this bucket a public address: only
-  // src/app/admin/resources opens it, after checking who asks. `next dev` keeps
-  // its own on disk, and previews get another one (scripts/preview-config.mjs).
+  // Files of the Resources screen and of video tasks. Never give this bucket a
+  // public address: only src/app/admin/resources opens it, after checking a
+  // sign-in or a ticket. `next dev` keeps its own on disk, and previews get
+  // another one (scripts/preview-config.mjs).
   "r2_buckets": [
     { "binding": "RESOURCES", "bucket_name": "tidwell-resources" }
   ],
