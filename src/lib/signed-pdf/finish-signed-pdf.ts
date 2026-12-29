@@ -41,7 +41,7 @@ function signatureLines(facts: SignatureFacts, sha256: string) {
   const lines: SignatureLine[] = [
     { label: "Document", text: facts.document },
     { label: "Revision", text: facts.revision },
-    { label: "SHA-256 of the original", text: sha256 },
+    { label: "SHA-256 of the approved file", text: sha256 },
     {
       label: "Received or agreed",
       text: { received: "Received", agreed: "Agreed" }[facts.act],

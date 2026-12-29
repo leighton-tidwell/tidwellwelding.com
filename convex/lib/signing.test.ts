@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
@@ -120,10 +120,24 @@ describe("signingIsOn", () => {
   });
 });
 
-/** Every file that could be backend code, but no tests. */
-const sources = import.meta.glob<string>(
-  ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../**/*.test.{ts,tsx}"],
-  { query: "?raw", import: "default", eager: true },
+/** Every file that could be backend code or the site's, but no tests. The
+ * file's own name says whether it is one, not its folder's. */
+const sources = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(
+      [
+        "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+      ],
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
+    ),
+  ).filter(([file]) => !/\.test\.tsx?$/.test(file)),
 );
 const filesNaming = (word: string) =>
   Object.keys(sources)
@@ -152,8 +166,10 @@ describe("nothing can turn signing on", () => {
     // Only these: one that gave out the switch's row would let other code
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
+      "FILE_CHANGED",
       "passwordCheckedAt",
       "requireOpened",
+      "requirePaper",
       "requireReadyToSign",
       "requireTypedName",
       "saveConsent",
@@ -178,12 +194,23 @@ describe("nothing can turn signing on", () => {
 });
 
 describe("signVersions and signOpens", () => {
-  test("no code writes them", () => {
+  test("only `open` in papers.ts adds an opening, and nothing else writes them", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signVersions")).toEqual(allowed);
-    expect(filesNaming("signOpens")).toEqual(allowed);
+    const opening = ["../papers.ts", ...allowed];
+    expect(filesNaming("signOpens")).toEqual(opening);
+    const papers = sources["../papers.ts"] ?? "";
+    expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
+      '.insert("signOpens", {',
+    ]);
+  });
+
+  test("nothing adds a finished file yet, and only the cleanup looks for one", () => {
+    const naming = filesNaming("signFiles");
+    expect(naming).toEqual(["../schema.ts", "../uploads.ts"]);
+    expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
   test("they hold these fields only: no token, its hash, key or fingerprint", () => {
@@ -212,24 +239,71 @@ describe("signVersions and signOpens", () => {
 describe("signRecords and signCorrections", () => {
   // An ID is all it takes to change a row, so naming the table isn't the only
   // way in. An ID of a signature comes from one of these tables, the field that
-  // points at one, or `saveSignature`. Only signing.ts may name any of them, and
-  // "no backend code writes the switch" holds that it only adds. Whatever calls
-  // saveSignature has to be added here, and must not change a row either.
+  // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
+  // ../signing.ts only some, and "no backend code writes the switch" holds that
+  // ./signing.ts only adds. Whatever calls saveSignature has to be added here,
+  // and must not change a row either: that convex/signing.ts doesn't is held by
+  // "no code changes or removes a check" in its own test.
   test("no code can get a row's ID to change or remove it", () => {
     const allowed = ["../schema.ts", "./signing.ts"];
-    for (const name of ["signRecords", "signCorrections", "oldRecordId"]) {
+    for (const name of ["signCorrections", "oldRecordId"]) {
       expect(filesNaming(name), name).toEqual(allowed);
     }
-    // schema.ts only says who adds the rows.
-    expect(filesNaming("saveSignature")).toEqual(allowed);
+    // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
+    const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
+    for (const name of ["signRecords", "saveSignature", "releaseId"]) {
+      expect(filesNaming(name), name).toEqual(withCaller);
+    }
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+
+    // The fields that hold the ID of a row that may only be added. The files
+    // that name them, or their table, are the ones above.
+    const fields = Object.entries(schema.tables).flatMap(
+      ([table, { validator }]) =>
+        [...JSON.stringify(validator).matchAll(/"tableName":"(sign\w+)"/g)].map(
+          ([, to]) => `${table} to ${to}`,
+        ),
+    );
+    expect(fields.sort()).toEqual([
+      "signChecks to signOpens",
+      "signCorrections to signRecords",
+      "signFiles to signRecords",
+      "signRecords to signRecords",
+    ]);
+
+    // The cleanup reads signFiles, but never the ID of a signature in it.
+    expect(sources["../uploads.ts"]).not.toMatch(/recordId|db\.delete/);
+
+    // A loop over every table would name none of them.
+    const path = /\/schema(\.js|\.ts)?["'`]/;
+    const importing = Object.keys(sources).filter((file) =>
+      path.test(sources[file] ?? ""),
+    );
+    expect(importing.sort()).toEqual([
+      "../_generated/dataModel.d.ts",
+      "../testing.setup.ts",
+    ]);
   });
 
-  // Until there is a public function for it.
-  test("no Convex function can sign", () => {
+  test("only one internal function can sign, and nothing calls it", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
-    expect(filesNaming("saveSignature(")).toEqual(["./signing.ts"]);
+    const saving = ["../signing.ts", "./signing.ts"];
+    expect(filesNaming("saveSignature(")).toEqual(saving);
+    expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
+    // The first caller changes this test. It must not go live before the same
+    // mutation also adds the job that makes the lasting copy.
+    // ./signing.ts only says so in a comment.
+    expect(filesNaming("recordSignature")).toEqual(saving);
+    expect(sources["./signing.ts"]?.match(/\brecordSignature\b/g)).toHaveLength(
+      1,
+    );
+    expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
+    // Only the ID in its answer.
+    expect(sources["../signing.ts"]?.match(/signRecords/g)).toHaveLength(1);
+    expect(sources["../signing.ts"]).toContain(
+      'recordId: v.id("signRecords"),',
+    );
   });
 
   test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
@@ -243,6 +317,7 @@ describe("signRecords and signCorrections", () => {
       "consentWording",
       "earlierName",
       "earlierPasswordOnRecord",
+      "layoutVersion",
       "linkSent",
       "nameChanged",
       "nameDiffers",
@@ -425,11 +500,15 @@ describe("saveConsent", () => {
     expect(await rows(t)).toEqual([]);
   });
 
-  test("no code changes or removes a saved wording, and nothing saves one yet", () => {
+  test("no code changes or removes a saved wording, and only a signature saves one", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
     expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
+    expect(sources["./signing.ts"]?.match(/saveConsent\(/g)).toHaveLength(2);
+    // The only way to its row's ID. "no code can get a row's ID to change or
+    // remove it" holds that no other row has one.
+    expect(filesNaming("currentConsentId")).toEqual(["./signing.ts"]);
   });
 });
 
@@ -689,6 +768,178 @@ describe("signerEvidence: the password and its link", () => {
     });
     const unknown = { passwordSetFrom: null, linkSent: null };
     expect(await evidence()).toMatchObject({ passwordSetAt, ...unknown });
+  });
+});
+
+describe("signerEvidence: only the audit rows it needs", () => {
+  type Row = Omit<Doc<"auditLog">, "_id" | "_creationTime" | "targetId">;
+
+  const T = Date.UTC(2027, 2, 15, 12);
+  const others = (at: number): Row[] =>
+    Array.from({ length: 30 }, () => ({ action: "user.workType", at }));
+
+  /** What it finds, and how many rows it reads, for an account with a password
+   * from T, a task from T + 10, these rows, and others at T. */
+  async function withRows(rows: (by: Id<"adminUsers">) => Row[]) {
+    const t = setup();
+    const { id: by } = await person(t, "owner");
+    const { id } = await person(t, "employee");
+    return await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("auditLog").collect()) {
+        await ctx.db.delete(row._id);
+      }
+      for (const row of [...others(T), ...rows(by), ...others(T)]) {
+        await ctx.db.insert("auditLog", { ...row, targetId: id });
+      }
+      const session = await ctx.db
+        .query("adminSessions")
+        .withIndex("by_user", (q) => q.eq("userId", id))
+        .unique();
+      if (!session) throw new Error("the session is missing");
+      const signer = { _id: id, name: NAME, passwordSetAt: T };
+      const task = { userId: id, assignedAt: T + 10 };
+      const read = async () =>
+        (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      const before = await read();
+      const found = await signerEvidence(ctx, signer, session, task, NAME);
+      return { by, found, read: (await read()) - before };
+    });
+  }
+
+  const needed = (by: Id<"adminUsers">): Row[] => [
+    { action: "user.invite", actorId: by, at: T - 50 },
+    { action: "user.password.set", after: { purpose: "invite" }, at: T - 40 },
+    { action: "user.reset.send", actorId: by, at: T - 30 },
+    { action: "user.invite.send", actorId: by, at: T - 20 },
+    { action: "user.password.set", after: { purpose: "reset" }, at: T },
+    { action: "user.name", before: "Wanda First", at: T + 10 },
+  ];
+  const evidenceOf = (by: Id<"adminUsers">) => ({
+    passwordSetFrom: "reset",
+    earlierPasswordOnRecord: true,
+    linkSent: { by, at: T - 20 },
+    nameChanged: true,
+    earlierName: "Wanda First",
+  });
+
+  test("many other rows before, between and after change nothing, and none is read", async () => {
+    const alone = await withRows(needed);
+    expect(alone.found).toMatchObject(evidenceOf(alone.by));
+
+    const crowded = await withRows((by) =>
+      needed(by).flatMap((row) => [
+        ...others(row.at - 1),
+        ...others(row.at),
+        row,
+        ...others(row.at),
+        ...others(row.at + 1),
+      ]),
+    );
+    expect(crowded.found).toMatchObject(evidenceOf(crowded.by));
+    expect(crowded.read).toBe(alone.read);
+    // The two passwords, the three kinds of link and the rename.
+    expect(alone.read).toBe(6);
+  });
+
+  test("many of the same kind: only the first or the newest is read", async () => {
+    const many = (row: Row, step: number) =>
+      Array.from({ length: 100 }, (_, i) => ({
+        ...row,
+        at: row.at + step * i,
+      }));
+    const { by, found, read } = await withRows((actorId) => [
+      ...many({ action: "user.invite", at: T - 900 }, 1),
+      ...many({ action: "user.reset.send", actorId, at: T - 700 }, 1),
+      ...many({ action: "user.invite.send", at: T - 500 }, 1),
+      ...needed(actorId),
+      ...many({ action: "user.name", before: "Wanda Before", at: T + 9 }, -1),
+      ...many({ action: "user.name", before: "Wanda Later", at: T + 11 }, 1),
+      ...many({ action: "user.password.set", at: T + 1 }, 1),
+      ...many({ action: "user.reset.send", at: T + 1 }, 1),
+    ]);
+    expect(found).toMatchObject(evidenceOf(by));
+    expect(read).toBe(6);
+  });
+
+  // The test tool doesn't count a row that a filter skips.
+  test("no filter hides rows that were read", () => {
+    const source = sources["./signing.ts"] ?? "";
+    // The one in `passwordCheckedAt`.
+    expect(source.match(/\.filter\(\(q\)/g)).toHaveLength(1);
+    expect(source).not.toMatch(/\.collect\(/);
+  });
+
+  test.each([
+    ["user.invite", "user.invite.send"],
+    ["user.invite.send", "user.reset.send"],
+    ["user.reset.send", "user.invite"],
+  ])(
+    "links at the same moment: the one added last, %s and %s",
+    async (one, other) => {
+      for (const [first, last] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const { by, found, read } = await withRows((actorId) => [
+          { action: first, at: T },
+          { action: last, actorId, at: T },
+        ]);
+        expect(found.linkSent, `${last} last`).toEqual({ by, at: T });
+        expect(read).toBe(2);
+      }
+    },
+  );
+
+  test("rows of one kind at the same moment: the first, and of links the last", async () => {
+    const { by, found, read } = await withRows((actorId) => [
+      { action: "user.reset.send", at: T },
+      { action: "user.reset.send", actorId, at: T },
+      { action: "user.password.set", after: { purpose: "reset" }, at: T },
+      { action: "user.password.set", after: { purpose: "invite" }, at: T },
+      { action: "user.name", before: "Wanda First", at: T + 10 },
+      { action: "user.name", before: "Wanda Second", at: T + 10 },
+    ]);
+    expect(found).toMatchObject({
+      passwordSetFrom: "reset",
+      // Neither the password nor the reset is from before.
+      earlierPasswordOnRecord: false,
+      linkSent: { by, at: T },
+      earlierName: "Wanda First",
+    });
+    expect(read).toBe(3);
+  });
+
+  describe("resets from the command line", () => {
+    const resets = (length: number): Row[] =>
+      Array.from({ length }, (_, i) => ({
+        action: "user.reset.send",
+        at: T - 2000 + i,
+      }));
+
+    test("are skipped until one that a person sent", async () => {
+      const none = await withRows(() => resets(1000));
+      expect(none.found.earlierPasswordOnRecord).toBe(false);
+      // All of them, and the newest once more as the link.
+      expect(none.read).toBe(1001);
+      const one = await withRows((actorId) => [
+        ...resets(1000),
+        ...resets(100).map((row) => ({ ...row, actorId, at: T - 1 })),
+      ]);
+      expect(one.found.earlierPasswordOnRecord).toBe(true);
+      expect(one.read).toBe(1002);
+    });
+
+    test("too many are refused, never taken as no earlier password", async () => {
+      await expect(withRows(() => resets(1001))).rejects.toThrow(
+        "This account has had too many password resets to sign here.",
+      );
+      // An earlier password already says it.
+      const { found } = await withRows(() => [
+        { action: "user.password.set", at: T - 3000 },
+        ...resets(1001),
+      ]);
+      expect(found.earlierPasswordOnRecord).toBe(true);
+    });
   });
 });
 

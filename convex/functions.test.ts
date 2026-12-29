@@ -30,14 +30,19 @@ type Registered = Partial<
   Record<"isQuery" | "isMutation" | "isAction" | typeof declaredArgs, unknown>
 >;
 
-const modules = import.meta.glob<Record<string, unknown>>(
-  [
-    "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-    "!./**/*.*.ts",
-    "!./_generated/**",
-  ],
+const loaders = import.meta.glob<Record<string, unknown>>(
+  ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
   // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
-  { eager: true, exhaustive: true } as { eager: true },
+  { eager: false, exhaustive: true } as { eager: false },
+);
+/** Without the files whose own name has a second dot, such as this test: those
+ * are never loaded. A dot in a folder's name doesn't count. */
+const modules: Modules = Object.fromEntries(
+  await Promise.all(
+    Object.entries(loaders)
+      .filter(([file]) => !/\.[^/]*\.ts$/.test(file))
+      .map(async ([file, load]) => [file, await load()] as const),
+  ),
 );
 
 /** The files with a function that `lib/server` didn't make. */

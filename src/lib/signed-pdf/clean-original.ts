@@ -5,10 +5,13 @@ import {
   type SignatureFacts,
   sha256Hex,
 } from "./finish-signed-pdf";
+import { FitsTogether } from "./fits-together";
+import { FIRST_TIME } from "./page-texts";
 import {
   type Dict,
   dictOf,
   must,
+  once,
   PdfReader,
   Ref,
   Stream,
@@ -21,6 +24,8 @@ import { SignedPdfError } from "./signature-page";
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES = 150;
 const MAX_TREE_DEPTH = 50;
+/** How long all texts in pairs of digits may be together. */
+const MAX_DIGITS = 512 * 1024;
 
 const keys = (names: string) => names.split(" ").map((name) => `/${name}`);
 // A key that is in neither list of its kind refuses the file.
@@ -35,14 +40,24 @@ const CATALOG_LEFT_OUT = keys(
 );
 const LINK_KEPT = keys("Rect QuadPoints Contents");
 const LINK_LEFT_OUT = keys(
-  "Type Subtype A Dest P StructParent M NM Border BS C H F",
+  "Type Subtype A Dest P StructParent M NM Border BS C H F DA AP",
 );
 const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
 /** The lists in resources. In the first kind, each part is a dictionary. */
-const DICTIONARY_LISTS = keys("Font ExtGState Properties");
+const DICTIONARY_LISTS = keys("Font ExtGState");
 const OTHER_LISTS = keys("XObject ColorSpace Pattern Shading");
-/** Resources and lists have keys that the paper chose, or lists inside. */
-type Role = "" | "resources" | "dictionaries" | "list";
+/** Colors that a page uses in place of the plain ones, and how many numbers
+ * make one color of each. */
+const IN_PLACE_OF_PLAIN = new Map([
+  ["/DefaultGray", 1],
+  ["/DefaultRGB", 3],
+  ["/DefaultCMYK", 4],
+]);
+/** More lists with names that the paper chose: small drawings and inks. */
+const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
+/** Resources and lists have keys that the paper chose, or lists inside. Notes
+ * say something about a piece of the page: nothing is drawn with them. */
+type Role = "" | "resources" | "dictionaries" | "list" | "notes" | "note";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys(
@@ -57,6 +72,8 @@ const FONT_FILE_3 = /^\/(Type1C|CIDFontType0C|OpenType)$/;
 /** A part says by one of these what it is. */
 const TYPE = /^\/(Pattern|Shading|Function)Type$/;
 const TEXT = /^[(<]/;
+/** Colors with a white of their own aren't taken, wherever they stand. */
+const OWN_WHITE = /^\/(CalGray|CalRGB|Lab)$/;
 const BLANK = /^[\0\t\n\f\r ]$/;
 const ADDRESS =
   /^\( {0,20}(https?:\/\/|mailto:|tel:)([ -[\]-\xff]|\\[()]){0,2000}\)$/i;
@@ -76,15 +93,32 @@ const TRIAL: SignatureFacts = {
   typedName: "Trial",
   accountName: "Trial",
   account: "Trial",
-  releasedAt: 0,
-  passwordCheckedAt: 0,
-  signedAt: 0,
+  // The earliest time a signature page takes.
+  releasedAt: FIRST_TIME,
+  passwordCheckedAt: FIRST_TIME,
+  signedAt: FIRST_TIME,
   recordId: "trial",
 };
 
 function pick(dict: Dict, kept: string[], leftOut: string[]): Dict {
   for (const key of dict.keys()) must(kept.concat(leftOut).includes(key));
   return new Map([...dict].filter(([key]) => kept.includes(key)));
+}
+
+/** How many different places four corners have, across (0) or up (1). */
+const different = (part: string[], way: number) =>
+  new Set(part.filter((_, i) => i % 2 === way).map(Number)).size;
+
+/** Whether four corners are the ones of a box that isn't turned. */
+function isStraight(part: string[]): boolean {
+  const corners = [0, 2, 4, 6].map((i) =>
+    part
+      .slice(i, i + 2)
+      .map(Number)
+      .join(),
+  );
+  const isBox = different(part, 0) === 2 && different(part, 1) === 2;
+  return isBox && new Set(corners).size === 4;
 }
 
 const idOf = ({ n, generation }: Ref) => `${n} ${generation}`;
@@ -99,13 +133,17 @@ class Copy {
   private readonly waiting: { ref: Ref; role: Role }[] = [];
   private readonly parts = new Set<string>();
   private readonly listed = new Set<string>();
+  private readonly spellings = new Map<string, string>();
+  private readonly fits: FitsTogether;
   private readonly bodies: string[] = [];
   private dests: Dict = new Map();
   private names: Dict = new Map();
   private size = 0;
+  private digits = 0;
 
   constructor(file: string) {
     this.pdf = new PdfReader(file);
+    this.fits = new FitsTogether(this.pdf);
   }
 
   /** The new file: the catalog, the list of pages, the pages, all the rest. */
@@ -242,6 +280,7 @@ class Copy {
     const marks = whole(this.pdf.resolve(link.get("/F")) ?? "0");
     must((marks & 34) === 0); // 2 and 32: it isn't on the screen.
     const kept = pick(link, LINK_KEPT, LINK_LEFT_OUT);
+    if (link.has("/AP")) this.drawsNothing(link.get("/AP"));
     // It names two corners that face each other, in any order.
     const [x = "", y = "", x2 = "", y2 = ""] = this.numberList(
       link.get("/Rect"),
@@ -252,31 +291,78 @@ class Copy {
     const rect = this.inside([left, low, right, top], media);
     kept.set("/Rect", rect);
     spelled(this.pdf.resolve(link.get("/Contents")) ?? "()", TEXT);
-    const corners = this.pdf.resolve(link.get("/QuadPoints")) ?? [];
-    must(Array.isArray(corners) && corners.length % 8 === 0);
-    this.numberList(corners, corners.length);
     const target = this.target(link);
     if (Number(rect[0]) >= Number(rect[2])) return [];
     if (Number(rect[1]) >= Number(rect[3])) return [];
+    const parts = [this.pdf.resolve(link.get("/QuadPoints")) ?? []];
+    if (parts.flat().length > 0) {
+      const corners = this.corners(parts[0], rect);
+      if (corners?.length === 0) return [];
+      if (corners) kept.set("/QuadPoints", corners);
+      else kept.delete("/QuadPoints");
+    } else kept.delete("/QuadPoints"); // Without parts, its box is the link.
     return [
       `<</Type /Annot /Subtype /Link /F 4 /Border [0 0 0] ${this.text(kept).slice(2, -2)}${target}>>`,
     ];
   }
 
+  /** Some programs give each link a drawing with nothing in it. */
+  private drawsNothing(look: Value | undefined) {
+    const { pdf } = this;
+    const form = pdf.resolve(
+      pick(dictOf(pdf.resolve(look)), ["/N"], []).get("/N"),
+    );
+    must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+    const box = this.numberList(form.dict.get("/BBox"), 4);
+    must(box.every((side) => Number(side) === 0));
+    spelled(pdf.unpack(form), /^q\s+Q\s*$/);
+  }
+
+  /** The parts of a link, four corners each, as far as they are in its box.
+   * Undefined if one that isn't a straight box is partly outside: cut, it would
+   * have another shape. */
+  private corners(value: Value | undefined, box: string[]) {
+    const list = this.pdf.resolve(value);
+    must(Array.isArray(list) && list.length % 8 === 0);
+    const sides = this.numberList(list, list.length);
+    const kept: string[] = [];
+    for (let at = 0; at < sides.length; at += 8) {
+      const part = sides.slice(at, at + 8);
+      const cut = part.map((side, i) => {
+        const three = [side, box[i % 2] ?? side, box[(i % 2) + 2] ?? side];
+        return three.sort((a, b) => Number(a) - Number(b))[1] ?? side;
+      });
+      // Without a width or a height, nothing of a part is in the box.
+      if (different(cut, 0) === 1 || different(cut, 1) === 1) continue;
+      const isCut = cut.some((side, i) => Number(side) !== Number(part[i]));
+      if (isCut && !isStraight(part)) return undefined;
+      kept.push(...cut);
+    }
+    return kept;
+  }
+
   /** Where a link goes: a page of this file, or an address. */
   private target(link: Dict): string {
-    const { pdf, pages } = this;
-    let to = link.get("/Dest");
-    if (link.has("/A")) {
-      const action = dictOf(pdf.resolve(link.get("/A")));
-      must(!to && pick(action, keys("S D URI"), ["/Type"]).size === 2);
-      if (action.get("/S") === "/URI") {
-        const address = spelled(pdf.resolve(action.get("/URI")), ADDRESS);
-        return ` /A <</S /URI /URI ${this.text(address)}>>`;
-      }
-      must(action.get("/S") === "/GoTo");
-      to = action.get("/D");
+    const { pdf } = this;
+    const dest = link.get("/Dest");
+    if (!link.has("/A")) return this.place(dest);
+    const action = dictOf(pdf.resolve(link.get("/A")));
+    must(pick(action, keys("S D URI"), ["/Type"]).size === 2);
+    if (action.get("/S") === "/URI") {
+      must(!dest);
+      const address = spelled(pdf.resolve(action.get("/URI")), ADDRESS);
+      return ` /A <</S /URI /URI ${this.text(address)}>>`;
     }
+    must(action.get("/S") === "/GoTo");
+    const place = this.place(action.get("/D"));
+    must(!dest || this.place(dest) === place); // It may say it twice.
+    return place;
+  }
+
+  /** The page that a link goes to, and what is shown of it. */
+  private place(named: Value | undefined): string {
+    const { pdf, pages } = this;
+    let to = named;
     if (typeof to === "string" && to.startsWith("/")) to = this.dests.get(to);
     to = pdf.resolve(to);
     if (to instanceof Map) to = pdf.resolve(to.get("/D"));
@@ -305,13 +391,22 @@ class Copy {
       this.pdf.unpack(value);
     }
     const kept = new Map(dict).set("/Length", String(data.length));
-    return `${this.text(kept)}\nstream\n${data}\nendstream`;
+    return `${this.text(kept, "", true)}\nstream\n${data}\nendstream`;
   }
 
   /** A value in the way that the list of kinds spells it. */
   private described(value: Value | undefined, depth = 0): string {
+    const text = once(this.spellings, `${depth}`, value, () =>
+      this.describedHere(value, depth),
+    );
+    // A shared part is read once, but its length counts each time it is asked for here.
+    if (value instanceof Ref) this.pdf.spend(text.length);
+    return text;
+  }
+
+  private describedHere(value: Value | undefined, depth: number): string {
     const one = this.pdf.resolve(value);
-    must(one && depth < 4);
+    must(one && depth < 5);
     const dict = one instanceof Stream ? one.dict : one;
     if (dict instanceof Map) {
       const type = [...dict.keys()].find((key) => TYPE.test(key));
@@ -329,8 +424,11 @@ class Copy {
   private roleOf(key: string, one: Value, role: Role): Role {
     if (role === "resources") {
       if (DICTIONARY_LISTS.includes(key)) return "dictionaries";
+      if (key === "/Properties") return "notes";
       if (!OTHER_LISTS.includes(key)) return "";
-      for (const part of dictOf(this.pdf.resolve(one)).values()) {
+      for (const [name, part] of dictOf(this.pdf.resolve(one))) {
+        const count = IN_PLACE_OF_PLAIN.get(name);
+        if (key === "/ColorSpace" && count) this.fits.inPlace(part, count);
         // A picture can be on every page: looking at it once is enough.
         const id = part instanceof Ref ? `${key} ${idOf(part)}` : "";
         if (this.listed.has(id)) continue;
@@ -339,6 +437,7 @@ class Copy {
         const own = what instanceof Stream ? what.dict.get("/Subtype") : "";
         must(key !== "/XObject" || own === "/Image" || own === "/Form");
         must(isDrawnOneWay([key], () => this.described(what)));
+        if (key === "/ColorSpace") this.fits.colors(part);
       }
       return "list";
     }
@@ -347,12 +446,14 @@ class Copy {
       if (one instanceof Ref) this.parts.add(idOf(one));
       else dictOf(one);
     }
-    if (role) return "";
+    if (role === "notes") return "note";
+    if (role && role !== "note") return "";
     if (key === "/Resources") return "resources";
-    return key === "/CharProcs" || key === "/Colorants" ? "list" : "";
+    return NAMED_BY_PAPER.includes(key) ? "list" : "";
   }
 
-  /** Fonts, their small drawings and soft masks, as far as other parts matter. */
+  /** Fonts, their small drawings, pictures, groups and soft masks, as far as
+   * other parts matter. */
   private together(value: Dict) {
     const { pdf } = this;
     const mask = pdf.resolve(value.get("/SMask"));
@@ -360,6 +461,7 @@ class Copy {
       spelled(pdf.resolve(mask.get("/S")), /^\/(Alpha|Luminosity)$/);
       const form = pdf.resolve(mask.get("/G"));
       must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+      this.fits.softMask(mask, form.dict);
     }
     if (
       value.get("/Subtype") === "/Image" &&
@@ -370,6 +472,10 @@ class Copy {
     }
     const group = pdf.resolve(value.get("/Group"));
     if (group instanceof Map) spelled(group.get("/S"), /^\/Transparency$/);
+    if (group instanceof Map && group.has("/CS")) {
+      this.fits.group(group);
+    }
+    this.fits.check(value);
     must(FONT_FILES.filter((key) => value.has(key)).length < 2);
     const font = pdf.resolve(value.get("/FontFile3"));
     if (font instanceof Stream) spelled(font.dict.get("/Subtype"), FONT_FILE_3);
@@ -384,12 +490,19 @@ class Copy {
     }
   }
 
-  private text(value: Value, role: Role = ""): string {
+  private text(value: Value, role: Role = "", isStream = false): string {
     this.size += typeof value === "string" ? value.length : 1;
     must(this.size <= MAX_BYTES); // One value can stand in many places.
     if (role) must(value instanceof Map || value instanceof Ref);
-    if (typeof value === "string") return value;
+    if (typeof value === "string") {
+      if (value.startsWith("<")) this.digits += value.length;
+      must(this.digits <= MAX_DIGITS);
+      return value;
+    }
     if (Array.isArray(value)) {
+      if (OWN_WHITE.test(String(this.pdf.resolve(value[0])))) {
+        must(!(this.pdf.resolve(value[1]) instanceof Map)); // Else it's an ink.
+      }
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
     }
     if (value instanceof Map) {
@@ -400,11 +513,12 @@ class Copy {
       spelled(predictor, /^([12]|1[0-5])$/);
       if (!role) {
         const describe = (key: string) => this.described(value.get(key));
+        must(isStream || value.get("/Subtype") !== "/Image");
         must(isDrawnOneWay([...value.keys()], describe));
         this.together(value);
       }
       // In a list such a key is a name that the paper chose, so it's needed.
-      const isNamed = role === "list" || role === "dictionaries";
+      const isNamed = ["list", "dictionaries", "notes"].includes(role);
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
@@ -449,10 +563,11 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
 
 /**
  * A new PDF with every page of the original, for finishSignedPdf. The new file
- * is the one to read, approve and sign, not the original. Text, links and the
- * language stay; the title, bookmarks, page labels, marks for screen readers,
- * frames around links and print-shop page sizes are left out. The same input
- * always gives the same bytes. All it refuses ends in the same SignedPdfError.
+ * is the one to read, approve and sign, not the original. Text, the language
+ * and links with an area on the page stay; the title, bookmarks, page labels,
+ * marks for screen readers, frames around links and print-shop page sizes are
+ * left out. The same input always gives the same bytes. All it refuses ends in
+ * the same SignedPdfError.
  */
 export async function cleanOriginal(
   original: Uint8Array,

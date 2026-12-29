@@ -90,6 +90,15 @@ export async function filesInUse(
         .first();
       if (row) inUse.add(_id);
     }
+    const paper = await ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_file", (q) => q.eq("file.key", _id))
+      .first();
+    const signed = await ctx.db
+      .query("signFiles")
+      .withIndex("by_storage", (q) => q.eq("storageId", _id))
+      .first();
+    if (paper || signed) inUse.add(_id);
   }
   return inUse;
 }

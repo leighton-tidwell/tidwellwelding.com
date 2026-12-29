@@ -64,24 +64,43 @@ describe("refuseDraft", () => {
   test("only consent.ts and this test use it", () => {
     const sources = import.meta.glob<string>(
       [
-        "../../*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
-        "../../{convex,src,local,scripts,tax,tests}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        // Installed, built or written by a run. Git leaves these out too.
+        "!../../{node_modules,.next,.open-next,.wrangler,out,build,coverage,test-results,playwright-report}/**",
+        // Whole other copies of this repo.
+        "!../../.claude/worktrees/**",
       ],
-      { query: "?raw", import: "default", eager: true },
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
     );
     const naming = (word: RegExp) =>
       Object.keys(sources)
-        .filter((file) => word.test(sources[file] ?? ""))
+        .filter((file) => sources[file]?.match(word))
         .sort();
     // The glob leaves out this file itself.
     expect(naming(/refuseDraft/)).toEqual(["./consent.ts"]);
     // Nor can another file reach it without its name, through the whole module.
-    expect(naming(/(lib|["'`]\.{1,2})\/consent(\.js|\.ts)?["'`]/)).toEqual([
+    const path = /\/consent(\.js|\.ts)?["'`]/g;
+    expect(naming(path)).toEqual([
       "../_generated/api.d.ts",
       "../signing.ts",
+      "./readyToSign.test.ts",
+      "./signing.ts",
     ]);
-    expect(sources["../signing.ts"]).toContain(
+    const signing = sources["../signing.ts"] ?? "";
+    expect(signing.match(path)).toHaveLength(1);
+    expect(signing).toContain(
       'import { currentWording } from "./lib/consent";',
     );
+    const saving = sources["./signing.ts"] ?? "";
+    expect(saving.match(path)).toHaveLength(1);
+    expect(saving).toContain('import { checkedWording } from "./consent";');
+    // Without arguments: only the wording in consent.ts, with its own mark.
+    expect(saving.match(/checkedWording\(.*/g)).toEqual(["checkedWording();"]);
   });
 });
