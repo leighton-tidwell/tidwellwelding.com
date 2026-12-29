@@ -286,6 +286,7 @@ export default defineSchema({
     at: v.number(),
   })
     .index("by_target", ["targetId", "at"])
+    .index("by_target_action", ["targetId", "action", "at"])
     .index("by_record", ["recordId", "at"])
     .index("by_action", ["action", "at"])
     .index("by_at", ["at"]),

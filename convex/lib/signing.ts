@@ -1,3 +1,4 @@
+import type { IndexRange, IndexRangeBuilder } from "convex/server";
 import { ConvexError } from "convex/values";
 import { whyNotOnPages } from "../../src/lib/signed-pdf/check-page-texts";
 import {
@@ -10,7 +11,7 @@ import {
   RECORD_ID_STAND_IN,
   SIGNED_AT_STAND_IN,
 } from "../../src/lib/signed-pdf/page-texts";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
@@ -342,6 +343,37 @@ export type SignerEvidence = {
 
 const LINK_SENT = ["user.invite", "user.invite.send", "user.reset.send"];
 
+/** How many resets from the command line `anyoneSent` skips before it refuses. */
+const MAX_COMMAND_LINE_RESETS = 1000;
+
+/** A person's audit rows for one action, oldest first, before a range of time is
+ * picked. */
+type AuditTimes = IndexRangeBuilder<
+  Doc<"auditLog">,
+  DataModel["auditLog"]["indexes"]["by_target_action"],
+  2
+>;
+
+/** Whether a person sent one of these resets. People can send one only to an
+ * account that has had a password. The command line, which leaves no actor, can
+ * send one to any account. */
+async function anyoneSent(
+  resets: AsyncIterable<Doc<"auditLog">>,
+): Promise<boolean> {
+  let skipped = 0;
+  for await (const { actorId } of resets) {
+    if (actorId !== undefined) return true;
+    skipped += 1;
+    // Never "no": what is left unread could say otherwise.
+    if (skipped > MAX_COMMAND_LINE_RESETS) {
+      throw new ConvexError(
+        "This account has had too many password resets to sign here. Tell the office.",
+      );
+    }
+  }
+  return false;
+}
+
 /**
  * Who is signing, worked out from our own rows. The caller finds the three rows
  * and checks that the session is live and the task open. The typed name is the
@@ -361,30 +393,40 @@ export async function signerEvidence(
   // Nobody can be signed in without one.
   if (passwordSetAt === undefined) throw new ConvexError("Not signed in.");
 
-  // Oldest first.
-  const changes = await ctx.db
-    .query("auditLog")
-    .withIndex("by_target", (q) => q.eq("targetId", userId))
-    .collect();
+  /** The person's audit rows for one action, oldest first. */
+  const changes = (action: string, times: (q: AuditTimes) => IndexRange) =>
+    ctx.db
+      .query("auditLog")
+      .withIndex("by_target_action", (q) =>
+        times(q.eq("targetId", userId).eq("action", action)),
+      );
   // Not an older password's row: that one is from before passwordSetAt.
-  const set = changes.find(
-    (c) => c.action === "user.password.set" && c.at >= passwordSetAt,
+  const set = await changes("user.password.set", (q) =>
+    q.gte("at", passwordSetAt),
+  ).first();
+  const earlierSet = await changes("user.password.set", (q) =>
+    q.lt("at", passwordSetAt),
+  ).first();
+  const earlierPasswordOnRecord =
+    earlierSet !== null ||
+    (await anyoneSent(
+      changes("user.reset.send", (q) => q.lt("at", passwordSetAt)),
+    ));
+  // A new link stops the older ones working, so the newest is the one used. Of
+  // two in the same millisecond, it is the one added last.
+  const links = await Promise.all(
+    LINK_SENT.map((action) =>
+      changes(action, (q) => q.lte("at", passwordSetAt))
+        .order("desc")
+        .first(),
+    ),
   );
-  // People can send a reset only to an account that has had a password. The
-  // command line, which leaves no actor, can send one to any account.
-  const earlierPasswordOnRecord = changes.some(
-    (c) =>
-      c.at < passwordSetAt &&
-      (c.action === "user.password.set" ||
-        (c.action === "user.reset.send" && c.actorId !== undefined)),
-  );
-  // A new link stops the older ones working, so the newest is the one used.
-  const link = changes.findLast(
-    (c) => LINK_SENT.includes(c.action) && c.at <= passwordSetAt,
-  );
-  const rename = changes.find(
-    (c) => c.action === "user.name" && c.at >= assignment.assignedAt,
-  );
+  const [link] = links
+    .filter((sent) => sent !== null)
+    .sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
+  const rename = await changes("user.name", (q) =>
+    q.gte("at", assignment.assignedAt),
+  ).first();
   return {
     sessionId: session._id,
     sessionStartedAt: session.createdAt,
@@ -393,7 +435,7 @@ export async function signerEvidence(
     earlierPasswordOnRecord,
     linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
     nameDiffers: !plain(name) || plain(typedName) !== plain(name),
-    nameChanged: rename !== undefined,
+    nameChanged: rename !== null,
     ...(rename && {
       earlierName: rename.before?.trim() ? rename.before : null,
     }),
