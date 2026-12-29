@@ -1,0 +1,63 @@
+# Password resets and accounts that are off
+
+How somebody else's account gets a new password, and how it is turned off and on again. All of it is on the person's page in People. For everything else about people, see [admin-rbac-jobs.md](admin-rbac-jobs.md).
+
+## Who may do what
+
+| Action                   | Needs                             | Function                            |
+| ------------------------ | --------------------------------- | ----------------------------------- |
+| Send the invite again    | `users.invite`                    | `people:sendLink`                   |
+| Send a password reset    | `users.invite` and `users.manage` | `people:sendLink`                   |
+| Turn an account off      | `users.manage`                    | `people:setActive`, `active: false` |
+| Turn an account on again | `users.manage`                    | `accounts:turnOn`                   |
+
+The permission is all it takes. The other account's role doesn't matter, and neither does `ADMIN_OWNER_ID`. Nobody can do any of these to their own account. The rule is in `convex/lib/accountRules.ts`, and the server and the page both use it.
+
+A reset, off and on ask for your own password when the other account has the same role as you or a higher one. Wrong tries count in the same limit as other places that ask for the password again. A new invite never asks.
+
+Changing a role and saving a deny are different: they still need a higher role than the other person's (a developer: anyone else), and `ADMIN_OWNER_ID` still protects one account there.
+
+## What each one does
+
+**A reset** emails a link to the account's own address. Until somebody uses it, nothing changes: the old password and open sign-ins keep working. Using it saves the new password, signs the account out everywhere and ends its other links.
+
+**Off** signs the account out at once and ends every link it has. Nobody can sign in to it.
+
+**On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
+
+When somebody leaves for good, lower their role too. That works while the account is off, and it keeps the account small if it is ever turned on again.
+
+## Links
+
+A reset works for 24 hours and an invite for 72. Each works once, and only as long as the account's password is the one it had when the link was made. A role change ends an open reset, but not an invite. Turning off the account that sent a reset ends it too. If that happens to an account that was just turned back on, it has no password and no link: its page says so, and somebody has to send another reset. A link of an account that is off gets the same answer as one that was never made.
+
+| Limit                                   | How many        |
+| --------------------------------------- | --------------- |
+| Links to one person, whoever sends them | 1 in 15 minutes |
+| Links to one person, whoever sends them | 5 in 24 hours   |
+| Links one sender sends, to all people   | 20 in 24 hours  |
+
+Invites count too. An email that surely didn't go out counts for nothing. Turning an account on doesn't wait for the 15 minutes, but its link counts in both daily limits. At a daily limit the account still turns on, and the page says that no link was sent and when one can be. The command line has no limit.
+
+## Notices
+
+For an HR, owner or developer account, an email goes out when a link was used to set a new password, when the account is turned off, and when it is turned on. It goes to the account itself and to every active owner and developer. It says which account, what happened and when, and to call the office if that isn't right. It never has a link. One that fails is tried twice more, after 1 and 10 minutes, and never undoes the change.
+
+## From the command line
+
+For when nobody who could do it in the console can sign in. Add `--prod` for production. Both print the code that goes after `/admin/set-password?token=`. Treat it like a password.
+
+| Command                                                      | What it does                                                                                                                |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `npx convex run auth:issuePasswordReset '{"userId":"<id>"}'` | Takes the password away and signs the account out **at once**, unlike a reset from the page. Refuses an account that is off |
+| `npx convex run auth:restoreAccount '{"userId":"<id>"}'`     | Turns an account on, without its old password. Refuses an account that is on                                                |
+
+If somebody else may be using an account:
+
+1. Shut them out: turn the account off, or run `auth:issuePasswordReset` for it.
+2. Turn on the accounts that were turned off meanwhile, on the page or with `auth:restoreAccount`.
+3. Look at what that account did in `auditLog`: new accounts, invites that are still open, single permissions it gave, and resets it sent. Undo what isn't right.
+
+## Going back to an older version
+
+The new fields in `setupTokens` (`passwordSetAt`, `sentBy`, `notSent`) are optional, so older code can run with them. But they have to stay in `convex/schema.ts`: Convex refuses a schema that doesn't know a field some row already has.

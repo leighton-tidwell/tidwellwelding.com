@@ -3772,6 +3772,16 @@ html:has(.adm-side) {
   margin-top: 0;
 }
 
+/* A question asked in the Account panel starts here, so its heading stands
+ * nearer to its own text than to what is above it. */
+.admin-fields.adm-account-ask {
+  margin-top: var(--adm-space-5);
+}
+
+.adm-account-ask > .admin-card__title {
+  margin-bottom: 0;
+}
+
 /* A form's boxes carry on into a second block, as far apart as within one. */
 .admin-fields + .admin-grid-2 {
   margin-top: var(--adm-space-4);

@@ -2,7 +2,7 @@ import { DAY, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { statusOf } from "./lib/access";
+import { type Access, roleOf, statusOf } from "./lib/access";
 import {
   HOUR,
   LINK_HOURS,
@@ -387,6 +387,49 @@ export async function clearCredentials(
   return { ...user, ...none };
 }
 
+/**
+ * Turn an account on without the password, sign-ins and links it had. The
+ * caller sends it a new link: a reset, or its setup link when it never had a
+ * password. No `actor` means the command line.
+ */
+export async function reopenAccount(
+  ctx: MutationCtx,
+  target: Doc<"adminUsers">,
+  actor?: Access,
+): Promise<{ user: Doc<"adminUsers">; purpose: LinkPurpose }> {
+  // The audit log knows of a password that was taken away since.
+  const hadPassword =
+    target.passwordSetAt !== undefined ||
+    (await ctx.db
+      .query("auditLog")
+      .withIndex("by_target_action", (q) =>
+        q.eq("targetId", target._id).eq("action", "user.password.set"),
+      )
+      .first()) !== null;
+  const status = hadPassword ? "active" : "invited";
+  const user = { ...(await clearCredentials(ctx, target)), status } as const;
+  await ctx.db.patch(user._id, { status });
+  await writeAudit(ctx, {
+    actorId: actor?.user._id,
+    action: "user.status",
+    targetId: user._id,
+    before: statusOf(target),
+    after: { status, role: roleOf(user), actorRole: actor?.role },
+  });
+  await ctx.runMutation(internal.accountEmails.sendNotices, {
+    userId: user._id,
+    event: "on",
+  });
+  return { user, purpose: hadPassword ? "reset" : "invite" };
+}
+
+/** An account that is off gets no link by itself: restoreAccount turns it on. */
+function refuseOff(user: Doc<"adminUsers">) {
+  if (statusOf(user) === "deactivated") {
+    throw new ConvexError("That account is off. Use restoreAccount.");
+  }
+}
+
 /** CLI form of an invite: prints the link instead of emailing it. */
 export const issueSetupToken = internalMutation({
   args: { userId: v.id("adminUsers") },
@@ -394,6 +437,7 @@ export const issueSetupToken = internalMutation({
   handler: async (ctx, { userId }) => {
     const user = await ctx.db.get(userId);
     if (!user) throw new ConvexError("No such admin user.");
+    refuseOff(user);
     if (user.passwordSetAt !== undefined) {
       throw new ConvexError(
         "That account already has a password. Use issuePasswordReset.",
@@ -671,6 +715,7 @@ export const issuePasswordReset = internalMutation({
   handler: async (ctx, { userId }) => {
     const user = await ctx.db.get(userId);
     if (!user) throw new ConvexError("No such admin user.");
+    refuseOff(user);
     const cleared = await clearCredentials(ctx, user);
     const { secret } = await mintSetupToken(
       ctx,
@@ -679,6 +724,30 @@ export const issuePasswordReset = internalMutation({
       "command line",
     );
     await writeAudit(ctx, { action: "user.reset.send", targetId: userId });
+    return secret;
+  },
+});
+
+/**
+ * CLI way to turn an account on, for when nobody who could do it from the
+ * console is able to sign in. Like there (accounts:turnOn), the old password
+ * is gone. Prints the link that sets a new one.
+ */
+export const restoreAccount = internalMutation({
+  args: { userId: v.id("adminUsers") },
+  returns: v.string(),
+  handler: async (ctx, { userId }) => {
+    const target = await ctx.db.get(userId);
+    if (!target) throw new ConvexError("No such admin user.");
+    if (statusOf(target) !== "deactivated") {
+      throw new ConvexError("That account is on. Use issuePasswordReset.");
+    }
+    const { user, purpose } = await reopenAccount(ctx, target);
+    const { secret } = await mintSetupToken(ctx, user, purpose, "command line");
+    await writeAudit(ctx, {
+      action: `user.${purpose}.send`,
+      targetId: userId,
+    });
     return secret;
   },
 });

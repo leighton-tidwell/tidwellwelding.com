@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   email: "sent" as "sent" | "unsure" | "refused",
   /** How long the server takes over a change. */
   answer: async (): Promise<void> => {},
+  /** What it answers instead, for one call by its name. */
+  says: {} as Record<string, unknown>,
 }));
 /** The screen, with whose page is open kept the way the console keeps it. */
 function People({ token, me }: { token: string; me: Me }) {
@@ -62,8 +64,10 @@ const openMe = async () => {
 
 vi.mock("convex/react", () => {
   const send = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
-    h.sent.push({ name: getFunctionName(fn), args });
+    const name = getFunctionName(fn);
+    h.sent.push({ name, args });
     await h.answer();
+    if (name in h.says) return h.says[name];
     return { emailed: h.email === "sent", email: h.email };
   };
   return { useQuery: () => h.people, useMutation: send, useAction: send };
@@ -75,7 +79,9 @@ const account = {
   status: "active",
   supervisorId: null,
   workType: null,
+  hasPassword: true,
   linkExpiresAt: null,
+  offSince: null,
   overrides: [],
 };
 const ME = {
@@ -94,6 +100,7 @@ beforeEach(() => {
   h.sent = [];
   h.email = "sent";
   h.answer = async () => {};
+  h.says = { "people:setActive": null };
   h.people = [
     { ...account, id: "me", email: "me@example.com", role: "owner" },
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
@@ -358,6 +365,7 @@ test("Sign out waits for Deactivate too, pressed while a name is saved", async (
     });
   await user.type(screen.getByLabelText(/^Full name/), "Eli Park");
   await user.click(screen.getByRole("button", { name: "Save name" }));
+  await user.click(screen.getByRole("button", { name: "Deactivate" }));
   await user.click(screen.getByRole("button", { name: "Deactivate" }));
   const leave = vi.fn();
   act(() => signOutSafely(leave));
@@ -715,4 +723,232 @@ test("an open reset shows, and what works until it is used", async () => {
   // Without a password there is nothing that keeps working.
   await openEli({ linkExpiresAt, hasPassword: false });
   expect(screen.queryByText(keepsWorking)).toBeNull();
+});
+
+test("an account that is on without a password says so, and what it needs", async () => {
+  const keepsWorking = /old password keeps working/;
+  await openEli({ hasPassword: false });
+  expect(
+    screen.getByText(
+      "Account active, but they have no password. They can't sign in until somebody sends a reset and they choose one.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(keepsWorking)).toBeNull();
+  cleanup();
+  await openEli({
+    hasPassword: false,
+    linkExpiresAt: Date.UTC(2026, 11, 30, 17),
+  });
+  expect(
+    screen.getByText(
+      /^Account active, but they still have to choose a password\. The link works until Dec 30, 2026/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(keepsWorking)).toBeNull();
+});
+
+const press = (
+  user: Awaited<ReturnType<typeof openEli>>["user"],
+  name: string,
+) => user.click(screen.getByRole("button", { name }));
+const ownPassword = () => screen.queryByLabelText(/^Your own password/);
+const accountPanel = () =>
+  screen.getByRole("complementary", { name: "Account actions" });
+
+test("turning an account off asks first, and says who", async () => {
+  const { user, change } = await openEli({ name: "Eli Park" });
+  await press(user, "Deactivate");
+  expect(h.sent).toEqual([]);
+  expect(
+    screen.getByRole("heading", { name: "Deactivate Eli Park?" }),
+  ).toHaveFocus();
+  expect(ownPassword()).toBeNull();
+  await press(user, "Cancel");
+  expect(screen.getByRole("button", { name: "Deactivate" })).toHaveFocus();
+  expect(h.sent).toEqual([]);
+
+  await press(user, "Deactivate");
+  await press(user, "Deactivate");
+  expect(h.sent).toEqual([
+    {
+      name: "people:setActive",
+      args: { token: "t", userId: "eli", active: false, password: undefined },
+    },
+  ]);
+  expect(
+    await screen.findByText("They are signed out and can't sign in."),
+  ).toHaveRole("status");
+  change({ status: "deactivated" });
+  // Said once, at the top.
+  expect(screen.getAllByText("Account deactivated.")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Send reset" })).toBeNull();
+});
+
+test("the question to turn off says to lower the role only to who can do that", async () => {
+  const lower = /change their role to a lower one too/;
+  const seen: [person: object, me: object, says: boolean][] = [
+    [{ role: "manager" }, {}, true],
+    [{ role: "employee" }, {}, false],
+    [{ role: null }, {}, false],
+    [{ role: "manager" }, { permissions: ["users.manage"] }, false],
+    [{ role: "developer" }, {}, false],
+  ];
+  for (const [person, me, says] of seen) {
+    const { user } = await openEli(person, me);
+    await press(user, "Deactivate");
+    expect(accountPanel()).toHaveTextContent(
+      "They are signed out right away and can't sign in. Links we emailed them stop working too.",
+    );
+    expect(lower.test(accountPanel().textContent ?? "")).toBe(says);
+    cleanup();
+  }
+});
+
+test("the note about resets makes way for the question to turn off", async () => {
+  const keepsWorking = /old password keeps working/;
+  const { user } = await openEli({ role: "owner" });
+  expect(screen.getByText(keepsWorking)).toBeInTheDocument();
+  await press(user, "Deactivate");
+  expect(screen.queryByText(keepsWorking)).toBeNull();
+  await press(user, "Cancel");
+  await press(user, "Send reset");
+  expect(accountPanel()).toHaveTextContent(
+    "We'll email a link to eli@example.com. They use it to choose a new password.",
+  );
+  expect(screen.getByText(keepsWorking)).toBeInTheDocument();
+});
+
+test("turning an account on says which role comes back and since when it was off", async () => {
+  h.says["accounts:turnOn"] = { on: "now", email: "sent" };
+  const { user } = await openEli({
+    name: "Eli Park",
+    status: "deactivated",
+    role: "manager",
+    offSince: Date.UTC(2026, 10, 3, 17),
+  });
+  await press(user, "Reactivate");
+  expect(
+    screen.getByRole("heading", { name: "Reactivate Eli Park?" }),
+  ).toBeInTheDocument();
+  expect(accountPanel()).toHaveTextContent(
+    "Role: Manager. Deactivated on Nov 3, 2026. They need a new password to sign in. We'll send a link for that to eli@example.com.",
+  );
+  await press(user, "Reactivate");
+  expect(h.sent).toEqual([
+    {
+      name: "accounts:turnOn",
+      args: { token: "t", userId: "eli", password: undefined },
+    },
+  ]);
+  expect(
+    await screen.findByText(
+      "Account reactivated. We emailed them a link to choose a password.",
+    ),
+  ).toHaveRole("status");
+});
+
+test.each([
+  [
+    { on: "now", email: "unsure" },
+    "Account reactivated. We can't tell if the email with the link went out. Ask them to check for it before another one is sent.",
+  ],
+  [
+    { on: "now", email: "refused" },
+    "Account reactivated, but they can't sign in yet: the email with the link didn't go out. You can send it again.",
+  ],
+  [
+    { on: "now", email: "limited", retryAt: Date.now() + 5 * 3_600_000 },
+    "Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. You can send one in 5 hours.",
+  ],
+  [{ on: "already" }, "This account was already active."],
+] as const)(
+  "an account turned on with %o never says its link was emailed",
+  async (answer, says) => {
+    h.says["accounts:turnOn"] = answer;
+    const { user } = await openEli({ status: "deactivated" });
+    await press(user, "Reactivate");
+    await press(user, "Reactivate");
+    expect(await screen.findByText(says)).toHaveRole("status");
+    expect(screen.queryByText(/emailed/)).toBeNull();
+  },
+);
+
+test.each([
+  ["Send reset", "active", "people:sendLink"],
+  ["Deactivate", "active", "people:setActive"],
+  ["Reactivate", "deactivated", "accounts:turnOn"],
+])(
+  "%s asks for your own password for a role like yours",
+  async (button, status, name) => {
+    const { user } = await openEli({ status, role: "owner" });
+    await press(user, button);
+    await press(user, button);
+    expect(h.sent).toEqual([]);
+    expect(ownPassword()).toHaveFocus();
+    expect(ownPassword()).toHaveAccessibleDescription("Enter your password.");
+
+    h.says[name] = { password: "wrong" };
+    await user.type(ownPassword() as HTMLElement, "not-mine{Enter}");
+    expect(h.sent).toMatchObject([{ name, args: { password: "not-mine" } }]);
+    expect(ownPassword()).toHaveFocus();
+    expect(ownPassword()).toHaveAccessibleDescription(
+      "That is not your password. Nothing was changed.",
+    );
+
+    h.says[name] = { password: "limited", retryAt: Date.now() + 600_000 };
+    await press(user, button);
+    expect(ownPassword()).toHaveAccessibleDescription(
+      "Too many wrong passwords. Try again in 10 minutes.",
+    );
+
+    h.says[name] =
+      name === "people:setActive" ? null : { on: "now", email: "sent" };
+    await press(user, button);
+    expect(ownPassword()).toBeNull();
+    expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
+  },
+);
+
+test("an owner's invite is sent again by somebody of a lower role, at once", async () => {
+  const { user } = await openEli(
+    { status: "invited", role: "owner" },
+    { role: "hr", permissions: ["users.invite"] },
+  );
+  await press(user, "Re-send invite");
+  expect(h.sent).toMatchObject([{ name: "people:sendLink" }]);
+  expect(await screen.findByText("New invite emailed.")).toHaveRole("status");
+  expect(screen.queryByRole("button", { name: "Deactivate" })).toBeNull();
+});
+
+test("each permission shows its own buttons for an owner's account", async () => {
+  const seen: [permissions: string[], buttons: string[]][] = [
+    [["users.invite"], []],
+    [["users.manage"], ["Deactivate"]],
+    [
+      ["users.invite", "users.manage"],
+      ["Send reset", "Deactivate"],
+    ],
+  ];
+  for (const [permissions, buttons] of seen) {
+    await openEli({ role: "owner" }, { role: "hr", permissions });
+    expect(
+      within(accountPanel())
+        .queryAllByRole("button")
+        .map((button) => button.textContent?.trim()),
+      permissions.join(" and "),
+    ).toEqual(buttons);
+    cleanup();
+  }
+});
+
+test("the question goes when somebody else has already answered it", async () => {
+  const { user, change } = await openEli({ role: "owner" });
+  await press(user, "Deactivate");
+  await user.type(ownPassword() as HTMLElement, "mine");
+  change({ status: "deactivated" });
+  expect(ownPassword()).toBeNull();
+  change({ status: "active" });
+  expect(ownPassword()).toBeNull();
+  expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
 });

@@ -411,8 +411,8 @@ export type SignerEvidence = {
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
   /** The audit log shows they had a password before this one, which
-   * passwordSetFrom may not: a reset account switched off and on gets an
-   * invite. False means none found, never that there was none: an account older
+   * passwordSetFrom may not: one older than the log, reset from the command
+   * line and then switched off and on, gets an invite. False means none found, never that there was none: an account older
    * than the audit log may have no row. */
   earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */

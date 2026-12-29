@@ -4,7 +4,6 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
-import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { isEmail } from "../../../convex/emailTemplates";
@@ -22,8 +21,8 @@ import {
   ROLE_LABELS,
   type Role,
 } from "../../../convex/lib/permissions";
+import { AccountActions, EMAIL_SAID } from "./account-actions";
 import DateField, { useDateGate } from "./date-field";
-import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
 import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
@@ -40,12 +39,8 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import {
-  sameForm,
-  trackAction,
-  trackSave,
-  useUnsavedChanges,
-} from "./unsaved-changes";
+import { sameForm, trackAction, useUnsavedChanges } from "./unsaved-changes";
+import { useRun } from "./use-run";
 import { WORK_TYPE_LABELS, WorkTypeChoice } from "./work-type";
 
 /**
@@ -59,75 +54,8 @@ import { WORK_TYPE_LABELS, WorkTypeChoice } from "./work-type";
  */
 
 export type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
-type Person = FunctionReturnType<typeof api.people.list>[number];
+export type Person = FunctionReturnType<typeof api.people.list>[number];
 type Actor = { role: Role; permissions: Set<Permission> };
-
-/** Runs an async call, one at a time, keeping what came of it for display.
- * True when it worked. A second press lands before React has drawn the button
- * as busy, so a ref is what stops it. */
-function useRun() {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [note, setNote] = useState("");
-  const run = async <T,>(
-    fn: () => Promise<T>,
-    done: string | ((result: T) => string),
-    doing = "Saving…",
-    failed?: string,
-  ) => {
-    if (running.current) return false;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setNote(doing);
-    try {
-      const result = await trackSave(fn);
-      setNote(typeof done === "string" ? done : done(result));
-      return true;
-    } catch (err) {
-      setNote("");
-      setError(failureText(err, failed));
-      return false;
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  };
-  const feedback = (
-    <>
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {/* Always here, so a screen reader hears what appears in it. */}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
-        {note}
-      </p>
-    </>
-  );
-  return {
-    run,
-    busy,
-    error,
-    note,
-    feedback,
-    clear: () => {
-      setNote("");
-      setError("");
-    },
-  };
-}
-
-/** What became of an email with a link. */
-const EMAIL_SAID = {
-  sent: (what: string) => `${what} emailed.`,
-  unsure: () =>
-    "We can't tell if the email went out. Ask them to check for it before you send another.",
-  refused: (what: string) =>
-    `${what} not sent: the email didn't go out. You can send it again.`,
-};
 
 /** Their name, or their role until one is added. The email always stands beside
  * or under it, so two unnamed people can be told apart. */
@@ -148,18 +76,6 @@ const personFacts = (person: Person): Omit<Facts, "row"> => ({
 /** Runs its form's checks on Save, one message per box. */
 const boxError = (gate: { attempt: number }, problem: string | null) =>
   gate.attempt > 0 ? (problem ?? undefined) : undefined;
-
-/** "Dec 21, 2026, 3:04 PM", in the shop's time zone like every other date. */
-function formatMoment(ms: number): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: SHOP_TIME_ZONE,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(ms);
-}
 
 export default function People({
   token,
@@ -736,12 +652,9 @@ function PersonDetail({
   people: Person[];
   back: Back;
 }) {
-  const sendLink = useAction(api.people.sendLink);
-  const setActive = useMutation(api.people.setActive);
   const setRole = useMutation(api.people.setRole);
   const setSupervisor = useMutation(api.people.setSupervisor);
   const removeOverride = useMutation(api.people.removeOverride);
-  const { run, busy, feedback } = useRun();
   const removal = useRun();
   const overridesHeading = useRef<HTMLHeadingElement>(null);
 
@@ -752,11 +665,6 @@ function PersonDetail({
   const canRename = can("users.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
-  const canSendLink =
-    below &&
-    person.status !== "deactivated" &&
-    can(person.status === "invited" ? "users.invite" : "users.manage");
-  const canDeactivate = below && can("users.manage");
   const canSetWorkType = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
 
@@ -769,15 +677,6 @@ function PersonDetail({
       focusScreenHeading();
     }
   }, [outOfReach]);
-
-  const linkNote =
-    person.status === "invited"
-      ? person.linkExpiresAt
-        ? `The invite link works until ${formatMoment(person.linkExpiresAt)}.`
-        : "Invite link expired or used. Send a new one."
-      : person.linkExpiresAt
-        ? `Account ${person.status}. The reset link works until ${formatMoment(person.linkExpiresAt)}.`
-        : `Account ${person.status}.`;
 
   return (
     <>
@@ -930,76 +829,13 @@ function PersonDetail({
           </section>
         </div>
 
-        <aside
-          className="adm-split__side admin-card"
-          aria-label="Account actions"
-        >
-          <h2 className="admin-card__title">Account</h2>
-          <p className="admin-note admin-card__lede">{linkNote}</p>
-          {canSendLink && person.status === "active" && person.hasPassword ? (
-            <p className="admin-note admin-card__lede">
-              A reset doesn't sign anybody out. Their old password keeps working
-              until they use the link. To shut somebody out right away,
-              deactivate the account.
-            </p>
-          ) : null}
-          {canSendLink || canDeactivate ? (
-            <div className="admin-actions admin-actions--stack">
-              {canSendLink ? (
-                <Button
-                  variant="secondary"
-                  block
-                  ariaBusy={busy}
-                  onClick={() =>
-                    run(
-                      () =>
-                        trackAction(() =>
-                          sendLink({ token, userId: person.id }),
-                        ),
-                      ({ email }) =>
-                        EMAIL_SAID[email](
-                          person.status === "invited"
-                            ? "New invite"
-                            : "Reset link",
-                        ),
-                      "Sending…",
-                    )
-                  }
-                >
-                  <Icon name="mail" />{" "}
-                  {person.status === "invited"
-                    ? "Re-send invite"
-                    : "Send reset"}
-                </Button>
-              ) : null}
-              {canDeactivate ? (
-                <Button
-                  variant="secondary"
-                  block
-                  ariaBusy={busy}
-                  onClick={() =>
-                    run(
-                      () =>
-                        setActive({
-                          token,
-                          userId: person.id,
-                          active: person.status === "deactivated",
-                        }),
-                      person.status === "deactivated"
-                        ? "Account reactivated."
-                        : "Account deactivated.",
-                    )
-                  }
-                >
-                  {person.status === "deactivated"
-                    ? "Reactivate"
-                    : "Deactivate"}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {feedback}
-        </aside>
+        <AccountActions
+          token={token}
+          actor={{ id: me.id, ...actor }}
+          person={person}
+          name={displayName(person)}
+          canChangeRole={canChangeRole}
+        />
       </div>
     </>
   );

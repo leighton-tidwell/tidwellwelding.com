@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { person, setup } from "../testing.setup";
+import { person, setup, type T } from "../testing.setup";
 import * as signing from "./signing";
 import * as signSwitches from "./signSwitches";
 
@@ -26,6 +26,16 @@ afterEach(() => {
 function later(): number {
   vi.setSystemTime(Date.now() + MINUTE);
   return Date.now();
+}
+
+/** Sends somebody a link, by somebody who isn't asked for their password. */
+async function prepareLink(
+  t: T,
+  args: { token: string; userId: Id<"adminUsers"> },
+) {
+  const link = await t.mutation(internal.people.prepareLink, args);
+  if (!("link" in link)) throw new Error("no link");
+  return link;
 }
 
 /** The owner, and Wanda, whom the owner invited (twice if asked) and gave a
@@ -88,9 +98,7 @@ async function start(inviteAgain = false) {
   const again = { token: owner.token, userId: id };
   // The next link to her may only go out after a while.
   if (inviteAgain) vi.setSystemTime(Date.now() + 15 * MINUTE);
-  const used = inviteAgain
-    ? await t.mutation(internal.people.prepareLink, again)
-    : { link };
+  const used = inviteAgain ? await prepareLink(t, again) : { link };
   const joined = await join(tokenIn(used.link));
   const assignedAt = later();
   /** As if her first password were older than the audit log. */
@@ -930,7 +938,7 @@ describe("signerEvidence: the password and its link", () => {
     vi.setSystemTime(Date.now() + 15 * MINUTE);
     const at = later();
     const args = { token: hr.token, userId: id };
-    const { link } = await t.mutation(internal.people.prepareLink, args);
+    const { link } = await prepareLink(t, args);
     const { passwordSetAt } = await join(tokenIn(link));
     await t.run(async (ctx) => {
       const tooLate = { action: "user.reset.send", targetId: id, at: later() };
@@ -956,7 +964,7 @@ describe("signerEvidence: the password and its link", () => {
     // Someone else's reset, which is not hers.
     const { id: userId } = await person(t, "hr");
     const theirs = { token: owner.token, userId };
-    await t.mutation(internal.people.prepareLink, theirs);
+    await prepareLink(t, theirs);
     const by = "command line";
     let at = later();
     const reset = { userId: id };
@@ -987,20 +995,19 @@ describe("signerEvidence: the password and its link", () => {
     { first: "left a row", forget: false },
     { first: "left no row", forget: true },
   ])(
-    "a reset, off and on, then another reset: the first password $first",
+    "a reset, then off and on: the first password $first",
     async ({ forget }) => {
       const { t, id, join, forgetFirstPassword, evidence } = await start();
       if (forget) await forgetFirstPassword();
       const hr = await person(t, "hr");
       const args = { token: hr.token, userId: id };
       vi.setSystemTime(Date.now() + 15 * MINUTE);
-      await t.mutation(internal.people.prepareLink, args);
+      await prepareLink(t, args);
       await t.mutation(api.people.setActive, { ...args, active: false });
-      await t.mutation(api.people.setActive, { ...args, active: true });
-      vi.setSystemTime(Date.now() + 15 * MINUTE);
       const at = later();
-      const { link } = await t.mutation(internal.people.prepareLink, args);
-      await join(tokenIn(link));
+      const on = await t.mutation(internal.accounts.prepareTurnOn, args);
+      if (!("link" in on)) throw new Error("no link");
+      await join(tokenIn(on.link.link));
       expect(await evidence()).toMatchObject({
         passwordSetFrom: "reset",
         earlierPasswordOnRecord: true,
@@ -1015,12 +1022,12 @@ describe("signerEvidence: the password and its link", () => {
     const developer = await person(t, "developer");
     vi.setSystemTime(Date.now() + 15 * MINUTE);
     const at = later();
-    const first = await t.mutation(internal.people.prepareLink, {
+    const first = await prepareLink(t, {
       ...args,
       token: developer.token,
     });
     vi.setSystemTime(Date.now() + 15 * MINUTE);
-    await t.mutation(internal.people.prepareLink, args);
+    await prepareLink(t, args);
     await join(tokenIn(first.link));
     expect(await evidence()).toMatchObject({
       passwordSetFrom: "reset",

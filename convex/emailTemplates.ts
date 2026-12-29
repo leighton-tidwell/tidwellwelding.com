@@ -530,7 +530,10 @@ export function buildAccountNoticeEmail(notice: {
       "TSWS admin account turned off",
       `Somebody turned ${whose} off. Nobody can sign in to it now.`,
     ],
-    on: ["TSWS admin account turned on", `Somebody turned ${whose} on again.`],
+    on: [
+      "TSWS admin account turned on",
+      `Somebody turned ${whose} on again. It needs a new password before anybody can sign in.`,
+    ],
   }[notice.event] as [string, string];
   const facts = [
     `Account: ${headerSafe(notice.account, 320)}`,

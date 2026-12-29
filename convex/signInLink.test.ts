@@ -268,9 +268,12 @@ describe("ending the links of an account", () => {
       await t.mutation(api.people.setRole, { token, userId, role });
     },
     "a deactivation": async (t: T, userId: Id<"adminUsers">, token: string) => {
-      for (const active of [false, true]) {
-        await t.mutation(api.people.setActive, { token, userId, active });
-      }
+      const off = { token, userId, active: false };
+      await t.mutation(api.people.setActive, off);
+      const args = { userId };
+      const link = await t.mutation(internal.auth.restoreAccount, args);
+      const password = PASSWORD;
+      await t.mutation(api.auth.setPassword, { token: link, password });
     },
   };
 

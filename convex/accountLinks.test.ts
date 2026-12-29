@@ -233,7 +233,7 @@ describe("sending a reset", () => {
       expect(await signsIn(t, hrEmail, OLD)).toBe(true);
 
       vi.stubEnv("RESEND_API_KEY", "test-key-not-real");
-      expect((await send(t, owner, hr)).email).toBe("sent");
+      expect(await send(t, owner, hr)).toMatchObject({ email: "sent" });
       expect(await stateOf(t, lastSecret())).toBe("valid");
     },
   );
@@ -488,7 +488,7 @@ describe("which links go when an account changes", () => {
     await t.mutation(api.people.setActive, { ...args, active: false });
     expect(await stateOf(t, fromHr)).toBe("spent");
     await expect(send(t, owner, hr)).rejects.toThrow("Reactivate this account");
-    await t.mutation(api.people.setActive, { ...args, active: true });
+    await t.action(api.accounts.turnOn, args);
     expect(await stateOf(t, toHr)).toBe("spent");
     expect(await stateOf(t, fromHr)).toBe("spent");
   });

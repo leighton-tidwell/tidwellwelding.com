@@ -70,9 +70,11 @@ async function shop() {
   sendMock.mockClear();
   return { t, developer, owner, hr, manager };
 }
-const turn = async (t: T, by: Who, who: Who, active: boolean) => {
-  const args = { token: by.token, userId: who.id, active };
-  await t.mutation(api.people.setActive, args);
+const turn = async (t: T, by: Who, who: Who, on: boolean) => {
+  const args = { token: by.token, userId: who.id };
+  await (on
+    ? t.mutation(internal.accounts.prepareTurnOn, args)
+    : t.mutation(api.people.setActive, { ...args, active: false }));
   await deliver(t);
 };
 const newPassword = async (t: T, who: Who) => {
@@ -102,6 +104,9 @@ describe("who gets one", () => {
     await turn(t, developer, hr, true);
     expect(readers()).toEqual(everybody);
     expect(sent()[0]?.subject).toBe("TSWS admin account turned on");
+    expect(sent()[0]?.text).toContain(
+      "It needs a new password before anybody can sign in.",
+    );
 
     sendMock.mockClear();
     await newPassword(t, hr);

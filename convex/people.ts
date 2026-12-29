@@ -16,6 +16,12 @@ import {
   sendLinkEmail,
 } from "./accountEmails";
 import {
+  makeLink,
+  ownPasswordRefusal,
+  type PasswordRefused,
+  requireOther,
+} from "./accounts";
+import {
   burnResetsSentBy,
   burnSetupTokens,
   linkWait,
@@ -371,6 +377,17 @@ export const list = query({
           .query("setupTokens")
           .withIndex("by_user", (q) => q.eq("userId", u._id))
           .collect();
+        const status = statusOf(u);
+        const turnedOff =
+          status === "deactivated"
+            ? await ctx.db
+                .query("auditLog")
+                .withIndex("by_target_action", (q) =>
+                  q.eq("targetId", u._id).eq("action", "user.status"),
+                )
+                .order("desc")
+                .first()
+            : null;
         const open = tokens
           .filter((t) => t.usedAt === undefined && t.expiresAt > now)
           .map((t) => t.expiresAt);
@@ -380,8 +397,11 @@ export const list = query({
           name: u.name ?? null,
           title: u.title ?? null,
           role: roleOf(u),
-          status: statusOf(u),
+          status,
+          /** An account that was turned back on has none until its link is used. */
           hasPassword: u.passwordSetAt !== undefined,
+          /** Null when it is on, or when the audit log doesn't say. */
+          offSince: turnedOff?.at ?? null,
           supervisorId: u.supervisorId ?? null,
           /** Null when nobody has said. */
           workType: u.workType ?? null,
@@ -487,33 +507,39 @@ export const prepareInvite = internalMutation({
   },
 });
 
+const sendLinkArgs = {
+  token: v.string(),
+  userId: v.id("adminUsers"),
+  /** The sender's own, for a reset to somebody of the same or a higher role.
+   * Pages from before it send none and are told to reload. */
+  password: v.optional(v.string()),
+};
+
 /**
  * Re-send an invite to someone who has not set a password yet, which stops the
  * older one working, or send a reset to someone who has. A reset changes
  * nothing until its link is used (auth:setPassword).
  */
 export const prepareLink = internalMutation({
-  args: { token: v.string(), userId: v.id("adminUsers") },
-  handler: async (ctx, { token, userId }): Promise<Link> => {
+  args: sendLinkArgs,
+  handler: async (
+    ctx,
+    { token, userId, password },
+  ): Promise<Link | PasswordRefused> => {
     const actor = await requireAccess(ctx, token, "users.invite");
-    const target = await requireSubordinate(ctx, actor, userId);
+    const target = await requireOther(ctx, actor, "invite", userId);
     const status = statusOf(target);
     if (status === "deactivated") {
       throw new ConvexError("Reactivate this account before you send a link.");
     }
-    // A reset can replace a working password, which is managing the account.
-    if (status === "active" && !actor.permissions.has("users.manage")) {
-      throw new ConvexError("You do not have access to that.");
-    }
-    await requireLinkAllowed(ctx, actor, userId);
     const purpose = status === "invited" ? "invite" : "reset";
-    const made = await mintSetupToken(ctx, target, purpose, actor.user._id);
-    await audit(ctx, actor, `user.${purpose}.send`, userId, undefined, {
-      link: made.tokenId,
-      role: roleOf(target),
-      actorRole: actor.role,
-    });
-    return linkEmail(target, made, purpose, actor.user);
+    await requireOther(ctx, actor, purpose, userId);
+    await requireLinkAllowed(ctx, actor, userId);
+    if (purpose === "reset") {
+      const refused = await ownPasswordRefusal(ctx, actor, target, password);
+      if (refused) return refused;
+    }
+    return await makeLink(ctx, actor, target, purpose);
   },
 });
 
@@ -532,9 +558,10 @@ export const invite = action({
 });
 
 export const sendLink = action({
-  args: { token: v.string(), userId: v.id("adminUsers") },
-  handler: async (ctx, args): Promise<Sent> => {
+  args: sendLinkArgs,
+  handler: async (ctx, args): Promise<Sent | PasswordRefused> => {
     const link = await ctx.runMutation(internal.people.prepareLink, args);
+    if ("password" in link) return link;
     const email = await sendLinkEmail(ctx, link);
     return { emailed: email === "sent", email };
   },
@@ -542,32 +569,41 @@ export const sendLink = action({
 
 /* ------------------------------------------------------ status and role --- */
 
+/** Turns an account off. accounts:turnOn turns one on, because that sends an
+ * email. `active` is still here for pages from before that. */
 export const setActive = mutation({
-  args: { token: v.string(), userId: v.id("adminUsers"), active: v.boolean() },
-  handler: async (ctx, { token, userId, active }) => {
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    active: v.boolean(),
+    /** As in sendLinkArgs. */
+    password: v.optional(v.string()),
+  },
+  handler: async (
+    ctx,
+    { token, userId, active, password },
+  ): Promise<PasswordRefused | null> => {
     const actor = await requireAccess(ctx, token, "users.manage");
-    const target = await requireSubordinate(ctx, actor, userId);
-    if (!active && isAdminOwnerId(target._id)) {
-      throw new ConvexError("This account can't be deactivated here.");
-    }
+    const target = await requireOther(ctx, actor, "off", userId);
+    if (active) throw new ConvexError("Reload the page and try again.");
     const before = statusOf(target);
-    const after = active
-      ? target.passwordSetAt
-        ? "active"
-        : "invited"
-      : "deactivated";
-    if (before === after) return;
-    await ctx.db.patch(userId, { status: after });
-    if (!active) {
-      await revokeSessions(ctx, userId);
-      await burnSetupTokens(ctx, userId);
-      await burnResetsSentBy(ctx, userId);
-    }
-    await audit(ctx, actor, "user.status", userId, before, after);
+    if (before === "deactivated") return null;
+    const refused = await ownPasswordRefusal(ctx, actor, target, password);
+    if (refused) return refused;
+    await ctx.db.patch(userId, { status: "deactivated" });
+    await revokeSessions(ctx, userId);
+    await burnSetupTokens(ctx, userId);
+    await burnResetsSentBy(ctx, userId);
+    await audit(ctx, actor, "user.status", userId, before, {
+      status: "deactivated",
+      role: roleOf(target),
+      actorRole: actor.role,
+    });
     await ctx.runMutation(internal.accountEmails.sendNotices, {
       userId,
-      event: active ? "on" : "off",
+      event: "off",
     });
+    return null;
   },
 });
 
