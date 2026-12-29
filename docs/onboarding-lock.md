@@ -26,12 +26,14 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
 | `papers.open`                                                               | Getting the document of their own open task to sign                              |
+| `papers.sign`                                                               | Signing the document of their own open task                                      |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
-`signing.recordSignature` uses one too, through `requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`). It is internal, and nothing calls it yet.
+`papers.open` and `papers.sign` are actions, so their internal steps use the gate, through helpers in `convex/lib/signing.ts`:
 
-`papers.open` is an action, so its two internal steps use the gate: `papers.find` and `papers.release`, both through `requirePaper` (`convex/lib/signing.ts`).
+- `papers.open`: `papers.find` and `papers.release`, both through `requirePaper`.
+- `papers.sign`: `papers.prepare`, through `prepareSignature`, and `signing.recordSignature`, through `saveSignature`. Nothing else calls `recordSignature`.
 
 A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
 

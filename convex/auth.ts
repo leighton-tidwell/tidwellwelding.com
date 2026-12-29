@@ -92,7 +92,7 @@ export function randomHex(byteLength: number): string {
 
 /** The same lengths as in the console (convex/people.ts). */
 const MAX_NAME = 100;
-const MAX_EMAIL = 200;
+export const MAX_EMAIL = 200;
 
 /**
  * Create an account by hand, from the CLI or the local seed. Internal only —
