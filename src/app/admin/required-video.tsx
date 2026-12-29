@@ -451,7 +451,10 @@ const Blocked = () => (
 const Ending = ({ almost }: { almost: boolean }) =>
   almost ? (
     <Note icon="clock" title="Almost there.">
-      <p>Keep this page open a moment.</p>
+      <p>
+        This can take a while. Keep this page open. If you start another video
+        first, this one isn't done yet.
+      </p>
     </Note>
   ) : (
     <Note icon="clock" title="Checking…" />

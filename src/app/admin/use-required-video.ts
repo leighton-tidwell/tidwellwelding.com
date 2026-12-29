@@ -236,7 +236,8 @@ function drive(
   }
 
   /** The video moves once per step. A move that comes before the last one ended,
-   * or right after, waits. One to where it already is isn't made. */
+   * or right after, waits. One to where it already is isn't made. Play's move
+   * back to the start does not wait. */
   function go(toMs: number) {
     if (movedAt !== null) {
       nextMs = toMs;
@@ -470,9 +471,9 @@ function drive(
         // Loads the file anew, and goes on from the saved place.
         send({ type: "again" });
       } else if (phase === "ending" || isEnd(placeMs())) {
-        // Until the server says that it is finished, the place stays. The end
-        // of a file that is too short says nothing.
-        if (measured && !isFree(phase) && !short) return;
+        // The place stays while the page waits for the server.
+        const waits = phase === "ending" || phase === "playing";
+        if (measured && waits && !short) return;
         forgetMoves();
         video.currentTime = 0;
       } else if (nextMs !== null && video.ended && isFree(phase)) {

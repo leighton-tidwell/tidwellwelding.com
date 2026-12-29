@@ -26,6 +26,8 @@ The player is `required-video.tsx`, with `use-required-video.ts` between the bro
 | "This video didn't load."             | The file, the access to it or the server's first answer failed. Also after 10 seconds of nothing. | "Try again"                         |
 | "This video can't be played."         | It failed again after "Try again", although the site gave access and answers.                     | The office                          |
 | "This video ends too early."          | The file is shorter than the length that was measured.                                            | The office                          |
+| "Checking…"                           | At the end, until the server says that it is finished.                                            | Waiting                             |
+| "Almost there."                       | The same, after 2 seconds. Another video started first leaves this one not done.                  | Keeping the page open               |
 | The server's own words                | The server says no, for example after the person was signed out.                                  | It goes on when the server says yes |
 
 The browser gives the same error for a lost connection and for a file it can't play. At first the player always says "didn't load", because "Try again" also asks for new access. If the file fails again after that, the player asks for one byte of it. Any answer, also an error, means that it can't be played. No answer means "didn't load" once more. A file that has loaded in between starts from the beginning of this again.

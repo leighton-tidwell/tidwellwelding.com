@@ -681,6 +681,8 @@ describe("at the end", () => {
     await wait(6000);
     expect(theVideo().paused).toBe(false);
     expect(document.body).toHaveTextContent("0:06 of 0:20");
+    expect(said()).toBeEmptyDOMElement();
+    expect(server.taskOf(FIRST).open).toBe(true);
   });
 
   test("Play right after a move back from the end never shows the start", async () => {
@@ -741,7 +743,7 @@ describe("at the end", () => {
     expect(said()).toHaveTextContent(/^Checking…$/);
     await wait(1000);
     expect(said()).toHaveTextContent(
-      /^Almost there\.Keep this page open a moment\.$/,
+      /^Almost there\.This can take a while\. Keep this page open\. If you start another video first, this one isn't done yet\.$/,
     );
     press("Play");
     await wait(1000);
@@ -788,6 +790,91 @@ describe("at the end", () => {
     await wait(1000);
     expect(theVideo().paused).toBe(false);
     expect(atMs()).toBeLessThanOrEqual(1000);
+  });
+
+  test("Play at the end of a file that is a little too short begins at the start", async () => {
+    player.endMs = LENGTH_MS - 1500;
+    await startAndPlay(LENGTH_MS);
+    expect(atMs()).toBe(player.endMs);
+    expect(said()).toHaveTextContent("This video ends too early.");
+    press("Play");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(atMs()).toBeGreaterThan(500);
+    expect(atMs()).toBeLessThanOrEqual(1000);
+  });
+
+  test("Start plays when the kept place is past the end of the file, and it gets Done", async () => {
+    server.taskOf(FIRST).furthestMs = LENGTH_MS - 100;
+    player.endMs = LENGTH_MS - 500;
+    await openPage();
+    expect(atMs()).toBe(player.endMs);
+    press("Start video");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    await wait(LENGTH_MS);
+    expect(said()).toHaveTextContent("Done.");
+  });
+
+  test("Start plays when the length comes later and is before the kept place", async () => {
+    server.taskOf(FIRST).furthestMs = LENGTH_MS + 5000;
+    player.endMs = LENGTH_MS + 5000;
+    const { lengthMs } = server;
+    Object.assign(server, { lengthMs: null });
+    await openPage();
+    Object.assign(server, { lengthMs });
+    server.changed();
+    await wait(1000);
+    press("Start video");
+    await wait(1000);
+    expect(server.starts()).toHaveLength(1);
+    await wait(LENGTH_MS);
+    expect(said()).toHaveTextContent("Done.");
+  });
+
+  test("Play leaves the place while it is checking, also when the browser ends a hair early", async () => {
+    server.finishes = false;
+    await startAndPlay(LENGTH_MS + 500);
+    filmOf(theVideo()).at = LENGTH_MS - 10;
+    Object.defineProperty(theVideo(), "ended", { value: true });
+    await wait(300);
+    expect(said()).toHaveTextContent(/^Checking…$/);
+    press("Play");
+    await wait(500);
+    expect(atMs()).toBe(LENGTH_MS - 10);
+    expect(theVideo().paused).toBe(true);
+  });
+
+  test("a browser that ends far too early and has it all as played goes back to the furthest point", async () => {
+    await startAndPlay(3000);
+    const film = filmOf(theVideo());
+    Object.assign(film, { at: LENGTH_MS, paused: true });
+    film.parts = [[0, LENGTH_MS]];
+    say(theVideo(), "timeupdate", "pause", "ended");
+    await wait(LENGTH_MS * 2);
+    expect(atMs()).toBeGreaterThan(2500);
+    expect(atMs()).toBeLessThanOrEqual(3000);
+    expect(said()).not.toHaveTextContent(/Almost|Checking|Done/);
+    expect(server.taskOf(FIRST).open).toBe(true);
+    expect(server.taskOf(FIRST).furthestMs).toBeLessThanOrEqual(3000);
+    press("Play");
+    await wait(1000);
+    expect(atMs()).toBeGreaterThan(3000);
+    await wait(LENGTH_MS);
+    expect(said()).toHaveTextContent("Done.");
+  });
+
+  test("at the end when the length comes it gets Done by itself", async () => {
+    // The browser's end is a little before the measured one.
+    player.endMs = LENGTH_MS - 200;
+    const { lengthMs } = server;
+    Object.assign(server, { lengthMs: null, finishes: false });
+    await startAndPlay(LENGTH_MS + 30_000);
+    expect(said()).toBeEmptyDOMElement();
+    Object.assign(server, { lengthMs, finishes: true });
+    server.changed();
+    await wait(1500);
+    expect(said()).toHaveTextContent("Done.");
   });
 
   test("the place stays when the answer never comes", async () => {
@@ -2551,7 +2638,7 @@ describe("when saving stops", () => {
     loseFromHere();
     await wait(300);
     const before = lines();
-    for (const name of ["Try again", "Play"]) {
+    for (const name of ["Try again", "Try again", "Play"]) {
       press(name);
       expect(lines()).toEqual(name === "Play" ? before : ["Trying again…"]);
       await wait(1000);
