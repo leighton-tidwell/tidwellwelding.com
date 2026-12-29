@@ -120,10 +120,10 @@ jobs:
             exit 1
           fi
 
-      # Pushes backend functions to the production Convex deployment (chosen by
-      # CONVEX_DEPLOY_KEY — note there is no --preview-name here), then runs the
-      # Worker build with that deployment's URL exported as
-      # NEXT_PUBLIC_CONVEX_URL. The guard runs first, inside the same --cmd, so
+      # Runs the Worker build with the production Convex deployment's URL
+      # exported as NEXT_PUBLIC_CONVEX_URL, then pushes the backend functions to
+      # that deployment (chosen by CONVEX_DEPLOY_KEY — note there is no
+      # --preview-name here). The guard runs first, inside the same --cmd, so
       # it sees exactly the env the build will inline. The guard and the build
       # write to a file of their own, which is printed afterwards. For Convex
       # itself this step prints fixed text only.
