@@ -414,6 +414,7 @@ describe("invites", () => {
       email: "new.hire@example.com",
       name: "New Hire",
       role: "employee",
+      workType: "contractor",
     });
     expect(res.emailed).toBe(false);
     expect(sdkSendMock).not.toHaveBeenCalled();
