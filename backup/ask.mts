@@ -1,6 +1,7 @@
 /** Questions in a terminal whose answers never show, also not afterwards. */
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
+import { isOlderSecret } from "./key.mts";
 
 export type Input = NodeJS.ReadableStream & {
   isTTY?: boolean;
@@ -10,7 +11,8 @@ export type Input = NodeJS.ReadableStream & {
 export type Prompt = {
   /**
    * What was typed, without spaces, over as many lines as it takes to get to
-   * `length` characters. Undefined after Ctrl+C.
+   * `length` characters. A key of the older type is shorter: it comes back at
+   * once, to be refused. Undefined after Ctrl+C.
    */
   ask(question: string, length: number): Promise<string | undefined>;
   /** Hides everything typed until the user leaves with Ctrl+C. */
@@ -62,7 +64,7 @@ export function hiddenPrompt(
         onLine = (line) => {
           typed += line.replace(/\s/g, "");
           output.write("\n");
-          if (typed.length < length) {
+          if (typed.length < length && !isOlderSecret(typed)) {
             output.write(
               `Not ${length} characters yet. Go on, or press Ctrl+C to stop: `,
             );

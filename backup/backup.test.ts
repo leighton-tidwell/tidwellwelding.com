@@ -5,11 +5,16 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import {
+  generateHybridIdentity,
+  generateX25519Identity,
+  identityToRecipient,
+} from "age-encryption";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { backup } from "./backup.mts";
 import { fingerprint, savedKey, saveKey } from "./key.mts";
@@ -25,7 +30,7 @@ beforeEach(async () => {
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), "backup-test-")));
   place = path.join(dir, "place");
   mkdirSync(place);
-  secret = await generateX25519Identity();
+  secret = await generateHybridIdentity();
   key = await identityToRecipient(secret);
 });
 afterEach(() => rmSync(dir, { recursive: true }));
@@ -169,9 +174,12 @@ test("a new key is saved only after it was typed back from paper", async () => {
   });
   expect(code).toBe(0);
   expect(unasked).toBe(0);
+  // The whole key of the post-quantum type was on the screen.
+  expect(paper).toMatch(/^AGE-SECRET-KEY-PQ-1[A-Z0-9]{58}$/);
   const saved = await savedKey(dir);
   expect(saved).toBe(await identityToRecipient(paper));
   expect(shown).toContain(`Key ${fingerprint(saved!)} is saved.`);
+  expect(shown).not.toContain("age1"); // The long half is never shown.
   // Only on the second screen, and no part of it in the saved file.
   const [before, rest] = shown.split("\x1b[?1049h") as [string, string];
   const after = rest.split("\x1b[?1049l")[1]!;
@@ -201,10 +209,38 @@ test("the proof says OK only for the secret half of the saved key", async () => 
   const right = await run(["prove-key"], typeSecret);
   expect(right).toMatchObject({ code: 0 });
   expect(right.shown).toContain("OK: this secret key opens");
-  secret = await generateX25519Identity();
+  secret = await generateHybridIdentity();
   const wrong = await run(["prove-key"], typeSecret);
   expect(wrong).toMatchObject({ code: 1 });
   expect(wrong.shown).not.toContain("OK");
+});
+
+test("a secret key of the older type is refused as soon as it is typed", async () => {
+  await saveKey(dir, key);
+  await run(["make", "--place", place]);
+  const set = path.join(place, readdirSync(place)[0]!);
+  secret = await generateX25519Identity();
+  for (const args of [["prove-key"], ["check", "--set", set, "--open"]]) {
+    const { code, shown } = await run(args, typeSecret);
+    expect(code).toBe(1);
+    expect(shown).toContain("That key is of an older type");
+    expect(shown).not.toContain("characters yet");
+    expect(shown).not.toContain("OK");
+  }
+});
+
+test("a saved key of the older type stops every command, before any export", async () => {
+  const older = await identityToRecipient(await generateX25519Identity());
+  const file = path.join(dir, ".tsws-backup", "key.json");
+  mkdirSync(path.dirname(file));
+  writeFileSync(file, JSON.stringify({ key: older }));
+  for (const args of [["make", "--place", place], ["prove-key"], ["new-key"]]) {
+    const { code, shown, sources } = await run(args);
+    expect(code).toBe(2);
+    expect(shown).toContain("The saved key is of an older type");
+    expect(sources).toEqual([]);
+  }
+  expect(readdirSync(place)).toEqual([]);
 });
 
 test("the secret key is never read from a pipe", async () => {

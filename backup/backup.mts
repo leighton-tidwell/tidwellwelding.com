@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { hiddenPrompt, type Input, type Prompt } from "./ask.mts";
 import {
   fingerprint,
@@ -166,11 +166,11 @@ async function newKey(
   say: (text: string) => void,
   ask: (question: string, length: number) => Promise<string>,
 ): Promise<void> {
-  const secret = await generateX25519Identity();
+  const secret = await generateHybridIdentity();
   const key = await identityToRecipient(secret);
   await ask("Get a pen and paper. Press Enter to see the key once.", 0);
   const groups = secret.match(/.{1,5}/g) ?? [];
-  const rows = [0, 5, 10].map((i) => groups.slice(i, i + 5).join("  "));
+  const rows = [0, 4, 8, 12].map((i) => groups.slice(i, i + 4).join("  "));
   // A second screen: the terminal doesn't keep it for scrolling back.
   output.write(`${CLEAR_SCREEN}Secret key:\n\n${rows.join("\n")}\n\n`);
   output.write(`Fingerprint: ${fingerprint(key)}\n\n`);
