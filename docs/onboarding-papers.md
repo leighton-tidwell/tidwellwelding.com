@@ -46,9 +46,20 @@ key of a video is its place in the Resources bucket instead.
 the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
-`filesInUse` (`convex/uploads.ts`) looks a file up in both tables, so neither the
-daily cleanup nor a refused quote request can delete one that a row names. Save the
-row within a day of storing the file: until then the file looks abandoned.
+`signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
+SHA-256, the size, the pages, the designated owner and when. `signLoads` is for each
+try at loading one: when, the name typed at the command line, the SHA-256, accepted
+or refused, and one fixed reason. Nothing adds a row to either yet, and no function
+gives a draft or its storage ID to a browser. Which papers may be loaded is in
+`convex/lib/signPapers.ts`, by SHA-256: one list for the live site, empty so far, and
+one of test papers for a local backend.
+
+`filesInUse` (`convex/uploads.ts`) looks a file up in `onboardingVersions`,
+`signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
+request can delete one that a row names. Save the row right after storing the file:
+until then neither of them keeps it.
+
+`makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
 
 ## The lasting copy
 

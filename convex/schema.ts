@@ -17,6 +17,7 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
+import { signLoadReason } from "./lib/signPapers";
 import { signCopyProblem } from "./signedCopies";
 
 /** Whether a signer says they received a document, or that they agree to it. */
@@ -670,6 +671,35 @@ export default defineSchema({
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
   }).index("by_done_started", ["doneAt", "startedAt"]),
+
+  // A paper that was loaded and isn't published, at most one row for each
+  // SHA-256. Its bytes, size, pages and owner never change. Nothing adds one
+  // yet. The cleanup in convex/uploads.ts keeps every file named here.
+  signDrafts: defineTable({
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    bytes: v.number(),
+    pages: v.number(),
+    /** The designated owner when it was loaded. */
+    ownerId: v.id("adminUsers"),
+    loadedAt: v.number(),
+  })
+    .index("by_storage", ["storageId"])
+    .index("by_sha256", ["sha256"]),
+
+  // Each try at loading a paper that got an answer. Rows are only ever added,
+  // and nothing adds one yet. Never a title, wording or storage ID.
+  signLoads: defineTable({
+    at: v.number(),
+    by: v.literal("command line"),
+    /** As typed at the command line: it proves nothing about who that was. Not
+     * there when it was refused as a name. */
+    typedName: v.optional(v.string()),
+    /** Not there when it was no SHA-256. */
+    sha256: v.optional(v.string()),
+    result: v.union(v.literal("accepted"), v.literal("refused")),
+    reason: signLoadReason,
+  }),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.

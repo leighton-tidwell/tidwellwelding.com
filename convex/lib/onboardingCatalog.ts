@@ -70,6 +70,14 @@ function requireMayPublish(access: Access, kind: TaskKind) {
   if (kind === "video") requirePermission(access, "resources.manage");
 }
 
+/** Nobody makes a document or gives it a version this way. Asked last, right
+ * before a row is saved, so a mistake in the rest still gets its own answer. */
+function requireNotDocument(kind: TaskKind) {
+  if (kind === "sign" || kind === "acknowledge") {
+    throw new ConvexError("A document can't be made or changed here.");
+  }
+}
+
 /** Saving the resource makes its task's versions, so no one else may. */
 export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
   if (resourceId) {
@@ -183,13 +191,14 @@ async function saveTask(
 
 /**
  * A new task with its version 1. The caller needs `onboarding.manage`, and
- * `resources.manage` too for a video.
+ * `resources.manage` too for a video. Refuses every document, also one with
+ * nothing wrong with it.
  *
  * A document has to say who it is for, and a video can't. Nothing changes that
  * later: a document for other people is a new document.
  *
- * Never for a new edition of a document there is a task for: that is always
- * `addVersion` on the same task, brought back first if it is retired. A refusal
+ * A new edition of a document there is a task for is never a new task: it is a
+ * next version of the same one, brought back first if it is retired. A refusal
  * counts for the task it was given on, so a second task would lose it.
  */
 export async function makeTask(
@@ -212,6 +221,7 @@ export async function makeTask(
   }
   const title = requireTitle(task.title);
   const files = await requireFiles(ctx, kind, task.files);
+  requireNotDocument(kind);
   const createdBy = access.user._id;
   return saveTask(ctx, {
     kind,
@@ -258,10 +268,11 @@ export async function makeW9Task(
 /**
  * The next version of a task, which becomes the current one and gives the task
  * its title. Whoever has an earlier version keeps it. Needs the same
- * permissions as `makeTask`, and refuses a retired task and a resource's.
+ * permissions as `makeTask`, and refuses a retired task, a resource's and every
+ * document.
  *
- * A new edition of a document is always this, on the same task, never
- * `makeTask`: an earlier refusal must still count.
+ * A new edition of a document is always a next version of the same task, never
+ * a new task: an earlier refusal must still count.
  */
 export async function addVersion(
   ctx: MutationCtx,
@@ -279,6 +290,7 @@ export async function addVersion(
   }
   const title = requireTitle(version.title);
   const files = await requireFiles(ctx, task.kind, version.files);
+  requireNotDocument(task.kind);
   const latest = await latestVersion(ctx, taskId);
   if (!latest) throw new Error(`No version for task ${taskId}`);
   const now = Date.now();

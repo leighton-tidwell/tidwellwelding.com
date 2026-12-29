@@ -10,7 +10,7 @@ import {
   test,
   vi,
 } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
 import schema from "./schema";
@@ -1046,6 +1046,49 @@ describe("requestId and stored row", () => {
         "Verification failed.",
       );
       expect(await blobExists(t, photo)).toBe(false);
+    });
+
+    test("a request that names a draft's file is refused, and the file stays", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const draft = await storeBlob(t, 1024, "application/pdf");
+      await t.run(async (ctx) => {
+        const ownerId = await ctx.db.insert("adminUsers", {
+          email: "owner@example.com",
+          role: "owner",
+          createdAt: Date.now(),
+        });
+        await ctx.db.insert("signDrafts", {
+          storageId: draft,
+          sha256: "a".repeat(64),
+          bytes: 1024,
+          pages: 1,
+          ownerId,
+          loadedAt: Date.now(),
+        });
+      });
+      const file = { storageId: draft, name: "other-shop.pdf" };
+      const refused = "A file did not upload. Try again.";
+      await expectConvexError(
+        t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ ...file, kind: "competitor" }],
+        }),
+        refused,
+      );
+      const { sessionId: _, ...quote } = baseArgs();
+      await expectConvexError(
+        t.mutation(internal.quotes.insertQuote, {
+          ...quote,
+          files: [{ ...file, contentType: "application/pdf", size: 1024 }],
+        }),
+        refused,
+      );
+      expect(await blobExists(t, draft)).toBe(true);
+      const requests = await t.run((ctx) =>
+        ctx.db.query("quoteRequests").collect(),
+      );
+      expect(requests).toEqual([]);
     });
   });
 

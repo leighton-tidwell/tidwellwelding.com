@@ -138,3 +138,50 @@ test("a paper and a finished file stay, however old, and an abandoned upload goe
   await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
   expect(await stored()).toEqual([paper, finished]);
 });
+
+/** A paper that was loaded, as its two rows: the file and the draft. */
+const loadDraft = () =>
+  t.run(async (ctx) => {
+    const ownerId = await ctx.db.insert("adminUsers", {
+      ...{ email: "owner@example.com", role: "owner", createdAt: Date.now() },
+    });
+    const storageId = await ctx.storage.store(new Blob(["x"]));
+    await ctx.db.insert("signDrafts", {
+      ...{ storageId, sha256: "a".repeat(64), bytes: 1, pages: 1 },
+      ...{ ownerId, loadedAt: Date.now() },
+    });
+    return storageId;
+  });
+
+test("a draft's file stays, however old, and a file next to it goes", async () => {
+  const draft = await loadDraft();
+  const loose = await store();
+  // Still fresh, so only its row protects it here.
+  const storageIds = [draft, loose];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toEqual([draft]);
+  await store();
+  vi.setSystemTime(Date.now() + 7 * 24 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toEqual([draft]);
+  vi.setSystemTime(Date.now() + 60 * 24 * HOUR);
+  await store();
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([draft]);
+});
+
+test("a cleanup right before or right after a load leaves the draft's file", async () => {
+  await store();
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([]);
+  const draft = await loadDraft();
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  const storageIds = [draft];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toEqual([draft]);
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([draft]);
+});
