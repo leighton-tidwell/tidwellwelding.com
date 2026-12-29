@@ -907,12 +907,16 @@ describe("cleanOriginal", () => {
     const texts = lengths.map((length) => `<${"4".repeat(length - 2)}>`);
     return font(`/Sample [${texts.join(" ")}]`);
   };
-  /** Colors of two inks, with how each of them mixes. */
+  /** One number made from two others. */
+  const PAIR = stream(
+    "1111",
+    "/FunctionType 0 /Domain [0 1 0 1] /Range [0 1] /Size [2 2] /BitsPerSample 8",
+  );
+  /** A color of one ink, with how it mixes with another. */
   const mixed = (inks: string) => {
     const hints = `/Solidities <</A 1 /I .5 /Default 1>> /PrintingOrder [/A /I] /DotGain <<${inks}>>`;
-    const space = `[/DeviceN [/A /I] /DeviceGray 8 0 R <</Subtype /NChannel /MixingHints <<${hints}>>>>]`;
-    const made = "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]";
-    return draws(`<</ColorSpace <</S ${space}>>>>`, stream("{pop}", made));
+    const space = `[/DeviceN [/A] /DeviceGray 8 0 R <</Subtype /NChannel /MixingHints <<${hints}>>>>]`;
+    return draws(`<</ColorSpace <</S ${space}>>>>`, `<<${TINT}>>`);
   };
   const noted = (keys: string) => draws(`<</Properties <</M <<${keys}>>>>>>`);
   const names = (state: string) =>
@@ -1027,22 +1031,24 @@ describe("cleanOriginal", () => {
       9: ninth,
     });
   const state = (keys: string) => draws(`<</ExtGState <</G <<${keys}>>>>>>`);
+  /** The start of a made-up profile, which says what colors it is for. */
+  const profile = (kind: string) => `${"0".repeat(16)}${kind}`;
   /** The second page with these colors, and a profile of so many. */
-  const colored = (space: string, n = "3") =>
-    draws(`<</ColorSpace <</S ${space}>>>>`, stream("1", `/N ${n}`));
+  const colored = (space: string, n = "3", kind = KIND[Number(n[0])]) =>
+    draws(
+      `<</ColorSpace <</S ${space}>>>>`,
+      stream(profile(kind ?? "RGB "), `/N ${n}`),
+    );
+  const KIND = ["", "GRAY", "", "RGB ", "CMYK"];
   const GRAY = "/BitsPerComponent 8 /ColorSpace /DeviceGray";
   const RGB = "/BitsPerComponent 8 /ColorSpace /DeviceRGB";
   const TINTED = `<<${TINT}>>`;
   const TINTED_RGB = `<<${TINT} /C0 [0 0 0] /C1 [1 1 1]>>`;
-  /** One number made from two others. */
-  const PAIR = stream(
-    "{pop}",
-    "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
-  );
-  const two = (keys: string) =>
+  /** A picture in these inks, made from a plain color by this function. */
+  const inked = (inks: string, from: string, how: string, decode: string) =>
     pictured(
-      `/BitsPerComponent 8 /ColorSpace [/DeviceN [/Sample /Other] /DeviceGray 9 0 R] ${keys}`,
-      PAIR,
+      `/BitsPerComponent 8 /ColorSpace [/DeviceN [${inks}] ${from} 9 0 R] /Decode [${decode}]`,
+      how,
     );
   const light = (color: string, group = "/S /Transparency /CS /DeviceGray") =>
     draws(
@@ -1135,11 +1141,6 @@ describe("cleanOriginal", () => {
       pictured("/ImageMask true /Decode [0 1 0 1]"),
     ],
     [
-      "a picture in two named colors",
-      two("/Decode [0 1 0 1]"),
-      two("/Decode [0 1]"),
-    ],
-    [
       "a picture behind another picture",
       pictured(`${RGB} /SMask 9 0 R`, stream("11", `${PICTURE} ${GRAY}`)),
       pictured(`${RGB} /SMask 9 0 R`, stream("11", `${FORM} ${GRAY}`)),
@@ -1205,16 +1206,6 @@ describe("cleanOriginal", () => {
       colored(`[/Sample /Sample /DeviceGray ${TINTED}]`),
     ],
     [
-      "gray with its white",
-      colored("[/CalGray <</WhitePoint [0.9 1 1]>>]"),
-      colored("[/CalGray <<>>]"),
-    ],
-    [
-      "measured colors with their white",
-      colored("[/Lab <</WhitePoint [0.9 1 1]>>]"),
-      colored("[/Lab <</Range [0 1 0 1]>>]"),
-    ],
-    [
       "a profile of four colors",
       colored("[/ICCBased 8 0 R]", "4"),
       colored("[/ICCBased 8 0 R]", "2"),
@@ -1226,10 +1217,7 @@ describe("cleanOriginal", () => {
     ],
     [
       "a profile that stands on its own",
-      colored(
-        "[/ICCBased 8 0 R]",
-        "3 /Alternate [/Lab <</WhitePoint [1 1 1]>>]",
-      ),
+      colored("[/ICCBased 8 0 R]", "3 /Alternate /DeviceRGB"),
       colored("[/ICCBased 8 0 R]", "3 /Alternate [/ICCBased 8 0 R]"),
     ],
     [
@@ -1270,11 +1258,8 @@ describe("cleanOriginal", () => {
     );
   const sampled = (keys: string, names?: string) =>
     made(stream("1111", `/FunctionType 0 /BitsPerSample 8 ${keys}`), names);
-  const typed = (domain: string, range: string, names?: string) =>
-    made(
-      stream("{}", `/FunctionType 4 /Domain [${domain}] /Range [${range}]`),
-      names,
-    );
+  const TWO_STEPS =
+    "/FunctionType 0 /BitsPerSample 8 /Domain [0 1] /Range [0 1] /Size [2]";
   const softened = (keys: string, own = RGB) =>
     pictured(`${own} /SMask 9 0 R`, stream("1", `${PICTURE} ${GRAY} ${keys}`));
   const table = (eighth: string, last = 1) =>
@@ -1284,26 +1269,10 @@ describe("cleanOriginal", () => {
     );
   const listed = (text: string, last: number, from = "/DeviceGray") =>
     colored(`[/Indexed ${from} ${last} ${text}]`);
-  const lab = "[/Lab <</WhitePoint [0.9 1 1]>>]";
   const eight = "/BitsPerComponent 8";
   const letters = "/FirstChar 32 /LastChar 33 /Widths [278 278]";
   it.each([
     // Colors.
-    [
-      "gray with a white above 0",
-      colored("[/CalGray <</WhitePoint [0.9 1 1]>>]"),
-      colored("[/CalGray <</WhitePoint [0 1 1]>>]"),
-    ],
-    [
-      "a white that is 1 in the middle",
-      colored("[/CalRGB <</WhitePoint [0.9 1.0 1]>>]"),
-      colored("[/CalRGB <</WhitePoint [0.9 0.9 1]>>]"),
-    ],
-    [
-      "a white above 0 at its end",
-      colored("[/CalRGB <</WhitePoint [0.9 1 0.1]>>]"),
-      colored("[/CalRGB <</WhitePoint [0.9 1 0]>>]"),
-    ],
     [
       "a pattern in one color",
       colored("[/Pattern /DeviceGray]"),
@@ -1317,8 +1286,8 @@ describe("cleanOriginal", () => {
     ],
     [
       "a table as a text on two lines",
-      listed("(1\\\r\n1\r\n1)", 3),
-      listed("(1\\\r\n1\r\n1)", 4),
+      listed("(1\\\n1\n1)", 3),
+      listed("(1\\\n1\n1)", 4),
     ],
     ["a table in digits", listed("<00 F>", 1), listed("<00 >", 1)],
     [
@@ -1342,11 +1311,6 @@ describe("cleanOriginal", () => {
       listed("(11)", 0.5),
     ],
     [
-      "a table of measured colors",
-      listed("(111)", 0, lab),
-      listed("(111)", 0, "[/Indexed /DeviceGray 0 (1)]"),
-    ],
-    [
       "a named color made from gray",
       colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
       colored(`[/Separation /Sample [/Indexed /DeviceGray 0 (1)] ${TINTED}]`),
@@ -1366,12 +1330,6 @@ describe("cleanOriginal", () => {
       colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
       colored(`[/Separation (Sample) /DeviceGray ${TINTED}]`),
     ],
-    [
-      "two inks, one without a color",
-      made(PAIR, "/None /Sample"),
-      made(PAIR, "/None /None"),
-    ],
-    ["two inks from two numbers", made(PAIR, "/A /B"), made(PAIR, "/A")],
     [
       "inks in a list",
       colored(`[/DeviceN [/Sample] /DeviceGray ${TINTED}]`),
@@ -1414,11 +1372,6 @@ describe("cleanOriginal", () => {
       joinedBy("8 0 R", "", "1 0"),
     ],
     [
-      "a function with a step for each number",
-      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2 2]", "/A /B"),
-      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2]", "/A /B"),
-    ],
-    [
       "a function that turns its steps around",
       sampled("/Domain [0 1] /Range [0 1] /Size [2] /Encode [1 0]"),
       sampled("/Domain [0 1] /Range [0 1] /Size [2] /Encode [1 0 1 0]"),
@@ -1430,25 +1383,33 @@ describe("cleanOriginal", () => {
     ],
     [
       "a function with its own steps",
-      typed("0 1", "0 1"),
-      made("<</FunctionType 4 /Domain [0 1] /Range [0 1]>>"),
+      made(stream("1111", TWO_STEPS)),
+      made(`<<${TWO_STEPS}>>`),
     ],
     [
       "a function that gives one number",
-      typed("0 1", "0 1"),
-      typed("0 1", "0 1 0 1"),
+      sampled("/Domain [0 1] /Range [0 1] /Size [2]"),
+      sampled("/Domain [0 1] /Range [0 1 0 1] /Size [2]"),
     ],
-    ...["TR", "TR2", "BG", "BG2", "UCR", "UCR2"].map(
-      (key): [string, string, string] => [
-        `a state with its own ${key}`,
-        state(`/${key} ${TINTED}`),
-        state(`/${key} ${TINTED_RGB}`),
-      ],
-    ),
+    ...["BG", "BG2", "UCR", "UCR2"].map((key): [string, string, string] => [
+      `a state with its own ${key}`,
+      state(`/${key} ${TINTED}`),
+      state(`/${key} ${TINTED_RGB}`),
+    ]),
+    ...["TR", "TR2"].map((key): [string, string, string] => [
+      `a state with a ${key} that has a name`,
+      state(`/${key} /Identity`),
+      state(`/${key} ${TINTED}`),
+    ]),
     [
-      "a state with a curve for each color",
-      state(`/BG2 [${TINTED} /Identity ${TINTED}]`),
-      state(`/BG2 [${TINTED} /Identity ${TINTED_RGB}]`),
+      "a state with one curve for black",
+      state(`/BG2 ${TINTED}`),
+      state(`/BG2 [${TINTED}]`),
+    ],
+    [
+      "a mask with a curve that has a name",
+      light("/TR /Identity"),
+      light(`/TR ${TINTED}`),
     ],
     // Colors that run into each other.
     ["one function for gray", across(TINTED), across(TINTED_RGB)],
@@ -1471,17 +1432,6 @@ describe("cleanOriginal", () => {
       "gray that runs",
       across(TINTED),
       across(TINTED, "/ColorSpace [/Indexed /DeviceGray 0 (1)]"),
-    ],
-    [
-      "colors on a surface",
-      draws(
-        `<</Shading <</F <</ShadingType 1 /ColorSpace /DeviceGray /Function 8 0 R>>>>>>`,
-        PAIR,
-      ),
-      draws(
-        `<</Shading <</F <</ShadingType 1 /ColorSpace /DeviceGray /Function 8 0 R>>>>>>`,
-        TINTED,
-      ),
     ],
     [
       "corners with three colors",
@@ -1517,11 +1467,6 @@ describe("cleanOriginal", () => {
       pictured(
         `${eight} /ColorSpace [/Indexed /DeviceGray 1 (11)] /Decode [0 256]`,
       ),
-    ],
-    [
-      "a picture in measured colors",
-      pictured(`${eight} /ColorSpace ${lab} /Decode [0 100 -100 100 -100 100]`),
-      pictured(`${RGB} /Decode [0 100 -100 100 -100 100]`),
     ],
     [
       "a picture of one color on its own",
@@ -1576,6 +1521,439 @@ describe("cleanOriginal", () => {
     },
   );
 
+  /** The second page with these colors under a name that has a meaning. */
+  const standing = (name: string, space: string, more = "") =>
+    draws(`<</ColorSpace <<${more} /${name} ${space}>>>>`, "[/DeviceRGB]");
+  /** Colors with a white of their own. */
+  const [CAL_GRAY, CAL_RGB, LAB] = ["CalGray", "CalRGB", "Lab"].map(
+    (kind) => `[/${kind} <</WhitePoint [0.9 1 1]>>]`,
+  ) as [string, string, string];
+  const grouped = (space: string) =>
+    objects({
+      4: page(6, `/Group <</S /Transparency /CS ${space}>>`),
+      8: stream(profile("RGB "), "/N 3"),
+    });
+  const lit = (space: string) => light("", `/S /Transparency /CS ${space}`);
+  /** A function that holds its colors in a table, and gives three numbers. */
+  const tabled = (data: string, keys: string, range = "0 1 0 1 0 1") =>
+    draws(
+      "<</ColorSpace <</S [/Separation /Sample /DeviceRGB 8 0 R]>>>>",
+      stream(data, `/FunctionType 0 /Domain [0 1] /Range [${range}] ${keys}`),
+    );
+  const LONG = "/Size [2] /BitsPerSample 8";
+  const STEPS = "/FunctionType 0 /Domain [0 1] /Range [0 1] /BitsPerSample 8";
+  const steps = (size: string, keys = STEPS) =>
+    made(stream("1111", `${keys} /Size [${size}]`));
+  const surface = (how: string, keys = "") =>
+    draws(
+      `<</Shading <</F <</ShadingType 1 /ColorSpace /DeviceGray /Function 8 0 R ${keys}>>>>>>`,
+      how,
+    );
+  const three = `${TINTED} ${TINTED} ${TINTED}`;
+  const noting = (inks: string, note: string) =>
+    colored(`[/DeviceN [${inks}] /DeviceGray ${TINTED} <<${note}>>]`);
+  const ink = (space: string) =>
+    `/Colorants <</A [/Separation /A ${space} ${TINTED}]>>`;
+  /** An ink with a color of which one part stands on its own. */
+  const inkInParts = (part: string, space: string) =>
+    draws(
+      `<</ColorSpace <</S [/DeviceN [/A] /DeviceGray ${TINTED} <<${ink(space)}>>]>>>>`,
+      part,
+    );
+  const PROFILE = "[/ICCBased 8 0 R]";
+  it.each<[string, string, ...string[]]>([
+    // Colors in place of the plain ones.
+    [
+      "other colors for gray",
+      standing("DefaultGray", "/DeviceGray"),
+      standing("DefaultGray", CAL_GRAY),
+      standing("DefaultGray", "/DeviceRGB"),
+      standing("DefaultGray", "[/Indexed /DeviceGray 1 (11)]"),
+      standing("DefaultGray", "[/Pattern]"),
+    ],
+    [
+      "other colors for three",
+      standing("DefaultRGB", "8 0 R"),
+      standing("DefaultRGB", "/DeviceGray"),
+      standing("DefaultRGB", CAL_RGB),
+      standing("DefaultRGB", LAB),
+    ],
+    [
+      "other colors for four",
+      standing("DefaultCMYK", "/DeviceCMYK"),
+      standing("DefaultCMYK", "8 0 R"),
+    ],
+    [
+      "colors that have a second name",
+      standing("DefaultRGB", "8 0 R", "/A 8 0 R"),
+      standing("DefaultGray", "8 0 R", "/A 8 0 R"),
+    ],
+    [
+      "a drawing with the name of a color",
+      draws("<</XObject <</DefaultGray 8 0 R>>>>", stream("", FORM)),
+      standing("DefaultGray", "/DeviceCMYK"),
+    ],
+    // The colors of a group.
+    [
+      "a group in gray",
+      grouped("/DeviceGray"),
+      grouped("[/Indexed /DeviceGray 1 (11)]"),
+      grouped(CAL_GRAY),
+    ],
+    [
+      "a group in three colors",
+      grouped("/DeviceRGB"),
+      grouped(CAL_RGB),
+      grouped(LAB),
+    ],
+    ["a group with a profile", grouped(PROFILE), grouped("/Pattern")],
+    [
+      "a mask in the colors of a screen",
+      lit("/DeviceRGB"),
+      lit("[/Indexed /DeviceGray 1 (11)]"),
+      lit(CAL_RGB),
+    ],
+    [
+      "a mask in gray",
+      lit("/DeviceGray"),
+      lit(`[/Separation /Sample /DeviceGray ${TINTED}]`),
+    ],
+    // Colors with a white of their own, wherever a color can stand.
+    [
+      "a table of three plain colors",
+      listed("(111)", 0, "/DeviceRGB"),
+      listed("(111)", 0, "[/Indexed /DeviceGray 0 (1)]"),
+      listed("(111)", 0, CAL_RGB),
+      listed("(111)", 0, LAB),
+    ],
+    [
+      "a picture in three plain colors",
+      pictured(`${RGB} /Decode [0 1 0 1 0 1]`),
+      pictured(`${RGB} /Decode [0 100 -100 100 -100 100]`),
+      pictured(`${eight} /ColorSpace ${LAB} /Decode [0 1 0 1 0 1]`),
+      pictured(`${eight} /ColorSpace ${LAB} /Decode [0 100 -100 100 -100 100]`),
+    ],
+    [
+      "a pattern in one plain color",
+      colored("[/Pattern /DeviceGray]"),
+      colored(`[/Pattern ${CAL_GRAY}]`),
+    ],
+    [
+      "an ink made from a plain color",
+      colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
+      colored(`[/Separation /Sample ${CAL_GRAY} ${TINTED}]`),
+      colored(`[/DeviceN [/Sample] ${CAL_GRAY} ${TINTED}]`),
+    ],
+    [
+      "a shading in a plain color",
+      across(TINTED),
+      across(TINTED, `/ColorSpace ${CAL_GRAY}`),
+    ],
+    [
+      "inks with a note on their colors",
+      noting("/Lab", `${ink("/DeviceGray")} /Sample [/Labels <<>>]`),
+      noting("/Lab", `${ink("/DeviceGray")} /Sample [/Lab <<>>]`),
+      noting("/Lab", ink(CAL_GRAY)),
+      noting("/Lab", ink(LAB)),
+      noting("/Lab", ink("[/CalGray <<>>]")),
+      inkInParts("/Lab", "[8 0 R <<>>]"),
+      inkInParts("<<>>", "[/Lab 8 0 R]"),
+      noting("/Lab", `/Process <</ColorSpace ${CAL_RGB} /Components [/A]>>`),
+    ],
+    // How many parts a color has.
+    ...[
+      ["/DeviceGray"],
+      ["/Pattern /DeviceGray"],
+      ["/ICCBased 8 0 R"],
+      ["/Indexed /DeviceGray 1 (11)"],
+      [`/Separation /Sample /DeviceGray ${TINTED}`],
+      [`/DeviceN [/Sample] /DeviceGray ${TINTED} <<>>`],
+    ].map(([space = ""]): [string, string, string] => [
+      `${space.split(" ")[0]} with all its parts`,
+      colored(`[${space}]`),
+      colored(`[${space} 1]`),
+    ]),
+    [
+      "a table with a return that is spelled out",
+      listed("(1\\r1)", 2),
+      listed("(1\\\r1)", 1),
+    ],
+    [
+      "a table with a plain line end",
+      listed("(1\n1)", 2),
+      listed("(1\r\n1)", 2),
+    ],
+    // Profiles.
+    [
+      "a profile for three colors",
+      colored(PROFILE, "3", "RGB "),
+      colored(PROFILE, "3", "CMYK"),
+    ],
+    [
+      "a profile for plain colors",
+      colored(PROFILE, "3", "RGB "),
+      colored(PROFILE, "3", "Lab "),
+      colored(PROFILE, "3", "Sample"),
+    ],
+    [
+      "a profile with a whole number of colors",
+      colored(PROFILE, "3"),
+      colored(PROFILE, "3.0"),
+    ],
+    [
+      "a profile for gray",
+      colored(PROFILE, "1", "GRAY"),
+      colored(PROFILE, "1", "RGB "),
+    ],
+    [
+      "a packed profile",
+      draws(
+        `<</ColorSpace <</S ${PROFILE}>>>>`,
+        packed(profile("CMYK"), "/N 4"),
+      ),
+      colored(PROFILE, "4", "RGB "),
+    ],
+    [
+      "a profile with a range for each color",
+      colored(PROFILE, "3 /Range [0 1 0 1 0 1]"),
+      colored(PROFILE, "3 /Range [0 1]"),
+      colored(PROFILE, "3 /Range [0 1 0 1 1 0]"),
+    ],
+    [
+      "a profile with ranges from 0 to 1",
+      colored(PROFILE, "3 /Range [0 1 0.0 1.0 0 1]"),
+      colored(PROFILE, "3 /Range [0 1 0 1 0 2]"),
+      colored(PROFILE, "3 /Range [0 1 0 0.9 0 1]"),
+      colored(PROFILE, "3 /Range [-1 1 0 1 0 1]"),
+    ],
+    [
+      "a profile next to a plain color",
+      colored(PROFILE, "1 /Alternate /DeviceGray"),
+      colored(PROFILE, "1 /Alternate [/DeviceGray]"),
+      colored(PROFILE, "1 /Alternate [/Indexed /DeviceGray 1 (11)]"),
+      colored(PROFILE, `1 /Alternate ${CAL_GRAY}`),
+    ],
+    // States.
+    [
+      "a state with a mode that the format names",
+      state("/BM /Multiply"),
+      state("/BM /Sample"),
+      state("/BM [/Multiply /Normal]"),
+    ],
+    [
+      "a state with a curve that changes nothing",
+      state("/TR /Identity"),
+      state("/TR /Default"),
+      state("/TR /Sample"),
+    ],
+    [
+      "a state with the usual curve",
+      state("/TR2 /Default"),
+      state("/TR2 /Sample"),
+    ],
+    // Functions.
+    [
+      "a function of a kind that is known",
+      made(TINTED),
+      made(stream("{}", "/FunctionType 4 /Domain [0 1] /Range [0 1]")),
+    ],
+    ["a function with all its steps", steps("4"), steps("5"), steps("0")],
+    [
+      "a function that says its kind",
+      steps("4"),
+      steps("4", STEPS.replace("/FunctionType 0", "")),
+      steps("4", STEPS.replace("/FunctionType 0", "/FunctionType null")),
+      steps("5", STEPS.replace("/FunctionType 0", "")),
+      made(stream("{pop}", "/Domain [0 1] /Range [0 1]")),
+    ],
+    [
+      "a function with small steps",
+      steps("8", STEPS.replace("8", "4")),
+      steps("9", STEPS.replace("8", "4")),
+    ],
+    [
+      "a function with large steps",
+      steps("2", STEPS.replace("8", "16")),
+      steps("2", STEPS.replace("8", "12")),
+      steps("1", STEPS.replace("8", "24")),
+      steps("1", STEPS.replace("8", "32")),
+    ],
+    [
+      "a function with steps in one direction",
+      sampled("/Domain [0 1] /Range [0 1] /Size [4]"),
+      sampled("/Domain [0 1] /Range [0 1] /Size [2 2]"),
+      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2 2]", "/A /B"),
+      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2 3]", "/A /B"),
+      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2]", "/A /B"),
+    ],
+    [
+      "one ink from one number",
+      made(TINTED, "/A"),
+      made(TINTED, "/A /B"),
+      made(PAIR, "/A"),
+      made(PAIR, "/A /B"),
+    ],
+    [
+      "an ink that has a color",
+      made(TINTED, "/Sample"),
+      made(TINTED, "/None"),
+      made(PAIR, "/None /None"),
+      made(PAIR, "/None /Sample"),
+    ],
+    [
+      "a picture in a named color",
+      inked("/A", "/DeviceRGB", TINTED_RGB, "0 1"),
+      inked("/A", "/DeviceRGB", TINTED_RGB, "0 1 0 1 0 1"),
+      inked("/A /B", "/DeviceGray", PAIR, "0 1"),
+      inked("/A /B", "/DeviceGray", PAIR, "0 1 0 1"),
+    ],
+    [
+      "a function with steps for three colors",
+      tabled("111111", LONG),
+      tabled("11111", LONG),
+    ],
+    [
+      "a function with packed steps",
+      made(packed("1".repeat(200), `${STEPS} /Size [200]`)),
+      made(packed("1".repeat(200), `${STEPS} /Size [201]`)),
+    ],
+    [
+      "a function of three parts in a row",
+      joinedBy(three, "0.5 0.7", "0 1 0 1 0 1"),
+      joinedBy(three, "0.7 0.5", "0 1 0 1 0 1"),
+      joinedBy(three, "0.5 0.5", "0 1 0 1 0 1"),
+    ],
+    [
+      "a function of two parts that share its numbers",
+      joinedBy(`${TINTED} ${TINTED}`, "0.5", "0 1 0 1"),
+      joinedBy(`${TINTED} ${TINTED}`, "1.5", "0 1 0 1"),
+      joinedBy(`${TINTED} ${TINTED}`, "0", "0 1 0 1"),
+    ],
+    [
+      "a function that takes numbers that go up",
+      made(TINTED),
+      made(TINTED.replace("[0 1]", "[1 0]")),
+      steps("4", STEPS.replace("[0 1]", "[1 0]")),
+    ],
+    [
+      "a function that gives numbers that go up",
+      made(`<<${TINT} /Range [0 1]>>`),
+      made(`<<${TINT} /Range [1 0]>>`),
+      tabled("111111", LONG, "0 1 1 0 0 1"),
+    ],
+    [
+      "a function with limits from 0 to 1",
+      made(`<<${TINT} /Range [0 1]>>`),
+      made(`<<${TINT} /Range [0 0.5]>>`),
+      made(`<<${TINT} /Range [0.5 1]>>`),
+      made(`<<${TINT} /Range [0 2]>>`),
+    ],
+    [
+      "a function that takes a number from 0 to 1",
+      made(TINTED),
+      made(TINTED.replace("[0 1]", "[0 0.5]")),
+      made(TINTED.replace("[0 1]", "[0.5 1]")),
+      made(TINTED.replace("[0 1]", "[0 2]")),
+    ],
+    [
+      "a function of parts with limits from 0 to 1",
+      joinedBy(TINTED, "", "0 1] /Range [0 1"),
+      joinedBy(TINTED, "", "0 1] /Range [0 0.5"),
+      joinedBy(TINTED, "", "0 1] /Range [0 2"),
+    ],
+    // Colors that run into each other.
+    [
+      "colors that run from low to high",
+      across(TINTED, "/ColorSpace /DeviceGray /Domain [0 1]"),
+      across(TINTED, "/ColorSpace /DeviceGray /Domain [1 0]"),
+    ],
+    [
+      "colors along a line, not on a surface",
+      across(TINTED),
+      surface(PAIR),
+      surface(TINTED),
+      surface(PAIR, "/Domain [0 1 0 1]"),
+      surface(PAIR, "/Domain [0 1 1 0]"),
+    ],
+  ])("takes %s, and refuses nearly the same", async (_, taken, ...others) => {
+    expect((await clean(taken)).pages).toBe(2);
+    for (const refused of others) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
+  });
+
+  it("takes no color with a white of its own", async () => {
+    const white = (numbers: string, more = "") =>
+      `<</WhitePoint [${numbers}] ${more}>>`;
+    const own = (more: string) => white("0.9 1 1", more);
+    for (const space of [
+      "/CalRGB",
+      "/CalGray <<>>",
+      `/CalGray ${own("")}`,
+      `/CalGray ${own("/Gamma 2")}`,
+      `/CalGray ${white("0 1 1")}`,
+      `/CalRGB ${own("")}`,
+      `/CalRGB ${white("0.9 0.9 1")}`,
+      `/CalRGB ${white("0.9 1 0.1")}`,
+      `/CalRGB ${white("0.9 1 0")}`,
+      `/CalRGB ${own("/Gamma [2 2 2]")}`,
+      `/CalRGB ${own("/Gamma 2")}`,
+      `/CalRGB ${own("/Matrix [1 0 0 0 1 0 0 0 1]")}`,
+      `/CalRGB ${own("/Matrix [1 0 0 1 0 0]")}`,
+      "/Lab <</Range [0 1 0 1]>>",
+      `/Lab ${own("")}`,
+      `/Lab ${own("/Range [-9 9 -9 9]")}`,
+      `/Lab ${own("/Range [-9 9]")}`,
+      `/Lab ${own("/Range [-9 9 9 -9]")}`,
+    ]) {
+      const refused = clean(colored(`[${space}]`));
+      await expect(refused, space).rejects.toThrow(SignedPdfError);
+    }
+  });
+
+  it("counts in less usual files too", async () => {
+    const written = (one: string) =>
+      draws(
+        `<</ColorSpace <</S [/Separation /Sample /DeviceGray <<${TINT.replace("[0 1]", "[0 8 0 R]")}>>]>>>>`,
+        one,
+      );
+    const tinted = (keys: string) =>
+      colored(`[/Separation /Sample /DeviceCMYK <<${TINT} ${keys}>>]`);
+    const four = "[0 0 0 0]";
+    const nested = (part: string) =>
+      draws(
+        "<</ColorSpace <</S [/Separation /Sample /DeviceGray <</FunctionType 3 /Domain [0 1] /Functions [8 0 R] /Bounds [] /Encode [0 1]>>]>>>>",
+        part,
+      );
+    const few = (most: number) =>
+      pictured(
+        `/BitsPerComponent 4 /ColorSpace [/Indexed /DeviceGray 1 (11)] /Decode [0 ${most}]`,
+      );
+    for (const taken of [
+      written("1"),
+      listed("(\\12\\1\\012)", 2),
+      tinted(`/C0 ${four} /C1 ${four}`),
+      nested(TINTED),
+      few(15),
+    ]) {
+      expect((await clean(taken)).pages).toBe(2);
+    }
+    for (const refused of [
+      written("0"),
+      steps("0"),
+      font("/FirstChar 0 /Widths [700]"),
+      font("/LastChar 1 /Widths [700 700]"),
+      listed("/abcd", 1),
+      listed("(\\12\\1\\012)", 3),
+      tinted(`/C0 ${four}`),
+      tinted(`/C1 ${four}`),
+      nested(PAIR),
+      few(200),
+    ]) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
+  });
+
   it("takes a pattern in a list of named colors with a profile", async () => {
     const named = `[/Separation /Sample [/ICCBased 8 0 R] ${TINTED_RGB}]`;
     const original = colored(`[/Pattern [/Indexed ${named} 1 <00FF>]]`);
@@ -1586,8 +1964,8 @@ describe("cleanOriginal", () => {
         `${eight} /ColorSpace ${space} /Decode [${"0 1 ".repeat(count)}]`,
       );
     for (const [space, count] of [
-      ["[/CalGray <</WhitePoint [1 1 1]>>]", 1],
-      ["[/CalRGB <</WhitePoint [1 1 1]>>]", 3],
+      ["/DeviceGray", 1],
+      ["/DeviceRGB", 3],
       ["/DeviceCMYK", 4],
     ] as const) {
       expect((await clean(ranged(space, count))).pages, space).toBe(2);
@@ -1627,7 +2005,7 @@ describe("cleanOriginal", () => {
       150,
       "/Group <</S /Transparency /CS [/ICCBased 8 0 R]>>",
       {
-        8: stream("1".repeat(300_000), "/N 3"),
+        8: stream(profile("RGB ").padEnd(300_000, "0"), "/N 3"),
       },
     );
     expect((await clean(original)).pages).toBe(150);

@@ -16,17 +16,33 @@ const MAX_DOTS = 70_000_000;
 const COLORS = new Map([
   ["/Pattern", 0],
   ["/DeviceGray", 1],
-  ["/CalGray", 1],
   ["/DeviceRGB", 3],
-  ["/CalRGB", 3],
-  ["/Lab", 3],
   ["/DeviceCMYK", 4],
 ]);
-const MEASURED = /^\/(?:Cal|Lab)/;
-/** What a state or a mask changes its colors with. */
-const CURVES = ["/TR", "/TR2", "/BG", "/BG2", "/UCR", "/UCR2"];
+/** How many parts the list has that describes a color, for each kind. */
+const PARTS = new Map([
+  ["/Pattern", [1, 2]],
+  ["/ICCBased", [2]],
+  ["/Indexed", [4]],
+  ["/Separation", [4]],
+  ["/DeviceN", [4, 5]],
+]);
+/** The colors that a profile says it is for, and how many numbers they have. */
+const PROFILES = new Map([
+  ["GRAY", 1],
+  ["RGB ", 3],
+  ["CMYK", 4],
+]);
+/** The colors that a group may be drawn in. */
+const GROUPS = /^\/(?:Device(?:Gray|RGB|CMYK)|ICCBased)$/;
+/** What a state makes black with, and takes the other colors away with. */
+const CURVES = ["/BG", "/BG2", "/UCR", "/UCR2"];
 
-/** Checks the settings of one part against each other: counts and kinds. */
+/** Whether each number is higher than the one before it. */
+const isRising = (list: number[]) =>
+  list.every((one, i) => i === 0 || one > (list[i - 1] ?? one));
+
+/** Checks the settings of one part against each other: counts, kinds and order. */
 export class FitsTogether {
   private readonly known = new Map<string, number[]>();
 
@@ -39,8 +55,8 @@ export class FitsTogether {
     if (at("/Subtype") === "/Image") this.picture(part, soft);
     else must(!(soft instanceof Stream));
     if (part.has("/ShadingType")) this.shading(part);
-    for (const curve of CURVES.flatMap((key) => at(key) ?? [])) {
-      if (typeof curve !== "string") this.turns(curve, 1, 1);
+    for (const key of CURVES) {
+      if (typeof (at(key) ?? "") !== "string") this.turns(part.get(key), 1, 1);
     }
     if (part.has("/Widths")) {
       const last = Number(at("/LastChar")) + 1;
@@ -52,17 +68,14 @@ export class FitsTogether {
   colors(value: Value | undefined): number {
     const [count = 0] = once(this.known, "colors", value, () => {
       const space = this.pdf.resolve(value);
-      const [family, a, b, c] = [space].flat();
+      const parts = [space].flat();
+      const [family, a, b, c] = parts;
       const kind = String(family);
+      must((PARTS.get(kind) ?? [1]).includes(parts.length));
       if (kind === "/ICCBased") return this.profile(a);
       const own = this.pdf.resolve(a);
       const plain = COLORS.get(kind);
       if (plain !== undefined) {
-        if (MEASURED.test(kind)) {
-          const [x = 0, y, z = 0] =
-            this.numbers(dictOf(own), "/WhitePoint") ?? [];
-          must(x > 0 && y === 1 && z > 0);
-        }
         must(kind !== "/Pattern" || !a || this.colors(a) > 0);
         return [plain];
       }
@@ -89,6 +102,17 @@ export class FitsTogether {
     return count;
   }
 
+  /** Colors in place of plain ones have as many numbers as those. */
+  inPlace(value: Value | undefined, count: number) {
+    must(this.base(value) === count);
+  }
+
+  /** How many numbers make one color of a group. Only some kinds may be used. */
+  group(group: Dict): number {
+    spelled(this.family(group.get("/CS")), GROUPS);
+    return this.colors(group.get("/CS"));
+  }
+
   private family(value: Value | undefined): string {
     return String([this.pdf.resolve(value)].flat()[0]);
   }
@@ -101,11 +125,12 @@ export class FitsTogether {
     if (text.startsWith("<")) {
       return Math.ceil(text.replace(/[^\dA-Fa-f]/g, "").length / 2);
     }
+    must(!text.includes("\r"));
     // A backslash and what follows is one character, or none at a line's end.
     return text
       .slice(1, -1)
-      .replace(/\\(?:\r\n|\r|\n)|\\(?:[0-7]{1,3}|[\s\S])|\r\n/g, (part) =>
-        /^\\[\r\n]/.test(part) ? "" : "x",
+      .replace(/\\(?:[0-7]{1,3}|[\s\S])/g, (part) =>
+        part === "\\\n" ? "" : "x",
       ).length;
   }
 
@@ -113,6 +138,7 @@ export class FitsTogether {
     const n = this.base(part.get("/ColorSpace"));
     const how = part.get("/Function");
     this.count(part, "/Background", n);
+    this.ranges(part, "/Domain");
     if (part.has("/BitsPerCoordinate")) {
       this.count(part, "/Decode", 4 + 2 * (how ? 1 : n));
     }
@@ -150,12 +176,25 @@ export class FitsTogether {
         must(all.every((one) => one.join() === `1,${to}`));
         this.count(how, "/Bounds", parts.length - 1);
         this.count(how, "/Encode", 2 * parts.length);
-      } else must(one instanceof Stream);
+        const [low = 0, high = 0] = this.numbers(how, "/Domain") ?? [];
+        const bounds = this.numbers(how, "/Bounds") ?? [];
+        must(isRising([low, ...bounds, high]));
+      } else must(type === "0" && one instanceof Stream);
       this.count(how, "/Range", 2 * to);
-      if (type === "0") {
+      // A table takes one number. The limits of the others change nothing.
+      if (type === "0") must(from === 1);
+      else this.plain(how, "/Range");
+      if (type === "2") this.plain(how, "/Domain");
+      this.ranges(how, "/Domain");
+      this.ranges(how, "/Range");
+      if (type === "0" && one instanceof Stream) {
         this.count(how, "/Size", from);
         this.count(how, "/Encode", 2 * from);
         this.count(how, "/Decode", 2 * to);
+        const each = to * Number(this.pdf.resolve(how.get("/BitsPerSample")));
+        const size = this.numbers(how, "/Size") ?? [];
+        const bits = size.reduce((all, steps) => all * steps, each);
+        must(bits > 0 && this.pdf.unpack(one).length * 8 >= bits);
       }
       return [from, to];
     });
@@ -165,9 +204,12 @@ export class FitsTogether {
     return once(this.known, "profile", value, () => {
       const profile = this.pdf.resolve(value);
       must(profile instanceof Stream);
-      const n = Number(this.pdf.resolve(profile.dict.get("/N")));
+      const n = whole(this.pdf.resolve(profile.dict.get("/N")));
       const other = profile.dict.get("/Alternate");
-      must([1, 3, 4].includes(n) && (!other || this.colors(other) === n));
+      must(!other || this.colors(other) === n);
+      must(PROFILES.get(this.pdf.unpack(profile).slice(16, 20)) === n);
+      this.count(profile.dict, "/Range", 2 * n);
+      this.plain(profile.dict, "/Range");
       return [n];
     });
   }
@@ -188,9 +230,7 @@ export class FitsTogether {
     const family = space ? this.family(space) : "";
     const bits = Number(at("/BitsPerComponent") ?? 16);
     const top = family === "/Indexed" ? 2 ** bits - 1 : 1;
-    must(
-      family === "/Lab" || decode.every((color) => color >= 0 && color <= top),
-    );
+    must(decode.every((color) => color >= 0 && color <= top));
     const mask = at("/Mask");
     must(!isMask || !(mask || soft));
     if (mask instanceof Stream) {
@@ -215,9 +255,7 @@ export class FitsTogether {
   softMask(mask: Dict, form: Dict) {
     const group = dictOf(this.pdf.resolve(form.get("/Group")));
     if (this.pdf.resolve(mask.get("/S")) === "/Alpha") return;
-    const n = this.colors(group.get("/CS"));
-    must(n > 0);
-    this.count(mask, "/BC", n);
+    this.count(mask, "/BC", this.group(group));
   }
 
   private numbers(part: Dict, key: string): number[] | undefined {
@@ -225,6 +263,18 @@ export class FitsTogether {
     if (list === undefined) return undefined;
     must(Array.isArray(list));
     return list.map((one) => Number(this.pdf.resolve(one)));
+  }
+
+  /** Each range goes from a lower number to a higher one. */
+  private ranges(part: Dict, key: string) {
+    const list = this.numbers(part, key) ?? [];
+    must(list.every((_, i) => i % 2 > 0 || isRising(list.slice(i, i + 2))));
+  }
+
+  /** Each range goes from 0 to 1. */
+  private plain(part: Dict, key: string) {
+    const list = this.numbers(part, key) ?? [];
+    must(list.every((one, i) => one === i % 2));
   }
 
   private count(part: Dict, key: string, count: number) {
