@@ -1,7 +1,7 @@
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, test } from "vitest";
 import { sha256Hex } from "../auth";
-import { testPaper } from "../testPaper.setup";
+import { BIGGEST, testPaper } from "../testPaper.setup";
 import {
   areSoundLists,
   isSha256,
@@ -97,6 +97,7 @@ describe("the lists as they are", () => {
     const made = [
       ["one", 2],
       ["two", 3],
+      [BIGGEST, 1],
     ] as const;
     const entries = await Promise.all(
       made.map(async ([name, pages]) => {
