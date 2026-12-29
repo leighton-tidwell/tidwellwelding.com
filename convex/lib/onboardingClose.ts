@@ -5,7 +5,7 @@ import { type Access, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { endAssignment } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
-import { outranks, type Role } from "./permissions";
+import { outranks } from "./permissions";
 import { refusePrivateNumbers } from "./privateNumbers";
 
 /**
@@ -32,8 +32,14 @@ export type MayClose =
 const NO_ACCESS = "You do not have access to that.";
 
 /** Who decides about a task after the person refused it, or said they don't want
- * to sign it. */
-export const mayDecideRefusal = (role: Role): boolean => role === "owner";
+ * to sign it: only the account whose id is in `ADMIN_OWNER_ID`, an env var on
+ * the Convex deployment, and only while it is an owner. Another owner doesn't,
+ * and without the setting nobody does. */
+export const mayDecideRefusal = ({
+  user,
+  role,
+}: Pick<Access, "user" | "role">): boolean =>
+  role === "owner" && user._id === process.env.ADMIN_OWNER_ID;
 
 /** When they last said about this assignment that they don't want to sign,
  * handled or not. */
@@ -95,7 +101,7 @@ export async function mayClose(
     return { may: false, cause: "rank" };
   }
   const refusal = await refusalOf(ctx, assignment);
-  if (refusal && !mayDecideRefusal(access.role)) {
+  if (refusal && !mayDecideRefusal(access)) {
     return { may: false, cause: "ownerDecides", ...refusal };
   }
   return { may: true };
