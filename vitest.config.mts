@@ -14,6 +14,8 @@ export default defineConfig({
           name: "convex",
           environment: "edge-runtime",
           include: ["convex/**/*.test.{ts,tsx}"],
+          // Every backend has an address, but convex-test sets none.
+          env: { CONVEX_CLOUD_URL: "https://some-deployment.convex.cloud" },
           // PDF rendering costs ~17ms per invoice line locally and ~96ms on CI
           // runners, so a 100-line invoice takes ~1.7s here and ~9.6s there.
           // Vitest's 5s default sat inside that spread: four tests in

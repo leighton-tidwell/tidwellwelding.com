@@ -427,6 +427,18 @@ describe("asking for a link", () => {
     expect(await rows(t)).toHaveLength(1);
   });
 
+  test("a local backend without the fake's address sends no link", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setup();
+    await person(t, "manager");
+    await request(t);
+    await runJobs(t);
+    expect(emails()).toBe(0);
+    expect((await rows(t)).map((row) => row.tokenHash)).toEqual([undefined]);
+  });
+
   test("many requests at the same moment send one email and write one row", async () => {
     const t = setup();
     await person(t, "manager");
