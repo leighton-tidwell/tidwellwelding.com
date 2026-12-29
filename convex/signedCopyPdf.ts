@@ -1,0 +1,88 @@
+"use node";
+
+import { type Infer, v } from "convex/values";
+import {
+  finishSignedPdf,
+  sha256Hex,
+} from "../src/lib/signed-pdf/finish-signed-pdf";
+import { fingerprint, pageTexts } from "../src/lib/signed-pdf/page-texts";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { type ActionCtx, internalAction } from "./lib/server";
+import type { signCopyProblem } from "./signedCopies";
+
+/** The biggest file that can be opened (convex/papers.ts). */
+export const MAX_COPY_BYTES = 15 * 1024 * 1024;
+
+type CopyProblem = Infer<typeof signCopyProblem>;
+type File = { sha256: string; bytes: number };
+
+/** The stored file, if it is exactly this one. */
+async function read(
+  ctx: ActionCtx,
+  storageId: Id<"_storage">,
+  { sha256, bytes }: File,
+): Promise<Uint8Array<ArrayBuffer> | "missing" | "changed"> {
+  const stored = await ctx.storage.get(storageId);
+  if (!stored) return "missing";
+  if (stored.size !== bytes) return "changed";
+  const file = new Uint8Array(await stored.arrayBuffer());
+  return (await sha256Hex(file)) === sha256 ? file : "changed";
+}
+
+/** Makes the copy and keeps it, or says why not. */
+async function makeCopy(
+  ctx: ActionCtx,
+  jobId: Id<"signCopyJobs">,
+): Promise<CopyProblem | undefined> {
+  const loaded = await ctx.runQuery(internal.signedCopies.load, { jobId });
+  if (!loaded) return "rows missing";
+  const { facts, original } = loaded;
+  if (!original.storageId) return "original missing";
+  if (original.sha256 !== facts.sha256) return "original changed";
+  const file = await read(ctx, original.storageId, original);
+  if (typeof file === "string") return `original ${file}`;
+  if ((await fingerprint(pageTexts(facts))) !== facts.textsSha256) {
+    return "texts changed";
+  }
+
+  const copy = await finishSignedPdf(file, facts.layoutVersion, facts);
+  if (copy.byteLength > MAX_COPY_BYTES) return "too big";
+  const made = { sha256: await sha256Hex(copy), bytes: copy.byteLength };
+  const storageId = await ctx.storage.store(
+    new Blob([copy], { type: "application/pdf" }),
+  );
+  if (typeof (await read(ctx, storageId, made)) === "string") {
+    return "not stored";
+  }
+  await ctx.runMutation(internal.signedCopies.keep, {
+    jobId,
+    storageId,
+    ...made,
+  });
+}
+
+/**
+ * One try at the lasting copy of a signature: the document as it was, with the
+ * signature pages after it. It is made only when the document's file and every
+ * text are still what was signed. Node, because the original, the copy and the
+ * font don't fit in the memory Convex's own runtime has.
+ */
+export const make = internalAction({
+  args: { jobId: v.id("signCopyJobs") },
+  returns: v.null(),
+  handler: async (ctx, { jobId }) => {
+    let problem: CopyProblem | undefined;
+    try {
+      problem = await makeCopy(ctx, jobId);
+    } catch {
+      // Never the error's own words: they could hold what was typed.
+      problem = "not made";
+    }
+    if (problem) {
+      console.error("No signed copy", jobId, problem);
+      await ctx.runMutation(internal.signedCopies.note, { jobId, problem });
+    }
+    return null;
+  },
+});
